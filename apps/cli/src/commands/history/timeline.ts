@@ -6,6 +6,7 @@
  */
 import type { Command } from '@commander-js/extra-typings';
 import type { CliContext } from '../../context';
+import { SHARED_OPTIONS } from '../shared-options';
 import { writeStepText } from '../task/step-output';
 
 /** Register `spur history timeline`. */
@@ -23,6 +24,7 @@ export function registerHistoryTimelineCommand(history: Command, context: CliCon
         )
         .option('--transcript <path>', 'transcript JSONL path (default: the active host session)')
         .option('--group <spec>', 'sum segments into stages, e.g. "1-3,4"')
+        .option(...SHARED_OPTIONS.json)
         .action(async (options) => {
             const { runSessionTimelineCli } = await import('@gobing-ai/spur-app/session-timeline');
             const argv: string[] = [];

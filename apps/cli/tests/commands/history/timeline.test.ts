@@ -16,10 +16,14 @@ async function run(argv: string[]) {
 }
 
 describe('spur history timeline', () => {
-    test('no host session → available:false, exit 0', async () => {
+    test('no host session → available:false, exit 0 (and accepts --json for CLI parity)', async () => {
         const r = await run(['history', 'timeline']);
         expect(r.exitCode).toBe(0);
         expect(JSON.parse(r.stdout).available).toBe(false);
+
+        const withJson = await run(['history', 'timeline', '--json']);
+        expect(withJson.exitCode).toBe(0);
+        expect(JSON.parse(withJson.stdout).available).toBe(false);
     });
 
     test('--transcript and --group are forwarded', async () => {

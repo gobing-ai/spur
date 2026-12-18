@@ -147,13 +147,14 @@ usage or op failure (`anatomy-check` prints `PASS` or `FAIL` plus one line per f
 ## spur history timeline
 
 ```
-spur history timeline [--transcript <path>] [--group <spec>]
+spur history timeline [--transcript <path>] [--group <spec>] [--json]
 ```
 
 | Flag | Description |
 |---|---|
 | `--transcript <path>` | Transcript JSONL path (default: the active host session) |
 | `--group <spec>` | Sum segments into stages, e.g. `"1-3,4"` |
+| `--json` | Output JSON (the default) |
 
 Reads the host transcript read-only (`--transcript`, else `CLAUDE_CODE_SESSION_ID` under
 `~/.claude/projects`, else `PI_SESSION_FILE`) and prints one JSON timeline: a segment per operator

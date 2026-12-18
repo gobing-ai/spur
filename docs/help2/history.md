@@ -101,13 +101,14 @@ Deterministic cache ops behind the `history-anatomy` workflow, one verb per op: 
 ## spur history timeline
 
 ```bash
-spur history timeline [--transcript <path>] [--group <spec>]
+spur history timeline [--transcript <path>] [--group <spec>] [--json]
 ```
 
 | Flag | Description |
 | --- | --- |
 | `--transcript <path>` | Transcript JSONL path (default: the active host session) |
 | `--group <spec>` | Sum segments into stages, e.g. `"1-3,4"` |
+| `--json` | Output JSON (the default) |
 
 ## spur history summary
 

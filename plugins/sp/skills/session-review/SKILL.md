@@ -96,7 +96,8 @@ issues with its evidence. Notes stay report-only.
    segments, then map them to stages (`"1-3,4,5-6"`). It splits each segment into `work` and
    operator `wait` (idle before the next prompt plus AskUserQuestion answer time) and counts tokens
    once per message id. On pi the transcript is `$PI_SESSION_FILE` (pass it as `--transcript` when
-   the run reports no host session id). **A measurement that returns `segments: []` with zero totals
+   the run reports no host session id); on Antigravity (`agy`), pass
+   `--transcript <appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`. **A measurement that returns `segments: []` with zero totals
    while the session had operator prompts is an unreadable or stale adapter, not an empty session:**
    check `spur --version` against this tree's release and upgrade the CLI before reporting
    numbers; report `n/a` until then.
