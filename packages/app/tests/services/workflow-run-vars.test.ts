@@ -78,4 +78,13 @@ describe('fleetDefaultExecutorVar (1584 R1/R2)', () => {
     test('a process running inside a member never injects the fleet surface', () => {
         expect(fleetDefaultExecutorVar(fleetConfig(true), undefined, { SPUR_SPEC_ID: 'proj-coder' })).toEqual({});
     });
+
+    test('a workflow-declared non-empty executor (e.g. host) is never overwritten by fleet default', () => {
+        expect(fleetDefaultExecutorVar(fleetConfig(true), undefined, {}, { executor: 'host' })).toEqual({});
+        expect(fleetDefaultExecutorVar(fleetConfig(true), undefined, {}, { executor: 'subprocess' })).toEqual({});
+        expect(fleetDefaultExecutorVar(fleetConfig(true), undefined, {}, { executor: '' })).toEqual({
+            executor: 'fleet',
+        });
+        expect(fleetDefaultExecutorVar(fleetConfig(true), undefined, {}, {})).toEqual({ executor: 'fleet' });
+    });
 });

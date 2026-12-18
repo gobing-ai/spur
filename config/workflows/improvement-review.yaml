@@ -13,6 +13,7 @@ vars:
   executor: host
   agent: auto
   source: history-anatomy
+  date: ""
   reportPath: ""
   sidecarPath: ""
   feature: ""
@@ -34,6 +35,7 @@ states:
       - kind: improvement-review
         options:
           operation: prepare
+          date: "${vars.date}"
           reportPath: "${vars.reportPath}"
           source: "${vars.source}"
           sidecarPath: "${vars.sidecarPath}"
@@ -53,6 +55,7 @@ states:
       - kind: improvement-review
         options:
           operation: prepare
+          date: "${vars.date}"
           reportPath: "${vars.reportPath}"
           source: "${vars.source}"
           sidecarPath: .spur/run/${vars.__runId}-review-proposals.json

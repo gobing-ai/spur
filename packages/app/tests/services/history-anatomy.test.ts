@@ -847,6 +847,22 @@ describe('resolvePaths (module-level, 0660 R4 / 0674)', () => {
         expect(env).toContain('HA_DATE=2026-02-01');
         expect(env).toContain('HA_SINCE=2026-02-01T00:00:00.000-08:00');
     });
+
+    test('date="yesterday" resolves the completed previous local calendar day and its baseline', () => {
+        const env = resolvePaths({
+            helper: '/r/s/h.ts',
+            reportDir: '/r',
+            date: 'yesterday',
+            tz: 'America/Los_Angeles',
+            now: new Date(Date.parse('2026-12-18T13:00:00Z')),
+        });
+        expect(env).toContain('HA_DATE=2026-12-17');
+        expect(env).toContain('HA_TARGET=/r/2026-12-17-history-anatomy.md');
+        expect(env).toContain('HA_SINCE=2026-12-17T00:00:00.000-08:00');
+        expect(env).toContain('HA_UNTIL=2026-12-17T23:59:59.999-08:00');
+        expect(env).toContain('HA_BASELINE_SINCE=2026-12-16T00:00:00.000-08:00');
+        expect(env).toContain('HA_BASELINE_UNTIL=2026-12-16T23:59:59.999-08:00');
+    });
 });
 
 describe('selector grammar (0920 — ported direct validateSelector cases)', () => {
@@ -863,6 +879,14 @@ describe('selector grammar (0920 — ported direct validateSelector cases)', () 
         const invalidDate = validateSelector({ date: '2026-02-30' });
         expect(invalidDate.ok === false && invalidDate.errors[0]).toContain('--date');
         expect(validateSelector({ date: '2024-02-29' }).ok).toBe(true); // leap day is real
+        expect(validateSelector({ mode: 'daily', date: 'yesterday' })).toEqual({
+            ok: true,
+            mode: 'daily',
+            date: 'yesterday',
+            focus: null,
+            since: null,
+            until: null,
+        });
     });
 
     test('daily rejects focus/since/until/output, naming every attributable flag', () => {
@@ -1225,12 +1249,60 @@ describe('checkReportStructure arithmetic assertions (1326 R7 / AC5)', () => {
         expect(r.ok).toBe(true);
     });
 
-    test('a ratio assertion is checked with a relative tolerance', () => {
+    test('a ratio assertion is checked with a 1e-4 relative tolerance (tolerating 6+ digit rounding, failing real errors)', () => {
+        const rounded = checkReportStructure(
+            finding(
+                triage(
+                    '- `observation`: the share is 0.968223. `calc`: 439983700 / 454423853 = 0.968223163751765',
+                    '- `inference`: cache read covers most of billed input.',
+                ),
+            ),
+        );
+        expect(rounded.problems).toEqual([]);
+        expect(rounded.ok).toBe(true);
+
+        const wrong = checkReportStructure(
+            finding(
+                triage(
+                    '- `observation`: the share is 0.95. `calc`: 439983700 / 454423853 = 0.95',
+                    '- `inference`: cache read covers most of billed input.',
+                ),
+            ),
+        );
+        expect(wrong.ok).toBe(false);
+        expect(wrong.problems).toContain('arithmetic-contradiction:439983700 / 454423853 = 0.95');
+    });
+
+    test('arithmetic assertions in Positive patterns are also audited deterministically', () => {
+        const report = [
+            '## Scope and provenance\nok',
+            '## Executive summary\nok',
+            '## Baseline comparison\nok',
+            '## Findings\nnone',
+            '## Recurrence ledger\nok',
+            '## Telemetry gaps\nok',
+            '## Remediation options\nok',
+            '## Performance analysis\nok',
+            '## Workflow and process improvements\nok',
+            '## Report-only advisories\nok',
+            '## Positive patterns',
+            '### 1. `positive:pi-cache:high-reuse`',
+            '- `observation`: cache share is 0.50. `calc`: 439983700 / 454423853 = 0.50',
+            '- `inference`: read directly.',
+            '## Evidence ledger',
+            '| claim | `.spur/run/x-current.json` |',
+        ].join('\n\n');
+        const r = checkReportStructure(report);
+        expect(r.ok).toBe(false);
+        expect(r.problems).toContain('arithmetic-contradiction:439983700 / 454423853 = 0.50');
+    });
+
+    test('inline backticked calc assertions inside prose are extracted individually without trailing-sentence errors', () => {
         const r = checkReportStructure(
             finding(
                 triage(
-                    '- `observation`: the share is 0.9919128087972399. `calc`: 719838772 / 725707709 = 0.9919128087972399',
-                    '- `inference`: cache read covers most of billed input.',
+                    '- `observation`: share (`calc: 256.623964 / 308.557949 = 0.831688`) rose by `245.586169` (`calc: 256.623964 - 11.037795 = 245.586169`) in the window.',
+                    '- `inference`: read directly.',
                 ),
             ),
         );

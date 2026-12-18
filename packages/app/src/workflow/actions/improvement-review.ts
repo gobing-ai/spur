@@ -52,11 +52,19 @@ export class ImprovementReviewActionRunner implements ActionRunner {
             let result: ImprovementReviewResult;
             if (operation === 'prepare') {
                 const source = requiredString(options, 'source');
+                const dateOpt =
+                    typeof options.date === 'string' && options.date.trim() ? options.date.trim() : undefined;
                 const reportPath =
                     typeof options.reportPath === 'string' && options.reportPath.trim()
                         ? options.reportPath
                         : source === 'history-anatomy'
-                          ? /^HA_TARGET=(.+)$/m.exec(resolvePaths({ helper: '', reportDir: 'docs/report' }))?.[1]
+                          ? /^HA_TARGET=(.+)$/m.exec(
+                                resolvePaths({
+                                    helper: '',
+                                    reportDir: 'docs/report',
+                                    ...(dateOpt !== undefined ? { date: dateOpt } : {}),
+                                }),
+                            )?.[1]
                           : undefined;
                 if (!reportPath) throw new Error('reportPath is required for this producer');
                 result = await service.prepare({

@@ -100,7 +100,7 @@ calc: <number> / <number> = <number>              # ratio
 calc: <number> <|<=|>|>= <number>                 # ordering claim
 ```
 
-- Integers are exact; a non-integer result uses a relative tolerance of `1e-9`.
+- Integers are exact; a non-integer result uses a relative tolerance of `1e-4` (round ratios to 4–6 significant digits).
 - The label may be written bare (`calc: …`) or as inline code (`` `calc`: … ``) — the gate accepts
   both, and both must parse.
 - **Detection is deterministic and vocabulary-based.** An `observation` or `inference` field counts
@@ -203,13 +203,30 @@ the report stays the product, the sidecar only feeds the proposal ledger.
   (`rule` | `workflow` | `decision` | `skill` | `budget` | `code`), `targetPath` (the concrete
   owning path, not a glob), `autonomyTier` `0..3` (0 = propose only … 3 = safe to auto-apply),
   `hypothesis` (what change and why it should move the metric), `expectedDelta` (metric → expected
-  delta object), and `evidenceRef` (this run's report path or run id).
-- **Consult memory first.** Read `.spur/run/<runId>-sim-memory.json` (the `spur workflow memory
+  delta object), and `evidenceRef` (this run's report path or run id). Whenever section 7 includes
+  a remediation option with a stable finding key that is not suppressed by SIM memory, emit a
+  matching item here — do not punt to `[]`. Minimal valid item:
+  ```json
+  [
+    {
+      "source": "history-anatomy",
+      "findingKey": "telemetry:claude-importer:unmeasured-durations",
+      "targetSurface": "code",
+      "targetPath": "packages/app/src/services/history-service.ts",
+      "autonomyTier": 1,
+      "hypothesis": "Derive claude assistant/tool durations from transcript timestamps to eliminate unmeasured spans.",
+      "expectedDelta": { "unmeasuredToolCalls": -100 },
+      "evidenceRef": "docs/report/2026-12-17-history-anatomy.md"
+    }
+  ]
+  ```
+- **Consult memory and active proposals first.** Read `.spur/run/<runId>-sim-memory.json` (the `spur workflow memory
   --json` capture the enrich stage makes) and do not emit an item whose `(findingKey, targetPath)`
   is inside an active cooldown or whose hypothesis already failed there. Emitting it anyway needs a
   distinctly new hypothesis plus `overrideHypothesis: true`; a verbatim retry is
   `sim-repeat-negative` and a cooled-down target is `sim-cooldown`, both of which the ingest reports
-  back as suppressed.
+  back as suppressed. If `.spur/run/<runId>-active-proposals.json` is present, reuse the existing
+  `findingKey` for recurring issues instead of minting near-duplicate keys.
 - **Never hand-write the ledger.** Only `spur workflow proposal-ingest --file <sidecar> --json`
   persists an item (the workflow runs it after publication and never gates on it). A sidecar that
   fails validation, or a run with no sidecar at all, still publishes the report.

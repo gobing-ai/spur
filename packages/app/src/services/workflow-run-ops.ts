@@ -128,7 +128,12 @@ export class WorkflowRunOps {
                 ...resolveDefaultAgentVar(this.ctx.spurConfig ?? null, mergedCallerVars, (m) => warnings.push(m)),
                 // 1584: a fleet-enabled project delegates `agent.run` stages by default. Caller
                 // vars win (they are spread after), so an explicit surface is never overridden.
-                ...fleetDefaultExecutorVar(this.ctx.spurConfig ?? null, mergedCallerVars, getEnvVars()),
+                ...fleetDefaultExecutorVar(
+                    this.ctx.spurConfig ?? null,
+                    mergedCallerVars,
+                    getEnvVars(),
+                    workflow.vars as Record<string, unknown> | undefined,
+                ),
                 ...mergedCallerVars,
             }),
             __runId: runId,

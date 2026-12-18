@@ -102,9 +102,10 @@ Given a candidate report and the artifacts, independently verify:
 - **Positive patterns** — held to the same standard; an anchor-less entry FAILs.
 - **Remediation** — proposals only; any applied change, diff, or command the report claims to have
   run FAILs.
-- **Arithmetic** — every `calc:` assertion recomputes; a claim whose assertion does not hold, or a
-  derived claim with no assertion, is a finding against the report. Independent validation still
-  owns whether the operands belong to the cited artifact; the deterministic gate owns the math.
+- **Arithmetic** — every `calc:` assertion recomputes (integers exact; non-integers within `1e-4`
+  relative tolerance); a claim whose assertion does not hold, or a derived claim with no assertion,
+  is a finding against the report. Independent validation owns whether the operands belong to the
+  cited artifact; the deterministic gate owns the math (do not FAIL on sub-`1e-4` rounding noise).
 - **False-positive guards** — FAIL a cache-waste finding for the first low-reuse step after a
   known model change/switch; FAIL the retired key
   `coverage:spur-task-check:verified-outcome-absent` or any remediation that treats a zero denominator

@@ -349,7 +349,7 @@ const NUM = '-?\\d+(?:\\.\\d+)?';
 /**
  * Evaluate one `calc:` assertion against the frozen grammar. Returns `undefined` for a grammar
  * failure (reported separately) and `true`/`false` for a checkable relation. Integer relations are
- * exact; a division that yields a non-integer uses a relative tolerance of 1e-9.
+ * exact; a division that yields a non-integer uses a relative tolerance of 1e-4.
  */
 export function evaluateCalcAssertion(expr: string): boolean | undefined {
     const text = expr
@@ -417,11 +417,19 @@ export function evaluateCalcAssertion(expr: string): boolean | undefined {
     const expected = Number(eq[2]);
     if (!divided && exact && Number.isInteger(expected)) return acc === expected;
     const scale = Math.max(Math.abs(acc), Math.abs(expected), 1);
-    return Math.abs(acc - expected) <= 1e-9 * scale;
+    return Math.abs(acc - expected) <= 1e-4 * scale;
 }
 
 /** `calc:` may be written bare or as an inline-code `calc` label — both are the same assertion. */
 const CALC_LINE = /`?calc`?\s*:\s*\S/i;
+
+/** Extract one or more `calc:` assertions from a line (inline backticked `` `calc: ...` `` or trailing bare `calc: ...`). */
+function extractCalcAssertions(line: string): string[] {
+    const inline = [...line.matchAll(/`calc\s*:\s*([^`]+)`/gi)].map((m) => `calc: ${(m[1] ?? '').trim()}`);
+    if (inline.length > 0) return inline;
+    const idx = line.search(/`?calc`?\s*:/i);
+    return idx === -1 ? [] : [line.slice(idx)];
+}
 
 /**
  * 1326 R7: scan the findings bodies for `calc:` assertions and for derived claims that lack one.
@@ -434,12 +442,13 @@ function auditArithmetic(findingsBody: string, problems: string[]): void {
         const lines = block.split('\n');
         const calcLines = lines.filter((l) => CALC_LINE.test(l));
         for (const line of calcLines) {
-            const expr = line.slice(line.search(/calc/i));
-            const verdict = evaluateCalcAssertion(expr);
-            // Report the assertion itself, not the markdown label around it.
-            const shown = expr.replace(/^`?calc`?\s*:\s*/i, '').trim();
-            if (verdict === undefined) problems.push(`arithmetic-invalid-assertion:${shown}`);
-            else if (!verdict) problems.push(`arithmetic-contradiction:${shown}`);
+            for (const expr of extractCalcAssertions(line)) {
+                const verdict = evaluateCalcAssertion(expr);
+                // Report the assertion itself, not the markdown label around it.
+                const shown = expr.replace(/^`?calc`?\s*:\s*/i, '').trim();
+                if (verdict === undefined) problems.push(`arithmetic-invalid-assertion:${shown}`);
+                else if (!verdict) problems.push(`arithmetic-contradiction:${shown}`);
+            }
         }
         // Field spans: a derived claim needs a `calc:` assertion inside its own field text.
         const fieldNames = ['observation', 'inference'] as const;
@@ -579,6 +588,14 @@ export function checkReportStructure(reportMarkdown: string): { ok: boolean; pro
 
         // 1326 R7: arithmetic evidence, checked before independent validation can be fooled.
         auditArithmetic(findingsBody, problems);
+    }
+
+    const positiveIdx = reportMarkdown.search(/^##\s+Positive\s+patterns\s*$/im);
+    if (positiveIdx !== -1) {
+        const tail = reportMarkdown.slice(positiveIdx);
+        const nextSection = tail.slice(1).search(/^##\s+/im);
+        const positiveBody = nextSection === -1 ? tail : tail.slice(0, nextSection + 1);
+        auditArithmetic(positiveBody, problems);
     }
 
     auditProjectedCandidates(reportMarkdown, findingKeys, problems);
@@ -755,7 +772,13 @@ export function resolvePaths(opts: {
             ? opts.skillDir
             : `${pluginRoot}/skills/${m?.[1] ? `${m[1]}-history-anatomy` : 'history-anatomy'}`;
     const tz = opts.tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC';
-    const date = opts.date !== undefined && opts.date !== '' ? opts.date : localDay(tz, opts.now ?? new Date());
+    const today = localDay(tz, opts.now ?? new Date());
+    const date =
+        opts.date === 'yesterday'
+            ? localDay(tz, new Date(zonedDayStart(tz, today).getTime() - 12 * 3_600_000))
+            : opts.date !== undefined && opts.date !== ''
+              ? opts.date
+              : today;
     const target =
         opts.output !== undefined && opts.output !== '' ? opts.output : `${opts.reportDir}/${date}-history-anatomy.md`;
     // 0674 R1/R2: daily bounds are derived here — date arithmetic in a named zone is exactly
@@ -828,8 +851,8 @@ export function validateSelector(opts: {
         ] as const) {
             if (has(v)) errors.push(`daily mode rejects ${flag}`);
         }
-        if (has(opts.date) && !isRealDate(opts.date)) {
-            errors.push(`--date must be a real YYYY-MM-DD calendar day, got "${opts.date}"`);
+        if (has(opts.date) && opts.date !== 'yesterday' && !isRealDate(opts.date)) {
+            errors.push(`--date must be "yesterday" or a real YYYY-MM-DD calendar day, got "${opts.date}"`);
         }
     } else {
         if (has(opts.date)) errors.push('ad-hoc mode rejects --date');

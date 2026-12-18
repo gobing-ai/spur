@@ -236,6 +236,13 @@ states:
             ( $spurBin workflow memory --json > .spur/run/$__runId-sim-memory.json 2>/dev/null
             && grep -q 'negativeTrials' .spur/run/$__runId-sim-memory.json )
             || printf '%s\n' '{"negativeTrials":[],"cooldowns":[]}' > .spur/run/$__runId-sim-memory.json
+      - kind: shell
+        options:
+          # Active queued proposal keys so enrichment reuses stable findingKey values for recurring issues.
+          command: >-
+            ( $spurBin workflow proposals --status queued --json > .spur/run/$__runId-active-proposals.json 2>/dev/null
+            && grep -q '^\[' .spur/run/$__runId-active-proposals.json )
+            || printf '%s\n' '[]' > .spur/run/$__runId-active-proposals.json
           # The ingest is inside publish, not here: a sidecar that fails validation must never
           # fail the report (AC5).
       - kind: shell

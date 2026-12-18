@@ -139,3 +139,32 @@ test('published daily history completes the native approved documentation protoc
     expect((await readdir(join(f.root, 'docs'))).sort()).toEqual(['report']);
     effectProofs.push({ case: 'native-published-history-documentation-protocol', receipt: completed });
 });
+
+test('prepare resolves yesterday history report when date="yesterday" is passed', async () => {
+    const f = await setup();
+    const runner = new ImprovementReviewActionRunner();
+    const context: ActionRunContext = {
+        runId: 'yesterday-history-prepare',
+        stateOrNodeId: 'prepare',
+        workdir: f.root,
+        vars: { executor: 'host' },
+        env: {},
+    };
+    const yesterdayReport = /^HA_TARGET=(.+)$/m.exec(
+        resolvePaths({ helper: '', reportDir: 'docs/report', date: 'yesterday' }),
+    )?.[1];
+    if (!yesterdayReport) throw new Error('Expected yesterday report target');
+    await mkdir(join(f.root, 'docs/report'), { recursive: true });
+    await mkdir(join(f.root, '.spur/run'), { recursive: true });
+    await writeFile(
+        join(f.root, yesterdayReport),
+        `---\nidentity:\n  bounds:\n    since: 2026-12-17T00:00:00Z\n    until: 2026-12-17T23:59:59Z\ncoverage:\n  - source: codex, status: ready, lastImportedAt: null\nvalidatedAt: ${new Date().toISOString()}\nrunId: yesterday-history-run\n---\n# Yesterday history fixture\n`,
+    );
+    await writeFile(join(f.root, '.spur/run/yesterday-history-run-anatomy-proposals.json'), '[]');
+    const result = await runner.execute(
+        { operation: 'prepare', source: 'history-anatomy', date: 'yesterday' },
+        context,
+    );
+    expect(result.ok).toBe(true);
+    expect(result.setVars?.reportPath).toBe(yesterdayReport);
+});

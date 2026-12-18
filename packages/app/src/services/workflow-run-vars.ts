@@ -56,9 +56,14 @@ export function fleetDefaultExecutorVar(
     config: Pick<SpurConfig, 'agent'> | null | undefined,
     callerVars: Record<string, string> | undefined,
     env: Record<string, string | undefined>,
+    declaredVars?: Record<string, unknown>,
 ): Record<string, string> {
     if (config?.agent?.fleet?.enabled !== true) return {};
     if (callerVars?.executor !== undefined || callerVars?.agent !== undefined) return {};
+    // Preserve an explicit workflow-declared executor surface (e.g. `executor: host` on
+    // `improvement-review.yaml` and `measured-improvement.yaml`). Only an omitted or empty
+    // declared `executor` inherits the project's fleet default.
+    if (typeof declaredVars?.executor === 'string' && declaredVars.executor.trim() !== '') return {};
     // A member's own stage runs go through `engine.run` with an explicit subprocess executor; this
     // guard is for the member's own nested `spur workflow run`, which must never dispatch to fleet.
     if ((env.SPUR_SPEC_ID ?? '') !== '') return {};
