@@ -514,14 +514,14 @@ terminalStates:
 });
 
 /** One row per emitted name, parsed down to the persisted `data` (the v2 envelope's payload). */
-async function rowsFor(name: string): Promise<Array<{ payload: Record<string, unknown>; raw: string }>> {
+async function rowsFor(name: string): Promise<Array<{ id: string; payload: Record<string, unknown>; raw: string }>> {
     await eventTap.flush();
     // The suite shares one ledger; include all fixture calls regardless of timestamp ordering.
     const rows = await eventDao.query({ name, limit: 100 });
     return rows.map((row) => {
         const raw = row.payload_json ?? '';
         const parsed = JSON.parse(raw === '' ? '{}' : raw) as { data?: Record<string, unknown> };
-        return { payload: parsed.data ?? {}, raw };
+        return { id: row.id, payload: parsed.data ?? {}, raw };
     });
 }
 
@@ -569,11 +569,15 @@ describe('1376: mcp events reach the system_events ledger', () => {
     });
 
     test('a resource read emits mcp.resource.read (R3)', async () => {
-        const res = await mcpPost(rpc('resources/read', { uri: 'spur://context/learnings.md' }), authHeaders());
+        const uri = 'spur://context/learnings.md';
+        const priorIds = new Set((await rowsFor('mcp.resource.read')).map((row) => row.id));
+        const res = await mcpPost(rpc('resources/read', { uri }), authHeaders());
         expect(res.status).toBe(200);
-        const [row] = await rowsFor('mcp.resource.read');
-        if (row === undefined) throw new Error('expected an mcp.resource.read row');
-        expect(row.payload.uri).toBe('spur://context/learnings.md');
+        const row = (await rowsFor('mcp.resource.read')).find(
+            (entry) => !priorIds.has(entry.id) && entry.payload.uri === uri,
+        );
+        if (row === undefined) throw new Error('expected a new mcp.resource.read row for this URI');
+        expect(row.payload.uri).toBe(uri);
         expect(row.payload.outcome).toBe('ok');
         expect(typeof row.payload.durationMs).toBe('number');
     });
