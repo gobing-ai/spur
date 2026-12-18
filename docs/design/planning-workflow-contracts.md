@@ -3,7 +3,7 @@ kind: design
 title: "Planning workflow and operation contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-11-30
+updated_at: 2026-12-18
 related: ["0889", "0898", "0949", "0976", "0958", "1090", "1111", "1147", "1505"]
 tags: [contract, planning, workflow]
 ---
@@ -503,9 +503,17 @@ evidence check (`readReceiptEvidenceStatus`) accepts its task and tree; a light-
 bound to that tree counts as evidence, while the gate's own reuse (`readReceiptStatus`) still
 requires the full tier (d6dc07c7f). Named tests come from that tree's gate output.
 The typed cert must name the current task and run and cover every declared requirement and AC
-once. Resolved rows are emitted in task order and pass through the same evidence rules as
-Markdown. A present typed file that fails validation writes a non-PASS verdict. The pipeline
-uses its Markdown cert when the typed file is absent, and standalone Markdown remains supported.
+once. Resolved rows are emitted in task order and share the Markdown evidence rule and exemption
+predicate, but the typed path rejects instead of downgrading: a non-exempt `MET` AC whose evidence
+type is not `test`/`command` (including omitted or `n/a`) adds
+`ac-evidence-type:<canonical-id>:expected test or command` to the existing `typed-review-rejected`
+blocker, so the aggregate is `FAIL` and no `validatedReview` is persisted; Markdown keeps its
+`PARTIAL` downgrade and `evidence-rule-failed` diagnostic. Exemptions come only from the task
+file's own tags on the AC item (numbered checkbox or `Scenario: AC<n>`), bound to the canonical
+`AC<n>` identity and declared aliases; a cert-supplied tag never exempts, and a claimed `command`
+backed only by a static source anchor fails ref resolution. A present typed file that fails
+validation writes a non-PASS verdict. The pipeline uses its Markdown cert when the typed file is
+absent, and standalone Markdown remains supported.
 
 **Run status (ADR-044):** terminal states partition into success and failure via an optional
 `failureStates` subset of `terminalStates` (declared per workflow; absent ⇒ today's behavior). Landing
