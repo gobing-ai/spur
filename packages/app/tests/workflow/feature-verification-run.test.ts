@@ -893,3 +893,48 @@ describe('runFeatureVerification — full-gate stage reuse and live progress', (
         expect(launched).toEqual(['bun run lint', 'bun run check-deps']);
     });
 });
+
+describe('runFeatureVerification — waits out another canonical test run', () => {
+    // Failure modes: (1) a stage launches while another session's canonical run holds the
+    // workspace, so run-tests refuses in ~1s and the pass records FAIL without testing anything;
+    // (2) a lock that never releases hangs the pass past its own timeout ceiling.
+    test('a stage launches only after the active canonical run ends', async () => {
+        const events: string[] = [];
+        let busyChecks = 2;
+        const h = harness({
+            waitPollMs: 1,
+            activeCanonicalRun: () => {
+                if (busyChecks-- > 0) {
+                    events.push('busy');
+                    return { pid: 4242, runId: 'run-other' };
+                }
+                return undefined;
+            },
+            launch: async () => {
+                events.push('launch');
+                return { status: 0 };
+            },
+        });
+        const result = await runFeatureVerification(h.input);
+        expect(result.status).toBe('PASS');
+        expect(events).toEqual(['busy', 'busy', 'launch']);
+        expect(readFileSync(result.logPath, 'utf8')).toContain('waiting for canonical test run run-othe');
+    });
+
+    test('a lock that never releases fails as TIMEOUT within the ceiling, without launching', async () => {
+        let launched = false;
+        const h = harness({
+            waitPollMs: 1,
+            timeoutMs: 20,
+            activeCanonicalRun: () => ({ pid: 4242, runId: 'run-other' }),
+            launch: async () => {
+                launched = true;
+                return { status: 0 };
+            },
+        });
+        const result = await runFeatureVerification(h.input);
+        expect(result.status).toBe('FAIL');
+        expect(launched).toBe(false);
+        expect(result.message).toContain('timed out');
+    });
+});

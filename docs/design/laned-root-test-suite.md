@@ -25,6 +25,10 @@ scope: `test:heavy` (feature H162) and the feature-verification receipt policy.
   child under a heartbeat/watchdog (`runSuiteChild`), and, with `--publish-coverage`, certifies
   `.coverage/lcov.info` through `startCanonicalRun` / `certifyCanonicalRun`
   (`packages/app/src/rules/coverage-certification.ts`).
+- One canonical run per workspace: a second `--publish-coverage` launch refuses while another
+  session's run is live. Feature verification waits that run out before each stage, bounded by its own
+  timeout, so a refusal never records FAIL for a suite that did not run
+  (`packages/app/src/workflow/feature-verification-run.ts` `waitForCanonicalRun`).
 - `bunfig.toml` sets per-file `coverageThreshold = { lines = 0.9, functions = 0.9 }`. Bun evaluates it
   inside one process over that process's coverage, so a file exercised by tests in two processes would
   read low in each.

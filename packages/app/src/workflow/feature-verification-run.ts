@@ -20,10 +20,11 @@ import { spawn } from 'node:child_process';
 import { closeSync, mkdirSync, openSync, statSync, writeSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { BuilderConfig } from '@gobing-ai/spur-config';
-import { ArtifactDao, createId } from '@gobing-ai/spur-domain';
+import { ArtifactDao, createId, isProcessAlive } from '@gobing-ai/spur-domain';
 import { DbWorkflowPersistenceAdapter } from '@gobing-ai/ts-dual-workflow-engine';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { resolvePlanningFolders } from '../config/planning-folders';
+import { readCoverageMarker } from '../rules/coverage-certification';
 import { openInlineRunProjectDb } from '../services/inline-run-attribution';
 import { type CheckReceipt, captureGateGitTree, RECEIPT_SCHEMA_VERSION } from '../services/quality-gate';
 import { type ResolvedAction, resolveAction } from '../services/sdlc-actions';
@@ -166,6 +167,10 @@ export interface FeatureVerificationRunInput {
     stallMs?: number;
     /** Overall child timeout ceiling in ms (tests only; default 4h). */
     timeoutMs?: number;
+    /** Another live canonical test run holding the workspace (defaults to the coverage marker + pid probe). */
+    activeCanonicalRun?: (workdir: string) => { pid: number; runId: string } | undefined;
+    /** Poll interval while waiting for that run to finish (tests only; default 15s). */
+    waitPollMs?: number;
     /** Optional progress callback invoked before/after each composite stage (e.g. CLI stderr). */
     onProgress?: (line: string) => void;
 }
@@ -558,6 +563,40 @@ function safeLogSize(logPath: string): number {
     }
 }
 
+function defaultActiveCanonicalRun(workdir: string): { pid: number; runId: string } | undefined {
+    const marker = readCoverageMarker(workdir);
+    return marker?.status === 'pending' && isProcessAlive(marker.pid) ? marker : undefined;
+}
+
+/**
+ * Wait until no other session's canonical test run holds the workspace. Launching while one does
+ * makes `run-tests` refuse in about a second, which would record FAIL for a suite that never ran.
+ * Returns false when the deadline passes first. Runs outside the launcher, so the log-silence
+ * watchdog cannot kill the wait.
+ */
+async function waitForCanonicalRun(
+    input: FeatureVerificationRunInput,
+    deadline: number,
+    logFd: number,
+    onWait: (line: string) => void,
+): Promise<boolean> {
+    const probe = input.activeCanonicalRun ?? defaultActiveCanonicalRun;
+    const pollMs = input.waitPollMs ?? 15_000;
+    let announced = false;
+    for (let active = probe(input.workdir); active !== undefined; active = probe(input.workdir)) {
+        if (!announced) {
+            const line = `waiting for canonical test run ${active.runId.slice(0, 8)} (pid ${active.pid}) to finish`;
+            writeSync(logFd, `${line}\n`);
+            onWait(line);
+            announced = true;
+        }
+        const remainingMs = deadline - Date.now();
+        if (remainingMs <= 0) return false;
+        await new Promise((r) => setTimeout(r, Math.min(pollMs, remainingMs)));
+    }
+    return true;
+}
+
 /** Default async launcher: detached process group + log-silence watchdog + timeout ceiling. */
 const defaultSpawnLauncher: LaunchLike = (command, args, options) =>
     new Promise((resolvePromise) => {
@@ -817,9 +856,12 @@ async function runFeatureVerificationPass(
                 }
                 input.onProgress?.(`${prefix} ...`);
                 const startedAtMs = Date.now();
-                const remainingMs = deadline - startedAtMs;
+                const free = await waitForCanonicalRun(input, deadline, logFd, (l) =>
+                    input.onProgress?.(`${prefix} — ${l}`),
+                );
+                const remainingMs = deadline - Date.now();
                 const result: LaunchResultLike =
-                    remainingMs <= 0
+                    !free || remainingMs <= 0
                         ? { failureReason: 'TIMEOUT' }
                         : await launch(stageSplit.command, stageSplit.leadingArgs, {
                               cwd: input.workdir,
@@ -879,13 +921,19 @@ async function runFeatureVerificationPass(
 
     const logFd = openLog(logPath);
     try {
-        const result = await launch(launchSplit.command, launchSplit.leadingArgs, {
-            cwd: input.workdir,
-            stdio: ['ignore', logFd, logFd],
-            timeout: timeoutMs,
-            stallMs,
-            logPath,
-        });
+        const deadline = Date.now() + timeoutMs;
+        const free = await waitForCanonicalRun(input, deadline, logFd, (l) => input.onProgress?.(l));
+        const remainingMs = deadline - Date.now();
+        const result: LaunchResultLike =
+            !free || remainingMs <= 0
+                ? { failureReason: 'TIMEOUT' }
+                : await launch(launchSplit.command, launchSplit.leadingArgs, {
+                      cwd: input.workdir,
+                      stdio: ['ignore', logFd, logFd],
+                      timeout: remainingMs,
+                      stallMs,
+                      logPath,
+                  });
         const exit = result.status ?? 1;
         const failureReason = result.failureReason;
 
