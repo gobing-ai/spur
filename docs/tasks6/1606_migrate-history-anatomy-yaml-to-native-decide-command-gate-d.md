@@ -4,7 +4,7 @@ name: Migrate history-anatomy.yaml to native decide, command.gate, doctor.probe,
 status: done
 template: feature-impl
 created_at: 2026-12-17T23:12:27.669Z
-updated_at: "2026-12-18T00:05:25.176Z"
+updated_at: "2026-12-18T02:48:52.814Z"
 feature_id: D96
 priority: P1
 tags:
@@ -97,13 +97,13 @@ Rationale: the rescue stays deterministic-first by construction — the writer l
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | config/workflows/history-anatomy.yaml:343, apps/cli/tests/workflow-decision-scan.test.ts:145 |
-| R2 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/workflow-decision-scan.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/workflow/catalog-outcome-wiring.test.ts (PASS) |
-| R3 | MET | config/workflows/history-anatomy.yaml:136, config/workflows/history-anatomy.yaml:502, config/workflows/history-anatomy.yaml:519 |
+| R1 | MET | `config/workflows/history-anatomy.yaml:332`; `apps/cli/tests/workflow-decision-scan.test.ts:199` and :215/:226 passed (rescue only, deterministic FAIL, ambiguous evidence); settlement `packages/app/tests/workflow/catalog-outcome-wiring.test.ts:164` passed. |
+| R2 | MET | `packages/app/tests/workflow/catalog-outcome-wiring.test.ts:209` and :244 passed (bounded gate, target var); `packages/app/tests/services/history-anatomy-cli.test.ts:842` and :871 passed (optional ingestion). |
+| R3 | MET | `packages/app/tests/workflow/catalog-outcome-wiring.test.ts:262` and :281 passed; `config/workflows/history-anatomy.yaml:136`, :479, :483. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/workflow-decision-scan.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/workflow/catalog-outcome-wiring.test.ts (PASS), cd packages/app && bun run typecheck (PASS) |
+| AC1 | MET | test | CLI workflow-decision-scan and app catalog-outcome-wiring/history-anatomy-cli test cases passed this run; all 11 shipped definitions validated successfully (source CLI). |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

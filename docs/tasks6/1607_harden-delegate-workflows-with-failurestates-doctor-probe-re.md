@@ -4,7 +4,7 @@ name: Harden delegate workflows with failureStates, doctor.probe, requiresCapabi
 status: done
 template: feature-impl
 created_at: 2026-12-17T23:12:27.673Z
-updated_at: "2026-12-18T00:07:08.004Z"
+updated_at: "2026-12-18T02:48:53.911Z"
 feature_id: D96
 priority: P1
 tags:
@@ -90,13 +90,13 @@ Rationale: the precheck must be a separate entry state (a soft probe never block
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | config/workflows/delegate-install-sync.yaml:35, config/workflows/delegate-upstream-fix.yaml:37 |
-| R2 | MET | config/workflows/delegate-install-sync.yaml:57, config/workflows/delegate-install-sync.yaml:64, config/workflows/delegate-install-sync.yaml:94, packages/app/src/workflow/capability-preflight.ts:90 |
-| R3 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/workflow/capability-preflight.test.ts tests/workflow/catalog-outcome-wiring.test.ts tests/workflow/delegate-workflow-hardening.test.ts (PASS), cd packages/app && bun run typecheck (PASS) |
+| R1 | MET | `packages/app/tests/workflow/delegate-workflow-hardening.test.ts:48` passed for both workflows. |
+| R2 | MET | `packages/app/tests/workflow/delegate-workflow-hardening.test.ts:57` and :76 passed; `packages/app/tests/workflow/capability-preflight.test.ts:95` and :105 passed. |
+| R3 | MET | `packages/app/tests/workflow/delegate-workflow-hardening.test.ts:88` passed for both workflows; `config/workflows/delegate-install-sync.yaml:145` and `config/workflows/delegate-upstream-fix.yaml:143` bounded gate wiring. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/workflow/capability-preflight.test.ts tests/workflow/catalog-outcome-wiring.test.ts tests/workflow/delegate-workflow-hardening.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/workflow-decision-scan.test.ts (PASS), cd packages/app && bun run typecheck (PASS) |
+| AC1 | MET | test | Both delegate definitions validated with exit 0; delegate-workflow-hardening and capability-preflight test cases passed in current run. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
