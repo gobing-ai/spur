@@ -8,6 +8,88 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.70] - 2026-12-17
+
+### Added
+- support private root-only repositories as release targets (9c155e2b94)
+  <!-- src: apps/cli/src/release-ops.ts:327 · confidence: HIGH -->
+- wire feature and task templates to one config source of truth (36d2e99906)
+  <!-- src: packages/app/src/services/feature-service.ts:1308, config/templates/feature/default.md:28 · confidence: HIGH -->
+- harden workflows and decisions with native actions, capability preflight, and advisories (d1739069c6)
+  <!-- src: packages/app/src/workflow/capability-preflight.ts:11 · confidence: HIGH -->
+- register in-process rule evaluators and drop four permanently disabled rules (532aea5be1)
+  <!-- src: config/rules/quality/coverage-cert.yaml:6 · confidence: HIGH -->
+- auto-warm scheduled projects and catch up missed daily cron ticks (e121f82ef4)
+  <!-- src: apps/server/src/serve.ts:300 · confidence: HIGH -->
+
+### Fixed
+- render feature template tokens without a sentinel collision (0684ed2378)
+  <!-- src: packages/app/src/services/feature-service.ts:139 · confidence: HIGH -->
+- drop the legacy type key from all six task template frontmatters (2f82dc16c9)
+  <!-- src: config/templates/task/standard.md:6, apps/cli/tests/templates/ac-guidance-consistency.test.ts:70 · confidence: HIGH -->
+- skip already-staged deletions when commit-guard stages its paths (0e9234c14e)
+  <!-- src: packages/app/src/workflow/commit-guard.ts:265 · confidence: HIGH -->
+- stage already-staged deletions safely in commit-guard (da25533010)
+  <!-- src: packages/app/src/workflow/commit-guard.ts:265 · confidence: HIGH -->
+- skip run records for dry-run rows in persist-out (f1b849d978)
+  <!-- src: packages/app/src/services/worktree-persist.ts:388, packages/domain/src/dao/run-transfer.ts:226 · confidence: HIGH -->
+- carry worktree wrap learnings into the invoking tree's memory ledger (12e7a0f651)
+  <!-- src: packages/app/src/services/worktree-persist.ts:588 · confidence: HIGH -->
+- hash JSON evidence in DecisionService and substitute WBS in pipeline-eval fixtures (5f469ecdc8)
+  <!-- src: packages/app/src/decision/decision-service.ts:798, packages/app/src/workflow/pipeline-eval.ts:804 · confidence: HIGH -->
+- set idleTimeout 0 on the project server for SSE streams (6c1aa4ac5d)
+  <!-- src: apps/server/src/serve.ts:1551 · confidence: HIGH -->
+- retire the process-global rpc-client mock.module in web tests (a80fb73301)
+  <!-- src: apps/web/tests/test-helpers/rpc-client-mock.ts:10 · confidence: HIGH -->
+- scrub inherited SPUR_* env from the anonymous MCP probe fixture (136ec5222d)
+  <!-- src: apps/cli/tests/commands/mcp.test.ts:349 · confidence: HIGH -->
+
+### Changed
+- consolidate task-pipeline precheck shell steps and fail hard on reactivation errors (10f100177c)
+  <!-- src: config/workflows/task-pipeline.yaml:251 · confidence: HIGH -->
+- add catalog-outcome-wiring test to the direct test lane (cc88fc07f2)
+  <!-- src: config/test-lanes.json:418 · confidence: HIGH -->
+- clean stale rule excludes, sync decision outcomeMap, and align templates/docs (97b0d534e5)
+  <!-- src: config/decisions/gates.yaml:4 · confidence: HIGH -->
+- record F98 feature close-out writes (4aad3789b8)
+- match new MCP resource read rows by id in mcp-e2e (9da55cfff0)
+  <!-- src: apps/server/tests/mcp-e2e.test.ts:573 · confidence: HIGH -->
+- isolate projects clean-suspects root from the live workspace (20f0c5df38)
+  <!-- src: apps/cli/tests/commands/projects-prefix.test.ts:212 · confidence: HIGH -->
+- flush the system event tap before MCP tool assertions (c8327172ba)
+  <!-- src: apps/server/tests/mcp-e2e.test.ts:518 · confidence: HIGH -->
+- align task-pipeline structure tests with D96 changes (1ac27b67cf)
+  <!-- src: plugins/sp/tests/task-pipeline-resilience.test.ts:362 · confidence: HIGH -->
+- escape literal template placeholders so biome passes (2da48b7614)
+  <!-- src: packages/app/tests/workflow/catalog-outcome-wiring.test.ts:229 · confidence: HIGH -->
+- document scheduler misfire reconciliation types (e5412b84ed)
+  <!-- src: apps/server/src/serve.ts:284 · confidence: HIGH -->
+- document the live artifact consumer refusal in the batch report (498b44be80)
+  <!-- src: plugins/sp/skills/spur-dev/references/execution-batch-report.md:140 · confidence: HIGH -->
+- state the executable AC evidence rule in super-reviewer (94215b6d0f)
+  <!-- src: plugins/sp/agents/super-reviewer.md:140 · confidence: HIGH -->
+- refresh verification evidence for 1606-1609 (dc1a45e8cd)
+- refresh verification evidence for 1613 and 1614 (5dd9c0fb82)
+- drop volatile generatedAt from the 1618 evidence report (7e456deab2)
+- harden 1617/1618 evidence checks and refresh task records (572c176edb)
+  <!-- src: docs/reports/1617-native-skill-pilot/verify.py:65 · confidence: HIGH -->
+- refresh A22 task evidence and move the scheduler doc comment (c336d828c4)
+  <!-- src: apps/server/src/serve.ts:300 · confidence: HIGH -->
+- sync rules doc surface and 1610/1611 evidence (b10e6b5eb3)
+  <!-- src: docs/help/cmd_rule.md:126 · confidence: HIGH -->
+- runall 1617/1618 batch report writes (c46b1bcec9)
+- refine tasks 1617-1618 (99f810072c)
+- correct task 1610 env-var file target (481fa6f8c5)
+- add feature I651 and tasks 1617-1618 (6bd14dbcc7)
+- refine tasks 1606-1616 and cancel 1612 (c29a741a93)
+- add features D96, C4, F98, A22 and tasks 1606-1616 (d609b9bab9)
+- refresh CHANGELOG.md src anchors and one confidence level (5cbeac9585)
+- mark G762 done after task 1579 landed (497f14c1fa)
+
+### Other
+- merge D96 workflow hardening into main (b216bbb8c3)
+- merge A22 scheduler catch-up into main (3dfeba0111)
+
 ## [0.4.69] - 2026-12-16
 
 ### Fixed
