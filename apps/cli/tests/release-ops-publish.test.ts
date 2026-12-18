@@ -91,6 +91,19 @@ describe('findMarketplaceVersionDriftFrom (0500 R6)', () => {
 });
 
 describe('checkVersionDrift (spur builder bump-ver --check)', () => {
+    test('private root-only repository checks its own version without workspace metadata', async () => {
+        const root = join(tmpdir(), `spur-root-release-${crypto.randomUUID()}`);
+        roots.push(root);
+        writeJson(join(root, 'package.json'), { name: 'bot-workspace', private: true, version: '0.0.0' });
+        const result = capture();
+        expect(await checkVersionDrift(undefined, root, result.output)).toBe(0);
+        writeJson(join(root, '.claude-plugin/marketplace.json'), {
+            plugins: [{ name: 'root-plugin', version: '1.0.0' }],
+        });
+        expect(await checkVersionDrift(undefined, root, result.output)).toBe(1);
+        expect(result.errors[0]).toContain('package is 0.0.0');
+    });
+
     test('this repository: marketplace and plugin versions match the CLI package', async () => {
         const { output, errors } = capture();
         expect(await checkVersionDrift('spur', REPO_ROOT, output)).toBe(0);

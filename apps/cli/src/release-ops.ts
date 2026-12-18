@@ -29,6 +29,7 @@ const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z-.]+)?(?:\+[0-9A-Za-z-.]+)?$/;
 interface ReleaseConfig {
     packageDir: string;
     packageName: string;
+    privateRootPackage: boolean;
     /** Optional source file whose version constant must be rewritten alongside package.json. */
     versionSourceFile?: string;
     /** Identifier carrying the version in `versionSourceFile` (default `binaryVersion`). */
@@ -64,6 +65,7 @@ interface ReleaseContext {
 
 /** The git tag that, when pushed, triggers the publish workflow. */
 function releaseTag(config: ReleaseConfig, version: string): string {
+    if (config.packageDir === '.') return `v${version}`;
     return `${config.packageName}${config.tagVersionSeparator}${version}`;
 }
 
@@ -274,7 +276,7 @@ function rootWorkspaceGlobs(repoRoot: string): string[] {
     }
     if (root === null || typeof root !== 'object') return [];
     const raw: unknown = (root as Record<string, unknown>).workspaces;
-    const rawPackages = (raw as Record<string, unknown>).packages;
+    const rawPackages = (raw as Record<string, unknown> | null | undefined)?.packages;
     const list: unknown[] = Array.isArray(raw) ? raw : Array.isArray(rawPackages) ? rawPackages : [];
     return list.filter((g): g is string => typeof g === 'string');
 }
@@ -321,6 +323,14 @@ async function releaseContext(
             manifest,
         });
     }
+    if (
+        rootManifest.workspaces === undefined &&
+        typeof rootManifest.name === 'string' &&
+        typeof rootManifest.version === 'string' &&
+        SEMVER.test(rootManifest.version)
+    ) {
+        workspaces.push({ dir: '.', name: rootName, version: rootManifest.version, manifest: rootManifest });
+    }
 
     const shortName = (name: string): string => name.split('/').pop() ?? name;
     const versionCarriers = parseVersionCarriers(bumpVerConfig.versionCarriers);
@@ -332,6 +342,7 @@ async function releaseContext(
         packages.set(shortName(ws.name), {
             packageDir: ws.dir,
             packageName: ws.name,
+            privateRootPackage: ws.dir === '.' && ws.manifest.private === true,
             versionSourceFile,
             versionLiteralIdentifier: versionSourceFile === undefined ? undefined : probe.identifier,
             tagVersionSeparator: bumpVerConfig.tagVersionSeparator,
@@ -610,7 +621,7 @@ async function bumpVersion(
     const branch = await assertCleanTreeOnBranch(ctx);
     await assertTagFree(ctx, config, tag, version, output);
 
-    await assertNpmVersionFree(ctx.repoRoot, config.packageName, version);
+    if (!config.privateRootPackage) await assertNpmVersionFree(ctx.repoRoot, config.packageName, version);
     await assertPluginInstallable(ctx, output);
     const manifestPath = join(ctx.repoRoot, config.packageDir, 'package.json');
     const manifest = await readJson(manifestPath);
@@ -705,7 +716,7 @@ async function bumpAll(
         }
     }
     for (const config of configs) {
-        await assertNpmVersionFree(ctx.repoRoot, config.packageName, version);
+        if (!config.privateRootPackage) await assertNpmVersionFree(ctx.repoRoot, config.packageName, version);
     }
 
     // Bump all manifests in one pass.

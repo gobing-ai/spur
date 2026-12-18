@@ -233,6 +233,10 @@ further `spur-dev` → public-noun promotion requires its own consent-gate entry
   on origin.
 - `drop-tags --all <version> [--remote]` — drop the per-package + aggregate tags.
 
+A named, versioned root package without `workspaces` is the single release target. Version
+checks, bumps, and tag removal use its root `package.json`; private root packages skip npm
+version reservation checks. Root-only releases use annotated `v<version>` tags and the normal Git safeguards.
+
 Package ids are unscoped short names (`@gobing-ai/spur` → `spur`). Unknown ids, invalid semver, a
 dirty tree, a detached HEAD, or an existing local/origin tag abort with exit 1 and usage text
 (`releaseUsage`). Before any manifest mutation `bump-ver` runs the plugin-install-smoke gate

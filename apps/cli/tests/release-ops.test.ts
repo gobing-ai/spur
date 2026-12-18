@@ -94,6 +94,23 @@ afterAll(() => {
 });
 
 describe('builder bump-ver', () => {
+    test('bumps and drops the release tag for a private root-only project', async () => {
+        const { repo } = mkRepo();
+        writeFileSync(
+            join(repo, 'package.json'),
+            JSON.stringify({ name: 'bot-workspace', private: true, version: '0.0.0' }),
+        );
+        sh(repo, ['git', 'add', 'package.json']);
+        sh(repo, ['git', 'commit', '-m', 'root package']);
+        await bumpVer(['1.0.0'], repo);
+        expect((await Bun.file(join(repo, 'package.json')).json()).version).toBe('1.0.0');
+        expect((await Bun.file(join(repo, 'pkgs/lib/package.json')).json()).version).toBe('0.1.0');
+        expect(localTags(repo)).toEqual(['v1.0.0']);
+        expect(sh(repo, ['git', 'cat-file', '-t', 'v1.0.0'])).toBe('tag');
+        await dropTags(['1.0.0'], repo);
+        expect(localTags(repo)).toEqual([]);
+    });
+
     test('plugin-install-smoke failure aborts the bump before any mutation', async () => {
         const { repo } = mkRepo();
         mkdirSync(join(repo, 'scripts', 'commands'), { recursive: true });

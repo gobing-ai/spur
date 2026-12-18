@@ -161,6 +161,8 @@ See [contract detail](design/cli-contracts.md#spur-init---name-name---force---mi
 
 #### `spur builder bump-ver <package-id|--all> <version> [--push]` · `spur builder drop-tags <package-id|--all> <version> [--remote]`
 
+Named, versioned root-only repositories are supported as single-package release targets.
+
 See [contract detail](design/cli-contracts.md#spur-builder-bump-ver-package-id--all-version---push--spur-builder-drop-tags-package-id--all-version---remote).
 
 #### `spur agent run <prompt> [--agent <name>] [--spec <id>] [--continue] [--model <name>] [--mode <mode>] [--cwd <path>] [--drain] [--json]`
