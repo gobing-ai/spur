@@ -24,6 +24,7 @@ export const SPUR_ENV_VARS = {
     mcpNamespace: 'SPUR_MCP_NAMESPACE',
     gatewayPort: 'SPUR_GATEWAY_PORT',
     gatewayAllowedHosts: 'SPUR_GATEWAY_ALLOWED_HOSTS',
+    requireCoverageCert: 'SPUR_REQUIRE_COVERAGE_CERT',
 } as const;
 
 /** Valid MCP project namespace grammar: 2–16 lowercase alphanumeric characters starting with a letter. */

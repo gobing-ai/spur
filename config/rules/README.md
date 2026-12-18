@@ -10,7 +10,7 @@ local `.spur/rules` (symlinked here in this repo) → global (`SPUR_GLOBAL_RULES
 | Category | Dir | Purpose |
 |---|---|---|
 | `typescript` | `typescript/` | TypeScript tooling, output boundaries, biome/eslint-suppression ban, test-mock hygiene |
-| `strict` | `strict/` | Strict runtime, HTTP, and structural boundaries (included in `recommended-pre-check`; also runnable via `strict-check`) |
+| `strict` | `strict/` | Strict runtime and HTTP boundaries (included in `recommended-pre-check`; also runnable via `strict-check`) |
 | `boundary` | `boundary/` | Architectural boundaries (DAO, config-loading, env-var hygiene, planning-folder, plugin-standalone, runtime-path, script-placement, test-subpath, transition-shims) |
 | `structure` | `structure/` | File layout, protected files, no focused/skipped tests |
 | `quality` | `quality/` | Post-test gates (coverage) |

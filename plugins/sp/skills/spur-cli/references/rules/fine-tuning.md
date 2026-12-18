@@ -112,7 +112,7 @@ overrides:              # re-tune an inherited rule without forking it
 | ------ | ----- | ------------- |
 | `recommended-pre-check` | inner loop, before tests | Fast: style, boundaries, structure. No coverage (no lcov yet). |
 | `recommended-post-check` | after tests | Adds `coverage-gate` (needs `.coverage/lcov.info`) + export docs + CLI surface. |
-| `strict-check` | optional deep audit | Hardened runtime/http/rule-file structural boundaries. |
+| `strict-check` | optional deep audit | Hardened runtime/HTTP boundaries. |
 | `rg-migration` | on-demand, transitional | Meta-rule guarding `rg` patterns against ripgrep-incompatible constructs. |
 
 **Gate ordering rationale (not arbitrary):** cheap, always-available checks run first (pre-check);
@@ -144,5 +144,5 @@ spur rule list --preset recommended-pre-check --json   # the resolved rule set f
   retire it — a noisy rule erodes trust in the whole gate.
 - **Link intent to decisions.** `description` carries the one-line why; reference the governing ADR
   so a future maintainer (human or agent) understands the rule before changing it.
-- **Meta-rules keep the catalog honest.** `rg-migration` and the `strict/rule-files-structural`
-  rules validate the rule files themselves — rule governance as code.
+- **Meta-rules keep the catalog honest.** The `rg-migration` preset validates the rule files
+  themselves — rule governance as code.

@@ -2,9 +2,9 @@
 doc: 00_ADR
 owns: WHY — lasting architectural choices, context and tradeoffs
 authority: authoritative
-version: 1.83.0
+version: 1.84.0
 owner: Robin Min
-updated_at: 2026-12-14
+updated_at: 2026-12-17
 read_before: any structural change; before diverging from a decision
 edit_rules: 99 §6.1
 sync: [T1, T2]
@@ -2193,7 +2193,7 @@ boundary is now a green gate receipt for the tree plus one reviewer verdict.
 
 ## ADR-130: Spur Logic Lives in the CLI; Plugin Scripts, Hooks and Lib Are Thin Glue
 
-- **Status:** Accepted · **Date:** 2026-09-28 · **Feature:** A9 · **Amended:** 2026-10-11, 2026-10-15, 2026-10-16, 2026-10-21, 2026-11-16, 2026-11-19
+- **Status:** Accepted · **Date:** 2026-09-28 · **Feature:** A9 · **Amended:** 2026-10-11, 2026-10-15, 2026-10-16, 2026-10-21, 2026-11-16, 2026-11-19, 2026-12-17
 - **Historical reading (2026-10-16; self-dev row revised below on 2026-11-16):** Classify by responsibility before path or size. Every script surface has one owner:
 
   | Surface | Owns | Never holds |
@@ -2220,6 +2220,7 @@ boundary is now a green gate receipt for the tree plus one reviewer verdict.
 - **Amendment (2026-10-15 · tasks 1211–1213, hook-only):** Every non-hook plugin script was absorbed into existing CLI nouns; the generated lib bundles, `.mjs` twins, `config/plugin-scripts.json`, the script-root resolver, `spur-bin.ts` and the placement baseline were deleted. Why: each absorbed script had been a second implementation and a second installed contract, and the bundles exposed app/DB code inside the plugin. A skill helper that would justify a script is an unapproved CLI surface instead.
 - **Amendment (2026-10-16 · consolidation):** Added the current reading and extended the DB boundary to `scripts/commands`. Why: the register still described skill scripts, lib bundles and `spur-bin.ts` as legal, so it licensed the pattern the 2026-10-15 cleanup removed; and repo tooling had no DB check, so raw SQL analytics sat outside `packages/domain` (the one DB owner, ADR-011). Rejected: a per-file allowlist (a baseline by another name).
 - **Amendment (2026-10-21 · staged lib location):** The 2026-10-15 clause "install stages only `scripts/` (with `lib/` beside it)" is superseded on the superskill side: install now stages `lib/` **inside** the plugin's staged root (`.agents/scripts/sp/lib/`) and retargets an entry's `../../lib/…` to `../lib/…`, because the staged tree drops the `scripts/` level. Why: a shared `.agents/scripts/lib/` leaf can collide between lib-shipping plugins, is written by overlay copy (so files a newer plugin version dropped survive as stale residue), and takes a hand symlink or stray file there as a fatal install error. Nothing in `plugins/sp` changes: `scripts/hooks/<id>.ts` keeps its `../../lib/…` import, which is correct for the plugin tree and correct for native targets, and stays the one path every target resolves. Rejected: shipping self-contained bundled hook entries (regenerates generated twins ADR-130 retired) and keeping the shared leaf behind an ownership manifest. Older superskill builds keep staging the shared leaf and need no plugin change.
+- **Amendment (2026-12-17 · task 1610):** The 2026-11-19 clause “repository checks reach shipped presets through `spur` verbs via the `exit-code` evaluator until a native `ts-rule-engine` evaluator is justified” is superseded for `coverage-cert` and `transition-shims`: Spur registers in-process `RuleEvaluator`s for them on `RuleService`'s `RuleEngine`, delegating to its existing `packages/app` check owners, so a preset run emits structured findings with no `sh -c` or nested-CLI spawn. `ts-rule-engine` is unchanged, the hidden `spur rule check-coverage-cert` and `check-shims` verbs stay for standalone/CI callers, and other repository checks keep the `exit-code` route. **Why:** each preset run paid a subprocess boot per rule and Spur's own `test-post-check` executed certification twice. **Rejected:** keeping the spawn route; adding evaluator types upstream in `ts-rule-engine` (cross-repo release).
 
 ## ADR-131: Completed Run Scratch Is Disposable; Lasting Records Have Durable Owners
 

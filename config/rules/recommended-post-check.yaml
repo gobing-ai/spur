@@ -1,10 +1,15 @@
-# Recommended post-check preset — coverage gate and exported-symbol docs.
+# Recommended post-check preset — coverage certification, coverage gate and exported-symbol docs.
 # Use with: spur rule run --preset recommended-post-check --fail-on warning
 #
-# Runs AFTER tests (test-post-check). Enforces the coverage gate on
-# fresh .coverage/lcov.info output from bun test --coverage, checks exported
-# declarations for TSDoc comments. All other rules (typescript, structure,
-# boundary, surface) run in pre-check.
+# Runs AFTER tests (test-post-check). Validates the coverage certification precondition on fresh
+# .coverage/lcov.info output from a canonical run, enforces the per-file coverage gate, and checks
+# exported declarations for TSDoc comments. All other rules (typescript, structure, boundary,
+# surface, ui, strict) run in pre-check.
+#
+# The entries are listed explicitly instead of extending the `quality` category so the certification
+# precondition always evaluates before the coverage gate (task 1610).
 name: recommended-post-check
 extends:
-  - quality
+  - quality/coverage-cert
+  - quality/coverage-gate
+  - quality/tsdoc-exports

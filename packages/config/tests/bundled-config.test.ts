@@ -84,7 +84,7 @@ describe('bundled-config', () => {
         const files = listBundledProjectSeedFiles();
         // Full rule tree (not just presets) — monorepo .spur/rules symlink parity.
         // Rules stay per-project: they resolve against project folder structure.
-        expect(files).toContain('rules/typescript/no-debugger.yaml');
+        expect(files).toContain('rules/typescript/no-biome-suppressions.yaml');
         expect(files).toContain('rules/boundary/dao-boundary.yaml');
         expect(files).toContain('tasks/section-matrix.yaml');
     });

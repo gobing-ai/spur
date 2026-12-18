@@ -267,6 +267,10 @@
                 "reason": "direct"
             },
             {
+                "path": "packages/app/tests/rules/builtin-evaluators.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "packages/app/tests/rules/coverage-certification.test.ts",
                 "reason": "direct"
             },

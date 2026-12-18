@@ -104,6 +104,7 @@ Set by `spur rule certify-coverage` for the command it spawns; a child reads it 
 | `SPUR_EVAL_PIPELINE_ACTIVE` | scripts (`eval-pipeline`) | Mark an eval-pipeline invocation |
 | `SPUR_CLI_PATH` | packages/app (project start) | Explicit CLI path for spawned children |
 | `SPUR_HISTORY_REFRESH_CONTEXT` | packages/app (history refresh service) | Serialized per-child refresh context for isolated history workers |
+| `SPUR_REQUIRE_COVERAGE_CERT` | packages/app (`coverage-cert` rule evaluator) | `1` → a missing `.coverage/coverage-certification.json` fails the rule instead of SKIPping (Spur's own `test-post-check`); unset → a missing marker SKIPs |
 
 ## Parent → child (set by `spur` for spawned processes)
 

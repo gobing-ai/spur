@@ -208,7 +208,7 @@ feature-verification pass (`spur feature verify`), leaving `spur-check` task-loc
 | `lint` (biome + typecheck) | the workspaces and standalone `scripts/` and `plugins/sp/` TypeScript trees compile and are formatted | task-local (violated by the diff that breaks it) |
 | `test-pre-check` (rule preset) | source respects the typescript/structure/boundary/surface/ui/strict rules | task-local (violated by the diff that introduces the pattern) |
 | `test` (`bun test`) | each package's tests pass | task-local, **except** repo-wide test files relocated to `repo-wide-tests/` (e.g. `adr-supersession.test.ts`, which diffs `docs/00_ADR.md` against HEAD and fires on a sibling's uncommitted ADR addition) |
-| `test-post-check` (`tsdoc-exports` + `coverage-gate`) | exported symbols are documented; per-file line coverage ≥ 90% | task-local for `tsdoc-exports`; the `coverage-gate` is repo-wide in principle but inert in the per-task gate (no lcov unless `test:coverage` ran) and only fires in the deliberate `:full`/`check` chain, which is not the per-task pipeline |
+| `test-post-check` (`coverage-cert` + `tsdoc-exports` + `coverage-gate`) | exported symbols are documented; per-file line coverage ≥ 90% | task-local for `tsdoc-exports`; the `coverage-gate` is repo-wide in principle but inert in the per-task gate (no lcov unless `test:coverage` ran) and only fires in the deliberate `:full`/`check` chain, which is not the per-task pipeline |
 
 No check is authored by the split — the repo-wide set is relocated into `spur-check-feature`, and the
 repo-wide test file moves to `repo-wide-tests/` unchanged except its repo-root anchor.

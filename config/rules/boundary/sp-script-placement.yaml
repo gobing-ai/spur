@@ -1,7 +1,6 @@
 # [boundary] ADR-130 script placement contract (task 1000). Runs the fast
 # --placement-only mode of the relocated script-contract-check on every
-# recommended-pre-check; SKIPs outside the Spur source repo (same pattern as
-# strict/rule-files-structural.yaml SKIP on missing yq). The full hook-only
+# recommended-pre-check; SKIPs outside the Spur source repo. The full hook-only
 # layout check (the repository script-contract gate) stays in spur-check-feature.
 rules:
   - id: sp-script-placement

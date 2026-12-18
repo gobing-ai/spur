@@ -558,9 +558,13 @@ test('entrypoint wiring pins the canonical route and post-check provenance first
     for (const nonCanonical of ['test:heavy', 'test-repo-wide']) {
         expect(pkg.scripts[nonCanonical]).not.toContain('--publish-coverage');
     }
+    // Task 1610: one rule run carries the certification precondition (fail-closed via
+    // SPUR_REQUIRE_COVERAGE_CERT=1) and stops before the coverage gate on a certification error.
     const postCheck = pkg.scripts['test-post-check'];
-    expect(postCheck.startsWith('bun run apps/cli/src/index.ts rule check-coverage-cert &&')).toBe(true);
-    expect(postCheck).toContain('rule run');
+    expect(postCheck).toBe(
+        'SPUR_REQUIRE_COVERAGE_CERT=1 bun run apps/cli/src/index.ts rule run --preset recommended-post-check --fail-on warning --stop-on-first error --no-logo',
+    );
+    expect(postCheck).not.toContain('check-coverage-cert');
 });
 
 describe('run-tests watchdog — a blocked child cannot hang the gate (task 1265 session finding)', () => {

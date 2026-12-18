@@ -23,11 +23,13 @@ import {
     loadRuleFile,
     RuleEngine,
     type RuleEngineEvents,
+    type RuleEngineOptions,
     type RuleEngineResult,
 } from '@gobing-ai/ts-rule-engine';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { configuredSecretValues, redactAndBound } from '../observability/agent-execution';
 import { toEnvelopeJson } from '../output/envelope';
+import { coverageCertEvaluator, transitionShimsEvaluator } from '../rules/builtin-evaluators';
 import {
     type SystemEventAction,
     type SystemEventProjectContext,
@@ -315,6 +317,18 @@ interface RuleSourceLayer {
 }
 
 /**
+ * Build a RuleEngine with Spur's in-process evaluators registered, so the shipped
+ * `coverage-cert` and `transition-shims` rules run inside the current process instead of
+ * spawning a nested `spur rule ...` child (task 1610).
+ */
+export function createRuleEngine(options?: RuleEngineOptions): RuleEngine {
+    const engine = new RuleEngine(options);
+    engine.registerEvaluator('coverage-cert', coverageCertEvaluator);
+    engine.registerEvaluator('transition-shims', transitionShimsEvaluator);
+    return engine;
+}
+
+/**
  * Application-layer service encapsulating all rule evaluation, validation, and
  * listing logic. Thin CLI wrappers in apps/cli/src/commands/rule.ts delegate
  * flag parsing and output formatting to this class.
@@ -379,7 +393,7 @@ export class RuleService {
             fileSystem: ruleFs,
             events: ruleEvents,
         };
-        const engine = new RuleEngine(engineOptions);
+        const engine = createRuleEngine(engineOptions);
         let result: RuleEngineResult;
         if (verbose && !json) {
             const [engineResult, enabled] = await this.evaluateVerbose(
@@ -401,7 +415,7 @@ export class RuleService {
         // Apply fixes when fixMode='auto' and fixes were collected.
         let applied: FixApplicationResult | undefined;
         if (fixMode === 'auto' && result.fixes.length > 0) {
-            applied = await new RuleEngine({ fileSystem: this.context.fs }).applyFixes(
+            applied = await createRuleEngine({ fileSystem: this.context.fs }).applyFixes(
                 this.context.cwd,
                 result.fixes,
                 dryRun,

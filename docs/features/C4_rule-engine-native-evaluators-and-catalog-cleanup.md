@@ -2,11 +2,11 @@
 schema_version: 1
 id: "C4"
 name: "Rule engine native evaluators and catalog cleanup"
-status: backlog
+status: verifying
 priority: P1
 tags: []
 created_at: "2026-12-17T23:10:28.648Z"
-updated_at: "2026-12-17T23:11:19.008Z"
+updated_at: "2026-12-18T00:23:02.874Z"
 ---
 
 # C4: Rule engine native evaluators and catalog cleanup
@@ -73,10 +73,14 @@ Feature: Rule engine native evaluators and catalog cleanup
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 1612 | Upgrade syntax-matching rg rules to sg AST or forbidden-import evaluators | cancelled |
-| 1610 | Register in-process coverage-cert and transition-shims evaluators in RuleService | todo |
-| 1611 | Remove four permanently disabled rules and refresh rule-validate-preset baseline | todo |
+| 1610 | Register in-process coverage-cert and transition-shims evaluators in RuleService | done |
+| 1611 | Remove four permanently disabled rules and refresh rule-validate-preset baseline | done |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-18T00:06:46.647Z backlog → active (system)
+- 2026-12-18T00:23:02.874Z active → verifying (system)
+

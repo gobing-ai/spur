@@ -2,10 +2,10 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.96.0
+version: 1.97.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
-updated_at: 2026-12-12
+updated_at: 2026-12-17
 read_before: cross-module, seam, or schema work
 edit_rules: 99 §6.4
 sync: [T1]
@@ -239,7 +239,10 @@ never enter `packages/contracts`.
 A constraint rule declares an id, severity, target paths, an evaluator, options, and a message.
 `RuleEngine.evaluate(rules, cwd)` returns findings; `RuleService` (packages/app) mediates; the
 CLI owns exit-code policy. Presets compose via `loadPresetRules`; ad-hoc files via `loadRuleFile`;
-formatters are host-registered. Runs persist through the engine's `RulePersistenceAdapter`
+formatters are host-registered. `RuleService` registers Spur's in-process evaluators
+(`coverage-cert`, `transition-shims`) on the engine, so those shipped preset rules emit structured
+findings without spawning a nested CLI; other repository checks reach their `spur` verb through the
+`exit-code` evaluator. Runs persist through the engine's `RulePersistenceAdapter`
 (Spur's `DbRulePersistenceAdapter` over ts-db), powering `spur rule trace`. Rules are
 configuration — adding one edits YAML, not code. Flags and surface: `04 §1.1`.
 

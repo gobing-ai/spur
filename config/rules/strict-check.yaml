@@ -11,8 +11,8 @@
 # is named differently to avoid a name↔category collision).
 name: strict-check
 description: >
-  Opt-in boundary hygiene: HTTP-client centralization, runtime fs/spawn seams,
-  and local rule-file structural validation. Included in recommended-pre-check;
+  Opt-in boundary hygiene: HTTP-client centralization and runtime fs/spawn seams.
+  Included in recommended-pre-check;
   this preset selects the strict/ category alone.
 extends:
   - strict

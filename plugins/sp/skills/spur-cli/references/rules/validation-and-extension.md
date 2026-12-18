@@ -13,9 +13,9 @@ see_also:
 validate a rule you authored or edited before wiring it into a gate.
 
 ```bash
-spur rule validate .spur/rules/typescript/no-debugger.yaml --json   # validate a file
-spur rule validate --preset strict-check --json                     # validate a preset
-spur rule validate <path> --no-schema --json                        # skip $schema ref, Zod only
+spur rule validate .spur/rules/typescript/no-biome-suppressions.yaml --json # validate a file
+spur rule validate --preset strict-check --json                             # validate a preset
+spur rule validate <path> --no-schema --json                                # skip $schema ref, Zod only
 ```
 
 What it catches:
@@ -34,13 +34,12 @@ parse error.
 
 ### Meta-rules: validating the catalog itself
 
-Beyond per-file validation, rules can validate the *rule catalog*. Spur ships two:
+Beyond per-file validation, rules can validate the *rule catalog*. Spur ships one:
 
 - `rg-evaluator-patterns-are-ripgrep-dialect` (`rg-migration` preset) — fails if any `type: rg` rule
   uses lookbehind/backreferences ripgrep can't compile.
-- `strict/rule-files-structural` — structural integrity of the rule YAML files.
 
-Run them as a second-order gate after editing rules:
+Run it as a second-order gate after editing rules:
 
 ```bash
 spur rule run --preset rg-migration --fail-on error --json

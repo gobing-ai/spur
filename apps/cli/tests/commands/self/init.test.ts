@@ -74,7 +74,7 @@ describe('init command', () => {
 
         // Nested rule categories (full tree). Rules stay per-project by operator
         // ruling — they resolve against project folder structure (A4).
-        expect(existsSync(join(cwd, '.spur', 'rules', 'typescript', 'no-debugger.yaml'))).toBe(true);
+        expect(existsSync(join(cwd, '.spur', 'rules', 'typescript', 'no-biome-suppressions.yaml'))).toBe(true);
         expect(existsSync(join(cwd, '.spur', 'rules', 'boundary', 'dao-boundary.yaml'))).toBe(true);
         expect(existsSync(join(cwd, '.spur', 'rules', 'quality', 'coverage-gate.yaml'))).toBe(true);
         // The remapped manifest path is the LIVE template copy — loadTemplateBodies

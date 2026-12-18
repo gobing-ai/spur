@@ -3,7 +3,7 @@ kind: design
 title: Downstream-usable tooling absorption
 status: implemented
 created_at: 2026-11-19
-updated_at: 2026-12-01
+updated_at: 2026-12-17
 related: [A94, A93, A92, docs/00_ADR.md, docs/design/concrete-spur-self.md, docs/design/sdlc-actions.md, docs/design/harness-surface-governance.md]
 tags: [contract, A94, cli, builder, rule, workflow, agent]
 ---
@@ -67,7 +67,7 @@ Byte-equivalence with the pre-migration route is the acceptance proof (AC R3). `
 - **Surface shape (operator rule, 2026-11-20):** every new A94 command is exactly `spur <noun> <verb>`. That means no nested subcommand group and no flag that switches the verb to a different operation. A second operation gets a composed verb (`<action>-<object>`, e.g. `doctor-hosts`, `check-coverage-cert`, `promote-check`). Flags only parameterize the one operation (`--json`, `--out`, `--lcov`, `--dry-run`). Positional operands are allowed. Existing commands that break the rule are out of scope here and are not copied.
 - **Scope config:** a new `builder.dependencyScope: string[]` (globs; default `[]`, which skips linked-package checks). Spur's own config sets `['@gobing-ai/*']`. The hardcoded scope is removed.
 - **Spur-package verbs** (`bundle-*`, `emit-*`, `build-cli`, `build-server`) resolve a Spur source root with `resolveSourceRoot`. Any other root exits 1 with the existing `runVerb` error `not a Spur source checkout: <marker> is missing (pass --source-root <dir>)` (`packages/app/src/builder/compile.ts:69`). There is one exit contract per noun. The 0/1/2 split below applies to check verbs only. A generic verb never guesses Spur paths.
-- **Check verbs** (`builder check-deps`, `rule check-shims`, `rule check-coverage-cert`) exit 0 on pass, 1 on findings and 2 on usage errors. `--json` emits the standard findings envelope. Shipped presets reach them through the existing `exit-code` evaluator, so `ts-rule-engine` is unchanged. Promoting them to native evaluator types is deferred: that is a released-package change in ts-libs.
+- **Check verbs** (`builder check-deps`, `rule check-shims`, `rule check-coverage-cert`) exit 0 on pass, 1 on findings and 2 on usage errors. `--json` emits the standard findings envelope. Since task 1610 the shipped `coverage-cert` and `transition-shims` rules evaluate in-process through evaluators registered on `RuleService`'s `RuleEngine`, so `ts-rule-engine` is unchanged and no nested CLI is spawned; the hidden verbs remain for standalone/CI callers.
 - **`builder.actions` parallel form:** `{ parallel: string[], graceMs?: number }`. It runs each entry (≥2 shell commands, never action names) in its own process group. SIGINT, SIGTERM or SIGHUP, the first child exit, or a spawn error triggers one shutdown: SIGTERM to every owned group, an unconditional `graceMs` wait (default 3000), then SIGKILL and exit. The exit code is the first-exiting child's code, or `128+signo` for a received signal, or 1 for a spawn error. This matches `dev-all.ts:23-48` (refine correction 2026-11-20). Composite (sequential) actions are unchanged. This is a config-schema change with a consumer (`self exec`), so `sdlc-actions.md` §reserved needs it.
 - **`workflow eval`** keeps the `eval-pipeline` record shape (`wbs, pipeline, verdict, gateOutcomes[], artifactsWritten[], tokenCost, wallClockMs, exitCode`, runCount/variance). Fixture task ids stay in a reserved range, inside a detached run-local worktree.
 - **Promotion verbs** keep the current candidate-file schema and refusal semantics (zero-history refusal, strict-fewer bar, pinned baseline, contradicting resolve refused).
@@ -114,7 +114,7 @@ For every wave: write the failing E2E first, then implement the shared owner, th
 
 ## 7. Tradeoffs
 
-The shipped runtime gains 13 verbs, 2 flag sets, 1 config key and 1 config form. The sp-plugin gates and test fixtures stay out of it. Check verbs reach presets through `exit-code`, which costs a process spawn per rule but avoids a cross-repo engine release. Spur-package verbs in `builder` are honest about being Spur-only (they fail fast elsewhere) rather than pretending to be generic. Taking them back out of the shipped CLI was rejected as A93 churn.
+The shipped runtime gains 13 verbs, 2 flag sets, 1 config key and 1 config form. The sp-plugin gates and test fixtures stay out of it. Check verbs reach presets through `exit-code`, which costs a process spawn per rule but avoids a cross-repo engine release (`coverage-cert` and `transition-shims` now evaluate in-process instead — §4). Spur-package verbs in `builder` are honest about being Spur-only (they fail fast elsewhere) rather than pretending to be generic. Taking them back out of the shipped CLI was rejected as A93 churn.
 
 ## 6. Receipt index
 
