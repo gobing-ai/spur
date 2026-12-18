@@ -6,6 +6,7 @@ import {
     registeredWorkflowPaths,
     resolveAgentRoles,
     type SystemEventBus,
+    spawnDetachedWorker,
     WorkflowAppService,
     type WorkflowObservabilityBus,
 } from '@gobing-ai/spur-app';
@@ -68,21 +69,7 @@ export function buildWindowsAsyncWorkflowLaunch(argv: readonly string[]): {
 }
 
 /**
- * Tiny inline launcher evaluated by the current runtime so Unix `--async` workers start in their
- * own session (`detached: true` → `setsid`). Plain `nohup ... &` leaves the worker in the caller's
- * process group, where `runBoundedChild`'s `reapProcessGroup` kills it as soon as the scheduler
- * shell exits. Passing argv through `SPUR_WORKFLOW_ARGV_JSON` avoids shell quoting entirely.
- */
-const DETACHED_UNIX_LAUNCH_SCRIPT =
-    'const argv = JSON.parse(process.env.SPUR_WORKFLOW_ARGV_JSON ?? "[]"); ' +
-    'delete process.env.SPUR_WORKFLOW_ARGV_JSON; ' +
-    'const cp = require("node:" + "child_process"); ' +
-    'const child = cp.spawn(argv[0], argv.slice(1), { detached: true, stdio: "ignore" }); ' +
-    'child.unref();';
-
-/**
- * Launch a long-lived async workflow worker via ProcessExecutor in its own detached session.
- * Avoids direct child_process.spawn (no-direct-process-spawn) while ensuring the worker survives
+ * Launch a long-lived async workflow worker in its own detached session so it survives
  * parent process-group cleanup (such as `runBoundedChild` on scheduler jobs).
  */
 export async function spawnAsyncWorkflowWorker(
@@ -114,13 +101,7 @@ export async function spawnAsyncWorkflowWorker(
         });
         return;
     }
-    await new NodeProcessExecutor().run({
-        command: process.execPath,
-        args: ['-e', DETACHED_UNIX_LAUNCH_SCRIPT],
-        env: { ...env, SPUR_WORKFLOW_ARGV_JSON: JSON.stringify(argv) },
-        forceBuffered: true,
-        rejectOnError: false,
-    });
+    spawnDetachedWorker(argv, env);
 }
 
 /**

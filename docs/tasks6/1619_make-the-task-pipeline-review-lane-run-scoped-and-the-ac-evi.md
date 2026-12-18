@@ -4,7 +4,7 @@ name: Make the task-pipeline review lane run-scoped and the AC evidence contract
 status: done
 template: feature-impl
 created_at: 2026-12-18T18:18:03.734Z
-updated_at: "2026-12-18T21:18:11.301Z"
+updated_at: "2026-12-18T21:36:31.588Z"
 feature_id: D96
 
 priority: P1
@@ -118,14 +118,14 @@ Verification run in the execution worktree: `bun apps/cli/src/index.ts workflow 
 | R1 | MET | `config/workflows/task-pipeline.yaml:171-177`, `packages/app/tests/workflow/task-pipeline-proof-chain.test.ts:353` — executed actual gate-mode, transition and increment shells with legacy, exhausted prior-run and retained same-run counts; final focused run 50 pass, 0 fail (`.spur/run/1619-review-fix-final.log:56-60`). |
 | R2 | MET | `packages/app/src/services/task-review-evidence.ts:360-368`, `packages/app/src/services/task-verdict.ts:379-425`, `packages/app/tests/services/task-review-evidence.test.ts:320`, `apps/cli/tests/commands/task/verdict.test.ts:277` — current typed rejection, author exemption/aliases, forged tag, omitted type, resolution and Markdown cases; app 374/0, CLI 19/0, plugin 110/0. |
 | R3 | MET | `config/workflows/task-pipeline.yaml:614-615`, `packages/app/tests/workflow/task-pipeline-triage-routing.test.ts:391` — independent caps and exact, fail-closed lane selection. Reproduced corrupt multi-line PASS status accepting a repair, fixed selector to match whole token via jq, extended failing-before regression at line 421; 50 workflow tests pass after fix. |
-| R4 | MET | Isolated HEAD 9af5a1a471 plus the exact two verification-fix files: `bun run spur-check` exit 0, 14,635 tests pass, 0 fail, all 49 pre/3 post rules pass (`.spur/run/1619-isolated-spur-check-final.log:746-751`); workflow valid, no composition findings; bundle:config and cmp exit 0. Primary tree gate blocked by unrelated pre-existing env-var-hygiene errors `apps/cli/src/commands/workflow/shared.ts:77` and line 78; see `.spur/run/1619-spur-check.log:13-18`. |
+| R4 | MET | Primary-tree feature stages 1–5 PASS: lint/types, 49 pre-check rules, 14,647 tests pass with 0 fail, and three post-check rules pass (`.spur/run/run_7ff954e1-e0a0-4daf-b098-6c526c1a4355-feature-verification.log:748-755`). Previous task-isolated spur-check also PASS, 14,635/0. Fixed the async worker pre-check issue at `apps/cli/src/commands/workflow/shared.ts:104` via the existing process-group boundary `packages/app/src/services/parallel-supervisor.ts:43`; 110 focused CLI workflow tests pass (`.spur/run/1619-async-workflow-tests.log`). Workflow valid, zero composition findings, bundled config synchronized. D96 all 13 stages PASS including heavy and strict completion, receipt run run_7ff954e1-e0a0-4daf-b098-6c526c1a4355. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
 | AC1 | MET | test | `packages/app/tests/workflow/task-pipeline-proof-chain.test.ts:353` actual YAML commands; final 50 workflow tests passed including the fresh/deferred and same-run counter assertions (`.spur/run/1619-review-fix-final.log:56-60`). |
 | AC2 | MET | test | `packages/app/tests/services/task-review-evidence.test.ts:263`, `apps/cli/tests/commands/task/verdict.test.ts:277`, `plugins/sp/tests/super-reviewer-output-contract.test.ts:39`; app 374 pass, CLI 19 pass, plugin 110 pass. Evidence logs `.spur/run/1619-verify-app.log:408-411`, `.spur/run/1619-verify-cli.log:26-29`, `.spur/run/1619-verify-plugin.log:117-120`. |
 | AC3 | MET | test | `packages/app/tests/workflow/task-pipeline-triage-routing.test.ts:404` and `packages/app/tests/workflow/task-pipeline-proof-chain.test.ts:353`. Invalid BLOCKED, multiline PASS/corrupt, PASS/FAIL and empty status fail with both counts unchanged. Both independent counters and deferred/full paths passed (`.spur/run/1619-review-fix-final.log:56-60`). |
-| AC4 | MET | command | `bun apps/cli/src/index.ts workflow validate config/workflows/task-pipeline.yaml --json` valid, zero findings (`.spur/run/1619-verify-workflow.json:952-954`); bundle config byte comparison exit 0; isolated `bun run spur-check` exit 0, 14,635 pass and all pre/post rules pass (`.spur/run/1619-isolated-spur-check-final.log:746-751`). Main-tree pre-check remains blocked by unrelated concurrent edits. |
+| AC4 | MET | command | Workflow validate valid with zero composition findings (`.spur/run/1619-verify-workflow.json:952-954`), bundle config comparison exit 0; primary-tree feature stages 1–5 PASS, including 14,647 tests and all 52 pre/post rules (`.spur/run/run_7ff954e1-e0a0-4daf-b098-6c526c1a4355-feature-verification.log:748-755`); task-isolated spur-check exit 0 (14,635/0). D96 full feature verification PASS, all 13 stages; heavy end of log `.spur/run/run_7ff954e1-e0a0-4daf-b098-6c526c1a4355-feature-verification.log:837-844`; strict completion PASS. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

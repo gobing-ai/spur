@@ -39,6 +39,16 @@ export interface ParallelSupervisorHandle {
     readonly stopping: boolean;
 }
 
+/** Start an independently owned worker session without keeping the launching process alive. */
+export function spawnDetachedWorker(argv: string[], env: Record<string, string>): void {
+    const child = Bun.spawn(argv, {
+        detached: true,
+        stdio: ['ignore', 'ignore', 'ignore'],
+        env,
+    });
+    child.unref();
+}
+
 /** SIGTERM → grace → SIGKILL against every owned group. */
 function signalGroups(pids: readonly (number | null)[], signal: ProcessSignal): void {
     for (const pid of pids) {

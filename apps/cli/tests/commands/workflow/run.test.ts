@@ -12,7 +12,6 @@ import {
 } from '@gobing-ai/spur-app';
 import { getEnvVar, getEnvVars, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { createMigratedDb, RunDao } from '@gobing-ai/spur-domain';
-import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import {
     asyncRegisterTimeoutMs,
     InvalidRunIdError,
@@ -20,6 +19,7 @@ import {
     validateRunId,
     waitForRunRegistration,
 } from '../../../src/commands/workflow';
+import * as workflowShared from '../../../src/commands/workflow/shared';
 import { EMBEDDED_SPUR_SCHEMAS } from '../../../src/config/embedded-schemas';
 import { main } from '../../../src/index';
 import type { CommandOutput } from '../../../src/output';
@@ -66,12 +66,11 @@ function nullOutput(): CommandOutput {
 async function spawnRegistersRun(runId: string) {
     const db = await createMigratedDb({ url: ':memory:' });
     const now = Date.now();
-    const runSpy = spyOn(NodeProcessExecutor.prototype, 'run').mockImplementation(async () => {
+    const runSpy = spyOn(workflowShared, 'spawnAsyncWorkflowWorker').mockImplementation(async () => {
         await db.run(
             'INSERT INTO runs (id, workflow_name, mode, status, started_at, metadata_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
             [runId, 'cli-test-flow', 'async', 'running', now, '{}', now, now],
         );
-        return { exitCode: 0 } as never;
     });
     return { db, runSpy };
 }
@@ -530,7 +529,7 @@ terminalStates: [done]
         const workflowFile = join(dir, 'workflow.yaml');
         await writeFile(workflowFile, compositionFixture(1));
         // Only the detached launch throws; any later process the run itself starts is real.
-        const runSpy = spyOn(NodeProcessExecutor.prototype, 'run').mockImplementationOnce(async () => {
+        const runSpy = spyOn(workflowShared, 'spawnAsyncWorkflowWorker').mockImplementationOnce(async () => {
             throw new Error('spawn refused');
         });
         try {
@@ -1310,7 +1309,7 @@ terminalStates: [done]
             expect(exitCode).toBe(0);
             expect(output.messages[0] ?? '').toMatch(/^Started async run:/);
             expect(runSpy).toHaveBeenCalledTimes(1);
-            const args = runSpy.mock.calls[0]?.[0]?.args as string[] | undefined;
+            const args = runSpy.mock.calls[0]?.[1];
             expect(args?.join(' ')).toContain('--no-log');
             expect(args?.join(' ')).toContain('--no-summary');
         } finally {
@@ -1472,10 +1471,9 @@ describe('async launcher failure branch (0484 R2)', () => {
         const runId = 'unreadable-store';
         // The worker "starts", then the store becomes unreadable: every trace read throws a
         // non-`Run not found` error, which must not be mistaken for an unregistered run.
-        const runSpy = spyOn(NodeProcessExecutor.prototype, 'run').mockImplementation(async () => {
+        const runSpy = spyOn(workflowShared, 'spawnAsyncWorkflowWorker').mockImplementation(async () => {
             // Break the store itself: `trace` now fails for a reason that is NOT "Run not found".
             await db.exec('DROP TABLE runs');
-            return { exitCode: 0 } as never;
         });
         try {
             const exitCode = await main(['workflow', 'run', '--async', '--json', '--run-id', runId, workflowFile], {
@@ -1506,7 +1504,7 @@ describe('async launcher failure branch (0484 R2)', () => {
         const db = await createMigratedDb({ url: ':memory:' });
         const runId = 'late-registration';
         // The row lands 300ms after spawn — inside the default budget, after several polls.
-        const runSpy = spyOn(NodeProcessExecutor.prototype, 'run').mockImplementation(async () => {
+        const runSpy = spyOn(workflowShared, 'spawnAsyncWorkflowWorker').mockImplementation(async () => {
             setTimeout(() => {
                 const now = Date.now();
                 void db.run(
@@ -1514,7 +1512,6 @@ describe('async launcher failure branch (0484 R2)', () => {
                     [runId, 'cli-test-flow', 'async', 'running', now, '{}', now, now],
                 );
             }, 300);
-            return { exitCode: 0 } as never;
         });
         try {
             const exitCode = await main(['workflow', 'run', '--async', '--json', '--run-id', runId, workflowFile], {

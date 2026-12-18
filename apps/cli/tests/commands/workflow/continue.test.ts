@@ -8,8 +8,8 @@ import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { _resetAgentServiceShimsForTest } from '@gobing-ai/spur-app';
 import { createMigratedDb } from '@gobing-ai/spur-domain';
-import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { waitForResumeClaim } from '../../../src/commands/workflow';
+import * as workflowShared from '../../../src/commands/workflow/shared';
 import { main } from '../../../src/index';
 import type { CommandOutput } from '../../../src/output';
 import { createCapturedOutput, createTempProject, runCli } from '../../helpers';
@@ -592,21 +592,20 @@ describe('continue --answer-text (H1 R27/R28)', () => {
     test('--async validates gate kind first and forwards --answer-text to the spawned worker (AC1)', async () => {
         const { dir, dbUrl } = await pauseAtGate('in-2', INPUT_GATE_CLI_YAML, 'input-gate.yaml');
         const out = createCapturedOutput();
-        let workerLine = '';
+        let workerArgv: readonly string[] = [];
         let mockDb: Awaited<ReturnType<typeof createMigratedDb>> | undefined;
         // The mock worker claims the resume by leaving `paused`, satisfying
-        // waitForResumeClaim; the captured sh -c line proves flag forwarding.
+        // waitForResumeClaim; the captured worker argv proves flag forwarding.
         // A lazily-opened second connection writes the claim — main() closes
         // whichever connection it opens itself.
-        const runSpy = spyOn(NodeProcessExecutor.prototype, 'run').mockImplementation(async (opts) => {
-            workerLine = String((opts as { args?: string[] }).args?.[1] ?? '');
+        const runSpy = spyOn(workflowShared, 'spawnAsyncWorkflowWorker').mockImplementation(async (spurArgv, cmd) => {
+            workerArgv = [...spurArgv, ...cmd];
             mockDb ??= await createMigratedDb({ url: dbUrl });
             await mockDb.run('UPDATE runs SET status = ?, updated_at = ? WHERE id = ?', [
                 'running',
                 Date.now(),
                 'in-2',
             ]);
-            return { exitCode: 0 } as never;
         });
         try {
             const exit = await main(
@@ -616,9 +615,9 @@ describe('continue --answer-text (H1 R27/R28)', () => {
             expect(exit).toBe(0);
             const parsed = JSON.parse(out.messages.at(-1) ?? '{}');
             expect(parsed.status).toBe('started');
-            // shQuote wraps each argv token, so the quoted pair is what lands in the sh -c line.
-            expect(workerLine).toContain("'--answer-text' 'mocha'");
-            expect(workerLine).toContain(`'${process.execPath}' '${Bun.main}'`);
+            expect(workerArgv.slice(0, 2)).toEqual([process.execPath, Bun.main]);
+            const answerIndex = workerArgv.indexOf('--answer-text');
+            expect(workerArgv.slice(answerIndex, answerIndex + 2)).toEqual(['--answer-text', 'mocha']);
         } finally {
             runSpy.mockRestore();
         }

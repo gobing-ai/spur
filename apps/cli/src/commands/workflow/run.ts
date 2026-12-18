@@ -129,10 +129,9 @@ export function validateRunId(runId: string | undefined): string {
 /**
  * Wait up to `timeoutMs` (required; callers pass {@link asyncRegisterTimeoutMs} so the
  * `bootstrap.options` chain applies) for the async worker to register `runId`, returning
- * true once `spur workflow trace <runId>` resolves. The nohup + `&` wrapper in
- * `spawnAsyncWorkflowWorker` makes a dead-on-arrival worker invisible on every
- * channel (the shell exits 0, output is discarded, `rejectOnError: false`), so a
- * failed spawn otherwise reports a phantom run id that a caller polls forever. Only
+ * true once `spur workflow trace <runId>` resolves. A detached worker can exit
+ * before registration with its output discarded, producing a phantom run id
+ * that a caller polls forever. Only
  * an existing run row proves the handle is real (task 0484 R2).
  */
 export async function waitForRunRegistration(
@@ -615,9 +614,8 @@ export function registerWorkflowRunCommand(workflow: Command, context: CliContex
                     }
                     return;
                 }
-                // Confirm the run actually registered before reporting 'started'. The nohup + `&`
-                // wrapper in spawnAsyncWorkflowWorker makes a dead-on-arrival worker invisible on
-                // every channel, so a failed spawn would otherwise print a phantom run id that
+                // Confirm the run actually registered before reporting 'started'. A detached
+                // worker can exit before registration and otherwise print a phantom run id that
                 // `spur workflow trace` cannot resolve and the caller would poll forever (0484 R2).
                 // 1259 R7/R8: confirmation runs once. A deadline expiry and a read failure are
                 // different observations and say so; neither dispatches anything further, and the

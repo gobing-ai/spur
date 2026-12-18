@@ -292,7 +292,7 @@ export {
     MemberSession,
     selectsPersistentStdinDispatch,
 } from './services/member-session';
-export { superviseParallel } from './services/parallel-supervisor';
+export { spawnDetachedWorker, superviseParallel } from './services/parallel-supervisor';
 export { ensurePipelineRunLink } from './services/pipeline-run-link';
 export { PlanningDocumentError, PlanningDocumentService } from './services/planning-document-service';
 export { BusPlanningEventEmitter, type PlanningEventMap } from './services/planning-events';
