@@ -4,7 +4,7 @@ name: Wire FeatureService.create to load templates/feature/default.md with proje
 status: done
 template: feature-impl
 created_at: 2026-12-17T23:12:27.675Z
-updated_at: "2026-12-18T01:42:13.919Z"
+updated_at: "2026-12-18T03:46:36.668Z"
 feature_id: F98
 priority: P2
 tags:
@@ -81,13 +81,13 @@ done_reason: unforced close
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/feature-service.ts:1307, packages/app/src/services/feature-service.ts:134 |
-| R2 | MET | config/templates/feature/default.md:31 |
-| R3 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/feature-service.test.ts (PASS), bun run test-pre-check (PASS) |
+| R1 | MET | `packages/app/src/services/feature-service.ts:134` renders once without a sentinel collision; :1308 loads project override before bundled asset via FS. Current `packages/app/tests/services/feature-service.test.ts:269`, :283, :300, :313 passed (fallback, precedence, escaping, literal marker/token-like names). |
+| R2 | MET | `config/templates/feature/default.md:25` canonical Gherkin placeholders, headings and markers inspected; feature create CLI suite passed and bundled config build exit 0. |
+| R3 | MET | `packages/app/src/services/feature-service.ts:118` optional bundled-root seam; missing-template test `packages/app/tests/services/feature-service.test.ts:334` passed. Bundle command exit 0. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/feature-service.test.ts (PASS) |
+| AC1 | MET | test | FeatureService template tests 5/5 passed on final code; CLI feature create tests 4/4 passed in 47-test focused CLI suite. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

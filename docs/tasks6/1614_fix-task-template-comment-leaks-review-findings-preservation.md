@@ -4,7 +4,7 @@ name: Fix task template comment leaks, Review Findings preservation, and frontma
 status: done
 template: feature-impl
 created_at: 2026-12-17T23:12:27.675Z
-updated_at: "2026-12-18T01:52:26.817Z"
+updated_at: "2026-12-18T03:46:38.187Z"
 feature_id: F98
 priority: P2
 tags:
@@ -88,14 +88,14 @@ done_reason: unforced close
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/domain/src/planning/task-skeleton.ts:174, packages/domain/tests/planning/task-skeleton.test.ts:109 |
-| R2 | MET | packages/app/src/services/task-create-ops.ts:214, packages/app/tests/services/task-create-ops.test.ts:120 |
-| R3 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task-ac-comment-consistency.test.ts tests/commands/task/create.test.ts tests/templates/ac-guidance-consistency.test.ts (PASS), bun run test-pre-check (PASS) |
+| R1 | MET | `packages/domain/src/planning/task-skeleton.ts:169` strips authoring comments and tokens; domain tests at `packages/domain/tests/planning/task-skeleton.test.ts:109` and :137 passed; renderTaskTemplate tests passed. |
+| R2 | MET | `packages/app/src/services/task-create-ops.ts:218` preserves literal review background; app tests `packages/app/tests/services/task-create-ops.test.ts:146`, :156, :173 passed (feature link, duplicate avoidance, References). CLI review task creation passed. |
+| R3 | MET | Removed residual type from all six task template frontmatters; `apps/cli/tests/templates/ac-guidance-consistency.test.ts:70` failed prior to fix then passed. All six canonical template selectors, no legacy keys, bundled byte parity verified; 11 pipeline-eval fixtures contain 15 scenarios with req bindings. CLI template/guidance and create suite 47/47 passed; bundle:config exit 0. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/planning/task-skeleton.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/feature-service.test.ts tests/services/task-create-ops.test.ts (PASS) |
-| AC2 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task-ac-comment-consistency.test.ts tests/commands/task/create.test.ts tests/templates/ac-guidance-consistency.test.ts (PASS), bun run test-pre-check (PASS) |
+| AC1 | MET | test | Task-skeleton domain suite 21/21 passed, task-create-ops review and feature-impl tests passed in app 86/86 run, CLI create tests passed. |
+| AC2 | MET | test | CLI suite 47/47 passed, including six-template frontmatter regression and AC-guidance consistency; 11 fixture/15 requirement-binding check passed. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
