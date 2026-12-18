@@ -82,7 +82,7 @@
             "from": "gate",
             "to": "failed",
             "kind": "shell",
-            "command": "fix_attempts=\"$(cat .spur/run/$wbs-test-fix-attempt 2>/dev/null || echo 0)\"; test \"$fix_attempts\" -ge \"$qualityGateMaxFixAttempts\""
+            "command": "fix_attempts=\"$(cat .spur/run/$__runId-gate-fix-attempt 2>/dev/null || echo 0)\"; test \"$fix_attempts\" -ge \"$qualityGateMaxFixAttempts\""
         },
         {
             "from": "gate",
@@ -130,7 +130,7 @@
             "from": "review",
             "to": "failed",
             "kind": "shell",
-            "command": "fix_attempts=\"$(cat .spur/run/$wbs-test-fix-attempt 2>/dev/null || echo 0)\"; test \"$fix_attempts\" -ge \"$qualityGateMaxFixAttempts\""
+            "command": "fix_attempts=\"$(cat .spur/run/$__runId-review-fix-attempt 2>/dev/null || echo 0)\"; test \"$fix_attempts\" -ge \"$reviewGateMaxFixAttempts\""
         },
         {
             "from": "review",

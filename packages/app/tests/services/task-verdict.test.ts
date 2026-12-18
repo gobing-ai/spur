@@ -716,4 +716,28 @@ describe('AC exemption tags come only from the task file (P2)', () => {
     test('taskAcExemptions keys only tagged task items', () => {
         expect([...taskAcExemptions('- [ ] [doc-only] Foo bar\n- [ ] Baz\n- [non-core]\n')]).toEqual(['foo bar']);
     });
+
+    test('a bare canonical AC id row is exempt when the task AC item is tagged', () => {
+        const canonicalAnswer = [
+            '| Req | Status | Evidence |',
+            '|-----|--------|----------|',
+            '| R1 | MET | `src/foo.ts:10` |',
+            '',
+            '| AC | Status | Evidence Type | Evidence |',
+            '|----|--------|---------------|----------|',
+            '| AC1 | MET | static-ref | `docs/00_ADR.md:899` |',
+        ].join('\n');
+        for (const taskAc of [
+            '- [x] AC1 — [doc-only] The contract is written down',
+            'Scenario: AC1 — The contract is written down (req: R1) [doc-only]',
+        ]) {
+            const result = deriveVerdict(canonicalAnswer, true, taskAc);
+            expect(result.acceptanceCriteria?.[0]?.status).toBe('MET');
+            expect(result.verdict).toBe('PASS');
+            expect(result.checks.find((c) => c.name === 'ac-exemption-not-in-task')).toBeUndefined();
+        }
+        const untagged = deriveVerdict(canonicalAnswer, true, '- [x] AC1 — The contract is written down');
+        expect(untagged.acceptanceCriteria?.[0]?.status).toBe('PARTIAL');
+        expect(untagged.verdict).toBe('PARTIAL');
+    });
 });

@@ -134,6 +134,9 @@ async function deterministicBaseline(caseSpec: EvalCase, index: number): Promise
     expect(capture.code).toBe(0);
 
     const certPath = join(project, '.spur', 'run', `${runId}-review-cert.json`);
+    // Ambiguous cases are submitted as PARTIAL directly: under 1619 R2 a non-exempt MET AC with
+    // static-ref evidence is rejected (ac-evidence-type), not downgraded to PARTIAL.
+    const rowStatus = caseSpec.label === 'ambiguous' ? 'PARTIAL' : 'MET';
     writeFileSync(
         certPath,
         `${JSON.stringify(
@@ -145,7 +148,7 @@ async function deterministicBaseline(caseSpec: EvalCase, index: number): Promise
                     ? [
                           {
                               id: caseSpec.criterion,
-                              status: 'MET',
+                              status: rowStatus,
                               evidenceType: caseSpec.evidenceType,
                               evidenceRefs: caseSpec.refs,
                           },
@@ -155,7 +158,7 @@ async function deterministicBaseline(caseSpec: EvalCase, index: number): Promise
                     ? [
                           {
                               id: caseSpec.criterion,
-                              status: 'MET',
+                              status: rowStatus,
                               evidenceType: caseSpec.evidenceType,
                               evidenceRefs: caseSpec.refs,
                           },

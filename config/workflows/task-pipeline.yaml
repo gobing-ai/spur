@@ -40,7 +40,8 @@
 #   stepTimeoutMs             — agent.run budget for review/remediate (ms)
 #   implementTimeoutMs        — implement agent.run budget (ms)
 #   qualityGateCmd            — project gate (default: ${spurBin:-spur} self exec check)
-#   qualityGateMaxFixAttempts — max /sp:dev-fixall hops after a red gate (default: 2)
+#   qualityGateMaxFixAttempts — max /sp:dev-fixall hops on a red gate's lane (default: 2)
+#   reviewGateMaxFixAttempts  — max /sp:dev-fixall hops on a review's lane (default: 2)
 #   maxEscalations            — max operator-question pauses per implement chain (default: 2)
 #
 # Seeded by `spur self init`. agent.run inputs are pure slash commands (ADR-043).
@@ -167,9 +168,13 @@ vars:
     # Cheap red-detector run before the full gate on **recheck visits only**; empty ⇒ no probe.
     # A project overriding qualityGateCmd should override this too. TRUSTED CONFIG ONLY.
     gateProbeCmd: "${spurBin:-spur} self exec lint"
-    # Max /sp:dev-fixall attempts for one run (bounded; no thrash). Counter:
-    # .spur/run/<wbs>-test-fix-attempt. Default 2 = two fixall hops before failed.
+    # Max gate-lane /sp:dev-fixall attempts for one run (bounded; no thrash). Counter:
+    # .spur/run/<runId>-gate-fix-attempt (run-scoped; missing = 0). Default 2 = two gate
+    # repair hops before failed. Standalone `spur task gate` keeps its legacy WBS counter.
     qualityGateMaxFixAttempts: "2"
+    # Max review-lane repair hops for one run. Counter: .spur/run/<runId>-review-fix-attempt.
+    # Independent of the gate lane; default 2 = two review repairs before failed.
+    reviewGateMaxFixAttempts: "2"
     # Max operator-question pauses (0933) before the implement chain routes to failed.
     # Escalation counter: .spur/run/<wbs>-escalation-count. Default 2 = two answered
     # questions; a third pause routes to failed with a report note.
@@ -516,10 +521,10 @@ states:
                 path: .spur/run/${vars.wbs}-review-focus.txt
                 var: reviewFocus
           # D65 1239 R2 (mode by visit): the first gate visit of this run runs `run` — which
-          # resets the fix-attempt counter and consults the tree-hash receipt, so a tree that
-          # already passed is not re-gated (R11) — and every later visit after a remediation
-          # hop runs `recheck` (probe-then-full, same host-wide lock). The visit counter is
-          # run-scoped, so a stale attempt counter from an earlier run cannot start in recheck.
+          # consults the tree-hash receipt, so a tree that already passed is not re-gated (R11),
+          # and keeps its legacy standalone-counter reset — and every later visit after a
+          # remediation hop runs `recheck` (probe-then-full, same host-wide lock). Visit counts
+          # and remediation budgets are run-scoped, so another run's exhausted count never leaks in.
           # Two shells: bump the visit counter, then select the mode from the bumped value
           # (one concern each, ADR-115).
           - kind: shell
@@ -590,9 +595,10 @@ states:
           show: on-entry
       description: >
           Bounded auto-fix hop when the quality gate is red OR the review returned a repairable
-          non-PASS: increments `.spur/run/<wbs>-test-fix-attempt` (the shared bound, so a review
-          FAIL cannot buy extra attempts), projects the review verdict into the gate log when one
-          exists so the repair hop sees it, then pure slash (ADR-043) `/sp:dev-fixall` against
+          non-PASS: increments this run's lane counter (`.spur/run/<runId>-gate-fix-attempt` when
+          the typed gate status is FAIL, `.spur/run/<runId>-review-fix-attempt` when it is PASS,
+          fail-closed otherwise), projects the review verdict into the gate log when one exists so
+          the repair hop sees it, then pure slash (ADR-043) `/sp:dev-fixall` against
           `${vars.qualityGateCmd}`. The next state is `gate`, whose visit-counter mode is
           `recheck`, so the chain reruns gate → review on the remediated tree.
       onEnter:
@@ -600,11 +606,14 @@ states:
             options:
                 command: >-
                     TASK_POLICY=$($spurBin task show "$wbs" --json | jq -er '.frontmatter.mutationPolicy // ([.content | scan("(?m)^mutationPolicy:[ \t]*([^ \r\n]+)[ \t]*$") | .[0]] | if length == 0 then "code" elif length == 1 then .[0] else "ambiguous" end)') || exit 1; [ "$mutationPolicy:$TASK_POLICY" = "code:code" ] || { echo "remediate: mutation policy forbids automatic code repair (run=$mutationPolicy, task=$TASK_POLICY) — gate failure preserved, no agent dispatched" >&2; exit 1; }
-          # (e) attempt counter.
+          # (e) attempt counter, lane-scoped by this run's typed gate outcome: PASS (including a
+          # deferred success) means review sent the repair; FAIL means the gate lane owns it.
           - kind: shell
             options:
-                command: >-
-                    printf '%s\n' "$(( $(cat ".spur/run/$wbs-test-fix-attempt" 2>/dev/null || echo 0) + 1 ))" > ".spur/run/$wbs-test-fix-attempt"; exit 0
+                command: |
+                    n=$(sed -n -e 's/^PASS$/review-fix-attempt/p' -e 's/^FAIL$/gate-fix-attempt/p' ".spur/run/$__runId-gate.status" 2>/dev/null)
+                    test -n "$n" || { echo "remediate: unexpected gate status — expected PASS or FAIL" >&2; exit 1; }
+                    printf '%s\n' "$(( $(cat ".spur/run/$__runId-$n" 2>/dev/null) + 1 ))" > ".spur/run/$__runId-$n"
           # Review-lane input: a non-PASS review status routes into this same bounded repair hop
           # (1262 R6), but it stages no gate evidence — the fixer would receive a GREEN gate log
           # and an empty findings list. Project the reviewer's answer into the same log the other
@@ -714,16 +723,16 @@ states:
                 # Output Format, which this pointer names.
                 input: >-
                     /sp:dev-review --tasks ${vars.wbs} --auto --focus ${vars.reviewFocus}
-                    Answer contract: super-reviewer Output Format — verdict tables, no prose summary:
+                    Output: super-reviewer Output Format — tables only:
                     `| Req | Status | Evidence |` (one row per requirement; MET | PARTIAL | UNMET) and
-                    `| AC | Status | Evidence Type | Evidence |` (one row per AC; MET | PARTIAL | UNMET | N/A; types: test | command | static-ref | manual-review | llm-judge | n/a).
-                    End with one `Verdict: PASS|PARTIAL|FAIL` line.
-                    AC rows use the task's identities or a declared `AC-N` alias; a linked scenario covers its task;
-                    a task-local criterion needs no feature credit. Open P1-P3 blocks completion.
-                    Typed cert also to `.spur/run/${vars.__runId}-review-cert.json`:
+                    `| AC | Status | Evidence Type | Evidence |` (one row per AC; MET | PARTIAL | UNMET | N/A; types: test|command|static-ref|manual-review|llm-judge|n/a).
+                    End with one `Verdict: PASS|PARTIAL|FAIL`.
+                    MET ACs need test or command unless task-tagged exempt; cite actual manifest refs.
+                    AC rows use the task's identities or a declared `AC-N` alias; a linked scenario covers its task; a task-local criterion needs no feature credit.
+                    Typed cert to `.spur/run/${vars.__runId}-review-cert.json`:
                     {schemaVersion:1,wbs,runId,requirements,acceptanceCriteria}, rows {id,status,evidenceType,evidenceRefs};
-                    MET rows cite evidenceRefs from `.spur/run/${vars.__runId}-review-evidence.json` (test:/gate:)
-                    or a repo-root-relative `path:line` (static-ref). Markdown cert: `.spur/run/${vars.__runId}-review-cert.md`.
+                    MET rows cite `.spur/run/${vars.__runId}-review-evidence.json` refs (test:/gate:)
+                    or repo-root `path:line` (static-ref). Markdown cert: `.spur/run/${vars.__runId}-review-cert.md`.
                 # The captured review answer is the run's certification input (and the
                 # `task verdict` input below): expectFile fails the step when no answer landed.
                 answerFile: .spur/run/${vars.__runId}-review-answer.txt
@@ -1079,12 +1088,12 @@ transitions:
     - from: gate
       to: failed
       terminalReason: retry-exhausted
-      description: Attempt cap reached — qualityGateMaxFixAttempts bounds the remediation lane.
+      description: Gate attempt cap reached — qualityGateMaxFixAttempts bounds this run's gate remediation lane.
       guard:
           kind: shell
           options:
               command: >-
-                  fix_attempts="$(cat .spur/run/$wbs-test-fix-attempt 2>/dev/null || echo 0)";
+                  fix_attempts="$(cat .spur/run/$__runId-gate-fix-attempt 2>/dev/null || echo 0)";
                   test "$fix_attempts" -ge "$qualityGateMaxFixAttempts"
     - from: gate
       to: remediate
@@ -1150,16 +1159,16 @@ transitions:
     - from: review
       to: failed
       terminalReason: retry-exhausted
-      description: Attempt cap reached — the shared counter bounds the review repair lane too.
+      description: Review attempt cap reached — reviewGateMaxFixAttempts bounds this run's review repair lane.
       guard:
           kind: shell
           options:
               command: >-
-                  fix_attempts="$(cat .spur/run/$wbs-test-fix-attempt 2>/dev/null || echo 0)";
-                  test "$fix_attempts" -ge "$qualityGateMaxFixAttempts"
+                  fix_attempts="$(cat .spur/run/$__runId-review-fix-attempt 2>/dev/null || echo 0)";
+                  test "$fix_attempts" -ge "$reviewGateMaxFixAttempts"
     - from: review
       to: remediate
-      description: Review did not certify and the attempt cap still allows a repair — the shared bounded repair hop, then gate → review on the remediated tree.
+      description: Review did not certify and the review attempt cap still allows a repair — the bounded repair hop, then gate → review on the remediated tree.
       guard:
           kind: shell
           options:

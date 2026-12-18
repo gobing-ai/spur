@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'n
 import { basename, join, resolve } from 'node:path';
 import { getEnvVar, getEnvVars } from '@gobing-ai/spur-config';
 import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
+import { APIClient } from '@gobing-ai/ts-infra';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { GATEWAY_LABEL, type GatewayDaemonDeps, gatewayDaemonStatus } from './gateway-daemon';
 import { createPsProcessIdentityReader, type ProcessFingerprint, type ProcessIdentityReader } from './process-identity';
@@ -413,11 +414,11 @@ async function withPortAllocationLock<T>(fn: () => Promise<T>): Promise<T> {
  */
 async function isForeignProjectListener(port: number, expectedProjectPath: string): Promise<boolean> {
     try {
-        const res = await fetch(`http://127.0.0.1:${port}/api/project`, {
-            signal: AbortSignal.timeout(500),
-        });
-        if (!res.ok) return false;
-        const body = (await res.json()) as { path?: unknown };
+        // Centralized APIClient (no-direct-fetch rule): the loopback probe is a 500 ms GET.
+        const client = new APIClient({ baseUrl: `http://127.0.0.1:${port}`, timeout: 500 });
+        const res = await client.rawRequest('GET', '/api/project');
+        if (res.status < 200 || res.status >= 300) return false;
+        const body = JSON.parse(res.body) as { path?: unknown };
         if (typeof body?.path !== 'string' || body.path.trim() === '') return false;
         return normalizeProjectPath(body.path) !== normalizeProjectPath(expectedProjectPath);
     } catch {
@@ -425,6 +426,7 @@ async function isForeignProjectListener(port: number, expectedProjectPath: strin
     }
 }
 
+/** Start or attach to a registered project's serve instance, refreshing a foreign listener's port. */
 export async function startRegisteredProject(
     registry: ProjectRegistry,
     target: string,

@@ -126,6 +126,7 @@ function stage(options: {
     failureDecision?: object | null;
     gateStatus?: string;
     attempts?: string;
+    reviewAttempts?: string;
     callerMode?: string;
     anchorBase?: boolean;
 }): Staged {
@@ -165,7 +166,12 @@ function stage(options: {
         writeFileSync(join(runDir, `${WBS}-test-gate.status`), options.gateStatus);
         writeFileSync(join(runDir, `${RUN_ID}-gate.status`), options.gateStatus);
     }
-    if (options.attempts !== undefined) writeFileSync(join(runDir, `${WBS}-test-fix-attempt`), options.attempts);
+    if (options.attempts !== undefined) {
+        writeFileSync(join(runDir, `${RUN_ID}-gate-fix-attempt`), options.attempts);
+    }
+    if (options.reviewAttempts !== undefined) {
+        writeFileSync(join(runDir, `${RUN_ID}-review-fix-attempt`), options.reviewAttempts);
+    }
     return {
         cwd,
         vars: {
@@ -173,6 +179,7 @@ function stage(options: {
             __runId: RUN_ID,
             mode: options.callerMode ?? '',
             qualityGateMaxFixAttempts: MAX_ATTEMPTS,
+            reviewGateMaxFixAttempts: MAX_ATTEMPTS,
             deferQualityGate: 'false',
             spurBin: SPUR_BIN,
         },
@@ -191,7 +198,13 @@ function lastRouteLine(staged: Staged): string {
     return lines[lines.length - 1] ?? '';
 }
 function readAttempts(staged: Staged): string {
-    return readFileSync(join(staged.cwd, '.spur/run', `${WBS}-test-fix-attempt`), 'utf8').trim();
+    return readFileSync(join(staged.cwd, '.spur/run', `${RUN_ID}-gate-fix-attempt`), 'utf8').trim();
+}
+
+function remediateIncrement(): string {
+    const command = shellCommands('remediate').find((c) => c.includes('-fix-attempt'));
+    if (command === undefined) throw new Error('remediate attempt-increment shell missing');
+    return command;
 }
 
 describe('task-pipeline 1239 — deterministic lane projection in the gate state (0943 R1/R2)', () => {
@@ -308,8 +321,12 @@ describe('task-pipeline 1239 — failure-class routing inside the gate state (09
             ['failed', 'failed-check'],
         ]);
         const cap = edgesFrom('gate').find((t) => t.terminalReason === 'retry-exhausted');
-        expect(String(cap?.guard?.options?.command)).toContain('$wbs-test-fix-attempt');
+        expect(String(cap?.guard?.options?.command)).toContain('$__runId-gate-fix-attempt');
         expect(String(cap?.guard?.options?.command)).toContain('qualityGateMaxFixAttempts');
+        expect(String(cap?.guard?.options?.command)).not.toContain('test-fix-attempt');
+        const reviewCap = edgesFrom('review').find((t) => t.terminalReason === 'retry-exhausted');
+        expect(String(reviewCap?.guard?.options?.command)).toContain('$__runId-review-fix-attempt');
+        expect(String(reviewCap?.guard?.options?.command)).toContain('reviewGateMaxFixAttempts');
         expect(edgesFrom('gate').at(-1)?.guard?.kind).toBe('always');
     });
 
@@ -354,6 +371,58 @@ describe('task-pipeline 1239 — failure-class routing inside the gate state (09
         const edge = firstPassingEdge('gate', staged.cwd, staged.vars);
         expect(edge.to).toBe('failed');
         expect(edge.terminalReason).toBe('retry-exhausted');
+        rmSync(staged.cwd, { recursive: true, force: true });
+    });
+
+    test('R1: the gate cap ignores legacy WBS and prior-run counters — only this run counts', () => {
+        const staged = stage({ gateStatus: 'FAIL\n', failureDecision: { value: 'fix' } });
+        const runDir = join(staged.cwd, '.spur/run');
+        writeFileSync(join(runDir, `${WBS}-test-fix-attempt`), '2\n');
+        writeFileSync(join(runDir, 'run-prior-gate-fix-attempt'), '2\n');
+        writeFileSync(join(runDir, 'run-prior-review-fix-attempt'), '2\n');
+        expect(firstPassingEdge('gate', staged.cwd, staged.vars).to).toBe('remediate');
+        writeFileSync(join(runDir, `${RUN_ID}-gate-fix-attempt`), '2\n');
+        const edge = firstPassingEdge('gate', staged.cwd, staged.vars);
+        expect(edge.to).toBe('failed');
+        expect(edge.terminalReason).toBe('retry-exhausted');
+        rmSync(staged.cwd, { recursive: true, force: true });
+    });
+
+    test('R3: the review cap is independent of the gate lane counter', () => {
+        const staged = stage({ attempts: '2\n', reviewAttempts: '0\n' });
+        const runDir = join(staged.cwd, '.spur/run');
+        writeFileSync(join(runDir, `${WBS}-review.status`), 'FAIL\n');
+        writeFileSync(join(runDir, `${WBS}-approval.status`), 'APPROVED\n');
+        expect(firstPassingEdge('review', staged.cwd, staged.vars).to).toBe('remediate');
+        writeFileSync(join(runDir, `${RUN_ID}-review-fix-attempt`), '2\n');
+        const edge = firstPassingEdge('review', staged.cwd, staged.vars);
+        expect(edge.to).toBe('failed');
+        expect(edge.terminalReason).toBe('retry-exhausted');
+        rmSync(staged.cwd, { recursive: true, force: true });
+    });
+
+    test('R1/R3: remediate charges the review lane on PASS and the gate lane on FAIL, fail-closed otherwise', () => {
+        const staged = stage({ gateStatus: 'PASS\n' });
+        const runDir = join(staged.cwd, '.spur/run');
+        const inc = remediateIncrement();
+        const sh = (): number =>
+            spawnSync('/bin/sh', ['-c', inc], {
+                cwd: staged.cwd,
+                env: { ...getEnvVars(), ...staged.vars },
+                encoding: 'utf8',
+            }).status ?? -1;
+        expect(sh()).toBe(0);
+        expect(readFileSync(join(runDir, `${RUN_ID}-review-fix-attempt`), 'utf8').trim()).toBe('1');
+        expect(existsSync(join(runDir, `${RUN_ID}-gate-fix-attempt`))).toBe(false);
+        writeFileSync(join(runDir, `${RUN_ID}-gate.status`), 'FAIL\n');
+        expect(sh()).toBe(0);
+        expect(readFileSync(join(runDir, `${RUN_ID}-gate-fix-attempt`), 'utf8').trim()).toBe('1');
+        expect(readFileSync(join(runDir, `${RUN_ID}-review-fix-attempt`), 'utf8').trim()).toBe('1');
+        writeFileSync(join(runDir, `${RUN_ID}-gate.status`), 'BLOCKED\n');
+        expect(sh()).not.toBe(0);
+        expect(readFileSync(join(runDir, `${RUN_ID}-review-fix-attempt`), 'utf8').trim()).toBe('1');
+        expect(readFileSync(join(runDir, `${RUN_ID}-gate-fix-attempt`), 'utf8').trim()).toBe('1');
+        expect(existsSync(join(runDir, `${WBS}-test-fix-attempt`))).toBe(false);
         rmSync(staged.cwd, { recursive: true, force: true });
     });
 

@@ -118,7 +118,8 @@ is folded into `review`, and the former `record` state is `done`'s deterministic
 action, gate, and artifact shapes are in [`workflow-composition-contract.md`](workflow-composition-contract.md).
 
 **Vars.** `wbs`, `profile`, `spurBin`, `agent`, `implementAgent`, `stepTimeoutMs`, `implementTimeoutMs`,
-`qualityGateCmd`, `qualityGateMaxFixAttempts`, `gateProbeCmd`,
+`qualityGateCmd`, `qualityGateMaxFixAttempts`, `reviewGateMaxFixAttempts` (independent, run-scoped
+gate- and review-lane repair caps; default `2` each), `gateProbeCmd`,
 `deferQualityGate` (default `"true"` = incremental gate: each task writes `DEFERRED` from the light
 tier — changed-scope lint, rules, typecheck, related tests, per-file coverage floor on changed files —
 and the `full` gate runs once per feature (`spur feature verify`) or per batch on the integrated base

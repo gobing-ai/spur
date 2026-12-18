@@ -86,9 +86,15 @@ Every CORE behavior-bearing AC requires executable evidence: at least one `test`
 can exempt an AC: the `[advisory]`, `[non-core]`, `[non-behavior]` or `[docs-only]` tag must be on
 the AC item in the task file's `## Acceptance Criteria`. The verifier must not add these tags to
 answer rows; a tag that appears only in the answer is ignored and flagged by an advisory
-`ac-exemption-not-in-task` check. A MET behavior AC with only `static-ref`, `manual-review`, or `llm-judge` evidence is
-downgraded to `PARTIAL` and emits an `evidence-rule-failed` check. CLI-surface changes should also
-emit a `cli-golden-path-present` check backed by a golden-path `--json` command invocation.
+`ac-exemption-not-in-task` check. A MET behavior AC with a non-executable type (`static-ref`,
+`manual-review`, `llm-judge`, `n/a`, or omitted) is rejected in the typed cert with an
+`ac-evidence-type:<canonical-id>:expected test or command` code inside the `typed-review-rejected`
+blocker — the cert cannot be validated or PASS — while the Markdown cert is downgraded to `PARTIAL`
+with an `evidence-rule-failed` check. Repair by citing a captured `gate:`/`command:` reference from
+the review evidence manifest or a captured passing test, or by running the actual test/command and
+citing it; relabeling a source anchor as `command` is rejected by ref resolution. CLI-surface
+changes should also emit a `cli-golden-path-present` check backed by a golden-path `--json` command
+invocation.
 
 For answer files, emit a matching parseable table:
 

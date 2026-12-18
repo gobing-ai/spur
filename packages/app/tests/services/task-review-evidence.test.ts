@@ -138,7 +138,9 @@ describe('typed review validation', () => {
                 ],
             }),
         );
-        const result = validate(cert);
+        const result = validate(cert, {
+            taskAcceptanceCriteria: `${TASK_AC.split('\n')[0]}\n- [ ] AC2 — Projection stays deterministic [non-behavior]`,
+        });
         expect(result.rejections).toEqual([]);
         expect(result.acceptanceCriteria.map((row) => row.evidence)).toEqual([
             'bun run test (PASS)',
@@ -258,7 +260,7 @@ describe('typed review validation', () => {
         expect(validation.checks[0]?.severity).toBe('blocker');
     });
 
-    test('keeps the shared evidence rule: a non-exempt static-ref AC is downgraded', () => {
+    test('keeps the shared evidence rule: a non-exempt static-ref AC is rejected and downgraded', () => {
         const cert = parseTypedReviewCert(
             certJson({
                 requirements: [
@@ -277,10 +279,102 @@ describe('typed review validation', () => {
         const validation = validate(cert, {
             declared: declaredCriteria('- [ ] R1. Certify only with current evidence.', TASK_AC.split('\n')[0] ?? ''),
         });
-        const finalized = finalizeVerdictRows({ ...validation, taskCheckPassed: true });
-        // R2 parity: the Markdown path downgrades the same row, so both intakes agree.
-        expect(finalized.verdict).toBe('PARTIAL');
+        expect(validation.rejections).toContain('ac-evidence-type:AC1:expected test or command');
+        const blocker = validation.checks.find((check) => check.name === 'typed-review-rejected');
+        expect(blocker?.severity).toBe('blocker');
+        expect(blocker?.evidence).toContain('ac-evidence-type:AC1:expected test or command');
+        const finalized = finalizeVerdictRows({
+            ...validation,
+            taskAcceptanceCriteria: TASK_AC,
+            taskCheckPassed: true,
+        });
+        expect(finalized.verdict).toBe('FAIL');
         expect(finalized.acceptanceCriteria?.[0]?.status).toBe('PARTIAL');
+    });
+});
+
+describe('typed evidence rule and author exemptions (1619 R2)', () => {
+    const REQS = ['- [ ] R1. Certify only with current evidence.'].join('\n');
+    const TAGGED_CHECKBOX = ['- [ ] AC1 — Typed rows resolve to evidence [non-behavior]'].join('\n');
+    const TAGGED_SCENARIO = 'Scenario: AC1 — Typed rows resolve to evidence (req: R1) [advisory]';
+    const ANCHOR = 'apps/cli/src/commands/task/verdict.ts:10';
+
+    function certWithAc(id: string, evidenceType: string | undefined, refs: string[]) {
+        return parseTypedReviewCert(
+            certJson({
+                requirements: [
+                    { id: 'R1', status: 'MET', evidenceType: 'test', evidenceRefs: ['test:covers verdict rows'] },
+                ],
+                acceptanceCriteria: [
+                    {
+                        id,
+                        status: 'MET',
+                        ...(evidenceType === undefined ? {} : { evidenceType }),
+                        evidenceRefs: refs,
+                    },
+                ],
+            }),
+        );
+    }
+
+    test('author-tagged canonical AC exemptions work in checkbox and Scenario form', () => {
+        for (const taggedAc of [TAGGED_CHECKBOX, TAGGED_SCENARIO]) {
+            const cert = certWithAc('AC1', 'static-ref', [ANCHOR]);
+            const result = validate(cert, {
+                declared: declaredCriteria(REQS, taggedAc),
+                taskAcceptanceCriteria: taggedAc,
+            });
+            expect(result.rejections).toEqual([]);
+            const finalized = finalizeVerdictRows({
+                ...result,
+                taskAcceptanceCriteria: taggedAc,
+                taskCheckPassed: true,
+            });
+            expect(finalized.verdict).toBe('PASS');
+        }
+    });
+
+    test('a task exemption applies through a declared alias (AC-N ordinal and scenario title)', () => {
+        const taggedAc = '- [ ] AC1 — Typed rows resolve to evidence [non-behavior]';
+        const declared = declaredCriteria(REQS, taggedAc, [
+            'R7 — Projection stays deterministic',
+            'R9 — Typed rows resolve to evidence',
+        ]);
+        for (const alias of ['AC-2', 'typed rows resolve to evidence']) {
+            const cert = certWithAc(alias, 'static-ref', [ANCHOR]);
+            const result = validate(cert, { declared, taskAcceptanceCriteria: taggedAc });
+            expect(result.rejections).toEqual([]);
+            expect(result.acceptanceCriteria[0]?.id).toBe('AC1');
+        }
+    });
+
+    test('a forged exemption tag in the cert never exempts', () => {
+        const cert = certWithAc('[non-behavior] AC1 — Typed rows resolve to evidence', 'static-ref', [ANCHOR]);
+        const result = validate(cert);
+        expect(result.rejections.length).toBeGreaterThan(0);
+        const finalized = finalizeVerdictRows({ ...result, taskAcceptanceCriteria: TASK_AC, taskCheckPassed: true });
+        expect(finalized.verdict).toBe('FAIL');
+    });
+
+    test('omitted and n/a evidence types on a non-exempt MET AC reject with the allowed types', () => {
+        for (const evidenceType of [undefined, 'n/a']) {
+            const cert = certWithAc('AC1', evidenceType, []);
+            const result = validate(cert, {
+                declared: declaredCriteria(REQS, TASK_AC.split('\n')[0] ?? ''),
+            });
+            expect(result.rejections).toContain('ac-evidence-type:AC1:expected test or command');
+        }
+    });
+
+    test('a claimed command backed only by a source anchor is rejected by ref resolution', () => {
+        const cert = certWithAc('AC1', 'command', [ANCHOR]);
+        const result = validate(cert, {
+            declared: declaredCriteria(REQS, TASK_AC.split('\n')[0] ?? ''),
+        });
+        expect(result.rejections).toContain(`ref-kind-mismatch:AC1:${ANCHOR}`);
+        expect(result.rejections).not.toContain('ac-evidence-type:AC1:expected test or command');
+        const finalized = finalizeVerdictRows({ ...result, taskAcceptanceCriteria: TASK_AC, taskCheckPassed: true });
+        expect(finalized.verdict).toBe('FAIL');
     });
 });
 

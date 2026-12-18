@@ -328,12 +328,16 @@ describe('task-pipeline evidence chain — the gate state owns the quality gate 
             expect(readFileSync(join(dir, '.spur/run', '1239-gate-mode.txt'), 'utf8').trim()).toBe('run');
             writeFileSync(join(dir, '.spur/run', 'run-loop-gate.status'), 'FAIL\n');
             writeFileSync(join(dir, '.spur/run', '1239-test-gate.status'), 'FAIL\n');
-            writeFileSync(join(dir, '.spur/run', '1239-test-fix-attempt'), '0\n');
+            writeFileSync(join(dir, '.spur/run', '1239-test-fix-attempt'), '2\n');
+            writeFileSync(join(dir, '.spur/run', 'run-loop-review-fix-attempt'), '2\n');
             writeFileSync(join(dir, '.spur/run', '1239-failure-class.decision'), '{"value":"fix"}\n');
             expect(firstPassingEdge('gate', dir, vars)).toBe('remediate');
-            // The remediation hop counts its attempt (its own onEnter shell, spur-free actions).
-            runSh(cmdOf('remediate', 'test-fix-attempt'), dir, vars);
-            expect(readFileSync(join(dir, '.spur/run', '1239-test-fix-attempt'), 'utf8').trim()).toBe('1');
+            // The remediation hop counts its attempt on the gate lane: legacy WBS and review
+            // counters are not the gate lane's budget.
+            runSh(cmdOf('remediate', 'fix-attempt'), dir, vars);
+            expect(readFileSync(join(dir, '.spur/run', 'run-loop-gate-fix-attempt'), 'utf8').trim()).toBe('1');
+            expect(readFileSync(join(dir, '.spur/run', '1239-test-fix-attempt'), 'utf8').trim()).toBe('2');
+            expect(readFileSync(join(dir, '.spur/run', 'run-loop-review-fix-attempt'), 'utf8').trim()).toBe('2');
             // Re-entry re-gates: the visit counter now selects the recheck mode.
             runSh(cmdOf('gate', 'gate-visit.txt'), dir, vars);
             runSh(cmdOf('gate', '-gate-mode.txt'), dir, vars);
@@ -341,6 +345,86 @@ describe('task-pipeline evidence chain — the gate state owns the quality gate 
             // And a still-red gate cannot reach review.
             writeFileSync(join(dir, '.spur/run', 'run-loop-gate.status'), 'FAIL\n');
             expect(firstPassingEdge('gate', dir, vars)).toBe('remediate');
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('R1/R3 AC1: fresh run ignores legacy WBS, stale deferred mode and exhausted prior-run counters', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'tp-run-scoped-'));
+        try {
+            const run = join(dir, '.spur/run');
+            mkdirSync(run, { recursive: true });
+            const vars = {
+                wbs: '1239',
+                __runId: 'run-new',
+                qualityGateMaxFixAttempts: '2',
+                reviewGateMaxFixAttempts: '2',
+                deferQualityGate: 'true',
+                mutationPolicy: 'code',
+                spurBin: SPUR_BIN,
+            };
+            // Legacy WBS artifacts and an exhausted prior run's counters, plus a stale mode file.
+            writeFileSync(join(run, '1239-test-fix-attempt'), '2\n');
+            writeFileSync(join(run, '1239-gate-mode.txt'), 'deferred\n');
+            writeFileSync(join(run, 'run-old-gate-fix-attempt'), '2\n');
+            writeFileSync(join(run, 'run-old-review-fix-attempt'), '2\n');
+            writeFileSync(join(run, 'run-old-gate-visits'), '4\n');
+
+            // First gate visit of the new run: the deferred policy writes its own mode.
+            runSh(cmdOf('gate', 'gate-visit.txt'), dir, vars);
+            runSh(cmdOf('gate', '-gate-mode.txt'), dir, vars);
+            expect(readFileSync(join(run, '1239-gate-mode.txt'), 'utf8').trim()).toBe('deferred');
+
+            // A deferred success (typed PASS + DEFERRED token) reaches review.
+            writeFileSync(join(run, 'run-new-gate.status'), 'PASS\n');
+            writeFileSync(join(run, '1239-test-gate.status'), 'DEFERRED\n');
+            expect(firstPassingEdge('gate', dir, vars)).toBe('review');
+
+            // First non-PASS review: the review lane is under its cap and routes to remediate.
+            writeFileSync(join(run, '1239-review.status'), 'FAIL\n');
+            writeFileSync(join(run, '1239-approval.status'), 'APPROVED\n');
+            expect(firstPassingEdge('review', dir, vars)).toBe('remediate');
+            runSh(cmdOf('remediate', 'fix-attempt'), dir, vars);
+            expect(readFileSync(join(run, 'run-new-review-fix-attempt'), 'utf8').trim()).toBe('1');
+            expect(existsSync(join(run, 'run-new-gate-fix-attempt'))).toBe(false);
+            expect(readFileSync(join(run, '1239-test-fix-attempt'), 'utf8').trim()).toBe('2');
+            expect(readFileSync(join(run, 'run-old-review-fix-attempt'), 'utf8').trim()).toBe('2');
+
+            // Same-run routing retains its own count: second repair, then exhausted.
+            expect(firstPassingEdge('review', dir, vars)).toBe('remediate');
+            runSh(cmdOf('remediate', 'fix-attempt'), dir, vars);
+            expect(readFileSync(join(run, 'run-new-review-fix-attempt'), 'utf8').trim()).toBe('2');
+            expect(firstPassingEdge('review', dir, vars)).toBe('failed');
+
+            // Independent gate lane: the exhausted review cap does not stop a gate repair.
+            writeFileSync(join(run, 'run-new-gate.status'), 'FAIL\n');
+            writeFileSync(join(run, '1239-test-gate.status'), 'FAIL\n');
+            writeFileSync(join(run, '1239-failure-class.decision'), '{"value":"fix"}\n');
+            expect(firstPassingEdge('gate', dir, vars)).toBe('remediate');
+            runSh(cmdOf('remediate', 'fix-attempt'), dir, vars);
+            expect(readFileSync(join(run, 'run-new-gate-fix-attempt'), 'utf8').trim()).toBe('1');
+            expect(readFileSync(join(run, 'run-new-review-fix-attempt'), 'utf8').trim()).toBe('2');
+            expect(firstPassingEdge('gate', dir, vars)).toBe('remediate');
+            runSh(cmdOf('remediate', 'fix-attempt'), dir, vars);
+            expect(readFileSync(join(run, 'run-new-gate-fix-attempt'), 'utf8').trim()).toBe('2');
+            expect(firstPassingEdge('gate', dir, vars)).toBe('failed');
+
+            // Another run ID starts clean: its first visit is `run` (full mode), then `recheck`.
+            const nextVars = {
+                ...vars,
+                __runId: 'run-next',
+                deferQualityGate: 'false',
+            };
+            runSh(cmdOf('gate', 'gate-visit.txt'), dir, nextVars);
+            runSh(cmdOf('gate', '-gate-mode.txt'), dir, nextVars);
+            expect(readFileSync(join(run, '1239-gate-mode.txt'), 'utf8').trim()).toBe('run');
+            writeFileSync(join(run, 'run-next-gate.status'), 'FAIL\n');
+            writeFileSync(join(run, '1239-test-gate.status'), 'FAIL\n');
+            expect(firstPassingEdge('gate', dir, nextVars)).toBe('remediate');
+            runSh(cmdOf('gate', 'gate-visit.txt'), dir, nextVars);
+            runSh(cmdOf('gate', '-gate-mode.txt'), dir, nextVars);
+            expect(readFileSync(join(run, '1239-gate-mode.txt'), 'utf8').trim()).toBe('recheck');
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }
@@ -540,7 +624,13 @@ describe('task-pipeline evidence chain — review certifies (D65 R2)', () => {
                 'Review',
                 `${REVIEW_HEAD}| P4 (advisory) | Note | src/index.ts:1 | ACCEPTED |\n\nVerdict: PASS\n`,
             );
-            const vars = { wbs: staged.wbs, __runId: 'run-cert', spurBin: SPUR_BIN, profile: 'auto' };
+            const vars = {
+                wbs: staged.wbs,
+                __runId: 'run-cert',
+                spurBin: SPUR_BIN,
+                profile: 'auto',
+                reviewGateMaxFixAttempts: '2',
+            };
             const fold = cmdOf('review', '-review.status');
             const statusNow = (): string =>
                 readFileSync(join(staged.dir, '.spur/run', `${staged.wbs}-review.status`), 'utf8').trim();

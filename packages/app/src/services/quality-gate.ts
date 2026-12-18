@@ -1521,6 +1521,8 @@ export function runQualityGate(
     const logFile = rel('-test-gate.log');
     const findingsFile = rel('-test-gate.findings');
     const statusFile = rel('-test-gate.status');
+    // Standalone `spur task gate` returns this legacy WBS-scoped counter; the task pipeline
+    // budgets its repair lanes with run-scoped files and never reads or writes this one (1619 R1).
     const attemptFile = rel('-test-fix-attempt');
     const abs = (p: string): string => (cwd ? join(cwd, p) : p);
 

@@ -12,7 +12,7 @@
  */
 
 import { join } from 'node:path';
-import { parseChecklist } from '@gobing-ai/spur-domain';
+import { normalizeTitle, parseChecklist } from '@gobing-ai/spur-domain';
 import { BunSyncProcessExecutor, createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import type { TransitionCheckGate } from './task-transition';
 import {
@@ -348,14 +348,17 @@ export function acRowProves(
     scenarioTitles: readonly string[],
 ): string | undefined {
     const ordinal = /^AC-(\d+)$/.exec(rowId.trim());
-    const key = normalizeKey(ordinal ? (scenarioTitles[Number(ordinal[1]) - 1] ?? '') : rowId);
+    // normalizeKey first (so spaced hyphen / en dash aliases stay equivalent) then normalizeTitle
+    // (so evidence-rule tags `[non-behavior]` and the `(req: …)` clause never change which AC
+    // item a row aliases, 1619 R2).
+    const key = normalizeTitle(normalizeKey(ordinal ? (scenarioTitles[Number(ordinal[1]) - 1] ?? '') : rowId));
     // A scenario-keyed row (`R10 — <title>`) carries the feature's id prefix, which never appears
     // in the task AC bullet, so the bare title is the only string both sides share (D66: 1251/1252
     // reviews keyed by scenario, left their AC box unticked, and the done gate refused).
     const bare = key.replace(/^r\d+\s*—\s*/, '');
     for (const item of items) {
         if (!item.requirementId?.startsWith('AC')) continue;
-        const alias = normalizeKey(item.text.replace(/\s*\(req:[^)]*\)\s*$/, ''));
+        const alias = normalizeTitle(normalizeKey(item.text));
         if (alias === '') continue;
         if (
             key !== '' &&

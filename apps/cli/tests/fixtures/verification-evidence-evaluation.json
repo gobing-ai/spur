@@ -1,6 +1,6 @@
 {
     "schemaVersion": 1,
-    "note": "Fixture truth for the P2 verification-evidence evaluation (task 1591, decision `task-evidence-support`). `label` and `expected` are authored here and frozen BEFORE any maker is queried — they are never a production outcome and never a model-quality claim. `deterministic` is what F97 task 1589 certifies for the same case (computed in the test through the real CLI, not declared here): `certified` rows resolve to MET under the executable-evidence rule, `ambiguous` rows downgrade to PARTIAL because a static anchor cannot prove behavior, and `blocked` rows carry no resolving proof at all.",
+    "note": "Fixture truth for the P2 verification-evidence evaluation (task 1591, decision `task-evidence-support`). `label` and `expected` are authored here and frozen BEFORE any maker is queried — they are never a production outcome and never a model-quality claim. `deterministic` is what F97 task 1589 certifies for the same case (computed in the test through the real CLI, not declared here): `certified` rows resolve to MET under the executable-evidence rule, `ambiguous` rows are submitted PARTIAL because a static anchor cannot prove behavior (1619: a non-exempt MET static-ref AC is rejected), and `blocked` rows carry no resolving proof at all.",
     "cases": [
         {
             "caseId": "ve-01-captured-test-supports",

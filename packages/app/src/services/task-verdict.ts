@@ -5,7 +5,7 @@
  * grep/shell block (task 0111; same pattern as task 0108's spur task record).
  */
 
-import { normalizeTitle } from '@gobing-ai/spur-domain';
+import { normalizeTitle, parseChecklist } from '@gobing-ai/spur-domain';
 import type { TaskStatus } from '@gobing-ai/spur-domain/schema';
 import type { VerdictCheck, VerdictRequirement, VerifyVerdict } from './task-record';
 import { aggregateVerifyVerdict, type VerdictAggregate } from './verify-verdict';
@@ -366,19 +366,39 @@ function normalizeEvidenceType(raw: string): VerdictAcceptanceCriteria['evidence
 
 const EXEMPTION_TAG_RE = /\[(?:advisory|non-core|non-behavior|docs-only|doc-only)\]/i;
 
+/** Canonical identity key stored for an author-tagged AC item (`id:AC1`, 1619 R2). */
+const acExemptionIdKey = (id: string): string => `id:${id}`;
+
 /**
- * Normalized titles of the task file's AC items that carry an evidence-rule exemption tag.
- * Only these may relax the executable-evidence rule (owner decision on PR #10, P2).
+ * Normalized titles of the task file's AC items that carry an evidence-rule exemption tag,
+ * plus the canonical identity key (`id:AC1`) of tagged numbered items (checkbox ids and
+ * `Scenario: AC1` titles). Only these may relax the executable-evidence rule (owner decision on
+ * PR #10, P2). The identity key exists because normalizeTitle strips a bare `AC1` to the empty
+ * string, which matches no title key.
  */
 export function taskAcExemptions(taskAcceptanceCriteria: string): Set<string> {
     const exempt = new Set<string>();
-    for (const line of taskAcceptanceCriteria.split('\n')) {
+    const lines = taskAcceptanceCriteria.split('\n');
+    const checklistIds = new Map<number, string>();
+    for (const item of parseChecklist(taskAcceptanceCriteria)) {
+        if (item.requirementId?.startsWith('AC')) checklistIds.set(item.line, item.requirementId);
+    }
+    for (const [index, line] of lines.entries()) {
         if (!EXEMPTION_TAG_RE.test(line)) continue;
         const item = line.replace(/^\s*(?:[-*+]|\d+[.)])\s*(?:\[[ xX]\]\s*)?/, '');
         const key = normalizeTitle(item);
         if (key !== '') exempt.add(key);
+        const checklistId = checklistIds.get(index + 1);
+        if (checklistId !== undefined) exempt.add(acExemptionIdKey(checklistId));
+        const scenarioId = /^\s*Scenario(?: Outline)?:\s*(AC\d+)\b/i.exec(line)?.[1];
+        if (scenarioId !== undefined) exempt.add(acExemptionIdKey(scenarioId));
     }
     return exempt;
+}
+
+/** Executable evidence types — the only types that satisfy the evidence rule. */
+export function isExecutableEvidenceType(evidenceType: string | null | undefined): boolean {
+    return evidenceType === 'test' || evidenceType === 'command';
 }
 
 function applyAcceptanceCriteriaEvidenceRule(
@@ -389,8 +409,7 @@ function applyAcceptanceCriteriaEvidenceRule(
         if (
             row.status === 'MET' &&
             requiresExecutableEvidence(row.id, exempt) &&
-            row.evidenceType !== 'test' &&
-            row.evidenceType !== 'command'
+            !isExecutableEvidenceType(row.evidenceType)
         ) {
             return { ...row, status: 'PARTIAL' };
         }
@@ -399,10 +418,11 @@ function applyAcceptanceCriteriaEvidenceRule(
 }
 
 /** True unless the task file (not the answer) marks this AC item with an exemption tag. */
-function requiresExecutableEvidence(id: string, exempt: Set<string>): boolean {
+export function requiresExecutableEvidence(id: string, exempt: Set<string>): boolean {
+    const canonical = /^AC\d+$/.test(id.trim()) ? id.trim() : undefined;
+    if (canonical !== undefined && exempt.has(acExemptionIdKey(canonical))) return false;
     return !exempt.has(normalizeTitle(id));
 }
-
 /** Extract checks from the answer text. Always includes a task-check entry. */
 function extractChecks(
     _text: string,
@@ -497,8 +517,7 @@ function extractChecks(
             (row) =>
                 row.status === 'PARTIAL' &&
                 requiresExecutableEvidence(row.id, exempt) &&
-                row.evidenceType !== 'test' &&
-                row.evidenceType !== 'command',
+                !isExecutableEvidenceType(row.evidenceType),
         );
         checks.push({
             name: downgraded.length > 0 ? 'evidence-rule-failed' : 'evidence-rule-pass',

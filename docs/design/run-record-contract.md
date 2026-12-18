@@ -186,7 +186,7 @@ Counts are a live `ls .spur/run/` grouping (1,576 files). The ~30 kinds fold int
 | --- | --- | --- |
 | `-verdict.json` (250), `-fix-created.json` (17), `-agent-session.json` (44), `-idea-needs-design.json` (9), `-idea-task-batch.json` (4), `-worktree-*.json`, `-verifyall-*.json`, `-batch-input.json` | ~325 | machine facts → cache keys (verdict → `state.verdict`; session ids → `state.agentSessions[]`; batch inputs → `state.batchInput`) |
 | `-precheck-doctor.status` (81), `-precheck-size.status` (76), `-test-gate.status` (64), `-idea-precheck-doctor.status` (8) | ~229 | gate results → `state.gates.<name> = {status, at}` |
-| `-test-fix-attempt` (56, no ext), `-refine` (5), `-run-id`/`-inline-run-id` (7), `-idea-ac-retry-count` (5), `-idea-decompose-retry-count` (4), `-idea-design-reject-count` (2), `-latest-run-id`/`-last-run-id`/`-current-run` (3) | ~82 | retry counters + run-id pointers → cache scalars |
+| `-test-fix-attempt` (56, no ext), `-refine` (5), `-run-id`/`-inline-run-id` (7), `-idea-ac-retry-count` (5), `-idea-decompose-retry-count` (4), `-idea-design-reject-count` (2), `-latest-run-id`/`-last-run-id`/`-current-run` (3) | ~82 | retry counters + run-id pointers → cache scalars (1619: the task pipeline's active repair budgets are the run-scoped `-gate-fix-attempt` / `-review-fix-attempt`; `-test-fix-attempt` stays for standalone `spur task gate`) |
 | `-verify-answer.txt` (117) + `-verify-answer.md`/`.err` (2) | ~119 | the answer body is a *sequence* item (markdown section); the verdict that consumed it is cache |
 
 ### 2.3 Ephemeral / derived / scratch (→ **dropped**)

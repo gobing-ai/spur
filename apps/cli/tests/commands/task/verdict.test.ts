@@ -274,6 +274,37 @@ describe('spur task verdict — typed review certification', () => {
         expect(JSON.parse(artifact).verdict).toBe('PASS');
     });
 
+    test('a non-exempt MET AC with static-ref evidence fails with an ac-evidence-type blocker (1619)', async () => {
+        const certPath = join(repo, '.spur', 'run', 'run-1-review-cert.json');
+        await Bun.write(
+            certPath,
+            JSON.stringify({
+                schemaVersion: 1,
+                wbs: '1589',
+                runId: 'run-1',
+                requirements: [
+                    { id: 'R1', status: 'MET', evidenceType: 'test', evidenceRefs: ['test:typed rows resolve'] },
+                ],
+                acceptanceCriteria: [
+                    { id: 'AC-1', status: 'MET', evidenceType: 'static-ref', evidenceRefs: ['src/mod.ts:1'] },
+                ],
+            }),
+        );
+
+        const output = createCapturedOutput();
+        const exitCode = await main(['task', 'verdict', '1589', '--from-answer', certPath, '--json'], {
+            cwd: repo,
+            output,
+        });
+
+        expect(exitCode).toBe(1);
+        const verdict = JSON.parse(lastMessage(output));
+        expect(verdict.verdict).toBe('FAIL');
+        expect(verdict.validatedReview).toBeUndefined();
+        expect(verdict.checks[0]?.name).toBe('typed-review-rejected');
+        expect(verdict.checks[0]?.evidence).toContain('ac-evidence-type:AC2:expected test or command');
+    });
+
     test('a typed submission that fails validation is never rescued by the Markdown fallback', async () => {
         const certPath = join(repo, '.spur', 'run', 'run-2-review-cert.json');
         const fallbackPath = join(repo, '.spur', 'run', 'run-2-review-cert.md');

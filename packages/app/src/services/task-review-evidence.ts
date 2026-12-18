@@ -14,6 +14,7 @@
 import { parseChecklist } from '@gobing-ai/spur-domain';
 import { z } from 'zod';
 import { acRowProves, type VerdictAcceptanceCriteria, type VerdictCheck, type VerdictRequirement } from './task-record';
+import { isExecutableEvidenceType, requiresExecutableEvidence, taskAcExemptions } from './task-verdict';
 
 // ─── Schema ─────────────────────────────────────────────────────────────
 
@@ -315,6 +316,8 @@ export function validateTypedReview(input: ValidateTypedReviewInput): TypedRevie
 
     const entries = new Map<string, ReviewEvidenceEntry>();
     for (const entry of manifest?.entries ?? []) entries.set(entry.id, entry);
+    // The task file's own tags are the only exemption source — a cert-supplied tag never exempts.
+    const exempt = taskAcExemptions(input.taskAcceptanceCriteria);
 
     // ── rows ──
     const project = (rows: TypedReviewRow[], kind: 'requirement' | 'acceptanceCriteria') => {
@@ -354,6 +357,14 @@ export function validateTypedReview(input: ValidateTypedReviewInput): TypedRevie
             if (row.evidenceType !== undefined && evidenceType === null) {
                 rejections.push(`bad-evidence-type:${canonical}:${row.evidenceType}`);
                 continue;
+            }
+            if (
+                kind === 'acceptanceCriteria' &&
+                normalized === 'MET' &&
+                requiresExecutableEvidence(canonical, exempt) &&
+                !isExecutableEvidenceType(evidenceType)
+            ) {
+                rejections.push(`ac-evidence-type:${canonical}:expected test or command`);
             }
             const refs = row.evidenceRefs ?? [];
             const rendered = resolveRefs(canonical, normalized, evidenceType, refs, entries, input, rejections);
