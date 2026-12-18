@@ -611,8 +611,7 @@ states:
           - kind: shell
             options:
                 command: |
-                    n=$(sed -n -e 's/^PASS$/review-fix-attempt/p' -e 's/^FAIL$/gate-fix-attempt/p' ".spur/run/$__runId-gate.status" 2>/dev/null)
-                    test -n "$n" || { echo "remediate: unexpected gate status — expected PASS or FAIL" >&2; exit 1; }
+                    n=$(jq -erRs 'rtrimstr("\n") | {"PASS":"review-fix-attempt","FAIL":"gate-fix-attempt"}[.] // error("remediate: unexpected gate status — expected PASS or FAIL")' ".spur/run/$__runId-gate.status") || exit 1
                     printf '%s\n' "$(( $(cat ".spur/run/$__runId-$n" 2>/dev/null) + 1 ))" > ".spur/run/$__runId-$n"
           # Review-lane input: a non-PASS review status routes into this same bounded repair hop
           # (1262 R6), but it stages no gate evidence — the fixer would receive a GREEN gate log

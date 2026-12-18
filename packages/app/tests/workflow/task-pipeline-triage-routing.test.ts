@@ -418,8 +418,10 @@ describe('task-pipeline 1239 — failure-class routing inside the gate state (09
         expect(sh()).toBe(0);
         expect(readFileSync(join(runDir, `${RUN_ID}-gate-fix-attempt`), 'utf8').trim()).toBe('1');
         expect(readFileSync(join(runDir, `${RUN_ID}-review-fix-attempt`), 'utf8').trim()).toBe('1');
-        writeFileSync(join(runDir, `${RUN_ID}-gate.status`), 'BLOCKED\n');
-        expect(sh()).not.toBe(0);
+        for (const invalid of ['BLOCKED\n', 'PASS\ncorrupt\n', 'PASS\nFAIL\n', '']) {
+            writeFileSync(join(runDir, `${RUN_ID}-gate.status`), invalid);
+            expect(sh()).not.toBe(0);
+        }
         expect(readFileSync(join(runDir, `${RUN_ID}-review-fix-attempt`), 'utf8').trim()).toBe('1');
         expect(readFileSync(join(runDir, `${RUN_ID}-gate-fix-attempt`), 'utf8').trim()).toBe('1');
         expect(existsSync(join(runDir, `${WBS}-test-fix-attempt`))).toBe(false);
