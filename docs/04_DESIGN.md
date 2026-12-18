@@ -44,6 +44,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Qualified process-memory profile (delivered) and loaded-skill profile (awaiting a real-host loading run) (I65) | [measured-improvement evaluator catalog](design/measured-improvement-evaluator-catalog.md) |
 | Experiment proposal/SIM lineage and evidence-qualified outcome recording (I66) | [measured-improvement lineage](design/measured-improvement-lineage.md) |
 | Opt-in bounded improvement campaigns (I67): activation/admission surface delivered, dispatch and monitoring pending | [measured-improvement campaigns](design/measured-improvement-campaigns.md) |
+| Closed-loop daily self-improvement — arithmetic gate, SIM feedback closure, verifier-grounded failure clustering, Tier-2 `/sp:dev-improve` handoff (I628) | [closed-loop-self-improvement](design/closed-loop-self-improvement.md) |
 | Proposed workflow evaluation through external measurement receipts (I68) | [workflow-eval improvement](design/workflow-eval-improvement.md) |
 | Feature `deprecated` status — frozen lifecycle state and affected surfaces (F42) | [feature-deprecated-status](design/feature-deprecated-status.md) |
 | Task `deprecated` status — frozen task lifecycle state, guards and exempt write set (F43) | [task-deprecated-status](design/task-deprecated-status.md) |
