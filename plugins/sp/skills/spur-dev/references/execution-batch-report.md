@@ -137,7 +137,14 @@ success exits 0 printing
 `record-missing:<file>` skip is a known `task-lifecycle`/`feature-lifecycle` row with no record file
 at all (its inserted DB row still counts in `persisted` — 0984 R5). Any failure
 exits 1 printing `{"ok":false,"error":<message>}` (a worktree DB run id that is not a single safe
-filename component is rejected before any target write). Any persist-out failure
+filename component is rejected before any target write). A `{"ok":false,"error":"live artifact
+consumer"}` refusal means a **non-terminal** run row (`running` / `paused` / `interrupted`) in
+EITHER the worktree DB or the invoking tree DB still references a path persist-out would move —
+typically an orphaned verification or sync attempt (a `feature-lifecycle` run killed by a command
+timeout, a superseded `feature sync`). Settle those rows first — `spur workflow cancel <run-id>`
+(or `spur workflow clean --force` in the worktree) on each DB the error names — then re-run
+persist-out. `interrupted` rows are deliberately not terminal: an interrupted run stays resumable,
+so its artifact references are still live. Any persist-out failure
 routes to **WT-5** — worktree and branch retained — the same copy-out-first contract as the
 verdict persistence above. After a green persist-out, `spur workflow trace <run-id> --view progress --json` in the
 invoking tree shows the merged run `done` with its per-action rows.
