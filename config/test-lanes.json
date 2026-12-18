@@ -415,6 +415,10 @@
                 "reason": "direct"
             },
             {
+                "path": "packages/app/tests/workflow/catalog-outcome-wiring.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "packages/app/tests/workflow/checkpoint-contract.test.ts",
                 "reason": "direct"
             },
