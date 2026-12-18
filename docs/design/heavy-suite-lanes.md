@@ -74,7 +74,8 @@ receipt policy.
 
 - `package.json` `test:heavy` stays the single entry; it collapses to one `run-tests` call. `bun run
   check` still runs it. Coverage stays off for heavy runs; no LCOV merge is involved.
-- Exit code: nonzero if either phase fails; the watchdog applies per phase.
+- Exit code: nonzero if either phase fails; the watchdog applies per phase. Explicit SIGINT/SIGTERM
+  cancels the active suite and its workers and skips subsequent phases.
 - The seed never outlives the launcher run and is never read across runs, so every proof runs
   against the current working tree.
 - Receipts: `.spur/run/heavy-profile.json` (before) and a 3-run after receipt are stored as task

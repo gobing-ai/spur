@@ -172,3 +172,65 @@ test('the test-repo-wide shape is not laned and never reads the manifest (1463 R
     expect(phaseLines(result.stderr)).toEqual([]);
     expect(result.ran).toEqual(['wide']);
 }, 60_000);
+
+test('SIGTERM to the launcher reaps the parallel suite and its detached workers', async () => {
+    if (process.platform === 'win32') return;
+    const { dir, log } = project({ heavy: [{ name: 'one' }, { name: 'two' }, { name: 'later', lane: 'serial' }] });
+    for (const name of ['one', 'two']) {
+        writeFileSync(
+            join(dir, 'scripts', `${name}.heavy.test.ts`),
+            [
+                "import { appendFileSync } from 'node:fs';",
+                "import { test } from 'bun:test';",
+                "test('wait for cancellation', async () => {",
+                `    appendFileSync(${JSON.stringify(log)}, JSON.stringify([process.pid, process.ppid]) + '\\n');`,
+                '    await Bun.sleep(10000);',
+                '});',
+            ].join('\n'),
+        );
+    }
+    const launcher = Bun.spawn([process.execPath, LAUNCHER, ...HEAVY_ARGS], {
+        cwd: dir,
+        env: { ...getEnvVars(), SPUR_TEST_HEAVY_PARALLEL: '2' },
+        stdout: 'ignore',
+        stderr: 'ignore',
+    });
+    const pids = new Set<number>();
+    const running = (pid: number): boolean => {
+        try {
+            process.kill(pid, 0);
+            return true;
+        } catch {
+            return false;
+        }
+    };
+    try {
+        const deadline = Date.now() + 5000;
+        let rows: string[] = [];
+        while (rows.length < 2 && Date.now() < deadline) {
+            rows = existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean) : [];
+            await Bun.sleep(25);
+        }
+        for (const row of rows) for (const pid of JSON.parse(row) as number[]) pids.add(pid);
+        expect(rows).toHaveLength(2);
+        pids.delete(launcher.pid);
+        expect(pids.has(process.pid)).toBe(false);
+        launcher.kill('SIGTERM');
+        expect(await launcher.exited).toBe(143);
+        const stoppedAt = Date.now() + 3000;
+        while ([...pids].some(running) && Date.now() < stoppedAt) await Bun.sleep(25);
+        expect([...pids].filter(running)).toEqual([]);
+        pids.clear();
+        expect(readFileSync(log, 'utf8')).not.toContain('later');
+    } finally {
+        for (const pid of pids) {
+            if (pid <= 1 || pid === process.pid || pid === process.ppid) continue;
+            try {
+                process.kill(pid, 'SIGKILL');
+            } catch {
+                // The fixture process already exited.
+            }
+        }
+        if (launcher.exitCode === null && launcher.signalCode === null) launcher.kill('SIGKILL');
+    }
+}, 15000);

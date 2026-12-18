@@ -52,7 +52,7 @@ import {
 import { getEnvVar, getEnvVars } from '@gobing-ai/spur-config';
 import { isProcessAlive } from '@gobing-ai/spur-domain';
 import { heavyFiles, LANE_MANIFEST_PATH } from './test-lanes';
-import { windowsTestSuiteTermination } from './test-suite-termination';
+import { signalUnixTestSuiteGroups, unixTestSuiteGroups, windowsTestSuiteTermination } from './test-suite-termination';
 
 // Internal launcher flag (task 1203): consumed BEFORE forwarding; never reaches Bun.
 const publishCoverage = Bun.argv.includes('--publish-coverage');
@@ -222,10 +222,12 @@ const clock = (ms: number): string => {
         : `${m}:${String(s).padStart(2, '0')}`;
 };
 
+let interruptedSignal: 'SIGINT' | 'SIGTERM' | undefined;
+
 /**
  * Spawn the suite and wait for it under a heartbeat + watchdog, instead of an unbounded
- * `spawnSync`. The child runs in its own process group so an expiry kills the whole tree
- * (Bun's isolated test workers included) rather than orphaning them.
+ * `spawnSync`. On timeout or interruption, snapshot nested test worker groups as well as
+ * the suite's detached group before terminating them.
  */
 async function runSuiteChild(argv: string[]): Promise<number> {
     const startedAt = Date.now();
@@ -243,40 +245,57 @@ async function runSuiteChild(argv: string[]): Promise<number> {
     let childSettled = false;
     let windowsKiller: ReturnType<typeof Bun.spawn> | undefined;
     let killTimer: ReturnType<typeof setTimeout> | undefined;
+    let unixGroups: number[] = [child.pid];
+    let terminating = false;
+    const terminate = (): void => {
+        if (terminating || childSettled) return;
+        terminating = true;
+        try {
+            if (process.platform === 'win32') {
+                windowsKiller = Bun.spawn(windowsTestSuiteTermination(child.pid));
+            } else {
+                unixGroups = unixTestSuiteGroups(child.pid);
+                signalUnixTestSuiteGroups(unixGroups, 'SIGTERM');
+            }
+        } catch (error) {
+            process.stderr.write(`run-tests: suite termination setup failed: ${String(error)}\n`);
+            if (process.platform !== 'win32') signalUnixTestSuiteGroups(unixGroups, 'SIGTERM');
+        }
+        killTimer = setTimeout(() => {
+            if (process.platform === 'win32') {
+                if (!childSettled && child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+            } else {
+                signalUnixTestSuiteGroups(unixGroups, 'SIGKILL');
+            }
+        }, 1000);
+        killTimer.unref?.();
+    };
+    const interrupt = (signal: 'SIGINT' | 'SIGTERM'): void => {
+        if (interruptedSignal !== undefined) return;
+        interruptedSignal = signal;
+        process.stderr.write(`\nrun-tests: interrupted by ${signal} — terminating the owned suite\n`);
+        terminate();
+    };
+    const onInterrupt = () => interrupt('SIGINT');
+    const onTerminate = () => interrupt('SIGTERM');
+    process.on('SIGINT', onInterrupt);
+    process.on('SIGTERM', onTerminate);
     const timer =
         WATCHDOG_MS > 0
             ? setTimeout(() => {
-                  if (childSettled || child.exitCode !== null || child.signalCode !== null) return;
+                  if (terminating || childSettled || child.exitCode !== null || child.signalCode !== null) return;
                   expired = true;
                   process.stderr.write(
                       `\nrun-tests: suite exceeded the ${clock(WATCHDOG_MS)} watchdog — killing the child process group. ` +
                           'A blocked child cannot be interrupted by --timeout; raise SPUR_TEST_WATCHDOG_MS if the suite legitimately needs longer\n',
                   );
-                  try {
-                      if (process.platform === 'win32') {
-                          windowsKiller = Bun.spawn(windowsTestSuiteTermination(child.pid));
-                      } else {
-                          process.kill(-child.pid, 'SIGTERM');
-                      }
-                  } catch {
-                      // Missing taskkill still has the independently armed owned-child fallback below.
-                  }
-                  // A TERM-resistant suite never resolves child.exited, so escalation cannot wait for finally.
-                  killTimer = setTimeout(() => {
-                      if (childSettled || child.exitCode !== null || child.signalCode !== null) return;
-                      try {
-                          if (process.platform === 'win32') child.kill('SIGKILL');
-                          else process.kill(-child.pid, 'SIGKILL');
-                      } catch {
-                          // The group already exited.
-                      }
-                  }, 1000);
-                  killTimer.unref?.();
+                  terminate();
               }, WATCHDOG_MS)
             : undefined;
     timer?.unref?.();
     try {
         const code = await child.exited;
+        if (interruptedSignal !== undefined) return interruptedSignal === 'SIGINT' ? 130 : 143;
         if (expired) {
             process.stderr.write(
                 'run-tests: refused to report the killed suite as a test failure — exit 124 (timeout)\n',
@@ -286,19 +305,15 @@ async function runSuiteChild(argv: string[]): Promise<number> {
         return code ?? 1;
     } finally {
         childSettled = true;
+        process.off('SIGINT', onInterrupt);
+        process.off('SIGTERM', onTerminate);
         if (heartbeat !== undefined) clearInterval(heartbeat);
         if (timer !== undefined) clearTimeout(timer);
         if (killTimer !== undefined) clearTimeout(killTimer);
         if (windowsKiller !== undefined) {
             // Let the already-started tree cleanup finish; its own timeout bounds this wait.
             await windowsKiller.exited;
-        } else if (process.platform !== 'win32') {
-            try {
-                process.kill(-child.pid, 'SIGKILL');
-            } catch {
-                // the child already exited; nothing to reap
-            }
-        }
+        } else if (process.platform !== 'win32') signalUnixTestSuiteGroups(unixGroups, 'SIGKILL');
     }
 }
 
@@ -347,9 +362,8 @@ function planHeavyPhases(configPath: string, suiteArgs: string[]): HeavyPhase[] 
 }
 
 /**
- * Runs the phases in order under one `registryDir` (so one Board seed). The serial phase runs even
- * when the concurrent phase fails — a later proof's result is still evidence — and the exit code is
- * the first nonzero phase code. An empty phase spawns nothing.
+ * Runs phases in order under one `registryDir`. Ordinary failures still allow the next
+ * phase to produce evidence; an explicit interruption stops further phases. An empty phase spawns nothing.
  */
 async function runHeavyPhases(isolatedConfig: string, suiteArgs: string[], phases: HeavyPhase[]): Promise<number> {
     const flags = suiteArgs.filter((arg) => arg.startsWith('-'));
@@ -369,6 +383,7 @@ async function runHeavyPhases(isolatedConfig: string, suiteArgs: string[], phase
             `run-tests: phase ${phase.name} files=${phase.files.length} exit=${code} wall=${clock(Date.now() - startedAt)}\n`,
         );
         if (firstFailure === 0) firstFailure = code;
+        if (interruptedSignal !== undefined) return code;
     }
     return firstFailure;
 }
