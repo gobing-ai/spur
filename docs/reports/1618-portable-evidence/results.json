@@ -1,7 +1,6 @@
 {
     "schemaVersion": 1,
     "task": "1618",
-    "generatedAt": "2026-12-18T00:51:49Z",
     "note": "synthetic cases are labeled and can never qualify a real host; only the actual-1617 case reports on real evidence",
     "cases": [
         {

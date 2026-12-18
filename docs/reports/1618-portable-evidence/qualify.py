@@ -408,7 +408,6 @@ def main() -> int:
     doc = {
         "schemaVersion": 1,
         "task": "1618",
-        "generatedAt": __import__("time").strftime("%Y-%m-%dT%H:%M:%SZ", __import__("time").gmtime()),
         "note": "synthetic cases are labeled and can never qualify a real host; only the actual-1617 case reports on real evidence",
         "cases": results,
         "allMatchExpectation": all(r["matchesExpectation"] for r in results),
