@@ -281,6 +281,21 @@ export interface SchedulerTickOptions {
     env?: Record<string, string | undefined>;
 }
 
+/** Inputs for bounded scheduler catch-up after startup. */
+export interface ReconcileSchedulerMisfiresOptions {
+    ctx: Pick<ServerContext, 'getDb' | 'jobQueue' | 'eventBus'>;
+    jobs: readonly SchedulerJobConfig[];
+    configuredJobs: readonly { name: string; misfireWindowMs?: number | null | undefined }[];
+    nowMs?: number;
+    logger?: { warn: (message: string, data?: Record<string, unknown>) => void };
+}
+
+/** Catch-up jobs enqueued and job names skipped during startup reconciliation. */
+export interface SchedulerMisfireReport {
+    enqueued: Array<{ name: string; jobId: string; scheduledFor: number; delayMs: number }>;
+    skipped: string[];
+}
+
 /**
  * Server-boot misfire catch-up (task 1616): `@gobing-ai/ts-infra`'s scheduler never
  * replays a cron occurrence that fell while `spur self serve` was down, so a daily
@@ -298,19 +313,6 @@ export interface SchedulerTickOptions {
  * `bootstrap.scheduler.jobs` entry is joined by name. `intervalMinutes` jobs are out of
  * scope by design. Every failure is isolated per job — boot must never fail here.
  */
-export interface ReconcileSchedulerMisfiresOptions {
-    ctx: Pick<ServerContext, 'getDb' | 'jobQueue' | 'eventBus'>;
-    jobs: readonly SchedulerJobConfig[];
-    configuredJobs: readonly { name: string; misfireWindowMs?: number | null | undefined }[];
-    nowMs?: number;
-    logger?: { warn: (message: string, data?: Record<string, unknown>) => void };
-}
-
-export interface SchedulerMisfireReport {
-    enqueued: Array<{ name: string; jobId: string; scheduledFor: number; delayMs: number }>;
-    skipped: string[];
-}
-
 export async function reconcileSchedulerMisfires(
     options: ReconcileSchedulerMisfiresOptions,
 ): Promise<SchedulerMisfireReport> {
