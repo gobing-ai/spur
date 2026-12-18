@@ -346,8 +346,13 @@ terminalStates: [done]
                 expect(legacyMakerCalls).toBe(0);
                 const rows = await new ActionRunDao(await ctx.getDb()).actionRowsByRunId(`decision-${enabled}`);
                 const answer = JSON.parse(rows.find((row) => row.kind === 'hitl.confirm')?.result_json ?? '{}');
-                expect(answer.setVars).toEqual({ approval: '', decisionStatus: 'deferred' });
                 if (enabled) {
+                    expect(answer.data.decision.invocationId).toEqual(expect.any(String));
+                    expect(answer.setVars).toEqual({
+                        approval: '',
+                        decisionStatus: 'deferred',
+                        __decisionInvocationId: answer.data.decision.invocationId,
+                    });
                     // `no-backend` proves the full evidence pipeline ran — producer selection,
                     // the retained registered summary envelope read after scratch removal and
                     // the serialized bound — and the catalog decide served its fallback. Any
@@ -358,6 +363,7 @@ terminalStates: [done]
                         reason: 'no-backend',
                     });
                 } else {
+                    expect(answer.setVars).toEqual({ approval: '', decisionStatus: 'deferred' });
                     expect(answer.data.decision).toMatchObject({
                         mode: 'evidence',
                         outcome: 'deferred',

@@ -138,7 +138,7 @@ describe('0503 task-pipeline resilience', () => {
         expect(commands.join('\n')).not.toContain('precheck-size');
         expect(commands.join('\n')).not.toContain('precheck-evidence');
         // Feature reactivation surfaces failure instead of swallowing it (no `|| true`).
-        expect(commandFor('precheck', 1)).not.toContain('|| true');
+        expect(reactivationCommand()).not.toContain('|| true');
     });
 
     test('precheck keeps its base-sha capture (1213)', () => {
@@ -160,7 +160,7 @@ describe('0503 task-pipeline resilience', () => {
   feature:update) echo y >> "${calls}"; exit "\${UPDATE_RC:-0}" ;;
 esac`,
             );
-            const command = commandFor('precheck', 1);
+            const command = reactivationCommand();
 
             // Green path: one sync call, exit 0.
             const ok = runShell(command, dir, { profile: 'auto', wbs: '0723', spurBin: spur });
@@ -187,6 +187,15 @@ esac`,
             });
             expect(blocked.exitCode).not.toBe(0);
             expect(blocked.output).toContain('feature reactivation');
+            expect(readFileSync(calls, 'utf8').split('\n').filter(Boolean)).toEqual(['x', 'x', 'y', 'x', 'y']);
+            const interactive = runShell(command, dir, {
+                profile: 'interactive',
+                wbs: '0723',
+                spurBin: spur,
+                FID: 'F9',
+            });
+            expect(interactive.exitCode).toBe(0);
+            expect(readFileSync(calls, 'utf8').split('\n').filter(Boolean)).toEqual(['x', 'x', 'y', 'x', 'y']);
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }
@@ -249,8 +258,8 @@ esac`,
         expect(JSON.stringify(options.args)).toContain(['$' + '{vars.', 'gateMode', '}'].join(''));
         expect(PIPELINE.vars?.gateMode).toBe('');
         const shells = shellCommands('gate').join('\n');
-        expect(shells).toContain('M=run');
-        expect(shells).toContain('M=recheck');
+        expect(shells).toContain('elif $n == "0" then "run"');
+        expect(shells).toContain('else "recheck" end');
         expect(shells).not.toContain('script-root.json');
         expect(shells).not.toContain('superskill script path');
         // Fail closed on a gate that could not decide: the typed outcome is BLOCKED (exit 2,
@@ -303,7 +312,9 @@ esac`,
         const dir = mkdtempSync(join(tmpdir(), 'spur-0511-corpus-dirty-'));
         initGitRepo(dir);
         writeFileSync(join(dir, 'docs', 'tasks4', 'uncommitted.md'), 'corpus edit');
-        const command = commandFor('precheck', 0);
+        const command = shellCommands('precheck')
+            .filter((c) => c.includes('git status --porcelain'))
+            .join('\n');
         const result = runShell(command, dir, {});
 
         expect(result.exitCode).toBe(0);
@@ -315,7 +326,9 @@ esac`,
     test('precheck dirty-tree action stays quiet on a clean task corpus', () => {
         const dir = mkdtempSync(join(tmpdir(), 'spur-0511-corpus-clean-'));
         initGitRepo(dir);
-        const command = commandFor('precheck', 0);
+        const command = shellCommands('precheck')
+            .filter((c) => c.includes('git status --porcelain'))
+            .join('\n');
         const result = runShell(command, dir, {});
 
         expect(result.exitCode).toBe(0);
@@ -334,6 +347,29 @@ esac`,
                 ?.onEnter?.filter((action) => action.kind === 'shell')
                 .map((action) => action.options?.command ?? '') ?? []
         );
+    }
+
+    function reactivationCommand(): string {
+        const command = shellCommands('precheck').find((c) => c.includes('feature sync'));
+        if (!command) throw new Error('missing feature reactivation command');
+        return command;
+    }
+
+    function runFeatureSync(dir: string, env: Record<string, string>): { exitCode: number; output: string } {
+        const done = PIPELINE.states.find((state) => state.id === 'done')?.onEnter ?? [];
+        const resolve = done.findIndex((a) => a.kind === 'shell' && a.options?.command?.includes('-feature-id.txt'));
+        expect(resolve).toBeGreaterThanOrEqual(0);
+        const [lookup, read, sync] = done.slice(resolve, resolve + 3);
+        expect(read).toMatchObject({ kind: 'file.read.into-var', options: { var: 'featureId', missing: 'empty' } });
+        expect(read?.options?.path).toBe('.spur/run/' + '$' + '{vars.wbs}-feature-id.txt');
+        expect(sync?.kind).toBe('shell');
+        const result = runShell(lookup?.options?.command ?? '', dir, env);
+        expect(result.exitCode).toBe(0);
+        const path = join(dir, '.spur', 'run', `${env.wbs}-feature-id.txt`);
+        return runShell(sync?.options?.command ?? '', dir, {
+            ...env,
+            featureId: existsSync(path) ? readFileSync(path, 'utf8').trim() : '',
+        });
     }
 
     test('precheck captures base.sha only when absent (F96 R1 resume-safe)', () => {
@@ -370,10 +406,10 @@ esac`,
     test('deferFeatureSync "true" skips the record-step feature sync and notes the deferral (0931 R5)', () => {
         expect(PIPELINE.vars?.deferFeatureSync).toBe('false');
 
-        const sync = shellCommands('done').find((c) => c.includes('feature sync')) ?? '';
+        const sync = shellCommands('done').find((c) => c.includes('$spurBin feature sync')) ?? '';
         expect(sync).toContain('[ "$deferFeatureSync" = "true" ]');
-        expect(sync).toContain('feature sync deferred to batch integration');
-        expect(sync).toContain('$spurBin feature sync "$FID" --json');
+        expect(shellCommands('done').join('\n')).toContain('feature sync deferred to batch integration');
+        expect(sync).toContain('$spurBin feature sync "$featureId" --json');
         // 1004 R4: no helper-script resolution — the shell is self-contained.
         expect(sync).not.toContain('-feature-sync');
 
@@ -381,8 +417,9 @@ esac`,
         const dir = mkdtempSync(join(tmpdir(), 'spur-0931-defer-'));
         try {
             mkdirSync(join(dir, '.spur', 'run'), { recursive: true });
-            const spurBin = executable(dir, 'spur-bin-canary', 'echo "CANARY INVOKED" >&2; exit 42');
-            const result = runShell(sync, dir, {
+            const calls = join(dir, 'calls');
+            const spurBin = executable(dir, 'spur-bin-canary', `touch "${calls}"; echo "CANARY INVOKED" >&2; exit 42`);
+            const result = runFeatureSync(dir, {
                 deferFeatureSync: 'true',
                 wbs: '0931',
                 spurBin,
@@ -390,6 +427,7 @@ esac`,
 
             expect(result.exitCode).toBe(0);
             expect(result.output).not.toContain('CANARY INVOKED');
+            expect(existsSync(calls)).toBe(false);
             const report = readFileSync(join(dir, '.spur', 'run', '0931-report.txt'), 'utf8');
             expect(report).toContain('feature sync deferred to batch integration');
         } finally {
@@ -407,7 +445,7 @@ esac`,
                 'spur-bin-empty',
                 'if [ "$1" = "task" ]; then echo \'{"feature_id":"F1"}\'; else echo "SYNC $*"; fi',
             );
-            const result = runShell(shellCommands('done').find((c) => c.includes('feature sync')) ?? '', dir, {
+            const result = runFeatureSync(dir, {
                 wbs: '0931',
                 spurBin,
             });
@@ -434,14 +472,13 @@ esac`,
                 'spur-bin-linked',
                 'if [ "$1" = "task" ]; then echo \'{"frontmatter":{"feature_id":"F9"}}\'; else echo "SYNC $*"; fi',
             );
-            const sync = shellCommands('done').find((c) => c.includes('feature sync')) ?? '';
-            const linkedRun = runShell(sync, dir, { wbs: '1004', spurBin: linked });
+            const linkedRun = runFeatureSync(dir, { wbs: '1004', spurBin: linked });
             expect(linkedRun.exitCode).toBe(0);
             expect(linkedRun.output).toContain('SYNC feature sync F9 --json');
 
             // No feature_id anywhere -> orphan proposal note, best-effort exit 0.
             const orphan = executable(dir, 'spur-bin-orphan', "echo '{}'");
-            const orphanRun = runShell(sync, dir, { wbs: '1004', spurBin: orphan });
+            const orphanRun = runFeatureSync(dir, { wbs: '1004', spurBin: orphan });
             expect(orphanRun.exitCode).toBe(0);
             const report = readFileSync(join(dir, '.spur', 'run', '1004-report.txt'), 'utf8');
             expect(report).toContain('Orphan task 1004 — no feature_id linked');

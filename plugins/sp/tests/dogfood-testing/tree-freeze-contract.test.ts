@@ -80,7 +80,18 @@ describe('implement-probe and post-gate freeze contract (task 1135)', () => {
         expect(pipeline).toContain('inputDigest');
         const retiredKinds = parsed.states.flatMap((s) => (s.onEnter ?? []).map((a) => a.kind));
         expect(retiredKinds).not.toContain('proof.fingerprint');
-        expect(retiredKinds).not.toContain('run.artifact');
+        // D96 1608 registers only the terminal verdict and receipt as run artifacts.
+        expect(
+            parsed.states
+                .filter((s) => s.id !== 'done')
+                .flatMap((s) => s.onEnter ?? [])
+                .map((a) => a.kind),
+        ).not.toContain('run.artifact');
+        expect(
+            (stateOf('done').onEnter ?? [])
+                .filter((a) => a.kind === 'run.artifact')
+                .map((a) => a.options?.artifactKind),
+        ).toEqual(['task-verdict', 'task-check-receipt']);
         // (4) the header comment names the evidence model it now implements.
         expect(pipeline).toContain('the tree-hash gate receipt');
         expect(pipeline).toContain('keyed by the git tree the gate captures itself');
@@ -102,8 +113,8 @@ describe('implement-probe and post-gate freeze contract (task 1135)', () => {
         // The mode is per visit (run on the first, recheck after remediation) so the same state
         // cannot hold two capture points that disagree about the certified tree.
         const gateShells = shells('gate').map((a) => String(a.options?.command ?? ''));
-        expect(gateShells.join('\n')).toContain('M=run');
-        expect(gateShells.join('\n')).toContain('M=recheck');
+        expect(gateShells.join('\n')).toContain('elif $n == "0" then "run"');
+        expect(gateShells.join('\n')).toContain('else "recheck" end');
         // The capture + reuse lives in the app core the verb calls.
         const gateCore = readFileSync(join(ROOT, 'packages/app/src/services/quality-gate.ts'), 'utf8');
         expect(gateCore).toContain('-check-receipt.json');

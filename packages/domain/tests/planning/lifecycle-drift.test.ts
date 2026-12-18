@@ -317,9 +317,12 @@ describe('task-pipeline.yaml structure (task 0062)', () => {
         const certifyIdx = reviewSteps.findIndex((a) => String(a.options?.command ?? '').includes('-review.status'));
         expect(certifyIdx).toBeGreaterThanOrEqual(0);
         expect(hitlIdx).toBeGreaterThan(certifyIdx);
-        const [fold, candidate, shadow, ...remaining] = reviewSteps.slice(hitlIdx + 1);
+        const [fold, settlement, candidate, shadow, ...remaining] = reviewSteps.slice(hitlIdx + 1);
         expect(fold?.kind).toBe('shell');
         expect(String(fold?.options?.command)).toContain('-approval.status');
+        expect(settlement?.kind).toBe('shell');
+        expect(String(settlement?.options?.command)).toContain('--source operator-override');
+        expect(String(settlement?.options?.command)).toContain('$__decisionInvocationId');
         expect(candidate?.kind).toBe('shell');
         expect(String(candidate?.options?.command)).toContain('-verification-evidence-candidate.md');
         expect(shadow).toMatchObject({
@@ -399,8 +402,8 @@ describe('task-pipeline.yaml structure (task 0062)', () => {
             'utf-8',
         );
         const gateCmds = shellCmds('gate').join('\n');
-        expect(gateCmds, 'gate hop must pick the mode per visit').toContain('M=run');
-        expect(gateCmds, 'a later visit must recheck').toContain('M=recheck');
+        expect(gateCmds, 'gate hop must pick the mode per visit').toContain('elif $n == "0" then "run"');
+        expect(gateCmds, 'a later visit must recheck').toContain('else "recheck" end');
         expect(gateCmds, 'the gate hop must write the mode it selected').toContain('-gate-mode.txt');
         const gateArgs = JSON.stringify(
             (yaml.states.find((s) => s.id === 'gate')?.onEnter ?? []).find((a) => a.kind === 'command.gate')?.options
