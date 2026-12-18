@@ -76,6 +76,7 @@ describe('Windows async workflow argv (1272)', () => {
     });
 
     test('source runtime and entry paths stay distinct argv elements through worker dispatch', async () => {
+        if (process.platform !== 'win32') return;
         const invocation = resolveSpurArgv({
             execPath: 'C:/Program Files/bun.exe',
             mainModule: 'C:/workspace with spaces/spur.js',
@@ -88,17 +89,43 @@ describe('Windows async workflow argv (1272)', () => {
             const launch = run.mock.calls[0]?.[0];
             expect(launch?.env?.SPUR_ASYNC_WORKER).toBe('1');
             expect(launch?.env?.SPUR_EXPECTED_DEFINITION_DIGEST).toBe('sha256:worker-definition');
-            if (process.platform === 'win32') {
-                expect(launch?.env?.SPUR_WORKFLOW_COMMAND).toBe(invocation[0]);
-                expect(launch?.env?.SPUR_WORKFLOW_ARGS).toStartWith('"C:/workspace with spaces/spur.js"');
-            } else {
-                expect(launch?.args?.[1]).toStartWith(
-                    "nohup 'C:/Program Files/bun.exe' 'C:/workspace with spaces/spur.js' 'workflow' 'continue'",
-                );
-            }
+            expect(launch?.env?.SPUR_WORKFLOW_COMMAND).toBe(invocation[0]);
+            expect(launch?.env?.SPUR_WORKFLOW_ARGS).toStartWith('"C:/workspace with spaces/spur.js"');
         } finally {
             run.mockRestore();
         }
+    });
+
+    test('Unix async worker starts in its own session and survives parent process-group reap', async () => {
+        if (process.platform === 'win32') return;
+        const dir = await mkdtemp(join(tmpdir(), 'spur-async-setsid-'));
+        roots.push(dir);
+        const marker = join(dir, 'survived.txt');
+        const sharedPath = join(import.meta.dir, '../../../src/commands/workflow/shared.ts');
+        const args = [
+            'sleep 0.25; printf "%s\\n" "$1" "$2" "$3" "$SPUR_ASYNC_WORKER" "$SPUR_EXPECTED_DEFINITION_DIGEST" > "$4"',
+            'worker',
+            'argument with spaces',
+            '',
+            '{"answer":"a b"}',
+            marker,
+        ];
+        const driver = [
+            `import { spawnAsyncWorkflowWorker } from ${JSON.stringify(sharedPath)};`,
+            `await spawnAsyncWorkflowWorker(['/bin/sh', '-c'], ${JSON.stringify(args)}, { SPUR_EXPECTED_DEFINITION_DIGEST: 'sha256:worker-definition' });`,
+        ].join(' ');
+        const result = await new NodeProcessExecutor().run({
+            command: process.execPath,
+            args: ['-e', driver],
+            timeout: 5000,
+            forceBuffered: true,
+        });
+        expect(result.exitCode).toBe(0);
+        const deadline = Date.now() + 3000;
+        while (!(await Bun.file(marker).exists()) && Date.now() < deadline) await Bun.sleep(25);
+        expect(await Bun.file(marker).text()).toBe(
+            'argument with spaces\n\n{"answer":"a b"}\n1\nsha256:worker-definition\n',
+        );
     });
 });
 
