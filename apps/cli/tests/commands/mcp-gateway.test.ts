@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -22,6 +22,11 @@ const env = (overrides: Record<string, string | undefined> = {}) => ({
 function probe(answer: boolean): void {
     setGatewayProbeForTests(async () => answer);
 }
+
+// The override is module-global: leaving it set leaks into other test files in the same process.
+afterEach(() => {
+    setGatewayProbeForTests(undefined);
+});
 
 describe('spur mcp --gateway resolution (task 1401 R1)', () => {
     test('targets the gateway root on the configured port with the server.mcp token variable', async () => {
