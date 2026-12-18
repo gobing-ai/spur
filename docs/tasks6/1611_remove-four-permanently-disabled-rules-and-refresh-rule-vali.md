@@ -4,7 +4,7 @@ name: Remove four permanently disabled rules and refresh rule-validate-preset ba
 status: done
 template: feature-impl
 created_at: 2026-12-17T23:12:27.675Z
-updated_at: "2026-12-18T00:06:47.100Z"
+updated_at: "2026-12-18T00:52:05.022Z"
 feature_id: C4
 priority: P2
 tags:
@@ -93,13 +93,13 @@ Four permanently disabled (`enabled: false`) rules remain loaded in `recommended
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | bun run test-pre-check (PASS) |
-| R2 | MET | apps/cli/tests/fixtures/raw-json-baseline/rule-validate-preset.json:5, apps/cli/tests/commands/self/init.test.ts:77, packages/config/tests/bundled-config.test.ts:87, config/rules/strict-check.yaml:14, config/rules/boundary/sp-script-placement.yaml:3, config/rules/README.md:13, plugins/sp/skills/spur-cli/references/rules/fine-tuning.md:115, plugins/sp/skills/spur-cli/references/rules/fine-tuning.md:147, plugins/sp/skills/spur-cli/references/rules/validation-and-extension.md:16, plugins/sp/skills/spur-cli/references/rules/validation-and-extension.md:37 |
-| R3 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/self/init.test.ts (PASS), cd packages/config && bun test --timeout 20000 --coverage --coverage-reporter=text tests/bundled-config.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS), bun run test-pre-check (PASS), cd apps/cli && bun run typecheck (PASS), cd packages/config && bun run typecheck (PASS), bunx biome check apps/cli/tests/commands/self/init.test.ts apps/cli/tests/fixtures/raw-json-baseline/rule-validate-preset.json config/rules/boundary/sp-script-placement.yaml config/rules/strict-check.yaml packages/config/tests/bundled-config.test.ts (PASS) |
+| R1 | MET | `ls config/rules/typescript config/rules/strict` → none of no-debugger / no-unmocked-module-eval-side-effects / prefer-accessible-role-for-button-queries / rule-files-structural present (commit 532aea5be1 deletes all four) |
+| R2 | MET | `apps/cli/tests/fixtures/raw-json-baseline/rule-validate-preset.json:5` (ruleCount 48), `apps/cli/tests/fixtures/raw-json-baseline/rule-run.json:3` (48, unchanged), `apps/cli/tests/commands/self/init.test.ts:77`, `packages/config/tests/bundled-config.test.ts:87`; `grep -rn no-debugger config plugins/sp/skills/spur-cli` → only the out-of-scope illustrative `authoring-rules.md:76` |
+| R3 | MET | `apps/cli/config/rules/typescript` lacks the deleted files (bundle rebuilt); `cd apps/cli && bun test tests/output-envelope.test.ts tests/commands/self/init.test.ts` → 117 pass; `cd packages/config && bun test tests/bundled-config.test.ts` → 12 pass; `SPUR_SKIP_GLOBAL_CONFIG=true bun run test-pre-check` → "All 48 rules passed" |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/self/init.test.ts (PASS), cd packages/config && bun test --timeout 20000 --coverage --coverage-reporter=text tests/bundled-config.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS), bun run test-pre-check (PASS) |
+| AC1 | MET | command | `SPUR_SKIP_GLOBAL_CONFIG=true bun run test-pre-check` exit 0 (48 rules); baseline tests 117+12 pass |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

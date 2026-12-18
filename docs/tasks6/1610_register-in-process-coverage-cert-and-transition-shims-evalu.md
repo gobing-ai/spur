@@ -4,7 +4,7 @@ name: Register in-process coverage-cert and transition-shims evaluators in RuleS
 status: done
 template: feature-impl
 created_at: 2026-12-17T23:12:27.674Z
-updated_at: "2026-12-18T00:16:52.043Z"
+updated_at: "2026-12-18T00:52:04.033Z"
 feature_id: C4
 priority: P1
 tags:
@@ -96,14 +96,14 @@ Goal: `coverage-cert` and `transition-shims` evaluate in-process inside `RuleSer
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/rule-service.ts:324, packages/app/src/services/rule-service.ts:326, packages/app/src/services/rule-service.ts:327, packages/app/src/rules/builtin-evaluators.ts:21, packages/app/src/rules/builtin-evaluators.ts:34, packages/app/src/rules/builtin-evaluators.ts:50, packages/app/src/rules/builtin-evaluators.ts:59 |
-| R2 | MET | config/rules/quality/coverage-cert.yaml:15, config/rules/quality/coverage-cert.yaml:18, config/rules/boundary/transition-shims.yaml:15, packages/app/src/rules/builtin-evaluators.ts:25, packages/app/src/rules/builtin-evaluators.ts:26, packages/app/src/rules/builtin-evaluators.ts:55, packages/config/src/index.ts:27 |
-| R3 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/rules/builtin-evaluators.test.ts tests/rules/coverage-certification.test.ts tests/services/rule-service.test.ts (PASS), bun run test-pre-check (PASS), cd packages/app && bun run typecheck (PASS), cd packages/config && bun run typecheck (PASS), bunx biome check apps/cli/tests/commands/self/init.test.ts apps/cli/tests/fixtures/raw-json-baseline/rule-validate-preset.json config/rules/boundary/sp-script-placement.yaml config/rules/boundary/transition-shims.yaml config/rules/quality/coverage-cert.yaml config/rules/recommended-post-check.yaml config/rules/strict-check.yaml package.json packages/app/src/rules/builtin-evaluators.ts packages/app/src/services/rule-service.ts packages/app/tests/rules/builtin-evaluators.test.ts packages/app/tests/rules/coverage-certification.test.ts packages/config/src/index.ts packages/config/tests/bundled-config.test.ts (PASS) |
+| R1 | MET | `packages/app/src/rules/builtin-evaluators.ts:21`, `packages/app/src/rules/builtin-evaluators.ts:50`, `packages/app/src/services/rule-service.ts:324`; `cd packages/app && bun test tests/rules/builtin-evaluators.test.ts tests/rules/coverage-certification.test.ts` → 49 pass / 0 fail |
+| R2 | MET | `config/rules/quality/coverage-cert.yaml:15`, `config/rules/boundary/transition-shims.yaml:15`, `packages/config/src/index.ts:27`; existence probes via `context.fileSystem` (`packages/app/src/rules/builtin-evaluators.ts:23`); `builtin-evaluators.test.ts:97` (SPUR_REQUIRE_COVERAGE_CERT fail-closed) |
+| R3 | MET | `config/rules/recommended-post-check.yaml:12-15`, `package.json:77`, `docs/design/downstream-tooling-absorption.md:70`; `SPUR_SKIP_GLOBAL_CONFIG=true bun run test-post-check` → single ERROR `coverage-cert` (stale-tree) then stop, `coverage-gate` not evaluated (fail-closed + stop-on-first proven) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/rules/builtin-evaluators.test.ts tests/rules/coverage-certification.test.ts tests/services/rule-service.test.ts (PASS), bun run test-pre-check (PASS) |
-| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/rules/builtin-evaluators.test.ts tests/rules/coverage-certification.test.ts tests/services/rule-service.test.ts (PASS) |
+| AC1 | MET | test | `packages/app/tests/rules/builtin-evaluators.test.ts:72`, `packages/app/tests/rules/builtin-evaluators.test.ts:190` (createRuleEngine registers both in-process types; 49 pass) |
+| AC2 | MET | command | `SPUR_SKIP_GLOBAL_CONFIG=true bun run test-post-check` → coverage-cert evaluated first and aborted before coverage-gate; `packages/app/tests/rules/builtin-evaluators.test.ts:197` pins post-check order |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

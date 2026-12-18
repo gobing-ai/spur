@@ -123,7 +123,7 @@ still wins over it, and the bundled fallback still applies.
 ```json
 {
   "preset": "recommended-pre-check",
-  "ruleCount": 22,
+  "ruleCount": 48,
   "findings": [],
   "fixes": []
 }
@@ -153,7 +153,7 @@ spur rule validate [options] [file-or-preset]
 
 ```bash
 spur rule validate --preset recommended-pre-check --json
-# → { "valid": true, "kind": "preset", "source": "recommended-pre-check", "ruleCount": 22, "rules": [...] }
+# → { "valid": true, "kind": "preset", "source": "recommended-pre-check", "ruleCount": 48, "rules": [...] }
 ```
 
 ## spur rule list
