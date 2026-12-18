@@ -4,7 +4,7 @@ name: Add bounded single-flight misfire catch-up for missed daily cron jobs on s
 status: done
 template: feature-impl
 created_at: 2026-12-17T23:12:27.676Z
-updated_at: "2026-12-18T00:09:40.317Z"
+updated_at: "2026-12-18T00:52:15.470Z"
 feature_id: A22
 priority: P1
 tags:
@@ -99,14 +99,14 @@ When `spur self serve` is down across a scheduled cron boundary (e.g. machine as
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/config/src/index.ts:1392, apps/cli/schemas/spur-config.schema.json:148, docs/design/server-contracts.md:100 |
-| R2 | MET | packages/app/src/services/scheduler-misfire.ts:120, packages/domain/src/db.ts:841, packages/app/src/services/event-names.ts:378, docs/design/event-tracking.md:303 |
-| R3 | MET | apps/server/src/serve.ts:332, apps/server/src/serve.ts:1520, apps/server/tests/serve.test.ts:3479 |
+| R1 | MET | `packages/config/src/index.ts:1386`, `apps/cli/schemas/spur-config.schema.json:148`, `.spur/config.yaml:61`, `.spur/config.yaml:76`, `config/config.example.yaml:66` |
+| R2 | MET | `packages/app/src/services/scheduler-misfire.ts:120`, `packages/domain/src/db.ts:841`, `packages/app/src/services/event-names.ts:378`, `docs/design/event-tracking.md:303`; scheduler-misfire/event-names/db tests pass (69 + 47) |
+| R3 | MET | `apps/server/src/serve.ts:314`, `apps/server/src/serve.ts:1520` (after jobWorker.start, gated on scheduler && !shuttingDown); `apps/server/tests/serve.test.ts:3528` → server 89 pass |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/gateway-edge.test.ts tests/gateway-mcp-routing.test.ts tests/gateway-mcp.test.ts tests/gateway.test.ts tests/serve.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/event-names.test.ts tests/services/project-gateway-counters.test.ts tests/services/project-gateway-dial.test.ts tests/services/project-gateway-edge.test.ts tests/services/project-gateway-events.test.ts tests/services/project-gateway-forwarded.test.ts tests/services/project-gateway-html.test.ts tests/services/project-gateway-lifecycle.test.ts tests/services/project-gateway-mcp.test.ts tests/services/project-gateway.test.ts tests/services/scheduler-misfire.test.ts (PASS), cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/db-contention.heavy.test.ts tests/db.test.ts (PASS) |
-| AC2 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/gateway-edge.test.ts tests/gateway-mcp-routing.test.ts tests/gateway-mcp.test.ts tests/gateway.test.ts tests/serve.test.ts (PASS), cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/db-contention.heavy.test.ts tests/db.test.ts (PASS) |
+| AC1 | MET | test | `apps/server/tests/serve.test.ts:3528`, `apps/server/tests/serve.test.ts:3558`, `apps/server/tests/serve.test.ts:3702` (one catch-up, boundary-inclusive, multiple misses collapse) |
+| AC2 | MET | test | `apps/server/tests/serve.test.ts:3574` (second reconcile no duplicate), `apps/server/tests/serve.test.ts:3594` (completed row skip), `apps/server/tests/serve.test.ts:3614` (deterministic failure skip), `apps/server/tests/serve.test.ts:3631` (orphan recovery), `apps/server/tests/serve.test.ts:3647` (DB active conflict clean skip) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

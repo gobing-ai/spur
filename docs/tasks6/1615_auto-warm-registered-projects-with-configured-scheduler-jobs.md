@@ -4,7 +4,7 @@ name: Auto-warm registered projects with configured scheduler jobs on gateway st
 status: done
 template: feature-impl
 created_at: 2026-12-17T23:12:27.676Z
-updated_at: "2026-12-18T00:04:46.325Z"
+updated_at: "2026-12-18T00:52:06.026Z"
 feature_id: A22
 priority: P1
 tags:
@@ -87,13 +87,13 @@ Because the project gateway spawns per-project `spur self serve` processes lazil
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/config/src/index.ts:1414, docs/design/server-contracts.md:61 |
-| R2 | MET | packages/app/src/services/project-gateway.ts:555, packages/app/src/services/project-gateway.ts:692, packages/app/src/index.ts:318, apps/server/src/gateway.ts:66 |
-| R3 | MET | packages/app/src/services/project-gateway.ts:249, packages/app/src/services/project-gateway.ts:660, packages/app/src/services/project-gateway.ts:114, docs/design/project-gateway.md:241, packages/app/tests/services/project-gateway.test.ts:421 |
+| R1 | MET | `packages/config/src/index.ts:1386`, `packages/config/src/index.ts:1401`, `packages/config/src/index.ts:1417`, `apps/cli/schemas/spur-config.schema.json:148`; `cd apps/cli && bun test tests/config/` → 30 pass |
+| R2 | MET | `packages/app/src/services/project-gateway.ts:555`, `packages/app/src/services/project-gateway.ts:692`, `apps/server/src/gateway.ts:66` (after Bun.serve bind); `packages/app/tests/services/project-gateway.test.ts:429`, `packages/app/tests/services/project-gateway.test.ts:627` |
+| R3 | MET | `packages/app/src/services/project-gateway.ts:249` (WARM_CONCURRENCY=4), per-project try/catch; `packages/app/tests/services/project-gateway.test.ts:519`, `packages/app/tests/services/project-gateway.test.ts:573`, `apps/server/tests/gateway.test.ts:84`; app 69 pass, server 89 pass |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/gateway-edge.test.ts tests/gateway-mcp-routing.test.ts tests/gateway-mcp.test.ts tests/gateway.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/project-gateway-counters.test.ts tests/services/project-gateway-dial.test.ts tests/services/project-gateway-edge.test.ts tests/services/project-gateway-events.test.ts tests/services/project-gateway-forwarded.test.ts tests/services/project-gateway-html.test.ts tests/services/project-gateway-lifecycle.test.ts tests/services/project-gateway-mcp.test.ts tests/services/project-gateway.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/config/scheduler-jobs-schema.test.ts tests/config/shipped-config-alignment.test.ts (PASS) |
+| AC1 | MET | test | `apps/server/tests/gateway.test.ts:84` (warms scheduled local project after bind, disabled stays lazy); `cd apps/server && bun test tests/serve.test.ts tests/gateway.test.ts` → 89 pass |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

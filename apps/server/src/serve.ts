@@ -281,24 +281,6 @@ export interface SchedulerTickOptions {
     env?: Record<string, string | undefined>;
 }
 
-/** Register built-in scheduled queue entries for the Bun serve runtime.
- * Each scheduled action emits `scheduler.job.executed` to the server EventBus
- * so the System Events tab surfaces scheduler activity alongside queue events.
- * Built-in entries stamp a human-readable `action` label (registration-time)
- * into the payload so the tab shows what the job does, not just its kind.
- *
- * `jobs` (task 0734) are the validated `bootstrap.scheduler.jobs` definitions
- * resolved by the upstream runtime. Each configured job registers one entry
- * using its cron string or `intervalMinutes * 60_000`, enqueuing
- * `scheduler.custom` with payload `{ name, command }`. An absent/empty jobs
- * array leaves the built-in registrations unchanged.
- *
- * Task 0803 R3/R4: the tick enqueue carries `{ maxRetries: 1 }` so a failed
- * attempt goes terminal instead of re-pending and suppressing later ticks, and
- * a `processing` row older than the job's resolved execution-policy deadline
- * plus the kill grace is swept (failed in place, `swept: true` event) before a
- * fresh job is enqueued on the same tick. Task 0813 R2: an explicit unlimited
- * job policy (`none`) is never swept by age. */
 /**
  * Server-boot misfire catch-up (task 1616): `@gobing-ai/ts-infra`'s scheduler never
  * replays a cron occurrence that fell while `spur self serve` was down, so a daily
@@ -391,6 +373,24 @@ export async function reconcileSchedulerMisfires(
     return report;
 }
 
+/** Register built-in scheduled queue entries for the Bun serve runtime.
+ * Each scheduled action emits `scheduler.job.executed` to the server EventBus
+ * so the System Events tab surfaces scheduler activity alongside queue events.
+ * Built-in entries stamp a human-readable `action` label (registration-time)
+ * into the payload so the tab shows what the job does, not just its kind.
+ *
+ * `jobs` (task 0734) are the validated `bootstrap.scheduler.jobs` definitions
+ * resolved by the upstream runtime. Each configured job registers one entry
+ * using its cron string or `intervalMinutes * 60_000`, enqueuing
+ * `scheduler.custom` with payload `{ name, command }`. An absent/empty jobs
+ * array leaves the built-in registrations unchanged.
+ *
+ * Task 0803 R3/R4: the tick enqueue carries `{ maxRetries: 1 }` so a failed
+ * attempt goes terminal instead of re-pending and suppressing later ticks, and
+ * a `processing` row older than the job's resolved execution-policy deadline
+ * plus the kill grace is swept (failed in place, `swept: true` event) before a
+ * fresh job is enqueued on the same tick. Task 0813 R2: an explicit unlimited
+ * job policy (`none`) is never swept by age. */
 export function registerSchedulerEntries(
     scheduler: ServerScheduler,
     ctx: ServerContext,
