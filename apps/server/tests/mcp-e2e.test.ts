@@ -12,7 +12,12 @@ import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadSectionMatrix, MCP_BUILTIN_TOOL_NAMES, registerSystemEventTap } from '@gobing-ai/spur-app';
+import {
+    loadSectionMatrix,
+    MCP_BUILTIN_TOOL_NAMES,
+    registerSystemEventTap,
+    type SystemEventTap,
+} from '@gobing-ai/spur-app';
 import { getEnvVars, setEnvVar } from '@gobing-ai/spur-config';
 import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import { loadSpurConfig } from '@gobing-ai/spur-config/loader';
@@ -38,6 +43,7 @@ let gateway: GatewayHandle | undefined;
 let baseUrl = '';
 /** 1376: the catalog-driven tap persists the mcp/auth names the module emits onto `ctx.eventBus()`. */
 let eventDao: SystemEventDao;
+let eventTap: SystemEventTap;
 
 beforeAll(async () => {
     root = mkdtempSync(join(tmpdir(), 'spur-mcp-e2e-'));
@@ -92,7 +98,7 @@ beforeAll(async () => {
         sectionMatrix: await loadSectionMatrix(root),
     });
     eventDao = new SystemEventDao(await ctx.getDb());
-    await registerSystemEventTap(bus, eventDao, { warn: () => {}, debug: () => {} }, { diagnosticEnabled: false });
+    eventTap = registerSystemEventTap(bus, eventDao, { warn: () => {}, debug: () => {} }, { diagnosticEnabled: false });
     const app = createApp(mockRuntime(), { ctx });
     const up = Bun.serve({ port: 0, hostname: '127.0.0.1', idleTimeout: 0, fetch: app.fetch });
     upstream = up;
@@ -509,7 +515,9 @@ terminalStates:
 
 /** One row per emitted name, parsed down to the persisted `data` (the v2 envelope's payload). */
 async function rowsFor(name: string): Promise<Array<{ payload: Record<string, unknown>; raw: string }>> {
-    const rows = await eventDao.query({ name, limit: 20 });
+    await eventTap.flush();
+    // The suite shares one ledger; include all fixture calls regardless of timestamp ordering.
+    const rows = await eventDao.query({ name, limit: 100 });
     return rows.map((row) => {
         const raw = row.payload_json ?? '';
         const parsed = JSON.parse(raw === '' ? '{}' : raw) as { data?: Record<string, unknown> };
@@ -841,7 +849,9 @@ describe('1445 R7 — expanded built-in tools over POST /mcp', () => {
     test('AC7: a valid call on a new tool records mcp.tool.called, an undeclared argument mcp.tool.failed', async () => {
         const valid = await call('sp_task_sections', { wbs: '0001', op: 'list' });
         expect(valid.status, JSON.stringify(valid.body)).toBe(200);
-        const called = (await rowsFor('mcp.tool.called')).find((row) => row.payload.tool === 'sp_task_sections');
+        const called = (await rowsFor('mcp.tool.called')).find(
+            (row) => row.payload.tool === 'sp_task_sections' && JSON.stringify(row.payload.argKeys) === '["op","wbs"]',
+        );
         if (called === undefined) throw new Error('expected an mcp.tool.called row for sp_task_sections');
         expect(called.payload.outcome).toBe('ok');
         expect(called.payload.argKeys).toEqual(['op', 'wbs']);
