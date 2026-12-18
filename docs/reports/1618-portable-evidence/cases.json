@@ -80,6 +80,55 @@
             "description": "no measured-improvement workflow receipt (direct adapter envelope alone cannot qualify)"
         },
         {
+            "id": "missing-candidate-bytes",
+            "source": "synthetic",
+            "mutation": "missing-candidate-bytes",
+            "expect": "insufficient",
+            "description": "missing candidate bytes"
+        },
+        {
+            "id": "duplicate-row",
+            "source": "synthetic",
+            "mutation": "duplicate-row",
+            "expect": "insufficient",
+            "description": "duplicate row"
+        },
+        {
+            "id": "failed-final-baseline",
+            "source": "synthetic",
+            "mutation": "failed-final-baseline",
+            "expect": "insufficient",
+            "description": "failed final baseline"
+        },
+        {
+            "id": "unknown-activation",
+            "source": "synthetic",
+            "mutation": "unknown-activation",
+            "expect": "unsupported",
+            "description": "unknown activation"
+        },
+        {
+            "id": "wrong-receipt-winner",
+            "source": "synthetic",
+            "mutation": "wrong-receipt-winner",
+            "expect": "insufficient",
+            "description": "wrong receipt winner"
+        },
+        {
+            "id": "forged-trace-digest",
+            "source": "synthetic",
+            "mutation": "forged-trace-digest",
+            "expect": "insufficient",
+            "description": "forged trace digest"
+        },
+        {
+            "id": "changed-row-digest",
+            "source": "synthetic",
+            "mutation": "changed-row-digest",
+            "expect": "insufficient",
+            "description": "changed row digest"
+        },
+        {
             "id": "actual-1617-pilot",
             "source": "actual",
             "mutation": null,

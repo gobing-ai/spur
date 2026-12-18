@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-import re
+import runpy
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -27,12 +27,14 @@ def sha256_text(text: str) -> str:
 
 def parse_trace(text: str) -> dict:
     events = []
+    malformed = False
     for line in text.splitlines():
         if not line.strip():
             continue
         try:
             events.append(json.loads(line))
         except json.JSONDecodeError:
+            malformed = True
             continue
     init = next((e for e in events if e.get("type") == "system" and e.get("subtype") == "init"), None)
     result = next((e for e in reversed(events) if e.get("type") == "result"), None)
@@ -56,7 +58,7 @@ def parse_trace(text: str) -> dict:
         "result": result,
         "loadEvents": loads,
         "sourceReads": source_reads,
-        "complete": init is not None and result is not None,
+        "complete": not malformed and init is not None and result is not None and result.get("is_error") is False and init.get("session_id") == result.get("session_id"),
     }
 
 
@@ -72,7 +74,7 @@ def check_assertions(case: dict, text: str, parsed: dict) -> list[dict]:
     return checks
 
 
-def row_verdict(row: dict, case: dict, trace_text: str) -> dict:
+def row_verdict(row: dict, case: dict, trace_text: str, model: str = MODEL) -> dict:
     """Recompute a row's activation and mandatory outcome from its raw trace."""
     parsed = parse_trace(trace_text)
     init = parsed["init"] or {}
@@ -81,8 +83,8 @@ def row_verdict(row: dict, case: dict, trace_text: str) -> dict:
     checks = check_assertions(case, result.get("result") or "", parsed)
     return {
         "activation": activation,
-        "mandatoryPass": all(c["pass"] for c in checks),
-        "identityMatch": init.get("model") == MODEL and init.get("session_id") == row["sessionId"],
+        "mandatoryPass": parsed["complete"] and bool(checks) and all(c["pass"] for c in checks),
+        "identityMatch": parsed["complete"] and init.get("model") == model and init.get("session_id") == row["sessionId"] and init.get("claude_code_version") == row.get("claudeCodeVersion"),
         "traceDigestMatch": sha256_text(trace_text) == row.get("traceDigest"),
         "checks": checks,
     }
@@ -97,16 +99,42 @@ def main() -> int:
     problems: list[str] = []
     replayed: list[dict] = []
 
-    if len(rows) != EXPECTED_ROWS:
+    expected = {r["rowId"]: r for r in manifest["expectedRows"]}
+    if len(rows) != EXPECTED_ROWS or set(expected) != {r["rowId"] for r in rows}:
         problems.append(f"row count {len(rows)} != {EXPECTED_ROWS}")
 
+    pilot = runpy.run_path(str(ROOT / "pilot.py"))
+    for path, digest in manifest["fixtures"].items():
+        data = (ROOT / "fixtures" / path).read_bytes()
+        if path == "cases.json" and hashlib.sha256(data).hexdigest() != digest:
+            # The committed bundle was formatted after the run; recover the frozen JSON encoding.
+            data = (json.dumps(json.loads(data), indent=2) + "\n").encode()
+        if hashlib.sha256(data).hexdigest() != digest:
+            problems.append(f"fixture digest mismatch: {path}")
+    for arm, definition in manifest["arms"].items():
+        if pilot["manifest_hash"](definition["files"]) != definition["manifestHash"]:
+            problems.append(f"arm manifest mismatch: {arm}")
+    candidate = ROOT / "i65/project/candidate/SKILL.md"
+    if candidate.is_file():
+        candidate_text = candidate.read_text()
+        if sha256_text(candidate_text) != manifest["host"]["superskillSource"]["skillFileSha256"]:
+            problems.append("candidate snapshot digest mismatch")
+        reduced = manifest["arms"]["reduced"]
+        if sha256_text(pilot["build_reduced"](candidate_text)) != reduced["files"][reduced["entry"]]:
+            problems.append("reconstructed reduced entry digest mismatch")
+    else:
+        problems.append("missing frozen candidate snapshot")
+
     for row in rows:
+        frozen = expected.get(row["rowId"], {})
+        if any(row.get(k) != frozen.get(k) for k in ("arm", "caseId", "repetition", "sessionId")):
+            problems.append(f"{row['rowId']}: row differs from frozen matrix")
         trace_path = ROOT / row["tracePath"]
         if not trace_path.exists():
             problems.append(f"{row['rowId']}: missing trace {row['tracePath']}")
             continue
         trace_text = trace_path.read_text()
-        v = row_verdict(row, cases[row["caseId"]], trace_text)
+        v = row_verdict(row, cases[row["caseId"]], trace_text, manifest["host"]["model"])
         replayed.append({"rowId": row["rowId"], **v})
         if not v["traceDigestMatch"]:
             problems.append(f"{row['rowId']}: trace digest mismatch")
@@ -134,6 +162,11 @@ def main() -> int:
                 "refused": not row_verdict(drift, cases[sample["caseId"]], trace_text)["identityMatch"],
             }
         )
+        bad_result = [json.loads(line) for line in trace_text.splitlines() if line.strip()]
+        bad_result[-1]["session_id"] = "wrong-session"
+        bad_result[-1]["is_error"] = True
+        invalid_trace = "\n".join(map(json.dumps, bad_result))
+        negative.append({"case": "failed-or-mismatched-result", "refused": not row_verdict(sample, cases[sample["caseId"]], invalid_trace)["identityMatch"]})
         truncated = "\n".join(trace_text.splitlines()[:1])  # init only, no result
         negative.append(
             {
@@ -195,12 +228,12 @@ def main() -> int:
 
     reasons = []
     if loaded_current == 0:
-        reasons.append("candidate skill observed loaded in 0 of 8 current+reduced rows — activation not established")
+        reasons.append("current skill observed loaded in 0 of 4 current rows — activation not established")
     if near_miss_pass == 0:
-        reasons.append("near-miss mandatory assertion failed in 12/12 rows (frozen exact-match expectation vs trailing period)")
+        reasons.append("near-miss mandatory assertion failed in 6/6 rows (frozen exact-match expectation vs trailing period)")
     if i65.get("passed") is False:
         reasons.append("I65 comparator scored the candidate 0/1 (mustPass failure)")
-    qualification = "insufficient" if reasons else "sufficient"
+    qualification = "insufficient" if reasons or problems or any(not r["mandatoryPass"] for r in rows) else "sufficient"
 
     report = {
         "schemaVersion": 1,
@@ -218,7 +251,7 @@ def main() -> int:
             "reasons": reasons,
         },
     }
-    (ROOT / "verification.json").write_text(json.dumps(report, indent=2) + "\n")
+    (ROOT / "verification.json").write_text(json.dumps(report, indent=4) + "\n")
     print(json.dumps({"problems": len(problems), "negativeAllRefused": report["negativeAllRefused"], "qualification": qualification}, indent=2))
     return 0 if not problems and report["negativeAllRefused"] else 1
 

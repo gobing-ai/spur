@@ -4,7 +4,7 @@ name: Qualify native skill activation and paired outcome ablation through existi
 status: done
 template: standard
 created_at: 2026-12-17T23:32:11.989Z
-updated_at: "2026-12-18T00:42:04.018Z"
+updated_at: "2026-12-18T00:52:10.915Z"
 feature_id: I651
 priority: P2
 estimate_hours: 5
@@ -99,14 +99,14 @@ Evidence-only scope: no production source, API, schema, shared runtime or global
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | docs/reports/1617-native-skill-pilot/README.md:12, docs/reports/1617-native-skill-pilot/results.json:79 |
-| R2 | MET | docs/reports/1617-native-skill-pilot/README.md:42, docs/reports/1617-native-skill-pilot/pilot.py:339 |
-| R3 | MET | docs/reports/1617-native-skill-pilot/README.md:60, docs/reports/1617-native-skill-pilot/i65/final-envelope.json:1 |
+| R1 | MET | bash docs/reports/1617-native-skill-pilot/run.sh --offline (exit 0; 12 retained native session traces replayed, no observed activation in actual arms, 5 negative controls refused). docs/reports/1617-native-skill-pilot/verification.json |
+| R2 | MET | Same offline replay (exit 0); frozen matrix/fixture/arm digests checked, 6/6 positive and 0/6 near-miss mandatory pass; insufficient qualification preserved. Full historical emitted-tree bytes unavailable, explicitly recorded in README. |
+| R3 | MET | (cd packages/app && bun test tests/workflow/improvement-loaded-skill-e2e.test.ts) (14 pass, 0 fail); direct real-host I65 comparator envelope and replayed candidate hash in docs/reports/1617-native-skill-pilot/verification.json. No workflow receipt fabricated. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bunx biome check docs/reports/1617-native-skill-pilot/fixtures/cases.json docs/reports/1617-native-skill-pilot/i65/bridge-log.jsonl docs/reports/1617-native-skill-pilot/i65/final-envelope.json docs/reports/1617-native-skill-pilot/i65/host-bridge.mjs docs/reports/1617-native-skill-pilot/i65/project/bindings.json docs/reports/1617-native-skill-pilot/i65/project/cases-final.json docs/reports/1617-native-skill-pilot/i65/project/cases-tuning.json docs/reports/1617-native-skill-pilot/i65/run-i65.sh docs/reports/1617-native-skill-pilot/manifest.json docs/reports/1617-native-skill-pilot/pilot.py docs/reports/1617-native-skill-pilot/raw/current-near-miss-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/current-near-miss-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/current-positive-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/current-positive-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-near-miss-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-near-miss-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-positive-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-positive-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-near-miss-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-near-miss-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-positive-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-positive-r2.stream.jsonl docs/reports/1617-native-skill-pilot/results.json docs/reports/1617-native-skill-pilot/run.sh docs/reports/1617-native-skill-pilot/verification.json docs/reports/1617-native-skill-pilot/verify.py (PASS), bun run test-pre-check (PASS) |
-| AC2 | MET | command | bunx biome check docs/reports/1617-native-skill-pilot/fixtures/cases.json docs/reports/1617-native-skill-pilot/i65/bridge-log.jsonl docs/reports/1617-native-skill-pilot/i65/final-envelope.json docs/reports/1617-native-skill-pilot/i65/host-bridge.mjs docs/reports/1617-native-skill-pilot/i65/project/bindings.json docs/reports/1617-native-skill-pilot/i65/project/cases-final.json docs/reports/1617-native-skill-pilot/i65/project/cases-tuning.json docs/reports/1617-native-skill-pilot/i65/run-i65.sh docs/reports/1617-native-skill-pilot/manifest.json docs/reports/1617-native-skill-pilot/pilot.py docs/reports/1617-native-skill-pilot/raw/current-near-miss-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/current-near-miss-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/current-positive-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/current-positive-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-near-miss-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-near-miss-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-positive-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-positive-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-near-miss-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-near-miss-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-positive-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-positive-r2.stream.jsonl docs/reports/1617-native-skill-pilot/results.json docs/reports/1617-native-skill-pilot/run.sh docs/reports/1617-native-skill-pilot/verification.json docs/reports/1617-native-skill-pilot/verify.py (PASS), bun run test-pre-check (PASS) |
+| AC-1 | MET | command | bash docs/reports/1617-native-skill-pilot/run.sh --offline (PASS, raw traces re-evaluated against session identity and load signal). |
+| AC-2 | MET | command | bash docs/reports/1617-native-skill-pilot/run.sh --offline (PASS, frozen row bindings, digests, failed outcomes preserved); I65 profile E2E 14 pass. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

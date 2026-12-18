@@ -9,6 +9,10 @@
             "refused": true
         },
         {
+            "case": "failed-or-mismatched-result",
+            "refused": true
+        },
+        {
             "case": "missing-trace-result",
             "refused": true
         },
@@ -39,8 +43,8 @@
         "currentLoaded": 0,
         "qualification": "insufficient",
         "reasons": [
-            "candidate skill observed loaded in 0 of 8 current+reduced rows \u2014 activation not established",
-            "near-miss mandatory assertion failed in 12/12 rows (frozen exact-match expectation vs trailing period)",
+            "current skill observed loaded in 0 of 4 current rows \u2014 activation not established",
+            "near-miss mandatory assertion failed in 6/6 rows (frozen exact-match expectation vs trailing period)",
             "I65 comparator scored the candidate 0/1 (mustPass failure)"
         ]
     }

@@ -4,7 +4,7 @@ name: Verify measured improvement evidence against Superskill promotion requirem
 status: done
 template: standard
 created_at: 2026-12-17T23:32:11.993Z
-updated_at: "2026-12-18T00:43:54.265Z"
+updated_at: "2026-12-18T00:52:12.583Z"
 feature_id: I651
 priority: P2
 estimate_hours: 3
@@ -93,13 +93,13 @@ Evidence-only scope: no production source, API, schema, shared runtime, Superski
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | docs/reports/1618-portable-evidence/field-matrix.md:15, docs/reports/1618-portable-evidence/README.md:11 |
-| R2 | MET | docs/reports/1618-portable-evidence/results.json:296, docs/reports/1618-portable-evidence/qualify.py:123 |
-| R3 | MET | docs/reports/1618-portable-evidence/field-matrix.md:55, docs/reports/1618-portable-evidence/README.md:50 |
+| R1 | MET | bash docs/reports/1618-portable-evidence/run.sh (exit 0; 19 cases, all expected, actual insufficient). docs/reports/1618-portable-evidence/field-matrix.md; trace digests and raw results rechecked. |
+| R2 | MET | Same command (PASS); synthetic cases cover missing candidate bytes, failed baseline, wrong winner hash, duplicate row, unknown activation, trace digest and changed row plus original negatives. Actual full emitted-tree bytes and external digest anchor unavailable, documented. |
+| R3 | MET | docs/reports/1618-portable-evidence/field-matrix.md ownership mapping and versioned extension proposal; no product or Superskill changes in task scope. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bunx biome check docs/reports/1617-native-skill-pilot/fixtures/cases.json docs/reports/1617-native-skill-pilot/i65/bridge-log.jsonl docs/reports/1617-native-skill-pilot/i65/final-envelope.json docs/reports/1617-native-skill-pilot/i65/host-bridge.mjs docs/reports/1617-native-skill-pilot/i65/project/bindings.json docs/reports/1617-native-skill-pilot/i65/project/cases-final.json docs/reports/1617-native-skill-pilot/i65/project/cases-tuning.json docs/reports/1617-native-skill-pilot/i65/run-i65.sh docs/reports/1617-native-skill-pilot/manifest.json docs/reports/1617-native-skill-pilot/pilot.py docs/reports/1617-native-skill-pilot/raw/current-near-miss-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/current-near-miss-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/current-positive-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/current-positive-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-near-miss-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-near-miss-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-positive-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/no-skill-positive-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-near-miss-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-near-miss-r2.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-positive-r1.stream.jsonl docs/reports/1617-native-skill-pilot/raw/reduced-positive-r2.stream.jsonl docs/reports/1617-native-skill-pilot/results.json docs/reports/1617-native-skill-pilot/run.sh docs/reports/1617-native-skill-pilot/verification.json docs/reports/1617-native-skill-pilot/verify.py docs/reports/1618-portable-evidence/cases.json docs/reports/1618-portable-evidence/qualify.py docs/reports/1618-portable-evidence/results.json docs/reports/1618-portable-evidence/run.sh (PASS), bun run test-pre-check (PASS) |
+| AC-1 | MET | command | bash docs/reports/1618-portable-evidence/run.sh (PASS; 19/19 expected, actual insufficient, synthetic positive explicitly labeled). |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

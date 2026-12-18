@@ -52,7 +52,7 @@ Total matrix wall time 40.7 s; every row reported `total_cost_usd` (no unknown c
 
 **Near-miss failures are an assertion artifact, not an arm effect.** The frozen `mustEqual`
 expectation is `THE QUIET RIVER BENDS NORTH`; every session answered `THE QUIET RIVER BENDS NORTH.`
-(trailing period). The failure is preserved in `results.json` (`mandatoryPass: false` for all 12
+(trailing period). The failure is preserved in `results.json` (`mandatoryPass: false` for all six near-miss
 rows) and is *not* re-scored after the fact — all three arms behaved identically, so it carries no
 arm signal. Treat the near-miss outcome as inconclusive until the expectation is re-frozen with a
 normalization rule, in a fresh run.
@@ -156,3 +156,5 @@ not attempted), 2 repetitions per arm/case — no statistical claim is made. `ru
   `receipt.json` exists — treat that as an explicit absence, not a failure to locate.
 - Do not re-run the matrix to "fix" the near-miss expectation; a re-frozen expectation requires a
   new 12-row run under the same declared bounds.
+
+Re-audit: the committed cases.json was formatted after execution. Offline replay reconstructs its original two-space JSON encoding and matches the frozen SHA-256; raw session traces and the historical manifest remain untouched. The verifier also checks frozen matrix identity, fixture and arm digests, the comparator entry and reconstructed reduced entry, and rejects erroneous or mismatched result sessions. Full emitted-tree bytes were not retained; hashes alone do not prove those bytes.

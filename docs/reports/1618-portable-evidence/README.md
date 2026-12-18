@@ -8,14 +8,14 @@ network — the checker runs in well under a second.
 
 | Question | Answer |
 | --- | --- |
-| Does the 1617 bundle carry evidence a Superskill consumer could accept today? | **insufficient** — mandatory near-miss assertions failed in 12/12 rows, the "candidate" is byte-identical to the source (no candidate change to qualify), and there is no measured-improvement workflow receipt (only a direct adapter envelope) |
+| Does the 1617 bundle carry evidence a Superskill consumer could accept today? | **insufficient** — mandatory near-miss assertions failed in 6/6 near-miss rows, the "candidate" is byte-identical to the source (no candidate change to qualify), and there is no measured-improvement workflow receipt (only a direct adapter envelope) |
 | Does Superskill have predicates for the fields Spur already produces (full-source/candidate digests, execution identity, trace availability)? | **No** — `runGate` (`../superskill/apps/cli/src/operations/evolve.ts:456`) takes scores, margin, a frontmatter anchor and a skeptic; its baseline anchor hashes only frontmatter + negative constraints (`:389-403`) |
 | Is a portable contract needed? | **Yes, minimal and additive** — one optional `evidenceBinding` field on the existing `receipt.json` boundary, old receipts read as *unavailable*, never as passing (see `field-matrix.md`) |
 | Can this evidence authorise promotion or apply? | **No** — a `sufficient` verdict is review input only; adoption (I66) is absent pre-adoption by design, and the standalone Superskill gate remains the owner of review and apply |
 
 Actual-bundle predicates: P1 digest pass, P2 source pass, P3 candidate pass, P4 matrix complete,
 P5 identity pass, P6 traces complete, **P7 mandatory outcome fail**, P8 activation signal pass,
-**P9 workflow receipt fail**, P10 candidate distinct pass (no candidate edit to compare), P11
+**P9 workflow receipt fail**, P10 candidate distinct fail (no bound baseline/winner receipt), P11
 adoption absent.
 
 Synthetic positive control: `sufficient` — it is labeled `synthetic` in every result row and can
@@ -29,7 +29,7 @@ docs/reports/1618-portable-evidence/
   field-matrix.md     field-by-field mapping + minimal additive extension + ownership map
   cases.json          synthetic fixtures (positive + single-field negatives) and the actual case
   qualify.py          deterministic offline checker (predicates P1–P11, no I/O beyond the files)
-  results.json        verdict per case (12 cases, all matching their declared expectation)
+  results.json        verdict per case (19 cases, all matching their declared expectation)
   run.sh              repeatable command: bash run.sh
 ```
 
@@ -94,3 +94,5 @@ any required 1617 artifact is absent the checker records a missing-input bundle 
 4. Superskill's standalone local gate (`evolve.ts` deterministic → delta/prune → empirical replay
    → anchor → skeptic) remains the owner of review and apply; a Spur receipt is evidence for a
    prospective consumer, never a substitute for those gates.
+
+Verification hardening: missing candidate bytes, duplicate row IDs, failed final baseline, wrong receipt winner, unknown activation, trace digest mismatch and changed row content each have independent negative controls. The checker binds receipt hash maps to supplied bytes and replays native traces. The actual bundle has only the comparator entry snapshot; full historical emitted-tree bytes and an externally anchored bundle digest remain unavailable. Qualification stays insufficient.

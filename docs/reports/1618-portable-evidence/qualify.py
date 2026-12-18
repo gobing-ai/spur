@@ -14,10 +14,10 @@ Usage: python3 qualify.py [--out results.json]
 
 from __future__ import annotations
 
-import copy
 import hashlib
 import json
 import sys
+import runpy
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -61,6 +61,7 @@ def synthetic_bundle() -> dict:
                         "identityMatch": True,
                         "traceComplete": True,
                         "traceDigest": sha256_text(f"trace-{arm}-{case_id}-{rep}"),
+                        "traceDigestMatch": True,
                         "activation": "loaded" if loaded else "absent",
                         "loadEvents": [{"kind": "skill-tool"}] if loaded else [],
                         "assertions": [{"id": "mandatory", "pass": True}],
@@ -77,8 +78,8 @@ def synthetic_bundle() -> dict:
             "host": {"model": "synthetic-model", "claudeVersion": "0.0.0"},
             "sourceBytes": {"SKILL.md": SYNTHETIC_SKILL},
             "sourceHashes": {"SKILL.md": SYNTHETIC_SKILL_SHA},
-            "candidateBytes": {"candidate/SKILL.md": SYNTHETIC_CANDIDATE},
-            "emittedFiles": {"candidate/SKILL.md": SYNTHETIC_CANDIDATE_SHA},
+            "candidateBytes": {"SKILL.md": SYNTHETIC_CANDIDATE},
+            "emittedFiles": {"SKILL.md": SYNTHETIC_CANDIDATE_SHA},
             "arms": {arm: {"manifestHash": sha256_text(arm)} for arm in ARMS},
         },
         "results": {"path": "synthetic/results.json", "digest": sha256_text("results"), "rows": rows},
@@ -88,11 +89,11 @@ def synthetic_bundle() -> dict:
             "contractHash": sha256_text("contract"),
             "sourceHashes": {"SKILL.md": SYNTHETIC_SKILL_SHA},
             "baselineHashes": {"SKILL.md": SYNTHETIC_SKILL_SHA},
-            "incumbentHashes": {"SKILL.md": SYNTHETIC_SKILL_SHA},
+            "incumbentHashes": {"SKILL.md": SYNTHETIC_CANDIDATE_SHA},
             "calibration": "pass",
             "finalValidation": {
                 "verdict": "pass",
-                "baseline": {"score": 0.0, "passed": False},
+                "baseline": {"score": 0.0, "passed": True},
                 "winner": {"score": 1.0, "passed": True},
             },
         },
@@ -104,13 +105,7 @@ def synthetic_bundle() -> dict:
 
 
 def bundle_digest(bundle: dict) -> str:
-    payload = json.dumps(
-        {
-            "manifest": bundle["manifest"]["path"] + ":" + bundle["manifest"]["digest"],
-            "results": bundle["results"]["path"] + ":" + bundle["results"]["digest"],
-        },
-        sort_keys=True,
-    )
+    payload = json.dumps({key: value for key, value in bundle.items() if key != "bundleDigest"}, sort_keys=True)
     return sha256_text(payload)
 
 
@@ -152,12 +147,12 @@ def qualify(bundle: dict) -> dict:
     # P3 — candidate/emitted bytes vs recorded emitted tree
     emitted = manifest.get("emittedFiles") or {}
     arms = manifest.get("arms") or {}
-    candidate_files = {k: v for k, v in emitted.items() if k.startswith("candidate/") or "/candidate" in k}
+    candidate_files = {k: v for k, v in emitted.items() if k.endswith("SKILL.md")}
     candidate_bytes = manifest.get("candidateBytes") or {}
     recomputed_candidate = {path: sha256_text(content) for path, content in candidate_bytes.items()}
     if not candidate_files and not any(k.endswith("SKILL.md") for k in emitted):
         fail("P3-candidate-bytes", "no candidate/emitted file identity is declared")
-    elif candidate_bytes and any(emitted.get(path) != digest for path, digest in recomputed_candidate.items()):
+    elif not candidate_bytes or not recomputed_candidate or any(emitted.get(path) != digest for path, digest in recomputed_candidate.items()):
         fail("P3-candidate-bytes", "candidate bytes do not recompute to the recorded emitted hashes")
     elif not arms or not all(arm in arms and arms[arm].get("manifestHash") for arm in ARMS):
         fail("P3-candidate-bytes", "arm manifests are missing (current/reduced/no-skill)")
@@ -169,9 +164,9 @@ def qualify(bundle: dict) -> dict:
         f"{arm}-{case_id}-r{rep}" for rep in REPS for arm in ARMS for case_id in CASES
     }
     present = {row.get("rowId") for row in rows}
-    if expected - present:
-        fail("P4-matrix-complete", f"missing rows: {sorted(expected - present)[:4]}")
-    elif any(row.get("repetition") is None for row in rows):
+    if expected != present or len(rows) != len(expected):
+        fail("P4-matrix-complete", "missing, unexpected or duplicate row IDs")
+    elif any(row.get("rowId") != f"{row.get('arm')}-{row.get('caseId')}-r{row.get('repetition')}" for row in rows):
         fail("P4-matrix-complete", "a row lacks its repetition index (unpaired)")
     else:
         preds["P4-matrix-complete"] = "pass"
@@ -184,14 +179,16 @@ def qualify(bundle: dict) -> dict:
         for row in rows
         if not row.get("identityMatch") or row.get("model") != model or row.get("claudeCodeVersion") != version
     ]
-    if drift:
+    if not model or not version or len({row.get("sessionId") for row in rows if row.get("sessionId")}) != len(rows) or drift:
         fail("P5-execution-identity", f"identity drift in rows: {drift[:4]}")
     else:
         preds["P5-execution-identity"] = "pass"
 
     # P6 — trace completeness and availability
     incomplete = [row.get("rowId") for row in rows if not row.get("traceComplete")]
-    if incomplete:
+    if any(row.get("traceDigestMatch") is not True for row in rows):
+        fail("P6-trace-completeness", "trace digest mismatch or unverified digest")
+    elif incomplete:
         fail("P6-trace-completeness", f"trace unavailable/incomplete for {incomplete[:4]}", kind="unsupported")
     else:
         preds["P6-trace-completeness"] = "pass"
@@ -211,6 +208,8 @@ def qualify(bundle: dict) -> dict:
     ]
     if lying:
         fail("P8-activation-signal", f"activation claimed without a load event in {lying[:4]}")
+    elif any(row.get("activation") not in ("loaded", "absent") for row in rows):
+        fail("P8-activation-signal", "activation unavailable", kind="unsupported")
     else:
         preds["P8-activation-signal"] = "pass"
 
@@ -222,14 +221,18 @@ def qualify(bundle: dict) -> dict:
         fail("P9-workflow-receipt", "workflow receipt calibration/finalValidation is not pass")
     elif not all(receipt.get(k) for k in ("contractHash", "sourceHashes", "baselineHashes", "incumbentHashes")):
         fail("P9-workflow-receipt", "workflow receipt lacks contract/source/baseline/incumbent hash maps")
+    elif not all((receipt["finalValidation"].get(k) or {}).get("passed") is True for k in ("baseline", "winner")):
+        fail("P9-workflow-receipt", "final baseline and winner must both pass")
+    elif receipt["sourceHashes"] != source_hashes or receipt["baselineHashes"] != source_hashes or receipt["incumbentHashes"] != recomputed_candidate:
+        fail("P9-workflow-receipt", "receipt source, baseline or winner is not bound to supplied bytes")
     else:
         preds["P9-workflow-receipt"] = "pass"
 
     # P10 — the candidate bytes must differ from the baseline/incumbent (a no-op cannot qualify)
     baseline_hashes = (receipt or {}).get("baselineHashes") or {}
     candidate_digests = list(recomputed_candidate.values()) or list(candidate_files.values())
-    if candidate_digests and baseline_hashes and all(digest in baseline_hashes.values() for digest in candidate_digests):
-        fail("P10-candidate-distinct", "candidate bytes are identical to the baseline/incumbent — nothing to qualify")
+    if not receipt or not candidate_digests or not baseline_hashes or all(digest in baseline_hashes.values() for digest in candidate_digests):
+        fail("P10-candidate-distinct", "candidate distinctness from a bound baseline is not established")
     else:
         preds["P10-candidate-distinct"] = "pass"
 
@@ -268,7 +271,7 @@ def apply_mutation(bundle: dict, mutation: str | None) -> dict:
     elif mutation == "mutated-source":
         bundle["manifest"]["sourceBytes"]["SKILL.md"] += "# tampered\n"
     elif mutation == "mutated-candidate":
-        bundle["manifest"]["candidateBytes"]["candidate/SKILL.md"] = "tampered candidate bytes\n"
+        bundle["manifest"]["candidateBytes"]["SKILL.md"] = "tampered candidate bytes\n"
     elif mutation == "identity-drift":
         bundle["results"]["rows"][0]["model"] = "other-model"
     elif mutation == "mandatory-failure":
@@ -279,6 +282,21 @@ def apply_mutation(bundle: dict, mutation: str | None) -> dict:
         bundle["results"]["rows"][0]["traceComplete"] = False
     elif mutation == "changed-evidence-digest":
         bundle["bundleDigest"] = sha256_text("stale-bundle-digest")
+        return bundle
+    elif mutation == "missing-candidate-bytes":
+        bundle["manifest"].pop("candidateBytes")
+    elif mutation == "duplicate-row":
+        bundle["results"]["rows"].append(bundle["results"]["rows"][0])
+    elif mutation == "failed-final-baseline":
+        bundle["workflowReceipt"]["finalValidation"]["baseline"]["passed"] = False
+    elif mutation == "unknown-activation":
+        bundle["results"]["rows"][0]["activation"] = "unknown"
+    elif mutation == "wrong-receipt-winner":
+        bundle["workflowReceipt"]["incumbentHashes"]["SKILL.md"] = "wrong"
+    elif mutation == "forged-trace-digest":
+        bundle["results"]["rows"][0]["traceDigestMatch"] = False
+    elif mutation == "changed-row-digest":
+        bundle["results"]["rows"][0]["mandatoryPass"] = False
         return bundle
     elif mutation == "missing-receipt":
         bundle["workflowReceipt"] = None
@@ -305,18 +323,28 @@ def actual_bundle() -> dict:
         }
     manifest = json.loads(manifest_path.read_text())
     results = json.loads(results_path.read_text())
-    source_path = Path(manifest["host"]["superskillSource"]["skillFile"])
-    source_bytes = source_path.read_text() if source_path.exists() else ""
+    candidate_path = PILOT / "i65/project/candidate/SKILL.md"
+    candidate_bytes = candidate_path.read_text() if candidate_path.exists() else ""
+    # The frozen comparator snapshot is the original skill, independently bound to its source digest.
+    source_bytes = candidate_bytes
+    replay = runpy.run_path(str(PILOT / "verify.py"))
+    cases = {case["id"]: case for case in manifest["cases"]}
     rows = []
     for row in results["rows"]:
         trace_path = PILOT / row["tracePath"]
-        complete = trace_path.exists() and row.get("traceComplete", True)
+        trace_text = trace_path.read_text() if trace_path.is_file() else ""
+        verdict = replay["row_verdict"](row, cases[row["caseId"]], trace_text)
+        complete = bool(trace_text) and verdict["activation"] != "unknown"
         rows.append(
             {
                 **row,
                 "model": row.get("model"),
                 "claudeCodeVersion": row.get("claudeCodeVersion"),
                 "traceComplete": complete,
+                "traceDigestMatch": verdict["traceDigestMatch"],
+                "mandatoryPass": verdict["mandatoryPass"],
+                "activation": verdict["activation"],
+                "identityMatch": verdict["identityMatch"] and row.get("identityMatch", False),
             }
         )
     envelope_path = PILOT / "i65" / "final-envelope.json"
@@ -333,7 +361,7 @@ def actual_bundle() -> dict:
             },
             "sourceBytes": {"plugins/cc/skills/anti-hallucination/SKILL.md": source_bytes} if source_bytes else {},
             "sourceHashes": {"plugins/cc/skills/anti-hallucination/SKILL.md": manifest["host"]["superskillSource"]["skillFileSha256"]},
-            "candidateBytes": {emitted_skill_keys[0]: source_bytes} if source_bytes and emitted_skill_keys else {},
+            "candidateBytes": {emitted_skill_keys[0]: candidate_bytes} if candidate_bytes and emitted_skill_keys else {},
             "emittedFiles": manifest["emittedFiles"],
             "arms": manifest["arms"],
         },
@@ -385,7 +413,7 @@ def main() -> int:
         "cases": results,
         "allMatchExpectation": all(r["matchesExpectation"] for r in results),
     }
-    out_path.write_text(json.dumps(doc, indent=2) + "\n")
+    out_path.write_text(json.dumps(doc, indent=4) + "\n")
     print(json.dumps({"cases": len(results), "allMatchExpectation": doc["allMatchExpectation"]}, indent=2))
     return 0 if doc["allMatchExpectation"] else 1
 
