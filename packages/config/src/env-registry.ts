@@ -7,6 +7,7 @@
  */
 export type SpurEnvCategory = 'server' | 'gateway' | 'a2a' | 'mcp' | 'config' | 'quality' | 'telemetry' | 'internal';
 
+/** One registered environment variable with its metadata. */
 export interface SpurEnvEntry {
     /** Registry key (stable identifier). */
     key: string;
@@ -20,6 +21,7 @@ export interface SpurEnvEntry {
     configKey?: string;
 }
 
+/** The single catalog of environment variables product code reads. */
 export const SPUR_ENV_REGISTRY: readonly SpurEnvEntry[] = [
     // ── server ──
     {

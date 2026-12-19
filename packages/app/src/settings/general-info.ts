@@ -29,7 +29,9 @@ export interface GeneralInfoContext {
 }
 
 /** Probe budget: 2 s per tool, 5 s overall (A86 1625 R4). */
+/** Per-tool version-probe deadline (ms). */
 export const PROBE_PER_TOOL_MS = 2_000;
+/** Overall version-probe deadline across all tools (ms). */
 export const PROBE_TOTAL_MS = 5_000;
 
 /** Minimum versions colocated with the tool lists. */
