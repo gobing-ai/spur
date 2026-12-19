@@ -22,6 +22,7 @@ import {
     evolutionProposalInputSchema,
     type ReviewTrialInput,
 } from './evolution-service';
+import { parseProvenance, semanticArtifactDigest } from './history-anatomy';
 import { buildMeasuredImprovementStarter, renderPlanWithStarter } from './improvement-review-contract-handoff';
 
 const RECEIPT_DIR = join('.spur', 'memory', 'improvement-reviews');
@@ -82,6 +83,7 @@ const actionSchema = z
     .object({
         actionKey: textSchema,
         fingerprint: digestSchema,
+        fingerprintVersion: z.literal(2).optional(),
         findingKey: textSchema,
         sourceRevision: digestSchema,
         evidenceRef: textSchema,
@@ -282,13 +284,25 @@ function actionTuple(
     };
 }
 
-function actionFingerprint(
-    action: Pick<
-        ImprovementReviewAction,
-        'findingKey' | 'actionKey' | 'sourceRevision' | 'evidenceRef' | 'targetPath' | 'targetHash'
-    > & { plan?: { editDigest: string } },
-): string {
-    return hash(canonical({ ...actionTuple(action), ...(action.plan ? { editDigest: action.plan.editDigest } : {}) }));
+function actionFingerprint(action: Omit<ImprovementReviewAction, 'fingerprint'>): string {
+    const evidence =
+        action.fingerprintVersion === 2
+            ? {
+                  fingerprintVersion: action.fingerprintVersion,
+                  targetSurface: action.targetSurface,
+                  autonomyTier: action.autonomyTier,
+                  proposalSource: action.proposalSource ?? null,
+                  expectedDelta: action.expectedDelta ?? null,
+                  failingRunIds: action.failingRunIds ?? [],
+              }
+            : {};
+    return hash(
+        canonical({
+            ...actionTuple(action),
+            ...evidence,
+            ...(action.plan ? { editDigest: action.plan.editDigest } : {}),
+        }),
+    );
 }
 
 function parseSchema<T>(schema: z.ZodType<T>, raw: unknown, label: string): T {
@@ -812,21 +826,23 @@ export class ImprovementReviewService {
                 continue;
             }
             const curatedMeta = proposal.curated === true;
-            const action: ImprovementReviewAction = {
+            const failingRunIds = await this.verifiedFailingRunIds(input.workdir, input.source, report, evidenceRef);
+            const action: Omit<ImprovementReviewAction, 'fingerprint'> = {
                 ...seed,
                 hypothesis: proposal.hypothesis,
                 targetSurface: proposal.targetSurface,
                 autonomyTier: proposal.autonomyTier,
                 route: 'task',
                 disposition: 'proposed',
-                fingerprint: actionFingerprint(seed),
+                fingerprintVersion: 2,
                 // 1622 R3/1623 R2: the sealed expectedDelta (and curated source when present) rides
                 // every new frozen action so Wave 4 derives the starter metric orientation without
                 // re-reading prose. Old receipts lack these optional fields and stay valid.
                 ...(proposal.expectedDelta !== undefined ? { expectedDelta: proposal.expectedDelta } : {}),
                 ...(curatedMeta ? { proposalSource: proposal.source } : {}),
+                ...(failingRunIds.length > 0 ? { failingRunIds } : {}),
             };
-            actions.push(action);
+            actions.push({ ...action, fingerprint: actionFingerprint(action) });
         }
         const currentKeys = new Set(actions.map((action) => action.actionKey));
         for (const old of previous?.actions ?? []) {
@@ -1301,6 +1317,35 @@ export class ImprovementReviewService {
             }
             if (action.disposition === 'applied' && action.result?.status !== 'passed')
                 corrupt('applied action lacks a native passing result');
+        }
+    }
+
+    private async verifiedFailingRunIds(
+        workdir: string,
+        source: string,
+        report: string,
+        evidenceRef: string,
+    ): Promise<string[]> {
+        if (source !== 'history-anatomy') return [];
+        const provenance = parseProvenance(report);
+        if (!provenance?.validatedAt || !provenance.runId || !/^[A-Za-z0-9_-]+$/.test(provenance.runId)) return [];
+        const artifactPath = `.spur/run/${provenance.runId}-history-anatomy-current.json`;
+        const prefix = `${artifactPath}#failureClusters/`;
+        if (!evidenceRef.startsWith(prefix)) return [];
+        try {
+            await digestTarget(this.fs, workdir, artifactPath);
+            const artifact = JSON.parse(await this.fs.readFile(absolutePath(workdir, artifactPath)));
+            if (semanticArtifactDigest(artifact) !== provenance.artifactDigest) return [];
+            const parsed = z
+                .object({
+                    failureClusters: z.array(z.object({ key: textSchema, failingRunIds: z.array(textSchema).max(3) })),
+                })
+                .safeParse(artifact);
+            if (!parsed.success) return [];
+            const cluster = parsed.data.failureClusters.find((item) => item.key === evidenceRef.slice(prefix.length));
+            return [...new Set(cluster?.failingRunIds ?? [])];
+        } catch {
+            return [];
         }
     }
 

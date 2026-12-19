@@ -48,7 +48,7 @@ Syntactically valid but inconsistent JSON is corrupt state requiring explicit re
 Action identity includes finding key, target, evidence and remediation hypothesis. A direct plan
 additionally freezes beforeHash, sourceRevision, exact replacement content, change/rationale, declared
 low semantic impact, owner kind/path and check argv. Native seal derives afterHash and editDigest and
-binds that digest into the fingerprint presented for approval. Host planning bounds existing UTF-8
+binds that digest into the fingerprint presented for approval. New actions use `fingerprintVersion: 2`, binding the target surface, autonomy tier, proposal source, expected delta and verified failing run IDs into the approval fingerprint. Existing receipts retain their original fingerprint format. Host planning bounds existing UTF-8
 text and proposed content to 131072 characters. A plan performs no edit or check execution.
 
 Approval JSON contains only reviewId and one actionKey/fingerprint/disposition per action. Dispositions

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { semanticArtifactDigest } from '@gobing-ai/spur-domain/artifact-digest';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { ImprovementReviewError, ImprovementReviewService } from '../../src/services/improvement-review';
 
@@ -358,6 +359,24 @@ test('corrupted durable state is refused rather than recreated', async () => {
         sidecarPath: f.sidecar,
     });
     await createNodeFileSystem(f.root).writeFile(review.receiptPath, 'corrupt');
+    await expect(
+        f.service.prepare({ workdir: f.root, reportPath: f.report, source: 'history-anatomy', sidecarPath: f.sidecar }),
+    ).rejects.toBeInstanceOf(ImprovementReviewError);
+});
+
+test('a modified replay-eval binding invalidates the prepared action fingerprint', async () => {
+    const f = fixture();
+    const fs = createNodeFileSystem(f.root);
+    const review = await f.service.prepare({
+        workdir: f.root,
+        reportPath: f.report,
+        source: 'history-anatomy',
+        sidecarPath: f.sidecar,
+    });
+    const receipt = JSON.parse(await fs.readFile(review.receiptPath));
+    receipt.actions[0].expectedDelta = { occurrences: -100 };
+    receipt.actions[0].failingRunIds = ['unverified-run'];
+    await fs.writeFile(review.receiptPath, JSON.stringify(receipt));
     await expect(
         f.service.prepare({ workdir: f.root, reportPath: f.report, source: 'history-anatomy', sidecarPath: f.sidecar }),
     ).rejects.toBeInstanceOf(ImprovementReviewError);
@@ -821,6 +840,17 @@ describe('ImprovementReviewService flyTask replay-eval starter (1623 R1-R4)', ()
 
     test('an intake containing an approved uncovered Tier-2 skill action carries the non-executable starter in its --plan', async () => {
         const env = await project();
+        const artifactPath = '.spur/run/history-run-history-anatomy-current.json';
+        const clusterKey = 'workflow:example:wording';
+        const artifact = { failureClusters: [{ key: clusterKey, failingRunIds: ['failed-run'] }] };
+        await env.fs.writeFile(join(env.root, artifactPath), JSON.stringify(artifact));
+        await env.fs.writeFile(
+            join(env.root, 'report.md'),
+            `---\nidentity:\n  bounds:\n    since: 2026-12-17T00:00:00Z\n    until: 2026-12-17T23:59:59Z\ncoverage:\nvalidatedAt: 2026-12-18T00:00:00Z\nrunId: history-run\nartifactDigest: ${semanticArtifactDigest(artifact)}\n---\n# Audit\n`,
+        );
+        const proposals = JSON.parse(await env.fs.readFile(join(env.root, 'proposals.json')));
+        proposals[0].evidenceRef = `${artifactPath}#failureClusters/${clusterKey}`;
+        await env.fs.writeFile(join(env.root, 'proposals.json'), JSON.stringify(proposals));
         const prepared = await env.service.prepare({
             workdir: env.root,
             reportPath: 'report.md',
@@ -870,6 +900,7 @@ describe('ImprovementReviewService flyTask replay-eval starter (1623 R1-R4)', ()
         expect(starter.entries[0]?.findingKey).toBe('workflow:example:wording');
         expect(starter.entries[0]?.targetPaths).toEqual([SKILL_TARGET]);
         expect(starter.entries[0]?.metricDirection).toBe('minimize');
+        expect(starter.entries[0]?.failingRunIds).toEqual(['failed-run']);
         expect(starter.entries[0]?.holdoutFixtures).toEqual([`${EVAL_DIR}/holdout-bugfix-edge.md`]);
         // The ordinary action is still part of the requirements rows.
         const requirements = args[args.indexOf('--requirements') + 1] ?? '';
