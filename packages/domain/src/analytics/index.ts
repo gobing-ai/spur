@@ -55,6 +55,15 @@ export {
 export { deriveMissingAssistantDurations } from './derived-assistant-duration';
 export { type ExecutorLatencyStats, readExecutorLatency } from './executor-latency';
 export {
+    collectFailureClusters,
+    type EngineeringFailureCluster,
+    type FailureClusterOptions,
+    type FailureClusterRef,
+    type FailureClusterResult,
+    type FailureClusterSelector,
+    normalizeFailureSignature,
+} from './failure-clusters';
+export {
     type BucketedTokenRow,
     bucketedTokenSeries,
     buildMessageWhere,

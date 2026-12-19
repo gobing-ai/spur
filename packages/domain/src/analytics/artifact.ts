@@ -217,6 +217,8 @@ export interface ArtifactWarning {
     detail: string;
 }
 
+import type { EngineeringFailureCluster } from './failure-clusters';
+
 /** The versioned JSON artifact `spur history analyze` writes (0464 R2). */
 export interface HistoryArtifact {
     schemaVersion: number;
@@ -232,6 +234,11 @@ export interface HistoryArtifact {
     bySession: SessionStat[];
     loops: LoopFinding[];
     warnings: ArtifactWarning[];
+    /**
+     * Deterministic engineering failure clusters folded over the workflow/rule/tool planes
+     * (task 1622 R1-R3) — additive, absent on pre-1622 artifacts and on narrowed selectors.
+     */
+    failureClusters?: EngineeringFailureCluster[];
     /**
      * Per-(executor, role) pairing aggregation (feature J8 R1) — additive, absent
      * on pre-0573 artifacts so consumers treat absence as unknown (never fabricate).

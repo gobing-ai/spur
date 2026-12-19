@@ -221,8 +221,16 @@ export function parseProvenance(reportMarkdown: string): CacheProvenance | null 
     try {
         const obj = parseBlock(match[1] ?? '');
         const identity = obj.identity as Partial<CacheIdentity> | undefined;
-        const coverage = obj.coverage as Array<Record<string, unknown>> | undefined;
-        if (identity === undefined || !Array.isArray(coverage)) return null;
+        // An empty-coverage report renders a bare `coverage:` line, which parseBlock reads as an
+        // empty object; treat that explicitly empty list as `[]` so a zero-source window still
+        // round-trips (improvement-review needs validatedAt + runId from this parse).
+        const rawCoverage = obj.coverage as Array<Record<string, unknown>> | Record<string, unknown> | undefined;
+        const coverage = Array.isArray(rawCoverage)
+            ? rawCoverage
+            : rawCoverage !== null && typeof rawCoverage === 'object' && Object.keys(rawCoverage).length === 0
+              ? []
+              : undefined;
+        if (identity === undefined || coverage === undefined) return null;
         const bounds = identity.bounds as { since?: string; until?: string } | undefined;
         if (bounds === undefined || typeof bounds.since !== 'string' || typeof bounds.until !== 'string') {
             return null;
@@ -390,6 +398,7 @@ export function evaluateCalcAssertion(expr: string): boolean | undefined {
         pos += step[0].length;
     }
     const exact = values.every((v) => Number.isInteger(v));
+    const rational = exact ? exactRational(values, ops) : null;
     let divided = false;
     // First pass: fold `*` and `/` left-to-right.
     const addValues: number[] = [values[0] as number];
@@ -415,9 +424,48 @@ export function evaluateCalcAssertion(expr: string): boolean | undefined {
         acc = addOps[i] === '+' ? acc + rhs : acc - rhs;
     }
     const expected = Number(eq[2]);
+    // 1620 R2: an integer-valued relation is exact even when a `/` produced it — `10 / 2 = 5.0001`
+    // is a contradiction, not rounding noise. Rational arithmetic decides the result without
+    // float drift; a genuinely non-integer result keeps the 1e-4 relative tolerance below.
+    if (rational !== null && rational.den !== 0n && rational.num % rational.den === 0n) {
+        return Number.isInteger(expected) && rational.num / rational.den === BigInt(expected);
+    }
     if (!divided && exact && Number.isInteger(expected)) return acc === expected;
     const scale = Math.max(Math.abs(acc), Math.abs(expected), 1);
     return Math.abs(acc - expected) <= 1e-4 * scale;
+}
+
+/**
+ * Fold integer operands as exact fractions (`num`/`den`), `*` and `/` before `+`/`-` — the same
+ * precedence as the float fold. Returns `null` on division by zero (a false assertion).
+ */
+function exactRational(values: readonly number[], ops: readonly string[]): { num: bigint; den: bigint } | null {
+    const nums: bigint[] = [BigInt(values[0] as number)];
+    const dens: bigint[] = [1n];
+    const addOps: string[] = [];
+    for (let i = 0; i < ops.length; i += 1) {
+        const op = ops[i];
+        const rhs = BigInt(values[i + 1] as number);
+        const cur = nums.length - 1;
+        if (op === '*') nums[cur] = (nums[cur] as bigint) * rhs;
+        else if (op === '/') {
+            if (rhs === 0n) return null;
+            dens[cur] = (dens[cur] as bigint) * rhs;
+        } else {
+            addOps.push(op as string);
+            nums.push(rhs);
+            dens.push(1n);
+        }
+    }
+    let accNum = nums[0] as bigint;
+    let accDen = dens[0] as bigint;
+    for (let i = 0; i < addOps.length; i += 1) {
+        const n2 = nums[i + 1] as bigint;
+        const d2 = dens[i + 1] as bigint;
+        accNum = accNum * d2 + (addOps[i] === '+' ? 1n : -1n) * n2 * accDen;
+        accDen = accDen * d2;
+    }
+    return { num: accNum, den: accDen };
 }
 
 /** `calc:` may be written bare or as an inline-code `calc` label — both are the same assertion. */
@@ -503,11 +551,156 @@ const FINDING_CATEGORIES = [
     'positive',
 ] as const;
 
+/** One active cooldown row as the SIM capture exposes it (subset of `EvolutionMemoryResult`). */
+export interface SimMemoryCooldown {
+    findingKey?: string;
+    targetPath?: string;
+    cooldownUntil?: string;
+}
+
+/** One prior negative trial as the SIM capture exposes it. */
+export interface SimMemoryNegativeTrial {
+    findingKey?: string;
+    targetPath?: string;
+    hypothesis?: string;
+}
+
+/**
+ * The SIM memory capture (`spur workflow memory --json`) as the structure gate reads it. Declared
+ * structurally here so this standalone-bundled module stays free of the domain/service graph;
+ * `EvolutionMemoryResult` is assignable to it.
+ */
+export interface SimMemorySnapshot {
+    cooldowns?: SimMemoryCooldown[];
+    negativeTrials?: SimMemoryNegativeTrial[];
+}
+
+/** Optional evidence the structure gate consults alongside the candidate report (1620 R3). */
+export interface ReportStructureOptions {
+    /** How the run's own `.spur/run/<runId>-active-proposals.json` sidecar parsed (absent/malformed → omit). */
+    proposals?: unknown;
+    /** How the run's `.spur/run/<runId>-sim-memory.json` capture parsed; missing/malformed confers no exemption. */
+    simMemory?: SimMemorySnapshot;
+    /** Cooldown instant; defaults to now. */
+    now?: Date;
+}
+
+/** The body of one `## <name>` section, up to the next level-2 heading; `undefined` when absent. */
+function sectionBody(reportMarkdown: string, name: string): string | undefined {
+    const idx = reportMarkdown.search(new RegExp(`^##\\s+${escapeRe(name)}\\s*$`, 'im'));
+    if (idx === -1) return undefined;
+    const tail = reportMarkdown.slice(idx);
+    const next = tail.slice(1).search(/^##\s+/im);
+    return next === -1 ? tail : tail.slice(0, next + 1);
+}
+
+/** Hypothesis identity for suppression matching — mirrors `normalizeHypothesis` (kept local like the contract vocab). */
+function normalizeHypothesisKey(hypothesis: string): string {
+    return hypothesis.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+/** One keyed §7 remediation option from the documented per-option block (1620 R3). */
+interface KeyedRemediationOption {
+    findingKey: string;
+    targetPath: string;
+    hypothesis: string;
+    overrideHypothesis: boolean;
+}
+
+/** Read a `**label:**` value — a backticked token when present, else the rest of the line. */
+function optionLabelValue(span: string, label: string): string {
+    const match = new RegExp(`\\*\\*${label}:\\*\\*\\s*(?:\`([^\`\\n]*)\`|([^\\n]+))`, 'i').exec(span);
+    return (match?.[1] ?? match?.[2] ?? '').trim();
+}
+
+/**
+ * Parse the §7 body into keyed option blocks: each `**finding key:**` starts an option whose labels
+ * run to the next one. Options without a keyed block stay out of the sidecar guard.
+ */
+function parseKeyedRemediationOptions(body: string): KeyedRemediationOption[] {
+    const starts = [...body.matchAll(/\*\*finding key:\*\*/gi)].map((m) => m.index ?? 0);
+    const options: KeyedRemediationOption[] = [];
+    for (let i = 0; i < starts.length; i += 1) {
+        const span = body.slice(starts[i], starts[i + 1] ?? body.length);
+        const override = /\*\*override hypothesis:\*\*\s*`?(true|false)`?/i.exec(span)?.[1];
+        options.push({
+            findingKey: optionLabelValue(span, 'finding key'),
+            targetPath: optionLabelValue(span, 'target path'),
+            hypothesis: optionLabelValue(span, 'hypothesis'),
+            overrideHypothesis: override === 'true',
+        });
+    }
+    return options;
+}
+
+/** Narrow the supplied SIM snapshot; absent/malformed shapes confer no exemption. */
+function readSimMemory(simMemory: SimMemorySnapshot | undefined): SimMemorySnapshot {
+    if (simMemory !== undefined && typeof simMemory === 'object') {
+        return {
+            cooldowns: Array.isArray(simMemory.cooldowns) ? simMemory.cooldowns : [],
+            negativeTrials: Array.isArray(simMemory.negativeTrials) ? simMemory.negativeTrials : [],
+        };
+    }
+    return { cooldowns: [], negativeTrials: [] };
+}
+
+/**
+ * One option's suppression — the same rule as `EvolutionService.suppressionReason`: an active
+ * cooldown for exact (key, path) or a matching normalized negative hypothesis, both cleared only
+ * by `overrideHypothesis` over a hypothesis no prior negative trial carries.
+ */
+function isOptionSuppressed(option: KeyedRemediationOption, memory: SimMemorySnapshot, nowIso: string): boolean {
+    const normalized = normalizeHypothesisKey(option.hypothesis);
+    const priorHypotheses = new Set(
+        (memory.negativeTrials ?? [])
+            .filter((t) => t.findingKey === option.findingKey && t.targetPath === option.targetPath)
+            .map((t) => normalizeHypothesisKey(String(t.hypothesis ?? ''))),
+    );
+    const overrides = option.overrideHypothesis && !priorHypotheses.has(normalized);
+    const cooldownActive = (memory.cooldowns ?? []).some(
+        (c) =>
+            c.findingKey === option.findingKey &&
+            c.targetPath === option.targetPath &&
+            typeof c.cooldownUntil === 'string' &&
+            c.cooldownUntil > nowIso,
+    );
+    if (cooldownActive && !overrides) return true;
+    if (priorHypotheses.has(normalized) && !overrides) return true;
+    return false;
+}
+
+/**
+ * 1492 AC5 / 1620 R3: an explicitly empty `[]` sidecar that contradicts a deterministically
+ * eligible keyed §7 option is a blocking finding. Only a syntactically valid empty array is
+ * judged — absent, malformed, non-array, omitted or non-empty sidecars add no finding.
+ */
+function auditRemediationSidecar(
+    reportMarkdown: string,
+    findingKeys: ReadonlySet<string>,
+    options: ReportStructureOptions,
+    problems: string[],
+): void {
+    if (!Array.isArray(options.proposals) || options.proposals.length !== 0) return;
+    const body = sectionBody(reportMarkdown, 'Remediation options');
+    if (body === undefined) return;
+    const memory = readSimMemory(options.simMemory);
+    const nowIso = (options.now ?? new Date()).toISOString();
+    for (const option of parseKeyedRemediationOptions(body)) {
+        if (option.findingKey === '' || !findingKeys.has(option.findingKey)) continue;
+        if (option.targetPath === '' || option.hypothesis === '') continue;
+        if (isOptionSuppressed(option, memory, nowIso)) continue;
+        problems.push(`remediation-sidecar-empty:${option.findingKey}`);
+    }
+}
+
 /**
  * Check a candidate report against the frozen report contract — the twelve sections in order,
  * the nine per-finding fields, no placeholders/TODOs/empty bodies, and evidence-ledger anchors.
  */
-export function checkReportStructure(reportMarkdown: string): { ok: boolean; problems: string[] } {
+export function checkReportStructure(
+    reportMarkdown: string,
+    options: ReportStructureOptions = {},
+): { ok: boolean; problems: string[] } {
     const problems: string[] = [];
     const findingKeys = new Set<string>();
 
@@ -599,6 +792,7 @@ export function checkReportStructure(reportMarkdown: string): { ok: boolean; pro
     }
 
     auditProjectedCandidates(reportMarkdown, findingKeys, problems);
+    auditRemediationSidecar(reportMarkdown, findingKeys, options, problems);
 
     const ledgerIdx = reportMarkdown.search(/^#{2,3}\s+Evidence\s+ledger/im);
     if (ledgerIdx !== -1) {

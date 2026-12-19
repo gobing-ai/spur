@@ -168,3 +168,122 @@ test('prepare resolves yesterday history report when date="yesterday" is passed'
     expect(result.ok).toBe(true);
     expect(result.setVars?.reportPath).toBe(yesterdayReport);
 });
+
+test('the runner threads the optional evolution seam and the reviewCooldownHours option (1621 R1)', async () => {
+    const ctx = await fixture();
+    const workdir = ctx.workdir as string;
+    await mkdir(join(workdir, 'src'), { recursive: true });
+    await writeFile(join(workdir, 'src/label.ts'), 'export const label = "helo";\n');
+    await writeFile(
+        join(workdir, 'proposals.json'),
+        JSON.stringify([
+            {
+                source: 'custom-audit',
+                findingKey: 'quality:label:typo',
+                targetSurface: 'code',
+                targetPath: 'src/label.ts',
+                autonomyTier: 3,
+                hypothesis: 'Correct displayed typo',
+                expectedDelta: { clarity: 'better' },
+                evidenceRef: 'report.md',
+            },
+        ]),
+    );
+    const preparedRun = await new ImprovementReviewActionRunner().execute(
+        { operation: 'prepare', reportPath: 'report.md', source: 'custom-audit', sidecarPath: 'proposals.json' },
+        ctx,
+    );
+    expect(preparedRun.ok).toBe(true);
+    const prepared = preparedRun.data as unknown as ImprovementReviewResult;
+    const action = prepared.actions[0] as { actionKey: string; fingerprint: string };
+    await writeFile(
+        join(workdir, 'approval.json'),
+        JSON.stringify({
+            reviewId: prepared.reviewId,
+            actions: [{ actionKey: action.actionKey, fingerprint: action.fingerprint, disposition: 'rejected' }],
+        }),
+    );
+    const withGap = new ImprovementReviewActionRunner({ evolution: async () => null });
+    const rejected = await withGap.execute(
+        {
+            operation: 'approve',
+            reviewId: prepared.reviewId,
+            approvalPath: 'approval.json',
+            reviewCooldownHours: '24',
+        },
+        ctx,
+    );
+    expect(rejected.ok).toBe(true);
+    expect((rejected.data as Record<string, unknown>).simDiagnostics).toEqual([
+        'sim-writeback-unavailable:no-evolution-service',
+    ]);
+    expect((rejected.data as Record<string, unknown>).status).toBe('no-action');
+});
+
+test('prepare for validated daily history runs the local-signal curation once and reports diagnostics (1622 R4)', async () => {
+    const { createMigratedDb, EvolutionProposalDao, EvolutionTrialDao } = await import('@gobing-ai/spur-domain');
+    const { EvolutionService } = await import('../../../src/services/evolution-service');
+    const ctx = await fixture();
+    const workdir = ctx.workdir as string;
+    await writeFile(
+        join(workdir, 'report.md'),
+        [
+            '---',
+            'identity:',
+            '  contractVersion: "1"',
+            '  mode: daily',
+            '  date: "2026-12-16"',
+            '  timezone: America/Los_Angeles',
+            '  bounds:',
+            '    since: 2026-12-16T00:00:00.000-08:00',
+            '    until: 2026-12-16T23:59:59.999-08:00',
+            '  sources:',
+            'windowState: "closed"',
+            'generatedAt: "2026-12-17T05:00:00.000Z"',
+            'validatedAt: "2026-12-17T05:05:00.000Z"',
+            'artifactDigest: "abc"',
+            'runId: "history-run-1"',
+            'coverage:',
+            '---',
+            '',
+            '# History anatomy report',
+        ].join('\n'),
+    );
+    const db = await createMigratedDb({ url: ':memory:' });
+    const evolution = new EvolutionService({
+        proposals: new EvolutionProposalDao(db),
+        trials: new EvolutionTrialDao(db),
+    });
+    const runner = new ImprovementReviewActionRunner({
+        evolution: async () => evolution,
+        getDb: async () => db,
+    });
+    const result = await runner.execute(
+        {
+            operation: 'prepare',
+            source: 'history-anatomy',
+            reportPath: 'report.md',
+            sidecarPath: 'empty.json',
+            date: '2026-12-16',
+        },
+        ctx,
+    );
+    expect(result.ok).toBe(true);
+    const data = result.data as Record<string, unknown>;
+    const local = data.localSignals as { collected: number; ingested: number; diagnostics: string[] };
+    expect(local.collected).toBe(0);
+    expect(local.ingested).toBe(0);
+    expect(local.diagnostics).toContain('no-eligible-local-signals');
+    expect((data.actions as unknown[]).length).toBe(0);
+
+    // A non-history producer never runs local curation.
+    const other = await new ImprovementReviewActionRunner({
+        evolution: async () => evolution,
+        getDb: async () => db,
+    }).execute(
+        { operation: 'prepare', source: 'custom-audit', reportPath: 'report.md', sidecarPath: 'empty.json' },
+        ctx,
+    );
+    expect(other.ok).toBe(true);
+    expect('localSignals' in (other.data as Record<string, unknown>)).toBe(false);
+});

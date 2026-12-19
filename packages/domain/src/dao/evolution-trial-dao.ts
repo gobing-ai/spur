@@ -2,7 +2,9 @@ import type { DbAdapter } from '@gobing-ai/ts-db';
 import { BaseDao } from '@gobing-ai/ts-db';
 
 /** Outcomes a trial can record; `promoted`/`pr-opened` are positive, the rest feed SIM. */
-export type EvolutionTrialOutcome = 'promoted' | 'pr-opened' | 'rejected' | 'reverted' | 'error';
+// 1621 R2: `evaluating` is the neutral intake outcome (a filed/linked task is not yet a measured
+// success) — it is deliberately in neither the positive nor the negative set.
+export type EvolutionTrialOutcome = 'promoted' | 'pr-opened' | 'rejected' | 'reverted' | 'error' | 'evaluating';
 
 /** Outcomes that make a trial a negative result worth remembering (SIM). */
 export const NEGATIVE_TRIAL_OUTCOMES: readonly EvolutionTrialOutcome[] = ['rejected', 'reverted', 'error'];
@@ -49,6 +51,17 @@ export interface EvolutionNegativeTrial {
     outcome: string;
     negative_root_cause: string | null;
     created_at: string;
+}
+
+/** Range query for {@link EvolutionTrialDao.listByOutcomeInRange} (1621 R3 attribution read). */
+export interface EvolutionTrialRangeQuery {
+    outcome: EvolutionTrialOutcome;
+    /** Inclusive lower bound on `created_at` (RFC3339). */
+    from: string;
+    /** Exclusive upper bound on `created_at` (RFC3339). */
+    to: string;
+    /** Max rows (oldest first). Default 500, hard cap 5000. */
+    limit?: number;
 }
 
 /** Filter for {@link EvolutionTrialDao.listNegative}. */
@@ -206,6 +219,23 @@ export class EvolutionTrialDao extends BaseDao {
         const row = await this.findById(trial.id);
         if (row === null) throw new Error(`evolution trial insert returned no row for ${trial.id}`);
         return row;
+    }
+
+    /** Bounded rows of one outcome created in `[from, to)` — the attribution window read. */
+    async listByOutcomeInRange(query: EvolutionTrialRangeQuery): Promise<EvolutionTrialRow[]> {
+        try {
+            const limit = Math.max(1, Math.min(query.limit ?? 500, 5000));
+            return await this.adapter.queryAll<EvolutionTrialRow>(
+                `SELECT ${COLUMNS} FROM evolution_trials WHERE outcome = ? AND created_at >= ? AND created_at < ? ORDER BY created_at ASC LIMIT ?`,
+                query.outcome,
+                query.from,
+                query.to,
+                limit,
+            );
+        } catch (error) {
+            if (isMissingTable(error)) return [];
+            throw error;
+        }
     }
 
     /** Every trial recorded against one proposal, newest first. */

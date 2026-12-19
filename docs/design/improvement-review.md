@@ -124,3 +124,71 @@ under `.spur/run/`. Failure cases cover real nonzero exits, post-check drift, ch
 strict receipt corruption and evidence drift between inventory and task creation. Verdicts and
 completion evidence stay in the owning task and feature records; this satellite states the contract,
 not a delivery receipt.
+
+
+## 8. SIM writeback (task 1621, feature I628)
+
+The review receipt stays the source of truth; SIM learn only from terminal, typed outcomes, after
+the receipt is durable. `ImprovementReviewService` takes an optional lazy `evolution` accessor (the
+action runner wires it from the existing `options.evolution.getDb` seam; production workflow-engine
+composition is unchanged) and reconciles at `approve` (rejected), `fileTask` (tasked/linked),
+`applyDirect` (applied with a passing result) and `finalize` (replay of every terminal effect):
+
+| Review disposition | SIM outcome | Proposal status | Cooldown |
+| --- | --- | --- | --- |
+| `rejected` (operator) | `rejected` trial | `rejected` | default 336h (`reviewCooldownHours` var overrides) |
+| `applied` (certified direct effect) | `promoted` trial | `promoted` | preserved |
+| `tasked` / `linked` | neutral `evaluating` trial | `evaluating` | preserved |
+| `deferred`, `stale`, `proposed`, failed checks | none | unchanged | unchanged |
+
+Trial ids are deterministic from `(reviewId, actionKey, disposition)` and written through the
+guarded `EvolutionTrialDao.recordOnceWithStatus`, so replays (retries, cancellation/continue,
+competing review runs) never duplicate a trial or extend a cooldown. Only the exact active proposal
+(`findingKey`, normalized `targetPath`) with a matching normalized hypothesis is updated; a missing
+or mismatched proposal, an absent/unmigrated DB or a write failure surfaces as an advisory
+`simDiagnostics` entry and never fails the review or replays an external effect.
+
+`history-anatomy.yaml`'s publish state runs the deterministic `evolution.daily-attribution` action
+(observation ledger + 7-day recurrence attribution, see
+[rsi-proposal-queue-and-sim.md](rsi-proposal-queue-and-sim.md)) after publication, on the cache-hit
+path as well; it is advisory and never gates `published`.
+
+
+## 9. Measured Improvement Contract starter handoff (task 1623, feature I628)
+
+When `fileTask` creates one meta intake for approved uncovered **Tier-2** (`autonomyTier === 2`,
+`route: 'task'`) actions whose `targetSurface` is `skill`, `rule` or `workflow`, the task's existing
+`--plan` body carries an **explicitly non-executable** `#### Measured Improvement Contract (Starter)`
+block (one entry per qualifying action, action order):
+
+- **Shape** — `measured-improvement-starter` v1: `{ actionKey, findingKey, targetSurface,
+  targetPaths: [targetPath], evidenceRef, expectedDelta, failingRunIds, tuningSeeds,
+  holdoutFixtures, metricName, metricDirection, requiredBindings }`. Built by the pure
+  `buildMeasuredImprovementStarter` (`packages/app/src/services/improvement-review-contract-handoff.ts`)
+  from sealed receipt metadata only and validated by its strict Zod schema. `executable: false`.
+- **Bindings from sealed evidence only** — the `expectedDelta` and `failingRunIds` come from the
+  sealed receipt action (Wave 3 metadata; older receipts omit them, leaving the binding marked
+  unresolved in `requiredBindings` and the seeds empty — never guessed from prose). Each failing
+  run id becomes a `tuningSeeds` reference to the action's `evidenceRef`; the operator converts a
+  seed into an actual disjoint tuning case file.
+- **Holdout separation** — `holdoutFixtures` lists only the real `split: "holdout"` entries from
+  `config/templates/pipeline-eval/manifest.json` whose `.md` fixture exists (read through the
+  injected FS, validated as safe repo-relative paths). A missing/malformed manifest is a diagnostic
+  (`handoffDiagnostics`) and marks `holdout-cases-unresolved`; tuning never uses holdout inputs.
+- **Metric orientation** — derived only from an unambiguous expectedDelta: exactly one nonzero
+  numeric value and no competing numeric value → `positive = maximize`, `negative = minimize` and
+  the metric name is that key. Zero, missing, ambiguous or non-numeric deltas leave both null and
+  add `metric-direction-unresolved`. `metricName` names the intended outcome, not a measured score.
+- **Operator-bound** — `requiredBindings` names every field the completed contract must supply
+  (`inputPaths`, `evaluatorPaths`, `evaluator`, `minGain`, `tuningCases`, `finalCases`, repetitions,
+  `maxAttempts`, `maxWallClockMs`, `evaluationTimeoutMs`, `maxConsecutiveMisses`) — the workflow-eval
+  receipt evaluator is an explicit operator choice, not a default. The starter is **not** an
+  executable contract: `normalizeMeasuredImprovementContract` rejects it; a fully bound contract is
+  validated by the existing normalizer at the explicit `/sp:dev-improve` invocation. No experiment is
+  dispatched, nothing is applied and no additional task write happens.
+
+Excluded: ordinary `code` targets, other autonomy tiers, non-approved / direct-route actions and
+existing linked tasks (they are never modified). Ordinary plans stay byte-identical (the base
+investigation bullet only). The starter rides the same single `task create --template meta
+--skip-ready --requirements … --plan …` call, so the existing intent/claim/freshness/dedup and
+crash-retry behavior is unchanged; a retry finds the filed task and never re-creates it.

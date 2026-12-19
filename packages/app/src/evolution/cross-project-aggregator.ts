@@ -642,3 +642,187 @@ export function toUpstreamProposals(signals: readonly CrossProjectSignal[]): Evo
     }
     return out;
 }
+
+/** Bounded local window for the daily local-signal collector (task 1622 R4). */
+export interface LocalSignalWindow {
+    since: string;
+    until: string;
+}
+
+/** One project-scoped signal observation curated for the daily local funnel (1622 R4). */
+export interface LocalSignalObservation {
+    category: 'rule-error' | 'decision-unreliable';
+    signatureKey: string;
+    artifactId: string;
+    occurrences: number;
+    firstSeen: string;
+    lastSeen: string;
+    excerpt: string;
+    upstreamPath: string | null;
+}
+
+/** Result of {@link collectLocalProjectSignals}. */
+export interface LocalSignalCollection {
+    signals: LocalSignalObservation[];
+    warnings: string[];
+}
+
+/**
+ * Explicit single-project, bounded-window collector over the injected DB handle (task 1622 R4).
+ *
+ * Reuses the aggregator's redaction, signature-key and catalog-resolution helpers, but never reads
+ * the global project registry or a second project database: the daily caller supplies the current
+ * workflow DB and the repository root, and the window is an explicit `[since, until]`.
+ */
+export async function collectLocalProjectSignals(
+    db: AggregatorDb,
+    root: string,
+    window: LocalSignalWindow,
+    opts: { secrets?: readonly string[]; sourceRepoRoot?: string; fs?: FileSystem; homeDir?: string } = {},
+): Promise<LocalSignalCollection> {
+    const fs = opts.fs ?? createNodeFileSystem();
+    const catalog = await buildBundledCatalogIndex(fs, opts.sourceRepoRoot ?? process.cwd());
+    const redactionCtx: RedactionContext = {
+        projectPaths: [root],
+        homeDir: opts.homeDir ?? homedir(),
+        registryNames: [],
+        secrets: opts.secrets ?? configuredSecretValues(getEnvVars()),
+    };
+    const sinceMs = Date.parse(window.since);
+    const untilMs = Date.parse(window.until);
+    if (!Number.isFinite(sinceMs) || !Number.isFinite(untilMs) || untilMs <= sinceMs) {
+        return { signals: [], warnings: ['local-signal-window-invalid'] };
+    }
+    const inWindow = (value: string | null | undefined): string | null => {
+        if (typeof value !== 'string' || value.trim() === '') return null;
+        const ms = Date.parse(value);
+        return Number.isFinite(ms) && ms >= sinceMs && ms <= untilMs ? value : null;
+    };
+    const warnings: string[] = [];
+    const accumulators = new Map<string, SignalAccumulator>();
+    const identityKey = shortHash(root);
+    const tables = new Set(await new DatabaseInspector(db).listTables());
+
+    if (tables.has('rule_eval_runs') && tables.has('rule_runs')) {
+        const ruleRuns = await new RuleRunDao(db).list({ since: window.since, limit: 1000 });
+        const evalDao = new RuleEvalRunDao(db);
+        for (const run of ruleRuns) {
+            if (Date.parse(run.started_at) > untilMs) continue;
+            for (const row of await evalDao.byRunId(run.id)) {
+                if (row.status !== 'failed') continue;
+                const ts = inWindow(row.completed_at ?? row.started_at);
+                if (ts === null) continue;
+                await recordObservation(
+                    accumulators,
+                    catalog,
+                    identityKey,
+                    {
+                        category: 'rule-error',
+                        artifactId: row.rule_id,
+                        timestamp: ts,
+                        occurrences: 1,
+                        excerpt: row.error ?? row.findings_json ?? `rule ${row.rule_id} failed`,
+                    },
+                    redactionCtx,
+                );
+            }
+        }
+    } else {
+        warnings.push('rule_eval_runs missing');
+    }
+
+    if (tables.has('decision_logs')) {
+        const decisionRows = (await listAllDecisionLogsSince(db, window.since)).filter(
+            (row) => Date.parse(row.started_at) <= untilMs,
+        );
+        const grouped = new Map<string, typeof decisionRows>();
+        for (const row of decisionRows) {
+            const list = grouped.get(row.decision_id) ?? [];
+            list.push(row);
+            grouped.set(row.decision_id, list);
+        }
+        for (const [decisionId, rows] of grouped.entries()) {
+            if (rows.length < MIN_DECISION_SAMPLE) continue;
+            const failures = rows.filter((r) => r.outcome === 'fallback' || r.outcome === 'rejected');
+            if (failures.length / rows.length < UNRELIABLE_DECISION_SHARE) continue;
+            const latest = failures[0] ?? rows[0];
+            if (!latest) continue;
+            await recordObservation(
+                accumulators,
+                catalog,
+                identityKey,
+                {
+                    category: 'decision-unreliable',
+                    artifactId: decisionId,
+                    timestamp: latest.started_at,
+                    occurrences: failures.length,
+                    excerpt:
+                        failures.find((f) => f.error || f.reason)?.error ??
+                        failures.find((f) => f.reason)?.reason ??
+                        `decision ${decisionId} ${failures.length}/${rows.length} fallback/rejected`,
+                },
+                redactionCtx,
+            );
+        }
+    } else {
+        warnings.push('decision_logs missing');
+    }
+
+    const signals: LocalSignalObservation[] = [...accumulators.values()]
+        .map((acc) => ({
+            category: acc.category as LocalSignalObservation['category'],
+            signatureKey: acc.signatureKey,
+            artifactId: acc.artifactId,
+            occurrences: acc.occurrences,
+            firstSeen: acc.firstSeen,
+            lastSeen: acc.lastSeen,
+            excerpt: acc.excerpts[0] ?? '',
+            upstreamPath: acc.upstreamPath,
+        }))
+        .sort((a, b) => b.occurrences - a.occurrences || a.signatureKey.localeCompare(b.signatureKey));
+    return { signals, warnings };
+}
+
+const SAFE_SIGNAL_TARGET = /^(?:config\/(?:rules|decisions)\/|plugins\/sp\/)[A-Za-z0-9._/-]+$/;
+
+/**
+ * Pure local converter (task 1622 R4): only rule-error and decision-unreliable signals with a
+ * concrete, safe, repo-relative resolved target become tier-2 proposals for the ledger. Missing or
+ * unsafe targets and schema failures are diagnostics, never invented paths.
+ */
+export function toLocalSignalProposals(
+    signals: readonly LocalSignalObservation[],
+    evidenceRefBase: string,
+): { proposals: EvolutionProposalInput[]; diagnostics: string[] } {
+    const proposals: EvolutionProposalInput[] = [];
+    const diagnostics: string[] = [];
+    for (const signal of signals) {
+        const target = signal.upstreamPath;
+        if (target === null || target === '' || target.includes('..') || target.startsWith('/')) {
+            diagnostics.push(`unresolved-target:${signal.signatureKey}`);
+            continue;
+        }
+        if (!SAFE_SIGNAL_TARGET.test(target)) {
+            diagnostics.push(`unsafe-target:${signal.signatureKey}`);
+            continue;
+        }
+        const source = signal.category === 'rule-error' ? 'rule-trace' : 'decision-reliability';
+        const targetSurface = signal.category === 'rule-error' ? 'rule' : 'decision';
+        const parsed = evolutionProposalInputSchema.safeParse({
+            source,
+            findingKey: signal.signatureKey,
+            targetSurface,
+            targetPath: target,
+            autonomyTier: 2,
+            hypothesis: `Observed ${signal.occurrences} ${signal.category} occurrence(s) for ${signal.artifactId} in the daily window; repair ${target} so the failure stops recurring.`,
+            expectedDelta: { occurrences: -signal.occurrences },
+            evidenceRef: `${evidenceRefBase}#${signal.signatureKey}`,
+        });
+        if (!parsed.success) {
+            diagnostics.push(`invalid-proposal:${signal.signatureKey}`);
+            continue;
+        }
+        proposals.push(parsed.data);
+    }
+    return { proposals, diagnostics };
+}

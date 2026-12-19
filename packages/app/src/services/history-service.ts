@@ -13,7 +13,7 @@ import {
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import type { AgentConfig } from '@gobing-ai/spur-config';
-import type { DbAdapter } from '@gobing-ai/spur-domain';
+import type { DbAdapter, EngineeringFailureCluster } from '@gobing-ai/spur-domain';
 import {
     type ArtifactSelector,
     type ArtifactWarning,
@@ -24,6 +24,7 @@ import {
     byTool,
     type CoverageEntry,
     cacheWasteAggregate,
+    collectFailureClusters,
     computeDerived,
     countCheckpointsBySource,
     countToolCallsSince,
@@ -1045,12 +1046,44 @@ export class HistoryService {
             .map(([date, totals]) => ({ date, ...totals }))
             .sort((a, b) => a.date.localeCompare(b.date));
 
+        // 1622 R1-R3: deterministic engineering failure fold over the workflow/rule/tool planes.
+        // Only a plain window selector can be honored by every producer plane; a narrowed selector
+        // (session/tool/source/model/…) omits the fold with an explicit warning instead of widening.
+        const narrowed = Boolean(
+            selector.sources ||
+                selector.models ||
+                selector.tools ||
+                selector.skills ||
+                selector.sessionId ||
+                selector.runId ||
+                selector.taskWbs,
+        );
+        let failureClusters: EngineeringFailureCluster[] | undefined;
+        const failureClusterWarnings: string[] = [];
+        // A windowless selector (no since/until) has no fold scope at all — omit it silently.
+        if (selector.since !== null && selector.until !== null) {
+            try {
+                const fold = await collectFailureClusters(db, {
+                    since: selector.since,
+                    until: selector.until,
+                    narrowed,
+                });
+                failureClusterWarnings.push(...fold.warnings);
+                if (!narrowed) failureClusters = fold.failureClusters;
+            } catch (error) {
+                // An unexpected SQL error is visible as a warning and never fails analyze.
+                failureClusterWarnings.push(
+                    `failure-clusters-error:${error instanceof Error ? error.message : String(error)}`,
+                );
+            }
+        }
         const coverage = buildCoverage(sourceRows, tRows, driftRows, opts.coverageErrors, opts.importCoverage);
         const derived = computeDerived(spanRows, toolDurRows, todoRows);
         const warnings = [
             ...buildWarnings(driftRows, coverage),
             ...derivedWarnings(derived),
             ...(await sessionNotFoundWarnings(db, selector)),
+            ...failureClusterWarnings.map((detail) => ({ code: 'failure-clusters', source: 'analyze', detail })),
             ...(opts.extraWarnings ?? []),
         ];
 
@@ -1099,6 +1132,7 @@ export class HistoryService {
             })),
             loops: loopRows,
             warnings,
+            ...(failureClusters !== undefined ? { failureClusters } : {}),
             pairings,
             protocolUsage,
             surfaceUsage,

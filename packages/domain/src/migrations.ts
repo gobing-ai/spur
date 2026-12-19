@@ -1505,6 +1505,22 @@ CREATE INDEX IF NOT EXISTS \`evolution_trials_outcome_idx\` ON \`evolution_trial
  * that file); keep the two in lockstep. Limits are frozen onto the campaign row at activation so
  * the admission guard is pure SQL, and the status/state vocabularies stay in TypeScript unions.
  */
+export const EVOLUTION_DAILY_OBSERVATIONS_SCHEMA_SQL = `
+-- 1621 R3: prospective daily observation ledger for the 7-day recurrence attribution (I628).
+-- One row per validated daily history-anatomy publication: an empty finding_keys_json array is a
+-- real observed day, a missing row is unknown (never a fabricated zero day).
+CREATE TABLE IF NOT EXISTS \`evolution_daily_observations\` (
+	\`day\` TEXT PRIMARY KEY,
+	\`time_zone\` TEXT NOT NULL,
+	\`since\` TEXT NOT NULL,
+	\`until\` TEXT NOT NULL,
+	\`report_digest\` TEXT NOT NULL,
+	\`run_id\` TEXT NOT NULL,
+	\`finding_keys_json\` TEXT NOT NULL,
+	\`recorded_at\` TEXT NOT NULL
+);
+`;
+
 export const IMPROVEMENT_CAMPAIGN_SCHEMA_SQL = `
 -- I67 (task 1539): durable improvement-campaign lifetime + aggregate admission (ADR-158).
 -- Limits are frozen onto the campaign row at activation so the admission guard is pure SQL: the
@@ -1943,6 +1959,11 @@ export const CLI_MIGRATIONS: CliMigration[] = [
     {
         id: '0066_spur_cli_runtime_and_skill_indexes',
         sql: RUNTIME_AND_SKILL_INDEXES_SQL,
+    },
+    {
+        // 1621 R3: the prospective daily observation ledger the recurrence attribution reads.
+        id: '0067_spur_cli_evolution_daily_observations',
+        sql: EVOLUTION_DAILY_OBSERVATIONS_SCHEMA_SQL,
     },
 ];
 

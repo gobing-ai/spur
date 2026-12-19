@@ -24,6 +24,7 @@ import {
     EvolutionCanarySettleActionRunner,
     EvolutionCrossProjectIngestActionRunner,
     EvolutionCycleActionRunner,
+    EvolutionDailyAttributionActionRunner,
     EvolutionLeaseActionRunner,
     EvolutionReleaseActionRunner,
 } from './actions/evolution';
@@ -157,6 +158,7 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
         host.registerAction(new EvolutionCanarySettleActionRunner(options.evolution), 'builtin');
         host.registerAction(new EvolutionCrossProjectIngestActionRunner(options.evolution), 'builtin');
         host.registerAction(new EvolutionCycleActionRunner(options.evolution), 'builtin');
+        host.registerAction(new EvolutionDailyAttributionActionRunner(options.evolution), 'builtin');
         host.registerAction(new EvolutionReleaseActionRunner(options.evolution), 'builtin');
     }
     // Explicit, run-local measured improvement (I63). The action is always available, but no
@@ -197,7 +199,14 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
     );
     // I627: deterministic report/approval receipt coordination. The action never edits a target;
     // approved direct edits remain an explicit owner-lifecycle agent step in the workflow.
-    host.registerAction(new ImprovementReviewActionRunner(), 'builtin');
+    host.registerAction(
+        new ImprovementReviewActionRunner(
+            options.evolution?.getDb === undefined
+                ? {}
+                : { evolution: openEvolutionService, getDb: options.evolution.getDb },
+        ),
+        'builtin',
+    );
     host.registerAction(new RuleCheckActionRunner(options.ruleService), 'builtin');
     host.registerAction(new FileExistsActionRunner(fileSystem), 'builtin');
     host.registerAction(new FileReadActionRunner(fileSystem), 'builtin');

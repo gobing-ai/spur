@@ -16,7 +16,13 @@ import { resolvePlanningFolders } from '../config/planning-folders';
 import { configuredSecretValues, redactAndBound } from '../observability/agent-execution';
 import { canonicalJson as canonical, sha256 } from '../workflow/improvement/contract';
 import { splitLaunchCommand } from '../workflow/split-launch-command';
-import { evolutionProposalInputSchema } from './evolution-service';
+import {
+    type EvolutionProposalInput,
+    type EvolutionService,
+    evolutionProposalInputSchema,
+    type ReviewTrialInput,
+} from './evolution-service';
+import { buildMeasuredImprovementStarter, renderPlanWithStarter } from './improvement-review-contract-handoff';
 
 const RECEIPT_DIR = join('.spur', 'memory', 'improvement-reviews');
 const RECEIPT_SCHEMA = 'spur.improvement-review/v1';
@@ -94,6 +100,12 @@ const actionSchema = z
             .optional(),
         plan: sealedPlanSchema.optional(),
         result: effectResultSchema.optional(),
+        // 1622 R4: curated local-signal metadata travels with the frozen action (additive; absent
+        // on primary-sidecar actions so old receipts and the actionKey formula stay unchanged).
+        proposalSource: z.string().trim().min(1).optional(),
+        expectedDelta: z.record(z.string(), z.union([z.number(), z.string(), z.boolean(), z.null()])).optional(),
+        // 1622 R2/Wave 3 verified failing workflow run ids (additive; absent on older receipts).
+        failingRunIds: z.array(textSchema).max(3).optional(),
     })
     .strict();
 const receiptSchema = z
@@ -154,6 +166,12 @@ export interface ImprovementReviewResult extends ImprovementReviewReceipt {
     taskCount: number;
     approvedCount: number;
     staleCount: number;
+    /** SIM writeback advisories (1621 R1/R2) — never fatal, the receipt stays authoritative. */
+    simDiagnostics?: string[];
+    /** Curated additional-proposal validation diagnostics (1622 R4). */
+    curationDiagnostics?: string[];
+    /** Starter handoff diagnostics (1623 R1-R3) — non-fatal, the task is still filed. */
+    handoffDiagnostics?: string[];
 }
 
 interface ImprovementReviewServiceOptions {
@@ -161,6 +179,10 @@ interface ImprovementReviewServiceOptions {
     now?: () => Date;
     runCli?: (args: string[], workdir: string, spurBin: string) => Promise<unknown>;
     processExecutor?: ProcessExecutor;
+    /** Lazy evolution-stack accessor (1621 R1/R2); absent → no SIM writeback. */
+    evolution?: () => Promise<EvolutionService | null>;
+    /** Rejection cooldown hours; default 336 (14 days). Finite nonnegative integer. */
+    reviewCooldownHours?: number;
 }
 
 interface PrepareImprovementReviewInput {
@@ -170,6 +192,8 @@ interface PrepareImprovementReviewInput {
     sidecarPath?: string;
     reviewId?: string;
     runId?: string;
+    /** Separately validated curated local-signal proposals (1622 R4); primary sidecar wins collisions. */
+    additionalProposals?: readonly EvolutionProposalInput[];
 }
 
 interface ApproveImprovementReviewInput {
@@ -320,6 +344,124 @@ function canonicalPath(fs: FileSystem, path: string): string {
     return fs.realPath(path);
 }
 
+const DEFAULT_REVIEW_COOLDOWN_HOURS = 336;
+
+/**
+ * The terminal disposition a review action teaches SIM, or null when it learns nothing
+ * (1621 R1/R2): rejected → negative, certified applied direct effect → positive, filed/linked
+ * task → the neutral `evaluating` intake. Deferred/stale/pending and failed checks never learn.
+ */
+function reviewTrialInputFor(
+    receipt: ImprovementReviewReceipt,
+    action: ImprovementReviewAction,
+    cooldownHours: number,
+): ReviewTrialInput | null {
+    const base = {
+        reviewId: receipt.reviewId,
+        actionKey: action.actionKey,
+        findingKey: action.findingKey,
+        targetPath: action.targetPath,
+        hypothesis: action.hypothesis,
+        cooldownHours,
+    };
+    if (action.disposition === 'rejected') {
+        return {
+            ...base,
+            disposition: 'rejected',
+            effect: { findingKey: action.findingKey, targetPath: action.targetPath },
+        };
+    }
+    if (action.disposition === 'applied') {
+        const result = action.result;
+        if (result === undefined || result.status !== 'passed') return null;
+        if (result.checks.some((check) => check.exitCode !== 0)) return null;
+        return {
+            ...base,
+            disposition: 'applied',
+            effect: {
+                findingKey: action.findingKey,
+                targetPath: action.targetPath,
+                ...(action.taskWbs !== undefined ? { taskWbs: action.taskWbs } : {}),
+                beforeHash: result.beforeHash,
+                afterHash: result.afterHash ?? null,
+                sourceRevision: result.sourceRevision,
+                planDigest: result.planDigest,
+                checks: result.checks.map((check) => ({
+                    command: check.command,
+                    args: check.args,
+                    exitCode: check.exitCode,
+                })),
+            },
+        };
+    }
+    if (action.disposition === 'tasked' || action.disposition === 'linked') {
+        return {
+            ...base,
+            disposition: action.disposition,
+            effect: {
+                findingKey: action.findingKey,
+                targetPath: action.targetPath,
+                ...(action.taskWbs !== undefined ? { taskWbs: action.taskWbs } : {}),
+            },
+        };
+    }
+    return null;
+}
+
+/** Sources the curated local-signal funnel may carry into the daily review (1622 R4). */
+const CURATED_PROPOSAL_SOURCES = ['rule-trace', 'decision-reliability'] as const;
+
+interface CuratedProposalItem {
+    findingKey: string;
+    targetPath: string;
+    targetSurface: z.infer<typeof reviewProposalSchema>['targetSurface'];
+    autonomyTier: z.infer<typeof reviewProposalSchema>['autonomyTier'];
+    hypothesis: string;
+    evidenceRef?: string | null;
+    source: string;
+    expectedDelta: Record<string, string | number | boolean | null>;
+    /** True only for the curated local-signal items merged in 1622 R4 (never primary sidecar rows). */
+    curated?: boolean;
+}
+
+/**
+ * Validate the separately supplied curated proposals (1622 R4): schema-valid, exact allowed
+ * curated source, and a repo-relative target inside the workdir (checked at seed time). Invalid
+ * items are diagnostics — they never become actions and never weaken the primary source guard.
+ */
+function validateCuratedProposals(items: readonly EvolutionProposalInput[] | undefined): {
+    items: CuratedProposalItem[];
+    diagnostics: string[];
+} {
+    const accepted: CuratedProposalItem[] = [];
+    const diagnostics: string[] = [];
+    for (const raw of items ?? []) {
+        const parsed = evolutionProposalInputSchema.safeParse(raw);
+        if (!parsed.success) {
+            diagnostics.push(
+                `curated-proposal-invalid:${String((raw as { findingKey?: unknown })?.findingKey ?? 'unknown')}`,
+            );
+            continue;
+        }
+        const item = parsed.data;
+        if (!(CURATED_PROPOSAL_SOURCES as readonly string[]).includes(item.source)) {
+            diagnostics.push(`curated-source-refused:${item.source}`);
+            continue;
+        }
+        accepted.push({
+            findingKey: item.findingKey,
+            targetPath: item.targetPath,
+            targetSurface: item.targetSurface,
+            autonomyTier: item.autonomyTier,
+            hypothesis: item.hypothesis,
+            evidenceRef: item.evidenceRef ?? null,
+            source: item.source,
+            expectedDelta: item.expectedDelta,
+        });
+    }
+    return { items: accepted, diagnostics };
+}
+
 function resultFor(receipt: ImprovementReviewReceipt, path: string): ImprovementReviewResult {
     const approved = receipt.actions.filter((action) => action.disposition === 'approved');
     return {
@@ -338,10 +480,16 @@ export class ImprovementReviewService {
     private readonly now: () => Date;
     private readonly runCli: NonNullable<ImprovementReviewServiceOptions['runCli']>;
     private readonly processExecutor: ProcessExecutor;
+    private readonly evolution: (() => Promise<EvolutionService | null>) | undefined;
+    private readonly reviewCooldownHours: number;
 
     constructor(options: ImprovementReviewServiceOptions = {}) {
         this.fs = options.fs ?? createNodeFileSystem();
         this.now = options.now ?? (() => new Date());
+        this.evolution = options.evolution;
+        const hours = options.reviewCooldownHours ?? DEFAULT_REVIEW_COOLDOWN_HOURS;
+        this.reviewCooldownHours =
+            Number.isFinite(hours) && hours >= 0 ? Math.floor(hours) : DEFAULT_REVIEW_COOLDOWN_HOURS;
         this.processExecutor = options.processExecutor ?? new NodeProcessExecutor();
         this.runCli =
             options.runCli ??
@@ -533,6 +681,7 @@ export class ImprovementReviewService {
                 }
             }
             const uncovered = pending.filter((action) => action.disposition === 'approved');
+            let handoffDiagnostics: string[] = [];
             if (uncovered.length) {
                 const requirements = uncovered
                     .map(
@@ -540,6 +689,19 @@ export class ImprovementReviewService {
                             `- [ ] R${index + 1}. ${action.hypothesis} [finding: ${action.findingKey}; target: ${action.targetPath}; evidence: ${action.evidenceRef}; review: ${receipt.reviewId}]`,
                     )
                     .join('\n');
+                // 1623 R1-R3: the starter rides the SAME `--plan` body (one task create, no direct
+                // corpus write). Only approved uncovered Tier-2 skill/rule/workflow actions qualify.
+                const built = await buildMeasuredImprovementStarter({
+                    reviewId: receipt.reviewId,
+                    actions: uncovered,
+                    fs: this.fs,
+                    workdir: input.workdir,
+                });
+                handoffDiagnostics = built.diagnostics;
+                const planBody = renderPlanWithStarter(
+                    '- [ ] Investigate accepted findings, implement bounded fixes and record verification evidence.',
+                    built.starter,
+                );
                 const args = [
                     'task',
                     'create',
@@ -550,7 +712,7 @@ export class ImprovementReviewService {
                     '--requirements',
                     requirements,
                     '--plan',
-                    '- [ ] Investigate accepted findings, implement bounded fixes and record verification evidence.',
+                    planBody,
                 ];
                 if (input.feature) args.push('--feature', input.feature);
                 // Persist intent before the CLI write; a crash leaves the durable application claim.
@@ -565,7 +727,8 @@ export class ImprovementReviewService {
                 }
             }
             await this.writeReceipt(path, receipt);
-            return resultFor(receipt, path);
+            const finished = await this.finishResult(path, receipt);
+            return handoffDiagnostics.length === 0 ? finished : { ...finished, handoffDiagnostics };
         });
     }
 
@@ -591,6 +754,25 @@ export class ImprovementReviewService {
             );
         const now = this.now().toISOString();
         const parsed = await this.readSidecar(input.workdir, input.sidecarPath, input.source, report);
+        const curated = validateCuratedProposals(input.additionalProposals);
+        // 1622 R4: curated items join the frozen action set beside the primary sidecar; on an exact
+        // (findingKey, targetPath) collision the primary explicit item wins.
+        const primaryKeys = new Set(parsed.items.map((item) => `${item.findingKey}\u0000${item.targetPath}`));
+        const mergedItems: CuratedProposalItem[] = [
+            ...parsed.items.map((item) => ({
+                findingKey: item.findingKey,
+                targetPath: item.targetPath,
+                targetSurface: item.targetSurface,
+                autonomyTier: item.autonomyTier,
+                hypothesis: item.hypothesis,
+                evidenceRef: item.evidenceRef ?? null,
+                source: item.source,
+                expectedDelta: item.expectedDelta,
+            })),
+            ...curated.items
+                .filter((item) => !primaryKeys.has(`${item.findingKey}\u0000${item.targetPath}`))
+                .map((item) => ({ ...item, curated: true })),
+        ];
         if (
             previous &&
             (previous.reportPath !== reportPath ||
@@ -605,7 +787,7 @@ export class ImprovementReviewService {
         const priorByKey = new Map((previous?.actions ?? []).map((action) => [action.actionKey, action]));
         const seenActionKeys = new Set<string>();
         const actions: ImprovementReviewAction[] = [];
-        for (const proposal of parsed.items) {
+        for (const proposal of mergedItems) {
             const evidenceRef = proposal.evidenceRef?.trim() || reportPath;
             const targetPath = relativePath(input.workdir, proposal.targetPath);
             const targetHash = await digestTarget(this.fs, input.workdir, targetPath);
@@ -629,6 +811,7 @@ export class ImprovementReviewService {
                 actions.push(old);
                 continue;
             }
+            const curatedMeta = proposal.curated === true;
             const action: ImprovementReviewAction = {
                 ...seed,
                 hypothesis: proposal.hypothesis,
@@ -637,6 +820,11 @@ export class ImprovementReviewService {
                 route: 'task',
                 disposition: 'proposed',
                 fingerprint: actionFingerprint(seed),
+                // 1622 R3/1623 R2: the sealed expectedDelta (and curated source when present) rides
+                // every new frozen action so Wave 4 derives the starter metric orientation without
+                // re-reading prose. Old receipts lack these optional fields and stay valid.
+                ...(proposal.expectedDelta !== undefined ? { expectedDelta: proposal.expectedDelta } : {}),
+                ...(curatedMeta ? { proposalSource: proposal.source } : {}),
             };
             actions.push(action);
         }
@@ -679,7 +867,10 @@ export class ImprovementReviewService {
                   }),
         };
         await this.writeReceipt(path, receipt);
-        return resultFor(receipt, path);
+        const projected = resultFor(receipt, path);
+        return curated.diagnostics.length === 0
+            ? projected
+            : { ...projected, curationDiagnostics: curated.diagnostics };
     }
 
     private async approveUnlocked(input: ApproveImprovementReviewInput): Promise<ImprovementReviewResult> {
@@ -760,7 +951,7 @@ export class ImprovementReviewService {
         receipt.status = statusFor(receipt);
         receipt.updatedAt = this.now().toISOString();
         await this.writeReceipt(path, receipt);
-        return resultFor(receipt, path);
+        return this.finishResult(path, receipt);
     }
 
     async applyDirect(input: ApplyDirectInput): Promise<ImprovementReviewResult> {
@@ -842,7 +1033,7 @@ export class ImprovementReviewService {
                 }
                 await this.writeReceipt(path, receipt);
             }
-            return resultFor(receipt, path);
+            return this.finishResult(path, receipt);
         });
     }
 
@@ -871,7 +1062,7 @@ export class ImprovementReviewService {
         }
         receipt.updatedAt = this.now().toISOString();
         await this.writeReceipt(path, receipt);
-        return resultFor(receipt, path);
+        return this.finishResult(path, receipt);
     }
 
     private async assertOwner(workdir: string, receipt: ImprovementReviewReceipt, runId: string): Promise<void> {
@@ -980,6 +1171,45 @@ export class ImprovementReviewService {
         const temporary = `${path}.${process.pid}.${Date.now()}.tmp`;
         await this.fs.writeFile(temporary, `${JSON.stringify(receipt, null, 2)}\n`);
         await this.fs.rename(temporary, path);
+    }
+
+    /** Result projection plus the advisory SIM writeback (1621 R1/R2) — never fatal. */
+    private async finishResult(path: string, receipt: ImprovementReviewReceipt): Promise<ImprovementReviewResult> {
+        const result = resultFor(receipt, path);
+        const diagnostics = await this.reconcileReviewOutcomes(receipt);
+        return diagnostics.length === 0 ? result : { ...result, simDiagnostics: diagnostics };
+    }
+
+    /**
+     * Receipt-first SIM writeback: the receipt is already durable, so a missing/unmigrated DB or a
+     * mismatched proposal is an advisory diagnostic and a deterministic replay on the next effect
+     * (the trial id is keyed by review + action + disposition).
+     */
+    private async reconcileReviewOutcomes(receipt: ImprovementReviewReceipt): Promise<string[]> {
+        const diagnostics: string[] = [];
+        if (this.evolution === undefined) return diagnostics;
+        let service: EvolutionService | null;
+        try {
+            service = await this.evolution();
+        } catch (error) {
+            return [`sim-writeback-unavailable:${error instanceof Error ? error.message : String(error)}`];
+        }
+        if (service === null) return ['sim-writeback-unavailable:no-evolution-service'];
+        for (const action of receipt.actions) {
+            const input = reviewTrialInputFor(receipt, action, this.reviewCooldownHours);
+            if (input === null) continue;
+            try {
+                const outcome = await service.recordReviewTrialOnce(input);
+                if (outcome.status === 'skipped') {
+                    diagnostics.push(`sim-writeback-skipped:${action.actionKey}:${outcome.reason ?? 'unknown'}`);
+                }
+            } catch (error) {
+                diagnostics.push(
+                    `sim-writeback-failed:${action.actionKey}:${error instanceof Error ? error.message : String(error)}`,
+                );
+            }
+        }
+        return diagnostics;
     }
 
     private validateReceipt(receipt: ImprovementReviewReceipt): void {

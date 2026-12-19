@@ -44,6 +44,11 @@ export {
     type DecisionSummaryVolumeBucket,
 } from './decision-log-dao';
 export {
+    EvolutionDailyObservationDao,
+    type EvolutionDailyObservationRow,
+    type NewEvolutionDailyObservation,
+} from './evolution-daily-observation-dao';
+export {
     type EvolutionAutonomyTier,
     type EvolutionIngestPlan,
     EvolutionProposalDao,
@@ -62,6 +67,7 @@ export {
     type EvolutionPositiveTrialQuery,
     EvolutionTrialDao,
     type EvolutionTrialOutcome,
+    type EvolutionTrialRangeQuery,
     type EvolutionTrialRecord,
     type EvolutionTrialRow,
     NEGATIVE_TRIAL_OUTCOMES,

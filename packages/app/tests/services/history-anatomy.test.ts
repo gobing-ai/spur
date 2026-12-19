@@ -20,6 +20,7 @@ import {
     checkReportStructure,
     decideCache,
     diffPorcelain,
+    evaluateCalcAssertion,
     importedSnapshotAsOf,
     logicDigest,
     parseProvenance,
@@ -1321,5 +1322,265 @@ describe('checkReportStructure arithmetic assertions (1326 R7 / AC5)', () => {
         );
         expect(r.ok).toBe(false);
         expect(r.problems.some((p) => p.startsWith('arithmetic-invalid-assertion'))).toBe(true);
+    });
+});
+
+describe('evaluateCalcAssertion integer-result boundary (1620 R2)', () => {
+    test('an integer-valued relation stays exact through division', () => {
+        expect(evaluateCalcAssertion('calc: 10 / 2 = 5')).toBe(true);
+        expect(evaluateCalcAssertion('calc: 10 / 2 = 5.0001')).toBe(false);
+        expect(evaluateCalcAssertion('calc: 9 / 3 * 2 - 1 = 5')).toBe(true);
+        expect(evaluateCalcAssertion('calc: 9 / 3 * 2 - 1 = 5.0001')).toBe(false);
+        expect(evaluateCalcAssertion('calc: 10 / 2 = 5.5')).toBe(false);
+    });
+
+    test('a genuinely non-integer result keeps the 1e-4 relative tolerance', () => {
+        expect(evaluateCalcAssertion('calc: 3 / 2 = 1.5')).toBe(true);
+        expect(evaluateCalcAssertion('calc: 3 / 2 = 1.50001')).toBe(true);
+        expect(evaluateCalcAssertion('calc: 3 / 2 = 1.55')).toBe(false);
+        expect(evaluateCalcAssertion('calc: 1 / 3 = 0.3333')).toBe(true);
+        expect(evaluateCalcAssertion('calc: 1 / 3 = 0.33333')).toBe(true);
+        expect(evaluateCalcAssertion('calc: 1 / 3 = 0.3')).toBe(false);
+    });
+
+    test('multiple inline backticked assertions on one line are each checked by name', () => {
+        const sections = [
+            'Scope and provenance',
+            'Executive summary',
+            'Baseline comparison',
+            'Findings',
+            'Recurrence ledger',
+            'Telemetry gaps',
+            'Remediation options',
+            'Performance analysis',
+            'Workflow and process improvements',
+            'Report-only advisories',
+            'Positive patterns',
+            'Evidence ledger',
+        ];
+        const line =
+            '- `observation`: share (`calc: 10 / 2 = 5`) rose by 3 (`calc: 9 / 3 = 3`) but the gap is off (`calc: 10 / 2 = 5.0001`).';
+        const bullets = [
+            '- `key`: `positive:history-analyze:cache-read`',
+            '- `category`: `positive`',
+            '- `impact`: i',
+            '- `trend`: `not-comparable`',
+            line,
+            '- `inference`: read directly.',
+            '- `contradictions`: none',
+            '- `evidenceAnchor`: `.spur/run/x-current.json` — `#/totals`',
+            '- `severity`: `P3`',
+            '- `reproCommand`: `spur history analyze --json`',
+            '- `ownerSurface`: `spur history analyze` token totals',
+        ].join('\n');
+        const report = sections
+            .map((s) => (s === 'Findings' ? `## ${s}\n\n### A finding\n\n${bullets}` : `## ${s}\n\nbody`))
+            .join('\n\n');
+        const r = checkReportStructure(report);
+        expect(r.ok).toBe(false);
+        expect(r.problems).toEqual(['arithmetic-contradiction:10 / 2 = 5.0001']);
+    });
+});
+
+describe('checkReportStructure remediation-sidecar guard (1620 R3 / AC3)', () => {
+    const sections = [
+        'Scope and provenance',
+        'Executive summary',
+        'Baseline comparison',
+        'Findings',
+        'Recurrence ledger',
+        'Telemetry gaps',
+        'Remediation options',
+        'Performance analysis',
+        'Workflow and process improvements',
+        'Report-only advisories',
+        'Positive patterns',
+        'Evidence ledger',
+    ];
+    const KEY = 'workflow:agents-md:navigation';
+    const TARGET = 'AGENTS.md';
+    const HYPOTHESIS = 'Shorter navigation reduces file-hunt turns.';
+    const findingsBody = [
+        '### A finding',
+        '',
+        `- \`key\`: \`${KEY}\``,
+        '- `category`: `workflow`',
+        '- `impact`: i',
+        '- `trend`: `new`',
+        '- `observation`: o',
+        '- `inference`: inf',
+        '- `contradictions`: none',
+        '- `evidenceAnchor`: `.spur/run/x-current.json` — `#/totals`',
+        '- `severity`: `P2`',
+        '- `reproCommand`: `bun run x`',
+        '- `ownerSurface`: `AGENTS.md`',
+    ].join('\n');
+    const option = (over: { key?: string; path?: string; hypothesis?: string; override?: boolean } = {}): string =>
+        [
+            `- **finding key:** \`${over.key ?? KEY}\``,
+            `  **target path:** \`${over.path ?? TARGET}\``,
+            `  **hypothesis:** ${over.hypothesis ?? HYPOTHESIS}`,
+            ...(over.override === undefined ? [] : [`  **override hypothesis:** ${over.override}`]),
+            '  **owner surface:** `AGENTS.md` see_also.',
+            '  **expected impact:** shorter file hunt.',
+            '  **verification method:** next daily report key resolves.',
+            '  **reversibility:** revert the pointer.',
+        ].join('\n');
+    const report = (remediationBody: string): string =>
+        sections
+            .map((s) => {
+                if (s === 'Findings') return `## ${s}\n\n${findingsBody}`;
+                if (s === 'Remediation options') return `## ${s}\n\n${remediationBody}`;
+                return `## ${s}\n\nbody`;
+            })
+            .join('\n\n');
+    const NOW = new Date('2026-12-18T12:00:00.000Z');
+    const memory = (over: {
+        cooldowns?: Array<{ findingKey: string; targetPath: string; cooldownUntil: string }>;
+        negativeTrials?: Array<{ findingKey: string; targetPath: string; hypothesis: string }>;
+    }) => ({ cooldowns: [], negativeTrials: [], ...over });
+
+    test('a valid [] sidecar beside an eligible keyed option fails by finding key', () => {
+        const r = checkReportStructure(report(option()), { proposals: [], simMemory: memory({}), now: NOW });
+        expect(r.ok).toBe(false);
+        expect(r.problems).toEqual([`remediation-sidecar-empty:${KEY}`]);
+    });
+
+    test('absent, malformed, non-array or non-empty sidecars add no finding (1492 AC5)', () => {
+        for (const proposals of [undefined, '{not json', 'a string', { sidecar: [] }, [{}], null]) {
+            const r = checkReportStructure(report(option()), {
+                proposals,
+                simMemory: memory({}),
+                now: NOW,
+            });
+            expect(r.problems, JSON.stringify(proposals ?? null)).toEqual([]);
+        }
+    });
+
+    test('a genuinely empty or unkeyed option set legitimately ships []', () => {
+        // Prose-only remediation options carry no keyed block.
+        const prose = checkReportStructure(report('Apply a shorter AGENTS.md pointer when convenient.'), {
+            proposals: [],
+            simMemory: memory({}),
+            now: NOW,
+        });
+        expect(prose.problems).toEqual([]);
+        // A keyed block whose key is not declared in section 4 is not eligible.
+        const undeclared = checkReportStructure(report(option({ key: 'workflow:other:undeclared' })), {
+            proposals: [],
+            simMemory: memory({}),
+            now: NOW,
+        });
+        expect(undeclared.problems).toEqual([]);
+        // A keyed block missing its required target path or hypothesis is not eligible.
+        const noTarget = checkReportStructure(report(option({ path: '' })), {
+            proposals: [],
+            simMemory: memory({}),
+            now: NOW,
+        });
+        expect(noTarget.problems).toEqual([]);
+    });
+
+    test('an active cooldown for the exact (key, path) suppresses the option', () => {
+        const r = checkReportStructure(report(option()), {
+            proposals: [],
+            simMemory: memory({
+                cooldowns: [{ findingKey: KEY, targetPath: TARGET, cooldownUntil: '2026-12-25T00:00:00.000Z' }],
+            }),
+            now: NOW,
+        });
+        expect(r.problems).toEqual([]);
+    });
+
+    test('false suppression still fails: expired cooldown, other path, other key', () => {
+        const expired = checkReportStructure(report(option()), {
+            proposals: [],
+            simMemory: memory({
+                cooldowns: [{ findingKey: KEY, targetPath: TARGET, cooldownUntil: '2026-12-01T00:00:00.000Z' }],
+            }),
+            now: NOW,
+        });
+        expect(expired.problems).toEqual([`remediation-sidecar-empty:${KEY}`]);
+
+        const otherPath = checkReportStructure(report(option()), {
+            proposals: [],
+            simMemory: memory({
+                cooldowns: [{ findingKey: KEY, targetPath: 'README.md', cooldownUntil: '2026-12-25T00:00:00.000Z' }],
+            }),
+            now: NOW,
+        });
+        expect(otherPath.problems).toEqual([`remediation-sidecar-empty:${KEY}`]);
+    });
+
+    test('a matching normalized negative hypothesis suppresses; a distinct one does not', () => {
+        const prior = {
+            findingKey: KEY,
+            targetPath: TARGET,
+            hypothesis: 'shorter   NAVIGATION reduces file-hunt turns.',
+        };
+        const matched = checkReportStructure(report(option({ hypothesis: HYPOTHESIS })), {
+            proposals: [],
+            simMemory: memory({ negativeTrials: [prior] }),
+            now: NOW,
+        });
+        expect(matched.problems).toEqual([]);
+
+        const distinct = checkReportStructure(report(option({ hypothesis: 'Prune the see_also list instead.' })), {
+            proposals: [],
+            simMemory: memory({ negativeTrials: [prior] }),
+            now: NOW,
+        });
+        expect(distinct.problems).toEqual([`remediation-sidecar-empty:${KEY}`]);
+    });
+
+    test('an explicit override clears suppression only for a genuinely new hypothesis', () => {
+        const prior = {
+            findingKey: KEY,
+            targetPath: TARGET,
+            hypothesis: 'shorter NAVIGATION reduces file-hunt turns.',
+        };
+        const cool = [{ findingKey: KEY, targetPath: TARGET, cooldownUntil: '2026-12-25T00:00:00.000Z' }];
+
+        const newIdea = checkReportStructure(
+            report(option({ hypothesis: 'Prune the see_also list instead.', override: true })),
+            { proposals: [], simMemory: memory({ cooldowns: cool, negativeTrials: [prior] }), now: NOW },
+        );
+        // The override clears the suppression, so the option is eligible and `[]` contradicts it.
+        expect(newIdea.problems).toEqual([`remediation-sidecar-empty:${KEY}`]);
+
+        const verbatimRetry = checkReportStructure(report(option({ override: true })), {
+            proposals: [],
+            simMemory: memory({ cooldowns: cool, negativeTrials: [prior] }),
+            now: NOW,
+        });
+        // A verbatim failed hypothesis is never overridden — the option stays suppressed.
+        expect(verbatimRetry.problems).toEqual([]);
+    });
+
+    test('a missing or malformed SIM snapshot confers no exemption', () => {
+        for (const simMemory of [undefined, {} as never, { cooldowns: 'nope', negativeTrials: 3 } as never]) {
+            const r = checkReportStructure(report(option()), { proposals: [], simMemory, now: NOW });
+            expect(r.problems).toEqual([`remediation-sidecar-empty:${KEY}`]);
+        }
+    });
+});
+
+describe('parseProvenance zero-source round-trip (1620 R4)', () => {
+    test('an empty coverage list survives stamp + parse so improvement-review reads validatedAt/runId', () => {
+        const p = baseProvenance({
+            coverage: [],
+            identity: { ...baseProvenance().identity, sources: [] },
+            runId: '43de983f-1d00-435b-a6ac-d9f4f447279c',
+        });
+        const stamped = stampReport('# History anatomy report\n\n## Scope and provenance\n\nbody\n', p);
+        const parsed = parseProvenance(stamped);
+        expect(parsed).not.toBeNull();
+        expect(parsed?.coverage).toEqual([]);
+        expect(parsed?.validatedAt).toBe(p.validatedAt);
+        expect(parsed?.runId).toBe('43de983f-1d00-435b-a6ac-d9f4f447279c');
+    });
+
+    test('a frontmatter with no coverage key at all still parses to null', () => {
+        expect(parseProvenance('---\nidentity:\n  contractVersion: "1"\n---\n\nbody')).toBeNull();
     });
 });

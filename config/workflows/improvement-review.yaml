@@ -13,6 +13,8 @@ vars:
   executor: host
   agent: auto
   source: history-anatomy
+  # 1621 R1: rejection SIM cooldown hours (default 336 = 14 days); empty keeps the default.
+  reviewCooldownHours: ""
   date: ""
   reportPath: ""
   sidecarPath: ""
@@ -94,6 +96,7 @@ states:
           operation: approve
           reviewId: "${vars.reviewId}"
           approvalPath: .spur/run/${vars.__runId}-review-approval.json
+          reviewCooldownHours: "${vars.reviewCooldownHours}"
   - id: claim
     description: "Recheck approved identities and exclusively claim application across processes."
     onEnter:
@@ -106,6 +109,7 @@ states:
         options:
           operation: apply-direct
           reviewId: "${vars.reviewId}"
+          reviewCooldownHours: "${vars.reviewCooldownHours}"
   - id: file-task
     description: "Link existing active work, then CLI-create one meta task only for uncovered accepted work."
     onEnter:
@@ -115,11 +119,15 @@ states:
           reviewId: "${vars.reviewId}"
           spurBin: "${vars.spurBin}"
           feature: "${vars.feature}"
+          reviewCooldownHours: "${vars.reviewCooldownHours}"
   - id: done
     description: "Retain outcomes and release only this review's completed application claim."
     onEnter:
       - kind: improvement-review
-        options: {operation: finalize, reviewId: "${vars.reviewId}"}
+        options:
+          operation: finalize
+          reviewId: "${vars.reviewId}"
+          reviewCooldownHours: "${vars.reviewCooldownHours}"
   - id: failed
     description: "Retain evidence and any uncertain application claim; never infer success or replay writes."
 transitions:

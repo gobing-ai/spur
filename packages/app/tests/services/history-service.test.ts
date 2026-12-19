@@ -21,6 +21,7 @@ import {
     historyBoardHistoryVersion,
     historyBoardRollupsFresh,
     RunSessionDao,
+    semanticArtifactDigest,
 } from '@gobing-ai/spur-domain';
 import { createDbAdapter } from '@gobing-ai/ts-db';
 import { resolvePaths } from '../../src/services/history-anatomy';
@@ -2258,5 +2259,79 @@ describe('deepseek enrolment (1471, feature E11 R1)', () => {
         } finally {
             rmSync(home, { recursive: true, force: true });
         }
+    });
+});
+
+describe('HistoryService.analyze failure clusters (1622 R1-R3)', () => {
+    const WINDOW: ArtifactSelector = {
+        since: '2026-12-17T00:00:00.000Z',
+        until: '2026-12-17T23:59:59.999Z',
+        sources: null,
+        sessionId: null,
+        runId: null,
+        taskWbs: null,
+    };
+
+    async function seededCtx() {
+        const ctx = makeCtx();
+        const db = await ctx.getDb();
+        const inMs = Date.parse('2026-12-17T12:00:00.000Z');
+        for (const [i, runId] of ['run-1', 'run-2', 'run-3'].entries()) {
+            await db.run(
+                'INSERT INTO runs (id, workflow_name, mode, status, started_at, completed_at, metadata_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                runId,
+                'task-pipeline',
+                'state-machine',
+                i < 2 ? 'failed' : 'done',
+                inMs,
+                inMs + i,
+                '{}',
+                inMs,
+                inMs,
+            );
+            await db.run(
+                'INSERT INTO task_run_links (id, wbs, run_id, kind, created_at) VALUES (?, ?, ?, ?, ?)',
+                `l-${i}`,
+                '1622',
+                runId,
+                'run',
+                inMs,
+            );
+        }
+        return ctx;
+    }
+
+    test('a plain window selector surfaces failureClusters with run ids and order-independent digest', async () => {
+        const artifact = await new HistoryService(await seededCtx()).analyze(WINDOW);
+        const cluster = artifact.failureClusters?.[0];
+        expect(cluster?.category).toBe('workflow');
+        expect(cluster?.ownerSurface).toBe('task-pipeline');
+        expect(cluster?.count).toBe(2);
+        expect(cluster?.failingRunIds).toEqual(['run-1', 'run-2']);
+        expect(cluster?.passingRunIds).toEqual(['run-3']);
+        expect(artifact.warnings.some((w) => w.code === 'failure-clusters')).toBe(false);
+
+        // The artifact digest treats failureClusters as a set: a reordered copy digests identically.
+        const reordered = {
+            ...artifact,
+            failureClusters: [...(artifact.failureClusters ?? [])].reverse().map((c) => ({ ...c })),
+        };
+        expect(semanticArtifactDigest(reordered)).toBe(semanticArtifactDigest(artifact));
+    });
+
+    test('a narrowed selector omits the fold with an explicit warning instead of widening', async () => {
+        const artifact = await new HistoryService(await seededCtx()).analyze({
+            ...WINDOW,
+            sources: ['claude'],
+        });
+        expect('failureClusters' in artifact).toBe(false);
+        expect(
+            artifact.warnings.some((w) => w.code === 'failure-clusters' && w.detail === 'omitted-narrowed-selector'),
+        ).toBe(true);
+    });
+
+    test('an empty corpus still emits an empty failureClusters array for a plain window', async () => {
+        const artifact = await new HistoryService(makeCtx()).analyze(WINDOW);
+        expect(artifact.failureClusters).toEqual([]);
     });
 });

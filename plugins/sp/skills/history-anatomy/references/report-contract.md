@@ -179,6 +179,43 @@ Each option is a **proposal** that names:
 - **verification method** — how the change would be confirmed.
 - **reversibility** — whether and how it can be rolled back.
 
+### Keyed remediation option block (1620 R3)
+
+An option that answers a section-4 finding carries a frozen, machine-readable keyed block — the
+structure gate parses these labels deterministically:
+
+```text
+- **finding key:** `workflow:history-anatomy:observed-navigation`
+  **target path:** `AGENTS.md`
+  **hypothesis:** <what change and why it should move the metric>
+  **owner surface:** ...
+  **expected impact:** ...
+  **verification method:** ...
+  **reversibility:** ...
+```
+
+- `finding key` — a backticked stable key **declared in section 4 (Findings)**.
+- `target path` — a backticked concrete owning path, never a glob.
+- `hypothesis` — text; the same hypothesis the sidecar item carries.
+- Optional `**override hypothesis:** true` states a deliberately new hypothesis beside a cooled-down
+  target or a prior failed hypothesis (the sidecar's `overrideHypothesis` rule).
+
+An option without a finding key needs no sidecar item and no keyed block.
+
+**Empty-sidecar gate (1620 R3).** When the run's own sibling sidecar `.spur/run/<runId>-anatomy-proposals.json` is a
+syntactically valid **empty array `[]`**, the structure gate
+(`spur history anatomy-check <report.md> [--proposals <path>] [--sim-memory <path>]`) fails
+`remediation-sidecar-empty:<findingKey>` for every deterministically eligible keyed option (a keyed
+block whose key is declared in section 4, with a target path and hypothesis) that the run snapshot
+does not suppress. Suppressed means an active cooldown for the exact `(finding key, target path)`
+(`cooldownUntil` later than now) or a matching normalized negative hypothesis (`case-folded`,
+whitespace-collapsed) for the same `(key, path)`; either is cleared only by an explicit
+`**override hypothesis:** true` over a hypothesis no prior negative trial carries — the same rule as
+`EvolutionService`'s suppression. A missing, malformed or non-array sidecar, an omitted flag, or a
+non-empty sidecar adds no blocking finding; a genuinely empty or fully suppressed option set
+legitimately ships `[]`. The correct stage may repair only the candidate and this run's own sibling
+sidecar.
+
 The report must contain **no applied change, no diff, and no command it claims to have run**. The
 skill never applies a fix; it proposes one.
 
@@ -294,3 +331,26 @@ Every row MUST name the artifact path in backticks — the deterministic structu
 - `not comparable` is the true rendering for an unsupported comparison, never a computed delta.
 - No bounded leaderboard length is presented as a population total (see 0657 / ADR-080: the
   coverage section reads `artifact.population` and renders `top N of M`).
+
+## Engineering failure clusters (`artifact.failureClusters`, task 1622)
+
+`history analyze` folds deterministic engineering failure clusters over the project SQLite planes into
+the additive top-level `failureClusters[]` field (absent on pre-1622 artifacts and on narrowed
+selectors — a session/tool/source/model/skill/run/task selector omits the fold with a warning rather
+than widening). Each cluster carries:
+
+| Field | Meaning |
+| --- | --- |
+| `key` | Canonical cluster key `<category>:<owner-surface>:<tool-or-stage>:<signature-hash>` (`category` = `workflow` / `rule` / `telemetry`). |
+| `errorSignature` | Redacted, bounded normalized failure label (`normalizeFailureSignature`). |
+| `ownerSurface` / `toolOrStage` | Workflow name, rule id or tool name, and the link kind / action stage / evaluator. |
+| `count` | Distinct failure events (native row identity deduplicated; clusters need `count >= 2`). |
+| `failingRunIds` / `passingRunIds` | Up to three actual workflow run ids (failing) and contrastive passing run ids from the same producer/owner/stage — bounded, never fabricated (native rule runs and tool calls appear only in the typed refs). |
+| `failureRefs` / `passingRefs` | Typed refs `{ kind: workflow-run \| rule-run \| tool-call, id }`. |
+| `firstSeen` / `lastSeen` | Deterministic window bounds of the events. |
+| `truncated` | Producer row cap or top-cluster cap was reached. |
+
+Enrich cites the canonical `key` and anchors the artifact evidence as
+`.spur/run/<runId>-history-anatomy-current.json#failureClusters/<key>` when a cluster drives a
+finding or a remediation option. A missing optional source table or a capped read is reported in the
+artifact `warnings` (`code: failure-clusters`) — never rendered as an exact zero.

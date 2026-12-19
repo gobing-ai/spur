@@ -1,7 +1,15 @@
-import { type DbAdapter, ResourceLeaseDao } from '@gobing-ai/spur-domain';
+import {
+    type DbAdapter,
+    EvolutionDailyObservationDao,
+    EvolutionProposalDao,
+    EvolutionTrialDao,
+    ResourceLeaseDao,
+} from '@gobing-ai/spur-domain';
 import type { ActionResult, ActionRunContext, ActionRunner } from '@gobing-ai/ts-dual-workflow-engine';
+import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import type { CanarySettleOutcome } from '../../evolution/canary-watch';
 import { isSpurSourceRepo } from '../../evolution/cross-project-aggregator';
+import { EvolutionAttributionService } from '../../services/evolution-attribution';
 
 /** Lease resource name for the loop (one run at a time, project-wide). */
 export const RSI_LOOP_RESOURCE = 'rsi-loop';
@@ -168,6 +176,69 @@ export class EvolutionReleaseActionRunner implements ActionRunner {
             return {
                 ok: true,
                 data: { released: false, error: error instanceof Error ? error.message : String(error) },
+            };
+        }
+    }
+}
+
+/**
+ * `evolution.daily-attribution` — the deterministic daily observation + 7-day recurrence
+ * attribution pass (1621 R3/R4). Advisory by construction: a missing table, an unmatched proposal
+ * or an incomplete window is a typed diagnostic in `data`, and the report publication that
+ * triggered this step is never gated by it. No LLM, no new CLI verb.
+ */
+export class EvolutionDailyAttributionActionRunner implements ActionRunner {
+    readonly kind = 'evolution.daily-attribution';
+
+    constructor(private readonly deps: EvolutionActionsDeps = {}) {}
+
+    async execute(options: Record<string, unknown>, context: ActionRunContext): Promise<ActionResult> {
+        const reportPath =
+            typeof options.reportPath === 'string' && options.reportPath.trim() !== '' ? options.reportPath.trim() : '';
+        if (reportPath === '') {
+            return { ok: true, data: { skipped: 'report-path-missing', diagnostics: ['report-path-missing'] } };
+        }
+        if (this.deps.getDb === undefined) {
+            return { ok: true, data: { skipped: 'evolution-not-configured', diagnostics: [] } };
+        }
+        const workdir = context.workdir ?? process.cwd();
+        const fs = createNodeFileSystem(workdir);
+        let reportMarkdown: string;
+        try {
+            reportMarkdown = await fs.readFile(fs.resolve(reportPath));
+        } catch (error) {
+            return {
+                ok: true,
+                data: {
+                    skipped: 'report-unreadable',
+                    diagnostics: [`report-unreadable:${error instanceof Error ? error.message : String(error)}`],
+                },
+            };
+        }
+        try {
+            const db = await this.deps.getDb();
+            const service = new EvolutionAttributionService({
+                observations: new EvolutionDailyObservationDao(db),
+                proposals: new EvolutionProposalDao(db),
+                trials: new EvolutionTrialDao(db),
+                ...(this.deps.now !== undefined ? { now: this.deps.now } : {}),
+            });
+            const result = await service.run({ reportMarkdown });
+            return {
+                ok: true,
+                data: {
+                    observation: { ...result.observation },
+                    attributions: result.attributions.map((entry) => ({ ...entry })),
+                    diagnostics: result.diagnostics,
+                },
+            };
+        } catch (error) {
+            return {
+                ok: true,
+                data: {
+                    skipped: 'attribution-failed',
+                    diagnostics: [`attribution-failed:${error instanceof Error ? error.message : String(error)}`],
+                },
             };
         }
     }

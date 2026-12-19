@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: "Wave 2: Close SIM feedback loop from improvement-review and 7-day recurrence attribution"
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-18T21:26:03.528Z
-updated_at: "2026-12-18T22:45:45.888Z"
+updated_at: "2026-12-18T23:54:17.822Z"
 feature_id: I628
 priority: P1
 tags:
@@ -15,6 +15,8 @@ tags:
 
 dependencies: ["1620"]
 estimate_hours: 8
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1621. Wave 2: Close SIM feedback loop from improvement-review and 7-day recurrence attribution
@@ -32,16 +34,16 @@ The 2026-12-18 live CLI audit returned 40 queued proposals (spur workflow propos
 
 ### Requirements
 
-- [ ] R1. Persist explicit rejected review dispositions as exactly one rejected SIM trial per review action with a reason and default 336-hour cooldown; deferred/stale/pending decisions do not learn. Replay never extends cooldown or duplicates trials.
-- [ ] R2. After successful exact-edit checks or created/linked task receipt, update the exact matching active proposal to promoted or evaluating, respectively, and persist one initial trial with effect evidence; filing is a neutral evaluating trial. Skip missing/mismatched/ineligible proposals without broad key-only matching; maintain host approval and claims.
-- [ ] R3. Persist one validated daily observation of stable §4 finding keys, including an explicit empty observed day. Measure recurrence using seven complete local days before and seven after a certified direct application (exclude application day), evaluating in the 7–14-day post-fix interval. Record one measured positive or negative attribution trial per application from SQLite alone, without changing historical effect status or fabricating missing coverage.
-- [ ] R4. Run the observation/attribution pass after validated daily publication (including cache-hit); no LLM or new public CLI. Missing optional tables, unmatched proposals, empty data or incomplete windows skip with typed diagnostics; report publication survives.
+- [x] R1. Persist explicit rejected review dispositions as exactly one rejected SIM trial per review action with a reason and default 336-hour cooldown; deferred/stale/pending decisions do not learn. Replay never extends cooldown or duplicates trials.
+- [x] R2. After successful exact-edit checks or created/linked task receipt, update the exact matching active proposal to promoted or evaluating, respectively, and persist one initial trial with effect evidence; filing is a neutral evaluating trial. Skip missing/mismatched/ineligible proposals without broad key-only matching; maintain host approval and claims.
+- [x] R3. Persist one validated daily observation of stable §4 finding keys, including an explicit empty observed day. Measure recurrence using seven complete local days before and seven after a certified direct application (exclude application day), evaluating in the 7–14-day post-fix interval. Record one measured positive or negative attribution trial per application from SQLite alone, without changing historical effect status or fabricating missing coverage.
+- [x] R4. Run the observation/attribution pass after validated daily publication (including cache-hit); no LLM or new public CLI. Missing optional tables, unmatched proposals, empty data or incomplete windows skip with typed diagnostics; report publication survives.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Improvement review writes approve, reject, apply-direct, and file-task outcomes back to SIM (req: R1, R2)
-- [ ] AC2 — Deterministic 7-day post-fix recurrence check records positive or negative SIM trials (req: R3, R4)
-- [ ] AC3 — SIM writeback and failure clustering degrade safely when optional tables or matches are absent (req: R2, R4)
+- [x] AC1 — Improvement review writes approve, reject, apply-direct, and file-task outcomes back to SIM (req: R1, R2)
+- [x] AC2 — Deterministic 7-day post-fix recurrence check records positive or negative SIM trials (req: R3, R4)
+- [x] AC3 — SIM writeback and failure clustering degrade safely when optional tables or matches are absent (req: R2, R4)
 
 ### Q&A
 
@@ -73,18 +75,72 @@ Add packages/app/src/services/evolution-attribution.ts, new deterministic action
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+**Change map (line numbers at the wip write, execution worktree `spur-new-runall-i628-cd97`)**
+
+| Site | Change |
+| --- | --- |
+| `packages/domain/src/dao/evolution-trial-dao.ts:5-7,56-66,225-242,140-175` | `EvolutionTrialOutcome` gains the neutral `evaluating` intake outcome (kept out of `NEGATIVE_TRIAL_OUTCOMES` / `POSITIVE_TRIAL_OUTCOMES`) and `EvolutionTrialDao.listByOutcomeInRange` adds the bounded `[from, to)` attribution read (tolerates missing tables). |
+| `packages/domain/src/dao/evolution-daily-observation-dao.ts:1-90` | New `EvolutionDailyObservationDao` over `evolution_daily_observations`: immutable first observation per local day (`insertOnce`), `findByDay`, bounded `listRange`; missing table degrades to unknown/no-op with `missing: true`. |
+| `drizzle/0067_spur_cli_evolution_daily_observations.sql` + `packages/domain/src/migrations.ts:1509-1524,1962-1966` | Additive migration `0067_spur_cli_evolution_daily_observations` byte-mirrored in the embedded migration list and re-exported from the domain index (`packages/domain/src/dao/index.ts:57-63`). |
+| `packages/app/src/services/evolution-service.ts:74-116,475-560` | `ReviewTrialInput`/`ReviewTrialResult`/`reviewTrialId` and `recordReviewTrialOnce`: deterministic trial id (`evt_` + SHA-256 of review/action/disposition), exact active-proposal match with normalized hypothesis, guarded `recordOnceWithStatus`, rejected → cooldown (default 336h) + factual root cause, applied → promoted, tasked/linked → neutral `evaluating`, replay-safe with one bounded retry on a harmless evidence touch. |
+| `packages/app/src/services/evolution-attribution.ts:1-330` | New deterministic attribution service: `validatedDailyProvenance` (closed, validated daily report only), `extractSection4FindingKeys` (sorted unique exact §4 keys), `recordObservation` (immutable per local day, `[]` is a real observed day), `attribute` (D-7..D-1 vs D+1..D+7, DST-safe local days, one timezone across 14 days, D+7..D+14 eligibility, zero-baseline/incomplete/mixed/unknown skips, deterministic trial id by effect trial, status/cooldown preserved, `recurrence-v1` delta envelope). |
+| `packages/app/src/services/improvement-review.ts:91-97,159-171,336-393,412-420,1062-1101,644,839,921,950` | Receipt-first SIM writeback: optional lazy `evolution` accessor + `reviewCooldownHours` (validated finite nonnegative integer, default 336); `reviewTrialInputFor` maps only terminal learning dispositions; `reconcileReviewOutcomes` runs at `fileTask`/`approve`/`applyDirect`/`finalize`, returns advisories on the result (`simDiagnostics`) and never fails the review or replays an external effect. |
+| `packages/app/src/workflow/actions/improvement-review.ts:32-62` | `ImprovementReviewActionDeps` threads the optional `evolution` accessor and reads the `reviewCooldownHours` workflow option into the service; host refusal unchanged. |
+| `packages/app/src/workflow/actions/evolution.ts:190-240` + `packages/app/src/workflow/builtins.ts:27,161,204-209` | New `EvolutionDailyAttributionActionRunner` (`evolution.daily-attribution`), registered from `options.evolution`; `ImprovementReviewActionRunner` registered with `evolution: openEvolutionService` when `getDb` exists. |
+| `config/workflows/history-anatomy.yaml:487-495` | `publish` runs `evolution.daily-attribution` (report path + run id) after the publish gate and sidecar ingest — advisory, never gates `published`, runs on the cache-hit path too. |
+| `config/workflows/improvement-review.yaml:17,99,112,122,130` | Declares `reviewCooldownHours` var and threads it into `decide` (approve), `apply`, `file-task` and `done` (finalize). |
+| `docs/design/rsi-proposal-queue-and-sim.md`, `docs/design/improvement-review.md:§8`, `docs/design/closed-loop-self-improvement.md:36-52` | Owning designs document the review-effect writeback table, the observation ledger, the recurrence attribution windows and the `evaluating` outcome. |
+| `packages/domain/tests/dao/evolution-daily-observation-dao.test.ts` + `migrations.test.ts` + `packages/app/tests/services/{evolution-attribution,evolution-service,improvement-review}.test.ts` + `tests/workflow/actions/improvement-review.test.ts` + `tests/workflow/catalog-outcome-wiring.test.ts` | In-memory DAO + migration byte-parity, review-trial semantics (replay/concurrency/cooldown/exact match), 14-day window matrix, review-service writeback (reject/deferred/stale/applied/unavailable seam), runner deps, YAML wiring pins. |
+
+**Scope boundary.** No new `spur` noun/verb and no LLM hop; `recordMeasuredOutcome` (I66) untouched; no raw SQL writes in app code; the observation ledger is prospective and never back-fills history.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | packages/app/src/services/evolution-service.ts:115, packages/app/src/services/evolution-service.ts:475, packages/app/src/services/improvement-review.ts:336, packages/app/tests/services/evolution-service.test.ts:423, packages/app/tests/services/improvement-review.test.ts:457 |
+| R2 | MET | packages/app/src/services/improvement-review.ts:336, packages/app/src/services/improvement-review.ts:1073, packages/app/src/services/evolution-service.ts:475, packages/domain/src/dao/evolution-trial-dao.ts:7, packages/app/tests/services/improvement-review.test.ts:457 |
+| R3 | MET | packages/app/src/services/evolution-attribution.ts:154, packages/app/src/services/evolution-attribution.ts:201, packages/domain/src/dao/evolution-daily-observation-dao.ts:30, packages/domain/tests/dao/evolution-daily-observation-dao.test.ts:36, packages/app/tests/services/evolution-attribution.test.ts:234 |
+| R4 | MET | config/workflows/history-anatomy.yaml:491, packages/app/src/workflow/actions/evolution.ts:190, packages/app/src/workflow/builtins.ts:161, packages/app/tests/workflow/actions/evolution.test.ts:185, packages/app/tests/workflow/catalog-outcome-wiring.test.ts:456 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | bun run spur-check (PASS) |
+| AC2 | MET | command | bun run spur-check (PASS) |
+| AC3 | MET | command | bun run spur-check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+**Verdict:** PASS — all four requirements and three ACs trace to verified evidence; no P1–P3 findings.
+
+| Priority | Dimension | Finding | Location | Disposition | Enforce |
+| --- | --- | --- | --- | --- | --- |
+| P4 (advisory) | Test coverage | The first full-gate run found the new `evolution.daily-attribution` action runner below the measured-file coverage threshold (lines 69.57%); added real-SQLite runner cases (skip paths, observation recorded, failing DB open) so the full gate passes. | `packages/app/tests/workflow/actions/evolution.test.ts:185` | ACCEPTED | test |
+
+**Functional traceability**
+
+- **R1 (MET).** Rejected dispositions write exactly one `rejected` SIM trial per review action with a factual root cause and default 336h cooldown (`evolution-service.ts:475`, deterministic id from review/action/disposition at `:115`); replay never extends the cooldown or duplicates the trial, and deferred/stale/pending decisions never learn (`improvement-review.ts:336`). Pinned by `evolution-service.test.ts:423` and `improvement-review.test.ts:457`.
+- **R2 (MET).** Receipt-first writeback at `fileTask`/`approve`/`applyDirect`/`finalize` (`improvement-review.ts:1073`): certified applied effects promote, filed/linked tasks write the neutral `evaluating` intake trial (kept out of both recall sets at `evolution-trial-dao.ts:7`), and only the exact active proposal with a matching normalized hypothesis learns. Host refusal, approval, claim and fingerprint checks are unchanged; the heavy improvement-review E2E stays 10/10.
+- **R3 (MET).** Additive `evolution_daily_observations` table (migration 0067, byte-mirrored) stores one immutable validated daily observation (empty array is a real day, missing row unknown); the attribution service measures 7 pre + 7 post local days (application day excluded) once complete in one timezone, records one deterministic positive/negative trial per effect trial without touching status or cooldown, and skips incomplete/zero-baseline/mixed/unknown windows with typed diagnostics.
+- **R4 (MET).** `history-anatomy.yaml` `publish` runs the deterministic `evolution.daily-attribution` action after the publish gate and sidecar ingest (also the cache-hit path); missing tables, unmatched proposals, empty data or incomplete windows become diagnostics and publication survives. No new CLI verb or LLM hop.
+
+**Architecture / SECUA notes**
+
+- DAO transaction and guard semantics reuse `recordOnceWithStatus` (no raw SQL in app code); the observation DAO tolerates a missing table; the recurrence pass is evidence-only (no automatic revert/cooldown).
+- Composition: both workflows validate with zero errors; the runner is registered only when `options.evolution.getDb` is supplied, so installations without the evolution stack degrade silently.
 
 ### References
 
 - Feature: I628
 
 ### History
+
+- 2026-12-18T23:45:32.664Z todo → wip (system)
+- 2026-12-18T23:54:16.814Z wip → testing (system)
+- 2026-12-18T23:54:17.814Z testing → done (system)
+

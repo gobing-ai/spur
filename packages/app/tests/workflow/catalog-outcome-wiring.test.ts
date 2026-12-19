@@ -45,6 +45,9 @@ interface ActionOptions {
     role?: string;
     spurBin?: string;
     input?: string;
+    expectFiles?: string[];
+    reportPath?: string;
+    reviewCooldownHours?: string;
 }
 
 interface Action {
@@ -360,6 +363,117 @@ describe('history-anatomy native action wiring (1606)', () => {
             });
         } finally {
             rmSync(tmp, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('history-anatomy sidecar guard wiring (1620 R3)', () => {
+    const { definition } = load(join(WORKFLOWS_DIR, 'history-anatomy.yaml'));
+    const subst = (arg: string): string => arg.replaceAll(`\${vars.__runId}`, 'r1');
+
+    test('the structure gate scopes the guard with the run sidecar and SIM memory, and correct may repair both files', () => {
+        const gate = actions(definition, 'structure-gate').find((action) => action.options?.id === 'anatomy-check');
+        const args = (gate?.options?.args ?? []).map(subst);
+        expect(args).toEqual([
+            '--no-logo',
+            'history',
+            'anatomy-check',
+            '.spur/run/r1-candidate.md',
+            '--proposals',
+            '.spur/run/r1-anatomy-proposals.json',
+            '--sim-memory',
+            '.spur/run/r1-sim-memory.json',
+        ]);
+        const correctGate = actions(definition, 'correct').find((action) => action.options?.id === 'correct-clean');
+        const expectArgs = (correctGate?.options?.args ?? [])
+            .map(subst)
+            .filter((_, i, all) => all[i - 1] === '--expect');
+        expect(expectArgs).toEqual(['.spur/run/r1-candidate.md', '.spur/run/r1-anatomy-proposals.json']);
+        const correctRun = actions(definition, 'correct').find((action) => action.kind === 'agent.run');
+        expect((correctRun?.options?.expectFiles ?? []).map(subst)).toEqual([
+            '.spur/run/r1-candidate.md',
+            '.spur/run/r1-anatomy-proposals.json',
+        ]);
+    });
+
+    test('running the YAML anatomy-check argv fails an empty sidecar beside a keyed option and passes after repair', async () => {
+        const { runCacheCli } = await import('../../src/services/history-anatomy-cli');
+        const gate = actions(definition, 'structure-gate').find((action) => action.options?.id === 'anatomy-check');
+        const args = (gate?.options?.args ?? []).map(subst);
+        // Drop the CLI prefix the verb wrapper supplies and invoke the same argv through the adapter.
+        const checkArgv = ['check', args[3] as string, ...args.slice(4)];
+        const tmp = mkdtempSync(join(tmpdir(), 'ha-wiring-'));
+        try {
+            const key = 'workflow:agents-md:navigation';
+            const sections = [
+                'Scope and provenance',
+                'Executive summary',
+                'Baseline comparison',
+                'Findings',
+                'Recurrence ledger',
+                'Telemetry gaps',
+                'Remediation options',
+                'Performance analysis',
+                'Workflow and process improvements',
+                'Report-only advisories',
+                'Positive patterns',
+                'Evidence ledger',
+            ];
+            const report = sections
+                .map((s) => {
+                    if (s === 'Findings') {
+                        return `## ${s}\n\n### f\n\n- \`key\`: \`${key}\`\n- \`category\`: \`workflow\`\n- \`impact\`: i\n- \`trend\`: \`new\`\n- \`observation\`: o\n- \`inference\`: inf\n- \`contradictions\`: none\n- \`evidenceAnchor\`: \`a.md\`\n- \`severity\`: \`P2\`\n- \`reproCommand\`: \`bun run x\`\n- \`ownerSurface\`: \`AGENTS.md\``;
+                    }
+                    if (s === 'Remediation options') {
+                        return `## ${s}\n\n- **finding key:** \`${key}\`\n  **target path:** \`AGENTS.md\`\n  **hypothesis:** Shorter navigation.\n  **owner surface:** \`AGENTS.md\`.\n  **expected impact:** fewer hunts.\n  **verification method:** next report.\n  **reversibility:** revert.`;
+                    }
+                    return `## ${s}\n\nbody`;
+                })
+                .join('\n\n');
+            mkdirSync(join(tmp, '.spur/run'), { recursive: true });
+            writeFileSync(join(tmp, '.spur/run/r1-candidate.md'), report);
+            writeFileSync(join(tmp, '.spur/run/r1-anatomy-proposals.json'), '[]\n');
+            writeFileSync(
+                join(tmp, '.spur/run/r1-sim-memory.json'),
+                JSON.stringify({ cooldowns: [], negativeTrials: [] }),
+            );
+            const argsAbs = checkArgv.map((arg) => (arg.startsWith('.spur/') ? join(tmp, arg) : arg));
+            const failed = runCacheCli(argsAbs, { cwd: tmp });
+            expect(failed.exitCode).toBe(1);
+            expect(failed.stdout).toContain(`remediation-sidecar-empty:${key}`);
+            // The correct pass writes the run's own sibling sidecar; the gate then passes.
+            writeFileSync(
+                join(tmp, '.spur/run/r1-anatomy-proposals.json'),
+                JSON.stringify([{ source: 'history-anatomy', findingKey: key }]),
+            );
+            expect(runCacheCli(argsAbs, { cwd: tmp }).exitCode).toBe(0);
+        } finally {
+            rmSync(tmp, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('daily attribution + review SIM wiring (1621 R1/R4)', () => {
+    test('history-anatomy publish runs evolution.daily-attribution after the publish gate — advisory, never a gate', () => {
+        const { definition } = load(join(WORKFLOWS_DIR, 'history-anatomy.yaml'));
+        const publishActions = actions(definition, 'publish');
+        const kinds = publishActions.map((action) => action.kind);
+        const attribution = publishActions.find((action) => action.kind === 'evolution.daily-attribution');
+        expect(attribution).toBeDefined();
+        expect(attribution?.options?.reportPath).toBe(`\${vars.targetPath}`);
+        expect(kinds.indexOf('evolution.daily-attribution')).toBeGreaterThan(kinds.indexOf('command.gate'));
+        // The ingest shell still precedes the attribution step (proposal → observation order).
+        expect(kinds.indexOf('evolution.daily-attribution')).toBeGreaterThan(kinds.lastIndexOf('shell'));
+    });
+
+    test('improvement-review declares reviewCooldownHours and threads it into the learning operations', () => {
+        const { definition } = load(join(WORKFLOWS_DIR, 'improvement-review.yaml'));
+        expect(definition.vars?.reviewCooldownHours).toBe('');
+        for (const state of ['decide', 'apply', 'file-task', 'done']) {
+            const op = actions(definition, state).find((action) => action.kind === 'improvement-review');
+            expect(op?.options?.reviewCooldownHours, `${state} reviewCooldownHours`).toBe(
+                `\${vars.reviewCooldownHours}`,
+            );
         }
     });
 });

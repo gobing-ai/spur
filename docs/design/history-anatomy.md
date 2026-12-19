@@ -164,6 +164,17 @@ run-scoped path.
 The workflow never redirects that command's stdout into the same path; stdout is run-log output only.
 This prevents the raw report and fenced sidecar from racing into duplicated titles and unbalanced fences.
 
+**Sidecar consistency gate (task 1620).** `spur history anatomy-check <report.md> [--proposals <path>]
+[--sim-memory <path>]` reads the run's own sibling sidecar
+(`.spur/run/<runId>-anatomy-proposals.json`) and SIM memory capture. Only a syntactically
+valid empty array `[]` is judged: each keyed §7 option declared in section 4 that the snapshot does
+not suppress fails as `remediation-sidecar-empty:<findingKey>`. Suppression follows the
+`EvolutionService` rule — an active cooldown for the exact `(findingKey, targetPath)` or a matching
+normalized negative hypothesis, both cleared only by an explicit `**override hypothesis:** true`
+over a hypothesis no prior negative trial carries. Missing, malformed or non-array sidecars, omitted
+flags and non-empty sidecars stay advisory; the `correct` pass may repair only the candidate and this
+run's own sibling sidecar.
+
 **False-positive guards (task 1339).** Cache-waste SQL excludes only the first low-reuse assistant
 step after a known model change, preserving subsequent same-model offenders. The structure gate
 rejects `coverage:spur-task-check:verified-outcome-absent` as `finding-retired-key:<key>` — a zero
@@ -192,7 +203,11 @@ Every published report, in both modes, contains these twelve sections:
 5. **Recurrence ledger** — `new` · `recurring` · `regressed` · `improved` · `resolved` ·
    `not-comparable`, matched on stable key.
 6. **Telemetry gaps** — every dimension that read `not available`, and why.
-7. **Remediation options** — owner surface, expected impact, verification method, reversibility.
+7. **Remediation options** — owner surface, expected impact, verification method, reversibility;
+   a keyed option carries the frozen `**finding key:**` / `**target path:**` / `**hypothesis:**`
+   block the sidecar gate parses (1620).
+   The artifact also carries the additive top-level `failureClusters[]` fold (task 1622) with
+   canonical keys and typed refs; a narrowed selector omits it with a warning.
 8. **Performance analysis** — wall time, LLM/tool/unattributed time split, tool errors,
    tokens and cache waste, per-step outliers, repeated work.
 9. **Workflow and process improvements** — gated (below).

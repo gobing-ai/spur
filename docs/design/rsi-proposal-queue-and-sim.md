@@ -37,7 +37,7 @@ tags: [system, rsi, sim, sqlite, workflow, history, I622]
   - `proposal_id TEXT NOT NULL REFERENCES evolution_proposals(id) ON DELETE CASCADE`
   - `run_id TEXT` (workflow/eval run ID when applicable)
   - `measured_delta_json TEXT NOT NULL`
-  - `outcome TEXT NOT NULL` (`'promoted' | 'pr-opened' | 'rejected' | 'reverted' | 'error'`)
+  - `outcome TEXT NOT NULL` (`'promoted' | 'pr-opened' | 'evaluating' | 'rejected' | 'reverted' | 'error'`); `evaluating` is the neutral intake outcome (task 1621) and stays out of both recall sets
   - `negative_root_cause TEXT` (required when `outcome` is `'rejected' | 'reverted' | 'error'`)
   - `created_at TEXT NOT NULL`
   - Index on `(proposal_id, created_at DESC)`.
@@ -89,3 +89,44 @@ All four verbs follow A35 two-level `spur <noun> <verb>` conformance, emit `--js
 
 - **I623 (Worktree Ratchet & Canary Rollback):** Pops highest-priority `queued` proposals via `spur workflow proposals --status queued --json`, checks `autonomyTier`, runs worktree eval (`I621`), and records promoted/rejected/reverted outcomes via `spur workflow trial-record`.
 - **I624 (Cross-Project Compounding):** Queries `evolution_proposals` and `evolution_trials` across projects registered in `~/.config/spur/projects.json` via the gateway daemon.
+
+
+## SIM feedback loop — review writeback and recurrence attribution (task 1621, feature I628)
+
+**Review writeback (`EvolutionService.recordReviewTrialOnce`).** Improvement Review outcomes feed the
+ledger receipt-first (the review receipt is persisted before any DB effect):
+
+- **Rejected** review disposition → one `rejected` trial + `rejected` proposal status with a
+  default 336-hour (14-day) cooldown, overrideable by the internal workflow var
+  `reviewCooldownHours`. Deferred, stale and pending decisions never learn.
+- **Applied direct effect** (certified: `result.status === 'passed'` and every approved check exit
+  code 0) → one `promoted` trial; the proposal moves to `promoted` with its cooldown preserved.
+- **Filed or linked task** → one neutral `evaluating` trial (intake, never a measured success);
+  `evaluating` is excluded from `positiveTrials[]` / `negativeTrials[]` until real certification.
+- Trial identity is deterministic — `evt_` + SHA-256 of `(reviewId, actionKey, disposition)` — so a
+  repeated stage, a finalize replay or a cancelled/continued run can never duplicate a trial or
+  extend a cooldown. Only the exact active proposal (`findActive(findingKey, targetPath)`) with a
+  matching normalized hypothesis learns; anything else skips with a diagnostic.
+  `measured_delta_json` carries `kind: 'review-effect-v1'` with the review/action/task/check
+  evidence and `effectiveAt`. A missing/unmigrated DB or a failed write is an advisory
+  `simDiagnostics` entry on the review result — the receipt stays authoritative.
+
+**Daily observation ledger (`evolution_daily_observations`, migration 0067).** One immutable row per
+validated daily history-anatomy publication: `day` (local calendar date), `time_zone`, the window
+bounds, `report_digest`, `run_id`, `finding_keys_json` (sorted unique exact §4 finding keys — an
+empty array is a real observed day; a missing row is unknown) and `recorded_at`. A cache-hit replay
+with the same digest is a no-op; a later differing report for an already-observed day is a
+diagnostic and never rewrites the day. Ad-hoc, provisional or unvalidated reports are ignored.
+
+**7-day recurrence attribution (`EvolutionAttributionService`).** For every `promoted`
+`review-effect-v1` trial whose application local day D is complete and inside D+7…D+14, compare the
+finding's presence over the seven local days before D with the seven after it (D itself excluded)
+once all 14 observations exist for one timezone. `post < pre` records one positive `promoted`
+attribution trial; otherwise one negative `rejected` attribution trial (with a factual root cause).
+Attribution preserves the proposal's status and cooldown — it is evidence, never an automatic
+revert or new operator rejection. Trial identity is deterministic by the effect trial id; the
+delta envelope is `kind: 'recurrence-v1'` with the bounds, counts, delta and source report digests.
+Incomplete windows, zero baseline, mixed timezones, unmatched proposals or missing tables skip with
+typed diagnostics. The pass runs as the `evolution.daily-attribution` action in
+`history-anatomy.yaml`'s `publish` state (also on the cache-hit path) — deterministic, no LLM, no new
+CLI verb, and never a publication gate.

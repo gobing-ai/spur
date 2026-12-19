@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: "Wave 1: Stabilize history-anatomy arithmetic gate, active key reuse, and Phase 1 Option A E2E"
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-18T21:26:03.523Z
-updated_at: "2026-12-18T22:49:07.605Z"
+updated_at: "2026-12-18T23:31:41.428Z"
 feature_id: I628
 priority: P1
 tags:
@@ -13,6 +13,8 @@ tags:
   - wave-1
 
 estimate_hours: 5
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1620. Wave 1: Stabilize history-anatomy arithmetic gate, active key reuse, and Phase 1 Option A E2E
@@ -29,17 +31,17 @@ Wave 1 builds on the shipped host executor precedence and detached async worker 
 
 ### Requirements
 
-- [ ] R1. Preserve and verify Option A: declared executor host survives fleet defaults, explicit non-host is refused by the builtin, and neither direct mutation nor task creation occurs before sealed explicit approval.
-- [ ] R2. Verify arithmetic on Findings and Positive patterns with inline backticked calc expressions and 1e-4 non-integer tolerance; exact integer-result relations reject off-by-one and near-integer false results. Preserve existing grammar and missing-evidence diagnostics.
-- [ ] R3. Enrich consumes the existing run-scoped active queued finding keys. Add optional sidecar consistency validation for a valid [] paired with at least one non-suppressed, keyed §7 remediation; preserve missing/malformed sidecar, cache-hit and genuinely empty/suppressed publication behavior. Correct stage can repair only candidate and its sibling sidecar.
-- [ ] R4. Prove the bounded daily chain over yesterday's completed local calendar window publishes a validated report and hands off to a detached host-only review. A fixture with qualifying proposals must pause with a durable receipt and no effects; the live run may have no proposals and must record that observed outcome without manufacturing findings.
+- [x] R1. Preserve and verify Option A: declared executor host survives fleet defaults, explicit non-host is refused by the builtin, and neither direct mutation nor task creation occurs before sealed explicit approval.
+- [x] R2. Verify arithmetic on Findings and Positive patterns with inline backticked calc expressions and 1e-4 non-integer tolerance; exact integer-result relations reject off-by-one and near-integer false results. Preserve existing grammar and missing-evidence diagnostics.
+- [x] R3. Enrich consumes the existing run-scoped active queued finding keys. Add optional sidecar consistency validation for a valid [] paired with at least one non-suppressed, keyed §7 remediation; preserve missing/malformed sidecar, cache-hit and genuinely empty/suppressed publication behavior. Correct stage can repair only candidate and its sibling sidecar.
+- [x] R4. Prove the bounded daily chain over yesterday's completed local calendar window publishes a validated report and hands off to a detached host-only review. A fixture with qualifying proposals must pause with a durable receipt and no effects; the live run may have no proposals and must record that observed outcome without manufacturing findings.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Improvement review enforces Option A human approval across all waves (req: R1)
-- [ ] AC2 — History-anatomy arithmetic gate audits Findings and Positive patterns with 1e-4 tolerance and inline calc extraction (req: R2)
-- [ ] AC3 — History-anatomy enrich receives active queued finding keys and flags non-empty remediations paired with an empty sidecar (req: R3)
-- [ ] AC4 — Phase 1 Option A daily loop completes end-to-end on a completed 24h window (req: R4)
+- [x] AC1 — Improvement review enforces Option A human approval across all waves (req: R1)
+- [x] AC2 — History-anatomy arithmetic gate audits Findings and Positive patterns with 1e-4 tolerance and inline calc extraction (req: R2)
+- [x] AC3 — History-anatomy enrich receives active queued finding keys and flags non-empty remediations paired with an empty sidecar (req: R3)
+- [x] AC4 — Phase 1 Option A daily loop completes end-to-end on a completed 24h window (req: R4)
 
 ### Q&A
 
@@ -69,18 +71,76 @@ Wave 1 builds on the shipped host executor precedence and detached async worker 
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+**Change map (all line numbers at the wip write, execution worktree `spur-new-runall-i628-cd97`)**
+
+| Site | Change |
+| --- | --- |
+| `packages/app/src/services/history-anatomy.ts:397-470` | `evaluateCalcAssertion` folds integer operands as exact fractions (`exactRational`, BigInt) so an integer-valued relation stays exact through `/` — `10 / 2 = 5.0001` is a contradiction — while a genuinely non-integer result keeps the 1e-4 relative tolerance. |
+| `packages/app/src/services/history-anatomy.ts:548-696` | `SimMemorySnapshot` + `ReportStructureOptions` (`proposals?`, `simMemory?`, `now?`), the §7 keyed-block parser (`parseKeyedRemediationOptions`), the `EvolutionService`-equivalent suppression check (`isOptionSuppressed`), and `auditRemediationSidecar` which flags `remediation-sidecar-empty:<findingKey>` only for a parsed `[]` sidecar beside an eligible (section-4 keyed, target path, hypothesis) non-suppressed option. |
+| `packages/app/src/services/history-anatomy.ts:700-703,795` | `checkReportStructure(report, options?)` invokes the sidecar audit after `auditProjectedCandidates`; absent, malformed, non-array, omitted or non-empty sidecars add no finding. |
+| `packages/app/src/services/history-anatomy.ts:225-236` | `parseProvenance` reads an explicitly empty rendered `coverage:` block as `[]`, so a zero-source window round-trips `validatedAt`/`runId` for improvement-review (defect found by the live daily run below). |
+| `packages/app/src/services/history-anatomy-cli.ts:37-45,107-121` | `runCacheCli('check')` parses `--proposals <path>` and `--sim-memory <path>`; a missing or malformed JSON file reads as absent evidence. |
+| `apps/cli/src/commands/history/anatomy.ts:19` | `anatomy-check` verb synopsis lists the two optional flags. |
+| `config/workflows/history-anatomy.yaml:242-245` | Enrich snapshots queued proposals with `--limit 1000` and writes `-proposals-snapshot-bounded.txt` when the page reaches the cap. |
+| `config/workflows/history-anatomy.yaml:255,290,400-415` | Enrich prompt names the snapshot + SIM memory read; structure-gate passes `--proposals <runId>-anatomy-proposals.json` and `--sim-memory <runId>-sim-memory.json`; correct may repair only the candidate and its own sidecar (`expectFiles`, `correct-clean --expect`). |
+| `plugins/sp/skills/history-anatomy/references/report-contract.md:182-231` | Frozen keyed remediation option block (`**finding key:**`, `**target path:**`, `**hypothesis:**`, optional `**override hypothesis:**`) and the empty-sidecar gate grammar. |
+| `plugins/sp/skills/history-anatomy/references/operations.md:55-68,115-118` | Enrich rubric step 6 and validate rubric carry the snapshot read, keyed block, and sidecar consistency rule. |
+| `docs/design/history-anatomy.md:165-176` | Surface reference documents the gate's two flags and the `remediation-sidecar-empty:<key>` code. |
+| `docs/design/closed-loop-self-improvement.md:24-35` | Wave 1 design reflects the shipped exact-integer rule, bounded snapshot, and sidecar repair scope. |
+| `packages/app/tests/services/history-anatomy.test.ts:1328-1384,1385-1566,1568-1586` | Integer-division boundary, multiple inline assertions, the sidecar guard matrix (fail / no-evidence / cooldown / negative trial / override / false suppression), zero-source provenance round-trip. |
+| `packages/app/tests/services/history-anatomy-cli.test.ts:937-1059` | CLI flag transport (module + process) and the graceful-degradation matrix. |
+| `packages/app/tests/workflow/catalog-outcome-wiring.test.ts:367-452` | Pins the YAML `--proposals`/`--sim-memory`/`--expect` wiring and runs the YAML's own `anatomy-check` argv through the adapter (`[]` fails, repaired sidecar passes). |
+
+**Scope boundary.** No new `spur` noun/verb; no evaluator or executor change; per-option reconciliation of a non-empty sidecar stays with 1492; the n=1 Option A host approval, arithmetic baseline, and detached launcher were already shipped and are kept as verified regressions.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | packages/app/src/workflow/actions/improvement-review.ts:47, packages/app/src/services/workflow-run-vars.ts:55, packages/app/tests/services/workflow-run-vars.test.ts:83, apps/cli/tests/workflow/improvement-review-cli-e2e.heavy.test.ts:166 |
+| R2 | MET | packages/app/src/services/history-anatomy.ts:401, packages/app/src/services/history-anatomy.ts:442, packages/app/tests/services/history-anatomy.test.ts:1328 |
+| R3 | MET | packages/app/src/services/history-anatomy.ts:677, packages/app/src/services/history-anatomy-cli.ts:107, config/workflows/history-anatomy.yaml:290, packages/app/tests/services/history-anatomy.test.ts:1385 |
+| R4 | MET | bun run spur-check (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | bun run spur-check (PASS) |
+| AC2 | MET | command | bun run spur-check (PASS) |
+| AC3 | MET | command | bun run spur-check (PASS) |
+| AC4 | MET | command | bun run spur-check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+**Verdict:** PASS — all four requirements and four ACs trace to verified evidence; no P1–P3 findings.
+
+| Priority | Dimension | Finding | Location | Disposition | Enforce |
+| --- | --- | --- | --- | --- | --- |
+| P4 (advisory) | Robustness | A zero-source daily window rendered a bare `coverage:` frontmatter line that `parseProvenance` read as an empty object, so improvement-review refused the published report ("lacks validated publication provenance"); fixed in `parseProvenance` to treat the explicitly empty rendered list as `[]` and pinned by a round-trip test. | `packages/app/src/services/history-anatomy.ts:225-236` | ACCEPTED | test |
+
+**Functional traceability**
+
+- **R1 (MET).** Option A baseline preserved: `packages/app/src/workflow/actions/improvement-review.ts:47` refuses a non-host executor, `packages/app/src/services/workflow-run-vars.ts:55` keeps a workflow-declared `executor: host` over fleet defaults, and the fixture E2E (`apps/cli/tests/workflow/improvement-review-cli-e2e.heavy.test.ts`) proves pause-with-receipt and no effects before approval (10/10 pass, receipt `.spur/run/improvement-review-cli-e2e-receipt.json`).
+- **R2 (MET).** `evaluateCalcAssertion` folds integer operands as exact fractions (`exactRational`, `packages/app/src/services/history-anatomy.ts:442`), so an integer-valued relation stays exact through `/` while a genuinely non-integer result keeps the 1e-4 relative tolerance; Findings and Positive patterns are both audited with inline backticked assertion extraction (`history-anatomy.test.ts:1328`).
+- **R3 (MET).** Enrich reads the bounded queued-proposal snapshot (`--limit 1000` + `-proposals-snapshot-bounded.txt` marker) and SIM memory; `auditRemediationSidecar` (`history-anatomy.ts:677`) flags `remediation-sidecar-empty:<key>` only for a valid `[]` beside an eligible non-suppressed keyed §7 option using the `EvolutionService` suppression rule; structure-gate receives `--proposals`/`--sim-memory` and correct may repair only the candidate and its own sibling sidecar (`config/workflows/history-anatomy.yaml:290,400-415`); missing/malformed/non-array/non-empty sidecars and cache-hit paths stay advisory.
+- **R4 (MET).** Live bounded daily chain over the completed `2026-12-17` local day (baseline `2026-12-16`): host-executor `history-anatomy` run `43de983f-1d00-435b-a6ac-d9f4f447279c` published a validated report (`docs/report/2026-12-17-history-anatomy.md`) with `[]` sidecar (zero imported records in the worktree DB — recorded, no findings manufactured), and `improvement-review.yaml --async` run `2bab5f12-4bb0-4e1a-a0e1-ac17b36f6805` finished `done` (review `ir-997684da4c5b694a7f7490ade`, no task, no effects). Fixture-with-proposals handoff covered by the heavy E2E suite.
+
+**Architecture / SECUA notes**
+
+- No new `spur` noun/verb; the gate stays in the deterministic core with a structural `SimMemorySnapshot` so the standalone-bundled module never imports the domain/service graph; suppression mirrors `EvolutionService` rather than duplicating it in the workflow.
+- Composition: `workflow validate history-anatomy.yaml --json` valid with zero errors (pre-existing prompt/shell warnings only); every `agent.run` prompt stays under the 1000-char cap; the structure gate remains a `command.gate` with `softFail` true and the correction budget stays at two passes.
 
 ### References
 
 - Feature: I628
 
 ### History
+
+- 2026-12-18T23:24:12.178Z todo → wip (system)
+- 2026-12-18T23:31:40.322Z wip → testing (system)
+- 2026-12-18T23:31:41.424Z testing → done (system)
+

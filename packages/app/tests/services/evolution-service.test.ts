@@ -12,6 +12,7 @@ import {
     EvolutionValidationError,
     evolutionProposalInputSchema,
     normalizeHypothesis,
+    reviewTrialId,
 } from '../../src/services/evolution-service';
 
 const NOW = new Date('2026-11-29T00:00:00.000Z');
@@ -416,5 +417,182 @@ describe('EvolutionService.recordTrial (1491 R6)', () => {
 describe('normalizeHypothesis', () => {
     test('trims, collapses whitespace and case-folds', () => {
         expect(normalizeHypothesis('  Add   a RETRY ')).toBe('add a retry');
+    });
+});
+
+describe('EvolutionService.recordReviewTrialOnce (1621 R1/R2)', () => {
+    const KEY = 'workflow:agents-md:navigation';
+    const TARGET = 'AGENTS.md';
+
+    async function queued(overrides: Record<string, unknown> = {}) {
+        const env = await setup();
+        const ingested = await env.service.ingestProposals(
+            [proposal({ findingKey: KEY, targetPath: TARGET, hypothesis: 'Shorter navigation wins', ...overrides })],
+            { now: NOW },
+        );
+        return { ...env, row: ingested.inserted[0] as EvolutionProposalRow };
+    }
+
+    test('a rejected review action records exactly one negative trial with the 336h cooldown, replay-safe', async () => {
+        const env = await queued();
+        const at = new Date('2026-12-18T10:00:00.000Z');
+        const first = await env.service.recordReviewTrialOnce({
+            reviewId: 'ir-1',
+            actionKey: 'at-1',
+            disposition: 'rejected',
+            findingKey: KEY,
+            targetPath: TARGET,
+            hypothesis: 'shorter navigation wins',
+            now: at,
+        });
+        expect(first.status).toBe('recorded');
+        expect(first.trial?.id).toBe(reviewTrialId('ir-1', 'at-1', 'rejected'));
+        expect(first.trial?.outcome).toBe('rejected');
+        expect(first.trial?.negative_root_cause).toBe('operator rejected review action at-1');
+        const delta = JSON.parse(first.trial?.measured_delta_json ?? '{}') as Record<string, unknown>;
+        expect(delta.kind).toBe('review-effect-v1');
+        expect(delta.reviewId).toBe('ir-1');
+        expect(delta.actionKey).toBe('at-1');
+        expect(delta.disposition).toBe('rejected');
+        expect(delta.effectiveAt).toBe('2026-12-18T10:00:00.000Z');
+        const rejected = await env.proposals.findById(env.row.id);
+        expect(rejected?.status).toBe('rejected');
+        expect(rejected?.cooldown_until).toBe(new Date(at.getTime() + 336 * 3_600_000).toISOString());
+
+        // Replay never duplicates the trial or extends the cooldown.
+        const later = new Date('2026-12-20T10:00:00.000Z');
+        const replay = await env.service.recordReviewTrialOnce({
+            reviewId: 'ir-1',
+            actionKey: 'at-1',
+            disposition: 'rejected',
+            findingKey: KEY,
+            targetPath: TARGET,
+            hypothesis: 'Shorter navigation wins',
+            now: later,
+        });
+        expect(replay.status).toBe('replayed');
+        expect(replay.trial?.id).toBe(first.trial?.id);
+        expect((await env.proposals.findById(env.row.id))?.cooldown_until).toBe(rejected?.cooldown_until);
+        expect(await env.trials.listForProposal(env.row.id)).toHaveLength(1);
+    });
+
+    test('a certified applied direct effect promotes the proposal with a positive trial, cooldown preserved', async () => {
+        const env = await queued();
+        const result = await env.service.recordReviewTrialOnce({
+            reviewId: 'ir-2',
+            actionKey: 'at-2',
+            disposition: 'applied',
+            findingKey: KEY,
+            targetPath: TARGET,
+            hypothesis: 'Shorter navigation wins',
+            effect: { checks: [{ command: 'bun', args: ['run', 'lint'], exitCode: 0 }], taskWbs: '1621' },
+            now: new Date('2026-12-18T11:00:00.000Z'),
+        });
+        expect(result.status).toBe('recorded');
+        expect(result.trial?.outcome).toBe('promoted');
+        expect(result.trial?.negative_root_cause).toBeNull();
+        const delta = JSON.parse(result.trial?.measured_delta_json ?? '{}') as Record<string, unknown>;
+        expect(delta.disposition).toBe('applied');
+        expect(delta.taskWbs).toBe('1621');
+        expect(delta.effectiveAt).toBe('2026-12-18T11:00:00.000Z');
+        const row = await env.proposals.findById(env.row.id);
+        expect(row?.status).toBe('promoted');
+        expect(row?.cooldown_until).toBeNull();
+    });
+
+    test('file-task and linked are neutral evaluating intake trials, excluded from both recall sets', async () => {
+        const env = await queued();
+        const result = await env.service.recordReviewTrialOnce({
+            reviewId: 'ir-3',
+            actionKey: 'at-3',
+            disposition: 'tasked',
+            findingKey: KEY,
+            targetPath: TARGET,
+            hypothesis: 'Shorter navigation wins',
+            effect: { taskWbs: '1622' },
+            now: new Date('2026-12-18T12:00:00.000Z'),
+        });
+        expect(result.status).toBe('recorded');
+        expect(result.trial?.outcome).toBe('evaluating');
+        expect(result.trial?.negative_root_cause).toBeNull();
+        const row = await env.proposals.findById(env.row.id);
+        expect(row?.status).toBe('evaluating');
+        expect(await env.trials.listNegative({ findingKey: KEY, targetPath: TARGET })).toHaveLength(0);
+        expect(await env.trials.listPositive({ findingKey: KEY, targetPath: TARGET })).toHaveLength(0);
+    });
+
+    test('only the exact active proposal with a matching normalized hypothesis learns', async () => {
+        const env = await queued();
+        const wrongHypothesis = await env.service.recordReviewTrialOnce({
+            reviewId: 'ir-4',
+            actionKey: 'at-4',
+            disposition: 'applied',
+            findingKey: KEY,
+            targetPath: TARGET,
+            hypothesis: 'A different hypothesis',
+            now: NOW,
+        });
+        expect(wrongHypothesis).toEqual({ status: 'skipped', reason: 'hypothesis-mismatch' });
+
+        const wrongTarget = await env.service.recordReviewTrialOnce({
+            reviewId: 'ir-4',
+            actionKey: 'at-4',
+            disposition: 'applied',
+            findingKey: KEY,
+            targetPath: 'README.md',
+            hypothesis: 'Shorter navigation wins',
+            now: NOW,
+        });
+        expect(wrongTarget).toEqual({ status: 'skipped', reason: 'no-active-proposal' });
+
+        const unmatchedKey = await env.service.recordReviewTrialOnce({
+            reviewId: 'ir-4',
+            actionKey: 'at-4',
+            disposition: 'applied',
+            findingKey: 'workflow:other:key',
+            targetPath: TARGET,
+            hypothesis: 'Shorter navigation wins',
+            now: NOW,
+        });
+        expect(unmatchedKey).toEqual({ status: 'skipped', reason: 'no-active-proposal' });
+        expect(await env.trials.listForProposal(env.row.id)).toHaveLength(0);
+        expect((await env.proposals.findById(env.row.id))?.status).toBe('queued');
+    });
+
+    test('concurrent recorders write exactly one trial and both calls observe the same row', async () => {
+        const env = await queued();
+        const input = {
+            reviewId: 'ir-5',
+            actionKey: 'at-5',
+            disposition: 'rejected' as const,
+            findingKey: KEY,
+            targetPath: TARGET,
+            hypothesis: 'Shorter navigation wins',
+            now: NOW,
+        };
+        const [a, b] = await Promise.all([
+            env.service.recordReviewTrialOnce(input),
+            env.service.recordReviewTrialOnce(input),
+        ]);
+        expect([a.status, b.status].sort()).toEqual(['recorded', 'replayed']);
+        expect(await env.trials.listForProposal(env.row.id)).toHaveLength(1);
+    });
+
+    test('a custom cooldownHours overrides the 336h default', async () => {
+        const env = await queued();
+        const at = new Date('2026-12-18T10:00:00.000Z');
+        await env.service.recordReviewTrialOnce({
+            reviewId: 'ir-6',
+            actionKey: 'at-6',
+            disposition: 'rejected',
+            findingKey: KEY,
+            targetPath: TARGET,
+            hypothesis: 'Shorter navigation wins',
+            cooldownHours: 24,
+            now: at,
+        });
+        expect((await env.proposals.findById(env.row.id))?.cooldown_until).toBe(
+            new Date(at.getTime() + 24 * 3_600_000).toISOString(),
+        );
     });
 });

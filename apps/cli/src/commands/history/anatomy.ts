@@ -17,7 +17,7 @@ export function spurEntryPath(argv: readonly string[] = process.argv, execPath =
 
 /** op → its argv synopsis (the verb summary). */
 const OPS: Record<string, string> = {
-    check: '<report.md> — report-contract structure gate (PASS/FAIL)',
+    check: '<report.md> [--proposals <path>] [--sim-memory <path>] — report-contract structure gate (PASS/FAIL)',
     paths: '--out <env> [--skill-dir d] ... — resolve the run paths into an env file',
     'assert-clean': '--baseline <porcelain> [--expect <path>]... — fail on undeclared writes',
     probe: '--artifact a --target t ... — cache disposition + provenance',

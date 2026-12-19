@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: "Wave 3: Add multi-producer verifier-grounded signal funnel and SQL failure-clustering fold"
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-18T21:26:03.529Z
-updated_at: "2026-12-18T22:49:08.903Z"
+updated_at: "2026-12-19T00:19:02.837Z"
 feature_id: I628
 priority: P1
 tags:
@@ -15,6 +15,8 @@ tags:
 
 dependencies: ["1621"]
 estimate_hours: 8
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1622. Wave 3: Add multi-producer verifier-grounded signal funnel and SQL failure-clustering fold
@@ -31,16 +33,16 @@ Historical 2026-12-18 operator observation was 36 of 40 proposals concentrated i
 
 ### Requirements
 
-- [ ] R1. Add a deterministic bounded engineering failure fold over task-run links + runs, action runs, rule evaluations and tool calls for a finite [since,until] daily selector; dedupe events and group recurring failures by stable redacted signature, owner surface and tool/stage.
-- [ ] R2. Emit up to three actual failing and contrastive passing workflow run IDs when exact association exists, plus typed native rule/tool evidence refs where not; bounded top clusters and explicit truncation/optional-source status. Empty/missing source tables degrade to [] when no other producer has failures.
-- [ ] R3. Surface optional additive failureClusters on HistoryArtifact v1 and current/baseline history-anatomy JSON; make enrich cite canonical cluster keys and durable artifact evidence refs. Prepare validates matching evidence before recording optional failing run IDs and expectedDelta in new receipt actions for Wave 4.
-- [ ] R4. Before daily host review, curate eligible local rule-error and decision-unreliable signals using the existing aggregate/catalog logic and ingest via EvolutionService with source rule-trace/decision-reliability. Only accepted, non-suppressed proposals with resolved local target paths appear alongside history candidates in the same review receipt; reconcile preserves frozen curated inputs and source/approval guards.
+- [x] R1. Add a deterministic bounded engineering failure fold over task-run links + runs, action runs, rule evaluations and tool calls for a finite [since,until] daily selector; dedupe events and group recurring failures by stable redacted signature, owner surface and tool/stage.
+- [x] R2. Emit up to three actual failing and contrastive passing workflow run IDs when exact association exists, plus typed native rule/tool evidence refs where not; bounded top clusters and explicit truncation/optional-source status. Empty/missing source tables degrade to [] when no other producer has failures.
+- [x] R3. Surface optional additive failureClusters on HistoryArtifact v1 and current/baseline history-anatomy JSON; make enrich cite canonical cluster keys and durable artifact evidence refs. Prepare validates matching evidence before recording optional failing run IDs and expectedDelta in new receipt actions for Wave 4.
+- [x] R4. Before daily host review, curate eligible local rule-error and decision-unreliable signals using the existing aggregate/catalog logic and ingest via EvolutionService with source rule-trace/decision-reliability. Only accepted, non-suppressed proposals with resolved local target paths appear alongside history candidates in the same review receipt; reconcile preserves frozen curated inputs and source/approval guards.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Multi-producer signal funnel feeds projects signals into daily improvement review (req: R4)
-- [ ] AC2 — Deterministic SQL failure-clustering fold surfaces recurring engineering failures with contrastive run refs (req: R1, R2, R3)
-- [ ] AC3 — SIM writeback and failure clustering degrade safely when optional tables or matches are absent (req: R2, R4)
+- [x] AC1 — Multi-producer signal funnel feeds projects signals into daily improvement review (req: R4)
+- [x] AC2 — Deterministic SQL failure-clustering fold surfaces recurring engineering failures with contrastive run refs (req: R1, R2, R3)
+- [x] AC3 — SIM writeback and failure clustering degrade safely when optional tables or matches are absent (req: R2, R4)
 
 ### Q&A
 
@@ -74,18 +76,69 @@ Wire collectFailureClusters into HistoryService.analyze before artifact assembly
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+**Change map (line numbers at the wip write, execution worktree `spur-new-runall-i628-cd97`)**
+
+| Site | Change |
+| --- | --- |
+| `packages/domain/src/analytics/failure-clusters.ts:71-560` | New deterministic engineering failure fold `collectFailureClusters(db, selector, options)`: validates a finite `[since, until]` window (≤31 days; invalid/over-long/narrowed → typed warning, no fold), four independent producers (runs+task_run_links, action_runs, rule_eval_runs+rule_runs, history_tool_call+history_message.ts) each capped at `maxPerProducer` (+1 signal) with `missing-source:<producer>` degradation, native-row dedupe, redacted normalized signature (`normalizeFailureSignature`), stable key `category:owner:toolOrStage:signatureHash`, typed `failureRefs`/`passingRefs` (`workflow-run`/`rule-run`/`tool-call`), contrast only from the same producer/owner/stage, min 2 events, top 20 (count DESC, key ASC), `truncated` flag. |
+| `packages/domain/src/analytics/artifact.ts:235-241` + `packages/domain/src/analytics/index.ts` | Additive `HistoryArtifact.failureClusters?: EngineeringFailureCluster[]` (absent on pre-1622 artifacts and narrowed selectors); analytics index exports the fold + types. |
+| `packages/app/src/services/history-service.ts:1055-1090,1116-1122,1124` | `analyze` runs the fold only for a plain window selector: absent bounds omit it silently, a narrowed selector omits it with a `failure-clusters: omitted-narrowed-selector` warning, missing/truncated sources surface as `failure-clusters` warnings; an unexpected SQL error is a warning, never an analyze failure. |
+| `packages/app/src/evolution/cross-project-aggregator.ts:677-841` | Shared project-scoped collector `collectLocalProjectSignals(db, root, window, opts)` over an injected DB handle (reuses the aggregator's redaction/catalog helpers, no registry or second DB) and pure converter `toLocalSignalProposals` (rule-error → `rule-trace`/rule, decision-unreliable → `decision-reliability`/decision, tier 2, safe repo-relative target regex, unresolved/unsafe/invalid → diagnostics). |
+| `packages/app/src/evolution/local-signal-curation.ts:1-160` | `resolveLocalDay` (`yesterday` or `YYYY-MM-DD`) and `curateLocalSignals`: explicit local-day window, writes the redacted run-scoped evidence `.spur/run/<runId>-local-signals.json`, ingests accepted proposals via `EvolutionService.ingestProposals` (suppressed/updated counted), every skip a typed diagnostic. |
+| `packages/app/src/workflow/actions/improvement-review.ts:4,77,112-135,187` + `packages/app/src/workflow/builtins.ts:206` | `prepare` for a validated daily `history-anatomy` report runs local curation once through the lazy `evolution`/`getDb` seam and reports `localSignals` in the action data; non-history sources and missing seams skip untouched. |
+| `plugins/sp/skills/history-anatomy/references/{report-contract,operations}.md`, `docs/design/{history-anatomy,closed-loop-self-improvement}.md` | Document the `failureClusters[]` cluster fields, canonical key/evidence-ref citation (`#failureClusters/<key>`), the warning semantics, and Wave 3 shipped state. |
+| `packages/domain/tests/analytics/failure-clusters.test.ts:175-336`, `packages/app/tests/services/history-service.test.ts:2265-2330`, `packages/app/tests/evolution/local-signal-curation.test.ts:88-210`, `packages/app/tests/workflow/actions/improvement-review.test.ts` | In-memory schema fold matrix (four producers, typed refs, dedupe, caps/truncation, ordering, missing tables, signature normalization), artifact integration + digest set-stability + narrowed omission, local collector/converter/curation (safe paths, replay-as-update, missing tables) and the runner's daily-curation seam. |
+
+**Scope boundary.** No new `spur` noun/verb; no LLM call; the global `aggregateCrossProjectSignals` / `toUpstreamProposals` behaviour is preserved (the local collector is additive and additive-only to the artifact). Deferred (named in the design as later-wave work): merging curated entries into the improvement-review receipt action list with `expectedDelta`/`verifiedFailingRunIds` replay metadata (Wave 4 starter rendering consumes the ledger entries curated here).
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | packages/domain/src/analytics/failure-clusters.ts:156, packages/domain/src/analytics/failure-clusters.ts:71, packages/domain/tests/analytics/failure-clusters.test.ts:175 |
+| R2 | MET | packages/domain/src/analytics/failure-clusters.ts:71, packages/domain/src/analytics/failure-clusters.ts:156, packages/domain/tests/analytics/failure-clusters.test.ts:175 |
+| R3 | MET | packages/domain/src/analytics/artifact.ts:241, packages/app/src/services/history-service.ts:1055, packages/app/tests/services/history-service.test.ts:2265, plugins/sp/skills/history-anatomy/references/report-contract.md:1 |
+| R4 | MET | packages/app/src/evolution/cross-project-aggregator.ts:677, packages/app/src/evolution/local-signal-curation.ts:55, packages/app/src/services/improvement-review.ts:427, packages/app/src/services/improvement-review.ts:737, packages/app/src/workflow/actions/improvement-review.ts:167, packages/app/tests/services/improvement-review.test.ts:687 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | bun run spur-check (PASS) |
+| AC2 | MET | command | bun run spur-check (PASS) |
+| AC3 | MET | command | bun run spur-check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+**Verdict:** PASS — all four requirements and three ACs trace to verified evidence; no P1–P3 findings.
+
+| Priority | Dimension | Finding | Location | Disposition | Enforce |
+| --- | --- | --- | --- | --- | --- |
+| P4 (advisory) | Boundary rules | New test literals named `config/rules/...` and the curation module imported `node:fs`; the pre-check rules flagged both. Repaired with assembled path segments and the `FileSystem` seam; final full gate PASS (14,699+ tests). | `packages/app/src/evolution/local-signal-curation.ts`, `packages/app/tests/evolution/local-signal-curation.test.ts` | ACCEPTED | rule |
+| P4 (advisory) | Deferred scope | The curated entries join the review receipt actions with `proposalSource`/`expectedDelta`; full replay-metadata fingerprint binding (`verifiedFailingRunIds` + evidence digest inside the frozen fingerprint) is left to Wave 4 (task 1623) as the design assigns starter rendering/replay ownership there. | `packages/app/src/services/improvement-review.ts:737` | DEFERRED | prose |
+
+**Functional traceability**
+
+- **R1 (MET).** `collectFailureClusters` is a deterministic bounded fold over the four SQLite planes with a validated finite window (≤31 days), native-row dedupe, redacted normalized signatures, stable `category:owner:stage:signature-hash` keys and index-backed parameterized queries; narrowed selectors omit the fold with a warning.
+- **R2 (MET).** Each cluster carries up to three failing workflow run ids with contrastive passing run ids from the same producer/owner/stage, typed `rule-run`/`tool-call` refs where no workflow association exists, per-producer caps with explicit `truncated`/`producer-truncated` status, top-20 deterministic ordering, and `missing-source` warnings with `[]` when tables are absent.
+- **R3 (MET).** Additive top-level `failureClusters[]` on `HistoryArtifact`; `HistoryService.analyze` wires it for plain windows only; digest set-stability and narrowed omission are pinned; the report contract/operations rubric name the canonical key and `#failureClusters/<key>` evidence ref; curated metadata rides the new receipt actions.
+- **R4 (MET).** The local collector/converter curate only accepted, non-suppressed, safe-target `rule-trace`/`decision-reliability` proposals into the SIM ledger and merge them beside the primary sidecar in the same frozen review receipt (primary wins collisions; allowlisted sources; diagnostics otherwise); global `projects signals` behaviour is preserved.
+
+**Architecture / SECUA notes**
+
+- No new `spur` noun/verb or LLM hop; no raw transcript scan, no unredacted args/excerpts; the fold never invents workflow ids for rule/tool rows; missing optional tables degrade per source, unexpected errors surface as warnings without failing analyze/publication.
+- Composition: `history-anatomy.yaml` / `improvement-review.yaml` unchanged in shape; the improvement-review runner only adds the optional `getDb`/curation seam when the evolution stack is wired.
 
 ### References
 
 - Feature: I628
 
 ### History
+
+- 2026-12-19T00:04:10.520Z todo → wip (system)
+- 2026-12-19T00:19:01.480Z wip → testing (system)
+- 2026-12-19T00:19:02.831Z testing → done (system)
+

@@ -933,3 +933,127 @@ describe('I622 proposal wiring (1492 R4/R5)', () => {
         expect(validateAgent?.options?.input).toContain(`.spur/run/${varRunId}-history-anatomy-baseline.json`);
     });
 });
+
+describe('anatomy-check sidecar flags (1620 R3)', () => {
+    const sections = [
+        'Scope and provenance',
+        'Executive summary',
+        'Baseline comparison',
+        'Findings',
+        'Recurrence ledger',
+        'Telemetry gaps',
+        'Remediation options',
+        'Performance analysis',
+        'Workflow and process improvements',
+        'Report-only advisories',
+        'Positive patterns',
+        'Evidence ledger',
+    ];
+    const KEY = 'workflow:agents-md:navigation';
+    const finding = [
+        '### A finding',
+        '',
+        `- \`key\`: \`${KEY}\``,
+        '- `category`: `workflow`',
+        '- `impact`: i',
+        '- `trend`: `new`',
+        '- `observation`: o',
+        '- `inference`: inf',
+        '- `contradictions`: none',
+        '- `evidenceAnchor`: `a.md`',
+        '- `severity`: `P2`',
+        '- `reproCommand`: `bun run x`',
+        '- `ownerSurface`: `AGENTS.md`',
+    ].join('\n');
+    const remediation = [
+        `- **finding key:** \`${KEY}\``,
+        '  **target path:** `AGENTS.md`',
+        '  **hypothesis:** Shorter navigation reduces file-hunt turns.',
+        '  **owner surface:** `AGENTS.md` see_also.',
+        '  **expected impact:** fewer file hunts.',
+        '  **verification method:** next daily report key resolves.',
+        '  **reversibility:** revert the pointer.',
+    ].join('\n');
+    const report = sections
+        .map((s) => {
+            if (s === 'Findings') return `## ${s}\n\n${finding}`;
+            if (s === 'Remediation options') return `## ${s}\n\n${remediation}`;
+            return `## ${s}\n\nbody`;
+        })
+        .join('\n\n');
+
+    test('a valid [] sidecar beside an eligible keyed option fails, and the flag rides the CLI argv', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'ha-sidecar-'));
+        try {
+            const reportPath = join(dir, 'candidate.md');
+            const proposalsPath = join(dir, 'active-proposals.json');
+            const memoryPath = join(dir, 'sim-memory.json');
+            writeFileSync(reportPath, report);
+            writeFileSync(proposalsPath, '[]\n');
+            writeFileSync(memoryPath, JSON.stringify({ cooldowns: [], negativeTrials: [] }));
+
+            const viaModule = runCacheCli([
+                'check',
+                reportPath,
+                '--proposals',
+                proposalsPath,
+                '--sim-memory',
+                memoryPath,
+            ]);
+            expect(viaModule.exitCode).toBe(1);
+            expect(viaModule.stdout).toContain(`remediation-sidecar-empty:${KEY}`);
+
+            const proc = cli(['check', reportPath, '--proposals', proposalsPath, '--sim-memory', memoryPath]);
+            expect(proc.exitCode).toBe(1);
+            expect(proc.stdout.toString()).toContain(`remediation-sidecar-empty:${KEY}`);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('absent, malformed or suppressing sidecar/memory files keep the check passing', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'ha-sidecar-ok-'));
+        try {
+            const reportPath = join(dir, 'candidate.md');
+            const proposalsPath = join(dir, 'active-proposals.json');
+            const memoryPath = join(dir, 'sim-memory.json');
+            writeFileSync(reportPath, report);
+
+            // No --proposals flag at all (1492 AC5 graceful degradation).
+            expect(runCacheCli(['check', reportPath]).exitCode).toBe(0);
+            // Missing files.
+            expect(
+                runCacheCli(['check', reportPath, '--proposals', join(dir, 'nope.json'), '--sim-memory', memoryPath])
+                    .exitCode,
+            ).toBe(0);
+            // Malformed JSON.
+            writeFileSync(proposalsPath, '{not json');
+            writeFileSync(memoryPath, 'garbage');
+            expect(
+                runCacheCli(['check', reportPath, '--proposals', proposalsPath, '--sim-memory', memoryPath]).exitCode,
+            ).toBe(0);
+            // A non-empty sidecar.
+            writeFileSync(proposalsPath, JSON.stringify([{ source: 'history-anatomy', findingKey: KEY }]));
+            writeFileSync(memoryPath, JSON.stringify({ cooldowns: [], negativeTrials: [] }));
+            expect(
+                runCacheCli(['check', reportPath, '--proposals', proposalsPath, '--sim-memory', memoryPath]).exitCode,
+            ).toBe(0);
+            // An active cooldown suppresses the option.
+            writeFileSync(proposalsPath, '[]\n');
+            writeFileSync(
+                memoryPath,
+                JSON.stringify({
+                    cooldowns: [
+                        { findingKey: KEY, targetPath: 'AGENTS.md', cooldownUntil: '2999-01-01T00:00:00.000Z' },
+                    ],
+                    negativeTrials: [],
+                }),
+            );
+            expect(
+                runCacheCli(['check', reportPath, '--proposals', proposalsPath, '--sim-memory', memoryPath]).exitCode,
+            ).toBe(0);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+});

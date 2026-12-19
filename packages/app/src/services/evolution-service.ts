@@ -14,6 +14,7 @@
  *    one for that target.
  */
 
+import { createHash } from 'node:crypto';
 import {
     createId,
     type EvolutionNegativeTrial,
@@ -81,6 +82,40 @@ export type EvolutionProposalInput = z.infer<typeof evolutionProposalInputSchema
 
 /** Why an item was not persisted. */
 export type EvolutionSuppressionReason = 'sim-cooldown' | 'sim-repeat-negative';
+
+/** Terminal review dispositions that may write a SIM trial (1621 R1/R2). */
+export type ReviewTrialDisposition = 'rejected' | 'applied' | 'tasked' | 'linked';
+
+/** One improvement-review writeback candidate (1621 R1/R2). */
+export interface ReviewTrialInput {
+    reviewId: string;
+    actionKey: string;
+    disposition: ReviewTrialDisposition;
+    findingKey: string;
+    targetPath: string;
+    hypothesis: string;
+    /** Effect evidence merged into the trial's `measured_delta_json` envelope. */
+    effect?: Record<string, unknown>;
+    runId?: string;
+    /** Rejection cooldown hours; defaults to 336 (14 days). */
+    cooldownHours?: number;
+    now?: Date;
+}
+
+/** Result of {@link EvolutionService.recordReviewTrialOnce}. */
+export interface ReviewTrialResult {
+    /** `recorded` wrote a trial, `replayed` found the deterministic row, `skipped` learned nothing. */
+    status: 'recorded' | 'replayed' | 'skipped';
+    reason?: string;
+    trial?: EvolutionTrialRow;
+    proposal?: EvolutionProposalRow;
+}
+
+/** Deterministic trial id for one terminal review disposition — the replay key (1621 R1). */
+export function reviewTrialId(reviewId: string, actionKey: string, disposition: string): string {
+    const digest = createHash('sha256').update(`review|${reviewId}|${actionKey}|${disposition}`).digest('hex');
+    return `evt_${digest.slice(0, 32)}`;
+}
 
 /** Result of {@link EvolutionService.ingestProposals}. */
 export interface EvolutionIngestResult {
@@ -429,6 +464,91 @@ export class EvolutionService {
         if (memory.cooldownActive && !overrides) return 'sim-cooldown';
         if (priorHypotheses.has(normalizeHypothesis(input.hypothesis)) && !overrides) return 'sim-repeat-negative';
         return null;
+    }
+
+    /**
+     * Receipt-first review writeback (1621 R1/R2): exactly one trial per review action + terminal
+     * disposition, learning only against the exact active proposal (same key, target path and
+     * normalized hypothesis). The deterministic trial id is the replay guard, so a repeated stage
+     * or a finalize replay never duplicates a trial or extends a cooldown.
+     */
+    async recordReviewTrialOnce(input: ReviewTrialInput): Promise<ReviewTrialResult> {
+        const trialId = reviewTrialId(input.reviewId, input.actionKey, input.disposition);
+        const existing = await this.deps.trials.findById(trialId);
+        if (existing !== null) return { status: 'replayed', trial: existing };
+
+        const now = input.now ?? new Date();
+        const nowIso = iso(now);
+        const outcome: EvolutionTrialOutcome =
+            input.disposition === 'rejected' ? 'rejected' : input.disposition === 'applied' ? 'promoted' : 'evaluating';
+        const status: EvolutionProposalStatus =
+            outcome === 'evaluating' ? 'evaluating' : outcome === 'promoted' ? 'promoted' : 'rejected';
+        const rootCause =
+            input.disposition === 'rejected'
+                ? String(input.effect?.reason ?? '').trim() || `operator rejected review action ${input.actionKey}`
+                : null;
+        const measuredDeltaJson = JSON.stringify({
+            kind: 'review-effect-v1',
+            reviewId: input.reviewId,
+            actionKey: input.actionKey,
+            disposition: input.disposition,
+            effectiveAt: nowIso,
+            ...(input.effect ?? {}),
+        });
+
+        // A harmless concurrent evidence touch moves only `updated_at`; retry once against the
+        // fresh row instead of refusing a matching active proposal.
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+            const proposal = await this.deps.proposals.findActive(input.findingKey, input.targetPath);
+            if (proposal === null) return { status: 'skipped', reason: 'no-active-proposal' };
+            if (normalizeHypothesis(proposal.hypothesis) !== normalizeHypothesis(input.hypothesis)) {
+                return { status: 'skipped', reason: 'hypothesis-mismatch' };
+            }
+            const cooldownUntil =
+                input.disposition === 'rejected'
+                    ? new Date(now.getTime() + (input.cooldownHours ?? 336) * 3_600_000).toISOString()
+                    : proposal.cooldown_until;
+            try {
+                const trial = await this.deps.trials.recordOnceWithStatus(
+                    {
+                        trial: {
+                            id: trialId,
+                            proposal_id: proposal.id,
+                            run_id: input.runId ?? null,
+                            measured_delta_json: measuredDeltaJson,
+                            outcome,
+                            negative_root_cause: rootCause,
+                            created_at: nowIso,
+                        },
+                        proposalId: proposal.id,
+                        status,
+                        cooldown_until: cooldownUntil,
+                        updated_at: nowIso,
+                    },
+                    { status: proposal.status, updated_at: proposal.updated_at },
+                );
+                return {
+                    status: 'recorded',
+                    trial,
+                    proposal: { ...proposal, status, cooldown_until: cooldownUntil, updated_at: nowIso },
+                };
+            } catch {
+                const winner = await this.deps.trials.findById(trialId);
+                if (winner !== null) return { status: 'replayed', trial: winner };
+                const live = await this.deps.proposals.findById(proposal.id);
+                if (live === null) return { status: 'skipped', reason: 'proposal-missing' };
+                const touched =
+                    live.updated_at !== proposal.updated_at &&
+                    live.status === proposal.status &&
+                    normalizeHypothesis(live.hypothesis) === normalizeHypothesis(input.hypothesis);
+                if (touched && attempt === 0) continue;
+                return {
+                    status: 'skipped',
+                    reason: live.status !== proposal.status ? 'proposal-moved' : 'write-failed',
+                };
+            }
+        }
+        return { status: 'skipped', reason: 'write-failed' };
     }
 
     /** Record one trial and move its proposal's status/cooldown in the same write (1491 R6). */

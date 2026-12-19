@@ -53,10 +53,20 @@ Given the current and baseline artifacts, author the model half of the report. A
    stable key for accepted proposals. No applied change/diff/auto-write to the corpus. Read the
    stage's `.spur/run/<runId>-sim-memory.json` capture first (Self-Improvement Memory): do not
    re-propose an option whose target is inside an active cooldown or whose hypothesis already
-   failed, unless you state a distinctly new hypothesis. Then write the typed sidecar
+   failed, unless you state a distinctly new hypothesis. Then read
+   `.spur/run/<runId>-active-proposals.json` (the queued-proposal snapshot; when
+   `.spur/run/<runId>-proposals-snapshot-bounded.txt` exists the snapshot is bounded, never evidence
+   that an unlisted key does not exist) and reuse an existing `findingKey` for a recurring issue
+   instead of minting a near-duplicate. Every option that names a finding key uses the
+   [keyed block](report-contract.md#keyed-remediation-option-block-1620-r3) labels (`**finding key:**`,
+   `**target path:**`, `**hypothesis:**`) beside the four remediation fields — the deterministic
+   structure gate fails `remediation-sidecar-empty:<findingKey>` when the run's own sidecar is `[]`
+   while such a non-suppressed option exists (absent/malformed sidecars and fully suppressed options
+   stay valid with `[]`). Then write the typed sidecar
    `.spur/run/<runId>-anatomy-proposals.json` — one `evolutionProposalInputSchema` item per option
    with a stable finding key, `[]` when none qualifies. The contract is
    [report-contract.md § Typed proposal sidecar](report-contract.md#typed-proposal-sidecar-i622--1492-r5).
+   The `correct` pass may repair only the candidate and this run's own sibling sidecar.
 7. **Report-only advisories** — repeated identical tool-and-argument signatures surfaced with
    repetition counts; proposes no automatic interruption (report-only, 0680 R5).
 8. **Positive patterns** — same evidence standard as problems.
@@ -104,6 +114,9 @@ Given a candidate report and the artifacts, independently verify:
 - **Positive patterns** — held to the same standard; an anchor-less entry FAILs.
 - **Remediation** — proposals only; any applied change, diff, or command the report claims to have
   run FAILs.
+- **Sidecar consistency** — a `[]` sidecar beside a non-SIM-suppressed keyed remediation option
+  FAILs (`remediation-sidecar-empty:<key>`); a fully suppressed or genuinely empty option set validly
+  ships `[]`.
 - **Arithmetic** — every `calc:` assertion recomputes (integers exact; non-integers within `1e-4`
   relative tolerance); a claim whose assertion does not hold, or a derived claim with no assertion,
   is a finding against the report. Independent validation owns whether the operands belong to the
@@ -116,3 +129,13 @@ Given a candidate report and the artifacts, independently verify:
 
 Emit `PASS` only when every rule holds. On FAIL, name the section, the finding key, and the rule
 violated. Never launch a workflow.
+
+## Engineering failure clusters (task 1622)
+
+`history analyze` emits an additive top-level `failureClusters[]` (workflow runs, action runs, native
+rule evaluations and tool calls) with canonical keys and typed evidence refs. In `enrich`, prefer
+these verifier-grounded clusters over inferred patterns: cite the canonical cluster key and anchor the
+artifact as `.spur/run/<runId>-history-anatomy-current.json#failureClusters/<key>` when a cluster
+drives a finding or a remediation option, and carry the cluster's failing run ids (never guessed from
+prose) into the sidecar's `evidenceRef`. A `failure-clusters` warning means a source was missing or
+capped — state it as a telemetry gap, never as zero failures.

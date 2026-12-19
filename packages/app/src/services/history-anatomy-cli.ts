@@ -33,6 +33,16 @@ function parseFlags(args: string[]): Record<string, string | undefined> {
     return out;
 }
 
+/** Read a JSON file if the flag names one; a missing file or malformed JSON reads as absent. */
+function readJsonOptional(path: string | undefined): unknown {
+    if (path === undefined || path === '') return undefined;
+    try {
+        return JSON.parse(readFileSync(path, 'utf8'));
+    } catch {
+        return undefined;
+    }
+}
+
 /** Host facts the CLI adapter supplies; every field has a test-friendly default. */
 export interface HistoryAnatomyCliDeps {
     /**
@@ -96,9 +106,19 @@ export function runCacheCli(argv: string[], deps: HistoryAnatomyCliDeps = {}): c
         }
         case 'check': {
             if (a === undefined) {
-                return { exitCode: 1, stdout: '', stderr: 'usage: spur history anatomy-check <report.md>\n' };
+                return {
+                    exitCode: 1,
+                    stdout: '',
+                    stderr: 'usage: spur history anatomy-check <report.md> [--proposals <path>] [--sim-memory <path>]\n',
+                };
             }
-            const result = core.checkReportStructure(readFileSync(a, 'utf8'));
+            // 1620 R3: the optional sidecar/SIM evidence scopes the empty-sidecar guard; an absent,
+            // malformed or non-array file reads as no evidence (never a blocking finding).
+            const f = parseFlags(argv.slice(1));
+            const result = core.checkReportStructure(readFileSync(a, 'utf8'), {
+                proposals: readJsonOptional(f.proposals),
+                simMemory: readJsonOptional(f['sim-memory']) as core.SimMemorySnapshot | undefined,
+            });
             const stdout = `${result.ok ? 'PASS' : 'FAIL'}\n${result.problems.map((p) => `- ${p}\n`).join('')}`;
             return { exitCode: result.ok ? 0 : 1, stdout, stderr: '' };
         }

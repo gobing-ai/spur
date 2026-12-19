@@ -239,10 +239,10 @@ states:
       - kind: shell
         options:
           # Active queued proposal keys so enrichment reuses stable findingKey values for recurring issues.
+          # 1620 R3: --limit 1000 (the verb defaults to 100) and a bounded-snapshot marker when the
+          # page reaches the cap, so a bounded read is never mistaken for an empty queue.
           command: >-
-            ( $spurBin workflow proposals --status queued --json > .spur/run/$__runId-active-proposals.json 2>/dev/null
-            && grep -q '^\[' .spur/run/$__runId-active-proposals.json )
-            || printf '%s\n' '[]' > .spur/run/$__runId-active-proposals.json
+            rm -f .spur/run/$__runId-proposals-snapshot-bounded.txt; ( $spurBin workflow proposals --status queued --limit 1000 --json > .spur/run/$__runId-active-proposals.json 2>/dev/null && grep -q '^\[' .spur/run/$__runId-active-proposals.json ) || printf '%s\n' '[]' > .spur/run/$__runId-active-proposals.json; [ "$(jq 'length' .spur/run/$__runId-active-proposals.json 2>/dev/null || echo 0)" -ge 1000 ] && printf 'bounded\n' > .spur/run/$__runId-proposals-snapshot-bounded.txt || true
           # The ingest is inside publish, not here: a sidecar that fails validation must never
           # fail the report (AC5).
       - kind: shell
@@ -252,7 +252,7 @@ states:
       - kind: agent.run
         options:
           agent: ${vars.agent}
-          input: "Run sp:history-anatomy enrich: given .spur/run/${vars.__runId}-history-anatomy-current.json and -baseline.json, write the complete 12-section report (carrying Scope and provenance, Executive summary, Telemetry gaps, Report-only advisories, Evidence ledger from the artifacts plus the model-authored sections) to .spur/run/${vars.__runId}-candidate.md per ${vars.skillDir}/references/report-contract.md and ${vars.skillDir}/references/operations.md (read those exact paths directly; never run find / or search the filesystem). Read .spur/run/${vars.__runId}-sim-memory.json and -active-proposals.json first: never re-propose a cooled-down or previously failed remediation without a distinct new hypothesis, and reuse active findingKeys. Also write .spur/run/${vars.__runId}-anatomy-proposals.json — one evolutionProposalInputSchema item per remediation option with a stable finding key (source \"history-anatomy\"), or []. Never launch a workflow."
+          input: "Run sp:history-anatomy enrich: given .spur/run/${vars.__runId}-history-anatomy-current.json and -baseline.json, write the complete 12-section report (carrying Scope and provenance, Executive summary, Telemetry gaps, Report-only advisories, Evidence ledger from the artifacts plus the model-authored sections) to .spur/run/${vars.__runId}-candidate.md per ${vars.skillDir}/references/report-contract.md and ${vars.skillDir}/references/operations.md (read those exact paths directly; never run find / or search the filesystem). Read .spur/run/${vars.__runId}-sim-memory.json and -active-proposals.json (a `-proposals-snapshot-bounded.txt` marker means bounded): never re-propose a cooled-down or failed remediation without a distinct new hypothesis; reuse active findingKeys. Also write .spur/run/${vars.__runId}-anatomy-proposals.json — one evolutionProposalInputSchema item per keyed remediation option with a stable finding key (source \"history-anatomy\"), or []. Never launch a workflow."
           # Declared Layer-1 role (0538 R2): enrichment is model judgment.
           role: reviewer
           # The report half is the enforced completion artifact; the proposal sidecar is a
@@ -287,7 +287,7 @@ states:
         options:
           id: anatomy-check
           executable: "${vars.spurBin}"
-          args: ["--no-logo", "history", "anatomy-check", ".spur/run/${vars.__runId}-candidate.md"]
+          args: ["--no-logo", "history", "anatomy-check", ".spur/run/${vars.__runId}-candidate.md", "--proposals", ".spur/run/${vars.__runId}-anatomy-proposals.json", "--sim-memory", ".spur/run/${vars.__runId}-sim-memory.json"]
           resultFile: .spur/run/${vars.__runId}-anatomy-check.status
           logFile: .spur/run/${vars.__runId}-anatomy-check.log
           softFail: true
@@ -397,10 +397,13 @@ states:
       - kind: agent.run
         options:
           agent: ${vars.agent}
-          input: "Repair .spur/run/${vars.__runId}-candidate.md in place. Read its structure-gate findings at .spur/run/${vars.__runId}-anatomy-check.log, optional validation notes, ${vars.skillDir}/references/report-contract.md, and the ${vars.skillDir}/references/operations.md validate rubric (read those exact paths directly; never run find / or search the filesystem); fix every violation. Use a backticked `.md`/`.ts`/`.json` path or a `path:line` anchor, never `current #/...`; remove placeholders and empty rows; restore the twelve-section order; ensure every problem and positive finding carries the full field set; verify every quantitative claim (counts, durations, percentages, distributions) and every current/baseline full-digest match against .spur/run/${vars.__runId}-history-anatomy-current.json and -baseline.json. Overwrite only the candidate; never launch a workflow."
+          input: "Repair .spur/run/${vars.__runId}-candidate.md in place from its structure-gate findings at .spur/run/${vars.__runId}-anatomy-check.log, optional validation notes, ${vars.skillDir}/references/report-contract.md and operations.md validate rubric (read those exact paths directly; never run find /). Fix every violation: use a backticked `.md`/`.ts`/`.json` path or a `path:line` anchor, never `current #/...`; no placeholders; twelve-section order; ensure every problem and positive finding carries the full field set; verify every quantitative claim (counts, durations, percentages, distributions) and every current/baseline full-digest match against .spur/run/${vars.__runId}-history-anatomy-current.json and -baseline.json. If the gate reports remediation-sidecar-empty, also write the sibling .spur/run/${vars.__runId}-anatomy-proposals.json with one evolutionProposalInputSchema item per eligible keyed option — the only other permitted path. Never launch a workflow."
           # Declared Layer-1 role (0538 R2): repair reuses enrich-class judgment.
           role: reviewer
           expectFile: .spur/run/${vars.__runId}-candidate.md
+          expectFiles:
+            - .spur/run/${vars.__runId}-candidate.md
+            - .spur/run/${vars.__runId}-anatomy-proposals.json
           inputs:
             - path: .spur/run/${vars.__runId}-anatomy-check.log
               kind: artifact
@@ -409,7 +412,7 @@ states:
         options:
           id: correct-clean
           executable: "${vars.spurBin}"
-          args: ["--no-logo", "history", "anatomy-assert-clean", "--baseline", ".spur/run/${vars.__runId}-baseline-correct.txt", "--expect", ".spur/run/${vars.__runId}-candidate.md"]
+          args: ["--no-logo", "history", "anatomy-assert-clean", "--baseline", ".spur/run/${vars.__runId}-baseline-correct.txt", "--expect", ".spur/run/${vars.__runId}-candidate.md", "--expect", ".spur/run/${vars.__runId}-anatomy-proposals.json"]
           resultFile: .spur/run/${vars.__runId}-correct-clean.status
           softFail: false
           timeoutMs: 120000
@@ -482,6 +485,13 @@ states:
             [ -f .spur/run/$__runId-anatomy-proposals.json ] || exit 0;
             $spurBin workflow proposal-ingest --file .spur/run/$__runId-anatomy-proposals.json --json
             || echo "proposal ingest failed" >&2
+      # 1621 R4: deterministic daily observation + 7-day recurrence attribution, after
+      # publication (also on the cache-hit path). Advisory by construction: a missing table,
+      # unmatched proposal or incomplete window is a typed diagnostic, never a publication gate.
+      - kind: evolution.daily-attribution
+        options:
+          reportPath: "${vars.targetPath}"
+          runId: "${vars.__runId}"
       # 1606 R3: the published report and its provenance are the run's declarable artifacts.
       - kind: run.artifact
         options:
