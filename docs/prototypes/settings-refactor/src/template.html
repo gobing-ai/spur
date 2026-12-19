@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Spur Settings Module — Refactor Prototype (daisyUI 5 + Tailwind v4)</title>
+<style>
+/*__COMPILED_CSS__*/
+
+/* Prototype-only refinements layered strictly inside .settings */
+html, body {
+  min-height: 100%;
+  font-family: var(--font-family-spur, "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif);
+}
+body {
+  background-color: var(--color-spur-bg);
+  color: var(--color-spur-text);
+}
+.mono-code {
+  font-family: "JetBrains Mono", "SF Mono", Menlo, Consolas, ui-monospace, monospace;
+}
+.yaml-key { color: #828fff; }
+[data-theme="light"] .yaml-key { color: #4f46e5; }
+.yaml-str { color: #86efac; }
+[data-theme="light"] .yaml-str { color: #15803d; }
+.yaml-num { color: #fcd34d; }
+[data-theme="light"] .yaml-num { color: #b45309; }
+.yaml-comment { color: #64748b; font-style: italic; }
+.yaml-var { background: rgba(94, 106, 210, 0.22); color: #c7d2fe; padding: 0 4px; border-radius: 4px; }
+[data-theme="light"] .yaml-var { background: rgba(94, 106, 210, 0.14); color: #3730a3; }
+</style>
+</head>
+<body class="min-h-screen antialiased">
+  <!-- Compact Prototype Context Bar (not part of production ModuleShell) -->
+  <div class="border-b border-base-content/10 bg-base-300/60 px-4 py-2 text-xs">
+    <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="badge badge-sm badge-warning font-semibold gap-1">
+          <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+          Static Prototype
+        </span>
+        <span class="text-base-content/70">
+          Isolated confirmation mockup · Exact repo stack (<code class="mono-code text-base-content">tailwindcss@4.3.2</code> + <code class="mono-code text-base-content">daisyui@5.0.29</code> + <code class="mono-code text-base-content">DESIGN.md</code> tokens)
+        </span>
+      </div>
+      <div class="flex items-center gap-3">
+        <span class="hidden sm:inline-flex items-center gap-1.5 text-base-content/60 mono-code">
+          <span class="w-2 h-2 rounded-full bg-success"></span>
+          spur-new · main · v0.9.4
+        </span>
+        <button
+          id="theme-toggle"
+          type="button"
+          class="btn btn-xs btn-ghost border border-base-content/15 gap-1.5"
+          aria-label="Toggle dark and light theme"
+        >
+          <span id="theme-toggle-icon" aria-hidden="true"></span>
+          <span id="theme-toggle-label">Light Mode</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Production ModuleShell (.settings scoped DESIGN.md ladder) -->
+  <div class="settings min-h-[calc(100vh-41px)] bg-spur-bg text-spur-text">
+    <div class="flex flex-col gap-4 p-4 max-w-[1600px] mx-auto w-full" data-settings-shell>
+
+      <!-- Single-Row ModuleHeader (ADR-081 / module-kit) -->
+      <header class="flex flex-wrap items-center justify-between gap-4 border-b border-base-content/10 pb-3 shrink-0">
+        <div class="flex items-center gap-3">
+          <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-spur-surface-2 border border-spur-border text-spur-accent" aria-hidden="true">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          </div>
+          <div>
+            <h1 class="text-xl font-bold tracking-tight leading-tight">Settings</h1>
+            <p class="text-xs text-base-content/60">System overview, noun health, layered configs, decision catalogs, agents, and workflows</p>
+          </div>
+        </div>
+
+        <!-- ModuleTabs strip (role="tablist", roving arrow-key nav) -->
+        <div
+          id="settings-tablist"
+          role="tablist"
+          aria-label="Settings tabs"
+          class="flex flex-wrap items-center gap-1 bg-base-300 p-1 rounded-xl border border-base-content/10"
+        ></div>
+      </header>
+
+      <!-- Active Tab Panel -->
+      <main id="settings-panel-container" class="flex-1 min-h-0" aria-live="polite"></main>
+    </div>
+  </div>
+
+  <!-- Shared Modal for JSON / YAML Inspection -->
+  <dialog id="inspect-modal" class="modal">
+    <div class="modal-box max-w-4xl bg-spur-surface border border-spur-border text-spur-text p-0 overflow-hidden">
+      <div class="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-spur-border bg-spur-surface-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h3 id="modal-title" class="text-sm font-semibold truncate">Inspect Payload</h3>
+            <span id="modal-badge" class="badge badge-xs badge-ghost mono-code"></span>
+          </div>
+          <p id="modal-subtitle" class="text-xs text-base-content/60 mono-code truncate mt-0.5"></p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="modal-copy-btn" type="button" class="btn btn-xs btn-ghost border border-spur-border">Copy</button>
+          <form method="dialog">
+            <button type="submit" class="btn btn-xs btn-ghost" aria-label="Close modal">✕</button>
+          </form>
+        </div>
+      </div>
+      <div class="p-4 max-h-[70vh] overflow-auto bg-spur-bg">
+        <pre id="modal-body" class="mono-code text-xs leading-relaxed whitespace-pre-wrap break-words text-spur-text-muted"></pre>
+      </div>
+    </div>
+    <form method="dialog" class="modal-backdrop">
+      <button type="submit">close</button>
+    </form>
+  </dialog>
+
+  <!-- Toast feedback container -->
+  <div id="toast-root" class="toast toast-end toast-bottom z-50 pointer-events-none"></div>
+
+  <script>
+/*__APP_SCRIPT__*/
+  </script>
+</body>
+</html>

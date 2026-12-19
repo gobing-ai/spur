@@ -28,6 +28,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | CLI grammar, initialization, agents, teams and rules | [cli-contracts](design/cli-contracts.md) |
 | dsh (DeepSeek Harness) wrapped-agent shim and Spur wiring (B81) | [dsh-agent-integration](design/dsh-agent-integration.md) |
 | Implemented `self install`/`status` and staged builder tooling absorption (A93) | [concrete-spur-self](design/concrete-spur-self.md) |
+| Proposed Board Settings tabview — General/Status/Config/Decisions over shared readiness collectors (A86) | [board-settings-tabview](design/board-settings-tabview.md) |
 | Implemented downstream-usable absorption of remaining repository scripts (A94) | [downstream-tooling-absorption](design/downstream-tooling-absorption.md) |
 | History CLI and refresh contracts | [history-cli-contracts](design/history-cli-contracts.md) |
 | Feature sync and agent command contracts | [planning-command-contracts](design/planning-command-contracts.md) |

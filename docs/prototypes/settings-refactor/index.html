@@ -1,0 +1,3574 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Spur Settings Module — Refactor Prototype (daisyUI 5 + Tailwind v4)</title>
+<style>
+/*! tailwindcss v4.3.2 | MIT License | https://tailwindcss.com */
+@layer properties;
+@layer theme, base, components, utilities;
+@layer theme {
+  :root, :host {
+    --font-sans: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji",
+      "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+      "Courier New", monospace;
+    --color-black: #000;
+    --spacing: 0.25rem;
+    --container-4xl: 56rem;
+    --text-xs: 0.75rem;
+    --text-xs--line-height: calc(1 / 0.75);
+    --text-sm: 0.875rem;
+    --text-sm--line-height: calc(1.25 / 0.875);
+    --text-xl: 1.25rem;
+    --text-xl--line-height: calc(1.75 / 1.25);
+    --font-weight-medium: 500;
+    --font-weight-semibold: 600;
+    --font-weight-bold: 700;
+    --tracking-tight: -0.025em;
+    --tracking-wide: 0.025em;
+    --leading-tight: 1.25;
+    --leading-relaxed: 1.625;
+    --radius-md: 0.375rem;
+    --radius-lg: 0.5rem;
+    --radius-xl: 0.75rem;
+    --default-font-family: var(--font-sans);
+    --default-mono-font-family: var(--font-mono);
+    --color-spur-bg: #0f1117;
+    --color-spur-surface: #1a1d27;
+    --color-spur-accent: #6366f1;
+    --color-spur-text: #e2e8f0;
+    --color-spur-text-muted: #94a3b8;
+    --color-spur-border: #334155;
+    --color-spur-surface-2: #141516;
+    --color-spur-success: #22c55e;
+    --color-spur-warning: #f59e0b;
+    --color-spur-error: #ef4444;
+    --color-spur-info: #3b82f6;
+    --radius-spur: 0.5rem;
+  }
+}
+@layer base {
+  *, ::after, ::before, ::backdrop, ::file-selector-button {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    border: 0 solid;
+  }
+  html, :host {
+    line-height: 1.5;
+    -webkit-text-size-adjust: 100%;
+    tab-size: 4;
+    font-family: var(--default-font-family, ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji");
+    font-feature-settings: var(--default-font-feature-settings, normal);
+    font-variation-settings: var(--default-font-variation-settings, normal);
+    -webkit-tap-highlight-color: transparent;
+  }
+  hr {
+    height: 0;
+    color: inherit;
+    border-top-width: 1px;
+  }
+  abbr:where([title]) {
+    -webkit-text-decoration: underline dotted;
+    text-decoration: underline dotted;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    font-size: inherit;
+    font-weight: inherit;
+  }
+  a {
+    color: inherit;
+    -webkit-text-decoration: inherit;
+    text-decoration: inherit;
+  }
+  b, strong {
+    font-weight: bolder;
+  }
+  code, kbd, samp, pre {
+    font-family: var(--default-mono-font-family, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace);
+    font-feature-settings: var(--default-mono-font-feature-settings, normal);
+    font-variation-settings: var(--default-mono-font-variation-settings, normal);
+    font-size: 1em;
+  }
+  small {
+    font-size: 80%;
+  }
+  sub, sup {
+    font-size: 75%;
+    line-height: 0;
+    position: relative;
+    vertical-align: baseline;
+  }
+  sub {
+    bottom: -0.25em;
+  }
+  sup {
+    top: -0.5em;
+  }
+  table {
+    text-indent: 0;
+    border-color: inherit;
+    border-collapse: collapse;
+  }
+  :-moz-focusring {
+    outline: auto;
+  }
+  progress {
+    vertical-align: baseline;
+  }
+  summary {
+    display: list-item;
+  }
+  ol, ul, menu {
+    list-style: none;
+  }
+  img, svg, video, canvas, audio, iframe, embed, object {
+    display: block;
+    vertical-align: middle;
+  }
+  img, video {
+    max-width: 100%;
+    height: auto;
+  }
+  button, input, select, optgroup, textarea, ::file-selector-button {
+    font: inherit;
+    font-feature-settings: inherit;
+    font-variation-settings: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    border-radius: 0;
+    background-color: transparent;
+    opacity: 1;
+  }
+  :where(select:is([multiple], [size])) optgroup {
+    font-weight: bolder;
+  }
+  :where(select:is([multiple], [size])) optgroup option {
+    padding-inline-start: 20px;
+  }
+  ::file-selector-button {
+    margin-inline-end: 4px;
+  }
+  ::placeholder {
+    opacity: 1;
+  }
+  @supports (not (-webkit-appearance: -apple-pay-button))  or (contain-intrinsic-size: 1px) {
+    ::placeholder {
+      color: currentcolor;
+      @supports (color: color-mix(in lab, red, red)) {
+        color: color-mix(in oklab, currentcolor 50%, transparent);
+      }
+    }
+  }
+  textarea {
+    resize: vertical;
+  }
+  ::-webkit-search-decoration {
+    -webkit-appearance: none;
+  }
+  ::-webkit-date-and-time-value {
+    min-height: 1lh;
+    text-align: inherit;
+  }
+  ::-webkit-datetime-edit {
+    display: inline-flex;
+  }
+  ::-webkit-datetime-edit-fields-wrapper {
+    padding: 0;
+  }
+  ::-webkit-datetime-edit, ::-webkit-datetime-edit-year-field, ::-webkit-datetime-edit-month-field, ::-webkit-datetime-edit-day-field, ::-webkit-datetime-edit-hour-field, ::-webkit-datetime-edit-minute-field, ::-webkit-datetime-edit-second-field, ::-webkit-datetime-edit-millisecond-field, ::-webkit-datetime-edit-meridiem-field {
+    padding-block: 0;
+  }
+  ::-webkit-calendar-picker-indicator {
+    line-height: 1;
+  }
+  :-moz-ui-invalid {
+    box-shadow: none;
+  }
+  button, input:where([type="button"], [type="reset"], [type="submit"]), ::file-selector-button {
+    appearance: button;
+  }
+  ::-webkit-inner-spin-button, ::-webkit-outer-spin-button {
+    height: auto;
+  }
+  [hidden]:where(:not([hidden="until-found"])) {
+    display: none !important;
+  }
+}
+@layer utilities {
+  .modal {
+    pointer-events: none;
+    visibility: hidden;
+    position: fixed;
+    inset: calc(0.25rem * 0);
+    margin: calc(0.25rem * 0);
+    display: grid;
+    height: 100%;
+    max-height: none;
+    width: 100%;
+    max-width: none;
+    align-items: center;
+    justify-items: center;
+    background-color: transparent;
+    padding: calc(0.25rem * 0);
+    color: inherit;
+    overflow-x: hidden;
+    transition: translate 0.3s ease-out, visibility 0.3s allow-discrete, background-color 0.3s ease-out, opacity 0.1s ease-out;
+    overflow-y: hidden;
+    overscroll-behavior: contain;
+    z-index: 999;
+    &::backdrop {
+      display: none;
+    }
+    &.modal-open, &[open], &:target {
+      pointer-events: auto;
+      visibility: visible;
+      opacity: 100%;
+      background-color: oklch(0% 0 0/ 0.4);
+      .modal-box {
+        translate: 0 0;
+        scale: 1;
+        opacity: 1;
+      }
+    }
+    @starting-style {
+      &.modal-open, &[open], &:target {
+        visibility: hidden;
+        opacity: 0%;
+      }
+    }
+  }
+  .tab {
+    position: relative;
+    display: inline-flex;
+    cursor: pointer;
+    appearance: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    webkit-user-select: none;
+    user-select: none;
+    &:hover {
+      @media (hover: hover) {
+        color: var(--color-base-content);
+      }
+    }
+    --tab-p: 1rem;
+    --tab-bg: var(--color-base-100);
+    --tab-border-color: var(--color-base-300);
+    --tab-radius-ss: 0;
+    --tab-radius-se: 0;
+    --tab-radius-es: 0;
+    --tab-radius-ee: 0;
+    --tab-order: 0;
+    --tab-radius-min: calc(0.75rem - var(--border));
+    border-color: #0000;
+    order: var(--tab-order);
+    height: calc(var(--size-field, 0.25rem) * 10);
+    font-size: 0.875rem;
+    padding-inline-start: var(--tab-p);
+    padding-inline-end: var(--tab-p);
+    &:is(input[type="radio"]) {
+      min-width: fit-content;
+      &:after {
+        content: attr(aria-label);
+      }
+    }
+    &:is(label) {
+      position: relative;
+      input {
+        position: absolute;
+        inset: calc(0.25rem * 0);
+        cursor: pointer;
+        appearance: none;
+        opacity: 0%;
+      }
+    }
+    &:checked, &:is(label:has(:checked)), &:is(.tab-active, [aria-selected="true"]) {
+      & + .tab-content {
+        display: block;
+        height: 100%;
+      }
+    }
+    &:not(:checked, label:has(:checked), :hover, .tab-active, [aria-selected="true"]) {
+      color: var(--color-base-content);
+      @supports (color: color-mix(in lab, red, red)) {
+        color: color-mix(in oklab, var(--color-base-content) 50%, transparent);
+      }
+    }
+    &:not(input):empty {
+      flex-grow: 1;
+      cursor: default;
+    }
+    &:focus {
+      --tw-outline-style: none;
+      outline-style: none;
+      @media (forced-colors: active) {
+        outline: 2px solid transparent;
+        outline-offset: 2px;
+      }
+    }
+    &:focus-visible, &:is(label:has(:checked:focus-visible)) {
+      outline: 2px solid currentColor;
+      outline-offset: -5px;
+    }
+    &[disabled] {
+      pointer-events: none;
+      opacity: 40%;
+    }
+  }
+  .menu {
+    display: flex;
+    width: fit-content;
+    flex-direction: column;
+    flex-wrap: wrap;
+    padding: calc(0.25rem * 2);
+    --menu-active-fg: var(--color-neutral-content);
+    --menu-active-bg: var(--color-neutral);
+    font-size: 0.875rem;
+    :where(li ul) {
+      position: relative;
+      margin-inline-start: calc(0.25rem * 4);
+      padding-inline-start: calc(0.25rem * 2);
+      white-space: nowrap;
+      &:before {
+        position: absolute;
+        inset-inline-start: calc(0.25rem * 0);
+        top: calc(0.25rem * 3);
+        bottom: calc(0.25rem * 3);
+        background-color: var(--color-base-content);
+        opacity: 10%;
+        width: var(--border);
+        content: "";
+      }
+    }
+    :where(li > .menu-dropdown:not(.menu-dropdown-show)) {
+      display: none;
+    }
+    :where(li:not(.menu-title) > *:not(ul, details, .menu-title, .btn)), :where(li:not(.menu-title) > details > summary:not(.menu-title)) {
+      display: grid;
+      grid-auto-flow: column;
+      align-content: flex-start;
+      align-items: center;
+      gap: calc(0.25rem * 2);
+      border-radius: var(--radius-field);
+      padding-inline: calc(0.25rem * 3);
+      padding-block: calc(0.25rem * 1.5);
+      text-align: start;
+      transition-property: color, background-color, box-shadow;
+      transition-duration: 0.2s;
+      transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
+      grid-auto-columns: minmax(auto, max-content) auto max-content;
+      text-wrap: balance;
+      user-select: none;
+    }
+    :where(li > details > summary) {
+      --tw-outline-style: none;
+      outline-style: none;
+      @media (forced-colors: active) {
+        outline: 2px solid transparent;
+        outline-offset: 2px;
+      }
+      &::-webkit-details-marker {
+        display: none;
+      }
+    }
+    :where(li > details > summary), :where(li > .menu-dropdown-toggle) {
+      &:after {
+        justify-self: flex-end;
+        display: block;
+        height: 0.375rem;
+        width: 0.375rem;
+        rotate: -135deg;
+        translate: 0 -1px;
+        transition-property: rotate, translate;
+        transition-duration: 0.2s;
+        content: "";
+        transform-origin: 50% 50%;
+        box-shadow: 2px 2px inset;
+        pointer-events: none;
+      }
+    }
+    :where(li > details[open] > summary):after, :where(li > .menu-dropdown-toggle.menu-dropdown-show):after {
+      rotate: 45deg;
+      translate: 0 1px;
+    }
+    :where(li:not(.menu-title, .disabled) > *:not(ul, details, .menu-title), li:not(.menu-title, .disabled) > details > summary:not(.menu-title) ):not(.menu-active, :active, .btn) {
+      &.menu-focus, &:focus-visible {
+        cursor: pointer;
+        background-color: var(--color-base-content);
+        @supports (color: color-mix(in lab, red, red)) {
+          background-color: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+        }
+        color: var(--color-base-content);
+        --tw-outline-style: none;
+        outline-style: none;
+        @media (forced-colors: active) {
+          outline: 2px solid transparent;
+          outline-offset: 2px;
+        }
+      }
+    }
+    :where(li:not(.menu-title, .disabled) > *:not(ul, details, .menu-title):not(.menu-active, :active, .btn):hover, li:not(.menu-title, .disabled) > details > summary:not(.menu-title):not(.menu-active, :active, .btn):hover ) {
+      cursor: pointer;
+      background-color: var(--color-base-content);
+      @supports (color: color-mix(in lab, red, red)) {
+        background-color: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+      }
+      --tw-outline-style: none;
+      outline-style: none;
+      @media (forced-colors: active) {
+        outline: 2px solid transparent;
+        outline-offset: 2px;
+      }
+      box-shadow: 0 1px oklch(0% 0 0 / 0.01) inset, 0 -1px oklch(100% 0 0 / 0.01) inset;
+    }
+    :where(li:empty) {
+      background-color: var(--color-base-content);
+      opacity: 10%;
+      margin: 0.5rem 1rem;
+      height: 1px;
+    }
+    :where(li) {
+      position: relative;
+      display: flex;
+      flex-shrink: 0;
+      flex-direction: column;
+      flex-wrap: wrap;
+      align-items: stretch;
+      .badge {
+        justify-self: flex-end;
+      }
+      & > *:not(ul, .menu-title, details, .btn):active, & > *:not(ul, .menu-title, details, .btn).menu-active, & > details > summary:active {
+        --tw-outline-style: none;
+        outline-style: none;
+        @media (forced-colors: active) {
+          outline: 2px solid transparent;
+          outline-offset: 2px;
+        }
+        color: var(--menu-active-fg);
+        background-color: var(--menu-active-bg);
+        background-size: auto, calc(var(--noise) * 100%);
+        background-image: none, var(--fx-noise);
+        &:not(&:active) {
+          box-shadow: 0 2px calc(var(--depth) * 3px) -2px var(--menu-active-bg);
+        }
+      }
+      &.menu-disabled {
+        pointer-events: none;
+        color: var(--color-base-content);
+        @supports (color: color-mix(in lab, red, red)) {
+          color: color-mix(in oklab, var(--color-base-content) 20%, transparent);
+        }
+      }
+    }
+    .dropdown:focus-within {
+      .menu-dropdown-toggle:after {
+        rotate: 45deg;
+        translate: 0 1px;
+      }
+    }
+    .dropdown-content {
+      margin-top: calc(0.25rem * 2);
+      padding: calc(0.25rem * 2);
+      &:before {
+        display: none;
+      }
+    }
+  }
+  .collapse-arrow {
+     > .collapse-title:after {
+      position: absolute;
+      display: block;
+      height: 0.5rem;
+      width: 0.5rem;
+      transform: translateY(-100%) rotate(45deg);
+      transition-property: all;
+      transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+      transition-duration: 0.2s;
+      top: 1.9rem;
+      inset-inline-end: 1.4rem;
+      content: "";
+      transform-origin: 75% 75%;
+      box-shadow: 2px 2px;
+      pointer-events: none;
+    }
+  }
+  .btn {
+    :where(&) {
+      width: unset;
+    }
+    display: inline-flex;
+    flex-shrink: 0;
+    cursor: pointer;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: center;
+    gap: calc(0.25rem * 1.5);
+    text-align: center;
+    vertical-align: middle;
+    outline-offset: 2px;
+    webkit-user-select: none;
+    user-select: none;
+    padding-inline: var(--btn-p);
+    color: var(--btn-fg);
+    --tw-prose-links: var(--btn-fg);
+    height: var(--size);
+    font-size: var(--fontsize, 0.875rem);
+    font-weight: 600;
+    outline-color: var(--btn-color, var(--color-base-content));
+    transition-property: color, background-color, border-color, box-shadow;
+    transition-timing-function: cubic-bezier(0, 0, 0.2, 1);
+    transition-duration: 0.2s;
+    border-start-start-radius: var(--join-ss, var(--radius-field));
+    border-start-end-radius: var(--join-se, var(--radius-field));
+    border-end-start-radius: var(--join-es, var(--radius-field));
+    border-end-end-radius: var(--join-ee, var(--radius-field));
+    background-color: var(--btn-bg);
+    background-size: auto, calc(var(--noise) * 100%);
+    background-image: none, var(--btn-noise);
+    border-width: var(--border);
+    border-style: solid;
+    border-color: var(--btn-border);
+    text-shadow: 0 0.5px oklch(100% 0 0 / calc(var(--depth) * 0.15));
+    box-shadow: 0 0.5px 0 0.5px oklch(100% 0 0 / calc(var(--depth) * 6%)) inset, var(--btn-shadow);
+    --size: calc(var(--size-field, 0.25rem) * 10);
+    --btn-bg: var(--btn-color, var(--color-base-200));
+    --btn-fg: var(--color-base-content);
+    --btn-p: 1rem;
+    --btn-border: var(--btn-bg);
+    @supports (color: color-mix(in lab, red, red)) {
+      --btn-border: color-mix(in oklab, var(--btn-bg), #000 calc(var(--depth) * 5%));
+    }
+    --btn-shadow: 0 3px 2px -2px var(--btn-bg),
+    0 4px 3px -2px var(--btn-bg);
+    @supports (color: color-mix(in lab, red, red)) {
+      --btn-shadow: 0 3px 2px -2px color-mix(in oklab, var(--btn-bg) calc(var(--depth) * 30%), #0000),
+    0 4px 3px -2px color-mix(in oklab, var(--btn-bg) calc(var(--depth) * 30%), #0000);
+    }
+    --btn-noise: var(--fx-noise);
+    .prose & {
+      text-decoration-line: none;
+    }
+    @media (hover: hover) {
+      &:hover {
+        --btn-bg: var(--btn-color, var(--color-base-200));
+        @supports (color: color-mix(in lab, red, red)) {
+          --btn-bg: color-mix(in oklab, var(--btn-color, var(--color-base-200)), #000 7%);
+        }
+      }
+    }
+    &:focus-visible {
+      outline-width: 2px;
+      outline-style: solid;
+      isolation: isolate;
+    }
+    &:active:not(.btn-active) {
+      translate: 0 0.5px;
+      --btn-bg: var(--btn-color, var(--color-base-200));
+      @supports (color: color-mix(in lab, red, red)) {
+        --btn-bg: color-mix(in oklab, var(--btn-color, var(--color-base-200)), #000 5%);
+      }
+      --btn-border: var(--btn-color, var(--color-base-200));
+      @supports (color: color-mix(in lab, red, red)) {
+        --btn-border: color-mix(in oklab, var(--btn-color, var(--color-base-200)), #000 7%);
+      }
+      --btn-shadow: 0 0 0 0 oklch(0% 0 0/0), 0 0 0 0 oklch(0% 0 0/0);
+    }
+    &:is(:disabled, [disabled], .btn-disabled) {
+      &:not(.btn-link, .btn-ghost) {
+        background-color: var(--color-base-content);
+        @supports (color: color-mix(in lab, red, red)) {
+          background-color: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+        }
+        box-shadow: none;
+      }
+      pointer-events: none;
+      --btn-border: #0000;
+      --btn-noise: none;
+      --btn-fg: var(--color-base-content);
+      @supports (color: color-mix(in lab, red, red)) {
+        --btn-fg: color-mix(in oklch, var(--color-base-content) 20%, #0000);
+      }
+      @media (hover: hover) {
+        &:hover {
+          pointer-events: none;
+          background-color: var(--color-neutral);
+          @supports (color: color-mix(in lab, red, red)) {
+            background-color: color-mix(in oklab, var(--color-neutral) 20%, transparent);
+          }
+          --btn-border: #0000;
+          --btn-fg: var(--color-base-content);
+          @supports (color: color-mix(in lab, red, red)) {
+            --btn-fg: color-mix(in oklch, var(--color-base-content) 20%, #0000);
+          }
+        }
+      }
+    }
+    &:is(input[type="checkbox"], input[type="radio"]) {
+      appearance: none;
+      &::after {
+        content: attr(aria-label);
+      }
+    }
+    &:where(input:checked:not(.filter .btn)) {
+      --btn-color: var(--color-primary);
+      --btn-fg: var(--color-primary-content);
+      isolation: isolate;
+    }
+  }
+  .pointer-events-auto {
+    pointer-events: auto;
+  }
+  .pointer-events-none {
+    pointer-events: none;
+  }
+  .collapse {
+    &:not(td, tr, colgroup) {
+      visibility: visible;
+    }
+    position: relative;
+    display: grid;
+    overflow: hidden;
+    border-radius: var(--radius-box, 1rem);
+    width: 100%;
+    grid-template-rows: max-content 0fr;
+    transition: grid-template-rows 0.2s;
+    isolation: isolate;
+     > input:is([type="checkbox"], [type="radio"]) {
+      grid-column-start: 1;
+      grid-row-start: 1;
+      appearance: none;
+      opacity: 0;
+      z-index: 1;
+      width: 100%;
+      padding: 1rem;
+      padding-inline-end: 3rem;
+      min-height: 3.75rem;
+      transition: background-color 0.2s ease-out;
+    }
+    &:is([open], :focus:not(.collapse-close)), &:not(.collapse-close):has( > input:is([type="checkbox"], [type="radio"]):checked) {
+      grid-template-rows: max-content 1fr;
+    }
+    &:is([open], :focus:not(.collapse-close)) > .collapse-content, &:not(.collapse-close) > :where(input:is([type="checkbox"], [type="radio"]):checked ~ .collapse-content) {
+      visibility: visible;
+      min-height: fit-content;
+    }
+    &:focus-visible, &:has( > input:is([type="checkbox"], [type="radio"]):focus-visible) {
+      outline-color: var(--color-base-content);
+      outline-style: solid;
+      outline-width: 2px;
+      outline-offset: 2px;
+    }
+    &:not(.collapse-close) {
+       > input[type="checkbox"],  > input[type="radio"]:not(:checked),  > .collapse-title {
+        cursor: pointer;
+      }
+    }
+    &:focus:not(.collapse-close, .collapse[open]) > .collapse-title {
+      cursor: unset;
+    }
+    &:is([open], :focus:not(.collapse-close)) > :where(.collapse-content), &:not(.collapse-close) > :where(input:is([type="checkbox"], [type="radio"]):checked ~ .collapse-content) {
+      padding-bottom: 1rem;
+      transition: padding 0.2s ease-out, background-color 0.2s ease-out;
+    }
+    &:is([open]) {
+      &.collapse-arrow {
+         > .collapse-title:after {
+          transform: translateY(-50%) rotate(225deg);
+        }
+      }
+    }
+    &.collapse-open {
+      &.collapse-arrow {
+         > .collapse-title:after {
+          transform: translateY(-50%) rotate(225deg);
+        }
+      }
+      &.collapse-plus {
+         > .collapse-title:after {
+          content: "−";
+        }
+      }
+    }
+    &.collapse-arrow:focus:not(.collapse-close) {
+       > .collapse-title:after {
+        transform: translateY(-50%) rotate(225deg);
+      }
+    }
+    &.collapse-arrow:not(.collapse-close) {
+       > input:is([type="checkbox"], [type="radio"]):checked ~ .collapse-title:after {
+        transform: translateY(-50%) rotate(225deg);
+      }
+    }
+    &[open] {
+      &.collapse-plus {
+         > .collapse-title:after {
+          content: "−";
+        }
+      }
+    }
+    &.collapse-plus:focus:not(.collapse-close) {
+       > .collapse-title:after {
+        content: "−";
+      }
+    }
+    &.collapse-plus:not(.collapse-close) {
+       > input:is([type="checkbox"], [type="radio"]):checked ~ .collapse-title:after {
+        content: "−";
+      }
+    }
+    &:is(details) {
+      width: 100%;
+      & summary {
+        position: relative;
+        display: block;
+        &::-webkit-details-marker {
+          display: none;
+        }
+      }
+    }
+    &:is(details) summary {
+      outline: none;
+    }
+  }
+  .collapse-content {
+    grid-row-start: 1;
+    visibility: hidden;
+    grid-column-start: 1;
+    grid-row-start: 2;
+    min-height: 0;
+    padding-left: 1rem;
+    padding-right: 1rem;
+    cursor: unset;
+    transition: visibility 0.2s, padding 0.2s ease-out, background-color 0.2s ease-out;
+  }
+  .collapse {
+    visibility: collapse;
+  }
+  .list {
+    display: flex;
+    flex-direction: column;
+    font-size: 0.875rem;
+    :where(.list-row) {
+      --list-grid-cols: minmax(0, auto) 1fr;
+      position: relative;
+      display: grid;
+      grid-auto-flow: column;
+      gap: calc(0.25rem * 4);
+      border-radius: var(--radius-box);
+      padding: calc(0.25rem * 4);
+      word-break: break-word;
+      grid-template-columns: var(--list-grid-cols);
+      &:has(.list-col-grow:nth-child(1)) {
+        --list-grid-cols: 1fr;
+      }
+      &:has(.list-col-grow:nth-child(2)) {
+        --list-grid-cols: minmax(0, auto) 1fr;
+      }
+      &:has(.list-col-grow:nth-child(3)) {
+        --list-grid-cols: minmax(0, auto) minmax(0, auto) 1fr;
+      }
+      &:has(.list-col-grow:nth-child(4)) {
+        --list-grid-cols: minmax(0, auto) minmax(0, auto) minmax(0, auto) 1fr;
+      }
+      &:has(.list-col-grow:nth-child(5)) {
+        --list-grid-cols: minmax(0, auto) minmax(0, auto) minmax(0, auto) minmax(0, auto) 1fr;
+      }
+      &:has(.list-col-grow:nth-child(6)) {
+        --list-grid-cols: minmax(0, auto) minmax(0, auto) minmax(0, auto) minmax(0, auto)
+        minmax(0, auto) 1fr;
+      }
+      :not(.list-col-wrap) {
+        grid-row-start: 1;
+      }
+    }
+    & > :not(:last-child) {
+      &.list-row, .list-row {
+        &:after {
+          content: "";
+          border-bottom: var(--border) solid;
+          inset-inline: var(--radius-box);
+          position: absolute;
+          bottom: calc(0.25rem * 0);
+          border-color: var(--color-base-content);
+          @supports (color: color-mix(in lab, red, red)) {
+            border-color: color-mix(in oklab, var(--color-base-content) 5%, transparent);
+          }
+        }
+      }
+    }
+  }
+  .toast {
+    position: fixed;
+    inset-inline-start: auto;
+    inset-inline-end: calc(0.25rem * 4);
+    top: auto;
+    bottom: calc(0.25rem * 4);
+    display: flex;
+    flex-direction: column;
+    gap: calc(0.25rem * 2);
+    background-color: transparent;
+    translate: var(--toast-x, 0) var(--toast-y, 0);
+    width: max-content;
+    max-width: calc(100vw - 2rem);
+    & > * {
+      animation: toast 0.25s ease-out;
+    }
+    &:where(.toast-start) {
+      inset-inline-start: calc(0.25rem * 4);
+      inset-inline-end: auto;
+      --toast-x: 0;
+    }
+    &:where(.toast-center) {
+      inset-inline-start: calc(1/2 * 100%);
+      inset-inline-end: calc(1/2 * 100%);
+      --toast-x: -50%;
+    }
+    &:where(.toast-end) {
+      inset-inline-start: auto;
+      inset-inline-end: calc(0.25rem * 4);
+      --toast-x: 0;
+    }
+    &:where(.toast-bottom) {
+      top: auto;
+      bottom: calc(0.25rem * 4);
+      --toast-y: 0;
+    }
+    &:where(.toast-middle) {
+      top: calc(1/2 * 100%);
+      bottom: auto;
+      --toast-y: -50%;
+    }
+    &:where(.toast-top) {
+      top: calc(0.25rem * 4);
+      bottom: auto;
+      --toast-y: 0;
+    }
+  }
+  .toggle {
+    border: var(--border) solid currentColor;
+    color: var(--input-color);
+    position: relative;
+    display: inline-grid;
+    flex-shrink: 0;
+    cursor: pointer;
+    appearance: none;
+    place-content: center;
+    vertical-align: middle;
+    webkit-user-select: none;
+    user-select: none;
+    grid-template-columns: 0fr 1fr 1fr;
+    --radius-selector-max: calc(
+    var(--radius-selector) + var(--radius-selector) + var(--radius-selector)
+  );
+    border-radius: calc( var(--radius-selector) + min(var(--toggle-p), var(--radius-selector-max)) + min(var(--border), var(--radius-selector-max)) );
+    padding: var(--toggle-p);
+    box-shadow: 0 1px currentColor inset;
+    @supports (color: color-mix(in lab, red, red)) {
+      box-shadow: 0 1px color-mix(in oklab, currentColor calc(var(--depth) * 10%), #0000) inset;
+    }
+    transition: color 0.3s, grid-template-columns 0.2s;
+    --input-color: var(--color-base-content);
+    @supports (color: color-mix(in lab, red, red)) {
+      --input-color: color-mix(in oklab, var(--color-base-content) 50%, #0000);
+    }
+    --toggle-p: calc(var(--size) * 0.125);
+    --size: calc(var(--size-selector, 0.25rem) * 6);
+    width: calc((var(--size) * 2) - (var(--border) + var(--toggle-p)) * 2);
+    height: var(--size);
+     > * {
+      z-index: 1;
+      grid-column: span 1 / span 1;
+      grid-column-start: 2;
+      grid-row-start: 1;
+      height: 100%;
+      cursor: pointer;
+      appearance: none;
+      background-color: transparent;
+      padding: calc(0.25rem * 0.5);
+      transition: opacity 0.2s, rotate 0.4s;
+      border: none;
+      &:focus {
+        --tw-outline-style: none;
+        outline-style: none;
+        @media (forced-colors: active) {
+          outline: 2px solid transparent;
+          outline-offset: 2px;
+        }
+      }
+      &:nth-child(2) {
+        color: var(--color-base-100);
+        rotate: 0deg;
+      }
+      &:nth-child(3) {
+        color: var(--color-base-100);
+        opacity: 0%;
+        rotate: -15deg;
+      }
+    }
+    &:has(:checked) {
+       > :nth-child(2) {
+        opacity: 0%;
+        rotate: 15deg;
+      }
+       > :nth-child(3) {
+        opacity: 100%;
+        rotate: 0deg;
+      }
+    }
+    &:before {
+      position: relative;
+      inset-inline-start: calc(0.25rem * 0);
+      grid-column-start: 2;
+      grid-row-start: 1;
+      aspect-ratio: 1 / 1;
+      height: 100%;
+      border-radius: var(--radius-selector);
+      background-color: currentColor;
+      translate: 0;
+      --tw-content: "";
+      content: var(--tw-content);
+      transition: background-color 0.1s, translate 0.2s, inset-inline-start 0.2s;
+      box-shadow: 0 -1px oklch(0% 0 0 / calc(var(--depth) * 0.1)) inset, 0 8px 0 -4px oklch(100% 0 0 / calc(var(--depth) * 0.1)) inset, 0 1px currentColor;
+      @supports (color: color-mix(in lab, red, red)) {
+        box-shadow: 0 -1px oklch(0% 0 0 / calc(var(--depth) * 0.1)) inset, 0 8px 0 -4px oklch(100% 0 0 / calc(var(--depth) * 0.1)) inset, 0 1px color-mix(in oklab, currentColor calc(var(--depth) * 10%), #0000);
+      }
+      background-size: auto, calc(var(--noise) * 100%);
+      background-image: none, var(--fx-noise);
+    }
+    @media (forced-colors: active) {
+      &:before {
+        outline-style: var(--tw-outline-style);
+        outline-width: 1px;
+        outline-offset: calc(1px * -1);
+      }
+    }
+    @media print {
+      &:before {
+        outline: 0.25rem solid;
+        outline-offset: -1rem;
+      }
+    }
+    &:focus-visible, &:has(:focus-visible) {
+      outline: 2px solid currentColor;
+      outline-offset: 2px;
+    }
+    &:checked, &[aria-checked="true"], &:has( > input:checked) {
+      grid-template-columns: 1fr 1fr 0fr;
+      background-color: var(--color-base-100);
+      --input-color: var(--color-base-content);
+      &:before {
+        background-color: currentColor;
+      }
+      @starting-style {
+        &:before {
+          opacity: 0;
+        }
+      }
+    }
+    &:indeterminate {
+      grid-template-columns: 0.5fr 1fr 0.5fr;
+    }
+    &:disabled {
+      cursor: not-allowed;
+      opacity: 30%;
+      &:before {
+        background-color: transparent;
+        border: var(--border) solid currentColor;
+      }
+    }
+  }
+  .input {
+    cursor: text;
+    border: var(--border) solid #0000;
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 1;
+    appearance: none;
+    align-items: center;
+    gap: calc(0.25rem * 2);
+    background-color: var(--color-base-100);
+    padding-inline: calc(0.25rem * 3);
+    vertical-align: middle;
+    white-space: nowrap;
+    width: clamp(3rem, 20rem, 100%);
+    height: var(--size);
+    font-size: 0.875rem;
+    border-start-start-radius: var(--join-ss, var(--radius-field));
+    border-start-end-radius: var(--join-se, var(--radius-field));
+    border-end-start-radius: var(--join-es, var(--radius-field));
+    border-end-end-radius: var(--join-ee, var(--radius-field));
+    border-color: var(--input-color);
+    box-shadow: 0 1px var(--input-color) inset, 0 -1px oklch(100% 0 0 / calc(var(--depth) * 0.1)) inset;
+    @supports (color: color-mix(in lab, red, red)) {
+      box-shadow: 0 1px color-mix(in oklab, var(--input-color) calc(var(--depth) * 10%), #0000) inset, 0 -1px oklch(100% 0 0 / calc(var(--depth) * 0.1)) inset;
+    }
+    --size: calc(var(--size-field, 0.25rem) * 10);
+    --input-color: var(--color-base-content);
+    @supports (color: color-mix(in lab, red, red)) {
+      --input-color: color-mix(in oklab, var(--color-base-content) 20%, #0000);
+    }
+    &:where(input) {
+      display: inline-flex;
+    }
+    :where(input) {
+      display: inline-flex;
+      height: 100%;
+      width: 100%;
+      appearance: none;
+      background-color: transparent;
+      border: none;
+      &:focus, &:focus-within {
+        --tw-outline-style: none;
+        outline-style: none;
+        @media (forced-colors: active) {
+          outline: 2px solid transparent;
+          outline-offset: 2px;
+        }
+      }
+    }
+    :where(input[type="date"]) {
+      display: inline-block;
+    }
+    &:focus, &:focus-within {
+      --input-color: var(--color-base-content);
+      box-shadow: 0 1px var(--input-color);
+      @supports (color: color-mix(in lab, red, red)) {
+        box-shadow: 0 1px color-mix(in oklab, var(--input-color) calc(var(--depth) * 10%), #0000);
+      }
+      outline: 2px solid var(--input-color);
+      outline-offset: 2px;
+      isolation: isolate;
+      z-index: 1;
+    }
+    &:has( > input[disabled]), &:is(:disabled, [disabled]) {
+      cursor: not-allowed;
+      border-color: var(--color-base-200);
+      background-color: var(--color-base-200);
+      color: var(--color-base-content);
+      @supports (color: color-mix(in lab, red, red)) {
+        color: color-mix(in oklab, var(--color-base-content) 40%, transparent);
+      }
+      &::placeholder {
+        color: var(--color-base-content);
+        @supports (color: color-mix(in lab, red, red)) {
+          color: color-mix(in oklab, var(--color-base-content) 20%, transparent);
+        }
+      }
+      box-shadow: none;
+    }
+    &:has( > input[disabled]) > input[disabled] {
+      cursor: not-allowed;
+    }
+    &::-webkit-date-and-time-value {
+      text-align: inherit;
+    }
+    &[type="number"] {
+      &::-webkit-inner-spin-button {
+        margin-block: calc(0.25rem * -3);
+        margin-inline-end: calc(0.25rem * -3);
+      }
+    }
+    &::-webkit-calendar-picker-indicator {
+      position: absolute;
+      inset-inline-end: 0.75em;
+    }
+  }
+  .table {
+    font-size: 0.875rem;
+    position: relative;
+    width: 100%;
+    border-radius: var(--radius-box);
+    text-align: left;
+    &:where(:dir(rtl), [dir="rtl"], [dir="rtl"] *) {
+      text-align: right;
+    }
+    tr.row-hover {
+      &, &:nth-child(even) {
+        &:hover {
+          @media (hover: hover) {
+            background-color: var(--color-base-200);
+          }
+        }
+      }
+    }
+    :where(th, td) {
+      padding-inline: calc(0.25rem * 4);
+      padding-block: calc(0.25rem * 3);
+      vertical-align: middle;
+    }
+    :where(thead, tfoot) {
+      white-space: nowrap;
+      color: var(--color-base-content);
+      @supports (color: color-mix(in lab, red, red)) {
+        color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+      }
+      font-size: 0.875rem;
+      font-weight: 600;
+    }
+    :where(tfoot) {
+      border-top: var(--border) solid var(--color-base-content);
+      @supports (color: color-mix(in lab, red, red)) {
+        border-top: var(--border) solid color-mix(in oklch, var(--color-base-content) 5%, #0000);
+      }
+    }
+    :where(.table-pin-rows thead tr) {
+      position: sticky;
+      top: calc(0.25rem * 0);
+      z-index: 1;
+      background-color: var(--color-base-100);
+    }
+    :where(.table-pin-rows tfoot tr) {
+      position: sticky;
+      bottom: calc(0.25rem * 0);
+      z-index: 1;
+      background-color: var(--color-base-100);
+    }
+    :where(.table-pin-cols tr th) {
+      position: sticky;
+      right: calc(0.25rem * 0);
+      left: calc(0.25rem * 0);
+      background-color: var(--color-base-100);
+    }
+    :where(thead tr, tbody tr:not(:last-child)) {
+      border-bottom: var(--border) solid var(--color-base-content);
+      @supports (color: color-mix(in lab, red, red)) {
+        border-bottom: var(--border) solid color-mix(in oklch, var(--color-base-content) 5%, #0000);
+      }
+    }
+  }
+  .card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    border-radius: var(--radius-box);
+    outline-width: 2px;
+    transition: outline 0.2s ease-in-out;
+    outline: 0 solid #0000;
+    outline-offset: 2px;
+    &:focus {
+      --tw-outline-style: none;
+      outline-style: none;
+      @media (forced-colors: active) {
+        outline: 2px solid transparent;
+        outline-offset: 2px;
+      }
+    }
+    &:focus-visible {
+      outline-color: currentColor;
+    }
+    :where(figure:first-child) {
+      overflow: hidden;
+      border-start-start-radius: inherit;
+      border-start-end-radius: inherit;
+      border-end-start-radius: unset;
+      border-end-end-radius: unset;
+    }
+    :where(figure:last-child) {
+      overflow: hidden;
+      border-start-start-radius: unset;
+      border-start-end-radius: unset;
+      border-end-start-radius: inherit;
+      border-end-end-radius: inherit;
+    }
+    &:where(.card-border) {
+      border: var(--border) solid var(--color-base-200);
+    }
+    &:where(.card-dash) {
+      border: var(--border) dashed var(--color-base-200);
+    }
+    &.image-full {
+      display: grid;
+       > * {
+        grid-column-start: 1;
+        grid-row-start: 1;
+      }
+       > .card-body {
+        position: relative;
+        color: var(--color-neutral-content);
+      }
+      :where(figure) {
+        overflow: hidden;
+        border-radius: inherit;
+      }
+       > figure img {
+        height: 100%;
+        object-fit: cover;
+        filter: brightness(28%);
+      }
+    }
+    figure {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    &:has( > input:is(input[type="checkbox"], input[type="radio"])) {
+      cursor: pointer;
+      user-select: none;
+    }
+    &:has( > :checked) {
+      outline: 2px solid currentColor;
+    }
+  }
+  .collapse-title {
+    grid-column-start: 1;
+    grid-row-start: 1;
+    position: relative;
+    width: 100%;
+    padding: 1rem;
+    padding-inline-end: 3rem;
+    min-height: 3.75rem;
+    transition: background-color 0.2s ease-out;
+  }
+  .checkbox {
+    border: var(--border) solid var(--input-color, var(--color-base-content));
+    @supports (color: color-mix(in lab, red, red)) {
+      border: var(--border) solid var(--input-color, color-mix(in oklab, var(--color-base-content) 20%, #0000));
+    }
+    position: relative;
+    flex-shrink: 0;
+    cursor: pointer;
+    appearance: none;
+    border-radius: var(--radius-selector);
+    padding: calc(0.25rem * 1);
+    vertical-align: middle;
+    color: var(--color-base-content);
+    box-shadow: 0 1px oklch(0% 0 0 / calc(var(--depth) * 0.1)) inset, 0 0 #0000 inset, 0 0 #0000;
+    transition: background-color 0.2s, box-shadow 0.2s;
+    --size: calc(var(--size-selector, 0.25rem) * 6);
+    width: var(--size);
+    height: var(--size);
+    background-size: auto, calc(var(--noise) * 100%);
+    background-image: none, var(--fx-noise);
+    &:before {
+      --tw-content: "";
+      content: var(--tw-content);
+      display: block;
+      width: 100%;
+      height: 100%;
+      rotate: 45deg;
+      background-color: currentColor;
+      opacity: 0%;
+      transition: clip-path 0.3s, opacity 0.1s, rotate 0.3s, translate 0.3s;
+      transition-delay: 0.1s;
+      clip-path: polygon(20% 100%, 20% 80%, 50% 80%, 50% 80%, 70% 80%, 70% 100%);
+      box-shadow: 0px 3px 0 0px oklch(100% 0 0 / calc(var(--depth) * 0.1)) inset;
+      font-size: 1rem;
+      line-height: 0.75;
+    }
+    &:focus-visible {
+      outline: 2px solid var(--input-color, currentColor);
+      outline-offset: 2px;
+    }
+    &:checked, &[aria-checked="true"] {
+      background-color: var(--input-color, #0000);
+      box-shadow: 0 0 #0000 inset, 0 8px 0 -4px oklch(100% 0 0 / calc(var(--depth) * 0.1)) inset, 0 1px oklch(0% 0 0 / calc(var(--depth) * 0.1));
+      &:before {
+        clip-path: polygon(20% 100%, 20% 80%, 50% 80%, 50% 0%, 70% 0%, 70% 100%);
+        opacity: 100%;
+      }
+      @media (forced-colors: active) {
+        &:before {
+          rotate: 0deg;
+          background-color: transparent;
+          --tw-content: "✔︎";
+          clip-path: none;
+        }
+      }
+      @media print {
+        &:before {
+          rotate: 0deg;
+          background-color: transparent;
+          --tw-content: "✔︎";
+          clip-path: none;
+        }
+      }
+    }
+    &:indeterminate {
+      &:before {
+        rotate: 0deg;
+        opacity: 100%;
+        translate: 0 -35%;
+        clip-path: polygon(20% 100%, 20% 80%, 50% 80%, 50% 80%, 80% 80%, 80% 100%);
+      }
+    }
+    &:disabled {
+      cursor: not-allowed;
+      opacity: 20%;
+    }
+  }
+  .relative {
+    position: relative;
+  }
+  .stack {
+    display: inline-grid;
+    grid-template-columns: 3px 4px 1fr 4px 3px;
+    grid-template-rows: 3px 4px 1fr 4px 3px;
+    & > * {
+      height: 100%;
+      width: 100%;
+      &:nth-child(n + 2) {
+        width: 100%;
+        opacity: 70%;
+      }
+      &:nth-child(2) {
+        z-index: 2;
+        opacity: 90%;
+      }
+      &:nth-child(1) {
+        z-index: 3;
+        width: 100%;
+      }
+    }
+    &, &.stack-bottom {
+       > * {
+        grid-column: 3 / 4;
+        grid-row: 3 / 6;
+        &:nth-child(2) {
+          grid-column: 2 / 5;
+          grid-row: 2 / 5;
+        }
+        &:nth-child(1) {
+          grid-column: 1 / 6;
+          grid-row: 1 / 4;
+        }
+      }
+    }
+    &.stack-top {
+       > * {
+        grid-column: 3 / 4;
+        grid-row: 1 / 4;
+        &:nth-child(2) {
+          grid-column: 2 / 5;
+          grid-row: 2 / 5;
+        }
+        &:nth-child(1) {
+          grid-column: 1 / 6;
+          grid-row: 3 / 6;
+        }
+      }
+    }
+    &.stack-start {
+       > * {
+        grid-column: 1 / 4;
+        grid-row: 3 / 4;
+        &:nth-child(2) {
+          grid-column: 2 / 5;
+          grid-row: 2 / 5;
+        }
+        &:nth-child(1) {
+          grid-column: 3 / 6;
+          grid-row: 1 / 6;
+        }
+      }
+    }
+    &.stack-end {
+       > * {
+        grid-column: 3 / 6;
+        grid-row: 3 / 4;
+        &:nth-child(2) {
+          grid-column: 2 / 5;
+          grid-row: 2 / 5;
+        }
+        &:nth-child(1) {
+          grid-column: 1 / 4;
+          grid-row: 1 / 6;
+        }
+      }
+    }
+  }
+  .modal-backdrop {
+    grid-column-start: 1;
+    grid-row-start: 1;
+    display: grid;
+    align-self: stretch;
+    justify-self: stretch;
+    color: transparent;
+    z-index: -1;
+    button {
+      cursor: pointer;
+    }
+  }
+  .z-50 {
+    z-index: 50;
+  }
+  .modal-box {
+    grid-column-start: 1;
+    grid-row-start: 1;
+    max-height: 100vh;
+    width: calc(11/12 * 100%);
+    max-width: 32rem;
+    background-color: var(--color-base-100);
+    padding: calc(0.25rem * 6);
+    transition: translate 0.3s ease-out, scale 0.3s ease-out, opacity 0.2s ease-out 0.05s, box-shadow 0.3s ease-out;
+    border-top-left-radius: var(--modal-tl, var(--radius-box));
+    border-top-right-radius: var(--modal-tr, var(--radius-box));
+    border-bottom-left-radius: var(--modal-bl, var(--radius-box));
+    border-bottom-right-radius: var(--modal-br, var(--radius-box));
+    scale: 95%;
+    opacity: 0;
+    box-shadow: oklch(0% 0 0/ 0.25) 0px 25px 50px -12px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  .container {
+    width: 100%;
+    @media (width >= 1920px) {
+      max-width: 1920px;
+    }
+    @media (width >= 2200px) {
+      max-width: 2200px;
+    }
+    @media (width >= 40rem) {
+      max-width: 40rem;
+    }
+    @media (width >= 48rem) {
+      max-width: 48rem;
+    }
+    @media (width >= 64rem) {
+      max-width: 64rem;
+    }
+    @media (width >= 80rem) {
+      max-width: 80rem;
+    }
+    @media (width >= 96rem) {
+      max-width: 96rem;
+    }
+  }
+  .mx-auto {
+    margin-inline: auto;
+  }
+  .input-sm {
+    --size: calc(var(--size-field, 0.25rem) * 8);
+    font-size: 0.75rem;
+    &[type="number"] {
+      &::-webkit-inner-spin-button {
+        margin-block: calc(0.25rem * -2);
+        margin-inline-end: calc(0.25rem * -3);
+      }
+    }
+  }
+  .my-2 {
+    margin-block: calc(var(--spacing) * 2);
+  }
+  .label {
+    display: inline-flex;
+    align-items: center;
+    gap: calc(0.25rem * 1.5);
+    white-space: nowrap;
+    color: currentColor;
+    @supports (color: color-mix(in lab, red, red)) {
+      color: color-mix(in oklab, currentColor 60%, transparent);
+    }
+    &:has(input) {
+      cursor: pointer;
+    }
+    &:is(.input > *, .select > *) {
+      display: flex;
+      height: calc(100% - 0.5rem);
+      align-items: center;
+      padding-inline: calc(0.25rem * 3);
+      white-space: nowrap;
+      font-size: inherit;
+      &:first-child {
+        margin-inline-start: calc(0.25rem * -3);
+        margin-inline-end: calc(0.25rem * 3);
+        border-inline-end: var(--border) solid currentColor;
+        @supports (color: color-mix(in lab, red, red)) {
+          border-inline-end: var(--border) solid color-mix(in oklab, currentColor 10%, #0000);
+        }
+      }
+      &:last-child {
+        margin-inline-start: calc(0.25rem * 3);
+        margin-inline-end: calc(0.25rem * -3);
+        border-inline-start: var(--border) solid currentColor;
+        @supports (color: color-mix(in lab, red, red)) {
+          border-inline-start: var(--border) solid color-mix(in oklab, currentColor 10%, #0000);
+        }
+      }
+    }
+  }
+  .mt-0\.5 {
+    margin-top: calc(var(--spacing) * 0.5);
+  }
+  .mt-auto {
+    margin-top: auto;
+  }
+  .mb-2 {
+    margin-bottom: calc(var(--spacing) * 2);
+  }
+  .mb-4 {
+    margin-bottom: calc(var(--spacing) * 4);
+  }
+  .status {
+    display: inline-block;
+    aspect-ratio: 1 / 1;
+    width: calc(0.25rem * 2);
+    height: calc(0.25rem * 2);
+    border-radius: var(--radius-selector);
+    background-color: var(--color-base-content);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-base-content) 20%, transparent);
+    }
+    background-position: center;
+    background-repeat: no-repeat;
+    vertical-align: middle;
+    color: color-mix(in srgb, #000 30%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      color: color-mix(in oklab, var(--color-black) 30%, transparent);
+    }
+    background-image: radial-gradient( circle at 35% 30%, oklch(1 0 0 / calc(var(--depth) * 0.5)), #0000 );
+    box-shadow: 0 2px 3px -1px currentColor;
+    @supports (color: color-mix(in lab, red, red)) {
+      box-shadow: 0 2px 3px -1px color-mix(in oklab, currentColor calc(var(--depth) * 100%), #0000);
+    }
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: calc(0.25rem * 2);
+    border-radius: var(--radius-selector);
+    vertical-align: middle;
+    color: var(--badge-fg);
+    border: var(--border) solid var(--badge-color, var(--color-base-200));
+    font-size: 0.875rem;
+    width: fit-content;
+    padding-inline: calc(0.25rem * 3 - var(--border));
+    background-size: auto, calc(var(--noise) * 100%);
+    background-image: none, var(--fx-noise);
+    background-color: var(--badge-bg);
+    --badge-bg: var(--badge-color, var(--color-base-100));
+    --badge-fg: var(--color-base-content);
+    --size: calc(var(--size-selector, 0.25rem) * 6);
+    height: var(--size);
+    &.badge-outline {
+      --badge-fg: var(--badge-color);
+      --badge-bg: #0000;
+      background-image: none;
+      border-color: currentColor;
+    }
+    &.badge-dash {
+      --badge-fg: var(--badge-color);
+      --badge-bg: #0000;
+      background-image: none;
+      border-color: currentColor;
+      border-style: dashed;
+    }
+    &.badge-soft {
+      color: var(--badge-color, var(--color-base-content));
+      background-color: var(--badge-color, var(--color-base-content));
+      @supports (color: color-mix(in lab, red, red)) {
+        background-color: color-mix( in oklab, var(--badge-color, var(--color-base-content)) 8%, var(--color-base-100) );
+      }
+      border-color: var(--badge-color, var(--color-base-content));
+      @supports (color: color-mix(in lab, red, red)) {
+        border-color: color-mix( in oklab, var(--badge-color, var(--color-base-content)) 10%, var(--color-base-100) );
+      }
+      background-image: none;
+    }
+  }
+  .tabs {
+    display: flex;
+    flex-wrap: wrap;
+    --tabs-height: auto;
+    --tabs-direction: row;
+    height: var(--tabs-height);
+    flex-direction: var(--tabs-direction);
+  }
+  .footer {
+    display: grid;
+    width: 100%;
+    grid-auto-flow: row;
+    place-items: start;
+    column-gap: calc(0.25rem * 4);
+    row-gap: calc(0.25rem * 10);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    & > * {
+      display: grid;
+      place-items: start;
+      gap: calc(0.25rem * 2);
+    }
+    &.footer-center {
+      grid-auto-flow: column dense;
+      place-items: center;
+      text-align: center;
+      & > * {
+        place-items: center;
+      }
+    }
+  }
+  .stat {
+    display: inline-grid;
+    width: 100%;
+    column-gap: calc(0.25rem * 4);
+    padding-inline: calc(0.25rem * 6);
+    padding-block: calc(0.25rem * 4);
+    grid-template-columns: repeat(1, 1fr);
+    &:not(:last-child) {
+      border-inline-end: var(--border) dashed currentColor;
+      @supports (color: color-mix(in lab, red, red)) {
+        border-inline-end: var(--border) dashed color-mix(in oklab, currentColor 10%, #0000);
+      }
+      border-block-end: none;
+    }
+  }
+  .alert {
+    display: grid;
+    align-items: center;
+    gap: calc(0.25rem * 4);
+    border-radius: var(--radius-box);
+    padding-inline: calc(0.25rem * 4);
+    padding-block: calc(0.25rem * 3);
+    color: var(--color-base-content);
+    background-color: var(--alert-color, var(--color-base-200));
+    justify-content: start;
+    justify-items: start;
+    grid-auto-flow: column;
+    grid-template-columns: auto;
+    text-align: start;
+    border: var(--border) solid var(--color-base-200);
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    background-size: auto, calc(var(--noise) * 100%);
+    background-image: none, var(--fx-noise);
+    box-shadow: 0 3px 0 -2px oklch(100% 0 0 / calc(var(--depth) * 0.08)) inset, 0 1px #000, 0 4px 3px -2px oklch(0% 0 0 / calc(var(--depth) * 0.08));
+    @supports (color: color-mix(in lab, red, red)) {
+      box-shadow: 0 3px 0 -2px oklch(100% 0 0 / calc(var(--depth) * 0.08)) inset, 0 1px color-mix( in oklab, color-mix(in oklab, #000 20%, var(--alert-color, var(--color-base-200))) calc(var(--depth) * 20%), #0000 ), 0 4px 3px -2px oklch(0% 0 0 / calc(var(--depth) * 0.08));
+    }
+    &:has(:nth-child(2)) {
+      grid-template-columns: auto minmax(auto, 1fr);
+    }
+    &.alert-outline {
+      background-color: transparent;
+      color: var(--alert-color);
+      box-shadow: none;
+      background-image: none;
+    }
+    &.alert-dash {
+      background-color: transparent;
+      color: var(--alert-color);
+      border-style: dashed;
+      box-shadow: none;
+      background-image: none;
+    }
+    &.alert-soft {
+      color: var(--alert-color, var(--color-base-content));
+      background: var(--alert-color, var(--color-base-content));
+      @supports (color: color-mix(in lab, red, red)) {
+        background: color-mix( in oklab, var(--alert-color, var(--color-base-content)) 8%, var(--color-base-100) );
+      }
+      border-color: var(--alert-color, var(--color-base-content));
+      @supports (color: color-mix(in lab, red, red)) {
+        border-color: color-mix( in oklab, var(--alert-color, var(--color-base-content)) 10%, var(--color-base-100) );
+      }
+      box-shadow: none;
+      background-image: none;
+    }
+  }
+  .flex {
+    display: flex;
+  }
+  .grid {
+    display: grid;
+  }
+  .hidden {
+    display: none;
+  }
+  .table {
+    display: table;
+  }
+  .h-2 {
+    height: calc(var(--spacing) * 2);
+  }
+  .h-3 {
+    height: calc(var(--spacing) * 3);
+  }
+  .h-5 {
+    height: calc(var(--spacing) * 5);
+  }
+  .h-9 {
+    height: calc(var(--spacing) * 9);
+  }
+  .max-h-\[65vh\] {
+    max-height: 65vh;
+  }
+  .max-h-\[70vh\] {
+    max-height: 70vh;
+  }
+  .min-h-0 {
+    min-height: 0;
+  }
+  .min-h-\[calc\(100vh-41px\)\] {
+    min-height: calc(100vh - 41px);
+  }
+  .min-h-screen {
+    min-height: 100vh;
+  }
+  .w-2 {
+    width: calc(var(--spacing) * 2);
+  }
+  .w-3 {
+    width: calc(var(--spacing) * 3);
+  }
+  .w-5 {
+    width: calc(var(--spacing) * 5);
+  }
+  .w-9 {
+    width: calc(var(--spacing) * 9);
+  }
+  .w-48 {
+    width: calc(var(--spacing) * 48);
+  }
+  .w-full {
+    width: 100%;
+  }
+  .max-w-4xl {
+    max-width: var(--container-4xl);
+  }
+  .max-w-\[16rem\] {
+    max-width: 16rem;
+  }
+  .max-w-\[1600px\] {
+    max-width: 1600px;
+  }
+  .min-w-0 {
+    min-width: 0;
+  }
+  .flex-1 {
+    flex: 1;
+  }
+  .shrink-0 {
+    flex-shrink: 0;
+  }
+  .cursor-pointer {
+    cursor: pointer;
+  }
+  .grid-cols-2 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .flex-col {
+    flex-direction: column;
+  }
+  .flex-row {
+    flex-direction: row;
+  }
+  .flex-wrap {
+    flex-wrap: wrap;
+  }
+  .items-center {
+    align-items: center;
+  }
+  .items-start {
+    align-items: flex-start;
+  }
+  .justify-between {
+    justify-content: space-between;
+  }
+  .justify-center {
+    justify-content: center;
+  }
+  .gap-1 {
+    gap: var(--spacing);
+  }
+  .gap-1\.5 {
+    gap: calc(var(--spacing) * 1.5);
+  }
+  .gap-2 {
+    gap: calc(var(--spacing) * 2);
+  }
+  .gap-3 {
+    gap: calc(var(--spacing) * 3);
+  }
+  .gap-4 {
+    gap: calc(var(--spacing) * 4);
+  }
+  .truncate {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .overflow-auto {
+    overflow: auto;
+  }
+  .overflow-hidden {
+    overflow: hidden;
+  }
+  .overflow-x-auto {
+    overflow-x: auto;
+  }
+  .menu-sm {
+    :where(li:not(.menu-title) > *:not(ul, details, .menu-title)), :where(li:not(.menu-title) > details > summary:not(.menu-title)) {
+      border-radius: var(--radius-field);
+      padding-inline: calc(0.25rem * 2.5);
+      padding-block: calc(0.25rem * 1);
+      font-size: 0.75rem;
+    }
+    .menu-title {
+      padding-inline: calc(0.25rem * 3);
+      padding-block: calc(0.25rem * 2);
+    }
+  }
+  .rounded-full {
+    border-radius: calc(infinity * 1px);
+  }
+  .rounded-lg {
+    border-radius: var(--radius-lg);
+  }
+  .rounded-md {
+    border-radius: var(--radius-md);
+  }
+  .rounded-xl {
+    border-radius: var(--radius-xl);
+  }
+  .border {
+    border-style: var(--tw-border-style);
+    border-width: 1px;
+  }
+  .border-t {
+    border-top-style: var(--tw-border-style);
+    border-top-width: 1px;
+  }
+  .border-b {
+    border-bottom-style: var(--tw-border-style);
+    border-bottom-width: 1px;
+  }
+  .badge-ghost {
+    border-color: var(--color-base-200);
+    background-color: var(--color-base-200);
+    color: var(--color-base-content);
+    background-image: none;
+  }
+  .alert-info {
+    border-color: var(--color-info);
+    color: var(--color-info-content);
+    --alert-color: var(--color-info);
+  }
+  .alert-success {
+    border-color: var(--color-success);
+    color: var(--color-success-content);
+    --alert-color: var(--color-success);
+  }
+  .alert-warning {
+    border-color: var(--color-warning);
+    color: var(--color-warning-content);
+    --alert-color: var(--color-warning);
+  }
+  .border-base-content\/10 {
+    border-color: var(--color-base-content);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-base-content) 10%, transparent);
+    }
+  }
+  .border-base-content\/15 {
+    border-color: var(--color-base-content);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-base-content) 15%, transparent);
+    }
+  }
+  .border-spur-border {
+    border-color: var(--color-spur-border);
+  }
+  .border-spur-error\/50 {
+    border-color: color-mix(in srgb, #ef4444 50%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-spur-error) 50%, transparent);
+    }
+  }
+  .border-spur-info\/50 {
+    border-color: color-mix(in srgb, #3b82f6 50%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-spur-info) 50%, transparent);
+    }
+  }
+  .border-spur-success\/50 {
+    border-color: color-mix(in srgb, #22c55e 50%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-spur-success) 50%, transparent);
+    }
+  }
+  .border-spur-warning\/50 {
+    border-color: color-mix(in srgb, #f59e0b 50%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      border-color: color-mix(in oklab, var(--color-spur-warning) 50%, transparent);
+    }
+  }
+  .bg-base-300 {
+    background-color: var(--color-base-300);
+  }
+  .bg-base-300\/60 {
+    background-color: var(--color-base-300);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-base-300) 60%, transparent);
+    }
+  }
+  .bg-spur-bg {
+    background-color: var(--color-spur-bg);
+  }
+  .bg-spur-surface {
+    background-color: var(--color-spur-surface);
+  }
+  .bg-spur-surface-2 {
+    background-color: var(--color-spur-surface-2);
+  }
+  .bg-success {
+    background-color: var(--color-success);
+  }
+  .p-0 {
+    padding: 0;
+  }
+  .p-1 {
+    padding: var(--spacing);
+  }
+  .p-2 {
+    padding: calc(var(--spacing) * 2);
+  }
+  .p-3 {
+    padding: calc(var(--spacing) * 3);
+  }
+  .p-4 {
+    padding: calc(var(--spacing) * 4);
+  }
+  .menu-title {
+    padding-inline: calc(0.25rem * 3);
+    padding-block: calc(0.25rem * 2);
+    color: var(--color-base-content);
+    @supports (color: color-mix(in lab, red, red)) {
+      color: color-mix(in oklab, var(--color-base-content) 40%, transparent);
+    }
+    font-size: 0.875rem;
+    font-weight: 600;
+  }
+  .table-sm {
+    :not(thead, tfoot) tr {
+      font-size: 0.75rem;
+    }
+    :where(th, td) {
+      padding-inline: calc(0.25rem * 3);
+      padding-block: calc(0.25rem * 2);
+    }
+  }
+  .table-xs {
+    :not(thead, tfoot) tr {
+      font-size: 0.6875rem;
+    }
+    :where(th, td) {
+      padding-inline: calc(0.25rem * 2);
+      padding-block: calc(0.25rem * 1);
+    }
+  }
+  .badge-sm {
+    --size: calc(var(--size-selector, 0.25rem) * 5);
+    font-size: 0.75rem;
+    padding-inline: calc(0.25rem * 2.5 - var(--border));
+  }
+  .badge-xs {
+    --size: calc(var(--size-selector, 0.25rem) * 4);
+    font-size: 0.625rem;
+    padding-inline: calc(0.25rem * 2 - var(--border));
+  }
+  .px-2\.5 {
+    padding-inline: calc(var(--spacing) * 2.5);
+  }
+  .px-3 {
+    padding-inline: calc(var(--spacing) * 3);
+  }
+  .px-4 {
+    padding-inline: calc(var(--spacing) * 4);
+  }
+  .px-5 {
+    padding-inline: calc(var(--spacing) * 5);
+  }
+  .py-1\.5 {
+    padding-block: calc(var(--spacing) * 1.5);
+  }
+  .py-2 {
+    padding-block: calc(var(--spacing) * 2);
+  }
+  .py-3 {
+    padding-block: calc(var(--spacing) * 3);
+  }
+  .py-3\.5 {
+    padding-block: calc(var(--spacing) * 3.5);
+  }
+  .pt-2 {
+    padding-top: calc(var(--spacing) * 2);
+  }
+  .pb-3 {
+    padding-bottom: calc(var(--spacing) * 3);
+  }
+  .text-center {
+    text-align: center;
+  }
+  .text-sm {
+    font-size: var(--text-sm);
+    line-height: var(--tw-leading, var(--text-sm--line-height));
+  }
+  .text-xl {
+    font-size: var(--text-xl);
+    line-height: var(--tw-leading, var(--text-xl--line-height));
+  }
+  .text-xs {
+    font-size: var(--text-xs);
+    line-height: var(--tw-leading, var(--text-xs--line-height));
+  }
+  .text-\[11px\] {
+    font-size: 11px;
+  }
+  .leading-relaxed {
+    --tw-leading: var(--leading-relaxed);
+    line-height: var(--leading-relaxed);
+  }
+  .leading-tight {
+    --tw-leading: var(--leading-tight);
+    line-height: var(--leading-tight);
+  }
+  .font-bold {
+    --tw-font-weight: var(--font-weight-bold);
+    font-weight: var(--font-weight-bold);
+  }
+  .font-medium {
+    --tw-font-weight: var(--font-weight-medium);
+    font-weight: var(--font-weight-medium);
+  }
+  .font-semibold {
+    --tw-font-weight: var(--font-weight-semibold);
+    font-weight: var(--font-weight-semibold);
+  }
+  .tracking-tight {
+    --tw-tracking: var(--tracking-tight);
+    letter-spacing: var(--tracking-tight);
+  }
+  .tracking-wide {
+    --tw-tracking: var(--tracking-wide);
+    letter-spacing: var(--tracking-wide);
+  }
+  .break-words {
+    overflow-wrap: break-word;
+  }
+  .whitespace-pre-wrap {
+    white-space: pre-wrap;
+  }
+  .text-base-content {
+    color: var(--color-base-content);
+  }
+  .text-base-content\/60 {
+    color: var(--color-base-content);
+    @supports (color: color-mix(in lab, red, red)) {
+      color: color-mix(in oklab, var(--color-base-content) 60%, transparent);
+    }
+  }
+  .text-base-content\/70 {
+    color: var(--color-base-content);
+    @supports (color: color-mix(in lab, red, red)) {
+      color: color-mix(in oklab, var(--color-base-content) 70%, transparent);
+    }
+  }
+  .text-spur-accent {
+    color: var(--color-spur-accent);
+  }
+  .text-spur-error {
+    color: var(--color-spur-error);
+  }
+  .text-spur-info {
+    color: var(--color-spur-info);
+  }
+  .text-spur-success {
+    color: var(--color-spur-success);
+  }
+  .text-spur-text {
+    color: var(--color-spur-text);
+  }
+  .text-spur-text-muted {
+    color: var(--color-spur-text-muted);
+  }
+  .text-spur-warning {
+    color: var(--color-spur-warning);
+  }
+  .uppercase {
+    text-transform: uppercase;
+  }
+  .italic {
+    font-style: italic;
+  }
+  .antialiased {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  .btn-ghost {
+    &:not(.btn-active, :hover, :active:focus, :focus-visible) {
+      --btn-shadow: "";
+      --btn-bg: #0000;
+      --btn-border: #0000;
+      --btn-noise: none;
+      &:not(:disabled, [disabled], .btn-disabled) {
+        outline-color: currentColor;
+        --btn-fg: currentColor;
+      }
+    }
+  }
+  .btn-sm {
+    --fontsize: 0.75rem;
+    --btn-p: 0.75rem;
+    --size: calc(var(--size-field, 0.25rem) * 8);
+  }
+  .btn-xs {
+    --fontsize: 0.6875rem;
+    --btn-p: 0.5rem;
+    --size: calc(var(--size-field, 0.25rem) * 6);
+  }
+  .badge-error {
+    --badge-color: var(--color-error);
+    --badge-fg: var(--color-error-content);
+  }
+  .badge-info {
+    --badge-color: var(--color-info);
+    --badge-fg: var(--color-info-content);
+  }
+  .badge-success {
+    --badge-color: var(--color-success);
+    --badge-fg: var(--color-success-content);
+  }
+  .badge-warning {
+    --badge-color: var(--color-warning);
+    --badge-fg: var(--color-warning-content);
+  }
+  .btn-primary {
+    --btn-color: var(--color-primary);
+    --btn-fg: var(--color-primary-content);
+  }
+  .toggle-xs {
+    &:is([type="checkbox"]), &:has([type="checkbox"]) {
+      --size: calc(var(--size-selector, 0.25rem) * 4);
+    }
+  }
+  .sm\:inline-flex {
+    @media (width >= 40rem) {
+      display: inline-flex;
+    }
+  }
+  .sm\:grid-cols-2 {
+    @media (width >= 40rem) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  .md\:grid-cols-2 {
+    @media (width >= 48rem) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  .md\:grid-cols-4 {
+    @media (width >= 48rem) {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  .lg\:grid-cols-\[18rem_minmax\(0\,1fr\)\] {
+    @media (width >= 64rem) {
+      grid-template-columns: 18rem minmax(0,1fr);
+    }
+  }
+  .xl\:grid-cols-2 {
+    @media (width >= 80rem) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  .xl\:grid-cols-4 {
+    @media (width >= 80rem) {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+  .xl\:grid-cols-\[minmax\(0\,1fr\)_24rem\] {
+    @media (width >= 80rem) {
+      grid-template-columns: minmax(0,1fr) 24rem;
+    }
+  }
+  .\32 xl\:grid-cols-3 {
+    @media (width >= 96rem) {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+}
+[data-theme="light"] {
+  --color-spur-bg: #ffffff;
+  --color-spur-surface: #f8fafc;
+  --color-spur-accent: #4f46e5;
+  --color-spur-accent-hover: #6366f1;
+  --color-spur-text: #0f172a;
+  --color-spur-text-muted: #64748b;
+  --color-spur-text-faint: #7c8699;
+  --color-spur-border: #e2e8f0;
+  --color-spur-surface-2: #f1f5f9;
+  --color-spur-surface-3: #e2e8f0;
+  --color-spur-success: #15803d;
+  --color-spur-warning: #b45309;
+  --color-spur-error: #dc2626;
+}
+.task-kanban {
+  --color-spur-bg: #010102;
+  --color-spur-surface: #0f1011;
+  --color-spur-surface-2: #141516;
+  --color-spur-surface-3: #18191a;
+  --color-spur-border: #23252a;
+  --color-spur-accent: #5e6ad2;
+  --color-spur-accent-hover: #828fff;
+  --color-spur-text: #f7f8f8;
+  --color-spur-text-muted: #d0d6e0;
+  --color-spur-text-faint: #8a8f98;
+  --color-primary: #5e6ad2;
+  --color-primary-content: #ffffff;
+  --color-accent: #5e6ad2;
+  --color-accent-content: #ffffff;
+}
+[data-theme="light"] .task-kanban {
+  --color-spur-bg: #f8fafc;
+  --color-spur-surface: #f1f5f9;
+  --color-spur-surface-2: #ffffff;
+  --color-spur-surface-3: #f8fafc;
+  --color-spur-border: #e2e8f0;
+  --color-spur-accent: #5e6ad2;
+  --color-spur-accent-hover: #4f46e5;
+  --color-spur-text: #0f172a;
+  --color-spur-text-muted: #64748b;
+  --color-spur-text-faint: #7c8699;
+  --color-primary: #5e6ad2;
+  --color-primary-content: #ffffff;
+  --color-accent: #5e6ad2;
+  --color-accent-content: #ffffff;
+}
+.settings {
+  --color-spur-bg: #010102;
+  --color-spur-surface: #0f1011;
+  --color-spur-surface-2: #141516;
+  --color-spur-surface-3: #18191a;
+  --color-spur-border: #23252a;
+  --color-spur-accent: #5e6ad2;
+  --color-spur-accent-hover: #828fff;
+  --color-spur-text: #f7f8f8;
+  --color-spur-text-muted: #d0d6e0;
+  --color-spur-text-faint: #8a8f98;
+  --color-primary: #5e6ad2;
+  --color-primary-content: #ffffff;
+  --color-accent: #5e6ad2;
+  --color-accent-content: #ffffff;
+}
+[data-theme="light"] .settings {
+  --color-spur-bg: #ffffff;
+  --color-spur-surface: #ffffff;
+  --color-spur-surface-2: #f8fafc;
+  --color-spur-surface-3: #f1f5f9;
+  --color-spur-border: #e2e8f0;
+  --color-spur-accent: #5e6ad2;
+  --color-spur-accent-hover: #4f46e5;
+  --color-spur-text: #0f172a;
+  --color-spur-text-muted: #64748b;
+  --color-spur-text-faint: #7c8699;
+}
+[data-testid="detail-body"] .wmde-markdown code, [data-testid="feature-body-section"] .wmde-markdown code, [data-testid="files-markdown-body"] .wmde-markdown code, [data-testid="design-markdown-body"] .wmde-markdown code, [data-testid="design-body-container"] .wmde-markdown code, [data-testid="plan-markdown-body"] .wmde-markdown code, [data-testid="plan-body-container"] .wmde-markdown code {
+  font-family: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, monospace;
+  font-size: 0.8125rem;
+}
+[data-testid="detail-body"] .wmde-markdown pre, [data-testid="feature-body-section"] .wmde-markdown pre, [data-testid="files-markdown-body"] .wmde-markdown pre, [data-testid="design-markdown-body"] .wmde-markdown pre, [data-testid="design-body-container"] .wmde-markdown pre, [data-testid="plan-markdown-body"] .wmde-markdown pre, [data-testid="plan-body-container"] .wmde-markdown pre, [data-testid="files-code-viewer"] .wmde-markdown pre {
+  background-color: #0d1117;
+  color: #c9d1d9;
+  border: 1px solid #30363d;
+  border-radius: var(--radius-spur);
+  --color-prettylights-syntax-comment: #8b949e;
+  --color-prettylights-syntax-constant: #79c0ff;
+  --color-prettylights-syntax-entity: #d2a8ff;
+  --color-prettylights-syntax-storage-modifier-import: #c9d1d9;
+  --color-prettylights-syntax-entity-tag: #7ee787;
+  --color-prettylights-syntax-keyword: #ff7b72;
+  --color-prettylights-syntax-string: #a5d6ff;
+  --color-prettylights-syntax-variable: #ffa657;
+  --color-prettylights-syntax-string-regexp: #7ee787;
+  --color-prettylights-syntax-markup-list: #f2cc60;
+  --color-prettylights-syntax-markup-heading: #1f6feb;
+  --color-prettylights-syntax-markup-bold: #c9d1d9;
+  --color-prettylights-syntax-markup-italic: #c9d1d9;
+  --color-prettylights-syntax-constant-other-reference-link: #a5d6ff;
+}
+[data-testid="detail-body"] .wmde-markdown pre code, [data-testid="feature-body-section"] .wmde-markdown pre code, [data-testid="files-markdown-body"] .wmde-markdown pre code, [data-testid="design-markdown-body"] .wmde-markdown pre code, [data-testid="design-body-container"] .wmde-markdown pre code, [data-testid="plan-markdown-body"] .wmde-markdown pre code, [data-testid="plan-body-container"] .wmde-markdown pre code, [data-testid="files-code-viewer"] .wmde-markdown pre code {
+  color: #c9d1d9;
+  background: transparent;
+}
+[data-testid="detail-body"] .wmde-markdown :not(pre) > code, [data-testid="files-markdown-body"] .wmde-markdown :not(pre) > code {
+  color: var(--color-spur-error);
+  background-color: rgba(239, 68, 68, 0.1);
+}
+[data-testid="files-code-viewer"] .wmde-markdown {
+  background: transparent;
+  color: #c9d1d9;
+}
+[data-testid="files-code-viewer"] .wmde-markdown pre {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  overflow: visible;
+  font-size: 0.8125rem;
+  line-height: 1.5rem;
+}
+[data-testid="files-code-viewer"] .wmde-markdown pre code {
+  font-family: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, monospace;
+  font-size: 0.8125rem;
+  line-height: 1.5rem;
+  white-space: pre;
+  padding: 0;
+}
+.mermaid-diagram {
+  width: 100%;
+  display: block;
+}
+.mermaid-diagram svg {
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: auto;
+}
+.workflow-diagram-canvas .wmde-markdown {
+  width: 100%;
+  display: block;
+  background: transparent;
+}
+.workflow-diagram-canvas .mermaid-diagram {
+  width: 100%;
+  display: block;
+}
+.workflow-diagram-canvas .mermaid-diagram svg {
+  width: 100%;
+  max-width: none;
+  height: auto;
+  display: block;
+}
+.workflow-diagram-canvas .mermaid-diagram .edgeLabel text, .workflow-diagram-canvas .mermaid-diagram .edgeLabel span {
+  font-size: 11px;
+  fill: var(--color-spur-text);
+}
+@keyframes spur-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
+  }
+}
+.tooltip[data-tip]:before {
+  white-space: pre-line;
+}
+.tooltip.tooltip-multiline[data-tip]:before {
+  white-space: pre-line;
+  text-align: left;
+}
+@layer base {
+  :where(:root),:root:has(input.theme-controller[value=light]:checked),[data-theme=light] {
+    color-scheme: light;
+    --color-base-100: oklch(100% 0 0);
+    --color-base-200: oklch(98% 0 0);
+    --color-base-300: oklch(95% 0 0);
+    --color-base-content: oklch(21% 0.006 285.885);
+    --color-primary: oklch(45% 0.24 277.023);
+    --color-primary-content: oklch(93% 0.034 272.788);
+    --color-secondary: oklch(65% 0.241 354.308);
+    --color-secondary-content: oklch(94% 0.028 342.258);
+    --color-accent: oklch(77% 0.152 181.912);
+    --color-accent-content: oklch(38% 0.063 188.416);
+    --color-neutral: oklch(14% 0.005 285.823);
+    --color-neutral-content: oklch(92% 0.004 286.32);
+    --color-info: oklch(74% 0.16 232.661);
+    --color-info-content: oklch(29% 0.066 243.157);
+    --color-success: oklch(76% 0.177 163.223);
+    --color-success-content: oklch(37% 0.077 168.94);
+    --color-warning: oklch(82% 0.189 84.429);
+    --color-warning-content: oklch(41% 0.112 45.904);
+    --color-error: oklch(71% 0.194 13.428);
+    --color-error-content: oklch(27% 0.105 12.094);
+    --radius-selector: 0.5rem;
+    --radius-field: 0.25rem;
+    --radius-box: 0.5rem;
+    --size-selector: 0.25rem;
+    --size-field: 0.25rem;
+    --border: 1px;
+    --depth: 1;
+    --noise: 0;
+  }
+}
+@layer base {
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --color-base-100: oklch(25.33% 0.016 252.42);
+      --color-base-200: oklch(23.26% 0.014 253.1);
+      --color-base-300: oklch(21.15% 0.012 254.09);
+      --color-base-content: oklch(97.807% 0.029 256.847);
+      --color-primary: oklch(58% 0.233 277.117);
+      --color-primary-content: oklch(96% 0.018 272.314);
+      --color-secondary: oklch(65% 0.241 354.308);
+      --color-secondary-content: oklch(94% 0.028 342.258);
+      --color-accent: oklch(77% 0.152 181.912);
+      --color-accent-content: oklch(38% 0.063 188.416);
+      --color-neutral: oklch(14% 0.005 285.823);
+      --color-neutral-content: oklch(92% 0.004 286.32);
+      --color-info: oklch(74% 0.16 232.661);
+      --color-info-content: oklch(29% 0.066 243.157);
+      --color-success: oklch(76% 0.177 163.223);
+      --color-success-content: oklch(37% 0.077 168.94);
+      --color-warning: oklch(82% 0.189 84.429);
+      --color-warning-content: oklch(41% 0.112 45.904);
+      --color-error: oklch(71% 0.194 13.428);
+      --color-error-content: oklch(27% 0.105 12.094);
+      --radius-selector: 0.5rem;
+      --radius-field: 0.25rem;
+      --radius-box: 0.5rem;
+      --size-selector: 0.25rem;
+      --size-field: 0.25rem;
+      --border: 1px;
+      --depth: 1;
+      --noise: 0;
+    }
+  }
+}
+@layer base {
+  :root:has(input.theme-controller[value=light]:checked),[data-theme=light] {
+    color-scheme: light;
+    --color-base-100: oklch(100% 0 0);
+    --color-base-200: oklch(98% 0 0);
+    --color-base-300: oklch(95% 0 0);
+    --color-base-content: oklch(21% 0.006 285.885);
+    --color-primary: oklch(45% 0.24 277.023);
+    --color-primary-content: oklch(93% 0.034 272.788);
+    --color-secondary: oklch(65% 0.241 354.308);
+    --color-secondary-content: oklch(94% 0.028 342.258);
+    --color-accent: oklch(77% 0.152 181.912);
+    --color-accent-content: oklch(38% 0.063 188.416);
+    --color-neutral: oklch(14% 0.005 285.823);
+    --color-neutral-content: oklch(92% 0.004 286.32);
+    --color-info: oklch(74% 0.16 232.661);
+    --color-info-content: oklch(29% 0.066 243.157);
+    --color-success: oklch(76% 0.177 163.223);
+    --color-success-content: oklch(37% 0.077 168.94);
+    --color-warning: oklch(82% 0.189 84.429);
+    --color-warning-content: oklch(41% 0.112 45.904);
+    --color-error: oklch(71% 0.194 13.428);
+    --color-error-content: oklch(27% 0.105 12.094);
+    --radius-selector: 0.5rem;
+    --radius-field: 0.25rem;
+    --radius-box: 0.5rem;
+    --size-selector: 0.25rem;
+    --size-field: 0.25rem;
+    --border: 1px;
+    --depth: 1;
+    --noise: 0;
+  }
+}
+@layer base {
+  :root:has(input.theme-controller[value=dark]:checked),[data-theme=dark] {
+    color-scheme: dark;
+    --color-base-100: oklch(25.33% 0.016 252.42);
+    --color-base-200: oklch(23.26% 0.014 253.1);
+    --color-base-300: oklch(21.15% 0.012 254.09);
+    --color-base-content: oklch(97.807% 0.029 256.847);
+    --color-primary: oklch(58% 0.233 277.117);
+    --color-primary-content: oklch(96% 0.018 272.314);
+    --color-secondary: oklch(65% 0.241 354.308);
+    --color-secondary-content: oklch(94% 0.028 342.258);
+    --color-accent: oklch(77% 0.152 181.912);
+    --color-accent-content: oklch(38% 0.063 188.416);
+    --color-neutral: oklch(14% 0.005 285.823);
+    --color-neutral-content: oklch(92% 0.004 286.32);
+    --color-info: oklch(74% 0.16 232.661);
+    --color-info-content: oklch(29% 0.066 243.157);
+    --color-success: oklch(76% 0.177 163.223);
+    --color-success-content: oklch(37% 0.077 168.94);
+    --color-warning: oklch(82% 0.189 84.429);
+    --color-warning-content: oklch(41% 0.112 45.904);
+    --color-error: oklch(71% 0.194 13.428);
+    --color-error-content: oklch(27% 0.105 12.094);
+    --radius-selector: 0.5rem;
+    --radius-field: 0.25rem;
+    --radius-box: 0.5rem;
+    --size-selector: 0.25rem;
+    --size-field: 0.25rem;
+    --border: 1px;
+    --depth: 1;
+    --noise: 0;
+  }
+}
+@layer base {
+  :root:has( .modal-open, .modal[open], .modal:target, .modal-toggle:checked, .drawer:not([class*="drawer-open"]) > .drawer-toggle:checked ) {
+    overflow: hidden;
+  }
+}
+@layer base {
+  :root, [data-theme] {
+    background-color: var(--root-bg, var(--color-base-100));
+    color: var(--color-base-content);
+  }
+}
+@layer base {
+  :root {
+    scrollbar-color: currentColor #0000;
+    @supports (color: color-mix(in lab, red, red)) {
+      scrollbar-color: color-mix(in oklch, currentColor 35%, #0000) #0000;
+    }
+  }
+}
+@layer base {
+  @property --radialprogress {
+    syntax: "<percentage>";
+    inherits: true;
+    initial-value: 0%;
+  }
+}
+@layer base {
+  :where( :root:has( .modal-open, .modal[open], .modal:target, .modal-toggle:checked, .drawer:not(.drawer-open) > .drawer-toggle:checked ) ) {
+    scrollbar-gutter: stable;
+    background-image: linear-gradient(var(--color-base-100), var(--color-base-100));
+    --root-bg: var(--color-base-100);
+    @supports (color: color-mix(in lab, red, red)) {
+      --root-bg: color-mix(in srgb, var(--color-base-100), oklch(0% 0 0) 40%);
+    }
+  }
+  :where(.modal[open], .modal-open, .modal-toggle:checked + .modal):not(.modal-start, .modal-end) {
+    scrollbar-gutter: stable;
+  }
+}
+@layer base {
+  :root {
+    --fx-noise: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='a'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='1.34' numOctaves='4' stitchTiles='stitch'%3E%3C/feTurbulence%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23a)' opacity='0.2'%3E%3C/rect%3E%3C/svg%3E");
+  }
+  .chat {
+    --mask-chat: url("data:image/svg+xml,%3csvg width='13' height='13' xmlns='http://www.w3.org/2000/svg'%3e%3cpath fill='black' d='M0 11.5004C0 13.0004 2 13.0004 2 13.0004H12H13V0.00036329L12.5 0C12.5 0 11.977 2.09572 11.8581 2.50033C11.6075 3.35237 10.9149 4.22374 9 5.50036C6 7.50036 0 10.0004 0 11.5004Z'/%3e%3c/svg%3e");
+  }
+}
+@keyframes dropdown {
+  0% {
+    opacity: 0;
+  }
+}
+@keyframes progress {
+  50% {
+    background-position-x: -115%;
+  }
+}
+@keyframes toast {
+  0% {
+    scale: 0.9;
+    opacity: 0;
+  }
+  100% {
+    scale: 1;
+    opacity: 1;
+  }
+}
+@keyframes rating {
+  0%, 40% {
+    scale: 1.1;
+    filter: brightness(1.05) contrast(1.05);
+  }
+}
+@keyframes radio {
+  0% {
+    padding: 5px;
+  }
+  50% {
+    padding: 3px;
+  }
+}
+@keyframes skeleton {
+  0% {
+    background-position: 150%;
+  }
+  100% {
+    background-position: -50%;
+  }
+}
+@property --tw-border-style {
+  syntax: "*";
+  inherits: false;
+  initial-value: solid;
+}
+@property --tw-leading {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-font-weight {
+  syntax: "*";
+  inherits: false;
+}
+@property --tw-tracking {
+  syntax: "*";
+  inherits: false;
+}
+@layer properties {
+  @supports ((-webkit-hyphens: none) and (not (margin-trim: inline))) or ((-moz-orient: inline) and (not (color:rgb(from red r g b)))) {
+    *, ::before, ::after, ::backdrop {
+      --tw-border-style: solid;
+      --tw-leading: initial;
+      --tw-font-weight: initial;
+      --tw-tracking: initial;
+    }
+  }
+}
+
+
+/* Prototype-only refinements layered strictly inside .settings */
+html, body {
+  min-height: 100%;
+  font-family: var(--font-family-spur, "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif);
+}
+body {
+  background-color: var(--color-spur-bg);
+  color: var(--color-spur-text);
+}
+.mono-code {
+  font-family: "JetBrains Mono", "SF Mono", Menlo, Consolas, ui-monospace, monospace;
+}
+.yaml-key { color: #828fff; }
+[data-theme="light"] .yaml-key { color: #4f46e5; }
+.yaml-str { color: #86efac; }
+[data-theme="light"] .yaml-str { color: #15803d; }
+.yaml-num { color: #fcd34d; }
+[data-theme="light"] .yaml-num { color: #b45309; }
+.yaml-comment { color: #64748b; font-style: italic; }
+.yaml-var { background: rgba(94, 106, 210, 0.22); color: #c7d2fe; padding: 0 4px; border-radius: 4px; }
+[data-theme="light"] .yaml-var { background: rgba(94, 106, 210, 0.14); color: #3730a3; }
+</style>
+</head>
+<body class="min-h-screen antialiased">
+  <!-- Compact Prototype Context Bar (not part of production ModuleShell) -->
+  <div class="border-b border-base-content/10 bg-base-300/60 px-4 py-2 text-xs">
+    <div class="max-w-[1600px] mx-auto flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <span class="badge badge-sm badge-warning font-semibold gap-1">
+          <svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2L2 7l10 5 10-5-10-5z"/><path d="M2 17l10 5 10-5"/><path d="M2 12l10 5 10-5"/></svg>
+          Static Prototype
+        </span>
+        <span class="text-base-content/70">
+          Isolated confirmation mockup · Exact repo stack (<code class="mono-code text-base-content">tailwindcss@4.3.2</code> + <code class="mono-code text-base-content">daisyui@5.0.29</code> + <code class="mono-code text-base-content">DESIGN.md</code> tokens)
+        </span>
+      </div>
+      <div class="flex items-center gap-3">
+        <span class="hidden sm:inline-flex items-center gap-1.5 text-base-content/60 mono-code">
+          <span class="w-2 h-2 rounded-full bg-success"></span>
+          spur-new · main · v0.9.4
+        </span>
+        <button
+          id="theme-toggle"
+          type="button"
+          class="btn btn-xs btn-ghost border border-base-content/15 gap-1.5"
+          aria-label="Toggle dark and light theme"
+        >
+          <span id="theme-toggle-icon" aria-hidden="true"></span>
+          <span id="theme-toggle-label">Light Mode</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Production ModuleShell (.settings scoped DESIGN.md ladder) -->
+  <div class="settings min-h-[calc(100vh-41px)] bg-spur-bg text-spur-text">
+    <div class="flex flex-col gap-4 p-4 max-w-[1600px] mx-auto w-full" data-settings-shell>
+
+      <!-- Single-Row ModuleHeader (ADR-081 / module-kit) -->
+      <header class="flex flex-wrap items-center justify-between gap-4 border-b border-base-content/10 pb-3 shrink-0">
+        <div class="flex items-center gap-3">
+          <div class="flex h-9 w-9 items-center justify-center rounded-lg bg-spur-surface-2 border border-spur-border text-spur-accent" aria-hidden="true">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+          </div>
+          <div>
+            <h1 class="text-xl font-bold tracking-tight leading-tight">Settings</h1>
+            <p class="text-xs text-base-content/60">System overview, noun health, layered configs, decision catalogs, agents, and workflows</p>
+          </div>
+        </div>
+
+        <!-- ModuleTabs strip (role="tablist", roving arrow-key nav) -->
+        <div
+          id="settings-tablist"
+          role="tablist"
+          aria-label="Settings tabs"
+          class="flex flex-wrap items-center gap-1 bg-base-300 p-1 rounded-xl border border-base-content/10"
+        ></div>
+      </header>
+
+      <!-- Active Tab Panel -->
+      <main id="settings-panel-container" class="flex-1 min-h-0" aria-live="polite"></main>
+    </div>
+  </div>
+
+  <!-- Shared Modal for JSON / YAML Inspection -->
+  <dialog id="inspect-modal" class="modal">
+    <div class="modal-box max-w-4xl bg-spur-surface border border-spur-border text-spur-text p-0 overflow-hidden">
+      <div class="flex items-center justify-between gap-3 px-5 py-3.5 border-b border-spur-border bg-spur-surface-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h3 id="modal-title" class="text-sm font-semibold truncate">Inspect Payload</h3>
+            <span id="modal-badge" class="badge badge-xs badge-ghost mono-code"></span>
+          </div>
+          <p id="modal-subtitle" class="text-xs text-base-content/60 mono-code truncate mt-0.5"></p>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="modal-copy-btn" type="button" class="btn btn-xs btn-ghost border border-spur-border">Copy</button>
+          <form method="dialog">
+            <button type="submit" class="btn btn-xs btn-ghost" aria-label="Close modal">✕</button>
+          </form>
+        </div>
+      </div>
+      <div class="p-4 max-h-[70vh] overflow-auto bg-spur-bg">
+        <pre id="modal-body" class="mono-code text-xs leading-relaxed whitespace-pre-wrap break-words text-spur-text-muted"></pre>
+      </div>
+    </div>
+    <form method="dialog" class="modal-backdrop">
+      <button type="submit">close</button>
+    </form>
+  </dialog>
+
+  <!-- Toast feedback container -->
+  <div id="toast-root" class="toast toast-end toast-bottom z-50 pointer-events-none"></div>
+
+  <script>
+const INJECTED = {"decisionFiles":[{"file":"executor.yaml","path":"config/decisions/executor.yaml","layer":"shared","defaults":{"minConfidence":0.85},"raw":"# Executor-failure rescue catalog (feature P1, task 1264).\n#\n# The executor loop escalates on `FAILURE_RULES` matches only (0407 precision bias). Anything the\n# rules miss — a reworded rate limit, \"credits depleted\", a proxy error body — ends the run as a\n# task defect. This decision classifies ONLY that residue, after the rules and the terminal checks\n# (timeout, permission denial, confirmed quota) have had their say, and only while\n# `workflows.executorFailureDecisionMaker` is on. It ships off by default: shipping off routes\n# nothing, and turning it on is an operator call backed by replay evidence in task 1264's Q&A.\n#\n# Resolution: shared layer, overridable per basename through `.spur/decisions/` or\n# `decisions.paths` (first layer wins, ADR-113 style).\nversion: 1\n\ndefaults:\n    # Higher than the catalog floor: a false `resource-exhaustion` costs a failover attempt, and a\n    # false `task-defect` equals today's behaviour — so the uncertainty must resolve downward.\n    minConfidence: 0.85\n\ndecisions:\n    executor-failure-class:\n        type: choice\n        description: Is an unmatched agent-dispatch failure resource exhaustion, an auth failure, or a task defect?\n        instructions: |\n            You are classifying why one agent dispatch exited non-zero, after every deterministic\n            rule already declined to classify it.\n            Failure output: ${params.instructions}\n            Answer `resource-exhaustion` only when the output states a provider-side capacity or\n            billing limit: a quota/credit/billing message, a 429 or rate-limit body, a token or\n            request budget, or an \"overloaded\"/\"capacity\" error. Answer `auth` only when the\n            output states a credential or authorization fault: an invalid/expired key or token, a\n            401/403 body, or a missing credential for the provider. Answer `task-defect` for\n            everything else: a compile or test failure, a missing file, a malformed prompt, a\n            socket/proxy error, or output that does not name a provider limit at all.\n            Classify only what the output says. Do not infer a vendor, and do not guess.\n        parameters:\n            wbs:\n                type: string\n                description: Task WBS the failing dispatch belongs to, when known.\n                # Optional: the executor seam knows only the run id, and a required param would\n                # reject every rescue before it reached a maker.\n                default: \"\"\n        criteria:\n            resource-exhaustion: >\n                The output names a provider-side limit — quota, credits, billing period, rate\n                limit, 429, token budget, or capacity.\n            auth: >\n                The output names a credential or authorization fault — invalid or expired key or\n                token, 401/403, or a missing credential.\n            task-defect: >\n                The output names no provider limit or credential fault — a code/test/file error, a\n                prompt problem, or a transport error that is not a provider quota.\n        fallback: task-defect\n","decisions":[{"id":"executor-failure-class","type":"choice","description":"Is an unmatched agent-dispatch failure resource exhaustion, an auth failure, or a task defect?","instructions":"You are classifying why one agent dispatch exited non-zero, after every deterministic\nrule already declined to classify it.\nFailure output: ${params.instructions}\nAnswer `resource-exhaustion` only when the output states a provider-side capacity or\nbilling limit: a quota/credit/billing message, a 429 or rate-limit body, a token or\nrequest budget, or an \"overloaded\"/\"capacity\" error. Answer `auth` only when the\noutput states a credential or authorization fault: an invalid/expired key or token, a\n401/403 body, or a missing credential for the provider. Answer `task-defect` for\neverything else: a compile or test failure, a missing file, a malformed prompt, a\nsocket/proxy error, or output that does not name a provider limit at all.\nClassify only what the output says. Do not infer a vendor, and do not guess.\n","parameters":{"wbs":{"type":"string","description":"Task WBS the failing dispatch belongs to, when known.","default":""}},"criteria":{"resource-exhaustion":"The output names a provider-side limit — quota, credits, billing period, rate limit, 429, token budget, or capacity.\n","auth":"The output names a credential or authorization fault — invalid or expired key or token, 401/403, or a missing credential.\n","task-defect":"The output names no provider limit or credential fault — a code/test/file error, a prompt problem, or a transport error that is not a provider quota.\n"},"fallback":"task-defect"}]},{"file":"gates.yaml","path":"config/decisions/gates.yaml","layer":"shared","defaults":null,"raw":"# Decision catalog for evidence-mode operator gates (feature P1 / task 1099,\n# decision-observability-and-adoption.md §4, class keep-human).\n#\n# `gate-evidence` serves `hitl.confirm` actions configured with\n# `decision.mode: evidence`: when a workflow runs with `profile=auto` and\n# `workflows.hitlDecisionMaker=true`, the workflow gate responder decides\n# through this catalog entry instead of the legacy inline maker, so operator\n# gates get catalog maker resolution, the catalog min-confidence floor, and\n# `decision.*` lifecycle events with caller `gate` (task 1099 R2). Shipped\n# workflows (`task-pipeline`, `idea-pipeline`, `wrapup-pipeline`) declare\n# `decision.mode: evidence` on their `hitl.confirm` gates and still pause for\n# the operator whenever `profile !== 'auto'` or `hitlDecisionMaker` is off.\n#\n# Resolution: this file ships in the shared layer (the installed package's\n# config/decisions/). A project can override it per basename through\n# .spur/decisions/ or decisions.paths (first layer wins, ADR-113 style).\nversion: 1\n\ndecisions:\n    gate-evidence:\n        type: choice\n        description: Should an evidence-mode operator gate proceed, stop, or defer to the operator?\n        parameters:\n            prompt:\n                type: string\n                description: The gate question that would have been asked to the operator.\n            evidence:\n                type: json\n                description: Bounded, redacted producer-node evidence recorded for this run.\n            node:\n                type: string\n                description: The workflow node that raised the gate.\n        criteria:\n            yes: The recorded evidence establishes that the gate should proceed.\n            no: The recorded evidence establishes that the gate should not proceed.\n            defer: The evidence is insufficient or conflicting; defer to the operator.\n        fallback: defer\n","decisions":[{"id":"gate-evidence","type":"choice","description":"Should an evidence-mode operator gate proceed, stop, or defer to the operator?","parameters":{"prompt":{"type":"string","description":"The gate question that would have been asked to the operator."},"evidence":{"type":"json","description":"Bounded, redacted producer-node evidence recorded for this run."},"node":{"type":"string","description":"The workflow node that raised the gate."}},"criteria":{"yes":"The recorded evidence establishes that the gate should proceed.","no":"The recorded evidence establishes that the gate should not proceed.","defer":"The evidence is insufficient or conflicting; defer to the operator."},"fallback":"defer"}]},{"file":"history-anatomy.yaml","path":"config/decisions/history-anatomy.yaml","layer":"shared","defaults":{"minConfidence":0.8},"raw":"# Decision catalog for the history-anatomy workflow (feature P1 / task 1098).\n#\n# `anatomy-validation-verdict` backs the rescue-only classification of an\n# ambiguous validation artifact in config/workflows/history-anatomy.yaml\n# (validate state, verdict-normalization step): the deterministic parse stays\n# first, and the catalog decision runs only when the artifact's final line is\n# not exactly `Verdict: PASS` and the file holds zero exact `Verdict: FAIL`\n# lines. Any exact `Verdict: FAIL` line short-circuits to FAIL without calling\n# a maker, so a deterministic FAIL can never be overturned (AC1). The fallback\n# is FAIL — an ambiguous verdict with no model answer fails the 0771 guard,\n# the same routing as before the rescue existed.\n#\n# Resolution: this file ships in the shared layer (the installed package's\n# config/decisions/). A project can override it per basename through\n# .spur/decisions/ or decisions.paths (first layer wins, ADR-113 style).\nversion: 1\n\ndefaults:\n    # ADR-125 value, kept over the upstream 0.7 default.\n    minConfidence: 0.8\n\ndecisions:\n    anatomy-validation-verdict:\n        type: choice\n        # 1609 R3: the workflow passes only evidence, so the run id is optional (`default: \"\"`).\n        parameters:\n            runId:\n                type: string\n                description: Workflow run the validation artifact belongs to, when known.\n                default: \"\"\n        description: >\n            Does the history-anatomy validation artifact certify the candidate\n            report? The evidence file is the full validation artifact; the\n            answer decides which verdict line the 0771 guard reads.\n        criteria:\n            PASS: The artifact substantively certifies the candidate report —\n                its only plausible reading is a PASS verdict.\n            FAIL: The artifact does not certify the candidate report, or its\n                verdict cannot be determined from the text.\n        fallback: FAIL\n","decisions":[{"id":"anatomy-validation-verdict","type":"choice","parameters":{"runId":{"type":"string","description":"Workflow run the validation artifact belongs to, when known.","default":""}},"description":"Does the history-anatomy validation artifact certify the candidate report? The evidence file is the full validation artifact; the answer decides which verdict line the 0771 guard reads.\n","criteria":{"PASS":"The artifact substantively certifies the candidate report — its only plausible reading is a PASS verdict.","FAIL":"The artifact does not certify the candidate report, or its verdict cannot be determined from the text."},"fallback":"FAIL"}]},{"file":"idea-pipeline.yaml","path":"config/decisions/idea-pipeline.yaml","layer":"shared","defaults":{"minConfidence":0.8},"raw":"# Decision catalogs for the idea pipeline (feature P1 / task 1097, design §5 S5).\n#\n# Rescue-only adoption (design §4): the deterministic parses in\n# config/workflows/idea-pipeline.yaml stay FIRST — the awk derivation over\n# `## Recommendation` and the needs_design JSON read. These entries serve only\n# the output those parses cannot classify: recommendation `unknown`, or a\n# missing/corrupt needs_design JSON. Fallbacks reproduce today's routing\n# (`unknown` keeps the idea-eval pause; `design` keeps the system-design pass),\n# so no default can auto-create a feature.\n#\n# Resolution: this file ships in the shared layer (the installed package's\n# config/decisions/). A project can override it per basename through\n# .spur/decisions/ or decisions.paths (first layer wins, ADR-113 style).\nversion: 1\n\ndefaults:\n    # ADR-125 value, kept over the upstream 0.7 default.\n    minConfidence: 0.8\n\ndecisions:\n    idea-recommendation:\n        type: choice\n        description: Which route does the idea evaluation report recommend?\n        # 1609 R3: every parameter declares a default — a `--evidence`-only caller omits them and\n        # a required parameter would reject the decision before a maker ever saw the evidence.\n        parameters:\n            featureId:\n                type: string\n                description: Feature the idea evaluation belongs to, when known.\n                default: \"\"\n        criteria:\n            proceed: Build as evaluated — create the feature.\n            reshape: Build with the evaluation's reshaping — create the feature and fold it in.\n            drop: Do not build — cancel without creating a feature.\n            unknown: The report states no clear recommendation.\n        fallback: unknown\n\n    needs-design:\n        type: choice\n        description: Does this idea need a system-design pass before decomposition?\n        parameters:\n            featureId:\n                type: string\n                description: Feature the idea evaluation belongs to, when known.\n                default: \"\"\n        criteria:\n            design: Run the system-design stage before decomposition.\n            skip: Decompose directly — no system-design pass needed.\n        fallback: design\n","decisions":[{"id":"idea-recommendation","type":"choice","description":"Which route does the idea evaluation report recommend?","parameters":{"featureId":{"type":"string","description":"Feature the idea evaluation belongs to, when known.","default":""}},"criteria":{"proceed":"Build as evaluated — create the feature.","reshape":"Build with the evaluation's reshaping — create the feature and fold it in.","drop":"Do not build — cancel without creating a feature.","unknown":"The report states no clear recommendation."},"fallback":"unknown"},{"id":"needs-design","type":"choice","description":"Does this idea need a system-design pass before decomposition?","parameters":{"featureId":{"type":"string","description":"Feature the idea evaluation belongs to, when known.","default":""}},"criteria":{"design":"Run the system-design stage before decomposition.","skip":"Decompose directly — no system-design pass needed."},"fallback":"design"}]},{"file":"maker-liveness.yaml","path":"config/decisions/maker-liveness.yaml","layer":"shared","defaults":{"minConfidence":0},"raw":"# Liveness probe catalog (feature P11, docs/design/decision-observability-and-adoption.md §3.4).\n#\n# `maker-liveness` is served by exactly one caller: `spur decision status --probe`,\n# which asks it once per distinct registered effective maker to prove the maker\n# answers *now* rather than inferring health from configuration. No workflow may\n# reference this id — a decision whose answer classifies nothing real has no place\n# in a run, and `spur decision status --reliability` would otherwise count probe\n# runs as adoption evidence.\n#\n# The probe writes no `decision_logs` row and emits no `decision.*` event, so these\n# runs never enter the recorded evidence the same report displays next to them.\n#\n# Resolution: this file ships in the shared layer (the installed package's\n# config/decisions/). A project can override it per basename through\n# .spur/decisions/ or decisions.paths (first layer wins, ADR-113 style). Replacing it\n# with a catalog that omits the id makes `--probe` fail loudly before any maker call.\nversion: 1\n\ndefaults:\n    # Deliberately not the 0.7 upstream / 0.8 catalog floor. minConfidence gates\n    # whether an *answer* is accepted; the probe asks whether the *maker* answered.\n    # Under a 0.8 floor a live maker reporting 0.6 would fall back and the probe would\n    # report \"not working\" for a backend that is working. A maker that never answered\n    # (no-backend, timeout, error) falls back regardless of this value.\n    minConfidence: 0\n\ndecisions:\n    maker-liveness:\n        type: choice\n        # Rendered as the question when the caller passes no `instructions`: the probe\n        # always does pass one, so this description is the fallback wording, not the\n        # probe prompt.\n        description: >\n            Liveness probe. Answer `ok` if this maker can serve a decision right now.\n        criteria:\n            ok: The maker answered the question it was asked.\n            unclear: The maker could not answer.\n        fallback: unclear\n","decisions":[{"id":"maker-liveness","type":"choice","description":"Liveness probe. Answer `ok` if this maker can serve a decision right now.\n","criteria":{"ok":"The maker answered the question it was asked.","unclear":"The maker could not answer."},"fallback":"unclear"}]},{"file":"task-pipeline.yaml","path":"config/decisions/task-pipeline.yaml","layer":"shared","defaults":{"minConfidence":0.8},"raw":"# Decision catalogs for the task pipeline (feature P1, ADR-134).\n#\n# The shipped `config/workflows/task-pipeline.yaml` decide actions reference these ids\n# (`failure-class`). Each entry's\n# reliability is measured from recorded `decision.*` events — `spur decision status\n# --reliability` — and an adoption slice only keeps a decision point while that evidence\n# shows it adds information the deterministic guards do not.\n#\n# Resolution: this file ships in the shared layer (the installed package's\n# config/decisions/). A project can override it per basename through\n# .spur/decisions/ or decisions.paths (first layer wins, ADR-113 style).\nversion: 1\n\ndefaults:\n    # ADR-125 value, kept over the upstream 0.7 default.\n    minConfidence: 0.8\n\ndecisions:\n    failure-class:\n        type: choice\n        description: Is a failed quality gate fixable by the repair agent, or should the run stop?\n        instructions: |\n            You are classifying one failed quality-gate run for Spur's task pipeline.\n            Gate output: ${params.instructions}\n            Answer `fix` when the output names a concrete defect inside this repository that the\n            repair agent can act on: a failing test with an expected/actual diff, a type error\n            naming a file and symbol, a lint rule id with a file:line, or a missing export or\n            import. Answer `stop` when the failure is environmental or not repairable by editing\n            this tree: a missing tool or binary, a permission or disk error, a network or registry\n            failure, a gate timeout, or output that names no in-tree file.\n        parameters:\n            wbs:\n                type: string\n                description: Task WBS whose gate failed.\n        criteria:\n            fix: >\n                The output names an in-tree defect — a failing test, a type error with a file and\n                symbol, a lint rule id with a file:line, or a missing import.\n            stop: >\n                The output names no in-tree defect — a missing tool, a permission or disk error,\n                a network or registry failure, or a timeout — so editing the tree cannot fix it.\n        fallback: fix\n\n    # P13 1590 (shadow, off by default). The review hop runs at most one of these per attempt,\n    # for the first validated row whose support the deterministic rules could not resolve, and\n    # only after the review verdict and approval tokens are finalized — no lifecycle guard reads\n    # its row, so a shadow answer can never change a status, a verdict or a completion.\n    #\n    # The step declares `optionalCatalogFallback: insufficient`, so a project override that\n    # replaces this file by basename (no `task-evidence-support` entry) leaves the pipeline\n    # operational with a degraded `missing-catalog` row. Extract this policy into a shared\n    # `task-verification.yaml` when a second verification consumer needs it, or when verification\n    # grows several independently evaluated decisions.\n    task-evidence-support:\n        type: choice\n        description: Does the cited evidence support this criterion, contradict it, or leave it unresolved?\n        instructions: |\n            You are judging ONE acceptance criterion of a Spur task review whose deterministic\n            rules could not resolve its evidentiary support.\n            Criterion and cited evidence:\n            ${params.instructions}\n            Answer `supports` only when the cited evidence directly demonstrates the criterion.\n            Answer `contradicts` only when it demonstrates the opposite, or when the criterion's\n            claimed behavior is absent from the cited code. Answer `insufficient` when the evidence\n            is unrelated, partial, unreadable, or you cannot tell. Never infer from the review\n            verdict, the task status, or what the change was probably meant to do.\n        parameters:\n            wbs:\n                type: string\n                description: Task WBS under review.\n        criteria:\n            supports: >\n                The cited evidence directly demonstrates the criterion the row claims.\n            contradicts: >\n                The cited evidence demonstrates the opposite, or the claimed behavior is absent\n                from the cited code.\n            insufficient: >\n                The evidence is unrelated, partial, unreadable, or the support cannot be judged.\n        fallback: insufficient\n","decisions":[{"id":"failure-class","type":"choice","description":"Is a failed quality gate fixable by the repair agent, or should the run stop?","instructions":"You are classifying one failed quality-gate run for Spur's task pipeline.\nGate output: ${params.instructions}\nAnswer `fix` when the output names a concrete defect inside this repository that the\nrepair agent can act on: a failing test with an expected/actual diff, a type error\nnaming a file and symbol, a lint rule id with a file:line, or a missing export or\nimport. Answer `stop` when the failure is environmental or not repairable by editing\nthis tree: a missing tool or binary, a permission or disk error, a network or registry\nfailure, a gate timeout, or output that names no in-tree file.\n","parameters":{"wbs":{"type":"string","description":"Task WBS whose gate failed."}},"criteria":{"fix":"The output names an in-tree defect — a failing test, a type error with a file and symbol, a lint rule id with a file:line, or a missing import.\n","stop":"The output names no in-tree defect — a missing tool, a permission or disk error, a network or registry failure, or a timeout — so editing the tree cannot fix it.\n"},"fallback":"fix"},{"id":"task-evidence-support","type":"choice","description":"Does the cited evidence support this criterion, contradict it, or leave it unresolved?","instructions":"You are judging ONE acceptance criterion of a Spur task review whose deterministic\nrules could not resolve its evidentiary support.\nCriterion and cited evidence:\n${params.instructions}\nAnswer `supports` only when the cited evidence directly demonstrates the criterion.\nAnswer `contradicts` only when it demonstrates the opposite, or when the criterion's\nclaimed behavior is absent from the cited code. Answer `insufficient` when the evidence\nis unrelated, partial, unreadable, or you cannot tell. Never infer from the review\nverdict, the task status, or what the change was probably meant to do.\n","parameters":{"wbs":{"type":"string","description":"Task WBS under review."}},"criteria":{"supports":"The cited evidence directly demonstrates the criterion the row claims.\n","contradicts":"The cited evidence demonstrates the opposite, or the claimed behavior is absent from the cited code.\n","insufficient":"The evidence is unrelated, partial, unreadable, or the support cannot be judged.\n"},"fallback":"insufficient"}]}],"configFiles":[{"id":"global","label":"Global config template","path":"config/config.global.yaml","raw":"# Spur GLOBAL configuration — `~/.config/spur/config.yaml`\n#\n# Seeded by `spur self install` or `spur self init` (never overwritten once it exists —\n# you own this file). It is the DEFAULT layer: every project's\n# `.spur/config.yaml` is merged OVER it, so a project config only needs to carry\n# its delta.\n#\n# Merge contract (A4 / config 1.2):\n#   - Both layers are validated by the SAME schema; each legitimately carries a\n#     subset.\n#   - The merge is total and automatic: project layer wins over global, key by\n#     key.\n#   - Validation runs ONCE, on the merged result — a partial entry here is a\n#     legal merge fragment, never a legal config on its own.\n#   - `agent.executors` merges by `name`: a project restating `- name: omp` with\n#     a different `model` overrides just that field and keeps the rest from\n#     here.\n#\n# Only machine-wide keys belong in this file. Project-shaped keys — `name`,\n# `bootstrap`, `rules`, `redaction`, `tasks`, `features` — resolve against a\n# project's own folder structure and must stay in `.spur/config.yaml`. The agent\n# roster belongs under project-layer `agent.fleet` in `.spur/config.yaml`. The\n# loader rejects the retired team key and `.spur/fleet.json`.\n\n$schema: \"@gobing-ai/spur/schemas/spur-config.schema.json\"\n\n# Inert label (task 0649 R6 ruling): nothing branches on `version` today.\n# Reunified at \"1.2\" across every shipped artifact (init stamp, JSON Schema).\nversion: \"1.2\"\n\nagent:\n    # `default` is the role used for `--agent auto` when the caller declares\n    # nothing (task 0542 R2 — the value domain moved from executor names to\n    # roles). A role id selects its tier's cheapest eligible executor; any\n    # other value fails. A configured executor name fails with a fix (use a\n    # role, and pin the executor with --agent <name>).\n    default: coder\n\n    # Role → tier map. Resolution: role → tier → cheapest USABLE executor whose\n    # tier >= the role's tier, climbing the ladder across gaps. Keep at least\n    # one usable executor at or above each rung or that role fails loudly at\n    # dispatch. Stage floors (stage-registry model_policy): changelog=cheap;\n    # implement/test/wrap/review/refine/brainstorm=standard;\n    # verify/dogfood=capable-1; plan=capable-2. A stage's fallback ladder (auth\n    # / resource-exhaustion / gate-fail) only advances when a higher rung has a\n    # usable executor — an empty rung turns a quota failure into a hang.\n    #\n    # The vocabulary is CLOSED (task 0536): re-tier or re-stage these four,\n    # never invent a fifth — a config naming any other key fails at load naming\n    # the accepted four. A project may override per-field in its own\n    # `.spur/config.yaml`; restate only what you change.\n    #\n    # ADR-078: THIS TABLE IS THE SSOT. `DEFAULT_AGENT_ROLES` in\n    # `packages/config/src/index.ts` is a byte-identical fallback that applies\n    # only when no config layer supplies `agent.roles` at all (the CF-safe core\n    # must resolve roles with no filesystem). The two must stay byte-identical —\n    # a fallback that differed would turn a missing config file into a silent\n    # behavior change. `plugins/sp/tests/roles.test.ts` R9 gates all three\n    # projections (this table, the constant, and\n    # `plugins/sp/references/roles.md`).\n    roles:\n        scribe:\n            tier: cheap\n            stages: [changelog]\n        coder:\n            tier: standard\n            stages: [implement, test, wrap]\n        reviewer:\n            tier: capable-1\n            stages: [verify, review, dogfood]\n        planner:\n            tier: capable-2\n            stages: [plan, refine, brainstorm]\n\n    # Canonical coding-agent ids (ts-ai-runner 0.9.3 DISPLAY_ORDER): claude, codex,\n    # gemini, gemini-api, pi, omp, opencode, antigravity-cli, openclaw, hermes,\n    # grok, deepseek (binary `dsh`; the runner's canonical id, not the CLI name),\n    # fx, fm. Grok auth: non-empty XAI_API_KEY and/or ~/.grok/auth.json (no CLI\n    # auth-status verb).\n\n    # Named executor profiles (ADR-033 / 0343). Each pairs a canonical agent\n    # with an explicit model override and an explicit capability tier. `model`\n    # is pinned on every entry: omitting it defers to the agent CLI's own\n    # default, which drifts with CLI upgrades and account state — pin what your\n    # CLI would resolve today (`grok models`, omp config.yml modelRoles.default,\n    # ~/.codex/config.toml, ~/.claude.json). The ids below are working examples,\n    # not vendor defaults — re-pin for your accounts.\n    #\n    # Pairing philosophy (operator guidance, 2026-08): a `native` pair — a\n    # vendor's model served by that vendor's own CLI (gpt-5.6-* via codex,\n    # claude-*-5 via claude, grok-4.6 via grok, gemini-3.x via agy) —\n    # consistently outperforms the same model routed through a third-party CLI,\n    # and belongs at the capable rungs. `portable` models (glm-5.x,\n    # deepseek-v4-*, …) are provider-agnostic and best carried by pi at\n    # the cheap/standard rungs. The ladder below mixes both classes on purpose;\n    # measure pairings with the history plane before promoting a portable model\n    # into a capable rung. Live tiers: cheap | standard | capable-1 | capable-2\n    # | capable-3 (1=low quality within capable, 3=high). DECLARE tier —\n    # inference never invents capable-2/3. Stage routing starts on the cheapest\n    # executor whose tier >= min_tier; same exact tier ties break by array\n    # order. Legacy bare `capable` is accepted at runtime as synonym for\n    # capable-1.\n    #\n    # Because this is the global layer, a project that wants one different model\n    # writes only `- name: pi-dsv4-flash` + `model: …` — the agent and tier come\n    # from here.\n    executors:\n        # cheap rung is optional: with none declared, scribe-role work starts\n        # one rung up at the cheapest standard executor. Add one when\n        # transcript-heavy mechanical commands (changelog/gitmsg/handover) get\n        # noisy on cost.\n        # - name: minimax\n        #   agent: pi\n        #   model: minimax/MiniMax-M3\n        #   tier: cheap\n        # Standard rung. An `agent:` here is a live DISPATCH target, not a label:\n        # role routing (`agent.default: coder`, `--agent auto`, every workflow step\n        # declaring `agent: auto`) lands on the cheapest eligible standard executor,\n        # so listing an agent makes Spur delegate work to it. Keep this rung on an\n        # agent the supported install targets actually carry.\n        - name: pi-dsv4-flash\n          agent: pi\n          model: opencode/deepseek-v4-flash\n          tier: standard\n        - name: pi\n          agent: pi\n          model: \"k3\"\n          tier: capable-1\n        - name: grok\n          agent: grok\n          model: grok-4.6\n          tier: capable-2\n        - name: claude\n          agent: claude\n          model: k3\n          tier: capable-3\n        - name: codex\n          agent: codex\n          model: gpt-5.6\n          tier: capable-3\n        # dsh (DeepSeek Harness): disabled and tier-less by default (ADR-153: the 1458 E2E\n        # proves the wrap; joining a rung is an operator opt-in), so nothing routes to it.\n        # Enabling it also needs an `executionCapabilities` attestation — the dispatch\n        # preflight fails closed on an unattested executor.\n        - name: deepseek\n          agent: deepseek\n          model: deepseek-chat\n          disabled: true\n\n# Workflow layers (ADR-113): the project layer is always `<cwd>/.spur/workflows`\n# and the shared layer is the installed package's own `config/workflows`, so no\n# config entry is needed to discover the shipped workflows. A project registers\n# extra workflow folders by concatenating them here (loader merge):\nworkflows:\n    paths: []\n\n# Decision catalogs (feature P / ADR-134): the project layer is always\n# `<cwd>/.spur/decisions` and the shared layer is the installed package's own\n# `config/decisions`, so no config entry is needed to discover the shipped\n# catalogs. `paths` registers extra catalog folders (absolute or\n# project-relative); the first layer wins per file basename (ADR-113 style).\n# `maker` selects the default DecisionMaker for every decision point, and\n# `makers` overrides it per decision id. The value is any maker name the\n# registry currently registers — the list lives in the CLI, not here, so\n# `spur decision status` (registeredMakers) is the authority, together with each\n# maker's own prerequisites (a local maker needs its local stack; a hosted maker\n# registers only when its credentials are set). An unregistered name is a config\n# error, never a silent fallback. Inspect the effective choice per decision with\n# the same command. `init` never overwrites this file — until you add the keys,\n# the shipped catalog's maker applies (see `status`).\ndecisions:\n    paths: []\n    # The hosted `typesafe` maker reads its key from TYPESAFE_API_KEY and its served model from\n    # TYPESAFE_DEFAULT_MODEL (falls back to `jev-latest`) — both process env, never config. Do not\n    # pin the model through a catalog `model:` field: the hub forwards it to every maker, and\n    # the provider treats a per-call model as its own selector (task 1436 R6).\n    # `spur self install --with kev` installs or reuses the server at KEV_BASE_URL\n    # (default http://127.0.0.1:8008). A decision with an unavailable backend serves\n    # its catalog fallback. To choose a different backend, override maker or makers.\n    maker: kev-local\n    # makers:\n    #     failure-class: laya-local\n    # What \"the decision was right\" means (task 1263 R5): per decision id, the recorded outcomes\n    # that count as correct for each served value. `String(value)` keys, so a yes/no decision uses\n    # \"true\"/\"false\". The outcome verb records them (`spur decision outcome <invocation-id> ...`);\n    # `spur decision status --reliability` scores accuracy against this map and reports null for a\n    # decision with no entry, rather than guessing.\n    outcomeMap:\n        failure-class:\n            fix: [fixed]\n        idea-recommendation:\n            proceed: [approved]\n            reshape: [approved]\n        anatomy-validation-verdict:\n            PASS: [clean]\n            FAIL: [dirty]\n        task-evidence-support:\n            supports: [passed]\n            contradicts: [failed]\n        gate-evidence:\n            'yes': [passed, operator-yes]\n            'no': [failed, operator-no]\n        executor-failure-class:\n            resource-exhaustion: [succeeded]\n            auth: [succeeded]\n            task-defect: [failed]\n\n# Machine-wide agent protocol surfaces (B9 MCP, G9 A2A, K4/K41 Gateway).\n# - `server.mcp` configures BOTH MCP endpoints with one switch and one token (K44): each project's `/<prefix>/mcp`\n#   and the gateway-root `/mcp` (multi-project hub with a `project` selector), which forwards `tools/call` to the\n#   project's loopback `/mcp` with the same token.\n# - `authEnv` names the environment variable holding the bearer token — never the token value.\n# - Both settings are read at server/gateway startup (restart running processes after editing); process env vars (`SPUR_MCP_ENABLED`, etc.) override.\nserver:\n    mcp:\n        enabled: true\n        authEnv: SPUR_MCP_TOKEN\n        allowUnauthenticated: true\n    # Enable the peer-facing A2A endpoint only on installs that receive fleet work.\n    a2a:\n        enabled: false\n        authEnv: SPUR_A2A_TOKEN\n        allowUnauthenticated: false\n"},{"id":"project","label":"Project config example","path":"config/config.example.yaml","raw":"# Spur project configuration example\n# Reference for a project's `.spur/config.yaml` — every key below is legal at the\n# project layer. The GLOBAL default layer is `config/config.global.yaml`, which\n# `spur self install` and `spur self init` seed as `~/.config/spur/config.yaml`\n# when absent. This file is a reference for project overrides.\n\n$schema: \"@gobing-ai/spur/schemas/spur-config.schema.json\"\n# Config schema version (string). Current recommended: \"1.2\".\n# \"1\" remains accepted; there is no hard migrator yet.\nversion: \"1.2\"\nname: my-project\n\n# ── Portable bootstrap (consumed by @gobing-ai/ts-infra\n# runNodeApplication) ──\n# Shared across spur and (future) spur-server. Keys map 1:1 to ts-infra's\n# LoggingOptions / TelemetryOptions / database / SchedulerOptions.\n# Not validated by spurConfigSchema (bootstrap is owned by runNodeApplication).\nbootstrap:\n  logging:\n    enabled: true\n    level: info # debug | info | warn | error\n    console: false\n    json: false\n    file: true\n    filePath: .spur/logs/spur.log # relative to project root\n  telemetry:\n    enabled: false # OFF by default for CLI (per-invocation latency)\n    serviceName: spur\n    environment: development\n    # entry: http://localhost:4318   # set => Node OTel exporter activates\n  database:\n    enabled: true\n    driver: bun-sqlite\n    url: .spur/spur.db # ${DATABASE_URL} interpolation supported\n  scheduler:\n    enabled: false # CLI is run-once; no scheduler\n    # Periodic executions live here and nowhere else (task 0750). A tick\n    # enqueues `scheduler.custom`, which the server's job worker runs through\n    # /bin/sh -c in the project root. Use the repo-local CLI, never a global\n    # `spur` that may be a stale bundle (AGENTS.md history-validation rule).\n    jobs:\n      # Incremental refresh, waking hours only (07:00-23:50; the cron hour range\n      # keeps 00:00-06:59 quiet). `history daily` = import + analyze; analyze is\n      # what refreshes the Board History rollups (token usage included) - import\n      # alone never does. Checkpoint resume + the rollup-freshness short-circuit\n      # keep a no-op tick cheap (I81).\n      - name: history-refresh\n        cron: \"*/10 7-23 * * *\"\n        command: spur --no-logo history daily\n\n      # 05:00 daily: full-corpus import (checkpoint resume self-heals gaps),\n      # then the twelve-section history-anatomy diagnostic report headless. On\n      # a cache hit the workflow skips the token-expensive model stages and\n      # republishes provenance (ADR-079), so a ready report costs no tokens.\n      - name: daily-improvement-review\n        cron: \"3 5 * * *\"\n        command: >-\n          spur --no-logo history import --source all &&\n          spur --no-logo workflow run config/workflows/history-anatomy.yaml --vars '{\"date\":\"yesterday\"}' --quiet &&\n          spur --no-logo workflow run improvement-review.yaml --async --json --vars '{\"date\":\"yesterday\"}'\n        # Without this the chain inherits the 10-minute scheduler default and dies mid-validate.\n        # 1h45m: enrich (45-52 min on a slow executor) + validate, still below the server\n        # queue's 2h visibility timeout.\n        timeoutMs: 6300000\n        # Server boot after an overnight stop still catches the 05:03 tick once (task 1616).\n        misfireWindowMs: 43200000\n\n# ── Spur app section (validated by spurConfigSchema in\n# @gobing-ai/spur-config) ──\n# Server runtime (port/host/openBrowser) is env-backed via PORT/HOST — not a\n# project-config key. See design §2.2.\nagent:\n  # `default` is the role used for `--agent auto` when the caller declares\n  # nothing (task 0542 R2 — the value domain moved from executor names to\n  # roles). A role id selects its tier's cheapest eligible executor; any\n  # other value fails. A configured executor name fails with a fix (use a\n  # role, and pin the executor with --agent <name>).\n  default: coder\n\n  # The shipped global config owns the role-to-tier table. The built-in\n  # DEFAULT_AGENT_ROLES fallback matches it (ADR-078).\n  # Resolution: role → tier → cheapest USABLE executor whose tier >= the role's\n  # tier, climbing the ladder across gaps. Declare at least one usable executor\n  # at or above each rung or that role fails loudly at dispatch:\n  #   scribe=cheap · coder=standard · reviewer=capable-1 · planner=capable-2\n  # Stage floors (stage-registry model_policy): changelog=cheap;\n  # implement/test/wrap/review/refine/brainstorm=standard;\n  # verify/dogfood=capable-1; plan=capable-2. A stage's fallback ladder\n  # (auth / resource-exhaustion / gate-fail) only advances when a higher rung\n  # has a usable executor — an empty rung turns a quota failure into a hang.\n  #\n  # Optional per-project override (0572): re-tier / re-stage a KNOWN role only —\n  # the vocabulary is closed; a config naming any other key fails at config load\n  # naming the accepted four. Per-field merge over the defaults (restate only\n  # what you override; a role you omit keeps its default wholesale):\n  # roles:\n  #   reviewer:\n  #     tier: capable-2        # e.g. pin review work one rung higher\n  #   coder:\n  #     stages: [implement]    # e.g. stop folding test/wrap into coder\n\n  # Canonical coding-agent ids (ts-ai-runner 0.9.3 DISPLAY_ORDER):\n  #   claude, codex, gemini, gemini-api, pi, omp, opencode, antigravity-cli,\n  #   openclaw, hermes, grok, deepseek (binary `dsh`), fx, fm\n  # Grok auth: non-empty XAI_API_KEY and/or ~/.grok/auth.json (no CLI\n  # auth-status verb).\n\n  # Named executor profiles (ADR-033 / 0343). Each pairs a canonical agent with\n  # an explicit model override and an explicit capability tier.\n  # `model` is pinned on every entry: omitting it defers to the agent CLI's own\n  # default, which drifts with CLI upgrades and account state — pin what your\n  # CLI would resolve today (`grok models`, omp config.yml modelRoles.default,\n  # ~/.codex/config.toml, ~/.claude.json). The ids below are working examples,\n  # not vendor defaults — re-pin for your accounts.\n  #\n  # Pairing philosophy (operator guidance, 2026-08): a `native` pair — a\n  # vendor's model served by that vendor's own CLI (gpt-5.6-* via codex,\n  # claude-*-5 via claude, grok-4.6 via grok, gemini-3.x via agy) —\n  # consistently outperforms the same model routed through a third-party CLI,\n  # and belongs at the capable rungs. `portable` models (glm-5.x,\n  # deepseek-v4-*, …) are provider-agnostic and best carried by omp or pi at\n  # the cheap/standard rungs. The ladder below mixes both classes on purpose;\n  # measure pairings with the history plane before promoting\n  # a portable model into a capable rung.\n  # Live tiers: cheap | standard | capable-1 | capable-2 | capable-3\n  # (1=low quality within capable, 3=high). DECLARE tier — inference never\n  # invents capable-2/3. Stage routing starts on the cheapest executor whose\n  # tier >= min_tier; same exact tier ties break by array order.\n  # Legacy bare `capable` is accepted at runtime as synonym for capable-1.\n  # Inherit the machine's executor profiles. Un-comment to add a project profile\n  # or override the specific fields of a profile with the same name.\n  # executors:\n  #   - name: codex\n  #     agent: codex\n  #     model: gpt-5.6\n  #     tier: capable-3\n  #   - name: retired-profile\n  #     agent: omp\n  #     model: example-model\n  #     disabled: true\n\n  # `default-by-phase` was REMOVED in 0452 and is NOT read — a leftover block is\n  # silently stripped at config load. Route by executor `tier` + stage-registry\n  # model_policy instead.\n\n  # Declare this project's agent roster under `agent.fleet`. Spur starts the\n  # fleet at `spur self serve` only when `agent.fleet.enabled` is true.\n  # Preview the roster with `spur projects list --fleet`.\n  # Shape (project layer; a member declares role or executor):\n  #   agent:\n  #     fleet:\n  #       enabled: true\n  #       strategy: gtd            # rest | gtd (default rest)\n  #       orchestrator: planner-1\n  #       members:\n  #         - { role: planner, purpose: orchestrator }\n  #         - { role: coder, executor: omp }\n  #         - { role: reviewer, enabled: false }\n  # `enabled: false` keeps the member's derived `<role>-<n>` id index, so later\n  # members never silently reallocate ids. The retired per-team config key is no\n  # longer read — a leftover block fails the load and names `agent.fleet` as the\n  # replacement — a leftover `fleet.json` fails the load too, and the roster is\n  # keyed on the worktree path now, not on a config-global team name.\n\nrules:\n  paths:\n    - .spur/rules/**/*.yaml\n\n# Spur discovers .spur/workflows automatically. Use paths for extra catalogs.\nworkflows:\n  paths: []\n\n# The shipped global layer and the built-in baseline select kev-local.\n# The project can omit this block or override the maker for the whole project\n# or for a single catalog decision ID. Store API keys in the environment.\n# decisions:\n#   maker: kev-local\n#   paths: []\n#   makers:\n#     failure-class: kev-local\n#   outcomeMap:\n#     failure-class:\n#       fix: [fixed]\n#     idea-recommendation:\n#       proceed: [approved]\n#       reshape: [approved]\n#     anatomy-validation-verdict:\n#       PASS: [clean]\n#       FAIL: [dirty]\n#     task-evidence-support:\n#       supports: [passed]\n#       contradicts: [failed]\n#     gate-evidence:\n#       'yes': [passed, operator-yes]\n#       'no': [failed, operator-no]\n#     executor-failure-class:\n#       resource-exhaustion: [succeeded]\n#       auth: [succeeded]\n#       task-defect: [failed]\n\n# The machine enables loopback MCP and leaves A2A off. Configure the\n# gateway/client protocol defaults in the global layer for all projects.\n# server:\n#   gateway:\n#     port: 3000\n#   mcp:\n#     enabled: true\n#     authEnv: SPUR_MCP_TOKEN\n#     allowUnauthenticated: true\n#   a2a:\n#     enabled: false\n#     authEnv: SPUR_A2A_TOKEN\n#     allowUnauthenticated: false\n\nredaction:\n  enabled: false\n\n# ── Release (spur builder bump-ver / drop-tags) ──\n# Optional. Release plumbing knobs for `spur builder bump-ver` / `drop-tags`;\n# every value defaults as shown, so an absent section keeps default behavior.\n# builder:\n#   bump-ver:\n#     tagVersionSeparator: \"-v\"\n#     publishWorkflow: publish.yml\n#     releaseCommitType: chore\n#     releaseCommitScope: release\n#     ghRunListLimit: 5\n#   # Stack preset for the SDLC action vocabulary (ADR-139): the commands Spur's gates run.\n#   #   bun  (default) — every reserved action resolves to the legacy bun scripts below, so a\n#   #                    bun project needs no binding at all.\n#   #   none           — only the stack-neutral `spur rule run` presets are bound; declare the\n#   #                    rest in `actions` (see below) or they stay unbound.\n#   preset: bun\n#   # Fresh `spur self init` detects root Bun first, then matching Make targets, exact declared\n#   # JavaScript scripts and Cargo/Go defaults under preset: none. Python needs explicit bindings.\n#   # A root manifest wins; otherwise one immediate child may be selected. Multiple roots stay\n#   # unbound with paths listed. Child commands prefix a shell-quoted cd; no cwd field is added.\n#   # Cargo/Go defaults require the tool on PATH; declared Make/JS proposals warn when unavailable.\n#   # Comments explain provenance, selected directory and unbound actions; re-init preserves config\n#   # unless --force is explicitly selected. Inspect with `spur self exec --list --json`.\n#   # action name -> one shell command, or a list of action names (composite, run in order,\n#   # fail-fast). A declared entry replaces the preset binding whole. Reserved names: build, dev,\n#   # clean, format, autofix, lint, typecheck, test, test-full, test-heavy, rules-pre, rules-post,\n#   # check, check-full, check-feature, lint-changed, typecheck-changed, test-changed. Any other\n#   # name is a custom action (exec-only). {files}/{paths}/{workspace} are allowed only in the\n#   # three *-changed actions; each substituted item is shell-quoted.\n#   actions:\n#     build: make build\n#     lint: ruff check .\n#     typecheck: mypy src\n#     test: pytest -q\n#     test-full: pytest --cov\n#     lint-changed: ruff check {files}\n#     test-changed: cd {workspace} && pytest {paths}\n#     check: [lint, test, rules-post]\n#     release: ./scripts/release.sh\n\n# ── Evolution / RSI (feature I623; schema packages/config/src/index.ts) ──\n# Bounds for the scheduled self-improvement loop. The values below are the built-in defaults;\n# a project sets only what it wants to change, and an absent block resolves these same caps.\n# Each cap must be a positive number (an integer where the key counts), so a negative value\n# fails config load naming `evolution.rsi.<key>`.\n#   maxTrialsPerCycle      proposals tried per cycle\n#   maxCostUsdPerCycle     measured cost ceiling per cycle (USD)\n#   maxWallClockMsPerCycle wall-clock ceiling per cycle (ms)\n#   cooldownHours          how long a rejected proposal stays out of the queue\n#   canaryWindowRuns       terminal runs a canary promotion window needs\n#   canaryWindowHours      wall-clock span those runs may take\n#   tier2Pr                let a Tier-2 shared-surface change open a PR (default false: refuse)\n#   crossProject           allow the cross-project ingest step (default false)\n# evolution:\n#   rsi:\n#     maxTrialsPerCycle: 3\n#     maxCostUsdPerCycle: 2.0\n#     maxWallClockMsPerCycle: 1200000\n#     cooldownHours: 72\n#     canaryWindowRuns: 5\n#     canaryWindowHours: 48\n#     tier2Pr: false\n#     crossProject: false\n\n# ── Goal-first measured improvement (feature I64; schema packages/config/src/improvement.ts) ──\n# Optional. Names a bundled scenario profile and pins the version this project selects, plus only\n# the settings it overrides. An absent block keeps today's behavior: explicit JSON/YAML contracts\n# only, no profile resolution. The merged slice is read by the application resolver\n# (packages/app/src/workflow/improvement) — there is no second config loader.\n#   version    REQUIRED pinned bundled catalog version (an unpinned entry would silently follow\n#              whatever the next shipped catalog says).\n#   defaults   partial override of the EXISTING contract tunables: minGain, repetitions,\n#              maxAttempts, maxWallClockMs, evaluationTimeoutMs, maxConsecutiveMisses. Unknown keys\n#              fail config load. Engine caps (20 repetitions, 15 attempts, 24h wall clock, 10min\n#              evaluator, misses <= attempts) are enforced AFTER merging and refused, never clamped.\n#              No monetary-cap or metric override exists.\n#   bindings   kind-specific project bindings (targets, tuning/final cases, execution). Validated by\n#              the resolver, which knows the profile kind; a directory or glob never expands.\n# Precedence: bundled profile defaults -> this block -> explicit run overrides.\n# improvement:\n#   profiles:\n#     code-latency:\n#       version: 1\n#       defaults:\n#         minGain: 0.05           # no universal gain threshold ships; qualify it from project evidence\n#         repetitions: 3\n#       bindings:\n#         targetPath: src/bench/hot-path.ts\n#         tuningCases: cases/latency.tuning.json\n#         finalCases: cases/latency.final.json\n#         inputPaths: [src/bench/helpers.ts]\n#     code-peak-rss:\n#       version: 1\n#       defaults:\n#         minGain: 1000000         # absolute BYTE delta; no universal threshold ships\n#       bindings:\n#         targetPath: src/bench/pipeline.ts\n#         tuningCases: cases/rss.tuning.json\n#         finalCases: cases/rss.final.json\n#         controlPaths:           # frozen calibration evidence, three distinct files\n#           low: src/bench/control-low.ts\n#           high: src/bench/control-high.ts\n#           wrong: src/bench/control-wrong.ts\n#         minControlSeparationBytes: 40000000\n#     loaded-skill-behavior:\n#       version: 1\n#       bindings:\n#         targetPath: skills/candidate/SKILL.md     # candidate skill entry\n#         skillFiles: [skills/candidate/SKILL.md, skills/candidate/reference.md]\n#         tuningCases: cases/skill.tuning.json\n#         finalCases: cases/skill.final.json\n#         execution:                # frozen one-shot bridge (stdio JSON), never a shell string\n#           command: /opt/bridge/skill-host\n#           args: [\"--fresh-conversation\"]\n#           identity: skill-host-v3\n#         executionIdentity:        # every receipt must reproduce this\n#           executor: local-agent\n#           model: example-model\n#         controlSkills:            # frozen good/broken controls + tuning case subset\n#           good: {entry: skills/good/SKILL.md, files: [skills/good/SKILL.md]}\n#           broken: {entry: skills/broken/SKILL.md, files: [skills/broken/SKILL.md]}\n#           cases: [requires-verification]\n\n# ── Planning (design §2.1 / §9) ──\ntasks:\n  active: docs/tasks\n  folders:\n    docs/tasks:\n      baseCounter: 0\n      label: Core\n  # severity:\n  #   L3.plan-format: off   # error | warning | off (known finding codes only)\n\nfeatures:\n  dir: docs/features\n"}],"builtAt":"2026-12-19T00:47:20.421Z"};
+// MOCK fixtures for the isolated Settings prototype (illustrative values, not live output).
+// Real decision catalogs (config/decisions/*.yaml) and tracked config YAML are injected by build.ts as INJECTED.
+// `proposed: true` marks nouns that have no `spur <noun> status` verb today (only self, agent, decision do).
+
+const SPUR_TABS = [
+  { id: 'general', label: 'General' },
+  { id: 'status', label: 'Status', badgeTone: 'warning' },
+  { id: 'config', label: 'Config' },
+  { id: 'decisions', label: 'Decisions' },
+  { id: 'agents', label: 'Agents' },
+  { id: 'workflows', label: 'Workflows' },
+];
+
+const GENERAL_INFO = {
+  runtime: [
+    { label: 'Spur Version', value: '0.9.4-dev', mono: true },
+    { label: 'Installation Provenance', value: 'source (monorepo workspace)', mono: false },
+    { label: 'CLI Entrypoint', value: 'apps/cli/src/index.ts', mono: true },
+    { label: 'Binary on PATH', value: '/Users/robin/.bun/bin/spur', mono: true },
+    { label: 'Runtime Engine', value: 'Bun 1.3.1 (darwin arm64)', mono: true },
+    { label: 'Project Root', value: '/Users/robin/xprojects/spur-new', mono: true },
+    { label: 'Project Database', value: '.spur/spur.db (SQLite WAL · 18.4 MB)', mono: true },
+    { label: 'Gateway Listener', value: 'http://localhost:3070 (LaunchAgent pid 48120)', mono: true },
+  ],
+  dependencies: [
+    { name: 'bun', role: 'required', status: 'ready', version: '1.3.1', minVersion: '1.2.0', path: '/Users/robin/.bun/bin/bun', hint: 'bun upgrade' },
+    { name: 'git', role: 'required', status: 'ready', version: '2.47.1', minVersion: '2.35.0', path: '/opt/homebrew/bin/git', hint: 'brew upgrade git' },
+    { name: 'rg', role: 'optional', status: 'ready', version: '14.1.1', minVersion: '14.0.0', path: '/opt/homebrew/bin/rg', hint: 'brew install ripgrep' },
+    { name: 'sg', role: 'optional', status: 'ready', version: '0.35.0', minVersion: '0.30.0', path: '/opt/homebrew/bin/sg', hint: 'brew install ast-grep' },
+    { name: 'superskill', role: 'optional', status: 'ready', version: '0.8.2', minVersion: '0.8.0', path: '/Users/robin/.bun/bin/superskill', hint: 'bun add -g @gobing-ai/superskill' },
+    { name: 'zg', role: 'optional', status: 'missing', version: '-', minVersion: '0.4.0', path: '-', hint: 'Optional accelerated search binary' },
+    { name: 'gh', role: 'optional', status: 'outdated', version: '2.40.0', minVersion: '2.50.0', path: '/opt/homebrew/bin/gh', hint: 'brew upgrade gh' },
+  ],
+  envVars: [
+    { name: 'SPUR_GATEWAY_PORT', category: 'Gateway', set: true, secret: false, value: '3070', origin: '~/.config/spur/.env', defaultVal: '3000', desc: 'One-port gateway listen port' },
+    { name: 'SPUR_GATEWAY_ALLOWED_HOSTS', category: 'Gateway', set: false, secret: false, value: '-', origin: 'default', defaultVal: 'localhost,127.0.0.1', desc: 'Allowed host headers for gateway' },
+    { name: 'SPUR_MCP_ENABLED', category: 'Auth & Transport', set: true, secret: false, value: 'true', origin: '~/.config/spur/.env', defaultVal: 'false', desc: 'Enable Spur MCP server endpoint' },
+    { name: 'SPUR_MCP_TOKEN', category: 'Auth & Transport', set: true, secret: true, value: 'configured (redacted · 64 chars)', origin: '~/.config/spur/.env', defaultVal: '(unset)', desc: 'Bearer token for MCP gateway calls' },
+    { name: 'SPUR_A2A_ENABLED', category: 'Auth & Transport', set: true, secret: false, value: 'true', origin: '~/.config/spur/.env', defaultVal: 'false', desc: 'Enable cross-project A2A coordination' },
+    { name: 'SPUR_A2A_TOKEN', category: 'Auth & Transport', set: false, secret: true, value: 'not set', origin: 'unset', defaultVal: '(unset)', desc: 'Bearer token for A2A fleet endpoints' },
+    { name: 'SPUR_LOG_LEVEL', category: 'Runtime', set: true, secret: false, value: 'info', origin: 'process.env', defaultVal: 'info', desc: 'Structured LogTape verbosity' },
+    { name: 'SPUR_TELEMETRY_ENABLED', category: 'Runtime', set: false, secret: false, value: '-', origin: 'default', defaultVal: 'false', desc: 'OpenTelemetry export switch' },
+    { name: 'SPUR_PROJECTS_FILE', category: 'Paths', set: false, secret: false, value: '-', origin: 'default', defaultVal: '~/.config/spur/projects.json', desc: 'Registered projects registry path' },
+    { name: 'SPUR_CONFIG_DIR', category: 'Paths', set: false, secret: false, value: '-', origin: 'default', defaultVal: '~/.config/spur', desc: 'Global config directory override' },
+    { name: 'SPUR_DEFAULT_AGENT', category: 'Workflow & Gates', set: true, secret: false, value: 'claude-code', origin: '.env', defaultVal: '(auto-resolve)', desc: 'Fallback executor when role not pinned' },
+    { name: 'SPUR_HITL_AUTO_APPROVE', category: 'Workflow & Gates', set: false, secret: false, value: '-', origin: 'default', defaultVal: '0', desc: 'Auto-approve non-blocking gates' },
+    { name: 'SPUR_JSON_ENVELOPE', category: 'Runtime', set: false, secret: false, value: '-', origin: 'default', defaultVal: '0', desc: 'Wrap --json outputs in v1 envelope' },
+    { name: 'DATABASE_URL', category: 'Paths', set: false, secret: false, value: '-', origin: 'default', defaultVal: '.spur/spur.db', desc: 'Project SQLite location override' },
+  ],
+};
+
+const NOUN_STATUSES = [
+  {
+    noun: 'self',
+    title: 'Self & Gateway',
+    cliCommand: 'spur self status --json',
+    scope: 'both',
+    state: 'ready',
+    summary: 'Installation, config layers, and gateway daemon healthy.',
+    source: 'packages/app/src/services/self-status.ts',
+    durationMs: 42,
+    deepLink: '#general',
+    metrics: [
+      { label: 'Readiness', value: 'ready', tone: 'success' },
+      { label: 'Gateway', value: 'localhost:3070', mono: true },
+      { label: 'Daemon PID', value: '48120', mono: true },
+      { label: 'Git Branch', value: 'main (clean)', mono: true },
+    ],
+    details: {
+      schemaVersion: 1,
+      overallState: 'ready',
+      provenance: 'source',
+      gateway: { port: 3070, requests: 1482, status4xx: 3, status5xx: 0 },
+      daemon: { installed: true, loaded: true, pid: 48120 },
+    },
+  },
+  {
+    noun: 'agent',
+    title: 'Agent & Fleet',
+    cliCommand: 'spur agent status --json',
+    scope: 'project',
+    state: 'ready',
+    summary: '4 executors enabled; 2 fleet members live on project serve.',
+    source: 'packages/app/src/services/fleet-service.ts',
+    durationMs: 68,
+    deepLink: '#agents',
+    metrics: [
+      { label: 'Executors', value: '4 usable / 1 disabled', tone: 'success' },
+      { label: 'Live Fleet', value: '2 running / 1 idle', tone: 'info' },
+      { label: 'Roles Mapped', value: '4 / 4 tiers' },
+      { label: 'Doctor Cache', value: '12m ago', mono: true },
+    ],
+    details: {
+      agents: [
+        { id: 'coder-1', type: 'claude-code', status: 'running', pid: 50112 },
+        { id: 'reviewer-1', type: 'codex', status: 'running', pid: 50188 },
+        { id: 'planner-1', type: 'gemini-cli', status: 'stopped' },
+      ],
+      rolesSource: 'project',
+    },
+  },
+  {
+    noun: 'decision',
+    title: 'Decision Catalog',
+    cliCommand: 'spur decision status --json',
+    scope: 'project',
+    state: 'ready',
+    summary: '6 catalog files resolved across 2 layers; 8 decisions ready.',
+    source: 'packages/app/src/decision/decision-status-readiness.ts',
+    durationMs: 31,
+    deepLink: '#decisions',
+    metrics: [
+      { label: 'Catalog Files', value: '6 active (1 override)', tone: 'info' },
+      { label: 'Decisions', value: '8 registered' },
+      { label: 'Default Maker', value: 'local-llm (configured)', mono: true },
+      { label: 'Errors / Dupes', value: '0 / 0', tone: 'success' },
+    ],
+    details: {
+      layers: { project: 1, registered: 0, shared: 6 },
+      loadErrors: [],
+      duplicateIds: [],
+      effectiveMaker: { name: 'local-llm', registered: true, configured: true, probed: false },
+    },
+  },
+  {
+    noun: 'task',
+    proposed: true,
+    title: 'Tasks Corpus',
+    cliCommand: 'spur task status --json',
+    scope: 'project',
+    state: 'ready',
+    summary: 'Active sprint healthy; 3 tasks in progress, 1 awaiting review.',
+    source: 'packages/app/src/status/task-status.ts',
+    durationMs: 24,
+    deepLink: '/board/tasks',
+    metrics: [
+      { label: 'In Progress', value: '3 active', tone: 'info' },
+      { label: 'Todo / Ready', value: '11 queued' },
+      { label: 'Blocked', value: '0', tone: 'success' },
+      { label: 'Write Leases', value: '1 active', mono: true },
+    ],
+    details: {
+      counts: { draft: 2, todo: 11, in_progress: 3, review: 1, blocked: 0, done: 412 },
+      activeWriteSlots: [{ wbs: '1624', holder: 'coder-1' }],
+    },
+  },
+  {
+    noun: 'feature',
+    proposed: true,
+    title: 'Features Tree',
+    cliCommand: 'spur feature status --json',
+    scope: 'project',
+    state: 'ready',
+    summary: '34 features indexed; 4 active epics with valid task edges.',
+    source: 'packages/app/src/status/feature-status.ts',
+    durationMs: 19,
+    deepLink: '/board/features',
+    metrics: [
+      { label: 'Active Epics', value: '4 in flight', tone: 'info' },
+      { label: 'Design / Planned', value: '6' },
+      { label: 'Completed', value: '24', tone: 'success' },
+      { label: 'Tree Defects', value: '0', tone: 'success' },
+    ],
+    details: {
+      byStatus: { design: 6, active: 4, done: 24, archived: 3 },
+      orphanEdges: 0,
+    },
+  },
+  {
+    noun: 'workflow',
+    proposed: true,
+    title: 'Workflows Engine',
+    cliCommand: 'spur workflow status --json',
+    scope: 'project',
+    state: 'degraded',
+    summary: '1 recent workflow run stopped at quality gate; 9 definitions valid.',
+    remedy: 'spur workflow runs --status failed --limit 5',
+    source: 'packages/app/src/status/workflow-status.ts',
+    durationMs: 37,
+    deepLink: '#workflows',
+    metrics: [
+      { label: 'Definitions', value: '9 valid (3 layers)' },
+      { label: 'Active Runs', value: '1 running', tone: 'info' },
+      { label: 'Failed (24h)', value: '1 gate stop', tone: 'warning' },
+      { label: 'Budget Policy', value: 'ADR-115 active', mono: true },
+    ],
+    details: {
+      layers: { project: 2, registered: 0, shared: 7 },
+      activeRuns: 1,
+      recentFailures: [{ runId: 'wf-9c2a', workflow: 'task-pipeline', state: 'gate-repair' }],
+    },
+  },
+  {
+    noun: 'rule',
+    proposed: true,
+    title: 'Constraint Rules',
+    cliCommand: 'spur rule status --json',
+    scope: 'project',
+    state: 'ready',
+    summary: '14 rules loaded across pre/post phases; latest gate passed.',
+    source: 'packages/app/src/status/rule-status.ts',
+    durationMs: 28,
+    deepLink: '/board/observability',
+    metrics: [
+      { label: 'Active Rules', value: '14 enabled' },
+      { label: 'Pre / Post Split', value: '6 pre · 8 post' },
+      { label: 'Last Run', value: 'PASS (0 errors)', tone: 'success' },
+      { label: 'Warnings', value: '1 advisory', tone: 'warning' },
+    ],
+    details: {
+      enabledCount: 14,
+      presets: ['spur-core', 'sp-plugin-standalone', 'sp-script-placement'],
+      lastReceipt: { status: 'pass', violations: 0, warnings: 1 },
+    },
+  },
+  {
+    noun: 'history',
+    proposed: true,
+    title: 'History Analytics',
+    cliCommand: 'spur history status --json',
+    scope: 'both',
+    state: 'degraded',
+    summary: 'Codex source checkpoint is 38h old; 4 other sources current.',
+    remedy: 'spur history import --source codex',
+    source: 'packages/app/src/status/history-status.ts',
+    durationMs: 55,
+    deepLink: '/board/history',
+    metrics: [
+      { label: 'Sessions Stored', value: '1,284' },
+      { label: 'Sources Active', value: '5 configured' },
+      { label: 'Stale Checkpoints', value: '1 (codex · 38h)', tone: 'warning' },
+      { label: 'Last Report', value: 'today 06:00', mono: true },
+    ],
+    details: {
+      totalSessions: 1284,
+      sources: [
+        { name: 'claude-code', lagHours: 0.4, status: 'ready' },
+        { name: 'codex', lagHours: 38.2, status: 'stale' },
+        { name: 'gemini-cli', lagHours: 1.1, status: 'ready' },
+      ],
+    },
+  },
+  {
+    noun: 'projects',
+    proposed: true,
+    title: 'Projects Registry',
+    cliCommand: 'spur projects status --json',
+    scope: 'machine',
+    state: 'ready',
+    summary: '5 projects registered; 2 local serves answering health checks.',
+    source: 'packages/app/src/status/projects-status.ts',
+    durationMs: 49,
+    deepLink: '/board/projects',
+    metrics: [
+      { label: 'Registered', value: '5 projects' },
+      { label: 'Live Serves', value: '2 responding', tone: 'success' },
+      { label: 'Current Project', value: 'registered (:3071)', mono: true },
+      { label: 'Stale Entries', value: '0', tone: 'success' },
+    ],
+    details: {
+      registryFile: '~/.config/spur/projects.json',
+      registeredCount: 5,
+      liveServes: ['spur-new:3071', 'superskill:3072'],
+    },
+  },
+  {
+    noun: 'mcp',
+    proposed: true,
+    title: 'MCP Server',
+    cliCommand: 'spur mcp status --json',
+    scope: 'both',
+    state: 'ready',
+    summary: 'Gateway MCP enabled with token auth; 18 sp_* tools exposed.',
+    source: 'packages/app/src/status/mcp-status.ts',
+    durationMs: 16,
+    deepLink: '/board/integrations',
+    metrics: [
+      { label: 'Transport', value: 'gateway + stdio', mono: true },
+      { label: 'Auth Token', value: 'present (env)', tone: 'success' },
+      { label: 'Tools Exposed', value: '18 tools' },
+      { label: 'Namespace', value: 'sp_*', mono: true },
+    ],
+    details: {
+      enabled: true,
+      authEnvVar: 'SPUR_MCP_TOKEN',
+      authConfigured: true,
+      toolGroups: ['task', 'feature', 'rule', 'workflow', 'decision', 'self', 'builder'],
+    },
+  },
+  {
+    noun: 'builder',
+    proposed: true,
+    title: 'Workspace Builder',
+    cliCommand: 'spur builder status --json',
+    scope: 'project',
+    state: 'missing',
+    summary: 'Compiled CLI bundle is stale relative to apps/cli/src edits.',
+    remedy: 'bun run --filter @gobing-ai/spur build:bundle',
+    source: 'packages/app/src/status/builder-status.ts',
+    durationMs: 33,
+    deepLink: '#general',
+    metrics: [
+      { label: 'Workspaces', value: '7 packages' },
+      { label: 'Deps Check', value: 'aligned', tone: 'success' },
+      { label: 'CLI Bundle', value: 'stale (2 files)', tone: 'warning' },
+      { label: 'Web Dist', value: 'fresh (dist/web)', tone: 'success' },
+    ],
+    details: {
+      workspaces: 7,
+      cliBundleFresh: false,
+      webDistFresh: true,
+      checkDeps: 'ok',
+    },
+  },
+];
+
+// MOCK maker reliability per decision id (would come from decision.* lifecycle events).
+const DECISION_RELIABILITY = {
+  'failure-class': { samples: 48, acceptedRate: 0.92, fallbackRate: 0.08, p50Ms: 340 },
+  'executor-failure-class': { samples: 19, acceptedRate: 0.89, fallbackRate: 0.11, p50Ms: 290 },
+  'gate-evidence': { samples: 31, acceptedRate: 0.84, fallbackRate: 0.16, p50Ms: 410 },
+  'idea-recommendation': { samples: 14, acceptedRate: 0.86, fallbackRate: 0.14, p50Ms: 380 },
+};
+
+const EFFECTIVE_CONFIG_ROWS = [
+  { key: 'bootstrap.projectName', value: 'spur-new', layer: 'project' },
+  { key: 'server.gateway.port', value: '3070', layer: 'env (SPUR_GATEWAY_PORT)' },
+  { key: 'server.mcp.enabled', value: 'true', layer: 'env (SPUR_MCP_ENABLED)' },
+  { key: 'agent.defaultRole', value: 'coder', layer: 'global' },
+  { key: 'agent.roles.planner.tier', value: 'capable-2', layer: 'global' },
+  { key: 'agent.roles.coder.tier', value: 'standard', layer: 'project' },
+  { key: 'decisions.defaultMaker', value: 'local-llm', layer: 'global' },
+  { key: 'decisions.minConfidence', value: '0.8', layer: 'default' },
+  { key: 'decisions.log', value: 'full', layer: 'project' },
+  { key: 'workflows.hitlDecisionMaker', value: 'true', layer: 'project' },
+  { key: 'workflows.executorFailureDecisionMaker', value: 'false', layer: 'default' },
+];
+
+const AGENTS_SUMMARY = {
+  executors: [
+    { name: 'claude-sonnet', agent: 'claude-code', tier: 'standard', enabled: true, status: 'usable', latency: '420ms' },
+    { name: 'codex-high', agent: 'codex', tier: 'capable-1', enabled: true, status: 'usable', latency: '510ms' },
+    { name: 'gemini-pro', agent: 'gemini-cli', tier: 'capable-2', enabled: true, status: 'usable', latency: '390ms' },
+    { name: 'haiku-fast', agent: 'claude-code', tier: 'cheap', enabled: true, status: 'usable', latency: '210ms' },
+    { name: 'legacy-opencode', agent: 'opencode', tier: 'standard', enabled: false, status: 'disabled', latency: '-' },
+  ],
+  roles: [
+    { name: 'scribe', tier: 'cheap', stages: ['changelog'] },
+    { name: 'coder', tier: 'standard', stages: ['implement', 'test', 'wrap'] },
+    { name: 'reviewer', tier: 'capable-1', stages: ['verify', 'review', 'dogfood'] },
+    { name: 'planner', tier: 'capable-2', stages: ['plan', 'refine', 'brainstorm'] },
+  ],
+};
+
+const WORKFLOWS_SUMMARY = [
+  { name: 'task-pipeline', layer: 'shared', states: ['precheck', 'implement', 'gate', 'repair', 'review', 'verify', 'done'], desc: 'Standard task delivery pipeline with bounded repair & review gates.' },
+  { name: 'idea-pipeline', layer: 'shared', states: ['intake', 'evaluate', 'system-design', 'decompose', 'batch-create'], desc: 'Idea triage to feature creation and ready tasks.' },
+  { name: 'history-anatomy', layer: 'project', states: ['collect', 'analyze', 'enrich', 'validate', 'publish'], desc: 'Daily/ad-hoc history diagnostic report pipeline.' },
+  { name: 'wrapup-pipeline', layer: 'shared', states: ['collect-diff', 'learnings', 'doc-sync', 'done'], desc: 'Task closeout, learnings capture, and doc drift sync.' },
+];
+
+// Settings prototype renderer. Plain DOM + template strings; mirrors the production ModuleShell/ModuleTabs contract.
+// Globals: INJECTED (build.ts), SPUR_TABS, GENERAL_INFO, NOUN_STATUSES, DECISION_RELIABILITY,
+// EFFECTIVE_CONFIG_ROWS, AGENTS_SUMMARY, WORKFLOWS_SUMMARY (data.js).
+
+const esc = (v) =>
+  String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const $ = (sel, root = document) => root.querySelector(sel);
+
+const TONE = { success: 'badge-success', warning: 'badge-warning', error: 'badge-error', info: 'badge-info' };
+const STATE_TONE = { ready: 'success', degraded: 'warning', missing: 'error', unknown: 'info' };
+// Literal class strings so the Tailwind build scan can see them.
+const TEXT_TONE = { success: 'text-spur-success', warning: 'text-spur-warning', error: 'text-spur-error', info: 'text-spur-info' };
+const BORDER_TONE = { success: 'border-spur-success/50', warning: 'border-spur-warning/50', error: 'border-spur-error/50', info: 'border-spur-info/50' };
+const DEP_TONE = { ready: 'success', outdated: 'warning', missing: 'error' };
+const badge = (text, tone, extra = '') =>
+  `<span class="badge badge-sm ${TONE[tone] ?? 'badge-ghost'} ${extra}">${esc(text)}</span>`;
+
+// ---------- decisions derived from injected catalogs ----------
+const DECISIONS = INJECTED.decisionFiles.flatMap((f) =>
+  f.decisions.map((d) => ({ ...d, file: f.file, path: f.path, layer: f.layer, minConfidence: f.defaults?.minConfidence ?? null })),
+);
+{
+  const card = NOUN_STATUSES.find((n) => n.noun === 'decision');
+  card.summary = `${INJECTED.decisionFiles.length} catalog files resolved (shared layer); ${DECISIONS.length} decisions ready.`;
+  card.metrics[0] = { label: 'Catalog Files', value: `${INJECTED.decisionFiles.length} shared · 0 overrides`, tone: 'info' };
+  card.metrics[1] = { label: 'Decisions', value: `${DECISIONS.length} registered` };
+  card.details.layers = { project: 0, registered: 0, shared: INJECTED.decisionFiles.length };
+}
+
+// ---------- shared UI helpers ----------
+function toast(msg, tone = 'info') {
+  const el = document.createElement('div');
+  el.className = `alert ${{ success: 'alert-success', warning: 'alert-warning' }[tone] ?? 'alert-info'} text-sm py-2 px-3 pointer-events-auto`;
+  el.textContent = msg;
+  $('#toast-root').append(el);
+  setTimeout(() => el.remove(), 2200);
+}
+
+async function copy(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    toast('Copied to clipboard', 'success');
+  } catch {
+    toast('Clipboard unavailable in this context', 'warning');
+  }
+}
+
+function highlightYaml(src) {
+  return src
+    .split('\n')
+    .map((line) => {
+      const e = esc(line);
+      const hash = e.search(/(^|\s)#/);
+      const [code, comment] = hash >= 0 ? [e.slice(0, hash), e.slice(hash)] : [e, ''];
+      const body = code
+        .replace(/^(\s*-?\s*)([\w.$-]+)(:)/, '$1<span class="yaml-key">$2</span>$3')
+        .replace(/\$\{[^}]+\}/g, (m) => `<span class="yaml-var">${m}</span>`)
+        .replace(/(:\s+)(-?\d+(?:\.\d+)?)\s*$/, '$1<span class="yaml-num">$2</span>')
+        .replace(/(&quot;.*?&quot;|&#39;.*?&#39;)/g, '<span class="yaml-str">$1</span>');
+      return body + (comment ? `<span class="yaml-comment">${comment}</span>` : '');
+    })
+    .join('\n');
+}
+
+function inspect({ title, badgeText = '', subtitle = '', text, yaml = false }) {
+  $('#modal-title').textContent = title;
+  $('#modal-badge').textContent = badgeText;
+  $('#modal-subtitle').textContent = subtitle;
+  $('#modal-body').innerHTML = yaml ? highlightYaml(text) : esc(text);
+  $('#modal-copy-btn').onclick = () => copy(text);
+  $('#inspect-modal').showModal();
+}
+
+const section = (title, desc, body, actions = '') => `
+  <section class="rounded-xl border border-spur-border bg-spur-surface">
+    <header class="flex flex-wrap items-center justify-between gap-2 border-b border-spur-border px-4 py-3">
+      <div><h2 class="text-sm font-semibold">${esc(title)}</h2>${desc ? `<p class="text-xs text-spur-text-muted">${esc(desc)}</p>` : ''}</div>
+      ${actions}
+    </header>
+    <div class="p-4">${body}</div>
+  </section>`;
+
+// ---------- tab: General ----------
+const generalState = { envFilter: '', showUnset: true };
+
+function renderGeneral() {
+  const runtime = GENERAL_INFO.runtime
+    .map(
+      (r) => `<div class="rounded-lg border border-spur-border bg-spur-surface-2 px-3 py-2">
+        <dt class="text-xs text-spur-text-muted">${esc(r.label)}</dt>
+        <dd class="text-sm ${r.mono ? 'mono-code' : ''} truncate" title="${esc(r.value)}">${esc(r.value)}</dd></div>`,
+    )
+    .join('');
+
+  const deps = GENERAL_INFO.dependencies
+    .map(
+      (d) => `<tr>
+        <td class="mono-code font-medium">${esc(d.name)}</td>
+        <td>${badge(d.role, d.role === 'required' ? 'info' : '', 'badge-outline')}</td>
+        <td>${badge(d.status, DEP_TONE[d.status])}</td>
+        <td class="mono-code">${esc(d.version)}</td>
+        <td class="mono-code text-spur-text-muted">≥ ${esc(d.minVersion)}</td>
+        <td class="mono-code text-xs text-spur-text-muted truncate max-w-[16rem]" title="${esc(d.path)}">${esc(d.path)}</td>
+        <td>${d.status === 'ready' ? '' : `<button class="btn btn-xs btn-ghost border border-spur-border" data-copy="${esc(d.hint)}">Copy fix</button>`}</td>
+      </tr>`,
+    )
+    .join('');
+
+  const q = generalState.envFilter.toLowerCase();
+  const rows = GENERAL_INFO.envVars.filter(
+    (v) => (generalState.showUnset || v.set) && (!q || `${v.name} ${v.desc} ${v.category}`.toLowerCase().includes(q)),
+  );
+  const groups = [...new Set(rows.map((v) => v.category))];
+  const env = groups
+    .map(
+      (g) => `<tr><th colspan="5" class="bg-spur-surface-2 text-xs uppercase tracking-wide text-spur-text-muted">${esc(g)}</th></tr>${rows
+        .filter((v) => v.category === g)
+        .map(
+          (v) => `<tr>
+            <td class="mono-code">${esc(v.name)}${v.secret ? ` ${badge('secret', 'warning', 'badge-outline')}` : ''}</td>
+            <td>${v.set ? badge('set', 'success') : badge('unset', '')}</td>
+            <td class="mono-code ${v.secret ? 'italic text-spur-text-muted' : ''}">${esc(v.value)}</td>
+            <td class="mono-code text-xs text-spur-text-muted">${esc(v.origin)} · default ${esc(v.defaultVal)}</td>
+            <td class="text-xs text-spur-text-muted">${esc(v.desc)}</td></tr>`,
+        )
+        .join('')}`,
+    )
+    .join('');
+
+  return `<div class="flex flex-col gap-4">
+    ${section('Runtime', 'Installation, entrypoint and project paths (spur self status · installation block)', `<dl class="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">${runtime}</dl>`)}
+    ${section(
+      'External dependencies',
+      'Detected binaries, minimum versions and fix hints',
+      `<div class="overflow-x-auto"><table class="table table-sm"><thead><tr><th>Binary</th><th>Role</th><th>Status</th><th>Version</th><th>Minimum</th><th>Path</th><th></th></tr></thead><tbody>${deps}</tbody></table></div>`,
+    )}
+    ${section(
+      'Environment variables',
+      'Spur-recognised variables. Secret values are never sent to the browser — only presence and length.',
+      `<div class="overflow-x-auto"><table class="table table-sm"><thead><tr><th>Name</th><th>State</th><th>Value</th><th>Origin</th><th>Purpose</th></tr></thead><tbody>${env || '<tr><td colspan="5" class="text-center text-spur-text-muted">No variables match.</td></tr>'}</tbody></table></div>`,
+      `<div class="flex items-center gap-3">
+         <input id="env-filter" type="search" placeholder="Filter variables" class="input input-sm input-bordered w-48" value="${esc(generalState.envFilter)}" aria-label="Filter environment variables" />
+         <label class="label cursor-pointer gap-2 text-xs"><input id="env-unset" type="checkbox" class="toggle toggle-xs" ${generalState.showUnset ? 'checked' : ''} />Show unset</label>
+       </div>`,
+    )}
+  </div>`;
+}
+
+function bindGeneral(panel) {
+  const f = $('#env-filter', panel);
+  f?.addEventListener('input', () => {
+    generalState.envFilter = f.value;
+    rerender();
+    const again = $('#env-filter');
+    again.focus();
+    again.setSelectionRange(again.value.length, again.value.length);
+  });
+  $('#env-unset', panel)?.addEventListener('change', (e) => {
+    generalState.showUnset = e.target.checked;
+    rerender();
+  });
+}
+
+// ---------- tab: Status ----------
+const statusState = { filter: 'all' };
+const needsAttention = (n) => n.state !== 'ready';
+
+function renderStatus() {
+  const counts = { ready: 0, degraded: 0, missing: 0 };
+  for (const n of NOUN_STATUSES) counts[n.state] = (counts[n.state] ?? 0) + 1;
+  const shown = NOUN_STATUSES.filter(
+    (n) => statusState.filter === 'all' || (statusState.filter === 'attention' ? needsAttention(n) : n.proposed),
+  );
+  const filterBtn = (id, label) =>
+    `<button class="btn btn-xs ${statusState.filter === id ? 'btn-primary' : 'btn-ghost border border-spur-border'}" data-status-filter="${id}" aria-pressed="${statusState.filter === id}">${label}</button>`;
+
+  const cards = shown
+    .map((n, i) => {
+      const tone = STATE_TONE[n.state];
+      const metrics = n.metrics
+        .map(
+          (m) => `<div class="rounded-md bg-spur-surface-2 px-2.5 py-1.5">
+            <div class="text-[11px] text-spur-text-muted">${esc(m.label)}</div>
+            <div class="text-sm ${m.mono ? 'mono-code' : ''} ${TEXT_TONE[m.tone] ?? ''}">${esc(m.value)}</div></div>`,
+        )
+        .join('');
+      return `<article class="flex flex-col gap-3 rounded-xl border ${needsAttention(n) ? BORDER_TONE[tone] : 'border-spur-border'} bg-spur-surface p-4">
+        <header class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <h3 class="text-sm font-semibold">${esc(n.title)}</h3>
+            <p class="mono-code text-xs text-spur-text-muted">spur ${esc(n.noun)} · ${esc(n.scope)}</p>
+          </div>
+          <div class="flex shrink-0 gap-1">${n.proposed ? badge('proposed', '', 'badge-outline') : ''}${badge(n.state, tone)}</div>
+        </header>
+        <p class="text-xs text-spur-text-muted">${esc(n.summary)}</p>
+        <div class="grid grid-cols-2 gap-2">${metrics}</div>
+        ${
+          n.remedy
+            ? `<div class="flex items-center gap-2 rounded-md border ${BORDER_TONE[tone]} bg-spur-surface-2 px-2.5 py-1.5">
+                 <code class="mono-code min-w-0 flex-1 truncate text-xs">${esc(n.remedy)}</code>
+                 <button class="btn btn-xs btn-ghost" data-copy="${esc(n.remedy)}" aria-label="Copy remedy command">Copy</button></div>`
+            : ''
+        }
+        <footer class="mt-auto flex items-center justify-between gap-2 border-t border-spur-border pt-2 text-[11px] text-spur-text-muted">
+          <span class="mono-code truncate" title="${esc(n.cliCommand)}">${esc(n.cliCommand)} · ${n.durationMs}ms</span>
+          <span class="flex shrink-0 gap-1">
+            <button class="btn btn-xs btn-ghost" data-inspect-noun="${NOUN_STATUSES.indexOf(n)}">JSON</button>
+            ${n.deepLink?.startsWith('#') ? `<button class="btn btn-xs btn-ghost" data-goto="${esc(n.deepLink.slice(1))}">Open</button>` : `<span class="btn btn-xs btn-ghost btn-disabled" title="Board module ${esc(n.deepLink)}">${esc(n.deepLink)}</span>`}
+          </span>
+        </footer>
+      </article>`;
+    })
+    .join('');
+
+  return `<div class="flex flex-col gap-4">
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-spur-border bg-spur-surface px-4 py-3">
+      <div class="flex flex-wrap items-center gap-2 text-sm">
+        <span class="font-semibold">${NOUN_STATUSES.length} nouns</span>
+        ${badge(`${counts.ready} ready`, 'success')}${badge(`${counts.degraded} degraded`, 'warning')}${badge(`${counts.missing} missing`, 'error')}
+        <span class="text-xs text-spur-text-muted">One <code class="mono-code">NounStatus</code> envelope per noun, shared by CLI <code class="mono-code">--json</code> and this board.</span>
+      </div>
+      <div class="flex gap-1" role="group" aria-label="Filter status cards">
+        ${filterBtn('all', 'All')}${filterBtn('attention', 'Needs attention')}${filterBtn('proposed', 'Proposed verbs')}
+      </div>
+    </div>
+    <div class="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">${cards}</div>
+  </div>`;
+}
+
+function bindStatus(panel) {
+  panel.querySelectorAll('[data-status-filter]').forEach((b) =>
+    b.addEventListener('click', () => {
+      statusState.filter = b.dataset.statusFilter;
+      rerender();
+    }),
+  );
+  panel.querySelectorAll('[data-inspect-noun]').forEach((b) =>
+    b.addEventListener('click', () => {
+      const n = NOUN_STATUSES[Number(b.dataset.inspectNoun)];
+      const envelope = {
+        schemaVersion: 1,
+        noun: n.noun,
+        state: n.state,
+        summary: n.summary,
+        remedy: n.remedy ?? null,
+        metrics: n.metrics,
+        details: n.details,
+        durationMs: n.durationMs,
+      };
+      inspect({ title: `${n.title} status`, badgeText: n.proposed ? 'proposed' : 'existing', subtitle: n.cliCommand, text: JSON.stringify(envelope, null, 2) });
+    }),
+  );
+}
+
+// ---------- tab: Config (former General) ----------
+const configState = { file: INJECTED.configFiles[0].id };
+
+function renderConfig() {
+  const file = INJECTED.configFiles.find((f) => f.id === configState.file);
+  const sub = INJECTED.configFiles
+    .map(
+      (f) =>
+        `<button role="tab" aria-selected="${f.id === file.id}" class="btn btn-sm ${f.id === file.id ? 'btn-primary' : 'btn-ghost'}" data-config-file="${f.id}">${esc(f.label)}</button>`,
+    )
+    .join('');
+  const effective = EFFECTIVE_CONFIG_ROWS.map(
+    (r) => `<tr><td class="mono-code">${esc(r.key)}</td><td class="mono-code">${esc(r.value)}</td><td>${badge(r.layer, r.layer.startsWith('env') ? 'warning' : r.layer === 'project' ? 'info' : '', 'badge-outline')}</td></tr>`,
+  ).join('');
+
+  return `<div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
+    ${section(
+      'Layered config files',
+      `${file.path} · ${file.raw.split('\n').length} lines`,
+      `<pre class="mono-code max-h-[65vh] overflow-auto rounded-lg bg-spur-bg p-3 text-xs leading-relaxed">${highlightYaml(file.raw)}</pre>`,
+      `<div class="flex gap-1" role="tablist" aria-label="Config file">${sub}<button class="btn btn-sm btn-ghost border border-spur-border" data-copy-config>Copy</button></div>`,
+    )}
+    ${section(
+      'Effective values',
+      'Resolved key → winning layer (default < global < project < env)',
+      `<table class="table table-xs"><thead><tr><th>Key</th><th>Value</th><th>Layer</th></tr></thead><tbody>${effective}</tbody></table>`,
+    )}
+  </div>`;
+}
+
+function bindConfig(panel) {
+  panel.querySelectorAll('[data-config-file]').forEach((b) =>
+    b.addEventListener('click', () => {
+      configState.file = b.dataset.configFile;
+      rerender();
+    }),
+  );
+  $('[data-copy-config]', panel)?.addEventListener('click', () =>
+    copy(INJECTED.configFiles.find((f) => f.id === configState.file).raw),
+  );
+}
+
+// ---------- tab: Decisions ----------
+const decisionState = { selected: DECISIONS[0]?.id, query: '' };
+
+function renderDecisions() {
+  const q = decisionState.query.toLowerCase();
+  const list = INJECTED.decisionFiles
+    .map((f) => {
+      const items = f.decisions.filter((d) => !q || `${d.id} ${d.description}`.toLowerCase().includes(q));
+      if (!items.length) return '';
+      return `<li class="menu-title flex-row items-center justify-between"><span class="mono-code">${esc(f.file)}</span>${badge(f.layer, '', 'badge-outline badge-xs')}</li>${items
+        .map(
+          (d) =>
+            `<li><button class="${d.id === decisionState.selected ? 'menu-active' : ''}" data-decision="${esc(d.id)}"><span class="mono-code text-xs">${esc(d.id)}</span></button></li>`,
+        )
+        .join('')}`;
+    })
+    .join('');
+
+  const d = DECISIONS.find((x) => x.id === decisionState.selected) ?? DECISIONS[0];
+  const rel = DECISION_RELIABILITY[d.id];
+  const params = Object.entries(d.parameters ?? {})
+    .map(([k, p]) => `<tr><td class="mono-code">${esc(k)}</td><td class="mono-code">${esc(p.type)}</td><td class="text-xs">${esc(p.description)}</td></tr>`)
+    .join('');
+  const criteria = Object.entries(d.criteria ?? {})
+    .map(
+      ([k, v]) => `<li class="flex gap-3 rounded-lg border ${k === d.fallback ? 'border-spur-warning/50' : 'border-spur-border'} bg-spur-surface-2 px-3 py-2">
+        <span class="mono-code w-48 shrink-0 font-semibold">${esc(k)}</span>
+        <span class="flex-1 text-xs text-spur-text-muted">${esc(v)}</span>
+        ${k === d.fallback ? badge('fallback', 'warning') : ''}</li>`,
+    )
+    .join('');
+  const stat = (label, value) =>
+    `<div class="rounded-lg bg-spur-surface-2 px-3 py-2"><div class="text-[11px] text-spur-text-muted">${label}</div><div class="mono-code text-sm">${value}</div></div>`;
+  const pct = (x) => (x == null ? '—' : `${Math.round(x * 100)}%`);
+
+  return `<div class="grid gap-4 lg:grid-cols-[18rem_minmax(0,1fr)]">
+    <aside class="rounded-xl border border-spur-border bg-spur-surface p-2">
+      <input id="decision-filter" type="search" class="input input-sm input-bordered mb-2 w-full" placeholder="Filter decisions" value="${esc(decisionState.query)}" aria-label="Filter decisions" />
+      <ul class="menu menu-sm w-full p-0">${list || '<li class="p-2 text-xs text-spur-text-muted">No decisions match.</li>'}</ul>
+    </aside>
+    <div class="flex flex-col gap-4">
+      ${section(
+        d.id,
+        `${d.path} · type ${d.type}${d.minConfidence != null ? ` · minConfidence ${d.minConfidence}` : ''}`,
+        `<p class="mb-4 text-sm">${esc(d.description)}</p>
+         <h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-spur-text-muted">Answers</h3>
+         <ul class="mb-4 flex flex-col gap-2">${criteria}</ul>
+         ${params ? `<h3 class="mb-2 text-xs font-semibold uppercase tracking-wide text-spur-text-muted">Parameters</h3><table class="table table-xs mb-4"><tbody>${params}</tbody></table>` : ''}
+         ${d.instructions ? `<details class="collapse collapse-arrow border border-spur-border bg-spur-surface-2"><summary class="collapse-title text-xs font-semibold">Maker instructions</summary><pre class="collapse-content mono-code whitespace-pre-wrap text-xs text-spur-text-muted">${esc(d.instructions)}</pre></details>` : ''}`,
+        `<button class="btn btn-sm btn-ghost border border-spur-border" data-raw-yaml="${esc(d.file)}">Raw YAML</button>`,
+      )}
+      ${section(
+        'Maker reliability',
+        'Illustrative — would aggregate decision.* lifecycle events (accepted vs. fallback)',
+        rel
+          ? `<div class="grid grid-cols-2 gap-2 md:grid-cols-4">${stat('Samples', rel.samples)}${stat('Accepted', pct(rel.acceptedRate))}${stat('Fallback', pct(rel.fallbackRate))}${stat('p50 latency', `${rel.p50Ms}ms`)}</div>`
+          : '<p class="text-xs text-spur-text-muted">No recorded decisions yet.</p>',
+      )}
+    </div>
+  </div>`;
+}
+
+function bindDecisions(panel) {
+  panel.querySelectorAll('[data-decision]').forEach((b) =>
+    b.addEventListener('click', () => {
+      decisionState.selected = b.dataset.decision;
+      rerender();
+    }),
+  );
+  const f = $('#decision-filter', panel);
+  f?.addEventListener('input', () => {
+    decisionState.query = f.value;
+    rerender();
+    const again = $('#decision-filter');
+    again.focus();
+    again.setSelectionRange(again.value.length, again.value.length);
+  });
+  $('[data-raw-yaml]', panel)?.addEventListener('click', (e) => {
+    const file = INJECTED.decisionFiles.find((x) => x.file === e.currentTarget.dataset.rawYaml);
+    inspect({ title: file.file, badgeText: file.layer, subtitle: file.path, text: file.raw, yaml: true });
+  });
+}
+
+// ---------- tabs: Agents / Workflows (existing views, summarised) ----------
+function renderAgents() {
+  const ex = AGENTS_SUMMARY.executors
+    .map(
+      (e) => `<tr><td class="mono-code">${esc(e.name)}</td><td>${esc(e.agent)}</td><td class="mono-code">${esc(e.tier)}</td><td>${badge(e.status, e.enabled ? 'success' : '')}</td><td class="mono-code">${esc(e.latency)}</td></tr>`,
+    )
+    .join('');
+  const roles = AGENTS_SUMMARY.roles
+    .map((r) => `<tr><td class="mono-code">${esc(r.name)}</td><td class="mono-code">${esc(r.tier)}</td><td class="text-xs">${r.stages.map(esc).join(', ')}</td></tr>`)
+    .join('');
+  return `<div class="grid gap-4 xl:grid-cols-2">
+    ${section('Executors', 'Unchanged existing Agents view (summary)', `<table class="table table-sm"><thead><tr><th>Name</th><th>Agent</th><th>Tier</th><th>Status</th><th>Latency</th></tr></thead><tbody>${ex}</tbody></table>`)}
+    ${section('Roles', 'Role → tier routing', `<table class="table table-sm"><thead><tr><th>Role</th><th>Tier</th><th>Stages</th></tr></thead><tbody>${roles}</tbody></table>`)}
+  </div>`;
+}
+
+function renderWorkflows() {
+  return section(
+    'Workflow definitions',
+    'Unchanged existing Workflows view (summary)',
+    `<div class="grid gap-3 md:grid-cols-2">${WORKFLOWS_SUMMARY.map(
+      (w) => `<div class="rounded-lg border border-spur-border bg-spur-surface-2 p-3">
+        <div class="flex items-center justify-between"><span class="mono-code font-semibold">${esc(w.name)}</span>${badge(w.layer, '', 'badge-outline')}</div>
+        <p class="my-2 text-xs text-spur-text-muted">${esc(w.desc)}</p>
+        <div class="flex flex-wrap gap-1">${w.states.map((s) => `<span class="badge badge-xs badge-ghost mono-code">${esc(s)}</span>`).join('')}</div></div>`,
+    ).join('')}</div>`,
+  );
+}
+
+// ---------- shell: tabs, routing, theme ----------
+const VIEWS = {
+  general: [renderGeneral, bindGeneral],
+  status: [renderStatus, bindStatus],
+  config: [renderConfig, bindConfig],
+  decisions: [renderDecisions, bindDecisions],
+  agents: [renderAgents, () => {}],
+  workflows: [renderWorkflows, () => {}],
+};
+const DEFAULT_TAB = 'general';
+const currentTab = () => {
+  const id = location.hash.slice(1);
+  return VIEWS[id] ? id : DEFAULT_TAB;
+};
+
+function renderTabs(active) {
+  const attention = NOUN_STATUSES.filter(needsAttention).length;
+  $('#settings-tablist').innerHTML = SPUR_TABS.map(
+    (t) => `<button role="tab" id="tab-${t.id}" aria-controls="settings-panel" aria-selected="${t.id === active}" tabindex="${t.id === active ? 0 : -1}"
+      class="btn btn-sm ${t.id === active ? 'btn-primary' : 'btn-ghost'} gap-1.5" data-tab="${t.id}">${esc(t.label)}${
+        t.badgeTone && attention ? `<span class="badge badge-xs badge-warning">${attention}</span>` : ''
+      }</button>`,
+  ).join('');
+}
+
+function rerender() {
+  const tab = currentTab();
+  renderTabs(tab);
+  const [render, bind] = VIEWS[tab];
+  const container = $('#settings-panel-container');
+  container.innerHTML = `<div id="settings-panel" role="tabpanel" aria-labelledby="tab-${tab}">${render()}</div>`;
+  const panel = $('#settings-panel');
+  bind(panel);
+  panel.querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => copy(b.dataset.copy)));
+  panel.querySelectorAll('[data-goto]').forEach((b) => b.addEventListener('click', () => (location.hash = b.dataset.goto)));
+}
+
+$('#settings-tablist').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tab]');
+  if (b) location.hash = b.dataset.tab;
+});
+// Roving tabindex: arrows/Home/End move focus and selection, matching production ModuleTabs.
+$('#settings-tablist').addEventListener('keydown', (e) => {
+  const ids = SPUR_TABS.map((t) => t.id);
+  const i = ids.indexOf(currentTab());
+  const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: ids.length - 1 }[e.key];
+  if (next === undefined) return;
+  e.preventDefault();
+  location.hash = ids[(next + ids.length) % ids.length];
+  requestAnimationFrame(() => $(`#tab-${currentTab()}`)?.focus());
+});
+window.addEventListener('hashchange', rerender);
+
+function applyTheme(theme) {
+  document.documentElement.dataset.theme = theme;
+  $('#theme-toggle-label').textContent = theme === 'dark' ? 'Light Mode' : 'Dark Mode';
+  $('#theme-toggle-icon').textContent = theme === 'dark' ? '☀' : '☾';
+}
+$('#theme-toggle').addEventListener('click', () =>
+  applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'),
+);
+
+applyTheme('dark');
+rerender();
+
+  </script>
+</body>
+</html>
