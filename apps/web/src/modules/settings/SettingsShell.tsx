@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react';
 import ModuleIcon from '../../components/ModuleIcon';
 import { ModuleHeader, ModuleShell, ModuleTabs } from '../../components/module-kit';
-import { api } from '../../lib/rpc-client';
-import { attentionCount } from './StatusView';
+import { attentionCount, loadSettingsStatus } from './StatusView';
 import { SETTINGS_TABS } from './tabs';
 import { useSettingsTab } from './useSettingsTab';
 
@@ -21,8 +20,7 @@ export default function SettingsShell() {
 
     useEffect(() => {
         let cancelled = false;
-        void api.settings
-            .status()
+        void loadSettingsStatus()
             .then((response) => {
                 if (!cancelled) setAttention(attentionCount(response.cards));
             })

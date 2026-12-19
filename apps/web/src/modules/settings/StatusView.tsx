@@ -20,6 +20,24 @@ export function attentionCount(cards: readonly NounStatus[]): number {
     return cards.filter((card) => ATTENTION_STATES.has(card.state)).length;
 }
 
+let inflight: Promise<StatusResponse> | null = null;
+
+/**
+ * Fetch `/settings/status`, sharing one in-flight request between concurrent callers: the shell's
+ * attention badge and the Status tab mount together, and each collection probes every noun.
+ * Settled results are not cached, so a later call (Reload) always re-collects.
+ */
+export function loadSettingsStatus(): Promise<StatusResponse> {
+    if (inflight) return inflight;
+    const request = api.settings.status();
+    inflight = request;
+    const clear = () => {
+        if (inflight === request) inflight = null;
+    };
+    request.then(clear, clear);
+    return request;
+}
+
 function copy(value: string): void {
     void navigator.clipboard?.writeText(value);
 }
@@ -111,7 +129,7 @@ export default function StatusView() {
         setLoading(true);
         setError(null);
         try {
-            setData(await api.settings.status());
+            setData(await loadSettingsStatus());
         } catch (err) {
             setError(err instanceof Error ? err.message : String(err));
         } finally {

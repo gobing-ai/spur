@@ -3,7 +3,7 @@ registerHappyDom();
 import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { resetFetchForTesting, setFetchForTesting } from '../../../src/lib/rpc-client';
-import StatusView, { attentionCount } from '../../../src/modules/settings/StatusView';
+import StatusView, { attentionCount, loadSettingsStatus } from '../../../src/modules/settings/StatusView';
 import { registerHappyDom, teardownHappyDom } from '../../happy-dom';
 
 const CARD = (noun: string, state: string) => ({
@@ -68,5 +68,21 @@ describe('StatusView', () => {
         fireEvent.click(view.container.querySelector('[data-inspect="agent"]') as HTMLElement);
         expect(view.container.querySelector('[data-json-dialog="agent"]')?.textContent).toContain('"noun": "agent"');
         expect(view.container.querySelector('[data-copy-remedy="agent"]')).not.toBeNull();
+    });
+
+    test('concurrent loads share one request (shell badge + Status tab)', async () => {
+        let calls = 0;
+        setFetchForTesting((async () => {
+            calls += 1;
+            return new Response(JSON.stringify(RESPONSE), {
+                status: 200,
+                headers: { 'content-type': 'application/json' },
+            });
+        }) as unknown as typeof fetch);
+        const [a, b] = await Promise.all([loadSettingsStatus(), loadSettingsStatus()]);
+        expect(calls).toBe(1);
+        expect(a).toBe(b);
+        await loadSettingsStatus();
+        expect(calls).toBe(2);
     });
 });
