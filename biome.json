@@ -21,6 +21,7 @@
             "!apps/cli/board/kit",
             "!docs/reports/artifacts",
             "!docs/report/*/run",
+            "!docs/prototypes",
             "!**/.spur"
         ]
     },
