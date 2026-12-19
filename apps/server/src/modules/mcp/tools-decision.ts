@@ -5,8 +5,10 @@
  * verbatim so each domain owns one file.
  */
 import {
+    bridgeEventBus,
     confidenceLevel,
     type DecisionStatus,
+    decisionLogSink,
     getDecisionService,
     readDecisionStatusReadiness,
 } from '@gobing-ai/spur-app';
@@ -97,10 +99,36 @@ export const dispatch: Record<string, ToolHandler> = {
         const service = await getDecisionService(ctx.spurConfig ?? null, ctx.cwd, undefined, ctx.embeddedSchemas);
         const evidence = optionalString(args, 'evidence');
         // Inline values only: `evidence` is the instructions channel, never a file to read.
-        const result = await service.decide(requiredString(args, 'id'), {
-            ...(optionalRecord(args, 'params') ?? {}),
-            ...(evidence === undefined ? {} : { instructions: evidence }),
-        });
+        const db =
+            ctx.spurConfig?.decisions?.log === 'off'
+                ? undefined
+                : await ctx.getDb().catch((error: unknown) => {
+                      ctx.logger.warn('Decision log database unavailable', { error: String(error) });
+                      return undefined;
+                  });
+        const sink = db === undefined ? undefined : decisionLogSink(db, ctx.spurConfig, {});
+        const result = await service.decide(
+            requiredString(args, 'id'),
+            {
+                ...(optionalRecord(args, 'params') ?? {}),
+                ...(evidence === undefined ? {} : { instructions: evidence }),
+            },
+            {
+                context: { caller: 'mcp' },
+                bus: bridgeEventBus(ctx.eventBus()),
+                ...(sink === undefined
+                    ? {}
+                    : {
+                          decisionLog: {
+                              sink: {
+                                  ...sink,
+                                  secrets: ctx.systemEventSecretValues(),
+                                  warn: (message) => ctx.logger.warn(message),
+                              },
+                          },
+                      }),
+            },
+        );
         return { ...result, confidenceLevel: confidenceLevel(result.confidence) };
     },
 };

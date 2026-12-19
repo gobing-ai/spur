@@ -33,7 +33,7 @@ const DECISION_MESSAGE_MAX_CHARS = 512;
  * executor's unmatched-failure rescue is caller `executor` (task 1264 R5), so every rescue lands in
  * `decision.*` and `decision_logs` attributed to the run that needed it.
  */
-export type DecisionCaller = 'cli' | 'workflow' | 'gate' | 'executor';
+export type DecisionCaller = 'cli' | 'workflow' | 'gate' | 'executor' | 'mcp';
 
 /** Run/node correlation carried by every decision event for report joins. */
 export interface DecisionCorrelation {

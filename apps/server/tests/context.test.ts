@@ -2,7 +2,9 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { PlanningEventBus } from '@gobing-ai/spur-app';
+import type { AgentServiceContext, PlanningEventBus } from '@gobing-ai/spur-app';
+import type { SpurConfig } from '@gobing-ai/spur-config';
+import { DecisionLogDao } from '@gobing-ai/spur-domain';
 import { DoctorRunner } from '@gobing-ai/ts-ai-runner';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { createServerContext, NOOP_OUTPUT } from '../src/context';
@@ -573,6 +575,35 @@ describe('createServerContext', () => {
         const svc2 = ctx.agentService();
         expect(svc1).toBe(svc2);
         expect(typeof svc1.run).toBe('function');
+    });
+
+    test('server-native agent services invoke and track the configured executor failure rescue', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'server-executor-rescue-'));
+        const ctx = createServerContext(makeAppRt(), {
+            cwd: root,
+            fs: createNodeFileSystem(root),
+            dbUrl: ':memory:',
+            spurConfig: {
+                workflows: { executorFailureDecisionMaker: true },
+                decisions: { maker: 'no-such-maker' },
+            } as SpurConfig,
+        });
+        const db = await ctx.getDb();
+        try {
+            const service = ctx.agentService() as unknown as { ctx: AgentServiceContext };
+            expect(typeof service.ctx.classifyUnmatchedFailure).toBe('function');
+            await service.ctx.classifyUnmatchedFailure?.('provider failed', { runId: 'server-rescue' });
+            const rows = (await new DecisionLogDao(db).list()).rows;
+            expect(rows).toHaveLength(1);
+            expect(rows[0]).toMatchObject({
+                caller: 'executor',
+                decision_id: 'executor-failure-class',
+                run_id: 'server-rescue',
+            });
+        } finally {
+            db.close();
+            rmSync(root, { recursive: true, force: true });
+        }
     });
 
     test('ruleService() builds and caches a server-bus-wired RuleService', () => {

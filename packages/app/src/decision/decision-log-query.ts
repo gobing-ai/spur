@@ -7,6 +7,7 @@
 
 import type { DecisionLogDao, DecisionLogQuery, DecisionLogRow, DecisionLogSummaryRow } from '@gobing-ai/spur-domain';
 import { type ConfidenceLevel, confidenceLevel } from './confidence-level';
+import type { DecisionCaller } from './decision-events';
 
 /** Board list/detail query. Validation of outcome/caller/limit belongs to the caller (400s). */
 export interface DecisionLogQuerySpec {
@@ -15,7 +16,7 @@ export interface DecisionLogQuerySpec {
     decisionId?: string;
     maker?: string;
     outcome?: 'accepted' | 'fallback' | 'rejected';
-    caller?: 'cli' | 'workflow' | 'gate';
+    caller?: DecisionCaller;
     runId?: string;
     /** Max rows per page (newest first). */
     limit?: number;

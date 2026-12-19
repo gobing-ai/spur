@@ -39,6 +39,7 @@ export {
     probeDecisionMakers,
     readDecisionStatusReadiness,
 } from './decision/decision-status-readiness';
+export { executorRescue, settleExecutorFailureOutcome } from './decision/executor-rescue';
 export { GuardDeniedError, hitlConfirmDefault } from './errors';
 export { createCanarySettlement } from './evolution/canary-watch';
 export { aggregateCrossProjectSignals } from './evolution/cross-project-aggregator';

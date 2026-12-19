@@ -314,8 +314,8 @@ export interface AgentServiceContext {
      * Catalog rescue for a dispatch failure no `FAILURE_RULES` entry matched (task 1264 R4).
      *
      * The executor hands the RAW `stderr + "\n" + stdout` and never a network client, so the
-     * composition root — the only place that reads `workflows.executorFailureDecisionMaker` —
-     * owns redaction, the evidence tail and the decision call. Absent (the default) keeps the
+     * shared rescue configured by the composition root owns the switch, redaction, evidence tail
+     * and decision call. Absent (the default) keeps the
      * narrow rule-based behaviour. A `resource-exhaustion`/`auth` answer enters the 1260
      * escalation path unchanged; `undefined` (declined, uncertain, or thrown) means no rescue,
      * so a rescue can never fail a run differently than it would have without one.
@@ -327,7 +327,7 @@ export interface AgentServiceContext {
     /**
      * Settle the run's pending `executor-failure-class` invocation against its NEXT dispatch result
      * (task 1489 R6): `succeeded` when the dispatch worked, `failed` when the same class persisted.
-     * The composition root owns the invocation id and the ledger write, so the executor only names
+     * The shared rescue owns the invocation id and the ledger write, so the executor only names
      * the observation. Best effort — absent (the default) settles nothing, and the seam never
      * changes how the run ends.
      */

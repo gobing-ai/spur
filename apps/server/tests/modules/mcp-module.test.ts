@@ -13,11 +13,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { MCP_BUILTIN_TOOL_NAMES, SYSTEM_EVENT_CATALOG } from '@gobing-ai/spur-app';
 import { getEnvVars } from '@gobing-ai/spur-config';
+import { decisionLogListResponseSchema } from '@gobing-ai/spur-contracts';
+import { applyCliMigrations, DecisionLogDao } from '@gobing-ai/spur-domain';
+import { createDbAdapter } from '@gobing-ai/ts-db';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { Hono } from 'hono';
 import type { ServerContext } from '../../src/context';
 import { BUILTIN_TOOL_NAMES, createMcpHandler, mcpModule, readMcpCatalog } from '../../src/modules/mcp';
 import { MIN_MCP_PROTOCOL_VERSION } from '../../src/modules/mcp/protocol';
+import { observabilityModule } from '../../src/modules/observability';
 
 const TOKEN = 'mcp-test-token-1234';
 const VERSION = MIN_MCP_PROTOCOL_VERSION;
@@ -327,6 +331,7 @@ function makeHarness(
         fleet: recorder.fleet,
         inbox: recorder.inbox,
         systemEventDao: recorder.systemEventDao,
+        systemEventSecretValues: () => [],
         ...overrides,
         eventBus: () => ({
             emit: (name: string, payload: Record<string, unknown>) => {
@@ -1567,14 +1572,74 @@ describe('1445 R4 — decision list, show, status and run', () => {
     });
 
     test('sp_decision_run forwards params and inline evidence to the service maker resolution', async () => {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        try {
+            await applyCliMigrations(db);
+            const { app, ctx, events } = makeHarness(
+                { enabled: true, authEnv: 'SPUR_MCP_TOKEN' },
+                undefined,
+                undefined,
+                {
+                    getDb: async () => db,
+                    spurConfig: { decisions: { maker: 'no-such-maker' } },
+                },
+            );
+            observabilityModule.mount(app, ctx);
+            const res = await post(app, {
+                token: TOKEN,
+                body: {
+                    jsonrpc: '2.0',
+                    id: 1,
+                    method: 'tools/call',
+                    params: {
+                        name: 'sp_decision_run',
+                        arguments: {
+                            id: DECISION_ID,
+                            params: { note: 'yes please' },
+                            evidence: 'inline evidence text',
+                        },
+                    },
+                },
+            });
+            expect(res.status).toBe(500);
+            const failure = events.find((event) => event.name === 'mcp.tool.failed');
+            expect(String(failure?.payload.error)).toContain(`maker "no-such-maker" for decision "${DECISION_ID}"`);
+            const rejected = events.find((event) => event.name === 'decision.rejected');
+            expect(rejected?.payload).toMatchObject({ caller: 'mcp', decisionId: DECISION_ID });
+            const rows = (await new DecisionLogDao(db).list()).rows;
+            expect(rows).toHaveLength(1);
+            expect(rows[0]).toMatchObject({ id: rejected?.payload.invocationId, caller: 'mcp', outcome: 'rejected' });
+            const list = await app.request('/api/observability/decisions?caller=mcp');
+            expect(list.status).toBe(200);
+            const payload = decisionLogListResponseSchema.parse(await list.json());
+            expect(payload.summary.count).toBe(1);
+            expect(payload.rows[0]?.id).toBe(String(rejected?.payload.invocationId));
+            const row = await new DecisionLogDao(db).get(String(rejected?.payload.invocationId));
+            expect(row).not.toBeNull();
+            if (row === null) throw new Error('decision log row missing');
+            await new DecisionLogDao(db).insert({ ...row, id: 'executor-decision', caller: 'executor' });
+            const executorList = await app.request('/api/observability/decisions?caller=executor');
+            expect(executorList.status).toBe(200);
+            const executorPayload = decisionLogListResponseSchema.parse(await executorList.json());
+            expect(executorPayload.summary.count).toBe(1);
+            expect(executorPayload.rows[0]?.caller).toBe('executor');
+        } finally {
+            db.close();
+        }
+    });
+
+    test('sp_decision_run preserves the decision error when its log database is unavailable', async () => {
         const { status, failures } = await callWith(
             'sp_decision_run',
-            { id: DECISION_ID, params: { note: 'yes please' }, evidence: 'inline evidence text' },
-            // Pin an unregistered maker: the run stops at maker resolution, so no test calls a backend.
-            { spurConfig: { decisions: { maker: 'no-such-maker' } } },
+            { id: DECISION_ID, params: { note: 'yes please' } },
+            {
+                getDb: async () => {
+                    throw new Error('database unavailable');
+                },
+                spurConfig: { decisions: { maker: 'no-such-maker' } },
+            },
         );
         expect(status).toBe(500);
-        expect(failures[0]?.payload.errorCode).toBe('tool_error');
         expect(String(failures[0]?.payload.error)).toContain(`maker "no-such-maker" for decision "${DECISION_ID}"`);
     });
 

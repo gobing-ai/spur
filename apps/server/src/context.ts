@@ -26,6 +26,7 @@ import {
     createPsProcessInspector,
     type EventEmitter,
     enqueueHistoryRefresh,
+    executorRescue,
     FeatureCheckService,
     FeatureService as FeatureServiceImpl,
     FleetService as FleetServiceImpl,
@@ -860,6 +861,15 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
                 events: bridgeEventBus(eventsBus),
                 processRegistry: this.processRegistry(),
                 getDb: this.getDb.bind(this),
+                ...executorRescue(
+                    options.spurConfig ?? null,
+                    cwd,
+                    options.env ?? getEnvVars(),
+                    { ...NOOP_OUTPUT, error: (message) => appRt.logger.warn(message) },
+                    this.getDb.bind(this),
+                    bridgeEventBus(eventsBus),
+                    embeddedSchemas,
+                ),
             });
             return agentSvc;
         },

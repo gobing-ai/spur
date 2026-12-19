@@ -72,7 +72,7 @@ In `apps/web/src/modules/observability/tabs.ts`:
 
 ### 2.2 Time-Range Standardization
 - Supported presets: `'30s' | '5m' | '1h' | '4h' | '24h' | '7d' | 'all'`.
-- Default: `'4h'` (matching `HistoryShell.tsx:64`).
+- Default: `'4h'` (matching History), except Decisions defaults to `'all'`. An explicitly selected range applies across tabs.
 - `TIME_RANGE_MS['4h'] = 4 * 60 * 60_000` (14,400,000 ms).
 
 ### 2.3 Truthful Jobs Table over `queue_jobs`

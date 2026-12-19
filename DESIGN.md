@@ -462,7 +462,8 @@ new component library.
 
 - **Header strip.** Four KPI cards, reusing Summary's `KpiCard`: Invocations, Accepted rate,
   Fallback rate, and p95 duration. They are computed for the active filters and the shell time
-  range.
+  range. Decisions defaults to All retained invocations until the operator explicitly selects a
+  time range.
 - **Filters row.** Decision id and maker are selects populated from the response facets. Outcome
   is a segmented toggle (All / Accepted / Fallback / Rejected) reusing `SegmentedToggle`. Caller is
   a select. Run id is a text input. The row ends with a Refresh button and the retention badge,

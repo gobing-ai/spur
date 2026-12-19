@@ -5,13 +5,8 @@ import {
     type AgentRoleDefinition,
     AgentService,
     type AgentServiceContext,
-    configuredSecretValues,
-    type DecisionCorrelation,
-    decisionLogSink,
-    getDecisionService,
+    executorRescue,
     RuleService,
-    recordDecisionOutcome,
-    rescueEvidenceTail,
     resolveAgentRoles,
     type SystemEventBus,
 } from '@gobing-ai/spur-app';
@@ -22,7 +17,7 @@ import {
     IN_MEMORY_DATABASE_URL,
     type SpurConfig,
 } from '@gobing-ai/spur-config';
-import { createMigratedDb, type DbAdapter, SystemEventDao } from '@gobing-ai/spur-domain';
+import { createMigratedDb, type DbAdapter } from '@gobing-ai/spur-domain';
 import type { HitlResponder } from '@gobing-ai/ts-dual-workflow-engine';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { EMBEDDED_SPUR_SCHEMAS } from './config/embedded-schemas';
@@ -189,8 +184,7 @@ export function createCliContext(options: {
                 ...(serviceOptions?.processRegistry !== undefined
                     ? { processRegistry: serviceOptions.processRegistry }
                     : {}),
-                // 1264 R4: the composition root is the only place that reads the flag; the
-                // executor gets one function and never a DecisionService or a network client.
+                // The shared rescue owns the switch and catalog call; the executor receives only the hook.
                 ...executorRescue(
                     spurConfigOrNull(options),
                     cwd,
@@ -200,6 +194,7 @@ export function createCliContext(options: {
                     // SAFETY: the agent service's events bus and SystemEventBus are nominal names
                     // over one structural ts-infra EventBus (ADR-044); callers attach the ledger.
                     serviceOptions?.events as SystemEventBus | undefined,
+                    EMBEDDED_SPUR_SCHEMAS,
                 ),
             }),
         ruleService: () => new RuleService({ cwd, env, fs, output: options.output, getDb }),
@@ -210,118 +205,6 @@ export function createCliContext(options: {
             return new DefaultHitlResponder({ confirmDefault });
         },
     };
-}
-
-/**
- * The opt-in catalog rescue for unmatched dispatch failures (task 1264 R4/R2).
- *
- * Returns an empty object unless `workflows.executorFailureDecisionMaker` is true, so the default
- * service context is byte-identical to the pre-1264 one. When wired it redacts the FULL failure
- * text with the configured secrets and only then keeps the last 4096 characters: `redactAndBound`
- * keeps the head, and tailing before redacting can cut a secret at the boundary and send its
- * unmatched fragment to a maker.
- */
-export function executorRescue(
-    config: SpurConfig | null,
-    cwd: string,
-    env: Record<string, string | undefined>,
-    output: CommandOutput,
-    getDb: () => Promise<DbAdapter>,
-    bus?: SystemEventBus,
-): Pick<AgentServiceContext, 'classifyUnmatchedFailure' | 'settleExecutorFailure'> {
-    if (config?.workflows?.executorFailureDecisionMaker !== true) return {};
-    /**
-     * Pending classifications by run id (1489 R6): the rescue's `decision.end` invocation id is the
-     * only key an outcome accepts, so the seam that served the decision keeps it until the same
-     * run's next dispatch result settles it. A second classification for one run means the class
-     * persisted through a dispatch — the earlier invocation settles `failed`.
-     */
-    const pendingByRun = new Map<string, string>();
-    const settle = (invocationId: string, outcome: 'succeeded' | 'failed'): Promise<void> =>
-        settleExecutorFailureOutcome({ getDb, cwd, env }, invocationId, outcome);
-    return {
-        settleExecutorFailure: async (runId: string, outcome: 'succeeded' | 'failed') => {
-            const invocationId = pendingByRun.get(runId);
-            if (invocationId === undefined) return;
-            pendingByRun.delete(runId);
-            await settle(invocationId, outcome);
-        },
-        classifyUnmatchedFailure: async (evidence: string, correlation: DecisionCorrelation) => {
-            try {
-                const tail = rescueEvidenceTail(evidence, configuredSecretValues(env));
-                const service = await getDecisionService(config, cwd, undefined, EMBEDDED_SPUR_SCHEMAS);
-                const served = await service.decide(
-                    'executor-failure-class',
-                    { instructions: tail },
-                    // The sink rides the CLI context DB, like every other CLI-context decision call.
-                    // The bus is the run's ledger-attached one, so decision.* events persist and the
-                    // rescue shows up in `--reliability` and can take a 1263 outcome (1264 R5).
-                    {
-                        ...(bus !== undefined ? { bus } : {}),
-                        context: { caller: 'executor', correlation },
-                        ...(await sinkFor(getDb, config, env)),
-                    },
-                );
-                if (served.source !== 'model' || served.reason !== 'accepted') return undefined;
-                // 1489: hold the invocation for this run's next dispatch result. A recorded
-                // `decision.end` is required before an outcome can be accepted, so an id the
-                // ledger never kept simply never settles.
-                if (served.invocationId !== null && correlation.runId !== undefined) {
-                    const previous = pendingByRun.get(correlation.runId);
-                    if (previous !== undefined && previous !== served.invocationId) await settle(previous, 'failed');
-                    pendingByRun.set(correlation.runId, served.invocationId);
-                }
-                if (served.value === 'resource-exhaustion' || served.value === 'auth') return served.value;
-                return undefined;
-            } catch (error) {
-                // A rescue never fails the run: an unrouted failure keeps today's behaviour, and
-                // the operator still sees why the rescue did not answer.
-                output.error(`executor failure rescue: ${error instanceof Error ? error.message : String(error)}`);
-                return undefined;
-            }
-        },
-    };
-}
-
-/**
- * Record one executor-failure outcome against a served invocation (task 1489 R6/R7).
- *
- * Best effort by contract (1489 AC4): an unknown invocation id, a duplicate outcome or a ledger
- * failure is swallowed, so a rescue never changes how the governed step ends. Exported because the
- * swallow rules are the contract — the seam that calls it cannot observe the failure.
- */
-export async function settleExecutorFailureOutcome(
-    deps: {
-        getDb: () => Promise<DbAdapter>;
-        cwd: string;
-        env: Record<string, string | undefined>;
-    },
-    invocationId: string,
-    outcome: 'succeeded' | 'failed',
-): Promise<void> {
-    try {
-        const dao = new SystemEventDao(await deps.getDb());
-        await recordDecisionOutcome(
-            { dao, secretValues: configuredSecretValues(deps.env), projectRoot: deps.cwd },
-            { invocationId, outcome, source: 'next-dispatch' },
-        );
-    } catch {
-        // deliberately silent: the run keeps its own result
-    }
-}
-
-/** Decision-log sink for the rescue, when the project DB is reachable (rows are best-effort). */
-async function sinkFor(
-    getDb: () => Promise<DbAdapter>,
-    config: SpurConfig | null,
-    env: Record<string, string | undefined>,
-): Promise<{ decisionLog?: { sink: NonNullable<ReturnType<typeof decisionLogSink>> } }> {
-    try {
-        const sink = decisionLogSink(await getDb(), config, env);
-        return sink !== undefined ? { decisionLog: { sink } } : {};
-    } catch {
-        return {};
-    }
 }
 
 /** The merged config as the service sees it; `undefined` inputs stay `null`. */

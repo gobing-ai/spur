@@ -257,8 +257,14 @@ function parseDecisionLogQuery(c: Context): DecisionLogQuerySpec | null {
     }
     const caller = c.req.query('caller');
     if (caller !== undefined && caller !== '') {
-        if (caller !== 'cli' && caller !== 'workflow' && caller !== 'gate') {
-            throw new Error(invalid('caller', caller, 'cli | workflow | gate'));
+        if (
+            caller !== 'cli' &&
+            caller !== 'workflow' &&
+            caller !== 'gate' &&
+            caller !== 'executor' &&
+            caller !== 'mcp'
+        ) {
+            throw new Error(invalid('caller', caller, 'cli | workflow | gate | executor | mcp'));
         }
         spec.caller = caller;
     }

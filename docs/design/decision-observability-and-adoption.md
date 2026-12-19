@@ -88,7 +88,7 @@ Correlation values pass through the standard ledger redaction, so a name contain
 
 Common fields on every event:
 
-- `invocationId`, `decisionId`, `caller` (`cli` | `workflow` | `gate`)
+- `invocationId`, `decisionId`, `caller` (`cli` | `workflow` | `gate` | `executor` | `mcp`)
 - `correlation`: `{ runId?, workflowName?, nodeId?, wbs? }`. These come from the caller and are
   never inferred.
 
@@ -249,7 +249,7 @@ mirrored in `packages/domain/src/migrations.ts`.
 | --- | --- |
 | `id` | `invocationId` (PK) |
 | `decision_id`, `decision_type` | Catalog id or inline-question id, and the decision type |
-| `caller` | `cli`, `workflow` or `gate` |
+| `caller` | `cli`, `workflow`, `gate`, `executor` or `mcp` |
 | `run_id`, `workflow_name`, `node_id`, `wbs` | Correlation. Null when the caller did not pass it. |
 | `maker_name` | Name of the registered `DecisionMaker` that served the call: the registry key, the same as `ServedDecision.maker`. Not null for served calls; null for a `rejected` call that failed before a maker resolved. Used to compare makers and to select data for maker fine-tuning. |
 | `maker_source`, `catalog_layer`, `catalog_source`, `min_confidence` | How the maker was chosen, and catalog resolution |
@@ -276,7 +276,7 @@ Detail drawer renders the level beside the raw value (`HIGH · 0.9 (min 0.8)`, r
 **Write seam.**
 - The §3.3 emitter module builds the row and inserts it once, at `end` (or at `rejected`), through
   a `DecisionLogDao` that the caller passes in. That is the CLI context DB, the workflow service DB,
-  the inline driver's `projectDb.adapter`, or the gate evaluator's DB.
+  the inline driver's `projectDb.adapter`, the gate evaluator's DB, or the MCP server's project DB.
 - The write is best-effort, like emission: a failed insert is warned and swallowed, and it never
   changes the decision result.
 - With no DAO passed, nothing is written.
@@ -291,7 +291,12 @@ Detail drawer renders the level beside the raw value (`HIGH · 0.9 (min 0.8)`, r
 
 ### 3.6 Board Decisions tab
 
-The Observability module gains a `decisions` tab, placed after Routing. It is served by:
+The Observability module gains a `decisions` tab, placed after Routing. The default range is all
+retained invocations, and an explicit shell range narrows the KPIs and rows. MCP
+`sp_decision_run` uses the same lifecycle bus and log sink as other catalog callers, with
+caller `mcp`. CLI and server-native dispatch both use the shared executor rescue. When there is
+no run event bus, the rescue attaches a local ledger tap and flushes it before returning. It is
+served by:
 
 - `GET /api/observability/decisions`:
   - Query params: `since`, `decisionId`, `maker` (matches `maker_name`), `outcome`, `caller`, `runId`, `limit` ≤ 200, and `before` (cursor `started_at|id`).

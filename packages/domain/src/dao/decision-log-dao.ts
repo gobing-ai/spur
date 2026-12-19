@@ -62,7 +62,7 @@ export interface DecisionLogQuery {
     maker_name?: string;
     /** Filter by outcome (`accepted` | `fallback` | `rejected`). */
     outcome?: string;
-    /** Filter by caller (`cli` | `workflow` | `gate`). */
+    /** Filter by caller (`cli` | `workflow` | `gate` | `executor` | `mcp`). */
     caller?: string;
     /** Filter by workflow/agent run id. */
     run_id?: string;

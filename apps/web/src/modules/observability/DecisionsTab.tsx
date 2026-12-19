@@ -55,7 +55,7 @@ const FacetSelect: FC<{
 );
 
 /** Caller values the decisions API accepts (apps/server observability route validation). */
-const DECISION_CALLERS = ['cli', 'workflow', 'gate'];
+const DECISION_CALLERS = ['cli', 'workflow', 'gate', 'executor', 'mcp'];
 
 /** Board Decisions tab (task 1100 §3.6): decision log KPIs, filters, newest-first list. */
 export default function DecisionsTab({ timeRange, onNavigate }: ObservabilityTabProps) {
@@ -286,7 +286,9 @@ export default function DecisionsTab({ timeRange, onNavigate }: ObservabilityTab
                     <div className="p-8 text-center text-sm text-base-content/50" data-testid="decisions-empty">
                         No decision invocations recorded in this window.
                         <div className="mt-1 text-xs">
-                            Hint: run <code className="font-mono">spur decision run</code> to record one.
+                            {timeRange === 'all'
+                                ? 'No retained invocations match these filters.'
+                                : 'Select All in the time range to see older invocations.'}
                         </div>
                     </div>
                 ) : (

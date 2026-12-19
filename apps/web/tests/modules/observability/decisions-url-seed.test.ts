@@ -8,7 +8,7 @@ import { cleanup, render, waitFor } from '@testing-library/react';
 import { createElement } from 'react';
 import { MemoryRouter } from 'react-router';
 import { resetFetchForTesting, setFetchForTesting } from '../../../src/lib/rpc-client';
-import DecisionsTab from '../../../src/modules/observability/DecisionsTab';
+import ObservabilityShell from '../../../src/modules/observability/ObservabilityShell';
 import { registerHappyDom, teardownHappyDom } from '../../happy-dom';
 
 registerHappyDom();
@@ -43,11 +43,12 @@ describe('Decision invocations deep link', () => {
             createElement(
                 MemoryRouter,
                 { initialEntries: ['/board/observability?tab=decisions&decision=pick-one'] },
-                createElement(DecisionsTab, { timeRange: '4h' }),
+                createElement(ObservabilityShell),
             ),
         );
 
         await waitFor(() => expect(urls.length).toBeGreaterThanOrEqual(1));
         expect(urls[0]).toContain('decision=pick-one');
+        expect(urls[0]).not.toContain('since=');
     });
 });

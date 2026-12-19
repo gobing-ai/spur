@@ -26,7 +26,8 @@ export default function ObservabilityShell() {
             ? requestedTab
             : (OBSERVABILITY_TABS[0]?.id ?? ''),
     );
-    const [timeRange, setTimeRange] = useState<ObservabilityTimeRange>('4h');
+    const [selectedRange, setTimeRange] = useState<ObservabilityTimeRange | null>(null);
+    const timeRange = selectedRange ?? (activeId === 'decisions' ? 'all' : '4h');
     // Last cross-tab intent. Kept until the user picks a tab themselves, so the
     // target tab can apply it on mount (feature E72 R6). 1424 R6: a deep link that names
     // `eventName`/`runId` seeds it here, so another module can land on a filtered view.

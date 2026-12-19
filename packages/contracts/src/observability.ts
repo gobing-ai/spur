@@ -316,7 +316,7 @@ export const decisionLogRowSchema = z.object({
     id: z.string(),
     decisionId: z.string(),
     decisionType: z.string().nullable(),
-    caller: z.enum(['cli', 'workflow', 'gate']),
+    caller: z.enum(['cli', 'workflow', 'gate', 'executor', 'mcp']),
     runId: z.string().nullable(),
     workflowName: z.string().nullable(),
     nodeId: z.string().nullable(),
