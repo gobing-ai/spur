@@ -4,7 +4,7 @@ name: "Wave 3: Add multi-producer verifier-grounded signal funnel and SQL failur
 status: done
 template: feature-impl
 created_at: 2026-12-18T21:26:03.529Z
-updated_at: "2026-12-19T00:19:02.837Z"
+updated_at: "2026-12-19T01:07:32.275Z"
 feature_id: I628
 priority: P1
 tags:
@@ -99,16 +99,16 @@ Wire collectFailureClusters into HistoryService.analyze before artifact assembly
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/domain/src/analytics/failure-clusters.ts:156, packages/domain/src/analytics/failure-clusters.ts:71, packages/domain/tests/analytics/failure-clusters.test.ts:175 |
-| R2 | MET | packages/domain/src/analytics/failure-clusters.ts:71, packages/domain/src/analytics/failure-clusters.ts:156, packages/domain/tests/analytics/failure-clusters.test.ts:175 |
-| R3 | MET | packages/domain/src/analytics/artifact.ts:241, packages/app/src/services/history-service.ts:1055, packages/app/tests/services/history-service.test.ts:2265, plugins/sp/skills/history-anatomy/references/report-contract.md:1 |
-| R4 | MET | packages/app/src/evolution/cross-project-aggregator.ts:677, packages/app/src/evolution/local-signal-curation.ts:55, packages/app/src/services/improvement-review.ts:427, packages/app/src/services/improvement-review.ts:737, packages/app/src/workflow/actions/improvement-review.ts:167, packages/app/tests/services/improvement-review.test.ts:687 |
+| R1 | MET | `packages/domain/tests/analytics/failure-clusters.test.ts:195`; `packages/domain/tests/analytics/failure-clusters.test.ts:311`; Domain focused suite: 90 passed, exit 0; failure cluster regression suite: 10 passed, exit 0 |
+| R2 | MET | `packages/domain/tests/analytics/failure-clusters.test.ts:227`; `packages/domain/tests/analytics/failure-clusters.test.ts:336`; Domain focused suite: 90 passed, exit 0; failure cluster regression suite: 10 passed, exit 0 |
+| R3 | MET | `packages/app/tests/services/history-service.test.ts:2304`; `packages/app/tests/services/improvement-review.test.ts:841`; Post-fix service suite: 100 passed, exit 0; Post-fix sealed-evidence suite: 34 passed, exit 0; CLI heavy E2E: 10 passed, exit 0; answer regenerated at .spur/run/1622-verify-answer.txt |
+| R4 | MET | `packages/app/tests/evolution/local-signal-curation.test.ts:161`; `packages/app/tests/evolution/local-signal-curation.test.ts:252`; `packages/app/tests/services/improvement-review.test.ts:702`; App focused suite: 320 passed, exit 0; Post-fix service suite: 100 passed, exit 0 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun run spur-check (PASS) |
-| AC2 | MET | command | bun run spur-check (PASS) |
-| AC3 | MET | command | bun run spur-check (PASS) |
+| AC1 | MET | command | `packages/app/tests/evolution/local-signal-curation.test.ts:161`; `packages/app/tests/evolution/local-signal-curation.test.ts:252`; `packages/app/tests/services/improvement-review.test.ts:702`; App focused suite: 320 passed, exit 0; Post-fix service suite: 100 passed, exit 0 |
+| AC2 | MET | command | `packages/app/tests/services/history-service.test.ts:2304`; `packages/app/tests/services/improvement-review.test.ts:841`; Post-fix service suite: 100 passed, exit 0; Post-fix sealed-evidence suite: 34 passed, exit 0; CLI heavy E2E: 10 passed, exit 0; answer regenerated at .spur/run/1622-verify-answer.txt |
+| AC3 | MET | command | `packages/domain/tests/analytics/failure-clusters.test.ts:227`; `packages/domain/tests/analytics/failure-clusters.test.ts:336`; Domain focused suite: 90 passed, exit 0; failure cluster regression suite: 10 passed, exit 0 |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

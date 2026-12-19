@@ -4,7 +4,7 @@ name: "Wave 1: Stabilize history-anatomy arithmetic gate, active key reuse, and 
 status: done
 template: feature-impl
 created_at: 2026-12-18T21:26:03.523Z
-updated_at: "2026-12-18T23:31:41.428Z"
+updated_at: "2026-12-19T01:02:58.537Z"
 feature_id: I628
 priority: P1
 tags:
@@ -101,17 +101,17 @@ Wave 1 builds on the shipped host executor precedence and detached async worker 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/workflow/actions/improvement-review.ts:47, packages/app/src/services/workflow-run-vars.ts:55, packages/app/tests/services/workflow-run-vars.test.ts:83, apps/cli/tests/workflow/improvement-review-cli-e2e.heavy.test.ts:166 |
-| R2 | MET | packages/app/src/services/history-anatomy.ts:401, packages/app/src/services/history-anatomy.ts:442, packages/app/tests/services/history-anatomy.test.ts:1328 |
-| R3 | MET | packages/app/src/services/history-anatomy.ts:677, packages/app/src/services/history-anatomy-cli.ts:107, config/workflows/history-anatomy.yaml:290, packages/app/tests/services/history-anatomy.test.ts:1385 |
-| R4 | MET | bun run spur-check (PASS) |
+| R1 | MET | `packages/app/tests/services/workflow-run-vars.test.ts:82`; `apps/cli/tests/workflow/improvement-review-cli-e2e.heavy.test.ts:166`; App focused suite: 320 passed, exit 0; CLI heavy E2E: 10 passed, exit 0 |
+| R2 | MET | `packages/app/tests/services/history-anatomy.test.ts:1329`; App focused suite: 320 passed, exit 0 |
+| R3 | MET | `packages/app/tests/services/history-anatomy.test.ts:1443`; `packages/app/tests/services/history-anatomy-cli.test.ts:985`; `packages/app/tests/workflow/catalog-outcome-wiring.test.ts:374`; App focused suite: 320 passed, exit 0 |
+| R4 | MET | Historical closed-day provenance and publish PASS independently read from .spur/run/43de983f-1d00-435b-a6ac-d9f4f447279c-provenance.json and -anatomy-publish.status; source-local anatomy-check on candidate and sidecar returned PASS, exit 0; .spur/run/2bab5f12-4bb0-4e1a-a0e1-ac17b36f6805-summary.md prepare/done passed; CLI heavy E2E: 10 passed, exit 0 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun run spur-check (PASS) |
-| AC2 | MET | command | bun run spur-check (PASS) |
-| AC3 | MET | command | bun run spur-check (PASS) |
-| AC4 | MET | command | bun run spur-check (PASS) |
+| AC1 | MET | command | `packages/app/tests/services/workflow-run-vars.test.ts:82`; `apps/cli/tests/workflow/improvement-review-cli-e2e.heavy.test.ts:166`; App focused suite: 320 passed, exit 0; CLI heavy E2E: 10 passed, exit 0 |
+| AC2 | MET | command | `packages/app/tests/services/history-anatomy.test.ts:1329`; App focused suite: 320 passed, exit 0 |
+| AC3 | MET | command | `packages/app/tests/services/history-anatomy.test.ts:1443`; `packages/app/tests/services/history-anatomy-cli.test.ts:985`; `packages/app/tests/workflow/catalog-outcome-wiring.test.ts:374`; App focused suite: 320 passed, exit 0 |
+| AC4 | MET | command | Historical closed-day provenance and publish PASS independently read from .spur/run/43de983f-1d00-435b-a6ac-d9f4f447279c-provenance.json and -anatomy-publish.status; source-local anatomy-check on candidate and sidecar returned PASS, exit 0; .spur/run/2bab5f12-4bb0-4e1a-a0e1-ac17b36f6805-summary.md prepare/done passed; CLI heavy E2E: 10 passed, exit 0 |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

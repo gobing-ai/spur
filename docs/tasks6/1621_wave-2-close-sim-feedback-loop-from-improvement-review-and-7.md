@@ -4,7 +4,7 @@ name: "Wave 2: Close SIM feedback loop from improvement-review and 7-day recurre
 status: done
 template: feature-impl
 created_at: 2026-12-18T21:26:03.528Z
-updated_at: "2026-12-18T23:54:17.822Z"
+updated_at: "2026-12-19T01:02:59.307Z"
 feature_id: I628
 priority: P1
 tags:
@@ -102,16 +102,16 @@ Add packages/app/src/services/evolution-attribution.ts, new deterministic action
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/evolution-service.ts:115, packages/app/src/services/evolution-service.ts:475, packages/app/src/services/improvement-review.ts:336, packages/app/tests/services/evolution-service.test.ts:423, packages/app/tests/services/improvement-review.test.ts:457 |
-| R2 | MET | packages/app/src/services/improvement-review.ts:336, packages/app/src/services/improvement-review.ts:1073, packages/app/src/services/evolution-service.ts:475, packages/domain/src/dao/evolution-trial-dao.ts:7, packages/app/tests/services/improvement-review.test.ts:457 |
-| R3 | MET | packages/app/src/services/evolution-attribution.ts:154, packages/app/src/services/evolution-attribution.ts:201, packages/domain/src/dao/evolution-daily-observation-dao.ts:30, packages/domain/tests/dao/evolution-daily-observation-dao.test.ts:36, packages/app/tests/services/evolution-attribution.test.ts:234 |
-| R4 | MET | config/workflows/history-anatomy.yaml:491, packages/app/src/workflow/actions/evolution.ts:190, packages/app/src/workflow/builtins.ts:161, packages/app/tests/workflow/actions/evolution.test.ts:185, packages/app/tests/workflow/catalog-outcome-wiring.test.ts:456 |
+| R1 | MET | `packages/app/tests/services/evolution-service.test.ts:436`; `packages/app/tests/services/improvement-review.test.ts:545`; App focused suite: 320 passed, exit 0; Post-fix service suite: 100 passed, exit 0 |
+| R2 | MET | `packages/app/tests/services/evolution-service.test.ts:479`; `packages/app/tests/services/evolution-service.test.ts:503`; `packages/app/tests/services/evolution-service.test.ts:524`; App focused suite: 320 passed, exit 0 |
+| R3 | MET | `packages/app/tests/services/evolution-attribution.test.ts:185`; `packages/app/tests/services/evolution-attribution.test.ts:235`; `packages/app/tests/services/evolution-attribution.test.ts:268`; App focused suite: 320 passed, exit 0 |
+| R4 | MET | `packages/app/tests/services/evolution-attribution.test.ts:298`; `packages/app/tests/workflow/catalog-outcome-wiring.test.ts:457`; App focused suite: 320 passed, exit 0 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun run spur-check (PASS) |
-| AC2 | MET | command | bun run spur-check (PASS) |
-| AC3 | MET | command | bun run spur-check (PASS) |
+| AC1 | MET | command | `packages/app/tests/services/evolution-service.test.ts:436`; `packages/app/tests/services/improvement-review.test.ts:545`; App focused suite: 320 passed, exit 0; Post-fix service suite: 100 passed, exit 0 |
+| AC2 | MET | command | `packages/app/tests/services/evolution-attribution.test.ts:185`; `packages/app/tests/services/evolution-attribution.test.ts:235`; `packages/app/tests/services/evolution-attribution.test.ts:268`; App focused suite: 320 passed, exit 0 |
+| AC3 | MET | command | `packages/app/tests/services/evolution-attribution.test.ts:298`; `packages/app/tests/workflow/catalog-outcome-wiring.test.ts:457`; App focused suite: 320 passed, exit 0 |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

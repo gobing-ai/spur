@@ -4,7 +4,7 @@ name: "Wave 4: Attach /sp:dev-improve replay-eval contract skeleton to accepted 
 status: done
 template: feature-impl
 created_at: 2026-12-18T21:26:03.530Z
-updated_at: "2026-12-19T00:28:04.491Z"
+updated_at: "2026-12-19T01:07:33.243Z"
 feature_id: I628
 priority: P2
 tags:
@@ -92,14 +92,14 @@ Validate this starter with small strict Zod schema (derived from existing target
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/improvement-review-contract-handoff.ts:24, packages/app/src/services/improvement-review-contract-handoff.ts:181, packages/app/src/services/improvement-review.ts:694, packages/app/tests/services/improvement-review-contract-handoff.test.ts:64, packages/app/tests/services/improvement-review.test.ts:760 |
-| R2 | MET | packages/app/src/services/improvement-review-contract-handoff.ts:116, packages/app/src/services/improvement-review-contract-handoff.ts:161, packages/app/src/services/improvement-review.ts:826, packages/app/tests/services/improvement-review-contract-handoff.test.ts:64 |
-| R3 | MET | packages/app/src/services/improvement-review-contract-handoff.ts:44, packages/app/src/services/improvement-review-contract-handoff.ts:249, packages/app/tests/services/improvement-review-contract-handoff.test.ts:64 |
-| R4 | MET | packages/app/src/services/improvement-review.ts:690, packages/app/src/services/improvement-review.ts:826, packages/app/tests/services/improvement-review.test.ts:760, packages/app/tests/services/improvement-review.test.ts:820 |
+| R1 | MET | `packages/app/tests/services/improvement-review.test.ts:841`; Post-fix sealed-evidence suite: 34 passed, exit 0; CLI heavy E2E: 10 passed, exit 0 |
+| R2 | MET | `packages/app/tests/services/improvement-review.test.ts:841`; `packages/app/tests/services/improvement-review-contract-handoff.test.ts:69`; Post-fix sealed-evidence suite: 34 passed, exit 0; CLI heavy E2E: 10 passed, exit 0 |
+| R3 | MET | `packages/app/tests/services/improvement-review-contract-handoff.test.ts:156`; `packages/app/tests/services/improvement-review-contract-handoff.test.ts:194`; Post-fix sealed-evidence suite: 34 passed, exit 0; CLI heavy E2E: 10 passed, exit 0 |
+| R4 | MET | `packages/app/tests/services/improvement-review.test.ts:367` verifies tampered replay-eval metadata invalidates the fingerprint; `packages/app/tests/services/improvement-review.test.ts:841`; `packages/app/tests/services/improvement-review.test.ts:902`; Post-fix service suite: 100 passed, exit 0; Post-fix sealed-evidence suite: 34 passed, exit 0; CLI heavy E2E: 10 passed, exit 0 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun run spur-check (PASS) |
+| AC1 | MET | command | `packages/app/tests/services/improvement-review.test.ts:841`; Post-fix sealed-evidence suite: 34 passed, exit 0; CLI heavy E2E: 10 passed, exit 0 |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
