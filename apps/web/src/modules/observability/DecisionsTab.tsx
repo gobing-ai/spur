@@ -1,5 +1,6 @@
 import type { DecisionLogListResponse, DecisionLogRow } from '@gobing-ai/spur-contracts';
 import { type FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import { Badge, Button, Input, Loading, Select } from '@/ui';
 import { formatDuration } from '../../lib/format';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
@@ -58,13 +59,14 @@ const DECISION_CALLERS = ['cli', 'workflow', 'gate'];
 
 /** Board Decisions tab (task 1100 §3.6): decision log KPIs, filters, newest-first list. */
 export default function DecisionsTab({ timeRange, onNavigate }: ObservabilityTabProps) {
+    const [searchParams] = useSearchParams();
     const [data, setData] = useState<DecisionLogListResponse | null>(null);
     const [rows, setRows] = useState<DecisionLogRow[]>([]);
     const [loading, setLoading] = useState(true);
     const [loadingOlder, setLoadingOlder] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [outcome, setOutcome] = useState<OutcomeFilter>('all');
-    const [decisionId, setDecisionId] = useState('');
+    const [decisionId, setDecisionId] = useState(() => searchParams.get('decision') ?? '');
     const [maker, setMaker] = useState('');
     const [caller, setCaller] = useState('');
     const [runId, setRunId] = useState('');

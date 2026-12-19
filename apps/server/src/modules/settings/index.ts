@@ -17,7 +17,7 @@ import { contract, type Dependency } from '@gobing-ai/spur-contracts';
 import { implement } from '@orpc/server';
 import { version } from '../../../package.json';
 import type { ServerContext } from '../../context';
-import { inlineSecretValues, redactSettingsPayload, settingsSecrets } from './redact';
+import { redactSettingsPayload, settingsSecrets } from './redact';
 
 const os = implement(contract).settings;
 
@@ -109,7 +109,7 @@ export function createSettingsHandlers(ctx?: SettingsContext) {
             const inline = result.rows
                 .filter((row) => /(?:secret|token|password|api[_-]?key|credential)/i.test(row.key))
                 .map((row) => row.value);
-            return redactSettingsPayload(result, settingsSecrets(env, [...inlineSecretValues([]), ...inline]));
+            return redactSettingsPayload(result, settingsSecrets(env, inline));
         }),
     };
 }

@@ -272,7 +272,7 @@ export default function DecisionsView() {
                                         Raw YAML
                                     </Button>
                                     <a
-                                        href="/board/observability?tab=decisions"
+                                        href={`/board/observability?tab=decisions&decision=${encodeURIComponent(selected.decision.id)}`}
                                         className="text-[11px] text-spur-accent underline"
                                         data-view-invocations
                                     >
