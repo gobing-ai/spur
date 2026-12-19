@@ -9,6 +9,7 @@ export {
     MAX_DATABASE_PAGE_SIZE,
 } from './database/database-browser-service';
 export { confidenceLevel } from './decision/confidence-level';
+export { registeredDecisionPaths } from './decision/decision-catalog-resolver';
 export {
     type DecisionCorrelation,
     decisionCorrelationFromVars,
@@ -491,6 +492,30 @@ export {
 } from './services/worktree-lane-service';
 export { persistWorktreeRuns, runPersistOut } from './services/worktree-persist';
 export { type DispatchDecision, WriteSlotService } from './services/write-slot-service';
+export {
+    collectDecisionCatalog,
+    reduceDecisionReliability,
+} from './settings/decision-catalog';
+export { collectEffectiveConfig } from './settings/effective-config';
+export {
+    collectEnvVars,
+    collectGeneralInfo,
+    type GeneralInfoContext,
+    generalToolSpecs,
+    probeToolVersions,
+    type ToolSpec,
+    type ToolVersionProbe,
+} from './settings/general-info';
+export {
+    type AgentSpecSummary,
+    agentSpecsToNounStatus,
+    collectNounStatuses,
+    decisionReadinessToNounStatus,
+    NOUN_STATUS_LINKS,
+    type NounStatusCollectOptions,
+    type NounStatusContext,
+    selfSectionToNounStatus,
+} from './settings/noun-status';
 export type { ActionTraceFailure } from './workflow/action-trace';
 export {
     createRunLogTraceFailureRecorder,

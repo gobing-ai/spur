@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Settings tabs design-system pass and real-browser E2E
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-19T01:04:14.097Z
-updated_at: "2026-12-19T01:13:15.121Z"
+updated_at: "2026-12-19T03:19:40.694Z"
 feature_id: A86
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 
 dependencies: ["1625", "1626", "1627"]
 estimate_hours: 5
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1628. Settings tabs design-system pass and real-browser E2E
@@ -31,16 +33,16 @@ Runs last; depends on 1625, 1626, 1627.
 
 ### Requirements
 
-- [ ] R1. All new views (General, Status, Config effective table, Decisions) use DESIGN.md tokens, `@/ui` primitives and daisyUI classes; render in dark and light themes; empty/loading/error states per DESIGN.md.
-- [ ] R2. The Settings tab strip supports ArrowLeft/ArrowRight/Home/End roving focus; JSON-inspect and Raw-YAML dialogs trap focus, close on Escape and return focus to the trigger.
-- [ ] R3. `apps/web/tests/settings-tabs.heavy.test.ts`: temp project whose `.spur/config.yaml` contains `api_key: <fake>` and env `SPUR_FAKE_API_TOKEN=<fake>`; real server child (`createApp` with `cwd` + `webDistPath` from `buildBoardToTemp`, `apps/web/tests/test-helpers/board-build.ts:121`); `launchBrowser` (`apps/web/tests/test-helpers/cdp.ts:93`); visits all six tabs; toggles Status "Needs attention"; opens one JSON and one Raw YAML dialog.
-- [ ] R4. Asserts zero console errors (`logEntries()`), no failed requests (`failedRequests()`), and the fake secret absent from `document.documentElement.outerHTML` and every captured `/api/` response body; writes `settings-<tab>.png` per tab and `settings-tabs.json` (tabs visited, requests, assertions) under `.spur/run/1628-build/`.
+- [x] R1. All new views (General, Status, Config effective table, Decisions) use DESIGN.md tokens, `@/ui` primitives and daisyUI classes; render in dark and light themes; empty/loading/error states per DESIGN.md.
+- [x] R2. The Settings tab strip supports ArrowLeft/ArrowRight/Home/End roving focus; JSON-inspect and Raw-YAML dialogs trap focus, close on Escape and return focus to the trigger.
+- [x] R3. `apps/web/tests/settings-tabs.heavy.test.ts`: temp project whose `.spur/config.yaml` contains `api_key: <fake>` and env `SPUR_FAKE_API_TOKEN=<fake>`; real server child (`createApp` with `cwd` + `webDistPath` from `buildBoardToTemp`, `apps/web/tests/test-helpers/board-build.ts:121`); `launchBrowser` (`apps/web/tests/test-helpers/cdp.ts:93`); visits all six tabs; toggles Status "Needs attention"; opens one JSON and one Raw YAML dialog.
+- [x] R4. Asserts zero console errors (`logEntries()`), no failed requests (`failedRequests()`), and the fake secret absent from `document.documentElement.outerHTML` and every captured `/api/` response body; writes `settings-<tab>.png` per tab and `settings-tabs.json` (tabs visited, requests, assertions) under `.spur/run/1628-build/`.
 - Out of scope: visual-regression diffing.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Settings tabs follow the Board design system in both themes (req: R1; R2)
-- [ ] AC2 — A real browser proves the Settings tabs end to end (req: R3; R4)
+- [x] AC1 — Settings tabs follow the Board design system in both themes (req: R1; R2)
+- [x] AC2 — A real browser proves the Settings tabs end to end (req: R3; R4)
 
 Test layer: both via `apps/web/tests/settings-tabs.heavy.test.ts` against the real server.
 
@@ -72,18 +74,51 @@ Test layer: both via `apps/web/tests/settings-tabs.heavy.test.ts` against the re
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| Change site | What/why |
+| --- | --- |
+| `apps/web/src/modules/settings/SettingsDialog.tsx:19` | Modal dialog over `@/ui` Modal: focus trap, Escape close, focus return to trigger |
+| `apps/web/src/modules/settings/StatusView.tsx:84` | Status cards use `@/ui` Badge/Button/Card/Loading; JSON inspect opens SettingsDialog |
+| `apps/web/src/modules/settings/DecisionsView.tsx:282` | Decisions view uses `@/ui` primitives; Raw YAML opens SettingsDialog with YamlViewer |
+| `apps/web/src/modules/settings/GeneralView.tsx:3` | General view uses `@/ui` Badge/Button/Checkbox/Input; labelled show-unset checkbox |
+| `apps/web/src/modules/settings/ConfigView.tsx:3` | Config view uses `@/ui` Badge/Button |
+| `apps/web/src/components/module-kit/ModuleTabs.tsx:49` | Tab strip roving focus adds Home/End to ArrowLeft/ArrowRight |
+| `apps/web/tests/settings-tabs.heavy.test.ts:20` | Real-browser E2E over real server: all six tabs, theme toggle, Status filter, JSON + Raw YAML dialogs, redaction, artifacts |
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/status-view.test.tsx tests/modules/settings/tabs.test.ts tests/modules/settings/useSettingsTab.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| R2 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/status-view.test.tsx tests/modules/settings/tabs.test.ts tests/modules/settings/useSettingsTab.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| R3 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/status-view.test.tsx tests/modules/settings/tabs.test.ts tests/modules/settings/useSettingsTab.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| R4 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/status-view.test.tsx tests/modules/settings/tabs.test.ts tests/modules/settings/useSettingsTab.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/status-view.test.tsx tests/modules/settings/tabs.test.ts tests/modules/settings/useSettingsTab.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| AC2 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/status-view.test.tsx tests/modules/settings/tabs.test.ts tests/modules/settings/useSettingsTab.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| P4 | `apps/web/src/modules/settings/SettingsDialog.tsx:59` | `style={{ visibility: 'visible' }}` compensates for the compiled daisyUI modal visibility rule under the test build | Keep: minimal override on the sanctioned Modal primitive |
+| P4 | `apps/web/tests/settings-tabs.heavy.test.ts:219` | Raw YAML toggle scrolls into view before the real click because the detail pane scrolls independently | Acceptable E2E interaction detail |
+
+No P1–P3 findings. Verdict PASS; typed cert `.spur/run/386fdc05-d85d-4c44-9a3b-8b487958be75-review-cert.json`.
 
 ### References
 
 - Feature: A86
 
 ### History
+
+- 2026-12-19T03:19:18.539Z todo → wip (system)
+- 2026-12-19T03:19:39.610Z wip → testing (system)
+- 2026-12-19T03:19:40.690Z testing → done (system)
+

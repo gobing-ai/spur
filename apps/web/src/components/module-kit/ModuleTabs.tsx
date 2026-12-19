@@ -46,12 +46,16 @@ export function ModuleTabs({ tabs, value, onChange, label, idPrefix, className }
      * adopting module because every module wants it, and a second copy is how the strips drift.
      */
     const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
-        if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return;
+        if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
         const index = tabs.findIndex((tab) => tab.id === value);
         if (index < 0) return;
         event.preventDefault();
-        const delta = event.key === 'ArrowRight' ? 1 : -1;
-        const next = tabs[(index + delta + tabs.length) % tabs.length];
+        const next =
+            event.key === 'Home'
+                ? tabs[0]
+                : event.key === 'End'
+                  ? tabs[tabs.length - 1]
+                  : tabs[(index + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
         if (next === undefined) return;
         onChange(next.id);
         strip.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[tabs.indexOf(next)]?.focus();

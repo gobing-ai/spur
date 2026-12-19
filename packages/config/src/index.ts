@@ -27,6 +27,8 @@ export const SPUR_ENV_VARS = {
     requireCoverageCert: 'SPUR_REQUIRE_COVERAGE_CERT',
 } as const;
 
+export * from './env-registry';
+
 /** Valid MCP project namespace grammar: 2–16 lowercase alphanumeric characters starting with a letter. */
 export const MCP_NAMESPACE_PATTERN = /^[a-z][a-z0-9]{1,15}$/;
 

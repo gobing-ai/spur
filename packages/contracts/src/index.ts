@@ -12,6 +12,7 @@ import { planningEventContract } from './planning-event';
 import { projectFilesContract } from './project-files';
 import { runsContract } from './runs';
 import { searchContract } from './search';
+import { settingsContract } from './settings';
 import { taskContract } from './task';
 
 /** Application health payload returned by the public health procedure. */
@@ -50,6 +51,7 @@ export const contract = {
     runs: { ...runsContract },
     planningDocuments: { ...planningDocumentsContract },
     projectFiles: projectFilesContract,
+    settings: { ...settingsContract },
     ...planningEventContract,
 };
 
@@ -78,6 +80,7 @@ export type { ProjectFileEntry } from './project-files';
 // the contract documents it for the generated OpenAPI.
 export * from './runs';
 export * from './search';
+export * from './settings';
 // Shared transport envelope schemas (apiSuccessSchema / apiErrorSchema / pagination) —
 // public so the CLI can adopt them as its `--json-envelope` standard (ADR-091, task 0693).
 export * from './shared';

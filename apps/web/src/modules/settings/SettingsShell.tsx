@@ -1,5 +1,8 @@
+import { useEffect, useState } from 'react';
 import ModuleIcon from '../../components/ModuleIcon';
 import { ModuleHeader, ModuleShell, ModuleTabs } from '../../components/module-kit';
+import { api } from '../../lib/rpc-client';
+import { attentionCount } from './StatusView';
 import { SETTINGS_TABS } from './tabs';
 import { useSettingsTab } from './useSettingsTab';
 
@@ -12,8 +15,26 @@ import { useSettingsTab } from './useSettingsTab';
  */
 export default function SettingsShell() {
     const { activeTab, selectTab } = useSettingsTab();
+    const [attention, setAttention] = useState(0);
     const active = SETTINGS_TABS.find((t) => t.id === activeTab) ?? SETTINGS_TABS[0];
     const Active = active?.component;
+
+    useEffect(() => {
+        let cancelled = false;
+        void api.settings
+            .status()
+            .then((response) => {
+                if (!cancelled) setAttention(attentionCount(response.cards));
+            })
+            .catch(() => {});
+        return () => {
+            cancelled = true;
+        };
+    }, []);
+
+    const tabs = SETTINGS_TABS.map((tab) =>
+        tab.id === 'status' && attention > 0 ? { ...tab, label: `Status · ${attention}` } : tab,
+    );
 
     return (
         <ModuleShell className="settings h-full overflow-hidden" data-settings-shell>
@@ -23,7 +44,7 @@ export default function SettingsShell() {
                 subtitle="System configuration, agent executors, and workspace preferences"
                 tabs={
                     <ModuleTabs
-                        tabs={SETTINGS_TABS}
+                        tabs={tabs}
                         value={activeTab}
                         onChange={(id) => selectTab(id as typeof activeTab)}
                         label="Settings tabs"

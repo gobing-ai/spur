@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { Command } from '@commander-js/extra-typings';
-import { collectSelfStatus, type SelfStatusSection } from '@gobing-ai/spur-app';
+import { collectNounStatuses, collectSelfStatus, FleetService, type SelfStatusSection } from '@gobing-ai/spur-app';
 import { bootFree } from '../../boot-free-route';
 import { CLI_CONFIG } from '../../config';
 import { EMBEDDED_SPUR_SCHEMAS } from '../../config/embedded-schemas';
@@ -55,10 +55,24 @@ async function runStatusCore(
     // aggregate (never inside its nine sections) so `spur self status` answers "is the gateway
     // daemon on?" without a second command. Read-only; skipped off macOS where it cannot exist.
     const daemon = await readDaemonStatusOrNull();
+    const nounStatuses = (
+        await collectNounStatuses({
+            cwd: context.cwd,
+            env: context.env,
+            config: context.spurConfig ?? null,
+            version: CLI_CONFIG.binaryVersion,
+            selfStatus: async () => aggregate,
+            agentSpecs: async () => new FleetService({ ...context, openDb: () => context.getDb() }).listAgentSpecs(),
+            decisionReadiness: async () => {
+                throw new Error('decision ledger needs a prepared project database; run `spur decision status --json`');
+            },
+        })
+    ).cards;
     const status = {
         ...aggregate,
         ...(target === undefined ? {} : { target }),
         ...(daemon === null ? {} : { daemon }),
+        nounStatuses,
     };
 
     if (options.json === true) {

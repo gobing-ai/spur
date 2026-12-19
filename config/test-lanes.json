@@ -886,6 +886,12 @@
             "lane": "serial",
             "shares": ["cli-spawn", "timing-sensitive"],
             "reason": "Measures real helper interruption and shared HTTP/body/stream deadlines (packages/app/tests/services/a2a-deadline.heavy.test.ts:14); concurrent work can distort the timing bounds."
+        },
+        {
+            "path": "apps/web/tests/settings-tabs.heavy.test.ts",
+            "lane": "serial",
+            "shares": ["browser", "board-build", "cli-spawn"],
+            "reason": "Builds the Board and launches Chromium against a real server child to exercise all six Settings tabs (apps/web/tests/settings-tabs.heavy.test.ts:20); serialize browser and build resource use."
         }
     ]
 }

@@ -547,6 +547,10 @@ state and needs a migration, not an edit. A single-view module omits the tab str
 view is added (keeping `tabs.ts` append-only when future views are planned, matching Features,
 Plans, Designs, and Search).
 
+Exception (A86): the Settings strip now reads General · Status · Config · Decisions · Agents ·
+Workflows and `general` opens the new General tab (the former config view moved to `config`); no
+persisted state keys on Settings tab ids, so the URL is the only migration surface.
+
 ### Density and width
 
 - Default module width is the centered `max-w-[1600px] mx-auto` rail with `px-4`; header and body

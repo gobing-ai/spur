@@ -11,6 +11,7 @@ import { createIntegrationsHandlers } from './modules/integrations';
 import { createPlanningDocumentHandlers } from './modules/planning-documents';
 import { createProjectFilesHandlers } from './modules/project-files';
 import { createSearchHandlers } from './modules/search';
+import { createSettingsHandlers } from './modules/settings';
 import { createTaskHandlers } from './modules/task';
 
 const os = implement(contract);
@@ -58,6 +59,8 @@ export function createRouter(ctx?: ServerContext) {
         planningDocuments: createPlanningDocumentHandlers(ctx ?? stubCtx),
 
         projectFiles: createProjectFilesHandlers(ctx),
+
+        settings: createSettingsHandlers(ctx),
 
         // Read-only project module catalog: the frozen startup snapshot, never a live re-read (AC5).
         board: {

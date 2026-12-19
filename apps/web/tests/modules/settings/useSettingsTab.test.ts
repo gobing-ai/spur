@@ -26,6 +26,8 @@ describe('useSettingsTab', () => {
         expect(result.current.activeTab).toBe('agents');
         const gen = renderHook(() => useSettingsTab(), { wrapper: wrapper(['/board/settings/general']) });
         expect(gen.result.current.activeTab).toBe('general');
+        const cfg = renderHook(() => useSettingsTab(), { wrapper: wrapper(['/board/settings/config']) });
+        expect(cfg.result.current.activeTab).toBe('config');
     });
 
     test('missing or unknown segment falls back to the default tab', () => {

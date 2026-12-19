@@ -1,42 +1,96 @@
-import type { ConfigFile, ConfigFilesResponse } from '@gobing-ai/spur-contracts';
-import { useCallback, useEffect, useState } from 'react';
-import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
-import YamlViewer from './YamlViewer';
+import type { Dependency, EnvVar, GeneralResponse } from '@gobing-ai/spur-contracts';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Badge, Button, Checkbox, Input } from '@/ui';
+import { api } from '../../lib/rpc-client';
 
-const configsUrl = () => `${resolveApiUrl()}/project/configs`;
+const CATEGORY_LABELS: Record<string, string> = {
+    server: 'Server',
+    gateway: 'Gateway',
+    a2a: 'A2A',
+    mcp: 'MCP',
+    config: 'Config',
+    quality: 'Quality',
+    telemetry: 'Telemetry',
+    internal: 'Internal',
+};
 
-function formatBytes(bytes: number): string {
-    if (bytes === 0) return '0 B';
-    if (bytes < 1024) return `${bytes} B`;
-    const kb = bytes / 1024;
-    if (kb < 1024) return `${kb.toFixed(1)} KB`;
-    const mb = kb / 1024;
-    return `${mb.toFixed(2)} MB`;
+const STATE_VARIANTS: Record<Dependency['state'], 'success' | 'warning' | 'error' | 'ghost'> = {
+    ready: 'success',
+    outdated: 'warning',
+    missing: 'error',
+    unavailable: 'ghost',
+};
+
+function DependencyRow({ dependency }: { dependency: Dependency }) {
+    const [copied, setCopied] = useState(false);
+    const copyFix = () => {
+        if (!dependency.fix) return;
+        void navigator.clipboard?.writeText(dependency.fix).then(() => {
+            setCopied(true);
+            setTimeout(() => setCopied(false), 1500);
+        });
+    };
+    return (
+        <tr className="border-t border-spur-border/40" data-dependency-row={dependency.name}>
+            <td className="px-3 py-1.5 font-mono text-spur-accent">{dependency.name}</td>
+            <td className="px-3 py-1.5 text-spur-text-muted">{dependency.role}</td>
+            <td className="px-3 py-1.5 font-mono">{dependency.version ?? '—'}</td>
+            <td className="px-3 py-1.5 font-mono text-spur-text-muted">{dependency.minimum ?? '—'}</td>
+            <td className="px-3 py-1.5">
+                <Badge size="sm" variant={STATE_VARIANTS[dependency.state]}>
+                    {dependency.state}
+                </Badge>
+            </td>
+            <td className="px-3 py-1.5">
+                {dependency.fix && (
+                    <Button
+                        size="xs"
+                        variant="ghost"
+                        onClick={copyFix}
+                        title={dependency.fix}
+                        data-copy-fix={dependency.name}
+                    >
+                        {copied ? 'copied' : 'copy fix'}
+                    </Button>
+                )}
+            </td>
+        </tr>
+    );
 }
 
-export type ConfigSubtab = 'global' | 'project';
-
-const CONFIG_SUBTABS = [
-    { id: 'global' as const, label: '🌐 Global Config', path: '~/.config/spur/config.yaml' },
-    { id: 'project' as const, label: '📁 Project Config', path: '.spur/config.yaml' },
-] as const;
+function EnvVarRow({ envVar }: { envVar: EnvVar }) {
+    return (
+        <tr className="border-t border-spur-border/40" data-env-var={envVar.name}>
+            <td className="px-3 py-1.5 font-mono text-spur-accent">{envVar.name}</td>
+            <td className="px-3 py-1.5 text-spur-text-muted">{envVar.purpose}</td>
+            <td className="px-3 py-1.5">
+                {!envVar.set ? (
+                    <span className="text-spur-text-muted">unset</span>
+                ) : envVar.secret ? (
+                    <Badge size="sm" variant="warning">
+                        set · {envVar.length ?? 0} chars
+                    </Badge>
+                ) : (
+                    <span className="font-mono break-all">{envVar.value}</span>
+                )}
+            </td>
+            <td className="px-3 py-1.5 font-mono text-spur-text-muted">{envVar.default ?? '—'}</td>
+        </tr>
+    );
+}
 
 export default function GeneralView() {
-    const [activeSubtab, setActiveSubtab] = useState<ConfigSubtab>('global');
-    const [configs, setConfigs] = useState<ConfigFilesResponse | null>(null);
-    const [loading, setLoading] = useState<boolean>(true);
+    const [info, setInfo] = useState<GeneralResponse | null>(null);
+    const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [filter, setFilter] = useState('');
+    const [showUnset, setShowUnset] = useState(false);
 
-    const loadConfigs = useCallback(async () => {
+    const load = useCallback(async () => {
         setLoading(true);
         setError(null);
         try {
-            const res = await fetchWithTimeout(new Request(configsUrl()));
-            if (!res.ok) {
-                throw new Error(`Failed to load configuration files (${res.status})`);
-            }
-            const data = (await res.json()) as ConfigFilesResponse;
-            setConfigs(data);
+            setInfo(await api.settings.general());
         } catch (err) {
             setError(err instanceof Error ? err.message : String(err));
         } finally {
@@ -45,159 +99,147 @@ export default function GeneralView() {
     }, []);
 
     useEffect(() => {
-        loadConfigs();
-    }, [loadConfigs]);
+        void load();
+    }, [load]);
 
-    const activeConfig: ConfigFile | undefined = configs?.[activeSubtab];
+    const grouped = useMemo(() => {
+        const envVars = (info?.envVars ?? []).filter((envVar) => {
+            if (!showUnset && !envVar.set) return false;
+            if (filter !== '' && !envVar.name.toLowerCase().includes(filter.toLowerCase())) return false;
+            return true;
+        });
+        const byCategory = new Map<string, EnvVar[]>();
+        for (const envVar of envVars) {
+            const list = byCategory.get(envVar.category) ?? [];
+            list.push(envVar);
+            byCategory.set(envVar.category, list);
+        }
+        return [...byCategory.entries()];
+    }, [info, filter, showUnset]);
 
     return (
         <div className="flex flex-col h-full gap-4 overflow-y-auto pr-1" data-general-view>
-            {/* Sub-tab Navigation and Info Header */}
-            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-spur-border/60 pb-3 shrink-0">
-                {/* Subtab Switcher */}
-                <div
-                    role="tablist"
-                    aria-label="Configuration file targets"
-                    className="flex items-center gap-1.5 p-1 bg-spur-surface-2 border border-spur-border rounded-xl"
-                    data-config-subtabs
-                >
-                    {CONFIG_SUBTABS.map((tab) => {
-                        const isSelected = activeSubtab === tab.id;
-                        return (
-                            <button
-                                key={tab.id}
-                                type="button"
-                                role="tab"
-                                aria-selected={isSelected}
-                                aria-controls={`config-subtab-panel-${tab.id}`}
-                                id={`config-subtab-${tab.id}`}
-                                onClick={() => setActiveSubtab(tab.id)}
-                                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center gap-2 ${
-                                    isSelected
-                                        ? 'bg-spur-accent text-white shadow-sm'
-                                        : 'text-spur-text-muted hover:text-spur-text hover:bg-spur-surface-3'
-                                }`}
-                                data-subtab={tab.id}
-                            >
-                                <span>{tab.label}</span>
-                                <code className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-black/20 text-white/90">
-                                    {tab.path}
-                                </code>
-                            </button>
-                        );
-                    })}
-                </div>
-
-                {/* Right Actions & Meta */}
-                <div className="flex items-center gap-2.5">
-                    {activeConfig && (
-                        <div className="flex items-center gap-2 text-xs">
-                            <span
-                                className={`px-2 py-0.5 rounded-md font-medium text-[11px] flex items-center gap-1 ${
-                                    activeConfig.exists
-                                        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                                        : 'bg-amber-500/10 text-amber-400 border border-amber-500/20'
-                                }`}
-                                data-status-badge
-                            >
-                                <span>{activeConfig.exists ? '✓' : '⚠️'}</span>
-                                <span>{activeConfig.exists ? 'Found' : 'Not Created'}</span>
-                            </span>
-                            {activeConfig.exists && (
-                                <span className="font-mono text-spur-text-muted text-[11px]">
-                                    {formatBytes(activeConfig.sizeBytes)}
-                                </span>
-                            )}
-                        </div>
-                    )}
-                    <button
-                        type="button"
-                        onClick={loadConfigs}
-                        disabled={loading}
-                        className="px-2.5 py-1 text-xs font-medium rounded-lg border border-spur-border bg-spur-surface-2 hover:bg-spur-surface-3 text-spur-text transition-colors disabled:opacity-50 cursor-pointer flex items-center gap-1"
-                        title="Reload configuration files from disk"
-                        data-reload-button
-                    >
-                        <span className={loading ? 'animate-spin' : ''}>↻</span>
-                        <span>Refresh</span>
-                    </button>
-                </div>
+            <div className="flex items-center justify-between gap-3 border-b border-spur-border/60 pb-3 shrink-0">
+                <h2 className="text-sm font-semibold text-spur-text">General</h2>
+                <Button size="sm" variant="outline" loading={loading} onClick={() => void load()} data-reload-button>
+                    Refresh
+                </Button>
             </div>
 
-            {/* Error Banner */}
             {error && (
-                <div
-                    className="p-3 text-xs rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-400 flex items-center justify-between"
-                    data-error-banner
-                >
-                    <span>{error}</span>
-                    <button
-                        type="button"
-                        onClick={loadConfigs}
-                        className="underline hover:text-rose-300 font-semibold cursor-pointer"
-                    >
-                        Retry
-                    </button>
-                </div>
+                <p className="text-xs text-rose-400" data-error-banner>
+                    {error}
+                </p>
             )}
 
-            {/* Loading Skeleton */}
-            {loading && !configs && (
-                <div className="flex-1 flex items-center justify-center p-12 text-spur-text-muted text-sm gap-2">
-                    <span className="w-4 h-4 border-2 border-spur-accent border-t-transparent rounded-full animate-spin" />
-                    <span>Loading configuration files...</span>
-                </div>
-            )}
-
-            {/* Main Content Area */}
-            {activeConfig && (
-                <div
-                    role="tabpanel"
-                    id={`config-subtab-panel-${activeSubtab}`}
-                    aria-labelledby={`config-subtab-${activeSubtab}`}
-                    className="flex-1 min-h-0 space-y-2"
-                >
-                    {/* Path Info Banner */}
-                    <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded-xl bg-spur-surface-2 border border-spur-border/60 text-xs">
-                        <div className="flex items-center gap-2 truncate">
-                            <span className="text-spur-text-muted shrink-0">Path:</span>
-                            <code className="font-mono text-spur-accent truncate text-[11px]" title={activeConfig.path}>
-                                {activeConfig.path}
-                            </code>
+            {/* Runtime grid */}
+            <section className="space-y-2" aria-label="Runtime" data-runtime-grid>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-spur-text-muted">Runtime</h3>
+                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
+                    {(info?.runtime ?? []).map((field) => (
+                        <div
+                            key={field.label}
+                            className="rounded-xl border border-spur-border/60 bg-spur-surface-2 px-3 py-2"
+                        >
+                            <div className="text-[11px] text-spur-text-muted">{field.label}</div>
+                            <div className="font-mono text-xs text-spur-text break-all">{field.value}</div>
                         </div>
-                        {activeConfig.updatedAt && (
-                            <div className="text-[11px] text-spur-text-muted shrink-0">
-                                Updated: {new Date(activeConfig.updatedAt).toLocaleString()}
-                            </div>
-                        )}
-                    </div>
+                    ))}
+                </div>
+            </section>
 
-                    {/* YAML Code Viewer or Missing File Alert */}
-                    {activeConfig.exists ? (
-                        <YamlViewer code={activeConfig.content} filePath={activeConfig.displayPath} />
+            {/* Dependencies */}
+            <section className="space-y-2" aria-label="Dependencies" data-dependencies>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-spur-text-muted">Dependencies</h3>
+                <div className="overflow-x-auto rounded-xl border border-spur-border/60">
+                    <table className="w-full text-xs" data-dependency-table>
+                        <thead>
+                            <tr className="bg-spur-surface-2 text-spur-text-muted text-left">
+                                <th className="px-3 py-1.5 font-medium">Tool</th>
+                                <th className="px-3 py-1.5 font-medium">Role</th>
+                                <th className="px-3 py-1.5 font-medium">Version</th>
+                                <th className="px-3 py-1.5 font-medium">Minimum</th>
+                                <th className="px-3 py-1.5 font-medium">State</th>
+                                <th className="px-3 py-1.5 font-medium">Fix</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {(info?.dependencies ?? []).map((dependency) => (
+                                <DependencyRow key={dependency.name} dependency={dependency} />
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
+
+            {/* Env vars */}
+            <section className="space-y-2" aria-label="Environment variables" data-env-vars>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-wide text-spur-text-muted">
+                        Environment variables
+                    </h3>
+                    <div className="flex items-center gap-2">
+                        <Input
+                            type="search"
+                            size="sm"
+                            value={filter}
+                            onChange={(event) => setFilter(event.target.value)}
+                            placeholder="Filter by name"
+                            data-env-filter
+                        />
+                        <label
+                            htmlFor="settings-show-unset"
+                            className="flex items-center gap-1.5 text-xs text-spur-text-muted cursor-pointer"
+                        >
+                            <Checkbox
+                                id="settings-show-unset"
+                                size="sm"
+                                checked={showUnset}
+                                onChange={(event) => setShowUnset(event.target.checked)}
+                                data-show-unset
+                            />
+                            Show unset
+                        </label>
+                    </div>
+                </div>
+                {grouped.map(([category, rows]) =>
+                    category === 'internal' ? (
+                        <details
+                            key={category}
+                            className="rounded-xl border border-spur-border/60"
+                            data-env-category={category}
+                        >
+                            <summary className="px-3 py-1.5 text-xs font-medium text-spur-text-muted cursor-pointer">
+                                {CATEGORY_LABELS[category] ?? category} ({rows.length})
+                            </summary>
+                            <table className="w-full text-xs">
+                                <tbody>
+                                    {rows.map((envVar) => (
+                                        <EnvVarRow key={envVar.name} envVar={envVar} />
+                                    ))}
+                                </tbody>
+                            </table>
+                        </details>
                     ) : (
                         <div
-                            className="p-8 text-center bg-spur-surface-2 border border-dashed border-spur-border rounded-xl space-y-3"
-                            data-missing-file-card
+                            key={category}
+                            className="rounded-xl border border-spur-border/60"
+                            data-env-category={category}
                         >
-                            <div className="text-3xl">⚠️</div>
-                            <h3 className="text-sm font-semibold text-spur-text">Configuration File Not Found</h3>
-                            <p className="text-xs text-spur-text-muted max-w-md mx-auto">
-                                No configuration file exists at{' '}
-                                <code className="font-mono text-spur-accent px-1.5 py-0.5 rounded bg-spur-surface border border-spur-border">
-                                    {activeConfig.displayPath}
-                                </code>
-                                . You can initialize it using the Spur CLI.
-                            </p>
-                            <div className="pt-2">
-                                <code className="px-3 py-1.5 rounded-lg bg-spur-surface border border-spur-border font-mono text-xs text-spur-accent">
-                                    {activeSubtab === 'global' ? 'spur self init --global' : 'spur self init'}
-                                </code>
+                            <div className="px-3 py-1.5 text-xs font-medium uppercase tracking-wide text-spur-text-muted bg-spur-surface-2">
+                                {CATEGORY_LABELS[category] ?? category} ({rows.length})
                             </div>
+                            <table className="w-full text-xs" data-env-table={category}>
+                                <tbody>
+                                    {rows.map((envVar) => (
+                                        <EnvVarRow key={envVar.name} envVar={envVar} />
+                                    ))}
+                                </tbody>
+                            </table>
                         </div>
-                    )}
-                </div>
-            )}
+                    ),
+                )}
+            </section>
         </div>
     );
 }

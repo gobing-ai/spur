@@ -107,8 +107,8 @@ export interface SelfStatusAggregate {
 }
 
 /** Tools Spur needs on PATH, and the optional ones it reports without installing. */
-const REQUIRED_TOOLS = ['git', 'bun'] as const;
-const OPTIONAL_TOOLS = ['rg', 'sg', 'zg', 'superskill'] as const;
+export const REQUIRED_TOOLS = ['git', 'bun'] as const;
+export const OPTIONAL_TOOLS = ['rg', 'sg', 'zg', 'superskill'] as const;
 
 /** A section that could not answer within the deadline, or that has no safe reader at all. */
 function unavailable(scope: SelfStatusScope, source: string, message: string): SelfStatusSection {

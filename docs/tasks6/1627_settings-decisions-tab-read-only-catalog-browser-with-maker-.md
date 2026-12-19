@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: "Settings Decisions tab: read-only catalog browser with maker reliability"
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-19T01:04:14.096Z
-updated_at: "2026-12-19T01:13:12.875Z"
+updated_at: "2026-12-19T03:05:59.306Z"
 feature_id: A86
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 
 dependencies: ["1624"]
 estimate_hours: 5
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1627. Settings Decisions tab: read-only catalog browser with maker reliability
@@ -30,16 +32,16 @@ Depends on 1624.
 
 ### Requirements
 
-- [ ] R1. `packages/app/src/settings/decision-catalog.ts` exports `collectDecisionCatalog(opts)` mapping `resolveDecisionCatalogs` (`packages/app/src/decision/decision-catalog-resolver.ts:125`) to `{ files: CatalogFile[], loadErrors, duplicateIds }`, each file carrying its raw YAML.
-- [ ] R2. `settings.decisions` (`GET /project/settings/decisions`) and `settings.decisionReliability` (`GET /project/settings/decisions/{id}/reliability`) endpoints; reliability = `decisionReliability` filtered by decision id, reduced to `{ samples, acceptedRate, fallbackRate, p50Ms }`; no rows or unknown id → `{ samples: 0 }`.
-- [ ] R3. DecisionsView replaces the placeholder: list grouped by file with layer badge and text filter; detail shows question, answers (fallback marked), parameters, collapsible maker instructions, Raw YAML dialog (existing `YamlViewer`, `apps/web/src/modules/settings/YamlViewer.tsx:197`), reliability KPIs, and a "View invocations" link to Observability → Decisions.
-- [ ] R4. `loadErrors` and `duplicateIds` render as a warning strip above the list.
+- [x] R1. `packages/app/src/settings/decision-catalog.ts` exports `collectDecisionCatalog(opts)` mapping `resolveDecisionCatalogs` (`packages/app/src/decision/decision-catalog-resolver.ts:125`) to `{ files: CatalogFile[], loadErrors, duplicateIds }`, each file carrying its raw YAML.
+- [x] R2. `settings.decisions` (`GET /project/settings/decisions`) and `settings.decisionReliability` (`GET /project/settings/decisions/{id}/reliability`) endpoints; reliability = `decisionReliability` filtered by decision id, reduced to `{ samples, acceptedRate, fallbackRate, p50Ms }`; no rows or unknown id → `{ samples: 0 }`.
+- [x] R3. DecisionsView replaces the placeholder: list grouped by file with layer badge and text filter; detail shows question, answers (fallback marked), parameters, collapsible maker instructions, Raw YAML dialog (existing `YamlViewer`, `apps/web/src/modules/settings/YamlViewer.tsx:197`), reliability KPIs, and a "View invocations" link to Observability → Decisions.
+- [x] R4. `loadErrors` and `duplicateIds` render as a warning strip above the list.
 - Out of scope: editing catalogs; running a decision from Settings.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Decisions tab browses the decision catalog read-only (req: R1; R3; R4)
-- [ ] AC2 — Decisions tab shows recorded maker reliability for the selected decision (req: R2; R3)
+- [x] AC1 — Decisions tab browses the decision catalog read-only (req: R1; R3; R4)
+- [x] AC2 — Decisions tab shows recorded maker reliability for the selected decision (req: R2; R3)
 
 Test layers: AC1 → `packages/app/tests/settings/decision-catalog.test.ts` over a temp catalog dir; AC2 → `apps/server/tests/modules/settings/decisions.test.ts`; UI → 1628 E2E.
 
@@ -72,18 +74,50 @@ Test layers: AC1 → `packages/app/tests/settings/decision-catalog.test.ts` over
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| Change site | What/why |
+| --- | --- |
+| `packages/contracts/src/settings.ts:146` | Catalog decision/file DTOs, `decisionsResponseSchema`, reliability schema; `settings.decisions` procedure (`:184`) and `settings.decisionReliability` (`:192`) |
+| `packages/app/src/settings/decision-catalog.ts:62` | `collectDecisionCatalog(opts)` maps resolver winners with raw YAML, load errors and duplicate ids |
+| `packages/app/src/settings/decision-catalog.ts:103` | `reduceDecisionReliability(report, id)` → `{ samples, acceptedRate, fallbackRate, p50Ms }` or `{ samples: 0 }` |
+| `apps/server/src/modules/settings/index.ts:83` | `decisions` handler (redacted) and `decisionReliability` handler (`:93`) reusing `decisionReliability(dao, spec)` |
+| `apps/web/src/modules/settings/DecisionsView.tsx:60` | Decisions tab: grouped list, layer badges, filter, warning strip (:133), detail, Raw YAML dialog (:280), reliability KPIs (:41), Observability link |
+| `apps/web/src/modules/settings/tabs.tsx:24` | `decisions` registers DecisionsView |
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/decision/decision-catalog-resolver.test.ts tests/services/self-status-gateway.test.ts tests/services/self-status.test.ts tests/settings/decision-catalog.test.ts tests/settings/effective-config.test.ts tests/settings/general-info.test.ts tests/settings/noun-status.test.ts (PASS) |
+| R2 | MET | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/decisions.test.ts tests/modules/settings/handlers.test.ts tests/modules/settings/redact.test.ts tests/router.test.ts (PASS) |
+| R3 | MET | apps/web/src/modules/settings/DecisionsView.tsx:60, apps/web/src/modules/settings/DecisionsView.tsx:280, apps/web/src/modules/settings/tabs.tsx:24 |
+| R4 | MET | apps/web/src/modules/settings/DecisionsView.tsx:133 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/decision/decision-catalog-resolver.test.ts tests/services/self-status-gateway.test.ts tests/services/self-status.test.ts tests/settings/decision-catalog.test.ts tests/settings/effective-config.test.ts tests/settings/general-info.test.ts tests/settings/noun-status.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/decisions.test.ts tests/modules/settings/handlers.test.ts tests/modules/settings/redact.test.ts tests/router.test.ts (PASS) |
+| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/decision/decision-catalog-resolver.test.ts tests/services/self-status-gateway.test.ts tests/services/self-status.test.ts tests/settings/decision-catalog.test.ts tests/settings/effective-config.test.ts tests/settings/general-info.test.ts tests/settings/noun-status.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/decisions.test.ts tests/modules/settings/handlers.test.ts tests/modules/settings/redact.test.ts tests/router.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| P4 | `apps/web/src/modules/settings/DecisionsView.tsx:265` | View invocations links to `/board/observability?tab=decisions` unfiltered because the Observability Decisions tab keeps its decision-id filter in local state, not a query param | Documented in Solution; a query-param prefill is an observability follow-up |
+| P4 | `apps/web/src/modules/settings/DecisionsView.tsx:60` | UI interactions (filter, raw YAML, reliability KPIs) covered by the 1628 browser E2E rather than a component unit test | Keep 1628 E2E as the view proof |
+
+No P1–P3 findings. Verdict PASS; typed cert `.spur/run/dbed7352-1d57-45e4-99e9-43ef18956e78-review-cert.json`.
 
 ### References
 
 - Feature: A86
 
 ### History
+
+- 2026-12-19T03:05:25.397Z todo → wip (system)
+- 2026-12-19T03:05:58.217Z wip → testing (system)
+- 2026-12-19T03:05:59.301Z testing → done (system)
+

@@ -1,5 +1,5 @@
 import type { Command } from '@commander-js/extra-typings';
-import { FleetService } from '@gobing-ai/spur-app';
+import { agentSpecsToNounStatus, FleetService } from '@gobing-ai/spur-app';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
@@ -24,7 +24,12 @@ async function runAgentStatus(
     const specs = await new FleetService({ ...context, openDb: () => context.getDb() }).listAgentSpecs();
     if (specs.length === 0) {
         if (opts.json) {
-            context.output.write(toEnvelopeJson({ agents: [] }, { enveloped: opts.jsonEnvelope }));
+            context.output.write(
+                toEnvelopeJson(
+                    { agents: [], nounStatus: agentSpecsToNounStatus(specs) },
+                    { enveloped: opts.jsonEnvelope },
+                ),
+            );
             return 0;
         }
         context.output.write(NO_AGENT_SPECS_MESSAGE);
@@ -50,7 +55,12 @@ async function runAgentStatus(
         };
     });
     if (opts.json) {
-        context.output.write(toEnvelopeJson({ agents: rows }, { enveloped: opts.jsonEnvelope }));
+        context.output.write(
+            toEnvelopeJson(
+                { agents: rows, nounStatus: agentSpecsToNounStatus(specs) },
+                { enveloped: opts.jsonEnvelope },
+            ),
+        );
         return 0;
     }
     context.output.write(

@@ -1,12 +1,19 @@
 import { describe, expect, test } from 'bun:test';
 import AgentsView from '../../../src/modules/settings/AgentsView';
-import GeneralView from '../../../src/modules/settings/GeneralView';
+import ConfigView from '../../../src/modules/settings/ConfigView';
 import { DEFAULT_SETTINGS_TAB, SETTINGS_TABS } from '../../../src/modules/settings/tabs';
 import WorkflowsView from '../../../src/modules/settings/WorkflowsView';
 
 describe('SETTINGS_TABS', () => {
-    test('contains General as the first tab, Agents as the second tab, Workflows as the third tab', () => {
-        expect(SETTINGS_TABS.map((t) => t.id)).toEqual(['general', 'agents', 'workflows']);
+    test('lists the six tabs in the fixed order', () => {
+        expect(SETTINGS_TABS.map((t) => t.id)).toEqual([
+            'general',
+            'status',
+            'config',
+            'decisions',
+            'agents',
+            'workflows',
+        ]);
     });
 
     test('tab ids are unique and labels are non-empty', () => {
@@ -22,8 +29,8 @@ describe('SETTINGS_TABS', () => {
         expect(DEFAULT_SETTINGS_TAB).toBe('general');
     });
 
-    test('general tab mounts GeneralView, agents tab mounts AgentsView, workflows mounts WorkflowsView', () => {
-        expect(SETTINGS_TABS.find((t) => t.id === 'general')?.component).toBe(GeneralView);
+    test('config mounts ConfigView, agents mounts AgentsView, workflows mounts WorkflowsView', () => {
+        expect(SETTINGS_TABS.find((t) => t.id === 'config')?.component).toBe(ConfigView);
         expect(SETTINGS_TABS.find((t) => t.id === 'agents')?.component).toBe(AgentsView);
         expect(SETTINGS_TABS.find((t) => t.id === 'workflows')?.component).toBe(WorkflowsView);
     });

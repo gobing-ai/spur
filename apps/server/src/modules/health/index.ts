@@ -37,6 +37,7 @@ import { createNodeFileSystem, parseYamlObject } from '@gobing-ai/ts-runtime';
 import type { Hono } from 'hono';
 import { version } from '../../../package.json';
 import type { ServerContext } from '../../context';
+import { inlineSecretValues, redactSettingsPayload, settingsSecrets } from '../settings/redact';
 import type { ServerModule } from '../types';
 
 /** Server start timestamp for uptime calculation. */
@@ -654,31 +655,38 @@ export const healthModule: ServerModule = {
         };
 
         const configsHandler = async (c: { json: (data: unknown) => Response }) => {
+            const env = getEnvVars();
             if (!ctx) {
-                return c.json({
-                    global: {
-                        path: '~/.config/spur/config.yaml',
-                        displayPath: '~/.config/spur/config.yaml',
-                        exists: false,
-                        content: '',
-                        sizeBytes: 0,
-                        updatedAt: null,
-                    },
-                    project: {
-                        path: '.spur/config.yaml',
-                        displayPath: '.spur/config.yaml',
-                        exists: false,
-                        content: '',
-                        sizeBytes: 0,
-                        updatedAt: null,
-                    },
-                });
+                return c.json(
+                    redactSettingsPayload(
+                        {
+                            global: {
+                                path: '~/.config/spur/config.yaml',
+                                displayPath: '~/.config/spur/config.yaml',
+                                exists: false,
+                                content: '',
+                                sizeBytes: 0,
+                                updatedAt: null,
+                            },
+                            project: {
+                                path: '.spur/config.yaml',
+                                displayPath: '.spur/config.yaml',
+                                exists: false,
+                                content: '',
+                                sizeBytes: 0,
+                                updatedAt: null,
+                            },
+                        },
+                        settingsSecrets(env),
+                    ),
+                );
             }
             const [globalLayer, projectLayer] = await Promise.all([
                 readConfigLayer(join(homedir(), '.config', 'spur', 'config.yaml'), '~/.config/spur/config.yaml'),
                 readConfigLayer(join(ctx.cwd, '.spur', 'config.yaml'), '.spur/config.yaml'),
             ]);
-            return c.json({ global: globalLayer, project: projectLayer });
+            const secrets = settingsSecrets(env, inlineSecretValues([globalLayer.content, projectLayer.content]));
+            return c.json(redactSettingsPayload({ global: globalLayer, project: projectLayer }, secrets));
         };
 
         app.get('/api/project/configs', configsHandler);

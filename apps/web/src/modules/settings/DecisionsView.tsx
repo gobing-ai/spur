@@ -1,0 +1,304 @@
+import type { CatalogFile, DecisionReliabilityResponse, DecisionsResponse } from '@gobing-ai/spur-contracts';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Badge, Button, Input, Loading } from '@/ui';
+import { api } from '../../lib/rpc-client';
+import SettingsDialog from './SettingsDialog';
+import YamlViewer from './YamlViewer';
+
+type CatalogDecision = CatalogFile['decisions'][number];
+
+function ReliabilityPanel({ id }: { id: string }) {
+    const [reliability, setReliability] = useState<DecisionReliabilityResponse | null>(null);
+    const [error, setError] = useState<string | null>(null);
+
+    useEffect(() => {
+        let cancelled = false;
+        setReliability(null);
+        setError(null);
+        void api.settings
+            .decisionReliability({ id })
+            .then((response) => {
+                if (!cancelled) setReliability(response);
+            })
+            .catch((err) => {
+                if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [id]);
+
+    return (
+        <section className="space-y-2" aria-label="Maker reliability" data-reliability>
+            <h3 className="text-xs font-semibold uppercase tracking-wide text-spur-text-muted">Maker reliability</h3>
+            {error !== null ? (
+                <p className="text-xs text-rose-400">{error}</p>
+            ) : reliability === null ? (
+                <p className="text-xs text-spur-text-muted">Loading reliability…</p>
+            ) : reliability.samples === 0 ? (
+                <p className="text-xs text-spur-text-muted" data-reliability-empty>
+                    No outcomes recorded for this decision yet.
+                </p>
+            ) : (
+                <div className="flex flex-wrap gap-2" data-reliability-kpis>
+                    <Badge variant="outline" className="font-mono">
+                        samples: {reliability.samples}
+                    </Badge>
+                    <Badge variant="outline" className="font-mono">
+                        accepted: {((reliability.acceptedRate ?? 0) * 100).toFixed(1)}%
+                    </Badge>
+                    <Badge variant="outline" className="font-mono">
+                        fallback: {((reliability.fallbackRate ?? 0) * 100).toFixed(1)}%
+                    </Badge>
+                    <Badge variant="outline" className="font-mono">
+                        p50: {reliability.p50Ms == null ? '—' : `${reliability.p50Ms} ms`}
+                    </Badge>
+                </div>
+            )}
+        </section>
+    );
+}
+
+export default function DecisionsView() {
+    const [data, setData] = useState<DecisionsResponse | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [error, setError] = useState<string | null>(null);
+    const [filter, setFilter] = useState('');
+    const [selected, setSelected] = useState<{ decision: CatalogDecision; file: CatalogFile } | null>(null);
+    const [showYaml, setShowYaml] = useState(false);
+
+    const load = useCallback(async () => {
+        setLoading(true);
+        setError(null);
+        try {
+            setData(await api.settings.decisions());
+        } catch (err) {
+            setError(err instanceof Error ? err.message : String(err));
+        } finally {
+            setLoading(false);
+        }
+    }, []);
+
+    useEffect(() => {
+        void load();
+    }, [load]);
+
+    const groups = useMemo(() => {
+        const query = filter.trim().toLowerCase();
+        return (data?.files ?? [])
+            .map((file) => ({
+                file,
+                decisions: file.decisions.filter(
+                    (decision) =>
+                        query === '' ||
+                        decision.id.toLowerCase().includes(query) ||
+                        decision.question.toLowerCase().includes(query),
+                ),
+            }))
+            .filter((group) => group.decisions.length > 0);
+    }, [data, filter]);
+
+    const warnings = data?.loadErrors ?? [];
+    const duplicates = data?.duplicateIds ?? [];
+
+    return (
+        <div className="flex flex-col h-full gap-4 overflow-y-auto pr-1" data-decisions-view>
+            <div className="flex items-center justify-between gap-3 border-b border-spur-border/60 pb-3 shrink-0">
+                <Input
+                    type="search"
+                    size="sm"
+                    value={filter}
+                    onChange={(event) => setFilter(event.target.value)}
+                    placeholder="Filter decisions by id or question"
+                    className="w-72"
+                    data-decisions-filter
+                />
+                <Button size="sm" variant="outline" loading={loading} onClick={() => void load()} data-reload-button>
+                    Refresh
+                </Button>
+            </div>
+
+            {error !== null && (
+                <p className="text-xs text-rose-400" data-error-banner>
+                    {error}
+                </p>
+            )}
+
+            {(warnings.length > 0 || duplicates.length > 0) && (
+                <div
+                    className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 text-xs space-y-1"
+                    data-catalog-warnings
+                >
+                    {warnings.map((warning) => (
+                        <div key={`${warning.path}-${warning.message}`}>
+                            ⚠ {warning.layer}: {warning.path} — {warning.message}
+                        </div>
+                    ))}
+                    {duplicates.map((duplicate) => (
+                        <div key={duplicate.id}>
+                            ⚠ duplicate decision id {duplicate.id}: {duplicate.sources.join(', ')}
+                        </div>
+                    ))}
+                </div>
+            )}
+
+            {loading && data === null && (
+                <div className="p-8 flex items-center justify-center gap-2 text-xs text-spur-text-muted">
+                    <Loading size="sm" /> Loading decision catalog…
+                </div>
+            )}
+
+            <div className="flex gap-4 min-h-0 flex-1">
+                <nav
+                    className="w-72 shrink-0 overflow-y-auto space-y-3"
+                    aria-label="Decision catalog"
+                    data-decisions-list
+                >
+                    {groups.map(({ file, decisions }) => (
+                        <div key={file.path} data-catalog-file={file.file}>
+                            <div className="flex items-center gap-1.5 px-1 py-1 text-[11px] font-semibold text-spur-text-muted">
+                                <span>{file.file}</span>
+                                <Badge size="xs" variant="ghost">
+                                    {file.layer}
+                                </Badge>
+                            </div>
+                            <ul className="space-y-1">
+                                {decisions.map((decision) => (
+                                    <li key={`${file.path}-${decision.id}`}>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                setSelected({ decision, file });
+                                                setShowYaml(false);
+                                            }}
+                                            aria-pressed={selected?.decision.id === decision.id}
+                                            className={`w-full text-left px-2 py-1.5 rounded-lg text-xs border cursor-pointer ${
+                                                selected?.decision.id === decision.id
+                                                    ? 'border-spur-accent text-spur-accent bg-spur-surface-2'
+                                                    : 'border-transparent text-spur-text hover:bg-spur-surface-2'
+                                            }`}
+                                            data-decision-item={decision.id}
+                                        >
+                                            <div className="font-mono">{decision.id}</div>
+                                            <div className="text-spur-text-muted truncate">{decision.question}</div>
+                                        </button>
+                                    </li>
+                                ))}
+                            </ul>
+                        </div>
+                    ))}
+                </nav>
+
+                <div className="flex-1 min-w-0 overflow-y-auto space-y-4" data-decision-detail>
+                    {selected === null ? (
+                        <p className="text-xs text-spur-text-muted p-6" data-decisions-empty>
+                            Select a decision to inspect its question, answers and reliability.
+                        </p>
+                    ) : (
+                        <>
+                            <div className="space-y-1">
+                                <div className="flex items-center gap-2">
+                                    <h2 className="text-sm font-semibold font-mono text-spur-text">
+                                        {selected.decision.id}
+                                    </h2>
+                                    <Badge size="sm" variant="outline">
+                                        {selected.decision.type}
+                                    </Badge>
+                                    {selected.decision.minConfidence !== null && (
+                                        <span className="text-[11px] text-spur-text-muted font-mono">
+                                            minConfidence {selected.decision.minConfidence}
+                                        </span>
+                                    )}
+                                </div>
+                                <p className="text-xs text-spur-text">{selected.decision.question}</p>
+                            </div>
+
+                            <section className="space-y-2" aria-label="Answers">
+                                <h3 className="text-xs font-semibold uppercase tracking-wide text-spur-text-muted">
+                                    Answers
+                                </h3>
+                                <table className="w-full text-xs" data-answers-table>
+                                    <tbody>
+                                        {selected.decision.answers.map((answer) => (
+                                            <tr key={answer.value} className="border-t border-spur-border/40">
+                                                <td className="px-2 py-1 font-mono text-spur-accent whitespace-nowrap">
+                                                    {answer.value}
+                                                    {answer.fallback && (
+                                                        <span
+                                                            className="ml-1.5 px-1 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px]"
+                                                            data-fallback-marker
+                                                        >
+                                                            fallback
+                                                        </span>
+                                                    )}
+                                                </td>
+                                                <td className="px-2 py-1 text-spur-text-muted">
+                                                    {answer.criteria ?? '—'}
+                                                </td>
+                                            </tr>
+                                        ))}
+                                    </tbody>
+                                </table>
+                            </section>
+
+                            <section className="space-y-2" aria-label="Parameters">
+                                <h3 className="text-xs font-semibold uppercase tracking-wide text-spur-text-muted">
+                                    Parameters
+                                </h3>
+                                <pre className="text-[11px] font-mono bg-spur-surface-2 border border-spur-border rounded-lg p-2 overflow-x-auto">
+                                    {JSON.stringify(selected.decision.parameters, null, 2)}
+                                </pre>
+                            </section>
+
+                            {selected.decision.makerInstructions !== null && (
+                                <details className="rounded-xl border border-spur-border/60" data-maker-instructions>
+                                    <summary className="px-3 py-1.5 text-xs font-medium text-spur-text-muted cursor-pointer">
+                                        Maker instructions
+                                    </summary>
+                                    <pre className="text-[11px] font-mono p-3 whitespace-pre-wrap">
+                                        {selected.decision.makerInstructions}
+                                    </pre>
+                                </details>
+                            )}
+
+                            <section className="space-y-2">
+                                <div className="flex items-center gap-2">
+                                    <Button
+                                        size="xs"
+                                        variant="outline"
+                                        onClick={() => setShowYaml(true)}
+                                        data-raw-yaml-toggle
+                                    >
+                                        Raw YAML
+                                    </Button>
+                                    <a
+                                        href="/board/observability?tab=decisions"
+                                        className="text-[11px] text-spur-accent underline"
+                                        data-view-invocations
+                                    >
+                                        View invocations
+                                    </a>
+                                </div>
+                                <SettingsDialog
+                                    title={`Raw YAML — ${selected.file.file}`}
+                                    open={showYaml}
+                                    onClose={() => setShowYaml(false)}
+                                >
+                                    <div data-raw-yaml-dialog>
+                                        <YamlViewer
+                                            code={selected.file.rawYaml}
+                                            filePath={selected.file.file}
+                                            maxHeight="360px"
+                                        />
+                                    </div>
+                                </SettingsDialog>
+                            </section>
+
+                            <ReliabilityPanel id={selected.decision.id} />
+                        </>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+}

@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A86"
 name: "Board Settings tabview refactor: General, Status, Config, Decisions tabs over shared readiness collectors"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-19T00:58:31.490Z"
-updated_at: "2026-12-19T00:59:39.229Z"
+updated_at: "2026-12-19T02:44:45.533Z"
 ---
 
 # A86: Board Settings tabview refactor: General, Status, Config, Decisions tabs over shared readiness collectors
@@ -179,10 +179,13 @@ Feature: Board Settings tabview refactor
 | 1625 | Settings General tab: runtime, dependency versions, env registry and boundary redaction | todo |
 | 1628 | Settings tabs design-system pass and real-browser E2E | todo |
 | 1627 | Settings Decisions tab: read-only catalog browser with maker reliability | todo |
-| 1624 | Settings tab registry, routing migration and Config tab with effective values | todo |
+| 1624 | Settings tab registry, routing migration and Config tab with effective values | testing |
 | 1626 | Settings Status tab over a shared NounStatus envelope | todo |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-19T02:44:45.533Z backlog → active (system)
+
