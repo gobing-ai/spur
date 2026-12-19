@@ -21,6 +21,8 @@ import { openInlineRunProjectDb } from './inline-run-attribution';
 import { ensureDurablePlaneIgnored, runStoragePaths } from './run-storage';
 import { parseVerifyVerdict } from './verify-verdict';
 
+/** Workflow-name prefix of a fleet member run (`workflow-member-runner.ts` definition name). */
+const MEMBER_RUN_WORKFLOW_PREFIX = 'spur-member-';
 const { existsSync, mkdirSync, readFileSync, writeFileSync } = process.getBuiltinModule('node:fs');
 const { lstat, mkdir, readdir, readFile } = process.getBuiltinModule('node:fs/promises');
 
@@ -390,12 +392,19 @@ export async function persistWorktreeRuns(input: PersistWorktreeRunsInput): Prom
             if (dryRunIds.has(row.id)) continue;
             const bookkeeping =
                 row.workflowName !== null && row.workflowName !== undefined && isBookkeepingWorkflow(row.workflowName);
+            // Fleet member runs (workflow `spur-member-<runId>`, WorkflowMemberRunner engine.run)
+            // never attach the CLI's WorkflowRunLogSink, so they own no two-file record by
+            // construction — a record-less member row is reported as `record-missing`, never a
+            // fail-closed block on the whole batch.
+            const memberRun =
+                typeof row.workflowName === 'string' && row.workflowName.startsWith(MEMBER_RUN_WORKFLOW_PREFIX);
+            const recordExempt = bookkeeping || memberRun;
             for (const fileName of [`${row.id}.md`, `${row.id}.state.json`]) {
                 try {
                     recordBytes.set(fileName, await readFile(join(fromRecordsDir, fileName)));
                 } catch (error) {
                     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-                        if (bookkeeping) continue;
+                        if (recordExempt) continue;
                         throw new Error(
                             `persist-out: ${row.workflowName ?? 'unknown'} run ${row.id} is missing its run record ` +
                                 `\`${fileName}\` in the worktree — failing closed before any row transfer ` +

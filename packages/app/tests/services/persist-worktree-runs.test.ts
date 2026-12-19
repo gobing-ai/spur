@@ -320,6 +320,28 @@ describe('persistWorktreeRuns (task 0975 R1)', () => {
         }
     });
 
+    test('a record-less fleet member run is a reported skip, not a fail-closed block (0984 R5)', async () => {
+        const from = makeDir('persist-member-from-');
+        const to = makeDir('persist-member-to-');
+        try {
+            await seedWorktree(from.dir, 'run_member_1', 'spur-member-run_member_1');
+            // Fleet member runs come from WorkflowMemberRunner engine.run without the CLI's
+            // WorkflowRunLogSink: they own only an agent-run .md at most, never a .state.json.
+            rmSync(join(runStoragePaths(from.dir).recordsDir, 'run_member_1.state.json'));
+
+            const result = await persistWorktreeRuns({ fromWorkdir: from.dir, toWorkdir: to.dir });
+            expect(result.ok).toBe(true);
+            expect(result.skipped).toContainEqual({
+                id: 'run_member_1',
+                reason: 'record-missing:run_member_1.state.json',
+            });
+            expect(existsSync(join(runStoragePaths(to.dir).recordsDir, 'run_member_1.md'))).toBe(true);
+        } finally {
+            from.cleanup();
+            to.cleanup();
+        }
+    });
+
     test('never overwrites a divergent invoking-tree record — reported as skipped', async () => {
         const from = makeDir('persist-conflict-from-');
         const to = makeDir('persist-conflict-to-');
