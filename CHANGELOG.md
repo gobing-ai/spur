@@ -8,6 +8,68 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.71] - 2026-12-18
+
+### Added
+- show remote A2A fleet members accurately in Board roster views (6126f5dfb7)
+  <!-- src: apps/web/src/modules/projects/roster.ts:93, packages/contracts/src/fleet.ts:39 · confidence: HIGH -->
+- carry date vars and active proposal keys through history-anatomy and improvement-review workflows (d5e0de4bbf)
+  <!-- src: packages/app/src/services/workflow-run-vars.ts:66, config/workflows/history-anatomy.yaml:63 · confidence: HIGH -->
+- accept `--json` on `spur history timeline` for CLI parity (b032fc4ea7)
+  <!-- src: apps/cli/src/commands/history/timeline.ts:27 · confidence: HIGH -->
+- close-loop daily self-improvement waves 1-4 with failure-cluster analytics and daily observations (76713068ae)
+  <!-- src: packages/domain/src/analytics/failure-clusters.ts:163, packages/domain/src/dao/evolution-daily-observation-dao.ts:30 · confidence: HIGH -->
+- freeze replay metadata in the v2 improvement-review fingerprint (aa9640b767)
+  <!-- src: packages/app/src/services/improvement-review.ts:287 · confidence: HIGH -->
+- add Settings General/Status/Config/Decisions tabs over shared readiness collectors (7470fa2950)
+  <!-- src: apps/web/src/modules/settings/tabs.tsx:22, packages/app/src/settings/general-info.ts:215, packages/contracts/src/settings.ts:105 · confidence: HIGH -->
+
+### Fixed
+- serialize project port allocation and reject foreign listeners (f1c93f2e5c)
+  <!-- src: packages/app/src/services/project-start.ts:396, packages/app/src/services/project-start.ts:415 · confidence: HIGH -->
+- isolate review and gate repair budgets and enforce typed AC evidence (9af5a1a471)
+  <!-- src: config/workflows/task-pipeline.yaml:177, packages/app/src/services/task-verdict.ts:400 · confidence: HIGH -->
+- detach async workflow workers from the parent process group (b07854889f)
+  <!-- src: apps/cli/src/commands/workflow/shared.ts:104, packages/app/src/services/parallel-supervisor.ts:43 · confidence: HIGH -->
+- launch detached async workers through the parallel supervisor (70db25dcdd)
+  <!-- src: packages/app/src/services/parallel-supervisor.ts:43 · confidence: HIGH -->
+- match the whole gate status when selecting the repair lane (0598cc3701)
+  <!-- src: config/workflows/task-pipeline.yaml:614 · confidence: HIGH -->
+- terminate the launched test suite tree on interrupt and timeout (ef2d6051c4)
+  <!-- src: scripts/commands/test-suite-termination.ts:55 · confidence: HIGH -->
+- require the complete history-anatomy report in enrich (68da2c1c92)
+  <!-- src: config/workflows/history-anatomy.yaml:255 · confidence: HIGH -->
+- harden failure-cluster redaction, ordering and pass contrast (9c4d08dbce)
+  <!-- src: packages/app/src/services/history-service.ts:1067, packages/domain/src/analytics/failure-clusters.ts:191 · confidence: HIGH -->
+- skip record-less fleet member runs in persist-out (09358a570c)
+  <!-- src: packages/app/src/services/worktree-persist.ts:400 · confidence: HIGH -->
+- remove non-null assertions in the Settings tabs E2E (63737962d8)
+  <!-- src: apps/web/tests/settings-tabs.heavy.test.ts:109 · confidence: HIGH -->
+- filter the decision invocations link and drop a dead redaction call (856d44124b)
+  <!-- src: apps/web/src/modules/settings/DecisionsView.tsx:275, apps/server/src/modules/settings/index.ts:112 · confidence: HIGH -->
+
+### Changed
+- add task 1619 for the run-scoped review lane and AC evidence contract (b2d5874e45)
+- document typed AC evidence rejection in the planning workflow contracts (a6d878d32a)
+  <!-- src: docs/design/planning-workflow-contracts.md:509 · confidence: HIGH -->
+- refresh the local agent roster and workflow bootstrap date vars (f614089c8b)
+  <!-- src: .spur/config.yaml:79 · confidence: HIGH -->
+- add feature I628 closed-loop self-improvement plan and waves 1-4 tasks (3188777fcc)
+- update I628 tasks after refinement (a2f09862b7)
+- correct the detached resume worker comment (eb350e4081)
+  <!-- src: apps/cli/src/commands/workflow/continue.ts:237 · confidence: HIGH -->
+- advance I628 closed-loop daily self-improvement to done (78311b0d89)
+- exclude docs/prototypes from biome (97a574f12d)
+  <!-- src: biome.json:24 · confidence: HIGH -->
+- plan the Board Settings tabview refactor and file A86 tasks (6804efdcbd)
+- refresh I628 task verification evidence (87ca9d2659)
+- update I628 tasks after verification (d9aa4cd098)
+- record A86 feature close-out writes (f291912bbf)
+- raise test coverage of the new Settings collectors and handlers (ccb116c7ee)
+  <!-- src: apps/server/tests/modules/settings/handlers.test.ts:49 · confidence: HIGH -->
+- add TSDoc to new exported settings symbols (ae22ddf4d1)
+  <!-- src: packages/app/src/settings/general-info.ts:32 · confidence: HIGH -->
+
 ## [0.4.70] - 2026-12-17
 
 ### Added
