@@ -32,6 +32,20 @@ describe('collectDecisionCatalog', () => {
                     '        type: noul',
                     '        description: Yes or no?',
                     '        fallback: true',
+                    '    score-one:',
+                    '        type: score',
+                    '        description: How confident are you?',
+                    '        criteria:',
+                    '            - low signal',
+                    '            - high signal',
+                    '        fallback: 0',
+                    '    noul-one:',
+                    '        type: noul',
+                    '        criteria:',
+                    '            true:',
+                    '                weight: 1',
+                    '            false: no outcome',
+                    '        fallback: false',
                     '',
                 ].join('\n'),
             );
@@ -66,6 +80,16 @@ describe('collectDecisionCatalog', () => {
                 { value: 'alpha', criteria: 'first option', fallback: false },
                 { value: 'beta', criteria: 'second option', fallback: true },
             ]);
+
+            const score = a?.decisions.find((decision) => decision.id === 'score-one');
+            expect(score?.answers).toEqual([
+                { value: '0', criteria: 'low signal', fallback: true },
+                { value: '1', criteria: 'high signal', fallback: false },
+            ]);
+            const noul = a?.decisions.find((decision) => decision.id === 'noul-one');
+            expect(noul?.question).toBe('noul-one');
+            expect(noul?.answers[0]).toEqual({ value: 'true', criteria: '{"weight":1}', fallback: false });
+            expect(noul?.answers[1]).toEqual({ value: 'false', criteria: 'no outcome', fallback: true });
 
             expect(result.loadErrors).toHaveLength(1);
             expect(result.loadErrors[0]?.path).toContain('broken.yaml');

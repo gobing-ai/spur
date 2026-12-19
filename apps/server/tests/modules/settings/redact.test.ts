@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { createApp } from '../../../src/bootstrap';
 import type { ServerContext } from '../../../src/context';
+import { inlineSecretValues, redactSettingsPayload, settingsSecrets } from '../../../src/modules/settings/redact';
 
 describe('settings redaction at the server boundary', () => {
     const cwd = mkdtempSync(join(tmpdir(), 'spur-redact-cwd-'));
@@ -69,5 +70,26 @@ describe('settings redaction at the server boundary', () => {
         const configsBody = await configsRes.text();
         expect(configsBody).not.toContain(INLINE_SECRET);
         expect(configsBody).not.toContain(ENV_SECRET);
+    });
+
+    test('walks arrays and nested maps, skips short values and unreadable YAML', () => {
+        expect(inlineSecretValues(['decisions: [oops'])).toEqual([]);
+        expect(
+            inlineSecretValues(['agent:\n  executors:\n    - name: probe\n      token: abcd1234\n  small: xy']),
+        ).toEqual(['abcd1234']);
+        const input: {
+            list: string[];
+            nested: { value: string };
+            secretRow: { secret: boolean; value: string | null };
+        } = {
+            list: ['abcd1234'],
+            nested: { value: 'abcd1234' },
+            secretRow: { secret: true, value: 'x' },
+        };
+        expect(redactSettingsPayload(input, settingsSecrets({}, ['abcd1234']))).toEqual({
+            list: ['[REDACTED]'],
+            nested: { value: '[REDACTED]' },
+            secretRow: { secret: true, value: null },
+        });
     });
 });

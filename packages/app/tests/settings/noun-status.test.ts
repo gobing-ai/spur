@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { DecisionStatusReadiness } from '../../src/decision/decision-status-readiness';
 import type { SelfStatusAggregate, SelfStatusSection } from '../../src/services/self-status';
 import { collectNounStatuses } from '../../src/settings/noun-status';
@@ -147,5 +150,20 @@ describe('collectNounStatuses', () => {
         const agent = response.cards.find((card) => card.noun === 'agent');
         expect(agent?.state).toBe('missing');
         expect(agent?.remedy).toEqual({ command: 'spur agent list --specs' });
+    });
+
+    test('default readers run when no source is injected', async () => {
+        const cwd = mkdtempSync(join(tmpdir(), 'spur-noun-default-'));
+        try {
+            const response = await collectNounStatuses({ cwd, env: { PATH: '/usr/bin:/bin' } });
+            expect(response.cards).toHaveLength(10);
+            expect(response.cards.map((card) => card.noun)).toContain('self.installation');
+            const agent = response.cards.find((card) => card.noun === 'agent');
+            expect(agent?.state).toBe('missing');
+            const decision = response.cards.find((card) => card.noun === 'decision');
+            expect(decision?.state).toBe('missing');
+        } finally {
+            rmSync(cwd, { recursive: true, force: true });
+        }
     });
 });
