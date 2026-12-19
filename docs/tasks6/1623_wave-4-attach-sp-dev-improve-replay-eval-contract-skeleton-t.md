@@ -4,7 +4,7 @@ name: "Wave 4: Attach /sp:dev-improve replay-eval contract skeleton to accepted 
 status: done
 template: feature-impl
 created_at: 2026-12-18T21:26:03.530Z
-updated_at: "2026-12-19T01:07:33.243Z"
+updated_at: "2026-12-19T02:53:36.502Z"
 feature_id: I628
 priority: P2
 tags:
@@ -95,11 +95,11 @@ Validate this starter with small strict Zod schema (derived from existing target
 | R1 | MET | `packages/app/tests/services/improvement-review.test.ts:841`; Post-fix sealed-evidence suite: 34 passed, exit 0; CLI heavy E2E: 10 passed, exit 0 |
 | R2 | MET | `packages/app/tests/services/improvement-review.test.ts:841`; `packages/app/tests/services/improvement-review-contract-handoff.test.ts:69`; Post-fix sealed-evidence suite: 34 passed, exit 0; CLI heavy E2E: 10 passed, exit 0 |
 | R3 | MET | `packages/app/tests/services/improvement-review-contract-handoff.test.ts:156`; `packages/app/tests/services/improvement-review-contract-handoff.test.ts:194`; Post-fix sealed-evidence suite: 34 passed, exit 0; CLI heavy E2E: 10 passed, exit 0 |
-| R4 | MET | `packages/app/tests/services/improvement-review.test.ts:367` verifies tampered replay-eval metadata invalidates the fingerprint; `packages/app/tests/services/improvement-review.test.ts:841`; `packages/app/tests/services/improvement-review.test.ts:902`; Post-fix service suite: 100 passed, exit 0; Post-fix sealed-evidence suite: 34 passed, exit 0; CLI heavy E2E: 10 passed, exit 0 |
+| R4 | MET | `packages/app/tests/services/improvement-review.test.ts:367` verifies tampered replay-eval metadata invalidates the fingerprint; `packages/app/tests/services/improvement-review.test.ts:841`; `packages/app/tests/services/improvement-review.test.ts:920`; Post-fix service suite: 100 passed, exit 0; Post-fix sealed-evidence suite: 34 passed, exit 0; CLI heavy E2E: 10 passed, exit 0 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | `packages/app/tests/services/improvement-review.test.ts:841`; Post-fix sealed-evidence suite: 34 passed, exit 0; CLI heavy E2E: 10 passed, exit 0 |
+| AC1 | MET | command | `packages/app/tests/services/improvement-review.test.ts:367`; `packages/app/tests/services/improvement-review.test.ts:841`; `packages/app/tests/services/improvement-review.test.ts:920`; `packages/app/tests/services/improvement-review-contract-handoff.test.ts:69`; `packages/app/tests/services/improvement-review-contract-handoff.test.ts:156`; `packages/app/tests/services/improvement-review-contract-handoff.test.ts:194`; Current shared-tree feature gate: PASS (13/13 stages), `.spur/memory/evidence/run_dd960131-460c-4d21-bffe-0e2243a8423a-feature-verification.json`. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
