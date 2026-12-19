@@ -137,6 +137,35 @@ describe('status command', () => {
         }
     });
 
+    test('reads decision readiness from an existing project database without creating another', async () => {
+        const cwd = await mkdtemp(join(tmpdir(), 'spur-status-db-'));
+        try {
+            const spurDir = join(cwd, '.spur');
+            await mkdir(spurDir, { recursive: true });
+            await writeFile(join(spurDir, 'config.yaml'), 'project: test\n');
+            const dbPath = join(spurDir, 'spur.db');
+            const { createMigratedDb } = await import('@gobing-ai/spur-domain');
+            const db = await createMigratedDb({ url: dbPath });
+            db.close();
+
+            const out: string[] = [];
+            const exitCode = await main(['self', 'status', '--json'], {
+                cwd,
+                output: { write: (m) => out.push(m), error: () => {} },
+                dbUrl: dbPath,
+            });
+            expect(exitCode).toBe(0);
+            const payload = JSON.parse(out.at(-1) ?? '{}') as {
+                sections: { decisions: { state: string } };
+                nounStatuses: unknown[];
+            };
+            expect(payload.sections.decisions.state).toBe('ready');
+            expect(Array.isArray(payload.nounStatuses)).toBe(true);
+        } finally {
+            await rm(cwd, { recursive: true, force: true });
+        }
+    });
+
     test('a [path] target reports its size, and a missing path exits 1 with the resolved location', async () => {
         const cwd = await mkdtemp(join(tmpdir(), 'spur-status-path-'));
         try {

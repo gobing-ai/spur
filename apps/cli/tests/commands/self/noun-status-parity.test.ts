@@ -33,6 +33,8 @@ describe('self status nounStatuses parity (1626 R5)', () => {
             SPUR_PROJECTS_FILE: join(home, 'projects.json'),
         };
         try {
+            // Seed the project DB the way an operator would; self status itself never creates it.
+            await runCli(['decision', 'status', '--json'], cwd, env);
             const result = await runCli(['self', 'status', '--json'], cwd, env);
             const json = result.json as SelfStatusJson;
             expect(json.schemaVersion).toBe(1);
@@ -46,6 +48,10 @@ describe('self status nounStatuses parity (1626 R5)', () => {
             expect(cards.map((card) => card.noun)).toContain('decision');
             expect(cards.map((card) => card.noun)).not.toContain('self.agents');
             expect(cards.map((card) => card.noun)).not.toContain('self.decisions');
+            // Session review: the decision card reads the same ledger readiness as the Board,
+            // never a hard-wired "unavailable" placeholder.
+            const decision = cards.find((card) => card.noun === 'decision');
+            expect(decision?.state).not.toBe('unavailable');
         } finally {
             await rm(root, { recursive: true, force: true });
         }

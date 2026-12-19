@@ -1,10 +1,19 @@
 import { join } from 'node:path';
 import type { Command } from '@commander-js/extra-typings';
-import { collectNounStatuses, collectSelfStatus, FleetService, type SelfStatusSection } from '@gobing-ai/spur-app';
+import {
+    collectNounStatuses,
+    collectSelfStatus,
+    FleetService,
+    getDecisionService,
+    readDecisionStatusReadiness,
+    type SelfStatusSection,
+} from '@gobing-ai/spur-app';
+import { IN_MEMORY_DATABASE_URL } from '@gobing-ai/spur-config';
+import { SystemEventDao } from '@gobing-ai/spur-domain';
 import { bootFree } from '../../boot-free-route';
 import { CLI_CONFIG } from '../../config';
 import { EMBEDDED_SPUR_SCHEMAS } from '../../config/embedded-schemas';
-import type { CliContext } from '../../context';
+import { type CliContext, resolveDatabaseUrl } from '../../context';
 import { CommandError } from '../../errors';
 import { gitContext } from '../../git-context';
 import { toEnvelopeJson, writeJsonError } from '../../output';
@@ -63,8 +72,26 @@ async function runStatusCore(
             version: CLI_CONFIG.binaryVersion,
             selfStatus: async () => aggregate,
             agentSpecs: async () => new FleetService({ ...context, openDb: () => context.getDb() }).listAgentSpecs(),
+            // Same readiness read as `spur decision status` and the Board, but only against an
+            // existing project DB: self status never creates files. A missing DB or read failure
+            // stays contained to this card (unavailable + partial) by the collector's race.
             decisionReadiness: async () => {
-                throw new Error('decision ledger needs a prepared project database; run `spur decision status --json`');
+                const dbUrl = resolveDatabaseUrl(context.cwd, context.env);
+                if (dbUrl !== IN_MEMORY_DATABASE_URL && !(await context.fs.exists(dbUrl))) {
+                    throw new Error('no project database yet; run `spur decision status --json`');
+                }
+                return readDecisionStatusReadiness(
+                    new SystemEventDao(await context.getDb()),
+                    (
+                        await getDecisionService(
+                            context.spurConfig ?? null,
+                            context.cwd,
+                            undefined,
+                            EMBEDDED_SPUR_SCHEMAS,
+                        )
+                    ).status(),
+                    context.spurConfig?.decisions?.outcomeMap,
+                );
             },
         })
     ).cards;
