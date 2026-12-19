@@ -210,13 +210,12 @@ export function collectEnvVars(
     });
 }
 
-async function collectRuntime(ctx: GeneralInfoContext): Promise<GeneralField[]> {
+function collectRuntime(ctx: GeneralInfoContext): GeneralField[] {
     const bunVersion = process.versions.bun ?? process.versions.node ?? 'unknown';
     return [
         { label: 'Spur version', value: ctx.version ?? 'unknown' },
         { label: 'Install mode', value: installationProvenance(process.argv[1] ?? null) },
         { label: 'Runtime', value: `bun ${bunVersion}` },
-        { label: 'Board port', value: ctx.env[SPUR_ENV_VARS.gatewayPort] ?? '3000' },
         { label: 'Backend started', value: new Date(Date.now() - process.uptime() * 1000).toISOString() },
     ];
 }
@@ -269,7 +268,7 @@ export async function collectGeneralInfo(ctx: GeneralInfoContext): Promise<Gener
         perToolMs: PROBE_PER_TOOL_MS,
         totalMs: PROBE_TOTAL_MS,
     });
-    const runtime = await collectRuntime(ctx);
+    const runtime = collectRuntime(ctx);
     return {
         runtime,
         dependencies,

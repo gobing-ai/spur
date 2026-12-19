@@ -164,6 +164,9 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 { sessionId: page, label: 'Home selects first tab' },
             );
 
+            await wait('[data-paths] tbody tr');
+            await wait('[data-services] > div');
+
             // Both themes render the General tab.
             await evaluate(`document.documentElement.setAttribute('data-theme', 'dark')`);
             await screenshot('settings-general.png');

@@ -80,7 +80,7 @@ export function MermaidBlock({ code }: { code: string }) {
                 // Patch the SVG to stretch to 100% width so it fills the container.
                 const svgWithFullWidth = sanitizeMermaidSvg(rendered.svg)
                     .replace(/(<svg[^>]*?)\s+width="[^"]*"/, '$1 width="100%"')
-                    .replace(/(<svg[^>]*?)\s+height="[^"]*"/, '$1 height="auto"');
+                    .replace(/(<svg[^>]*?)\s+height="[^"]*"/, '$1');
                 if (!cancelled) setSvg(svgWithFullWidth);
             } catch {
                 if (!cancelled) setError(true);

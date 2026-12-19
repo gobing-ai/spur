@@ -17,7 +17,7 @@ owner: Robin Min
 ## 1. Issue and scope
 
 Feature **A86** (child of A8), implemented by tasks 1624–1628. Board Settings reads six tabs —
-**General · Status · Config · Decisions · Agents · Workflows** (`SETTINGS_TABS`,
+**General · Config · Status · Decisions · Agents · Workflows** (`SETTINGS_TABS`,
 `apps/web/src/modules/settings/tabs.tsx`) — whose data comes from the same `packages/app`
 collectors the CLI uses. Before A86 the module had three tabs (General showing raw config files,
 Agents, Workflows) and readiness, environment and the decision catalog were visible only through
@@ -26,7 +26,7 @@ Agents, Workflows) and readiness, environment and the decision catalog were visi
 Visual reference (confirmed by the operator): `docs/prototypes/settings-refactor/index.html`,
 built from `docs/prototypes/settings-refactor/src/`. **Workflows keeps its production view**
 (Mermaid diagram + syntax-highlighted YAML, `workflows-reading-surface.md`); the prototype's
-Workflows summary is not adopted. Agents is unchanged.
+Workflows retains its production view. First-round operator feedback (task 1630) restores the Config viewer, revises General and Decisions, and places Agent Fleet immediately after Agent Roles.
 
 Out of scope: new `status` verbs for other nouns (follow-up feature **O**); moving the existing
 health-module `/project/configs` and `/project/workflows` handlers onto `implement(contract)`
@@ -61,11 +61,11 @@ no new dependencies; secrets never leave the server.
 
 | id | label | view | data |
 | --- | --- | --- | --- |
-| `general` | General | `GeneralView` (**new**) | `api.settings.general` |
-| `status` | Status | `StatusView` (new) | `api.settings.status` |
-| `config` | Config | `ConfigView` (today's `GeneralView`, renamed, + effective values) | `/project/configs` + `api.settings.effectiveConfig` |
+| `general` | General | `GeneralView` | `api.settings.general`, `api.integrations.status` |
+| `config` | Config | `ConfigView` (v0.4.70 YAML viewer) | `/project/configs` |
+| `status` | Status | `StatusView` | `api.settings.status` |
 | `decisions` | Decisions | `DecisionsView` (new) | `api.settings.decisions` |
-| `agents` | Agents | `AgentsView` (unchanged) | unchanged |
+| `agents` | Agents | `AgentsView` (roles, fleet, stages, executors) | unchanged |
 | `workflows` | Workflows | `WorkflowsView` (unchanged) | unchanged |
 
 `DEFAULT_SETTINGS_TAB` stays `general`. While the Status probe reports cards in state
@@ -106,7 +106,7 @@ export const nounStatusSchema = z.object({
 
 | Procedure | Route | Output |
 | --- | --- | --- |
-| `settings.general` | `GET /project/settings/general` | `{ runtime: Field[], dependencies: Dependency[], envVars: EnvVar[] }` |
+| `settings.general` | `GET /project/settings/general` | `{ runtime: Field[], paths?: PathRow[], dependencies: Dependency[], envVars: EnvVar[] }` |
 | `settings.status` | `GET /project/settings/status` | `{ cards: NounStatus[], generatedAt, partial: boolean }` |
 | `settings.effectiveConfig` | `GET /project/settings/config/effective` | `{ rows: { key, value, layer: 'default'\|'global'\|'project'\|'env', envVar?: string }[] }` |
 | `settings.decisions` | `GET /project/settings/decisions` | `{ files: CatalogFile[], loadErrors, duplicateIds }` |
@@ -157,7 +157,7 @@ map (`NODE_ENV`, `PORT`, `HOST`, `PUBLIC_API_URL`, `DATABASE_URL`) and uses cate
 spur-to-child process vars. A guard test fails when product code reads an unregistered `SPUR_*`
 name through an env access (`process.env.X`, `Bun.env.X`, `env['X']`, `env.X`, `getEnvVar('X')`) in
 non-test `apps/*/src` and `packages/*/src`, excluding `SPUR_TEST_*`. `secret` is true for the
-registry flag **or** the `configuredSecretValues` key pattern.
+registry flag, the `configuredSecretValues` key pattern, or the configured protocol credential variable name. Auth environment references are ordinary variable names, and their descriptions remain visible.
 
 ### 3.5 Redaction at the server boundary
 
@@ -177,16 +177,16 @@ secrets:
 
 New views live beside the existing ones in `apps/web/src/modules/settings/`, use `@/ui` primitives,
 DESIGN.md tokens and daisyUI classes, reuse `YamlViewer` for all YAML, and follow DESIGN.md §
-Empty, loading and diagnostic states. Each fetches on mount and on a Refresh action; nothing streams.
+Empty, loading and diagnostic states. Each fetches on mount and on an accessible refresh icon action.
 
-- **General** — runtime grid; dependency table with copy-fix buttons; env table grouped by category,
-  name filter, show-unset toggle, secret badge.
+- **General** — runtime start time and uptime, gateway/A2A/MCP state from the existing Integrations status reader, scoped path inventory, dependency table with copy-fix buttons, and Name/Description/Value environment tables with search and show-unset.
 - **Status** — summary chips, All / Needs attention filter, card grid; each card: state badge,
   metrics, remedy with copy, JSON inspect dialog (copy), link when `link` is set.
-- **Config** — today's global/project file switch (unchanged) + an "Effective values" table.
-- **Decisions** — left list grouped by file (filter), right detail: question, answers with fallback
+- **Config** — global/project file switch and syntax-highlighted YAML from the v0.4.70 General view. The effective-config API remains available to callers.
+- **Decisions** — left list grouped by shared/project/registered layer, filenames in tooltips and name filtering; right detail: question, answers with fallback
   marked, parameters, collapsible maker instructions, Raw YAML dialog, reliability KPIs and a
   "View invocations" link into Observability → Decisions filtered by decision id.
+- **Agents** — Fleet follows Agent Roles in both section order and filter strip.
 
 ### 3.7 Tests (failure cases first)
 

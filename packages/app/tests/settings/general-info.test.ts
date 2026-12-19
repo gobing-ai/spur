@@ -83,7 +83,6 @@ describe('collectGeneralInfo', () => {
             'Spur version',
             'Install mode',
             'Runtime',
-            'Board port',
             'Backend started',
         ]);
         expect(result.paths?.find((field) => field.label === 'Project root')?.path).toBe(cwd);
