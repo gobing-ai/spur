@@ -3,7 +3,7 @@ kind: design
 title: "Configuration and asset contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-12-05
+updated_at: 2026-12-19
 related: ["0857", "0858", "0861", "0890"]
 tags: [contract, config]
 ---
@@ -144,6 +144,15 @@ Env-derived config (`ln(env)`), consumed by both the CLI context and the server 
 | `logging.level`      | `SPUR_LOG_LEVEL`          | `info` (debug\|info\|warn\|error)                                                                                    |
 
 Boolean env vars are parsed strictly (`true/1/yes/on` vs `false/0/no/off`); other values throw.
+
+`SPUR_ENV_REGISTRY: readonly { key, name, category, purpose, default?, secret, configKey? }[]`
+(`packages/config/src/env-registry.ts`) is the single catalog of environment variables product code
+reads: it covers every `SPUR_ENV_VARS` value plus the non-`SPUR_` names above (`NODE_ENV`, `PORT`,
+`HOST`, `PUBLIC_API_URL`, `DATABASE_URL`), marks spur-to-child process vars as category `internal`,
+and carries each variable's purpose, default and `secret` flag. `packages/config/tests/env-registry.test.ts`
+fails when an env read of an unregistered `SPUR_*` name appears in non-test `apps/*/src` or
+`packages/*/src` (`SPUR_TEST_*` excluded). Secret values never leave the server: the settings
+server module redacts with the configured secret values (`apps/server/src/modules/settings/redact.ts`).
 
 <a id="23-default-config-assets--repo-root-config-adr-015"></a>
 

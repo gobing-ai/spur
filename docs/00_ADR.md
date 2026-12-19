@@ -2,9 +2,9 @@
 doc: 00_ADR
 owns: WHY — lasting architectural choices, context and tradeoffs
 authority: authoritative
-version: 1.84.0
+version: 1.85.0
 owner: Robin Min
-updated_at: 2026-12-17
+updated_at: 2026-12-19
 read_before: any structural change; before diverging from a decision
 edit_rules: 99 §6.1
 sync: [T1, T2]
@@ -1091,6 +1091,14 @@ lane visibility) reaches the board as optional controlled props with uncontrolle
 third adopter and the first to diverge on width. An unrecorded divergence is exactly the drift the
 constitution's conflict rule forbids, and the next module refactor needs the convention, the width
 rule, and the embed rule written down once rather than re-derived per module.
+
+**Amendment (2026-12-19 · A86, tasks 1624–1628).** Append-only/never-rename protects `id`s that
+persisted UI state keys on. Settings records the one exception in root `DESIGN.md` § Append-only
+tabs: its strip now reads General · Status · Config · Decisions · Agents · Workflows, and `general`
+opens the new General tab while the former config view moves to `config`. Settings persists no tab
+state, so the URL is the only migration surface (`RETIRED_ROUTES` and in-repo links audited
+instead); a new `system` id was rejected because it contradicted the operator ask. Detail:
+`docs/design/board-settings-tabview.md` §3.1.
 
 **Detail:** `docs/design/tasks-module-shell-parity.md` — header anatomy, combined-input parse rule,
 tab contract, controlled-prop seam, and card enrichment shapes; mechanism placement in

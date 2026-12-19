@@ -1,9 +1,9 @@
 ---
 kind: design
 title: "Board Settings tabview — General, Status, Config, Decisions over shared readiness collectors"
-status: proposed
+status: implemented
 created_at: 2026-12-18
-updated_at: 2026-12-18
+updated_at: 2026-12-19
 related: [A86, A93, A8, concrete-spur-self, workflows-reading-surface]
 tags: [contract, server, web, settings]
 doc: design/board-settings-tabview
@@ -16,11 +16,12 @@ owner: Robin Min
 
 ## 1. Issue and scope
 
-Feature **A86** (child of A8). Board Settings has three tabs today — General (raw config files),
-Agents, Workflows (`apps/web/src/modules/settings/tabs.tsx:17`). Readiness, environment and the
-decision catalog are visible only through `spur self status`, `spur agent status` and
-`spur decision status`. A86 turns Settings into six tabs, **General · Status · Config · Decisions ·
-Agents · Workflows**, whose data comes from the same `packages/app` collectors the CLI uses.
+Feature **A86** (child of A8), implemented by tasks 1624–1628. Board Settings reads six tabs —
+**General · Status · Config · Decisions · Agents · Workflows** (`SETTINGS_TABS`,
+`apps/web/src/modules/settings/tabs.tsx`) — whose data comes from the same `packages/app`
+collectors the CLI uses. Before A86 the module had three tabs (General showing raw config files,
+Agents, Workflows) and readiness, environment and the decision catalog were visible only through
+`spur self status`, `spur agent status` and `spur decision status`.
 
 Visual reference (confirmed by the operator): `docs/prototypes/settings-refactor/index.html`,
 built from `docs/prototypes/settings-refactor/src/`. **Workflows keeps its production view**
@@ -35,15 +36,15 @@ health-module `/project/configs` and `/project/workflows` handlers onto `impleme
 
 | Fact | Evidence |
 | --- | --- |
-| Settings tabs are a `tabs.tsx` registry; the active tab is the path segment, unknown → default | `apps/web/src/modules/settings/tabs.tsx:17`, `useSettingsTab.ts:19` |
+| Settings tabs are a `tabs.tsx` registry; the active tab is the path segment, unknown → default | `SETTINGS_TABS` (`apps/web/src/modules/settings/tabs.tsx`), `useSettingsTab.ts` |
 | No Settings tab state is persisted (layout state does not key on Settings tab ids) | `apps/web/src/lib/layout-state.ts` |
 | Tabs are append-only: never reorder or rename without a migration | `DESIGN.md` § Append-only tabs |
 | Only self/agent/decision own a status reader; "other nouns do not gain invented status verbs" | `docs/design/concrete-spur-self.md:23` |
 | Self readiness is ten typed sections with a 5 s deadline, never mutating | `packages/app/src/services/self-status.ts:28,51,356` |
 | Dependencies are resolved on PATH without executing them (no versions today) | `self-status.ts:110-127` |
 | Decision readiness and catalog resolution are pure app readers | `packages/app/src/decision/decision-status-readiness.ts:213`, `decision-catalog-resolver.ts:125` |
-| Env var names live in one registry without purpose/secret metadata | `packages/config/src/index.ts:14` |
-| `/project/configs` serves raw YAML from a Hono health handler, unredacted | `apps/server/src/modules/health/index.ts:656-684` |
+| Env var names, categories, purposes and secret flags live in `SPUR_ENV_REGISTRY` | `packages/config/src/env-registry.ts` |
+| `/project/configs` serves raw YAML from a Hono health handler, redacted through the settings redactor | `apps/server/src/modules/health/index.ts`, `apps/server/src/modules/settings/redact.ts` |
 | Secret detection + redaction helpers exist | `packages/app/src/observability/agent-execution.ts:433,449` |
 | New routes use `implement(contract)` and mount in `createRouter` | `apps/server/src/router.ts:15,33` |
 | Typed web client is `api` from `lib/rpc-client.ts` | `apps/web/src/lib/rpc-client.ts:67` |
@@ -67,19 +68,20 @@ no new dependencies; secrets never leave the server.
 | `agents` | Agents | `AgentsView` (unchanged) | unchanged |
 | `workflows` | Workflows | `WorkflowsView` (unchanged) | unchanged |
 
-`DEFAULT_SETTINGS_TAB` stays `general`. The Status tab carries a badge with the count of cards in
-state `degraded | missing | error`. Keyboard: the existing tab strip's arrow / Home / End roving
-focus.
+`DEFAULT_SETTINGS_TAB` stays `general`. While the Status probe reports cards in state
+`degraded | missing | error`, `SettingsShell` appends ` · <count>` to the Status tab label
+(`attentionCount`). Keyboard: the shared `ModuleTabs` strip owns ArrowLeft / ArrowRight / Home /
+End roving focus.
 
 **Migration (append-only exception).** This change renames the meaning of `general` and reorders
 the strip, which DESIGN.md's append-only rule forbids without a migration. Because no saved state
 keys on Settings tab ids, the only thing that changes is the meaning of the bookmarked URL
 `/board/settings/general`, which now opens the new General tab; the old config view lives at
-`/board/settings/config`. The migration is: (1) `RETIRED_ROUTES` and in-repo links audited for
-`settings/general` (none today besides tests), (2) the Config tab shows nothing special — no
-interstitial, (3) DESIGN.md § Append-only tabs gains a one-line recorded exception naming A86.
-Alternative kept open for design approval: give the new tab the id `system` and leave `general`
-→ Config, which needs no exception (see §5).
+`/board/settings/config`. The migration applied: (1) `RETIRED_ROUTES` and in-repo links were
+audited for `settings/general` (only `useSettingsTab.test.ts` referenced it), (2) the Config tab
+shows nothing special — no interstitial, (3) DESIGN.md § Append-only tabs carries the recorded
+A86 exception. Alternative rejected: giving the new tab the id `system` and leaving `general` →
+Config (see §5).
 
 ### 3.2 Contracts (`packages/contracts/src/settings.ts`, mounted as `contract.settings`)
 
@@ -120,7 +122,7 @@ One module per tab, each a plain async function with injected deps; the server a
 function.
 
 - `noun-status.ts` — pure mappers `selfSectionToNounStatus(id, section)`,
-  `agentFleetToNounStatus(snapshot)`, `decisionReadinessToNounStatus(readiness)`; and
+  `agentSpecsToNounStatus(specs)`, `decisionReadinessToNounStatus(readiness)`; and
   `collectNounStatuses(ctx)` which runs `collectSelfStatus`, the FleetService snapshot and
   `readDecisionStatusReadiness` in parallel under the existing 5 s deadline. A collector that misses
   the deadline yields its card with `state: 'unavailable'`, never a dropped card (`partial: true`).
@@ -135,27 +137,35 @@ function.
   stat; dependencies from the self `dependencies` section plus `probeToolVersions(tools, deadline)`:
   runs `<tool> --version` with a 2 s per-tool and 5 s total deadline, parses the first semver,
   compares to a minimum table colocated with `REQUIRED_TOOLS`/`OPTIONAL_TOOLS`; a timeout → state
-  `unavailable`. The server caches the probe result for 60 s.
-  `ponytail: process-wide 60 s cache; per-project invalidation if tools change mid-session matters.`
+  `unavailable`. The settings server module wraps `probeToolVersions` in a process-wide 60 s cache
+  (`DEPENDENCY_CACHE_MS`, `cachedProbe`).
 - `effective-config.ts` — parse each existing layer file (`resolveConfigLayers`), flatten leaf
   paths, and attribute each key of the merged config: `env` when the registry maps an env var to the
   key and it is set, else `project`, else `global`, else `default`. Arrays merged by name
   (`agent.executors`) are attributed per element key.
 - `decision-catalog.ts` — `resolveDecisionCatalogs` → DTO, attaching each winning file's raw YAML.
-- Reliability uses the existing `decision status --reliability` reader, filtered to one decision.
+- Reliability reuses `decisionReliability(dao, spec)` with the server's `SystemEventDao`, reduced
+  by `reduceDecisionReliability(report, id)` (`decision-catalog.ts`); no rows or unknown id →
+  `{ samples: 0 }`.
 
 ### 3.4 Env var registry (`packages/config`)
 
-`SPUR_ENV_VARS` (name map) is kept and derived from a new `SPUR_ENV_REGISTRY:
-readonly { key, name, category, purpose, default?, secret: boolean, configKey? }[]`. Every variable
-read in product code (`rg 'SPUR_[A-Z_]+' packages apps`, excluding `SPUR_TEST_*`) gets an entry; a
-unit test fails when product code reads an unregistered `SPUR_*` name. `secret` is true for the
+`SPUR_ENV_VARS` keeps its exact keys/values; every value appears in the new `SPUR_ENV_REGISTRY:
+readonly { key, name, category, purpose, default?, secret: boolean, configKey? }[]`
+(`packages/config/src/env-registry.ts`). The registry also covers the non-`SPUR_` names from that
+map (`NODE_ENV`, `PORT`, `HOST`, `PUBLIC_API_URL`, `DATABASE_URL`) and uses category `internal` for
+spur-to-child process vars. A guard test fails when product code reads an unregistered `SPUR_*`
+name through an env access (`process.env.X`, `Bun.env.X`, `env['X']`, `env.X`, `getEnvVar('X')`) in
+non-test `apps/*/src` and `packages/*/src`, excluding `SPUR_TEST_*`. `secret` is true for the
 registry flag **or** the `configuredSecretValues` key pattern.
 
 ### 3.5 Redaction at the server boundary
 
-A single `redactSettingsPayload()` in `apps/server/src/modules/settings/` runs on every settings
-response, and the existing `/project/configs` handler applies the same helper to `content`:
+`apps/server/src/modules/settings/redact.ts` exports `settingsSecrets(env, extra)`,
+`inlineSecretValues(yamlTexts)` and `redactSettingsPayload(payload, secrets)`. Every settings
+handler runs its payload through them, and the `/project/configs` handler applies the same trio to
+both layer contents; the effective-config handler additionally treats secret-named row values as
+secrets:
 
 - env vars: secrets reduced to `{ set, length }` in the collector, and the boundary asserts no
   `value` on a secret entry (defence in depth);
@@ -190,11 +200,12 @@ Failure list written before code, each a focused test in its workspace:
 6. `/board/settings/general|config|unknown` resolve to the wrong tab; the tab order drifts;
 7. a version probe hangs past its deadline.
 
-E2E: `apps/web/tests/settings-tabs.heavy.test.ts` — production-shaped Board build
-(`buildBoardToTemp`, `serveBoard`, `launchBrowser`) with a seeded project whose env and config carry
-a known fake secret; opens all six tabs, uses the Status attention filter, opens a JSON and a Raw
-YAML dialog, asserts no console errors and that the seeded secret appears in neither DOM nor any
-captured response, and writes one screenshot per tab under the heavy-run artifact directory.
+E2E: `apps/web/tests/settings-tabs.heavy.test.ts` — production Board build (`buildBoardToTemp`), a
+real server child process (`createApp` with `cwd` + `webDistPath`), `launchBrowser`, and a seeded
+project whose `.spur/config.yaml` carries an inline `api_key` plus an env secret; opens all six
+tabs, uses the Status attention filter, opens a JSON and a Raw YAML dialog, asserts no console
+errors and that the seeded secrets appear in neither DOM nor any captured response, and writes
+`settings-<tab>.png` per tab plus `settings-tabs.json` under `.spur/run/1628-build/`.
 
 ## 4. Contract and compatibility
 
@@ -205,12 +216,14 @@ captured response, and writes one screenshot per tab under the heavy-run artifac
 - CLI `--json` changes are additive keys only; text output is unchanged.
 - URL compatibility: `/board/settings/general` changes meaning (§3.1); `/board/settings/agents` and
   `/workflows` are unchanged; `RETIRED_ROUTES` `teams → /board/settings/agents` is unchanged.
-- OpenAPI is regenerated from the contract; the contract-drift check covers the new routes.
+- OpenAPI is derived from the contract; no separate contract-drift gate exists — server tests
+  assert the settings paths in `/openapi.json` (`apps/server/tests/modules/settings/handlers.test.ts`,
+  `decisions.test.ts`).
 
 ## 5. Tradeoffs and open questions
 
-- **`general` meaning swap vs new id `system`.** Operator ask is the swap (recommended: follow it,
-  with the recorded DESIGN.md exception). `system` avoids the exception but contradicts the ask.
+- **`general` meaning swap vs new id `system`.** Resolved: the swap shipped with the recorded
+  DESIGN.md exception; `system` would have avoided the exception but contradicted the operator ask.
 - **Version probes** execute child processes, which `self status` deliberately avoids. They run only
   on the server's General endpoint with deadlines and a cache, never inside `self status`.
 - **Status scope.** Cards cover self sections + agent + decision only. Prototype cards for

@@ -2,10 +2,10 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.97.0
+version: 1.98.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
-updated_at: 2026-12-17
+updated_at: 2026-12-19
 read_before: cross-module, seam, or schema work
 edit_rules: 99 §6.4
 sync: [T1]
@@ -498,6 +498,10 @@ is the [goal-first satellite](design/goal-first-measured-improvement.md).
 - Logging/telemetry ride `ts-infra` (logger + OpenTelemetry); telemetry is opt-in, default local-only.
 - Spur never stores agent API keys — authentication is the agent's concern.
 - History redaction strips secrets/PII before any persistence (redaction runs before dedup hashing).
+- Config file contents and environment values reach the Board only through the server settings
+  redactor (`apps/server/src/modules/settings/redact.ts`): `/project/configs` and every
+  `/project/settings/*` handler reduce secrets to `{set, length}` or replace them with
+  `[REDACTED]` before responding. Shapes: [configuration contracts](design/configuration-contracts.md).
 - External content (agent output, JSONL, web) is untrusted input — validated at boundaries.
 
 ## 10. Risks & Mitigations
@@ -803,7 +807,9 @@ Embed rule: a module embedded under another module (Projects ⊃ Tasks) exports 
 view (`TaskKanbanView`) rendering pure content; the shell is the route component only. Header-owned
 state (phase folder, lane visibility) reaches the board as optional controlled props with
 uncontrolled in-board defaults, so the embed keeps working with no shell present. Enforceable
-invariants: one shell per module route; `tabs.ts` files are append-only; a full-bleed board retains
+invariants: one shell per module route; `tabs.ts` files are append-only (one recorded exception:
+A86 swapped Settings' `general` meaning and strip order because no Settings state keys on tab
+ids — root `DESIGN.md` § Append-only tabs, ADR-081 2026-12-19 amendment); a full-bleed board retains
 the shared centered header rail; the headerless embed never imports its
 module's shell. Shapes: `docs/design/tasks-module-shell-parity.md`.
 

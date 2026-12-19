@@ -3,7 +3,7 @@ kind: design
 title: "CLI grammar, initialization, agents, teams and rules"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-12-14
+updated_at: 2026-12-19
 related: ["0822", "0850", "0856", "0857", "0860", "0861", "1064", "1080", "1081", "1326"]
 tags: [contract, cli, agent]
 ---
@@ -428,7 +428,8 @@ Full authoring and config keys: `docs/design/decision-catalog.md`; agent-facing 
   caller mistakes caught before the backend: unknown id, unknown parameter, missing required
   parameter, type-invalid parameter, unregistered `--maker`, unreadable evidence file.
 - `status` — layer counts, registered makers, per-decision maker resolution, load errors; exit 0
-  clean, exit 1 on catalog load errors.
+  clean, exit 1 on catalog load errors. `--json` also carries the additive `nounStatus` readiness
+  card (A86; [board-settings-tabview](board-settings-tabview.md) §3.3).
 
 All verbs declare `--json` (bare payload) and `--json-envelope` (`{ok, data|error}`); failure
 output for `--json` commands is the canonical error envelope only under `--json-envelope`
@@ -672,7 +673,8 @@ member session (`<mode>` plus `id=<8-char short>` in resume mode; `-` when none)
 owns the supervisor: liveness and session come from `GET /api/processes` on the resolved server
 (default resolution above, 1088 R1); an unreachable server reports every spec `stopped` with a
 stderr warning naming the URL it tried. `--json` carries the full session object plus the spec
-`path`. Read-only — the state lives in the serve it queries.
+`path`, and the additive `nounStatus` readiness card (A86; [board-settings-tabview](board-settings-tabview.md)
+§3.3) — present in the empty-spec branch too. Read-only — the state lives in the serve it queries.
 
 <a id="spur-agent-doctor-agent---json---probe-health---force-refresh"></a>
 
@@ -1309,6 +1311,8 @@ render the same app-owned collector and dispatch before database boot, so report
 creates the schema it reports on; ledger-backed sections report `unavailable` rather than empty
 counts while the installed ts-db facade has no proven non-mutating read.
 Unavailable sections degrade `overallState` without changing the project-scaffold exit contract.
+A86 adds an additive `nounStatuses: NounStatus[]` card list built by the shared `collectNounStatuses`
+mapper the Board Status tab also reads ([board-settings-tabview](board-settings-tabview.md) §3.3).
 Agent process rows use the same reader as `agent status`; decision catalog rows use
 `DecisionService.status()` without reading the ledger or calling makers. Optional probes run
 concurrently under the shared deadline, and configuration reports the actual global/project paths.

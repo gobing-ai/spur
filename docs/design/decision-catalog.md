@@ -3,7 +3,7 @@ kind: design
 title: Decision catalogs and the `spur decision` noun
 status: implemented
 created_at: 2026-10-06
-updated_at: 2026-12-08
+updated_at: 2026-12-19
 related: [ADR-134, ADR-125, ADR-113, feature P, feature P1, workflow-catalogue-refactor.md]
 tags: [decision, workflow, cli, config]
 ---
@@ -153,7 +153,7 @@ builds its own hub.
 | `list [--layer <l>] --json` | id, type, description, catalog file, layer | 0; 1 on an invalid `--layer` |
 | `show <id> --json` | full entry: type, choices/criteria, parameters, fallback, minConfidence, model, catalog, layer, plus the effective maker and its source. Never constructs a maker | 0; 1 if unknown id |
 | `run <id> [--param k=v]… [--evidence <file>]… [--maker <name>] --json` | validates params, redacts and bounds evidence, calls the effective maker, prints the result. Never writes a workflow result file | 0 for every backend outcome (accepted, low-confidence, no-backend, timeout, error) |
-| `status --json` | configured default maker, per-decision effective maker and source, registered makers, per-layer catalog counts and load errors, duplicate ids, then the readiness marks: per maker registration, the config key naming it, how many decisions it serves and its recorded evidence; per decision the same evidence | 0 when clean; 1 on any catalog or maker-config error |
+| `status --json` | configured default maker, per-decision effective maker and source, registered makers, per-layer catalog counts and load errors, duplicate ids, then the readiness marks: per maker registration, the config key naming it, how many decisions it serves and its recorded evidence; per decision the same evidence; plus the additive `nounStatus` readiness card (A86) | 0 when clean; 1 on any catalog or maker-config error |
 | `status --probe` | as `status`, plus one liveness decision (`maker-liveness`) served per distinct registered effective maker, reported as a `PROBE` column and streamed to stderr. Never constructs a maker without the flag, never changes the exit code, writes no decision log row and emits no event. `--probe` with `--reliability` is refused | 0 on a completed report, whatever the probe outcomes; 1 on a catalog or maker-config error |
 
 - `run` exits 1 for caller mistakes, and only those: an unknown id, a missing or invalid
