@@ -233,7 +233,7 @@
             ├── [done] **I625**: RSI Follow-up: Positive Promoted-Trial Recall in SIM ([I625_rsi-follow-up-positive-promoted-trial-recall-in-sim.md](./I625_rsi-follow-up-positive-promoted-trial-recall-in-sim.md))
             ├── [done] **I626**: Freeze evolution/RSI to its live callers ([I626_freeze-evolution-rsi-to-its-live-callers.md](./I626_freeze-evolution-rsi-to-its-live-callers.md))
             ├── [done] **I627**: Improvement Review: evidence triage and approval routing ([I627_improvement-review-evidence-triage-and-approval-routing.md](./I627_improvement-review-evidence-triage-and-approval-routing.md))
-            └── [verifying] **I628**: Closed-Loop Daily Self-Improvement (Waves 1-4) ([I628_closed-loop-daily-self-improvement-waves-1-4.md](./I628_closed-loop-daily-self-improvement-waves-1-4.md))
+            └── [done] **I628**: Closed-Loop Daily Self-Improvement (Waves 1-4) ([I628_closed-loop-daily-self-improvement-waves-1-4.md](./I628_closed-loop-daily-self-improvement-waves-1-4.md))
         ├── [done] **I63**: Explicit measured improvement for code and prompt artifacts ([I63_explicit-measured-improvement-for-code-and-prompt-artifacts.md](./I63_explicit-measured-improvement-for-code-and-prompt-artifacts.md))
         ├── [done] **I64**: Goal-first measured improvement with reusable profiles and evaluators ([I64_goal-first-measured-improvement-with-reusable-profiles-and-evaluators.md](./I64_goal-first-measured-improvement-with-reusable-profiles-and-evaluators.md))
         ├── [done] **I65**: Measured improvement evaluator catalog expansion ([I65_measured-improvement-evaluator-catalog-expansion.md](./I65_measured-improvement-evaluator-catalog-expansion.md))
