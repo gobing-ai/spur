@@ -4,7 +4,7 @@ name: "Settings Decisions tab: read-only catalog browser with maker reliability"
 status: done
 template: feature-impl
 created_at: 2026-12-19T01:04:14.096Z
-updated_at: "2026-12-19T03:05:59.306Z"
+updated_at: "2026-12-19T04:54:02.796Z"
 feature_id: A86
 priority: P2
 tags:
@@ -93,12 +93,12 @@ Test layers: AC1 → `packages/app/tests/settings/decision-catalog.test.ts` over
 |-------------|--------|----------|
 | R1 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/decision/decision-catalog-resolver.test.ts tests/services/self-status-gateway.test.ts tests/services/self-status.test.ts tests/settings/decision-catalog.test.ts tests/settings/effective-config.test.ts tests/settings/general-info.test.ts tests/settings/noun-status.test.ts (PASS) |
 | R2 | MET | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/decisions.test.ts tests/modules/settings/handlers.test.ts tests/modules/settings/redact.test.ts tests/router.test.ts (PASS) |
-| R3 | MET | apps/web/src/modules/settings/DecisionsView.tsx:60, apps/web/src/modules/settings/DecisionsView.tsx:280, apps/web/src/modules/settings/tabs.tsx:24 |
+| R3 | MET | apps/web/src/modules/settings/DecisionsView.tsx:60, apps/web/src/modules/settings/DecisionsView.tsx:280, apps/web/src/modules/settings/tabs.tsx:24, `apps/web/tests/modules/settings/decisions-view.test.tsx:43` (View invocations deep-links ?decision=<id>), `apps/web/tests/modules/observability/decisions-url-seed.test.ts:22`, `apps/web/src/modules/observability/DecisionsTab.tsx:69` (fix 856d44124b) |
 | R4 | MET | apps/web/src/modules/settings/DecisionsView.tsx:133 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/decision/decision-catalog-resolver.test.ts tests/services/self-status-gateway.test.ts tests/services/self-status.test.ts tests/settings/decision-catalog.test.ts tests/settings/effective-config.test.ts tests/settings/general-info.test.ts tests/settings/noun-status.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/decisions.test.ts tests/modules/settings/handlers.test.ts tests/modules/settings/redact.test.ts tests/router.test.ts (PASS) |
+| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/decision/decision-catalog-resolver.test.ts tests/services/self-status-gateway.test.ts tests/services/self-status.test.ts tests/settings/decision-catalog.test.ts tests/settings/effective-config.test.ts tests/settings/general-info.test.ts tests/settings/noun-status.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/decisions.test.ts tests/modules/settings/handlers.test.ts tests/modules/settings/redact.test.ts tests/router.test.ts (PASS); `apps/web/tests/modules/settings/decisions-view.test.tsx:43` |
 | AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/decision/decision-catalog-resolver.test.ts tests/services/self-status-gateway.test.ts tests/services/self-status.test.ts tests/settings/decision-catalog.test.ts tests/settings/effective-config.test.ts tests/settings/general-info.test.ts tests/settings/noun-status.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/decisions.test.ts tests/modules/settings/handlers.test.ts tests/modules/settings/redact.test.ts tests/router.test.ts (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
