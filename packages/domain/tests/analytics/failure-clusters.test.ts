@@ -308,6 +308,18 @@ describe('collectFailureClusters (1622 R1/R2)', () => {
         expect(capped.failureClusters[0]?.truncated).toBe(true);
     });
 
+    test('duplicate links cannot hide a capped daily failure cluster', async () => {
+        const db = await freshDb();
+        for (const id of ['r1', 'r2', 'r3']) await seedRun(db, id, 'failed', Date.parse(IN));
+        await seedLink(db, 'l1', 'r1');
+        await seedLink(db, 'l2', 'r1');
+        await seedLink(db, 'l3', 'r2');
+        await seedLink(db, 'l4', 'r3');
+        const result = await collectFailureClusters(db, { since: SINCE, until: UNTIL }, { maxPerProducer: 2 });
+        expect(result.warnings).toContain('producer-truncated:runs');
+        expect(result.failureClusters[0]?.failingRunIds).toEqual(['r1', 'r2']);
+    });
+
     test('clusters order count DESC then key ASC and the top cap marks truncation', async () => {
         const db = await freshDb();
         const inMs = Date.parse(IN);
@@ -347,6 +359,7 @@ describe('collectFailureClusters (1622 R1/R2)', () => {
         expect(normalizeFailureSignature('Timeout after 3000ms for run abcdef123456\nstack line')).toBe(
             'Timeout after <n>ms for run <id>',
         );
+        expect(normalizeFailureSignature('request failed: token=private-value')).not.toContain('private-value');
         expect(normalizeFailureSignature('   ')).toBe('unspecified-failure');
         expect(normalizeFailureSignature('word '.repeat(200)).length).toBe(120);
     });

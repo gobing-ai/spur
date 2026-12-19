@@ -12,7 +12,7 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve, sep } from 'node:path';
-import type { AgentConfig } from '@gobing-ai/spur-config';
+import { type AgentConfig, getEnvVars } from '@gobing-ai/spur-config';
 import type { DbAdapter, EngineeringFailureCluster } from '@gobing-ai/spur-domain';
 import {
     type ArtifactSelector,
@@ -91,6 +91,7 @@ import {
     runOpenCodeImport,
 } from '@gobing-ai/ts-llm-jsonl-importer';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
+import { configuredSecretValues, redactAndBound } from '../observability/agent-execution';
 import type { TimeoutPolicyMs } from './execution-policy';
 import { getExecutorTier } from './executor-tier';
 import { refreshHistoryRollups } from './history-analysis-service';
@@ -1063,11 +1064,16 @@ export class HistoryService {
         // A windowless selector (no since/until) has no fold scope at all — omit it silently.
         if (selector.since !== null && selector.until !== null) {
             try {
-                const fold = await collectFailureClusters(db, {
-                    since: selector.since,
-                    until: selector.until,
-                    narrowed,
-                });
+                const secrets = configuredSecretValues(getEnvVars());
+                const fold = await collectFailureClusters(
+                    db,
+                    {
+                        since: selector.since,
+                        until: selector.until,
+                        narrowed,
+                    },
+                    { redactError: (value) => redactAndBound(value, secrets, 16000) },
+                );
                 failureClusterWarnings.push(...fold.warnings);
                 if (!narrowed) failureClusters = fold.failureClusters;
             } catch (error) {

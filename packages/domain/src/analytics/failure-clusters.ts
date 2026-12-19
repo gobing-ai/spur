@@ -61,6 +61,7 @@ export interface FailureClusterOptions {
     minEvents?: number;
     /** Unique refs kept per side (failing / passing). Default 3. */
     maxRefs?: number;
+    redactError?: (value: string) => string;
 }
 
 const MAX_WINDOW_DAYS = 31;
@@ -69,7 +70,13 @@ const DEFAULT_MAX_PER_PRODUCER = 10_000;
 
 /** Normalize one failure label: bounded, first line, volatile ids/numbers collapsed. */
 export function normalizeFailureSignature(raw: string): string {
-    const line = (raw.split('\n')[0] ?? '').replace(/\s+/g, ' ').trim();
+    const line = (raw.split('\n')[0] ?? '')
+        .replace(
+            /(?:\bsk-[a-z0-9_-]{8,}|(?:api[_-]?key|token|secret|password)\s*[:=]\s*\S+|\bbearer\s+\S+)/gi,
+            '[REDACTED]',
+        )
+        .replace(/\s+/g, ' ')
+        .trim();
     const collapsed = line
         .replace(/[0-9a-f]{8,}/gi, '<id>')
         .replace(/\d+/g, '<n>')
@@ -181,20 +188,21 @@ export async function collectFailureClusters(
         return ms !== null && ms >= sinceMs && ms <= untilMs ? ms : null;
     };
 
+    const signature = (value: string) => normalizeFailureSignature(options.redactError?.(value) ?? value);
     const collected: RawFailureRow[] = [];
     let truncated = false;
+
+    function cappedRows<T>(producer: string, rows: T[]): T[] {
+        if (rows.length <= cap) return rows;
+        truncated = true;
+        warnings.push(`producer-truncated:${producer}`);
+        return rows.slice(0, cap);
+    }
 
     /** Run one producer query; a missing table/column skips that source with a warning. */
     const runProducer = async (producer: string, query: () => Promise<RawFailureRow[]>): Promise<void> => {
         try {
-            const rows = await query();
-            if (rows.length > cap) {
-                truncated = true;
-                warnings.push(`producer-truncated:${producer}`);
-                collected.push(...rows.slice(0, cap));
-                return;
-            }
-            collected.push(...rows);
+            collected.push(...(await query()));
         } catch (error) {
             if (isMissingSource(error)) {
                 warnings.push(`missing-source:${producer}`);
@@ -214,12 +222,13 @@ export async function collectFailureClusters(
             completed_at: unknown;
             terminal_reason: string | null;
         }>(
-            `SELECT r.id AS run_id, r.workflow_name AS workflow_name, t.kind AS link_kind, r.status AS status,
+            `SELECT DISTINCT r.id AS run_id, r.workflow_name AS workflow_name, t.kind AS link_kind, r.status AS status,
                     r.completed_at AS completed_at, r.terminal_reason AS terminal_reason
              FROM runs r JOIN task_run_links t ON t.run_id = r.id
              WHERE r.status IN ('failed', 'done') AND r.completed_at IS NOT NULL
                AND ((typeof(r.completed_at) = 'integer' AND r.completed_at >= ? AND r.completed_at <= ?)
                  OR (typeof(r.completed_at) = 'text' AND substr(r.completed_at, 1, 10) >= ? AND substr(r.completed_at, 1, 10) <= ?))
+             ORDER BY r.completed_at, r.id, t.kind
              LIMIT ?`,
             sinceMs,
             untilMs,
@@ -229,7 +238,7 @@ export async function collectFailureClusters(
         );
         const seen = new Set<string>();
         const out: RawFailureRow[] = [];
-        for (const row of rows) {
+        for (const row of cappedRows('runs', rows)) {
             const ms = inWindow(row.completed_at);
             if (ms === null) continue;
             const dedupe = `runs|${row.run_id}|${row.link_kind}`;
@@ -243,7 +252,7 @@ export async function collectFailureClusters(
                 category: 'workflow',
                 ownerSurface: row.workflow_name ?? 'workflow-unknown',
                 toolOrStage: row.link_kind ?? 'run',
-                signature: failed ? normalizeFailureSignature(row.terminal_reason ?? 'run-failed') : 'run-done',
+                signature: failed ? signature(row.terminal_reason ?? 'run-failed') : 'run-done',
                 outcome: failed ? 'fail' : 'pass',
                 ts: new Date(ms).toISOString(),
             });
@@ -270,6 +279,7 @@ export async function collectFailureClusters(
              FROM action_runs a JOIN runs r ON r.id = a.run_id
              WHERE a.completed_at IS NOT NULL AND a.completed_at >= ? AND a.completed_at <= ?
                AND (a.status IN ('failed', 'done') OR a.ok IN (0, 1))
+             ORDER BY a.completed_at, a.id
              LIMIT ?`,
             dayFrom,
             dayTo,
@@ -277,7 +287,7 @@ export async function collectFailureClusters(
         );
         const seen = new Set<string>();
         const out: RawFailureRow[] = [];
-        for (const row of rows) {
+        for (const row of cappedRows('actions', rows)) {
             const ms = inWindow(row.completed_at);
             if (ms === null) continue;
             const dedupe = `actions|${row.action_id}`;
@@ -296,9 +306,7 @@ export async function collectFailureClusters(
                 category: 'workflow',
                 ownerSurface: row.workflow_name ?? 'workflow-unknown',
                 toolOrStage: stage,
-                signature: failed
-                    ? normalizeFailureSignature(actionErrorLabel(row.result_json, row.status))
-                    : 'action-done',
+                signature: failed ? signature(actionErrorLabel(row.result_json, row.status)) : 'action-done',
                 outcome: failed ? 'fail' : 'pass',
                 ts: new Date(ms).toISOString(),
             });
@@ -322,6 +330,7 @@ export async function collectFailureClusters(
              FROM rule_eval_runs e JOIN rule_runs rr ON rr.id = e.run_id
              WHERE e.status IN ('failed', 'done')
                AND substr(COALESCE(e.started_at, e.created_at), 1, 10) >= ? AND substr(COALESCE(e.started_at, e.created_at), 1, 10) <= ?
+             ORDER BY started_at, e.id
              LIMIT ?`,
             dayFrom,
             dayTo,
@@ -329,7 +338,7 @@ export async function collectFailureClusters(
         );
         const seen = new Set<string>();
         const out: RawFailureRow[] = [];
-        for (const row of rows) {
+        for (const row of cappedRows('rules', rows)) {
             const ms = inWindow(row.started_at);
             if (ms === null) continue;
             const dedupe = `rules|${row.eval_id}`;
@@ -343,7 +352,7 @@ export async function collectFailureClusters(
                 category: 'rule',
                 ownerSurface: row.rule_id,
                 toolOrStage: row.evaluator ?? 'rule-eval',
-                signature: failed ? normalizeFailureSignature(row.error ?? `rule-${row.status}`) : 'rule-done',
+                signature: failed ? signature(row.error ?? `rule-${row.status}`) : 'rule-done',
                 outcome: failed ? 'fail' : 'pass',
                 ts: new Date(ms).toISOString(),
             });
@@ -370,6 +379,7 @@ export async function collectFailureClusters(
                AND hm.ts IS NOT NULL
                AND ((typeof(hm.ts) = 'integer' AND hm.ts >= ? AND hm.ts <= ?)
                  OR (typeof(hm.ts) = 'text' AND substr(hm.ts, 1, 10) >= ? AND substr(hm.ts, 1, 10) <= ?))
+             ORDER BY hm.ts, tc.record_hash
              LIMIT ?`,
             sinceMs,
             untilMs,
@@ -379,7 +389,7 @@ export async function collectFailureClusters(
         );
         const seen = new Set<string>();
         const out: RawFailureRow[] = [];
-        for (const row of rows) {
+        for (const row of cappedRows('tools', rows)) {
             const ms = inWindow(row.ts);
             if (ms === null) continue;
             const dedupe = `tools|${row.record_hash}`;
@@ -396,7 +406,7 @@ export async function collectFailureClusters(
                 category: 'telemetry',
                 ownerSurface: tool,
                 toolOrStage: tool,
-                signature: failed ? normalizeFailureSignature(row.error_text ?? `tool-${row.status}`) : 'tool-ok',
+                signature: failed ? signature(row.error_text ?? `tool-${row.status}`) : 'tool-ok',
                 outcome: failed ? 'fail' : 'pass',
                 ts: new Date(ms).toISOString(),
             });
@@ -469,8 +479,11 @@ export async function collectFailureClusters(
     for (const [key, bucket] of buckets) {
         if (bucket.count < minEvents) continue;
         const context = `${bucket.row.producer}|${bucket.row.ownerSurface}|${bucket.row.toolOrStage}`;
-        const passIds = [...(passesByContext.get(context) ?? new Set<string>())].sort();
         const refs = [...bucket.refs.values()].sort((a, b) => a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
+        const failedIds = new Set(refs.map((ref) => ref.id));
+        const passIds = [...(passesByContext.get(context) ?? new Set<string>())]
+            .filter((id) => !failedIds.has(id))
+            .sort();
         const failingRunIds = refs
             .filter((ref) => ref.kind === 'workflow-run')
             .map((ref) => ref.id)
@@ -502,6 +515,10 @@ export async function collectFailureClusters(
         });
     }
     clusters.sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
-    if (clusters.length > maxClusters) truncated = true;
+    if (clusters.length > maxClusters) {
+        truncated = true;
+        warnings.push('cluster-truncated');
+        for (const cluster of clusters) cluster.truncated = true;
+    }
     return { failureClusters: clusters.slice(0, maxClusters), warnings, truncated };
 }
