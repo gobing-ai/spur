@@ -106,24 +106,25 @@ test.skipIf(availableBrowserBinary() === undefined)(
             origin = origin.trim();
 
             browser = await launchBrowser();
+            const b = browser;
             const page = await browser.newPage();
-            const evaluate = <T>(expression: string) => browser!.evaluate<T>(expression, { sessionId: page });
+            const evaluate = <T>(expression: string) => b.evaluate<T>(expression, { sessionId: page });
             const wait = (selector: string, label = selector) =>
-                browser!.waitFor(`Boolean(document.querySelector(${JSON.stringify(selector)}))`, {
+                b.waitFor(`Boolean(document.querySelector(${JSON.stringify(selector)}))`, {
                     sessionId: page,
                     label,
                 });
-            const click = (selector: string) => browser!.click(selector, page);
+            const click = (selector: string) => b.click(selector, page);
             const screenshot = async (name: string) => {
                 await mkdir(ARTIFACT_DIR, { recursive: true });
-                const capture = (await browser!.send('Page.captureScreenshot', { format: 'png' }, page)) as {
+                const capture = (await b.send('Page.captureScreenshot', { format: 'png' }, page)) as {
                     data: string;
                 };
                 await writeFile(join(ARTIFACT_DIR, name), Buffer.from(capture.data, 'base64'));
             };
             const pressEscape = async () => {
                 for (const type of ['keyDown', 'keyUp']) {
-                    await browser!.send(
+                    await b.send(
                         'Input.dispatchKeyEvent',
                         { type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 },
                         page,
@@ -277,7 +278,7 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 `${JSON.stringify(
                     {
                         pass: true,
-                        browser: browser.version,
+                        browser: b.version,
                         command: 'bun test --config=bunfig.heavy.toml ./apps/web/tests/settings-tabs.heavy.test.ts',
                         tabsVisited,
                         requests: apiCaptures.map((capture) => ({ url: capture.url, status: capture.status })),
