@@ -22,7 +22,7 @@ import { redactSettingsPayload, settingsSecrets } from './redact';
 const os = implement(contract).settings;
 
 type SettingsContext = Pick<ServerContext, 'cwd'> &
-    Partial<Pick<ServerContext, 'fleet' | 'systemEventDao' | 'reloadAgentConfig'>>;
+    Partial<Pick<ServerContext, 'fleet' | 'systemEventDao' | 'reloadAgentConfig' | 'spurConfig' | 'bootConfig'>>;
 
 /** Process-wide dependency probe cache (60 s) — tools do not change mid-session. */
 const DEPENDENCY_CACHE_MS = 60_000;
@@ -43,8 +43,31 @@ export function createSettingsHandlers(ctx?: SettingsContext) {
         general: os.general.handler(async () => {
             if (!ctx?.cwd) return { runtime: [], dependencies: [], envVars: [] };
             const env = getEnvVars();
-            const info = await collectGeneralInfo({ cwd: ctx.cwd, env, probe: cachedProbe, version });
-            return redactSettingsPayload(info, settingsSecrets(env));
+            const config = (await ctx.reloadAgentConfig?.().catch(() => null)) ?? ctx.spurConfig ?? null;
+            const boot = ctx.bootConfig?.();
+            const credentialNames = [
+                boot?.a2a?.authEnv,
+                boot?.mcp?.authEnv,
+                env.SPUR_A2A_AUTH_ENV,
+                env.SPUR_MCP_AUTH_ENV,
+            ].filter((name): name is string => typeof name === 'string' && name.length > 0);
+            const info = await collectGeneralInfo({
+                cwd: ctx.cwd,
+                env,
+                probe: cachedProbe,
+                version,
+                config,
+                credentialNames,
+            });
+            const secrets = settingsSecrets(
+                env,
+                credentialNames.map((name) => env[name] ?? ''),
+            );
+            const redacted = redactSettingsPayload(info, secrets);
+            return {
+                ...redacted,
+                envVars: info.envVars.map((row, index) => ({ ...row, value: redacted.envVars[index]?.value ?? null })),
+            };
         }),
         status: os.status.handler(async () => {
             if (!ctx?.cwd) return { cards: [], generatedAt: new Date().toISOString(), partial: false };

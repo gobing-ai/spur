@@ -19,8 +19,8 @@ export const DEFAULT_SETTINGS_TAB: SettingsTabId = 'general';
 
 export const SETTINGS_TABS: readonly SettingsTab[] = [
     { id: 'general', label: 'General', component: GeneralView },
-    { id: 'status', label: 'Status', component: StatusView },
     { id: 'config', label: 'Config', component: ConfigView },
+    { id: 'status', label: 'Status', component: StatusView },
     { id: 'decisions', label: 'Decisions', component: DecisionsView },
     { id: 'agents', label: 'Agents', component: AgentsView },
     { id: 'workflows', label: 'Workflows', component: WorkflowsView },

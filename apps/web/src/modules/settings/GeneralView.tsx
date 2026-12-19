@@ -1,7 +1,10 @@
-import type { Dependency, EnvVar, GeneralResponse } from '@gobing-ai/spur-contracts';
+import type { Dependency, EnvVar, GeneralResponse, IntegrationsStatus } from '@gobing-ai/spur-contracts';
+import { RotateCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Badge, Button, Checkbox, Input } from '@/ui';
 import { api } from '../../lib/rpc-client';
+import { surfaceState } from '../integrations/helpers';
+import { formatUptime } from '../projects/roster';
 
 const CATEGORY_LABELS: Record<string, string> = {
     server: 'Server',
@@ -74,13 +77,14 @@ function EnvVarRow({ envVar }: { envVar: EnvVar }) {
                     <span className="font-mono break-all">{envVar.value}</span>
                 )}
             </td>
-            <td className="px-3 py-1.5 font-mono text-spur-text-muted">{envVar.default ?? '—'}</td>
         </tr>
     );
 }
 
 export default function GeneralView() {
     const [info, setInfo] = useState<GeneralResponse | null>(null);
+    const [integrations, setIntegrations] = useState<IntegrationsStatus | null>(null);
+    const [integrationError, setIntegrationError] = useState<string | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [filter, setFilter] = useState('');
@@ -90,7 +94,16 @@ export default function GeneralView() {
         setLoading(true);
         setError(null);
         try {
-            setInfo(await api.settings.general());
+            const [general, protocols] = await Promise.allSettled([api.settings.general(), api.integrations.status()]);
+            if (protocols.status === 'fulfilled') {
+                setIntegrations(protocols.value);
+                setIntegrationError(null);
+            } else {
+                setIntegrations(null);
+                setIntegrationError('Protocol status unavailable');
+            }
+            if (general.status === 'rejected') throw general.reason;
+            setInfo(general.value);
         } catch (err) {
             setError(err instanceof Error ? err.message : String(err));
         } finally {
@@ -121,8 +134,17 @@ export default function GeneralView() {
         <div className="flex flex-col h-full gap-4 overflow-y-auto pr-1" data-general-view>
             <div className="flex items-center justify-between gap-3 border-b border-spur-border/60 pb-3 shrink-0">
                 <h2 className="text-sm font-semibold text-spur-text">General</h2>
-                <Button size="sm" variant="outline" loading={loading} onClick={() => void load()} data-reload-button>
-                    Refresh
+                <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={loading}
+                    aria-busy={loading}
+                    onClick={() => void load()}
+                    aria-label="Refresh"
+                    title="Refresh"
+                    data-reload-button
+                >
+                    <RotateCw size={16} aria-hidden="true" className={loading ? 'animate-spin' : undefined} />
                 </Button>
             </div>
 
@@ -142,9 +164,94 @@ export default function GeneralView() {
                             className="rounded-xl border border-spur-border/60 bg-spur-surface-2 px-3 py-2"
                         >
                             <div className="text-[11px] text-spur-text-muted">{field.label}</div>
-                            <div className="font-mono text-xs text-spur-text break-all">{field.value}</div>
+                            <div className="font-mono text-xs text-spur-text break-all">
+                                {field.label === 'Backend started'
+                                    ? `${new Date(field.value).toLocaleString()} · ${formatUptime(field.value) ?? 'unknown'}`
+                                    : field.value}
+                            </div>
                         </div>
                     ))}
+                </div>
+            </section>
+
+            <section className="space-y-2" aria-label="Services" data-services>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-spur-text-muted">Services</h3>
+                {integrationError && <p className="text-xs text-spur-text-muted">{integrationError}</p>}
+                {integrations && (
+                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
+                        <div className="rounded-xl border border-spur-border/60 bg-spur-surface-2 px-3 py-2">
+                            <div className="text-xs font-semibold">Gateway</div>
+                            <div className="text-xs text-spur-text-muted">
+                                {integrations.gateway.served
+                                    ? integrations.gateway.counters
+                                        ? `${new Date(integrations.gateway.counters.since).toLocaleString()} · ${formatUptime(integrations.gateway.counters.since) ?? 'unknown'}`
+                                        : 'Startup time unavailable'
+                                    : 'Standalone backend'}
+                            </div>
+                        </div>
+                        {(['mcp', 'a2a'] as const).map((name) => {
+                            const surface = integrations[name];
+                            return (
+                                <div
+                                    key={name}
+                                    className="rounded-xl border border-spur-border/60 bg-spur-surface-2 px-3 py-2 space-y-1"
+                                >
+                                    <div className="flex items-center justify-between gap-2">
+                                        <span className="text-xs font-semibold">{name.toUpperCase()}</span>
+                                        <Badge
+                                            size="sm"
+                                            variant={
+                                                surface.enabled
+                                                    ? surfaceState(surface) === 'on'
+                                                        ? 'success'
+                                                        : 'warning'
+                                                    : 'ghost'
+                                            }
+                                        >
+                                            {surfaceState(surface)}
+                                        </Badge>
+                                    </div>
+                                    <div className="text-xs font-mono break-all">{surface.url ?? '—'}</div>
+                                    <div className="text-xs text-spur-text-muted">
+                                        {surface.auth.allowUnauthenticated
+                                            ? 'Unauthenticated access allowed'
+                                            : surface.auth.envName
+                                              ? `Bearer auth · ${surface.auth.envName}`
+                                              : 'Bearer auth · no variable configured'}
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
+            </section>
+            <section className="space-y-2" aria-label="Paths" data-paths>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-spur-text-muted">Paths</h3>
+                <div className="overflow-x-auto rounded-xl border border-spur-border/60">
+                    <table className="w-full text-xs text-left">
+                        <thead className="bg-spur-surface-2 text-spur-text-muted">
+                            <tr>
+                                <th className="px-3 py-1.5">Name</th>
+                                <th className="px-3 py-1.5">Scope</th>
+                                <th className="px-3 py-1.5">Path</th>
+                                <th className="px-3 py-1.5">State</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {(info?.paths ?? []).map((row) => (
+                                <tr key={`${row.label}-${row.path}`} className="border-t border-spur-border/40">
+                                    <td className="px-3 py-1.5 whitespace-nowrap">{row.label}</td>
+                                    <td className="px-3 py-1.5 text-spur-text-muted">{row.scope}</td>
+                                    <td className="px-3 py-1.5 font-mono break-all">{row.path}</td>
+                                    <td className="px-3 py-1.5">
+                                        <Badge size="sm" variant={row.exists ? 'success' : 'ghost'}>
+                                            {row.exists ? 'Found' : 'Missing'}
+                                        </Badge>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
                 </div>
             </section>
 
@@ -213,6 +320,13 @@ export default function GeneralView() {
                                 {CATEGORY_LABELS[category] ?? category} ({rows.length})
                             </summary>
                             <table className="w-full text-xs">
+                                <thead className="text-left text-spur-text-muted">
+                                    <tr>
+                                        <th className="px-3 py-1.5 font-medium">Name</th>
+                                        <th className="px-3 py-1.5 font-medium">Description</th>
+                                        <th className="px-3 py-1.5 font-medium">Value</th>
+                                    </tr>
+                                </thead>
                                 <tbody>
                                     {rows.map((envVar) => (
                                         <EnvVarRow key={envVar.name} envVar={envVar} />
@@ -230,6 +344,13 @@ export default function GeneralView() {
                                 {CATEGORY_LABELS[category] ?? category} ({rows.length})
                             </div>
                             <table className="w-full text-xs" data-env-table={category}>
+                                <thead className="text-left text-spur-text-muted">
+                                    <tr>
+                                        <th className="px-3 py-1.5 font-medium">Name</th>
+                                        <th className="px-3 py-1.5 font-medium">Description</th>
+                                        <th className="px-3 py-1.5 font-medium">Value</th>
+                                    </tr>
+                                </thead>
                                 <tbody>
                                     {rows.map((envVar) => (
                                         <EnvVarRow key={envVar.name} envVar={envVar} />

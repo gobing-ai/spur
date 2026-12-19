@@ -67,7 +67,7 @@ describe('collectGeneralInfo', () => {
         const cwd = tempDir();
         const result = await collectGeneralInfo({
             cwd,
-            env: { SPUR_MCP_TOKEN: 'super-secret-token', PORT: '4321' },
+            env: { SPUR_MCP_TOKEN: 'super-secret-token', SPUR_MCP_AUTH_ENV: 'SPUR_MCP_TOKEN', PORT: '4321' },
             probe: async (tools) =>
                 tools.map((tool) => ({
                     name: tool.name,
@@ -84,10 +84,9 @@ describe('collectGeneralInfo', () => {
             'Install mode',
             'Runtime',
             'Board port',
-            'Project root',
-            'Project database',
+            'Backend started',
         ]);
-        expect(result.runtime.find((field) => field.label === 'Project root')?.value).toBe(cwd);
+        expect(result.paths?.find((field) => field.label === 'Project root')?.path).toBe(cwd);
         expect(result.dependencies.map((row) => row.name)).toEqual(['git', 'bun', 'rg', 'sg', 'zg', 'superskill']);
 
         const byName = new Map(result.envVars.map((envVar) => [envVar.name, envVar]));
@@ -98,6 +97,7 @@ describe('collectGeneralInfo', () => {
             length: 'super-secret-token'.length,
             origin: 'process',
         });
+        expect(byName.get('SPUR_MCP_AUTH_ENV')).toMatchObject({ secret: false, value: 'SPUR_MCP_TOKEN' });
         expect(byName.get('PORT')).toMatchObject({ set: true, secret: false, value: '4321', length: null });
         expect(byName.get('HOST')).toMatchObject({ set: false, value: null, origin: null, default: 'localhost' });
     });

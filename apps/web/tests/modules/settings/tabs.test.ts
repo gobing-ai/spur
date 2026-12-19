@@ -8,8 +8,8 @@ describe('SETTINGS_TABS', () => {
     test('lists the six tabs in the fixed order', () => {
         expect(SETTINGS_TABS.map((t) => t.id)).toEqual([
             'general',
-            'status',
             'config',
+            'status',
             'decisions',
             'agents',
             'workflows',

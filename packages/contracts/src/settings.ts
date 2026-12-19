@@ -69,6 +69,16 @@ export type EnvVar = z.infer<typeof envVarSchema>;
 /** Response of `settings.general` — runtime grid, dependency rows, env var rows. */
 export const generalResponseSchema = z.object({
     runtime: z.array(generalFieldSchema),
+    paths: z
+        .array(
+            z.object({
+                label: z.string(),
+                path: z.string(),
+                scope: z.enum(['global', 'project', 'shared', 'registered']),
+                exists: z.boolean(),
+            }),
+        )
+        .optional(),
     dependencies: z.array(dependencySchema),
     envVars: z.array(envVarSchema),
 });

@@ -1,4 +1,5 @@
 import type { CatalogFile, DecisionReliabilityResponse, DecisionsResponse } from '@gobing-ai/spur-contracts';
+import { RotateCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Badge, Button, Input, Loading } from '@/ui';
 import { api } from '../../lib/rpc-client';
@@ -71,7 +72,14 @@ export default function DecisionsView() {
         setLoading(true);
         setError(null);
         try {
-            setData(await api.settings.decisions());
+            const response = await api.settings.decisions();
+            setData(response);
+            setSelected((current) => {
+                if (current === null) return null;
+                const file = response.files.find((candidate) => candidate.path === current.file.path);
+                const decision = file?.decisions.find((candidate) => candidate.id === current.decision.id);
+                return file && decision ? { file, decision } : null;
+            });
         } catch (err) {
             setError(err instanceof Error ? err.message : String(err));
         } finally {
@@ -113,8 +121,17 @@ export default function DecisionsView() {
                     className="w-72"
                     data-decisions-filter
                 />
-                <Button size="sm" variant="outline" loading={loading} onClick={() => void load()} data-reload-button>
-                    Refresh
+                <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={loading}
+                    aria-busy={loading}
+                    onClick={() => void load()}
+                    aria-label="Refresh"
+                    title="Refresh"
+                    data-reload-button
+                >
+                    <RotateCw size={16} aria-hidden="true" className={loading ? 'animate-spin' : undefined} />
                 </Button>
             </div>
 
@@ -150,43 +167,59 @@ export default function DecisionsView() {
 
             <div className="flex gap-4 min-h-0 flex-1">
                 <nav
-                    className="w-72 shrink-0 overflow-y-auto space-y-3"
+                    className="w-72 shrink-0 overflow-y-auto space-y-4 border-r border-spur-border/60 pr-3"
                     aria-label="Decision catalog"
                     data-decisions-list
                 >
-                    {groups.map(({ file, decisions }) => (
-                        <div key={file.path} data-catalog-file={file.file}>
-                            <div className="flex items-center gap-1.5 px-1 py-1 text-[11px] font-semibold text-spur-text-muted">
-                                <span>{file.file}</span>
-                                <Badge size="xs" variant="ghost">
-                                    {file.layer}
-                                </Badge>
-                            </div>
-                            <ul className="space-y-1">
-                                {decisions.map((decision) => (
-                                    <li key={`${file.path}-${decision.id}`}>
-                                        <button
-                                            type="button"
-                                            onClick={() => {
-                                                setSelected({ decision, file });
-                                                setShowYaml(false);
-                                            }}
-                                            aria-pressed={selected?.decision.id === decision.id}
-                                            className={`w-full text-left px-2 py-1.5 rounded-lg text-xs border cursor-pointer ${
-                                                selected?.decision.id === decision.id
-                                                    ? 'border-spur-accent text-spur-accent bg-spur-surface-2'
-                                                    : 'border-transparent text-spur-text hover:bg-spur-surface-2'
-                                            }`}
-                                            data-decision-item={decision.id}
-                                        >
-                                            <div className="font-mono">{decision.id}</div>
-                                            <div className="text-spur-text-muted truncate">{decision.question}</div>
-                                        </button>
-                                    </li>
-                                ))}
-                            </ul>
-                        </div>
-                    ))}
+                    {(['project', 'registered', 'shared'] as const).map((layer) => {
+                        const items = groups.filter(({ file }) => file.layer === layer);
+                        if (items.length === 0) return null;
+                        return (
+                            <section key={layer} data-decision-layer={layer} className="space-y-1">
+                                <h3 className="px-2 py-1 text-xs font-semibold capitalize text-spur-text-muted">
+                                    {layer}{' '}
+                                    <span className="font-normal">
+                                        ({items.reduce((count, item) => count + item.decisions.length, 0)})
+                                    </span>
+                                </h3>
+                                <ul className="space-y-1">
+                                    {items.flatMap(({ file, decisions }) =>
+                                        decisions.map((decision) => {
+                                            const active =
+                                                selected?.decision.id === decision.id &&
+                                                selected.file.path === file.path;
+                                            return (
+                                                <li key={`${file.path}-${decision.id}`}>
+                                                    <button
+                                                        type="button"
+                                                        title={file.file}
+                                                        onClick={() => {
+                                                            setSelected({ decision, file });
+                                                            setShowYaml(false);
+                                                        }}
+                                                        aria-pressed={active}
+                                                        className={`w-full text-left px-3 py-2 rounded-lg text-xs border cursor-pointer ${
+                                                            active
+                                                                ? 'border-spur-accent text-spur-accent bg-spur-surface-2'
+                                                                : 'border-transparent text-spur-text hover:bg-spur-surface-2'
+                                                        }`}
+                                                        data-decision-item={decision.id}
+                                                    >
+                                                        <div className="font-mono font-medium break-all">
+                                                            {decision.id}
+                                                        </div>
+                                                        <div className="mt-0.5 text-spur-text-muted line-clamp-2">
+                                                            {decision.question}
+                                                        </div>
+                                                    </button>
+                                                </li>
+                                            );
+                                        }),
+                                    )}
+                                </ul>
+                            </section>
+                        );
+                    })}
                 </nav>
 
                 <div className="flex-1 min-w-0 overflow-y-auto space-y-4" data-decision-detail>
@@ -196,8 +229,8 @@ export default function DecisionsView() {
                         </p>
                     ) : (
                         <>
-                            <div className="space-y-1">
-                                <div className="flex items-center gap-2">
+                            <div className="rounded-xl border border-spur-border/60 bg-spur-surface-2 p-4 space-y-2">
+                                <div className="flex flex-wrap items-center gap-2">
                                     <h2 className="text-sm font-semibold font-mono text-spur-text">
                                         {selected.decision.id}
                                     </h2>
@@ -210,18 +243,24 @@ export default function DecisionsView() {
                                         </span>
                                     )}
                                 </div>
-                                <p className="text-xs text-spur-text">{selected.decision.question}</p>
+                                <p className="text-sm leading-relaxed text-spur-text">{selected.decision.question}</p>
                             </div>
 
                             <section className="space-y-2" aria-label="Answers">
                                 <h3 className="text-xs font-semibold uppercase tracking-wide text-spur-text-muted">
                                     Answers
                                 </h3>
-                                <table className="w-full text-xs" data-answers-table>
+                                <table className="w-full text-xs border border-spur-border/60" data-answers-table>
+                                    <thead className="bg-spur-surface-2 text-left text-spur-text-muted">
+                                        <tr>
+                                            <th className="px-3 py-2">Answer</th>
+                                            <th className="px-3 py-2">Criteria</th>
+                                        </tr>
+                                    </thead>
                                     <tbody>
                                         {selected.decision.answers.map((answer) => (
                                             <tr key={answer.value} className="border-t border-spur-border/40">
-                                                <td className="px-2 py-1 font-mono text-spur-accent whitespace-nowrap">
+                                                <td className="px-3 py-2 font-mono text-spur-accent align-top">
                                                     {answer.value}
                                                     {answer.fallback && (
                                                         <span
@@ -232,7 +271,7 @@ export default function DecisionsView() {
                                                         </span>
                                                     )}
                                                 </td>
-                                                <td className="px-2 py-1 text-spur-text-muted">
+                                                <td className="px-3 py-2 text-spur-text-muted leading-relaxed">
                                                     {answer.criteria ?? '—'}
                                                 </td>
                                             </tr>
@@ -294,7 +333,10 @@ export default function DecisionsView() {
                                 </SettingsDialog>
                             </section>
 
-                            <ReliabilityPanel id={selected.decision.id} />
+                            <ReliabilityPanel
+                                key={`${selected.decision.id}-${data?.files.length ?? 0}-${loading}`}
+                                id={selected.decision.id}
+                            />
                         </>
                     )}
                 </div>

@@ -7,7 +7,7 @@ import { getEnvVars } from '@gobing-ai/spur-config';
 import { buildBoardToTemp, removeBoardBuild, WEB_ROOT } from './test-helpers/board-build';
 import { availableBrowserBinary, launchBrowser } from './test-helpers/cdp';
 
-const ARTIFACT_DIR = resolve(WEB_ROOT, '../../.spur/run/1628-build');
+const ARTIFACT_DIR = resolve(WEB_ROOT, '../../.spur/run/1630-build');
 const ENV_SECRET = 'fake-env-secret-77';
 const INLINE_SECRET = 'fake-inline-secret-42';
 
@@ -141,6 +141,11 @@ test.skipIf(availableBrowserBinary() === undefined)(
             await wait('[data-runtime-grid]');
             await wait('[data-dependency-table]');
             await wait('[data-env-vars]');
+            await wait('[data-paths] tbody tr');
+            await wait('[data-services]');
+            expect(
+                await evaluate<boolean>(`Boolean(document.querySelector('[data-reload-button][aria-label] svg'))`),
+            ).toBe(true);
             tabsVisited.push('general');
 
             // Tab strip Home/End roving focus (R2).
@@ -167,6 +172,16 @@ test.skipIf(availableBrowserBinary() === undefined)(
             const themeBg = await evaluate<string>(`getComputedStyle(document.body).backgroundColor`);
             expect(themeBg.length).toBeGreaterThan(0);
             await evaluate(`document.documentElement.setAttribute('data-theme', 'dark')`);
+
+            // ── Config tab ──
+            await click('#settings-tab-config');
+            await wait('[data-config-view]');
+            await wait('[data-config-subtabs]');
+            await click('[data-subtab="project"]');
+            await wait('[data-yaml-viewer]');
+            expect(await evaluate<boolean>(`!document.querySelector('[data-effective-values]')`)).toBe(true);
+            tabsVisited.push('config');
+            await screenshot('settings-config.png');
 
             // ── Status tab ──
             await click('#settings-tab-status');
@@ -199,19 +214,14 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 ),
             ).toBe(true);
 
-            // ── Config tab ──
-            await click('#settings-tab-config');
-            await wait('[data-config-view]');
-            await wait('[data-config-subtabs]');
-            await wait('[data-effective-table]');
-            tabsVisited.push('config');
-            await screenshot('settings-config.png');
-
             // ── Decisions tab ──
             await click('#settings-tab-decisions');
             await wait('[data-decisions-view]');
-            await wait('[data-decision-item="e2e-pick"]');
+            await wait('[data-decision-layer="project"] [data-decision-item="e2e-pick"][title="e2e-choice.yaml"]');
             tabsVisited.push('decisions');
+            await evaluate(
+                `document.querySelector('[data-decision-item="e2e-pick"]').scrollIntoView({ block: 'center' })`,
+            );
             await click('[data-decision-item="e2e-pick"]');
             await wait('[data-answers-table]');
             await wait('[data-fallback-marker]');
@@ -232,6 +242,13 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 sessionId: page,
                 label: 'agents panel rendered',
             });
+            await wait('[data-roles-section]');
+            await wait('[data-fleet-section]');
+            expect(
+                await evaluate<boolean>(
+                    `Boolean(document.querySelector('[data-roles-section]').compareDocumentPosition(document.querySelector('[data-fleet-section]')) & Node.DOCUMENT_POSITION_FOLLOWING)`,
+                ),
+            ).toBe(true);
             tabsVisited.push('agents');
             await screenshot('settings-agents.png');
 
@@ -270,7 +287,7 @@ test.skipIf(availableBrowserBinary() === undefined)(
             const consoleErrors = browser.logEntries().filter((entry) => entry.level === 'error');
             expect(consoleErrors).toEqual([]);
             expect(browser.failedRequests()).toEqual([]);
-            expect(tabsVisited).toEqual(['general', 'status', 'config', 'decisions', 'agents', 'workflows']);
+            expect(tabsVisited).toEqual(['general', 'config', 'status', 'decisions', 'agents', 'workflows']);
 
             await mkdir(ARTIFACT_DIR, { recursive: true });
             await writeFile(

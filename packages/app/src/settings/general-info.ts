@@ -1,9 +1,20 @@
-import { join } from 'node:path';
-import { getEnvVar, SPUR_ENV_REGISTRY, SPUR_ENV_VARS, type SpurEnvEntry } from '@gobing-ai/spur-config';
+import { homedir } from 'node:os';
+import { delimiter, join, resolve } from 'node:path';
+import {
+    getEnvVar,
+    SPUR_ENV_REGISTRY,
+    SPUR_ENV_VARS,
+    type SpurConfig,
+    type SpurEnvEntry,
+} from '@gobing-ai/spur-config';
+import { bundledConfigRoot, getProjectsFilePath } from '@gobing-ai/spur-config/loader';
 import type { Dependency, EnvVar, GeneralField, GeneralResponse } from '@gobing-ai/spur-contracts';
 import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
+import { decisionLayers, registeredDecisionPaths } from '../decision/decision-catalog-resolver';
 import { runBoundedChild } from '../services/bounded-child-run';
+import { globalRulesRoot } from '../services/global-seed';
 import { installationProvenance, OPTIONAL_TOOLS, REQUIRED_TOOLS } from '../services/self-status';
+import { registeredWorkflowPaths, workflowLayers } from '../workflow/workflow-resolver';
 
 /** One tool to probe and the minimum version it must satisfy (when documented). */
 export interface ToolSpec {
@@ -26,6 +37,8 @@ export interface GeneralInfoContext {
     probe?: ToolVersionProbe;
     /** Running Spur version, when the caller knows it. */
     version?: string | null;
+    config?: SpurConfig | null;
+    credentialNames?: readonly string[];
 }
 
 /** Probe budget: 2 s per tool, 5 s overall (A86 1625 R4). */
@@ -175,11 +188,14 @@ export async function probeToolVersions(
 }
 
 /** Env var rows from the single registry; secret values never leave the collector. */
-export function collectEnvVars(env: Record<string, string | undefined>): EnvVar[] {
+export function collectEnvVars(
+    env: Record<string, string | undefined>,
+    credentialNames: readonly string[] = [],
+): EnvVar[] {
     return SPUR_ENV_REGISTRY.map((entry: SpurEnvEntry) => {
         const raw = env[entry.name];
         const set = raw !== undefined && raw !== '';
-        const secret = entry.secret || SECRET_KEY_RE.test(entry.name);
+        const secret = entry.secret || SECRET_KEY_RE.test(entry.name) || credentialNames.includes(entry.name);
         return {
             name: entry.name,
             category: entry.category,
@@ -195,20 +211,55 @@ export function collectEnvVars(env: Record<string, string | undefined>): EnvVar[
 }
 
 async function collectRuntime(ctx: GeneralInfoContext): Promise<GeneralField[]> {
-    const fs = createNodeFileSystem(ctx.cwd);
-    const dbPath = ctx.env[SPUR_ENV_VARS.databaseUrl] ?? join(ctx.cwd, '.spur', 'spur.db');
-    let dbValue = dbPath;
-    const stat = await fs.stat(dbPath);
-    if (stat !== undefined && stat !== null) dbValue = `${dbPath} (${stat.size} B)`;
     const bunVersion = process.versions.bun ?? process.versions.node ?? 'unknown';
     return [
         { label: 'Spur version', value: ctx.version ?? 'unknown' },
         { label: 'Install mode', value: installationProvenance(process.argv[1] ?? null) },
         { label: 'Runtime', value: `bun ${bunVersion}` },
         { label: 'Board port', value: ctx.env[SPUR_ENV_VARS.gatewayPort] ?? '3000' },
-        { label: 'Project root', value: ctx.cwd },
-        { label: 'Project database', value: dbValue },
+        { label: 'Backend started', value: new Date(Date.now() - process.uptime() * 1000).toISOString() },
     ];
+}
+
+async function collectPaths(ctx: GeneralInfoContext): Promise<NonNullable<GeneralResponse['paths']>> {
+    const fs = createNodeFileSystem(ctx.cwd);
+    const config = ctx.config ?? null;
+    type PathRow = Omit<NonNullable<GeneralResponse['paths']>[number], 'exists'>;
+    const rows: PathRow[] = [];
+    const add = (label: string, path: string, scope: PathRow['scope']) => {
+        rows.push({ label, path: resolve(ctx.cwd, path), scope });
+    };
+    const global = join(ctx.env.HOME ?? ctx.env.USERPROFILE ?? homedir(), '.config', 'spur');
+    add('Global config', join(global, 'config.yaml'), 'global');
+    add('Project registry', ctx.env.SPUR_PROJECTS_FILE ?? getProjectsFilePath(), 'global');
+    add('Runtime executable', process.execPath, 'global');
+    if (process.argv[1]) add('CLI entrypoint', process.argv[1], 'global');
+    add('Global rules', globalRulesRoot(ctx), 'global');
+    const shared = bundledConfigRoot();
+    if (shared !== null) {
+        add('Shared config root', shared, 'shared');
+        add('Shared rules', join(shared, 'rules'), 'shared');
+    }
+    add('Project root', ctx.cwd, 'project');
+    add('Project config', '.spur/config.yaml', 'project');
+    add('Project database', ctx.env[SPUR_ENV_VARS.databaseUrl] ?? '.spur/spur.db', 'project');
+    add('Run artifacts', '.spur/run', 'project');
+    add('Agent specs', '.spur/agents', 'project');
+    add('Active tasks', config?.tasks?.active ?? 'docs/tasks', 'project');
+    for (const path of Object.keys(config?.tasks?.folders ?? {})) {
+        if (path !== config?.tasks?.active) add('Task folder', path, 'project');
+    }
+    add('Features', config?.features?.dir ?? 'docs/features', 'project');
+    add('Project rules', '.spur/rules', 'project');
+    for (const path of (ctx.env.SPUR_RULES_PATH ?? '').split(delimiter).filter(Boolean))
+        add('Rule override', path, 'registered');
+    for (const layer of workflowLayers({ cwd: ctx.cwd, registered: registeredWorkflowPaths(config) })) {
+        add('Workflows', layer.path, layer.id);
+    }
+    for (const layer of decisionLayers({ cwd: ctx.cwd, registered: registeredDecisionPaths(config) })) {
+        add('Decisions', layer.path, layer.id);
+    }
+    return Promise.all(rows.map(async (row) => ({ ...row, exists: await fs.exists(row.path) })));
 }
 
 /** Collect the General tab payload: runtime fields, dependency rows, env var rows. */
@@ -219,5 +270,10 @@ export async function collectGeneralInfo(ctx: GeneralInfoContext): Promise<Gener
         totalMs: PROBE_TOTAL_MS,
     });
     const runtime = await collectRuntime(ctx);
-    return { runtime, dependencies, envVars: collectEnvVars(ctx.env) };
+    return {
+        runtime,
+        dependencies,
+        paths: await collectPaths(ctx),
+        envVars: collectEnvVars(ctx.env, ctx.credentialNames),
+    };
 }

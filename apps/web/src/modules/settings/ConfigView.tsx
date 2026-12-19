@@ -1,7 +1,8 @@
-import type { ConfigFile, ConfigFilesResponse, EffectiveRow } from '@gobing-ai/spur-contracts';
+import type { ConfigFile, ConfigFilesResponse } from '@gobing-ai/spur-contracts';
+import { RotateCw } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
-import { Badge, Button } from '@/ui';
-import { api, fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
+import { Button } from '@/ui';
+import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
 import YamlViewer from './YamlViewer';
 
 const configsUrl = () => `${resolveApiUrl()}/project/configs`;
@@ -27,8 +28,6 @@ export default function ConfigView() {
     const [configs, setConfigs] = useState<ConfigFilesResponse | null>(null);
     const [loading, setLoading] = useState<boolean>(true);
     const [error, setError] = useState<string | null>(null);
-    const [effectiveRows, setEffectiveRows] = useState<EffectiveRow[]>([]);
-    const [effectiveError, setEffectiveError] = useState<string | null>(null);
 
     const loadConfigs = useCallback(async () => {
         setLoading(true);
@@ -47,20 +46,9 @@ export default function ConfigView() {
         }
     }, []);
 
-    const loadEffective = useCallback(async () => {
-        setEffectiveError(null);
-        try {
-            const data = await api.settings.effectiveConfig();
-            setEffectiveRows(data.rows);
-        } catch (err) {
-            setEffectiveError(err instanceof Error ? err.message : String(err));
-        }
-    }, []);
-
     useEffect(() => {
-        loadConfigs();
-        loadEffective();
-    }, [loadConfigs, loadEffective]);
+        void loadConfigs();
+    }, [loadConfigs]);
 
     const activeConfig: ConfigFile | undefined = configs?.[activeSubtab];
 
@@ -127,15 +115,14 @@ export default function ConfigView() {
                     <Button
                         size="sm"
                         variant="outline"
-                        loading={loading}
-                        onClick={() => {
-                            loadConfigs();
-                            loadEffective();
-                        }}
-                        title="Reload configuration files from disk"
+                        disabled={loading}
+                        aria-busy={loading}
+                        onClick={() => void loadConfigs()}
+                        aria-label="Refresh configuration"
+                        title="Refresh configuration"
                         data-reload-button
                     >
-                        Refresh
+                        <RotateCw size={16} aria-hidden="true" className={loading ? 'animate-spin' : undefined} />
                     </Button>
                 </div>
             </div>
@@ -209,45 +196,6 @@ export default function ConfigView() {
                     )}
                 </div>
             )}
-            {/* Effective values — merged view from the app collector with the winning layer per key */}
-            <section className="space-y-2 shrink-0" aria-label="Effective values" data-effective-values>
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-spur-text-muted">Effective values</h3>
-                {effectiveError ? (
-                    <p className="text-xs text-rose-400" data-effective-error>
-                        {effectiveError}
-                    </p>
-                ) : (
-                    <div className="overflow-x-auto rounded-xl border border-spur-border/60">
-                        <table className="w-full text-xs" data-effective-table>
-                            <thead>
-                                <tr className="bg-spur-surface-2 text-spur-text-muted text-left">
-                                    <th className="px-3 py-1.5 font-medium">Key</th>
-                                    <th className="px-3 py-1.5 font-medium">Value</th>
-                                    <th className="px-3 py-1.5 font-medium">Layer</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {effectiveRows.map((row) => (
-                                    <tr key={row.key} className="border-t border-spur-border/40">
-                                        <td className="px-3 py-1.5 font-mono text-spur-accent">{row.key}</td>
-                                        <td className="px-3 py-1.5 font-mono break-all">{row.value}</td>
-                                        <td className="px-3 py-1.5 whitespace-nowrap">
-                                            <Badge size="sm" variant={row.layer === 'env' ? 'info' : 'ghost'}>
-                                                {row.layer}
-                                            </Badge>
-                                            {row.envVar && (
-                                                <code className="ml-1.5 text-[11px] font-mono text-spur-accent">
-                                                    {row.envVar}
-                                                </code>
-                                            )}
-                                        </td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
-            </section>
         </div>
     );
 }

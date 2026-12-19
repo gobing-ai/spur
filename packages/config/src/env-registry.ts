@@ -122,6 +122,8 @@ export const SPUR_ENV_REGISTRY: readonly SpurEnvEntry[] = [
         configKey: 'server.a2a.authEnv',
     },
 
+    { key: 'a2aToken', name: 'SPUR_A2A_TOKEN', category: 'a2a', purpose: 'A2A bearer token', secret: true },
+
     // ── mcp ──
     {
         key: 'mcpEnabled',

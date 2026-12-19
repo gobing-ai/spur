@@ -1,4 +1,5 @@
 import type { NounStatus, StatusResponse } from '@gobing-ai/spur-contracts';
+import { RotateCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Badge, Button, Card, CardBody, Loading } from '@/ui';
 import { api } from '../../lib/rpc-client';
@@ -187,11 +188,14 @@ export default function StatusView() {
                     <Button
                         size="sm"
                         variant="outline"
-                        loading={loading}
+                        disabled={loading}
+                        aria-busy={loading}
                         onClick={() => void load()}
+                        aria-label="Refresh"
+                        title="Refresh"
                         data-reload-button
                     >
-                        Refresh
+                        <RotateCw size={16} aria-hidden="true" className={loading ? 'animate-spin' : undefined} />
                     </Button>
                 </div>
             </div>
