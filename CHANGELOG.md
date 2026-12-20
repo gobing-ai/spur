@@ -8,6 +8,32 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.72] - 2026-12-19
+
+### Added
+- add per-noun status collectors and settings feedback for all ten public CLI nouns (1630,1631) (e79cd00d06)
+  <!-- src: packages/app/src/settings/noun-status.ts:1236, packages/contracts/src/settings.ts:330, packages/app/src/settings/redaction.ts:40 · confidence: HIGH -->
+
+### Fixed
+- restore complete decision invocation tracking for CLI, MCP and executor callers (1629) (ddad0626b4)
+  <!-- src: packages/app/src/decision/executor-rescue.ts:23, apps/server/src/modules/mcp/tools-decision.ts:109, apps/server/src/modules/observability/index.ts:264 · confidence: HIGH -->
+- restore the Config YAML viewer, group Decisions by layer, order Agent Fleet after Roles, and surface gateway/MCP/A2A, uptime and scoped paths in General (1846e00131)
+  <!-- src: apps/web/src/modules/settings/ConfigView.tsx:175, apps/web/src/modules/settings/DecisionsView.tsx:174, apps/web/src/modules/settings/AgentsView.tsx:352, packages/app/src/settings/general-info.ts:239 · confidence: HIGH -->
+- refine General gateway facts and Mermaid SVG sizing (f1de69ad9a)
+  <!-- src: apps/web/src/modules/settings/GeneralView.tsx:184, apps/web/src/modules/task-kanban/MarkdownBody.tsx:83 · confidence: HIGH -->
+
+### Changed
+- land worktree batch sp/runall-1630-1631-e524 onto main (ce3e50af7f)
+- sync feature statuses and settings handler audit assertions (3f4662341d)
+  <!-- src: apps/server/tests/modules/settings/handlers.test.ts:63 · confidence: HIGH -->
+- document the per-noun `status` surface contract in cli-contracts (f73eeb1a4f)
+  <!-- src: docs/design/cli-contracts.md:43 · confidence: HIGH -->
+- register feature O settings tests in the test-lane manifest (04b0426583)
+  <!-- src: config/test-lanes.json:230 · confidence: HIGH -->
+- refine task 1631 per-noun status collectors spec (2bab6da4c7)
+- scope per-noun status acceptance criteria for remaining CLI nouns (fe20a872d0)
+  <!-- src: docs/features/O_per-noun-status-verbs-for-remaining-cli-nouns.md:29 · confidence: HIGH -->
+
 ## [0.4.71] - 2026-12-18
 
 ### Added
