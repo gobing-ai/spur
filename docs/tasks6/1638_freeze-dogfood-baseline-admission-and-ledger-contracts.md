@@ -1,0 +1,82 @@
+---
+schema_version: 1
+name: Freeze dogfood baseline, admission and ledger contracts
+status: todo
+template: feature-impl
+created_at: 2026-12-20T18:15:23.526Z
+updated_at: "2026-12-20T19:27:46.158Z"
+feature_id: H41
+priority: P2
+tags:
+  - workflow
+  - dogfood
+estimate_hours: 4
+
+dependencies: ["1655"]
+---
+
+## 1638. Freeze dogfood baseline, admission and ledger contracts
+
+### Background
+
+Feature H41 R6; depends on completed mutation fix 1655. Current gate packages/app/src/services/dogfood/pipeline-detect.ts:101 recognizes review triage/session auto and fixall/fixgha aliases; do not redo 1655. Read-only classifier probes show dev-unit, dev-simplify, dev-debug, dev-gtd --all, installed $sp-dev-run 1633 and /sp-dev-verify --all, dev-feature-change --apply, dev-gitmsg --commit and dev-pr-review fix still admitted. validateReport at packages/app/src/services/dogfood/report.ts:223 accepts a changed fixture with derived 3/executed 2, duplicate step labels, mismatched report_path and status running; it is a legacy shape check, not run certification. Current ledger monitor rule freezes tracked mirror during proof window; git porcelain hash cannot see same dirty path content change. Nested run guard apps/cli/src/commands/workflow/run.ts:61-69 prevents workflow subprocess from starting another workflow; driver must host-pause. D67 1637 todo, separate worktree active, no H41 wip.
+
+**Refine corrections (2026-12-20)**
+- 1655 already completed known review/repair omissions; inventory additional confirmed mutation modes and installed pipeline aliases, preserve classification of report-only/near matches; distinguish mutation admission from implement-heavy advisory.
+- Legacy validator accepts partial plan, duplicate labels/path identity and running shape; do not treat shape check as publication certificate. Freeze campaign run/attempt/step and mirror identity fixtures.
+- Two file publications cannot be one filesystem atomic operation; baseline covers validated temp, atomic per-file replacement, interruption and authoritative dual-readback receipt. Porcelain-only drift misses content changes on already dirty path.
+- Nested workflow guard: actual testee runs in independent host work item after parent pause, never as nested engine child; stage lists are observation plan, not permission to replay whole pipeline. Legacy direct skill baseline measured separately from YAML workflow eval.
+
+### Requirements
+
+- [ ] R1. Freeze existing dogfood flag/alias/parser, gate exit and diagnostics, driver/testee executor and mutation ownership, actual `--next`/chain-follow, step-split and report/task sink semantics. Inventory confirmed omitted pipeline aliases and command mutation modes; preserve 1655 and explicit report-only negatives. Record unknown arbitrary shell mutation limitations.
+- [ ] R2. Pin repeatable fixtures for admission, valid/invalid report including partial/mismatched/duplicate plan identity, retry/unknown outcome, live/track mirror proof windows, same-day slug collisions, same-dirty-path content drift, interruption between publications, real workflow testee and no recursive launches. Record actual legacy invocation outcome, full/targeted gates, driver/testee model counts, elapsed and available usage/cost; distinguish heuristic estimates.
+- [ ] R3. Publish source-anchored seam/ownership decisions and baseline matrix for 1639–1641. D67 actual shared operation API unknown until task 1637; no new workflow/core code or changes to completed 1655.
+
+### Acceptance Criteria
+
+- [ ] AC1 — Legacy dev-dogfood behavior and baseline are frozen before migration (req: R1, R2, R3)
+
+Verification: actual isolated legacy command outputs, classifier/validator probes, pinned fixture and metric manifest with reproduction and source anchors; post-migration comparison belongs to 1641.
+
+### Q&A
+
+<!-- Open questions and their resolutions. Delete if none. -->
+
+#### Q&A entry — 2026-12-20T19:27:46.157Z
+
+- Reopen 1655? No; preserve completed fix, inventory residual mutation modes for 1639.
+- Is validator PASS proof of complete execution? No, legacy shape/cost check only; certify actual frozen plan and dual publication later.
+- Baseline waits for D67? No.
+
+### Design
+
+- Pin main tree/command/skill and temporary installed adapter/source CLI, Bun/lockfile, fixture/executor/model identity and original testee exact argv. 1655 actual evidence task record and .spur/run/1655-dogfood-admission-e2e.jsonl; current classifier tests packages/app/tests/services/dogfood/pipeline-detect.test.ts. Audit documented aliases and flags in plugins/sp/commands, dogfood-gate CLI result; test pipeline aliases `sp-dev-run`, `sp-dev-verify --all`, gtd, known code/test mutation (`dev-unit`, `dev-debug`, `dev-simplify`), explicit mutating modes (`dev-feature-change --apply`, `dev-gitmsg --commit/--squash`, `dev-pr-review fix`) and other documented command modes. Distinguish read-only modes/help/dry-run, exact token vs quoted description/near matches, known mutation vs unknown and separate heavy advisory. No automatic assumption arbitrary shell/skill safe. Keep 1655 legacy diagnostic precedence.
+- Source anchors packages/app/src/services/dogfood/report.ts:25-49,223 (executed rows and drift exclusion, shape/cost only), validate-cli.ts:52, SKILL.md:197-237 (complete before self-validation), references/monitor-ledger.md:26-50 and report-template.md, apps/cli/src/commands/workflow/run.ts:61-69. Reuse proof-input-fingerprint content capture (packages/app/src/workflow/proof-input-fingerprint.ts:408), actual host receipts and task-pipeline traces; no clearing recursion guard. Observe existing workflow run state, no replay of arbitrary derived prose stage. Distinguish ledger estimated chars/4 vs observed provider usage; unknown chained cost stays unknown. Existing date+slug report path may collide; retain first path and plan collision-safe reservation.
+- Baseline actual legacy direct skill in isolated equivalent fixtures via temporary adapter, no real external side effects. `pipeline-eval.ts:885-902` applies to YAML/seeded tasks only. Use report fixtures and existing packages/app/tests/services/dogfood/{report,gate-cli,validate-cli}.test.ts plus plugins/sp/tests/dogfood-testing/{tree-freeze,execution-batch,bookkeeping,startup}-contract.test.ts. At least three matched healthy observations per available surface; actual step/model/gate invocations, elapsed p50, driver/testee usage where observable, null with reason. Record current legacy defects separately from preservation parity.
+- Handoff docs/reports/workflow-owned-dogfood-baseline.md and .spur/run/H41-baseline/ pinned fixture/expected/actual JSON, exact commands, digests and provenance map to 1639–1641. Baseline can run now; D67 1637 needed for shared workflow integration. No implementation here.
+
+### Plan
+
+1. Read 1655 verdict/corrected gate; pin source/adapter/executor and exact current command flags and testee invocation contracts (R1).
+2. Freeze known mutation mode/negative and report/ledger/proof-window/identity fixtures, independent expected outcomes (R1/R2).
+3. Run actual legacy direct driver on equivalent isolated testees, record observed results and measurements, no production writes (R2).
+4. Publish baseline and source-anchored seam/gap inventory, label D67 unlanded API, handoff to 1639–1641 (R3).
+
+### Solution
+
+<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+
+### Testing
+
+<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+
+### Review
+
+<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+
+### References
+
+- Feature: H41
+
+### History

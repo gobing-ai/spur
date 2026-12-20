@@ -2,7 +2,7 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.99.0
+version: 1.100.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
 updated_at: 2026-12-20
@@ -249,6 +249,8 @@ configuration — adding one edits YAML, not code. Flags and surface: `04 §1.1`
 ## 6. Workflows (`ts-dual-workflow-engine`, `spur workflow`)
 
 **Planned standalone verification workflow (D67).** Apply the existing host/subprocess interpreter to verification orchestration, sharing evidence certification and quality gate operations with the task pipeline. See [workflow-owned verification](design/workflow-owned-verification.md).
+
+**Planned follow-on workflows.** Apply the same interpreter and shared gate/evidence mechanisms to [standalone remediation (D68)](design/workflow-owned-fixall.md), [dogfood execution (H41)](design/workflow-owned-dogfood.md), [CI repair (D69)](design/workflow-owned-fixgha.md) and [preservation-safe refactoring (D97)](design/workflow-owned-refactor.md). Each freezes a legacy baseline before migration; semantic skills own diagnosis and scoped changes, while workflows own gate decisions, retries, receipts and recovery.
 
 **Planned external workflow measurements (I68 / ADR-159; not implemented).** The measured loop
 will pause on an immutable request; an explicit top-level comparator will publish a bound receipt.

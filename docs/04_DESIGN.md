@@ -2,7 +2,7 @@
 doc: 04_DESIGN
 owns: SURFACE — index of non-UI CLI, API, config, schema and boundary contracts
 authority: derived
-version: 1.116.0
+version: 1.117.0
 derived_from: [03_ARCHITECTURE, codebase]
 owner: Robin Min
 updated_at: 2026-12-20
@@ -33,6 +33,10 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | History CLI and refresh contracts | [history-cli-contracts](design/history-cli-contracts.md) |
 | Feature sync and agent command contracts | [planning-command-contracts](design/planning-command-contracts.md) |
 | Proposed workflow-owned standalone verification (D67) | [workflow-owned-verification](design/workflow-owned-verification.md) |
+| Proposed standalone quality-gate remediation (D68) | [workflow-owned-fixall](design/workflow-owned-fixall.md) |
+| Proposed dogfood execution and report publication (H41) | [workflow-owned-dogfood](design/workflow-owned-dogfood.md) |
+| Proposed SHA-bound GitHub Actions repair (D69) | [workflow-owned-fixgha](design/workflow-owned-fixgha.md) |
+| Proposed preservation-safe workflow refactoring (D97) | [workflow-owned-refactor](design/workflow-owned-refactor.md) |
 | Configuration and asset contracts | [configuration-contracts](design/configuration-contracts.md) |
 | Downstream Board modules — embedded config, native React contributions and iframe URLs | [downstream-board-modules](design/downstream-board-modules.md) |
 | Board module UI kit — shared shell primitives specifier, installed-package types and the starter template | [board-module-ui-kit](design/board-module-ui-kit.md) |
