@@ -572,6 +572,8 @@ Bound the retry loop on fix-family commands (`dev-dogfood`, `dev-fixall`, `dev-f
 failed fix attempts, stop and ask the operator rather than looping indefinitely. On `dev-dogfood`
 the default is `2` (fix mode) and `--max-retry 0` selects observe-only — matching the backing
 `sp:dogfood-testing` skill; the command table and the skill must not drift on this default.
+Pipeline-driving or mutating testees require explicit `--max-retry`; the gate classifies the
+testee, and observe-only bounds driver writes while the testee may still mutate.
 
 ### `--no-push` — commit locally, stop before push
 

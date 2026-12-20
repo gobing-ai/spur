@@ -41,6 +41,9 @@ export const PIPELINE_DRIVING_REFUSE_MESSAGE =
 export const MUTATING_FIX_REFUSE_MESSAGE =
     '⚠ mutating --fix mode detected (--fix all | --fix blockers-first); pass --max-retry 0 (observe-only for the driver; the testee still mutates the tree) or --max-retry N (fix mode, driver + testee both mutate)';
 
+const MUTATING_TESTEE_REFUSE_MESSAGE =
+    '⚠ mutating testee detected; pass --max-retry 0 (observe-only for the driver; the testee still mutates the tree) or --max-retry N (fix mode, driver + testee both mutate)';
+
 /** Advisory when pipeline-driving + implement-heavy derived steps (exact string). */
 export const IMPLEMENT_HEAVY_ADVISORY_MESSAGE =
     '⚠ implement-heavy pipeline dogfood: prefer --max-retry 0 (observe-only) or step-split; operator --max-retry N overrides';
@@ -88,6 +91,20 @@ function tokenMatches(testee: string, token: string): boolean {
     // (?![\w-])  — not followed by a word char or hyphen.
     const re = new RegExp(`(?<![\\w-])${escaped}(?![\\w-])`, 'i');
     return re.test(testee);
+}
+
+/** Match both plugin slash commands and installed sp-dev-* skill aliases. */
+function matchesCommand(testee: string, command: string): boolean {
+    return tokenMatches(testee, command) || tokenMatches(testee, `sp-${command}`);
+}
+
+function hasMutatingTestee(testee: string): boolean {
+    if (hasMutatingFixMode(testee)) return true;
+    if (matchesCommand(testee, 'dev-fixall') || matchesCommand(testee, 'dev-fixgha')) return true;
+    const sessionReview = matchesCommand(testee, 'dev-review-session');
+    if (sessionReview && /(?<![\w-])--fix[=\s]+auto(?![\w-])/i.test(testee)) return true;
+    if (sessionReview && /(?<![\w-])--fix[=\s]+none(?![\w-])/i.test(testee)) return false;
+    return (sessionReview || matchesCommand(testee, 'dev-review')) && tokenMatches(testee, '--triage');
 }
 
 /** `--all` on a base dev command is the batch scope the former `*all` commands carried (task 1390). */
@@ -141,7 +158,7 @@ export function isImplementHeavyStep(step: string): boolean {
     // Explicit non-mutating surfaces win unless a mutating token co-occurs.
     const nonMutatingOnly =
         tokenMatches(step, 'dev-verify') || tokenMatches(step, 'dev-review') || tokenMatches(step, 'dev-unit');
-    const hasMutating = IMPLEMENT_HEAVY_TOKENS.some((token) => tokenMatches(step, token)) || hasMutatingFixMode(step);
+    const hasMutating = IMPLEMENT_HEAVY_TOKENS.some((token) => tokenMatches(step, token)) || hasMutatingTestee(step);
     if (nonMutatingOnly && !hasMutating) return false;
     // refine alone is planning, not implement-heavy; refine+run/--next chain is.
     if (tokenMatches(step, 'dev-refine') && !hasMutating && !tokenMatches(step, '--next')) {
@@ -191,10 +208,10 @@ export interface GateResult {
  *   1. pipeline-driving testee (`--next`, `dev-run`, …) — refuses because the
  *      testee chains lifecycle legs whose cumulative blast radius the driver
  *      cannot pre-attribute.
- *   2. mutating `--fix` mode (`--fix all` / `--fix blockers-first`) — refuses
- *      because the testee itself applies Edit/Write repairs even with no
+ *   2. mutating testee (repair flag, review triage, or standalone repair command) — refuses
+ *      because the testee itself applies repairs even with no
  *      pipeline token. `--max-retry 0` bounds the **driver** only; the testee
- *      still mutates (honesty note in MUTATING_FIX_REFUSE_MESSAGE).
+ *      still mutates (honesty note in the refusal messages).
  *
  * Pipeline-driving is reported first when both co-occur (its refuse message is
  * the superset — chain + tree mutation).
@@ -206,7 +223,7 @@ export function evaluateDogfoodGate(
     const maxRetryPresent = options.maxRetryPresent === true;
     const steps = options.steps ?? [];
     const pipelineDriving = detectPipelineDriving(testee);
-    const mutatingFix = hasMutatingFixMode(testee);
+    const mutatingFix = hasMutatingTestee(testee);
     const implementHeavy = detectImplementHeavy(testee, steps);
 
     if (pipelineDriving && !maxRetryPresent) {
@@ -230,7 +247,7 @@ export function evaluateDogfoodGate(
             implementHeavy,
             refuse: true,
             advisory: false,
-            message: MUTATING_FIX_REFUSE_MESSAGE,
+            message: hasMutatingFixMode(testee) ? MUTATING_FIX_REFUSE_MESSAGE : MUTATING_TESTEE_REFUSE_MESSAGE,
             exitCode: 2,
         };
     }

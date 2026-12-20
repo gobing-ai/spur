@@ -309,6 +309,38 @@ describe('dogfood implement-heavy + Phase 1.0 gate (task 0277 W8 + live CLI)', (
 
     // Task 0293 R4 — refuse-gate coverage for mutating --fix modes (no pipeline token required)
     describe('task 0293 — mutating --fix refuse gate (R4 a–f)', () => {
+        test.each([
+            '/sp:dev-review-session --fix auto',
+            '/sp-dev-review-session --fix=auto',
+            '$sp-dev-review-session --triage',
+            '/sp:dev-review --tasks 1633 --triage',
+            '/sp:dev-fixall',
+            '/sp:dev-fixgha --no-push',
+            '$sp-dev-fixgha',
+        ])('requires an explicit retry policy for mutating testee %s', (testee) => {
+            const rejected = evaluateDogfoodGate(testee);
+            expect(rejected.mutatingFix).toBe(true);
+            expect(rejected.exitCode).toBe(2);
+            expect(rejected.message).toContain('the testee still mutates');
+            const acknowledged = evaluateDogfoodGate(testee, { maxRetryPresent: true });
+            expect(acknowledged.exitCode).toBe(0);
+            expect(acknowledged.advisory).toBe(true);
+        });
+
+        test.each([
+            '/sp:dev-review-session --fix none',
+            '/sp:dev-review-session --triage --fix none',
+            '$sp-dev-review-session --fix=none --triage',
+            '/sp:dev-review --tasks 1633 --focus all',
+            '/sp:dev-review --triage-mode',
+            '/sp:dev-verify 1633 --agent auto',
+            'dev-fixall-helper',
+            'spur task show 1633',
+        ])('does not classify report-only or near-match input %s', (testee) => {
+            expect(evaluateDogfoodGate(testee).mutatingFix).toBe(false);
+            expect(evaluateDogfoodGate(testee).exitCode).toBe(0);
+        });
+
         test('(a) --fix all without pipeline token, no --max-retry → exit 2 + mutating-fix refuse message', () => {
             const r = evaluateDogfoodGate('/sp:dev-verify 0299 --force --fix all', { maxRetryPresent: false });
             expect(r.pipelineDriving).toBe(false);

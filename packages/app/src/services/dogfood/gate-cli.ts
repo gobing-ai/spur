@@ -58,7 +58,7 @@ export const DOGFOOD_GATE_USAGE = `Usage:
 
 Exit codes:
   0  proceed (stdout may carry implement-heavy advisory)
-  2  refuse — pipeline-driving OR mutating --fix mode without --max-retry
+  2  refuse — pipeline-driving OR mutating testee without --max-retry
   1  usage error
 
 Phase 1.0: run BEFORE deriving steps (omit --steps).

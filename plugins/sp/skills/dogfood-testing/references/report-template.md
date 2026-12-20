@@ -49,7 +49,7 @@ finished_at: <ISO-8601 or null while running>
 live_path: .spur/run/dogfood/<run_id>.md
 report_path: docs/dogfood/YYYY-MM-DD-<slug>-dogfood.md
 protocol: sp:dogfood-testing@1.2
-workspace_fingerprint:    ← optional — recorded in Phase 1 for fix-mode and mutating-`--fix` dogfoods
+workspace_fingerprint:    ← optional — recorded in Phase 1 for fix-mode and mutating testees
   head: <`git rev-parse HEAD`>
   porcelain_hash: <sha256 of `git status --porcelain`>
   taken_at: <ISO-8601>

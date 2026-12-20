@@ -53,7 +53,7 @@ The command forwards these via `$ARGUMENTS`:
 | ---------- | ------------- | --------- |
 | `testee` | What to exercise — a slash command, agent skill, or CLI invocation (positional, required). Quote it if it contains flags. | (required) |
 | `--agent <name\|auto>` | **Testee-scoped** agent: the agent the **testee** runs under, forwarded into the testee invocation. The driver (this skill) always runs in the current session. **Omit it** to forward nothing — the testee runs under its own default. See [§Testee-scoped agent](#testee-scoped-agent). | (omitted → forward nothing) |
-| `--max-retry <n>` | Fix attempts per failed step. The **default is `2`** (fix mode): apply `Edit`/`Write` fixes to the working tree, up to 2 attempts per step. This flag is **mandatory** for two independent mutation sources: (a) pipeline-driving testees and (b) testees carrying a mutating `--fix` mode (`--fix all` / `--fix blockers-first`). Pass `--max-retry 0` for **observe-only**, or `--max-retry N` to acknowledge fix-mode mutation risk. For a mutating-`--fix` testee, `--max-retry 0` bounds the **driver only** — the testee still mutates the tree. | `2` unless the testee is pipeline-driving or carries a mutating `--fix` mode |
+| `--max-retry <n>` | Fix attempts per failed step. The **default is `2`** (fix mode): apply `Edit`/`Write` fixes to the working tree, up to 2 attempts per step. This flag is **mandatory** for pipeline-driving testees and mutating testees classified by `spur agent dogfood-gate`. Pass `--max-retry 0` for **observe-only**, or `--max-retry N` to acknowledge fix-mode mutation risk. For a mutating testee, `--max-retry 0` bounds the **driver only** — the testee still mutates the tree. | `2` unless the testee requires explicit acknowledgement |
 | `--save` | **Back-compat no-op for delivery.** Reports are always written to `docs/dogfood/…` and `.spur/run/dogfood/<run_id>.md`. The flag still documents/prints the report path. | always-on (flag optional) |
 | `--task` | File findings as a review-template task via `spur task create --template review`. | off |
 | `--chain-follow` | **Operator override for `--next` chains.** Permits the driver to follow the chain into named chained-leg artifacts (`.spur/run/<wbs>-verdict.json`, task-file section diffs, review tables) and attribute normally instead of stopping at the testing boundary. The flag licenses reading chained-leg evidence that already exists; it does NOT license the driver to execute the chained leg itself. Omit it to keep stop-at-testing as the default. See [§`--next` chain stop-at-testing](#next-chain-stop-at-testing) and [§Platform boundary (Claude Code)](#claude-code). | off |
@@ -70,11 +70,8 @@ The command forwards these via `$ARGUMENTS`:
 > honored. A run that silently parsed `-max-retry 3` without echoing the normalized form is a P4
 > finding (verify-0293) — the parsing is allowed, the silent treatment is not.
 
-> ⚠️ **Repo-mutation warning.** The default is **fix mode (`--max-retry 2`)** — it applies
-> `Edit`/`Write` fixes to the working tree as it finds breakages. For a non-mutating run, opt into
-> **observe-only** with `--max-retry 0`: monitor and report, never touch files, full findings report
-> still produced. Omission is ambiguous and MUST fail before planning when **either** of two
-> independent mutation sources is present:
+> **Repo-mutation warning.** Default fix mode (`--max-retry 2`) edits the tree. Observe-only
+> (`--max-retry 0`) disables driver edits. Require explicit retry policy for either mutation source:
 >
 > - **Pipeline-driving testees** — tokens
 >   <!-- pipeline-tokens:start -->
@@ -86,13 +83,10 @@ The command forwards these via `$ARGUMENTS`:
 >   `detectPipelineDriving` (`spur agent dogfood-gate`);
 >   see [§Pipeline-driving word-boundary contract](#pipeline-driving-word-boundary-contract))
 >   → `⚠ pipeline-driving testee detected; pass --max-retry 0 (observe-only) or --max-retry N (fix mode, tree mutation acknowledged)`.
-> - **Mutating `--fix` modes** — `--fix all` / `--fix blockers-first`, boundary-guarded via
->   `hasMutatingFixMode` (`spur agent dogfood-gate`) (never matches
->   `--fix none` / `--focus all` / `--prefix all`). No pipeline token required: a verify/review leg
->   with `--fix all` mutates the tree on its own (0280 dogfood P2, task 0293). Honesty note:
->   `--max-retry 0` here bounds **the driver only** — the testee still mutates the tree — so the
->   refuse message is
-   `⚠ mutating --fix mode detected (--fix all | --fix blockers-first); pass --max-retry 0 (observe-only for the driver; the testee still mutates the tree) or --max-retry N (fix mode, driver + testee both mutate)`.
+> - **Mutating testees** — `--fix all` / `--fix blockers-first`, `dev-review-session --fix auto`
+>   or `--triage`, `dev-review --triage`, `dev-fixall`, `dev-fixgha` (including `--no-push`) and
+>   installed `sp-dev-*` aliases. See [mutation contract](#mutating---fix-mode-contract).
+>   Observe-only bounds **the driver only**; the testee still mutates the tree.
 
 ## Phase 1 — Plan
 
@@ -103,13 +97,12 @@ The command forwards these via `$ARGUMENTS`:
    ```bash
    spur agent dogfood-gate \
      --testee "<raw testee string>" \
+     --json \
      [--max-retry-present]
    ```
 
-   - Exit **2** → print the stdout refuse line and **stop** (do not plan). The CLI refuses on either
-     of two independent mutation sources (task 0293); its two refuse lines are the ones quoted
-     verbatim in the repo-mutation warning above.
-   - Exit **0** → proceed. Do not auto-substitute `--max-retry 0`.
+   - Exit **2** → print the JSON `message` verbatim and **stop** before planning.
+   - Exit **0** → proceed, retaining the JSON mutation classification and advisory. Do not auto-substitute `--max-retry 0`.
    - The matcher contract is unit-checked by `packages/app/tests/services/dogfood/pipeline-detect.test.ts`.
      See [§Pipeline-driving word-boundary contract](#pipeline-driving-word-boundary-contract) and
      [§Mutating `--fix` mode contract](#mutating---fix-mode-contract).
@@ -144,8 +137,8 @@ The command forwards these via `$ARGUMENTS`:
      - Report: `docs/dogfood/YYYY-MM-DD-<testee-slug>-dogfood.md`
    - Canonical frontmatter and skeleton: [report-template.md](references/report-template.md).
    - Column contract + dual-write: [monitor-ledger.md](references/monitor-ledger.md).
-   - **R2 workspace fingerprint (fix-mode and mutating-`--fix` dogfoods only).** When the run is
-     fix-mode or a mutating-`--fix` testee, record a `workspace_fingerprint` block (git HEAD +
+   - **R2 workspace fingerprint (fix-mode and mutating testees only).** When the run is
+     fix-mode or the admission gate classifies `mutatingFix: true`, record a `workspace_fingerprint` block (git HEAD +
      `git status --porcelain` hash + timestamp) in the live ledger frontmatter. See
      [§Workspace-drift guard](#workspace-drift-guard-r2--task-0296).
 
@@ -379,7 +372,7 @@ co-occur (its message is the superset — chain + tree mutation).
 
 ## Workspace-drift guard (R2 — task 0296)
 
-A fix-mode dogfood (`--max-retry ≥ 1`) or a mutating-`--fix` testee writes to the **shared working
+A fix-mode dogfood (`--max-retry ≥ 1`) or a mutating testee writes to the **shared working
 tree**. A concurrent external writer — formatter, another agent, the operator's editor — is then
 indistinguishable from testee/driver mutation in the ledger and report. The guard detects drift,
 attributes it to the external writer, and never claims drifted files as run work.
@@ -436,7 +429,7 @@ baseline is drift.
 
 ### Worktree advisory (mutating dogfoods)
 
-For fix-mode dogfoods of **pipeline-driving** or **mutating-`--fix`** testees (the two refuse-gate
+For fix-mode dogfoods of **pipeline-driving** or **mutating** testees (the two refuse-gate
 cases above), run in an **isolated `--worktree` session** — **advisory, not a hard gate**. Phase 1 must
 print this advisory whenever the driver or testee may mutate and the tree is dirty, **or** the
 testee drives a pipeline (incl. observe-only over a mutating testee). Rationale, trigger matrix
