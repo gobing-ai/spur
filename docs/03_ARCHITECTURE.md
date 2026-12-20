@@ -2,10 +2,10 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.98.0
+version: 1.99.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
-updated_at: 2026-12-19
+updated_at: 2026-12-20
 read_before: cross-module, seam, or schema work
 edit_rules: 99 §6.4
 sync: [T1]
@@ -247,6 +247,8 @@ findings without spawning a nested CLI; other repository checks reach their `spu
 configuration — adding one edits YAML, not code. Flags and surface: `04 §1.1`.
 
 ## 6. Workflows (`ts-dual-workflow-engine`, `spur workflow`)
+
+**Planned standalone verification workflow (D67).** Apply the existing host/subprocess interpreter to verification orchestration, sharing evidence certification and quality gate operations with the task pipeline. See [workflow-owned verification](design/workflow-owned-verification.md).
 
 **Planned external workflow measurements (I68 / ADR-159; not implemented).** The measured loop
 will pause on an immutable request; an explicit top-level comparator will publish a bound receipt.

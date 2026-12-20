@@ -1,0 +1,75 @@
+---
+kind: design
+title: Workflow-owned standalone verification and bounded remediation
+status: proposed
+created_at: 2026-12-20
+updated_at: 2026-12-20
+related: [D67, D65, F97, D96113, I68]
+tags: [contract, workflow, verification]
+---
+
+# Workflow-owned standalone verification
+
+## 1. Decision and scope
+
+Feature D67 applies ADR-140's single interpreter to the standalone verification command. The existing task pipeline continues to own its own review and completion hops. Reuse its operations and receipt contracts across both callers. No new engine or public CLI verb is assumed. This is proposed until implemented and measured.
+
+Alternatives considered:
+
+| Option | Benefit | Cost and risk |
+| --- | --- | --- |
+| Keep procedural skill | Smallest migration | Control flow still depends on model compliance |
+| Start task-pipeline at review | Existing graph | Coupled implementation status, gate ownership, and terminal semantics |
+| Dedicated verify workflow using shared operations (selected) | Explicit lifecycle, existing executor and narrow independent graph | Integration and parity tests needed |
+
+## 2. Current evidence and reusable seams
+
+- `plugins/sp/skills/code-verification/SKILL.md:76-483` describes flag parsing through report as model instructions.
+- `config/workflows/task-pipeline.yaml:457-668` has gate receipt reuse, visit selection, fix lane and bounded retries; :678-815 captures a run-bound evidence manifest and certifies review through `spur task verdict`.
+- `apps/cli/src/commands/task/verdict.ts:191` exposes internal review-evidence capture. Typed certificate and fallback are already shared CLI operations.
+- `packages/app/src/services/task-review-evidence.ts:294-418` validates requirement/AC rows and emits rejection checks, while the optional typed `checks` input is parsed at line 170 but not projected. `packages/app/src/services/task-verdict.ts:59-75` intentionally leaves authored Markdown checks to the later completion guard. Standalone verification needs an authoritative combined result using validated semantic findings and independently observed gate status. Task 1634 owns this specific gap.
+- `packages/app/src/services/task-record-ops.ts:95-104` records real PASS/PARTIAL/FAIL Testing outcomes. Completion requires independent current PASS evidence.
+- `packages/app/src/workflow/receipt.ts:53` defines host receipts; ADR-140 and [workflow execution foundation](workflow-execution-foundation.md) govern host/subprocess/fleet dispatch, work items and replay.
+- [Workflow evaluation](workflow-eval-improvement.md) and [workflow composition budgets](workflow-composition-contract.md) govern measurements; avoid new evaluator infrastructure.
+
+## 3. Proposed lifecycle
+
+1. Preflight resolves frozen task/feature targets, flags, executor, scope, terminal status and pinned tree; no mutations on invalid input. Reuse existing selector and scope resolution. Capture exact task criteria and evidence identity.
+2. Resolve gate status and current proof with existing quality-gate operation. Reuse valid WBS/current-tree full PASS receipts only; known red findings enter policy-specific recovery. Long deterministic work runs outside model calls. The batch owns the distinct feature-wide check once after task work; the parent pipeline retains its gate/recheck ownership. Evidence-only light receipts do not establish standalone full-gate PASS.
+3. One semantic review work item covers requirements, AC, design, SECUA and optional BDD for the scoped changes. Read manifest and declare structured rows/findings. No task transition or verdict synthesis in model.
+4. Deterministic certification uses existing review evidence and verdict operations; validate task, retry-unique attempt, tree and criteria identity, proof references, semantic findings and independently observed required checks. Malformed/empty answer, failed gate, blocker or unsupported MET cannot yield PASS. Major findings yield PARTIAL, minor/advisory findings are nonblocking. Proof-reference validity establishes provenance; whether a genuine test actually proves a criterion remains a semantic review responsibility. Include labeled irrelevant-but-valid proof cases in the paired evaluation. Do not grant completion authority to a model's self-assessment or a shadow decision. Keep legacy Markdown compatibility only under existing proof rules, with fallback solely on typed absence.
+5. Policy routes none to final non-PASS, blockers-first to blocking issues, all to every actionable authorized issue. Repair in a work item using concrete findings, narrow checks and changed-tree proof. Use separate repair caps of two gate, two review and two feature repair hops per run, matching existing gate/review defaults; independently re-certify changed tree/evidence through fresh semantic review where needed. Compare finding/evidence fingerprints as well as tree changes; reuse unchanged proof and avoid identical full-gate retries. Record residuals and stop when progress is exhausted. Genuine scope, permission and taste decisions remain guarded.
+6. Record final canonical PASS/PARTIAL/FAIL with existing task record; guarded testing-to-done only under requested next and current PASS evidence. Terminal force audits retain status. Under fix-all, strict feature readiness checks current evidence; stale/missing receipt invokes existing feature verify; actionable failures loop within scope. Batch owns one feature check after all tasks, avoiding per-task repetition; feature failure preserves task verdict and blocks next routing.
+7. Report per-task and ship outcomes, including real blockers, and hand off via existing next-router only on final cleared gates. Use engine terminal result and trace, not model prose.
+
+## 4. Compatibility and ownership
+
+The canonical definition is `config/workflows/verify-pipeline.yaml` (`verify-pipeline`). It uses existing `command.gate`, `agent.run` and receipt-based continuation. Single-task orchestration uses `shipMode=single`; per-task batch legs use `shipMode=batch-deferred`, with shared feature readiness operations applied by the batch owner after all legs. The task 1635 Design freezes the graph, variables, artifacts and retry budgets; task 1636 owns the existing command/batch adapter and `task verifyall-aggregate` outcome grammar.
+
+Preserve all command forms and flags: selector, task list/feature, all, inline/default/auto/named, focus, BDD, fix none/blockers-first/all, auto, force, next, skip-shippable alias, JSON, worktree. Keep batch aggregation and existing status and output contracts. The thin command invokes host executor by default; headless/named dispatch uses existing executor resolution. Parent task-pipeline uses semantic review and shared deterministic certification, never recursively starts standalone orchestration. Maintain current review-mode caller compatibility. No direct corpus writes.
+
+## 5. Evidence, replay and failure handling
+
+Use run/attempt-bound artifacts and existing manifest/receipt schemas. Compare tree digests after edits and before completion; concurrent same-WBS work must obey existing locks/worktrees and never consume another run's proof. Keep durable Testing projection and canonical verdict consistency. Use typed certification and guard actual gate status independently of row aggregation. Missing artifacts fail closed even when placeholder files exist; report actual failed actions. Resume host work items through pinned receipts, reject wrong state/run and duplicate resumes; interrupted mutating steps follow existing replay policy. Measure gate once at each changed-input boundary and guards consume recorded outcomes. Never loosen evidence rules to force green.
+
+## 6. Root-level enhancements and decision limits
+
+| Candidate | Recommendation and reason |
+| --- | --- |
+| Shared gate, manifest and certification operation seam | Required if existing CLI/service operations cannot express equivalent standalone and pipeline proof; extract only confirmed duplicated responsibilities, preserve current commands. |
+| Run-bound artifact validation and per-attempt provenance | Required to reuse F97 proof correctly; adopt existing schemas and test stale/cross-run cases before considering schema changes. |
+| Explicit progress-aware remediation routing | Required in workflow; reuse existing gate lane and caps, measure progress with tree/evidence changes. |
+| Cost and trace budgets | Required, reuse existing pipeline budget and comparator tooling; distinguish unavailable token data from zero. |
+| Generic nested workflow/subgraph composition | Defer: existing independent workflow with shared actions suffices; new nesting increases orchestration/replay complexity until a concrete second case demands it. |
+| General workflow engine changes and speculative agent parallelism | Defer: neither required by the current contract; require measured defect or benefit and approved scope. |
+
+The design already follows ADR-140, ADR-115 and F97; no new cross-cutting architectural rule is needed. Any necessary engine/schema change discovered during implementation must be separately justified and approved if scope expands.
+
+## 7. Validation and adoption
+
+Before migration freeze a representative baseline: clean PASS, known red gate with successful and exhausted remediation, fail/incomplete structured proof, stale receipt, terminal force, resume and batch/feature examples. The existing workflow comparator invokes YAML with a seeded task (`packages/app/src/workflow/pipeline-eval.ts:885-902`); measure the legacy direct skill through its actual installed invocation and reuse the comparator only for equivalent YAML workflows. Repeat on isolated matched fixtures and runner/model inputs with at least three healthy-path observations per available surface. Task 1633 owns `docs/reports/d67-verification-baseline.md` and the pinned fixture results; 1637 owns `docs/reports/d67-verification-adoption.md` with paired results. Persist inputs/tree digest, expected outcomes, actual verdicts, gate invocations, actual model calls, definition stages, elapsed time, token/cost where recorded, and artifact links. Require no false PASS, no extra healthy-path semantic dispatch, no redundant unchanged full gate, and preserved flags/outputs. Compare p50 elapsed and cost on matched runs; explain regressions or unavailable measurement before adoption. Add E2E host and subprocess fixtures, actual temporary installed adapter execution, structural/bundle validation, and task gates; feature completion owns `spur feature check D67 --verify` receipt after tasks close. Use existing budgets with explicit justification for any model query addition.
+
+## 8. Delivery sequence
+
+Freeze parity and baseline, establish reused evidence and gate operations, ship standalone graph and repair/feature transitions with compatibility integration, migrate command and batch callers, then run paired E2E validation and docs/bundle gates. Dependency-ordered tasks own exact implementation and evidence. Planning does not dispatch implementation.
+
