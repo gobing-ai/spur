@@ -8,6 +8,7 @@ import { registerFeatureListCommand } from './list';
 import { registerFeatureMoveCommand } from './move';
 import { registerFeatureRefreshCommand } from './refresh';
 import { registerFeatureShowCommand } from './show';
+import { registerFeatureStatusCommand } from './status';
 import { registerFeatureSyncCommand } from './sync';
 import { registerFeatureUpdateCommand } from './update';
 import { registerFeatureVerifyCommand } from './verify';
@@ -28,4 +29,5 @@ export function registerFeatureCommand(program: Command, context: CliContext): v
     // ── verify / handoff (script-absorption PR-5: feature-verification-steps, idea-handoff) ──
     registerFeatureVerifyCommand(feature, context);
     registerFeatureHandoffCommand(feature, context);
+    registerFeatureStatusCommand(feature, context);
 }

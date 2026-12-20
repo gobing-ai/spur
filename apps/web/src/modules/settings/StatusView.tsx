@@ -1,11 +1,11 @@
-import type { NounStatus, StatusResponse } from '@gobing-ai/spur-contracts';
+import { type NounStatus, PUBLIC_STATUS_NOUNS, type StatusResponse } from '@gobing-ai/spur-contracts';
 import { RotateCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Badge, Button, Card, CardBody, Loading } from '@/ui';
 import { api } from '../../lib/rpc-client';
 import SettingsDialog from './SettingsDialog';
 
-const ATTENTION_STATES = new Set<NounStatus['state']>(['degraded', 'missing', 'error']);
+const ATTENTION_STATES = new Set<NounStatus['state']>(['degraded', 'missing', 'error', 'unavailable']);
 
 const STATE_VARIANTS: Record<NounStatus['state'], 'success' | 'warning' | 'error' | 'ghost'> = {
     ready: 'success',
@@ -16,9 +16,24 @@ const STATE_VARIANTS: Record<NounStatus['state'], 'success' | 'warning' | 'error
     'not-applicable': 'ghost',
 };
 
-/** Count of cards that need operator attention (degraded | missing | error). */
+/** Count of cards that need operator attention (degraded | missing | error | unavailable). */
 export function attentionCount(cards: readonly NounStatus[]): number {
     return cards.filter((card) => ATTENTION_STATES.has(card.state)).length;
+}
+
+type StatusListener = (response: StatusResponse) => void;
+const listeners = new Set<StatusListener>();
+
+/** Subscribe to every settled status response so the shell badge updates from the same payload. */
+export function subscribeSettingsStatus(listener: StatusListener): () => void {
+    listeners.add(listener);
+    return () => {
+        listeners.delete(listener);
+    };
+}
+
+function publishStatus(response: StatusResponse): void {
+    for (const listener of [...listeners]) listener(response);
 }
 
 let inflight: Promise<StatusResponse> | null = null;
@@ -35,12 +50,343 @@ export function loadSettingsStatus(): Promise<StatusResponse> {
     const clear = () => {
         if (inflight === request) inflight = null;
     };
-    request.then(clear, clear);
+    request.then((response) => {
+        publishStatus(response);
+        clear();
+    }, clear);
     return request;
 }
 
 function copy(value: string): void {
     void navigator.clipboard?.writeText(value);
+}
+
+function Fact({ label, value }: { label: string; value: string }) {
+    return (
+        <div className="flex items-baseline gap-1.5 text-[11px]" data-noun-fact={label}>
+            <span className="text-spur-text-muted">{label}</span>
+            <span className="font-mono text-spur-text">{value}</span>
+        </div>
+    );
+}
+
+function EmptyDetails({ noun }: { noun: string }) {
+    return <p className="text-[11px] text-spur-text-muted italic">No noun-specific details returned ({noun}).</p>;
+}
+
+/** Noun-specific detail sections — one explicit renderer per public noun (no generic fallback). */
+function NounDetails({ card }: { card: NounStatus }) {
+    const details = card.details;
+    if (details === undefined) return <EmptyDetails noun={card.noun} />;
+    switch (card.noun) {
+        case 'agent': {
+            if (details.kind !== 'agent') return <EmptyDetails noun={card.noun} />;
+            return (
+                <div className="space-y-1.5" data-agent-details>
+                    <div className="grid grid-cols-2 gap-1">
+                        <Fact label="declared" value={String(details.declared)} />
+                        <Fact label="running" value={String(details.running)} />
+                        <Fact label="stopped" value={String(details.stopped)} />
+                        <Fact label="observed" value={details.observed} />
+                    </div>
+                    {details.agents.length > 0 && (
+                        <div className="space-y-1" data-agent-rows>
+                            {details.agents.map((row) => (
+                                <div key={row.id} className="flex items-center gap-1.5 text-[11px]">
+                                    <span className="font-mono text-spur-text">{row.id}</span>
+                                    <Badge size="sm" variant={row.status === 'running' ? 'success' : 'ghost'}>
+                                        {row.status}
+                                    </Badge>
+                                    {row.pid !== null && (
+                                        <span className="font-mono text-spur-text-muted">pid {row.pid}</span>
+                                    )}
+                                    {row.session !== null && (
+                                        <span className="font-mono text-spur-text-muted">
+                                            session {row.session.mode}
+                                            {row.session.id === undefined ? '' : `:${row.session.id}`}
+                                        </span>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+        case 'builder': {
+            if (details.kind !== 'builder') return <EmptyDetails noun={card.noun} />;
+            return (
+                <div className="grid grid-cols-2 gap-1" data-builder-details>
+                    <Fact label="branch" value={details.branch ?? '—'} />
+                    <Fact label="dirty" value={details.dirty === null ? 'unknown' : String(details.dirty)} />
+                    <Fact label="package" value={details.packageName ?? '—'} />
+                    <Fact label="version" value={details.version ?? '—'} />
+                    <Fact
+                        label="tagged at HEAD"
+                        value={details.taggedAtHead === null ? 'unknown' : String(details.taggedAtHead)}
+                    />
+                    <Fact label="ahead" value={details.ahead === null ? '—' : String(details.ahead)} />
+                    <Fact label="behind" value={details.behind === null ? '—' : String(details.behind)} />
+                    <Fact label="release readiness" value={details.releaseReadiness} />
+                </div>
+            );
+        }
+        case 'decision': {
+            if (details.kind !== 'decision') return <EmptyDetails noun={card.noun} />;
+            return (
+                <div className="space-y-1.5" data-decision-details>
+                    <div className="grid grid-cols-2 gap-1">
+                        <Fact label="decisions" value={details.decisions === null ? '—' : String(details.decisions)} />
+                        <Fact label="makers" value={details.makers === null ? '—' : String(details.makers)} />
+                        <Fact
+                            label="configured"
+                            value={details.configuredMakers === null ? '—' : String(details.configuredMakers)}
+                        />
+                        <Fact label="evidence" value={details.evidenceState} />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5" data-decision-layers>
+                        <Badge size="sm" variant="outline">
+                            project {details.catalogLayers.project}
+                        </Badge>
+                        <Badge size="sm" variant="outline">
+                            registered {details.catalogLayers.registered}
+                        </Badge>
+                        <Badge size="sm" variant="outline">
+                            shared {details.catalogLayers.shared}
+                        </Badge>
+                    </div>
+                    {details.makerRows.length > 0 && (
+                        <div className="space-y-1" data-decision-maker-rows>
+                            {details.makerRows.map((row) => (
+                                <div key={row.name} className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                    <span className="font-mono text-spur-text">{row.name}</span>
+                                    <Badge size="sm" variant={row.configured ? 'success' : 'warning'}>
+                                        {row.configured ? 'configured' : 'unconfigured'}
+                                    </Badge>
+                                    <span className="font-mono text-spur-text-muted">
+                                        samples {row.samples === null ? '—' : row.samples}
+                                    </span>
+                                    {row.acceptedRate !== null && (
+                                        <span className="font-mono text-spur-text-muted">
+                                            accepted {row.acceptedRate.toFixed(2)}
+                                        </span>
+                                    )}
+                                    {row.fallbackRate !== null && (
+                                        <span className="font-mono text-spur-text-muted">
+                                            fallback {row.fallbackRate.toFixed(2)}
+                                        </span>
+                                    )}
+                                </div>
+                            ))}
+                        </div>
+                    )}
+                    {details.decisionRows.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5" data-decision-rows>
+                            {details.decisionRows.map((row) => (
+                                <Badge key={row.id} size="sm" variant="outline" className="font-mono">
+                                    {row.id} · {row.maker}
+                                    {row.evidence === null
+                                        ? ' · evidence unavailable'
+                                        : ` · ${row.evidence.recorded} recorded`}
+                                </Badge>
+                            ))}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+        case 'feature': {
+            if (details.kind !== 'feature') return <EmptyDetails noun={card.noun} />;
+            return (
+                <div className="space-y-1.5" data-feature-details>
+                    <div className="grid grid-cols-2 gap-1">
+                        <Fact label="total" value={String(details.total)} />
+                        <Fact label="active" value={String(details.active)} />
+                        <Fact label="verifying" value={String(details.verifying)} />
+                        <Fact label="blocked" value={String(details.blocked)} />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5" data-feature-status>
+                        {Object.entries(details.byStatus).map(([status, count]) => (
+                            <Badge key={status} size="sm" variant="outline" className="font-mono">
+                                {status}: {count}
+                            </Badge>
+                        ))}
+                    </div>
+                </div>
+            );
+        }
+        case 'history': {
+            if (details.kind !== 'history') return <EmptyDetails noun={card.noun} />;
+            return (
+                <div className="space-y-1.5" data-history-details>
+                    <div className="grid grid-cols-2 gap-1">
+                        <Fact label="evidence" value={details.evidenceState} />
+                        <Fact label="last import" value={details.lastImportedAt ?? '—'} />
+                    </div>
+                    {details.sources.length > 0 ? (
+                        <div className="space-y-1" data-history-sources>
+                            {details.sources.map((source) => (
+                                <div key={source.id} className="flex items-center gap-1.5 text-[11px]">
+                                    <span className="font-mono text-spur-text">{source.id}</span>
+                                    <span className="font-mono text-spur-text-muted">
+                                        imported files {source.importedFiles === null ? '—' : source.importedFiles}
+                                    </span>
+                                </div>
+                            ))}
+                        </div>
+                    ) : (
+                        <p className="text-[11px] text-spur-text-muted">No imported history sources.</p>
+                    )}
+                </div>
+            );
+        }
+        case 'projects': {
+            if (details.kind !== 'projects') return <EmptyDetails noun={card.noun} />;
+            return (
+                <div className="space-y-1.5" data-projects-details>
+                    <div className="grid grid-cols-2 gap-1">
+                        <Fact
+                            label="registered"
+                            value={details.registered === null ? '—' : String(details.registered)}
+                        />
+                        <Fact label="local" value={details.local === null ? '—' : String(details.local)} />
+                        <Fact label="remote" value={details.remote === null ? '—' : String(details.remote)} />
+                        <Fact label="running" value={details.running === null ? '—' : String(details.running)} />
+                        <Fact label="gateway" value={details.gateway} />
+                    </div>
+                    {details.selected !== null && (
+                        <div className="text-[11px] flex flex-wrap items-center gap-1.5" data-projects-selected>
+                            <span className="font-mono text-spur-text">{details.selected.name}</span>
+                            <Badge size="sm" variant={details.selected.state === 'running' ? 'success' : 'warning'}>
+                                {details.selected.state}
+                            </Badge>
+                            {details.selected.prefix !== null && (
+                                <span className="font-mono text-spur-text-muted">/{details.selected.prefix}</span>
+                            )}
+                            {details.selected.port !== null && (
+                                <span className="font-mono text-spur-text-muted">:{details.selected.port}</span>
+                            )}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+        case 'rule': {
+            if (details.kind !== 'rule') return <EmptyDetails noun={card.noun} />;
+            return (
+                <div className="space-y-1.5" data-rule-details>
+                    <div className="grid grid-cols-2 gap-1">
+                        <Fact label="rule files" value={String(details.ruleFiles)} />
+                        <Fact label="presets" value={String(details.presets)} />
+                        <Fact label="enabled rules" value={String(details.enabledRules)} />
+                        <Fact label="evidence" value={details.evidenceState} />
+                    </div>
+                    {details.latestRun !== null && (
+                        <div className="text-[11px] flex flex-wrap items-center gap-1.5" data-rule-latest-run>
+                            <Badge size="sm" variant={details.latestRun.status === 'done' ? 'success' : 'warning'}>
+                                {details.latestRun.status}
+                            </Badge>
+                            <span className="font-mono text-spur-text-muted">
+                                {details.latestRun.findingCount} finding(s)
+                            </span>
+                            {details.latestRun.timestamp !== null && (
+                                <span className="font-mono text-spur-text-muted">{details.latestRun.timestamp}</span>
+                            )}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+        case 'self': {
+            if (details.kind !== 'self') return <EmptyDetails noun={card.noun} />;
+            return (
+                <div className="space-y-1.5" data-self-details>
+                    <div className="grid grid-cols-2 gap-1">
+                        <Fact label="overall" value={details.overallState} />
+                        <Fact
+                            label="git"
+                            value={`${details.git.branch ?? '—'}${details.git.root === null ? ' (no repository)' : details.git.dirty ? ' dirty' : ' clean'}`}
+                        />
+                    </div>
+                    <div className="space-y-1" data-self-sections>
+                        {details.sections.map((section) => (
+                            <div key={section.key} className="flex items-start gap-1.5 text-[11px]">
+                                <Badge size="sm" variant={STATE_VARIANTS[section.state]}>
+                                    {section.state}
+                                </Badge>
+                                <span className="font-mono text-spur-text">{section.key}</span>
+                                <span className="text-spur-text-muted">{section.scope}</span>
+                                {section.message !== '' && (
+                                    <span className="text-spur-text-muted truncate" title={section.message}>
+                                        {section.message}
+                                    </span>
+                                )}
+                            </div>
+                        ))}
+                    </div>
+                </div>
+            );
+        }
+        case 'task': {
+            if (details.kind !== 'task') return <EmptyDetails noun={card.noun} />;
+            return (
+                <div className="space-y-1.5" data-task-details>
+                    <div className="grid grid-cols-2 gap-1">
+                        <Fact label="total" value={String(details.total)} />
+                        <Fact label="ready" value={String(details.ready)} />
+                        <Fact label="blocked" value={String(details.blocked)} />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5" data-task-status>
+                        {Object.entries(details.byStatus).map(([status, count]) => (
+                            <Badge key={status} size="sm" variant="outline" className="font-mono">
+                                {status}: {count}
+                            </Badge>
+                        ))}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5" data-task-folders>
+                        {details.folders.map((folder) => (
+                            <Badge key={folder.label} size="sm" variant="outline" className="font-mono">
+                                {folder.label}: {folder.count}
+                            </Badge>
+                        ))}
+                    </div>
+                </div>
+            );
+        }
+        case 'workflow': {
+            if (details.kind !== 'workflow') return <EmptyDetails noun={card.noun} />;
+            return (
+                <div className="space-y-1.5" data-workflow-details>
+                    <div className="grid grid-cols-2 gap-1">
+                        <Fact label="total" value={String(details.total)} />
+                        <Fact label="valid" value={String(details.valid)} />
+                        <Fact label="invalid" value={String(details.invalid)} />
+                        <Fact label="evidence" value={details.evidenceState} />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5" data-workflow-layers>
+                        {Object.entries(details.byLayer).map(([layer, count]) => (
+                            <Badge key={layer} size="sm" variant="outline" className="font-mono">
+                                {layer}: {count}
+                            </Badge>
+                        ))}
+                    </div>
+                    {details.latestRun !== null && (
+                        <div className="text-[11px] flex flex-wrap items-center gap-1.5" data-workflow-latest-run>
+                            <span className="font-mono text-spur-text">{details.latestRun.name}</span>
+                            <Badge size="sm" variant={details.latestRun.state === 'done' ? 'success' : 'warning'}>
+                                {details.latestRun.state}
+                            </Badge>
+                            {details.latestRun.time !== null && (
+                                <span className="font-mono text-spur-text-muted">{details.latestRun.time}</span>
+                            )}
+                        </div>
+                    )}
+                </div>
+            );
+        }
+        default:
+            return <EmptyDetails noun={card.noun} />;
+    }
 }
 
 function StatusCard({ card }: { card: NounStatus }) {
@@ -54,9 +400,13 @@ function StatusCard({ card }: { card: NounStatus }) {
                         {card.state}
                     </Badge>
                 </div>
+                <div className="text-[11px] text-spur-text-muted font-mono" data-noun-scope={card.noun}>
+                    scope: {card.scope}
+                </div>
                 {card.summary !== '' && <p className="text-xs text-spur-text-muted">{card.summary}</p>}
+                <NounDetails card={card} />
                 {card.metrics.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
+                    <div className="flex flex-wrap gap-1.5" data-noun-metrics={card.noun}>
                         {card.metrics.map((metric) => (
                             <Badge
                                 key={`${card.noun}-${metric.label}`}
@@ -120,6 +470,15 @@ function StatusCard({ card }: { card: NounStatus }) {
     );
 }
 
+/** Order cards in CLI-help noun order, keeping only the ten public nouns. */
+function orderedCards(response: StatusResponse | null): NounStatus[] {
+    if (response === null) return [];
+    const byNoun = new Map(
+        response.cards.filter((card) => !card.noun.startsWith('self.')).map((card) => [card.noun, card]),
+    );
+    return PUBLIC_STATUS_NOUNS.map((noun) => byNoun.get(noun)).filter((card): card is NounStatus => card !== undefined);
+}
+
 export default function StatusView() {
     const [data, setData] = useState<StatusResponse | null>(null);
     const [loading, setLoading] = useState(true);
@@ -149,7 +508,7 @@ export default function StatusView() {
     }, [data]);
 
     const cards = useMemo(() => {
-        const all = data?.cards ?? [];
+        const all = orderedCards(data);
         return needsAttention ? all.filter((card) => ATTENTION_STATES.has(card.state)) : all;
     }, [data, needsAttention]);
 

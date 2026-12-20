@@ -24,6 +24,7 @@ shapes live in `apps/cli/src/commands/projects.ts`.
 | `remove` | — | `--host` `--json` `--json-envelope` |
 | `signals` | — | `--json` `--json-envelope` `--min-projects` `--window-days` |
 | `start` | — | `--all` `--gateway` `--json` `--json-envelope` `--port` |
+| `status` | Read-only project registry and selected-project status (never heals or rewrites entries). | `--json` `--json-envelope` |
 | `stop` | — | `--all` `--json` `--json-envelope` |
 <!-- /generated:inventory:noun:projects -->
 

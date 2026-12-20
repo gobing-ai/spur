@@ -1,7 +1,9 @@
 import type { Command } from '@commander-js/extra-typings';
-import { agentSpecsToNounStatus, FleetService } from '@gobing-ai/spur-app';
+import { collectNounStatus, FleetService } from '@gobing-ai/spur-app';
+import { bootFree } from '../../boot-free-route';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson } from '../../output';
+import { buildCliNounContext } from '../../status-runner';
 import { SHARED_OPTIONS } from '../shared-options';
 import {
     fetchServerProcesses,
@@ -24,12 +26,13 @@ async function runAgentStatus(
     const specs = await new FleetService({ ...context, openDb: () => context.getDb() }).listAgentSpecs();
     if (specs.length === 0) {
         if (opts.json) {
-            context.output.write(
-                toEnvelopeJson(
-                    { agents: [], nounStatus: agentSpecsToNounStatus(specs) },
-                    { enveloped: opts.jsonEnvelope },
-                ),
+            const nounStatus = await collectNounStatus(
+                buildCliNounContext(context, {
+                    agentSpecs: async () => specs,
+                }),
+                'agent',
             );
+            context.output.write(toEnvelopeJson({ agents: [], nounStatus }, { enveloped: opts.jsonEnvelope }));
             return 0;
         }
         context.output.write(NO_AGENT_SPECS_MESSAGE);
@@ -55,12 +58,16 @@ async function runAgentStatus(
         };
     });
     if (opts.json) {
-        context.output.write(
-            toEnvelopeJson(
-                { agents: rows, nounStatus: agentSpecsToNounStatus(specs) },
-                { enveloped: opts.jsonEnvelope },
-            ),
+        // Additive feature-O card: the shared collector observes the same live process feed the
+        // Board reads; an unreachable feed says observed: unavailable instead of inferring stopped.
+        const nounStatus = await collectNounStatus(
+            buildCliNounContext(context, {
+                agentSpecs: async () => specs,
+                agentProcesses: async () => live,
+            }),
+            'agent',
         );
+        context.output.write(toEnvelopeJson({ agents: rows, nounStatus }, { enveloped: opts.jsonEnvelope }));
         return 0;
     }
     context.output.write(
@@ -76,21 +83,24 @@ async function runAgentStatus(
 
 /** Register `spur agent status`. */
 export function registerAgentStatusCommand(agent: Command, context: CliContext): void {
-    agent
-        .command('status')
-        .description('Show agent specs with live process status and member session (requires spur self serve).')
-        .option(...SHARED_OPTIONS.json)
-        .option(...SHARED_OPTIONS.jsonEnvelope)
-        .option(
-            '--server <url>',
-            "Server API URL for live run status and member session (default: this project's registered serve, else http://localhost:3000/api)",
-        )
-        .action(async (options) => {
-            const code = await runAgentStatus(context, {
-                json: options.json,
-                jsonEnvelope: options.jsonEnvelope,
-                server: options.server,
-            });
-            context.setExitCode(code);
-        });
+    bootFree(
+        agent
+            .command('status')
+            .description('Show agent specs with live process status and member session (requires spur self serve).')
+            .option(...SHARED_OPTIONS.json)
+            .option(...SHARED_OPTIONS.jsonEnvelope)
+            .option(
+                '--server <url>',
+                "Server API URL for live run status and member session (default: this project's registered serve, else http://localhost:3000/api)",
+            )
+            .action(async (options) => {
+                const code = await runAgentStatus(context, {
+                    json: options.json,
+                    jsonEnvelope: options.jsonEnvelope,
+                    server: options.server,
+                });
+                context.setExitCode(code);
+            }),
+        'status',
+    );
 }

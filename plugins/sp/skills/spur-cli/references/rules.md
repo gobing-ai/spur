@@ -56,6 +56,7 @@ The skill's logic divides by **whether the LLM adds value**:
 
 | Operation | Backed by | Input | Output (done-when) |
 | --------- | --------- | ----- | ------------------ |
+| `status` | `spur rule status` (CLI) | `[--json] [--json-envelope]` | Read-only inventory: rule files, presets, enabled rule IDs and latest run evidence (ledger facts unavailable without a safe DB) |
 | `run` | `sp_rule_run` (MCP) — CLI fallback: `spur rule run --json` | `[--preset <name>] [--rule <id>] [--file <path>] [--fail-on <sev>] [--stop-on-first [<sev>]] [--fix-mode none\|suggest\|auto] [--dry-run] [--verbose]` | Gate to exit 0; findings interpreted, code fixed, re-run clean (the harness loop below) |
 | `validate` | `sp_rule_validate` (MCP) — CLI fallback: `spur rule validate [file-or-preset] --json` | `[file-or-preset] [--file <path>] [--preset <name>] [--kind file\|preset] [--no-schema]` | Schema + Zod verdict |
 | `list` | `sp_rule_list` (MCP) — CLI fallback: `spur rule list --json` | `[--preset <name>]` | Discovered files + source layer, or resolved rules for a preset |
@@ -136,6 +137,7 @@ surfaces candidate fixes in `--json` output without writing.
 spur rule run      [--preset <name>] [--file <path>] [--rule <id>] [--fail-on <sev>] [--stop-on-first [<sev>]] [--fix-mode <none|suggest|auto>] [--dry-run] [--verbose] [--json]
 spur rule validate [file-or-preset] [--file <path>] [--preset <name>] [--kind file|preset] [--no-schema] [--json]
 spur rule list     [--preset <name>] [--json]
+spur rule status   [--json] [--json-envelope]
 spur rule trace    [run-id] [--preset <name>] [--status done|failed] [--since <iso-date>] [--last <n>] [--json]
 spur rule check-shims          [--manifest <path>] [--json]
 spur rule check-coverage-cert  [--lcov <path>] [--json]

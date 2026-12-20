@@ -38,6 +38,32 @@ nested noun/verb tokens, and it changes no command output or exit code — it on
 startup decoration. `--json` output is therefore always JSON-first, including early config
 failures.
 
+<a id="per-noun-status-surface"></a>
+
+#### Per-noun `status` surface (feature O, 2026-12-18)
+
+All ten public nouns (`agent`, `builder`, `decision`, `feature`, `history`, `projects`, `rule`, `self`,
+`task`, `workflow`) expose exactly one read-only `status` leaf. The seven added leaves
+(`builder|feature|history|projects|rule|task|workflow status`) accept only the shared `--json` /
+`--json-envelope` flags, register `bootFree(..., 'status')`, and never create or migrate the project
+database or mutate the tree, registry or repository. Human output prints the report heading, summary,
+typed noun details and diagnostics; raw JSON is `{ "nounStatus": NounStatus }` (envelope opt-in).
+
+`NounStatus` v1 stays additive: `details` is discriminated by `kind: StatusNoun` with typed fields
+per noun (see [board-settings-tabview](board-settings-tabview.md) §3.3); counts/timestamps are `null`
+when the owning source is unavailable and `evidenceState: available|empty|unavailable` marks
+ledger-bearing details. Collection runs under one shared 5 s deadline; absent/unreadable/timed-out
+sources report `unavailable`/`missing`/`error` instead of fabricated zeros, and `partial` is true when
+any evidence is unavailable.
+
+`spur agent status --json`, `spur decision status --json` and `spur self status --json` keep their
+legacy fields, flags and exit semantics and add `nounStatus`; `self status` keeps `nounStatuses` (old
+`self.*` envelopes). When the same project has a registered live local backend, CLI status prefers
+the backend's typed `/project/settings/status` card for identical Board evidence; offline it degrades
+ledger facts to explicit `unavailable`. New leaves exit 0 for ready/degraded/missing/not-applicable and
+1 for unavailable/error while still emitting JSON. Credential values are redacted at both boundaries;
+auth reference names remain visible.
+
 <a id="10-cli-grammar"></a>
 
 ### 1.0 CLI grammar

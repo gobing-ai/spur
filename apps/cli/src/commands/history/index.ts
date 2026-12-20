@@ -6,6 +6,7 @@ import { registerHistoryDailyCommand } from './daily';
 import { registerHistoryImportCommand } from './import';
 import { registerHistoryReportCommand } from './report';
 import { registerHistoryResetCommand } from './reset';
+import { registerHistoryStatusCommand } from './status';
 import { registerHistorySummaryCommand } from './summary';
 import { registerHistoryTimelineCommand } from './timeline';
 
@@ -24,4 +25,5 @@ export function registerHistoryCommand(program: Command, context: CliContext): v
     registerHistoryAnatomyCommand(noun, context);
     registerHistoryTimelineCommand(noun, context);
     registerHistorySummaryCommand(noun, context);
+    registerHistoryStatusCommand(noun, context);
 }

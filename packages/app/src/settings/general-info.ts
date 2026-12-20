@@ -39,6 +39,8 @@ export interface GeneralInfoContext {
     version?: string | null;
     config?: SpurConfig | null;
     credentialNames?: readonly string[];
+    /** Resolved server database target (path, `:memory:` or a non-file URI). Falls back to env/default. */
+    databaseTarget?: string | null;
 }
 
 /** Probe budget: 2 s per tool, 5 s overall (A86 1625 R4). */
@@ -210,6 +212,19 @@ export function collectEnvVars(
     });
 }
 
+/** Classify the effective database target: filesystem path, in-memory, or a safe non-file kind. */
+function databaseTargetOf(ctx: GeneralInfoContext): { runtime: string; path: string | null } {
+    const target = ctx.databaseTarget ?? ctx.env[SPUR_ENV_VARS.databaseUrl] ?? '.spur/spur.db';
+    if (target === ':memory:') return { runtime: 'in-memory', path: null };
+    const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(target);
+    if (scheme !== null && scheme[1] !== undefined && scheme[1].length > 1) {
+        // Never surface the URL: it can carry credentials.
+        return { runtime: `${scheme[1].toLowerCase()} (non-file)`, path: null };
+    }
+    const path = resolve(ctx.cwd, target);
+    return { runtime: path, path };
+}
+
 function collectRuntime(ctx: GeneralInfoContext): GeneralField[] {
     const bunVersion = process.versions.bun ?? process.versions.node ?? 'unknown';
     return [
@@ -217,6 +232,7 @@ function collectRuntime(ctx: GeneralInfoContext): GeneralField[] {
         { label: 'Install mode', value: installationProvenance(process.argv[1] ?? null) },
         { label: 'Runtime', value: `bun ${bunVersion}` },
         { label: 'Backend started', value: new Date(Date.now() - process.uptime() * 1000).toISOString() },
+        { label: 'Database target', value: databaseTargetOf(ctx).runtime },
     ];
 }
 
@@ -225,8 +241,13 @@ async function collectPaths(ctx: GeneralInfoContext): Promise<NonNullable<Genera
     const config = ctx.config ?? null;
     type PathRow = Omit<NonNullable<GeneralResponse['paths']>[number], 'exists'>;
     const rows: PathRow[] = [];
+    const seen = new Set<string>();
     const add = (label: string, path: string, scope: PathRow['scope']) => {
-        rows.push({ label, path: resolve(ctx.cwd, path), scope });
+        const resolved = resolve(ctx.cwd, path);
+        const key = `${label}|${scope}|${resolved}`;
+        if (seen.has(key)) return;
+        seen.add(key);
+        rows.push({ label, path: resolved, scope });
     };
     const global = join(ctx.env.HOME ?? ctx.env.USERPROFILE ?? homedir(), '.config', 'spur');
     add('Global config', join(global, 'config.yaml'), 'global');
@@ -241,7 +262,8 @@ async function collectPaths(ctx: GeneralInfoContext): Promise<NonNullable<Genera
     }
     add('Project root', ctx.cwd, 'project');
     add('Project config', '.spur/config.yaml', 'project');
-    add('Project database', ctx.env[SPUR_ENV_VARS.databaseUrl] ?? '.spur/spur.db', 'project');
+    const database = databaseTargetOf(ctx);
+    if (database.path !== null) add('Project database', database.path, 'project');
     add('Run artifacts', '.spur/run', 'project');
     add('Agent specs', '.spur/agents', 'project');
     add('Active tasks', config?.tasks?.active ?? 'docs/tasks', 'project');

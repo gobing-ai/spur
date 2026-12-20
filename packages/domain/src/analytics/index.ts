@@ -80,6 +80,7 @@ export {
     type DailyTokenRow,
     type DriftRow,
     dailyTokenMatrix,
+    distinctSourceFileCounts,
     drift,
     type HistoryBucket,
     type HistoryDimension,

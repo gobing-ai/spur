@@ -27,8 +27,10 @@ import {
 } from '@gobing-ai/spur-config/loader';
 import { createMigratedDb, type DbAdapter, type ProjectStrategy, ProjectStrategyDao } from '@gobing-ai/spur-domain';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
+import { bootFree } from '../boot-free-route';
 import type { CliContext } from '../context';
-import { toEnvelopeJson } from '../output';
+import { toEnvelopeJson, writeJsonError } from '../output';
+import { collectCliNounStatus, renderNounStatusHuman } from '../status-runner';
 import { resolveDaemonDeps } from './self/shared';
 import { SHARED_OPTIONS } from './shared-options';
 
@@ -877,6 +879,31 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
                 } else {
                     context.output.error(`Error: ${message}`);
                 }
+                context.setExitCode(1);
+            }
+        });
+
+    // Feature O: read-only registry/project status (never list(), which heals entries).
+    bootFree(projectsCmd.command('status'), 'status')
+        .summary('Read-only project registry and selected-project status')
+        .description('Read-only project registry and selected-project status (never heals or rewrites entries).')
+        .option(...SHARED_OPTIONS.json)
+        .option(...SHARED_OPTIONS.jsonEnvelope)
+        .action(async (options) => {
+            try {
+                const card = await collectCliNounStatus(context, 'projects');
+                if (options.json === true) {
+                    context.output.write(
+                        toEnvelopeJson({ nounStatus: card }, { enveloped: options.jsonEnvelope === true }),
+                    );
+                } else {
+                    context.output.write(renderNounStatusHuman(card));
+                }
+                context.setExitCode(card.state === 'unavailable' || card.state === 'error' ? 1 : 0);
+            } catch (error) {
+                const message = error instanceof Error ? error.message : String(error);
+                if (options.json === true) writeJsonError(context.output, options, message);
+                else context.output.error(message);
                 context.setExitCode(1);
             }
         });

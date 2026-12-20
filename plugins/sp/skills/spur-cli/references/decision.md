@@ -136,6 +136,11 @@ The default `status` output separates four marks per maker and per decision
 | recorded | `RECORDED` / `ACCEPTED` / `LAST SEEN` | the recorded `decision.end` ledger, matched on `(decisionId, maker)` |
 | proven | `PROBE` (only with `--probe`) | one live liveness decision per maker |
 
+`decision status --json` also carries the shared feature-O `nounStatus` card (same typed decisions,
+makers, catalog layers and evidence fields the Board renders). Offline without a safe database it
+reports `evidenceState: unavailable` with null counts and never opens/migrates the DB; `--probe` and
+`--reliability` keep their existing explicit semantics.
+
 `RECORDED` with `ACCEPTED 0` is the state that reads as healthy everywhere else: the maker is
 registered and configured but has never once succeeded. `--probe` is the only path that calls a
 maker, is bounded per driver, writes no decision log row and emits no event (`--probe` with

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { PUBLIC_STATUS_NOUNS } from '@gobing-ai/spur-contracts';
 import { createCliContext } from '../../src/context';
 import { buildProgram } from '../../src/index';
 import type { CommandOutput } from '../../src/output';
@@ -19,13 +20,26 @@ function commandPaths(root: CommandNode, prefix: string[] = []): string[] {
     return out;
 }
 
-describe('status command surface (1626 R7)', () => {
-    test('no new status subcommand is registered', () => {
+describe('status command surface (feature O R1)', () => {
+    test('exactly the ten public nouns own a status leaf', () => {
         const output: CommandOutput = { write: () => {}, error: () => {} };
         const program = buildProgram(createCliContext({ output }), output);
         const statusPaths = commandPaths(program as unknown as CommandNode)
             .filter((path) => path.split(' ').includes('status'))
             .sort();
-        expect(statusPaths).toEqual(['agent status', 'decision status', 'self status']);
+        expect(statusPaths).toEqual([
+            'agent status',
+            'builder status',
+            'decision status',
+            'feature status',
+            'history status',
+            'projects status',
+            'rule status',
+            'self status',
+            'task status',
+            'workflow status',
+        ]);
+        const publicLeaves = statusPaths.map((path) => path.split(' ')[0]);
+        expect(publicLeaves).toEqual([...PUBLIC_STATUS_NOUNS].sort());
     });
 });

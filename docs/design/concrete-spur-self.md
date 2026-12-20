@@ -20,7 +20,7 @@ The outcome is coherent machine setup, consolidated read-only status and gradual
 
 - self registration delegates to shared init, migrate and status builders: apps/cli/src/commands/self/index.ts.
 - status currently projects project/Git/spec/decision readiness: apps/cli/src/commands/status.ts.
-- agent and decision register status; decision status includes maker/catalog details beyond self's current decisionMaker field. Other nouns do not gain invented status verbs.
+- agent and decision register status; decision status includes maker/catalog details beyond self's current decisionMaker field. (Point-in-time baseline: feature O, task 1631, later authorized the seven remaining public nouns to expose read-only status leaves over the shared app collectors; self keeps `nounStatuses` plus one consolidated `nounStatus`.)
 - init has explicit opt-in global adoption and backup; migrate --check treats an absent DB as absent without creating it: apps/cli/src/commands/{init,migrate}.ts.
 - scripts/install.sh verifies before atomic binary replacement but calls hidden init with swallowed failure, then best-effort zg/a2a installation.
 - scripts/spur-dev.ts is a mixed dispatcher; root and workspace package scripts use it. Build helpers bind paths to import.meta.url and patch compile-time imports, so moving files without rebasing roots breaks them.

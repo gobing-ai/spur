@@ -14,6 +14,7 @@ import { registerWorkflowProgressCommand } from './progress';
 import { registerWorkflowPromoteCommand } from './promote';
 import { registerWorkflowRunCommand } from './run';
 import { registerWorkflowShowCommand } from './show';
+import { registerWorkflowStatusCommand } from './status';
 import { registerWorkflowSummaryCommand } from './summary';
 import { registerWorkflowTraceCommand } from './trace';
 import { registerWorkflowValidateCommand } from './validate';
@@ -41,6 +42,7 @@ export function registerWorkflowCommand(program: Command, context: CliContext): 
     registerWorkflowCostCommand(workflow, context);
     // I622 1491: the RSI proposal queue and Self-Improvement Memory verbs.
     registerWorkflowEvolutionCommand(workflow, context);
+    registerWorkflowStatusCommand(workflow, context);
 }
 
 export { waitForResumeClaim } from './continue';

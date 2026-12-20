@@ -9,6 +9,7 @@
 | `add <path>` | Register a project root (`--name` sets the display name, `--port` pins the bind port) |
 | `remove <target>` | Remove a project by display name or path (`--host` scopes to one host's entry) |
 | `list` | List registered projects |
+| `status` | Read-only readiness report: registered/local/remote/running counts and the selected project |
 | `start [target]` | Start a project's server (`--port <n>` to bind explicitly, `--all` for every local entry) |
 | `stop [target]` | Stop a project's server (`--all` for every local entry; remote entries are refused or skipped) |
 | `signals` | Aggregate anonymized failure signatures across registered local projects |
@@ -48,6 +49,19 @@ spur projects remove [options] <target>
 |---|---|
 | `--host <host>` | Remove only the entry registered for this host; a path can be registered for a remote host and for `localhost` |
 | `--json` | Output JSON response |
+
+## spur projects status
+
+```
+spur projects status [options]
+```
+
+| Flag | Description |
+|---|---|
+| `--json` | Output JSON status report |
+
+Read-only readiness report: registered, local, remote and running project counts, gateway state and
+the selected project. It never mutates the registry or starts a server.
 
 ## spur projects list
 

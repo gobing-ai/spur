@@ -44,6 +44,11 @@ export interface CliContext {
     output: CommandOutput;
     getDb(): Promise<DbAdapter>;
     /**
+     * Already-open adapter explicitly injected by a test/programmatic caller. Status reads use
+     * this when present; they never call `getDb()` themselves (that would open/migrate a file).
+     */
+    injectedDb?: DbAdapter;
+    /**
      * Validated `agent` config block (executors + phase map) from the project
      * config, when present. Threaded into every {@link agentService} construction
      * so phase-aware `--agent auto` works (task 0126 / 0370).
@@ -159,6 +164,7 @@ export function createCliContext(options: {
         setExitCode: options.setExitCode ?? noopSetExitCode,
         output: options.output,
         getDb,
+        ...(options.db !== undefined ? { injectedDb: options.db } : {}),
         loadAgentConfig: (projectRoot: string) => loadAgentConfig(projectRoot),
         ...(options.loadAgentConfigStrict !== undefined
             ? { loadAgentConfigStrict: options.loadAgentConfigStrict }

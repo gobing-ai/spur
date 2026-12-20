@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import type { Command } from '@commander-js/extra-typings';
 import {
-    collectNounStatuses,
+    collectLegacySelfNounStatuses,
     collectSelfStatus,
     FleetService,
     getDecisionService,
@@ -17,6 +17,7 @@ import { type CliContext, resolveDatabaseUrl } from '../../context';
 import { CommandError } from '../../errors';
 import { gitContext } from '../../git-context';
 import { toEnvelopeJson, writeJsonError } from '../../output';
+import { collectCliNounStatus } from '../../status-runner';
 import { readDaemonStatusOrNull } from '../self/shared';
 import { SHARED_OPTIONS } from '../shared-options';
 
@@ -64,42 +65,42 @@ async function runStatusCore(
     // aggregate (never inside its nine sections) so `spur self status` answers "is the gateway
     // daemon on?" without a second command. Read-only; skipped off macOS where it cannot exist.
     const daemon = await readDaemonStatusOrNull();
-    const nounStatuses = (
-        await collectNounStatuses({
-            cwd: context.cwd,
-            env: context.env,
-            config: context.spurConfig ?? null,
-            version: CLI_CONFIG.binaryVersion,
-            selfStatus: async () => aggregate,
-            agentSpecs: async () => new FleetService({ ...context, openDb: () => context.getDb() }).listAgentSpecs(),
-            // Same readiness read as `spur decision status` and the Board, but only against an
-            // existing project DB: self status never creates files. A missing DB or read failure
-            // stays contained to this card (unavailable + partial) by the collector's race.
-            decisionReadiness: async () => {
-                const dbUrl = resolveDatabaseUrl(context.cwd, context.env);
-                if (dbUrl !== IN_MEMORY_DATABASE_URL && !(await context.fs.exists(dbUrl))) {
-                    throw new Error('no project database yet; run `spur decision status --json`');
-                }
-                return readDecisionStatusReadiness(
-                    new SystemEventDao(await context.getDb()),
-                    (
-                        await getDecisionService(
-                            context.spurConfig ?? null,
-                            context.cwd,
-                            undefined,
-                            EMBEDDED_SPUR_SCHEMAS,
-                        )
-                    ).status(),
-                    context.spurConfig?.decisions?.outcomeMap,
-                );
-            },
-        })
-    ).cards;
+    const decisionReadiness = async () => {
+        const dbUrl = resolveDatabaseUrl(context.cwd, context.env);
+        if (dbUrl !== IN_MEMORY_DATABASE_URL && !(await context.fs.exists(dbUrl))) {
+            throw new Error('no project database yet; run `spur decision status --json`');
+        }
+        return readDecisionStatusReadiness(
+            new SystemEventDao(await context.getDb()),
+            (
+                await getDecisionService(context.spurConfig ?? null, context.cwd, undefined, EMBEDDED_SPUR_SCHEMAS)
+            ).status(),
+            context.spurConfig?.decisions?.outcomeMap,
+        );
+    };
+    // Legacy `nounStatuses` keeps the old self.* subsection envelopes; it runs only those legacy
+    // readers, never the ten public collectors.
+    const nounStatuses = await collectLegacySelfNounStatuses({
+        cwd: context.cwd,
+        env: context.env,
+        config: context.spurConfig ?? null,
+        version: CLI_CONFIG.binaryVersion,
+        selfStatus: async () => aggregate,
+        agentSpecs: async () => new FleetService({ ...context, openDb: () => context.getDb() }).listAgentSpecs(),
+        decisionReadiness,
+    });
+    // Additive feature-O consolidated self report: one card, shared with the Board.
+    const nounStatus = await collectCliNounStatus(context, 'self', {
+        selfStatus: async () => aggregate,
+        git: aggregate.git,
+        daemon: async () => daemon,
+    });
     const status = {
         ...aggregate,
         ...(target === undefined ? {} : { target }),
         ...(daemon === null ? {} : { daemon }),
         nounStatuses,
+        nounStatus,
     };
 
     if (options.json === true) {

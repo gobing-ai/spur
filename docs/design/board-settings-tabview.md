@@ -28,7 +28,7 @@ built from `docs/prototypes/settings-refactor/src/`. **Workflows keeps its produ
 (Mermaid diagram + syntax-highlighted YAML, `workflows-reading-surface.md`); the prototype's
 Workflows retains its production view. First-round operator feedback (task 1630) restores the Config viewer, revises General and Decisions, and places Agent Fleet immediately after Agent Roles.
 
-Out of scope: new `status` verbs for other nouns (follow-up feature **O**); moving the existing
+Delivered by feature **O** (task 1631): the seven remaining public noun `status` verbs and the ten dedicated Status cards; moving the existing
 health-module `/project/configs` and `/project/workflows` handlers onto `implement(contract)`
 (follow-up feature **R**); any Board mutation of config, catalogs or env.
 
@@ -39,7 +39,7 @@ health-module `/project/configs` and `/project/workflows` handlers onto `impleme
 | Settings tabs are a `tabs.tsx` registry; the active tab is the path segment, unknown → default | `SETTINGS_TABS` (`apps/web/src/modules/settings/tabs.tsx`), `useSettingsTab.ts` |
 | No Settings tab state is persisted (layout state does not key on Settings tab ids) | `apps/web/src/lib/layout-state.ts` |
 | Tabs are append-only: never reorder or rename without a migration | `DESIGN.md` § Append-only tabs |
-| Only self/agent/decision own a status reader; "other nouns do not gain invented status verbs" | `docs/design/concrete-spur-self.md:23` |
+| All ten public nouns expose a read-only status leaf and one shared app collector (feature O, task 1631); originally only self/agent/decision did | `packages/app/src/settings/noun-status.ts`, `docs/design/concrete-spur-self.md` |
 | Self readiness is ten typed sections with a 5 s deadline, never mutating | `packages/app/src/services/self-status.ts:28,51,356` |
 | Dependencies are resolved on PATH without executing them (no versions today) | `self-status.ts:110-127` |
 | Decision readiness and catalog resolution are pure app readers | `packages/app/src/decision/decision-status-readiness.ts:213`, `decision-catalog-resolver.ts:125` |
@@ -69,8 +69,9 @@ no new dependencies; secrets never leave the server.
 | `workflows` | Workflows | `WorkflowsView` (unchanged) | unchanged |
 
 `DEFAULT_SETTINGS_TAB` stays `general`. While the Status probe reports cards in state
-`degraded | missing | error`, `SettingsShell` appends ` · <count>` to the Status tab label
-(`attentionCount`). Keyboard: the shared `ModuleTabs` strip owns ArrowLeft / ArrowRight / Home /
+`degraded | missing | error | unavailable`, `SettingsShell` appends ` · <count>` to the Status tab label
+(`attentionCount`), refreshed from the same response. The Status tab shows exactly ten dedicated noun
+cards in CLI-help order (`PUBLIC_STATUS_NOUNS`); no `self.*` cards and no path inventory duplicate. Keyboard: the shared `ModuleTabs` strip owns ArrowLeft / ArrowRight / Home /
 End roving focus.
 
 **Migration (append-only exception).** This change renames the meaning of `general` and reorders
@@ -87,9 +88,11 @@ Config (see §5).
 
 ```ts
 // One readiness card. Shared by the CLI --json output and the Board.
+// PUBLIC_STATUS_NOUNS = agent | builder | decision | feature | history | projects | rule | self | task | workflow.
+// `noun` stays a string so legacy self.* subsection envelopes remain parseable.
 export const nounStatusSchema = z.object({
     schemaVersion: z.literal(1),
-    noun: z.string(),                    // 'self.gateway', 'agent', 'decision', …
+    noun: z.string(),                    // ten public nouns, or legacy 'self.*' subsections
     title: z.string(),
     command: z.string(),                 // 'spur decision status --json'
     scope: z.enum(['machine', 'project', 'both']),
@@ -97,6 +100,7 @@ export const nounStatusSchema = z.object({
     summary: z.string(),
     metrics: z.array(z.object({ label: z.string(), value: z.string(),
         tone: z.enum(['neutral', 'success', 'warning', 'error', 'info']).default('neutral') })),
+    details: nounStatusDetailsSchema.optional(), // discriminated by kind: StatusNoun
     remedy: z.object({ command: z.string(), note: z.string().optional() }).nullable(),
     link: z.string().nullable(),         // Board route, e.g. '/board/settings/agents'
     source: z.string(),
@@ -107,7 +111,7 @@ export const nounStatusSchema = z.object({
 | Procedure | Route | Output |
 | --- | --- | --- |
 | `settings.general` | `GET /project/settings/general` | `{ runtime: Field[], paths?: PathRow[], dependencies: Dependency[], envVars: EnvVar[] }` |
-| `settings.status` | `GET /project/settings/status` | `{ cards: NounStatus[], generatedAt, partial: boolean }` |
+| `settings.status` | `GET /project/settings/status` | `{ cards: NounStatus[], generatedAt, partial: boolean, projectId?: string }` (ten public cards; `partial` true on any unavailable/error evidence) |
 | `settings.effectiveConfig` | `GET /project/settings/config/effective` | `{ rows: { key, value, layer: 'default'\|'global'\|'project'\|'env', envVar?: string }[] }` |
 | `settings.decisions` | `GET /project/settings/decisions` | `{ files: CatalogFile[], loadErrors, duplicateIds }` |
 | `settings.decisionReliability` | `GET /project/settings/decisions/{id}/reliability` | `{ samples, acceptedRate, fallbackRate, p50Ms } \| { samples: 0 }` |
@@ -121,18 +125,28 @@ export const nounStatusSchema = z.object({
 One module per tab, each a plain async function with injected deps; the server and CLI call the same
 function.
 
-- `noun-status.ts` — pure mappers `selfSectionToNounStatus(id, section)`,
-  `agentSpecsToNounStatus(specs)`, `decisionReadinessToNounStatus(readiness)`; and
-  `collectNounStatuses(ctx)` which runs `collectSelfStatus`, the FleetService snapshot and
-  `readDecisionStatusReadiness` in parallel under the existing 5 s deadline. A collector that misses
-  the deadline yields its card with `state: 'unavailable'`, never a dropped card (`partial: true`).
-  Self sections map one card each except `agents`/`decisions`, which are replaced by the richer
-  agent/decision cards. Link map: agent → `/board/settings/agents`, decision →
-  `/board/settings/decisions`, workflows → `/board/settings/workflows`, projects → `/board/projects`,
-  others `null`.
-- **CLI parity (additive, no new verbs):** `spur self status --json` adds `nounStatuses: NounStatus[]`;
-  `spur agent status --json` and `spur decision status --json` each add `nounStatus: NounStatus`.
-  Existing keys are untouched.
+- `noun-status.ts` — `collectNounStatus(ctx, noun, opts?)` and `collectNounStatuses(ctx, opts?)`
+  aggregate exactly ten public reports in `PUBLIC_STATUS_NOUNS` order. Each noun has one read-only
+  collector over shared source adapters (`gitContext`, config/planning folder resolvers, FleetService
+  specs + process observer, decision readiness, registry peek/liveness, workflow/rule catalogs,
+  bounded history checkpoint reader) under one shared 5 s wall-clock deadline (`raceSource`). Absent,
+  unreadable, malformed or timed-out sources report `unavailable`/`missing`/`error` truthfully and
+  never fabricated zeros; a valid empty catalog is `not-applicable`/`missing` as documented per noun.
+  Every card carries typed `details` (discriminated by `kind: StatusNoun`); ledger-bearing details
+  carry `evidenceState: available | empty | unavailable` and null counts/timestamps when unavailable.
+  `collectLegacySelfNounStatuses` keeps the old `self.*` subsection envelopes for `self status` only.
+  Link map reuses existing Board routes only: agent → `/board/settings/agents`, decision →
+  `/board/settings/decisions`, feature → `/board/features`, history → `/board/history`, projects →
+  `/board/projects`, self → `/board/settings/general`, task → `/board/tasks`, workflow →
+  `/board/settings/workflows`.
+- **CLI parity (additive):** all ten public nouns add `nounStatus: NounStatus` to their `--json`
+  output; `spur self status --json` keeps `nounStatuses: NounStatus[]` and its existing keys;
+  `spur agent status --json` and `spur decision status --json` keep their existing fields and flags.
+  The seven new status leaves (builder, feature, history, projects, rule, task, workflow) are
+  boot-free, read-only and never open/migrate a database. When the same project has a registered
+  live backend, CLI status prefers its typed `/project/settings/status` card for identical evidence;
+  offline it degrades ledger facts to explicit `unavailable` and never creates a DB. Credential
+  values are redacted at both transport boundaries while reference names stay visible.
 - `general-info.ts` — runtime fields from the self `installation`/`gateway` sections + project db
   stat; dependencies from the self `dependencies` section plus `probeToolVersions(tools, deadline)`:
   runs `<tool> --version` with a 2 s per-tool and 5 s total deadline, parses the first semver,

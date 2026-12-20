@@ -30,6 +30,7 @@ what* or *how to write a scenario*, this skill.
 | `move` | — | `--dry-run` `--folder` `--json` `--json-envelope` `--parent` |
 | `refresh` | `sp_feature_refresh` (MCP) — CLI fallback: `spur feature refresh --json` | `--all` `--feature` `--folder` `--json` `--json-envelope` |
 | `show` | `sp_feature_show` (MCP) — CLI fallback: `spur feature show <id> --json` | `--folder` `--json` `--json-envelope` |
+| `status` | Read-only feature catalog readiness (read-only; never creates or migrates the project database). | `--json` `--json-envelope` |
 | `sync` | `sp_feature_sync` (MCP) — CLI fallback: `spur feature sync [id] --json` | `--all` `--dry-run` `--folder` `--force` `--json` `--json-envelope` |
 | `update` | `sp_feature_update`, `sp_feature_transition` (MCP) — CLI fallback: `spur feature update <id> [status] --json` | `--field` `--folder` `--from-file` `--json` `--json-envelope` `--section` `--value` |
 | `verify` | *Plumbing (hidden).* DEPRECATED: use `spur feature check <id> --verify` instead. Retained for one release as an alias. Runs the selected feature-verification definition’s command once (or --cmd) and writes the run-scoped + feature-latest receipts and .spur/run/<runId>-feature-verification.status. Exit: 0 after a completed pass (PASS or FAIL); 1 when the pass could not run. Without --run-id the pass opens and finalizes its own feature-lifecycle run row. Flags fall back to the workflow env names: featureId, __runId. | `--cmd` `--run-id` |

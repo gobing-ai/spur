@@ -11,8 +11,8 @@ import {
     type DecisionStatusReadiness,
     decisionCorrelationFromVars,
     decisionLogSink,
-    decisionReadinessToNounStatus,
     decisionReliability,
+    decisionStatusReadiness,
     emitDecisionRejected,
     getDecisionService,
     probeDecisionMakers,
@@ -26,12 +26,14 @@ import {
     UnknownDecisionError,
     UnknownDecisionInvocationError,
 } from '@gobing-ai/spur-app';
-import { getEnvVars } from '@gobing-ai/spur-config';
+import { getEnvVars, IN_MEMORY_DATABASE_URL } from '@gobing-ai/spur-config';
 import { SystemEventDao } from '@gobing-ai/spur-domain';
 import { EventBus } from '@gobing-ai/ts-infra';
+import { bootFree } from '../boot-free-route';
 import { EMBEDDED_SPUR_SCHEMAS } from '../config/embedded-schemas';
-import type { CliContext } from '../context';
+import { type CliContext, resolveDatabaseUrl } from '../context';
 import { toEnvelopeJson, toJson, writeJsonError } from '../output';
+import { collectCliNounStatus } from '../status-runner';
 import { attachSystemEventLedger } from '../system-event-ledger';
 import { SHARED_OPTIONS } from './shared-options';
 
@@ -355,139 +357,163 @@ export function registerDecisionCommand(program: Command, context: CliContext): 
             }
         });
 
-    noun.command('status')
-        .summary('catalog and maker-config readiness report')
-        .description(
-            [
-                'Readiness report in labelled sections: one status line, then errors, the',
-                'makers with their registration, configuration source, served decisions and',
-                'recorded evidence, the served decisions with their effective maker and',
-                'evidence, and the catalog layer counts.',
-                '',
-                'Three marks stay separate per row: registered (the registry holds the',
-                'maker), configured (a config key names it), and recorded (the ledger holds',
-                'outcomes). A maker can be registered and configured and still have never',
-                'succeeded: that is what the recorded/accepted counts show.',
-                '',
-                'With --probe, each distinct registered effective maker is asked one',
-                'liveness decision (maker-liveness) through the real resolution, validation',
-                'and fallback seam, and reports whether it answered. A failing probe never',
-                'changes the exit code, writes no decision_logs row and emits no decision',
-                'event, so recorded evidence stays uncontaminated. Without --probe no maker',
-                'is constructed.',
-                '',
-                'With --reliability, reports recorded decision outcomes per decision',
-                'and maker from the `decision.end` ledger instead (task 1096): samples,',
-                'acceptedRate, fallbacks by reason, medianConfidence, p50/p95 durationMs',
-                'and firstSeen/lastSeen. Catalog ids with no recorded rows report',
-                "evidence: 'none'. Reads recorded rows only and never calls a maker.",
-                '',
-                'Exits 0 when clean; exits 1 on any catalog or maker-config error.',
-            ].join('\n'),
-        )
-        .option('--reliability', 'report recorded decision outcomes per decision and maker from the ledger')
-        .option('--probe', 'ask one liveness decision of each distinct registered effective maker')
-        .option('--since <iso>', 'with --reliability: only rows at or after this ISO timestamp')
-        .option(...SHARED_OPTIONS.json)
-        .option(...SHARED_OPTIONS.jsonEnvelope)
-        .action(async (options) => {
-            try {
-                const service = await getDecisionService(
-                    context.spurConfig ?? null,
-                    context.cwd,
-                    undefined,
-                    EMBEDDED_SPUR_SCHEMAS,
-                );
-                // Refused before the reliability branch returns and before any maker call.
-                if (options.probe === true && options.reliability === true) {
-                    throw new Error('--probe and --reliability cannot be combined: run one report at a time');
-                }
-                if (options.reliability === true) {
-                    if (options.since !== undefined && Number.isNaN(Date.parse(options.since))) {
-                        throw new Error(`invalid --since "${options.since}": expected an ISO timestamp`);
-                    }
-                    const dao = new SystemEventDao(await context.getDb());
-                    const outcomeMap = context.spurConfig?.decisions?.outcomeMap;
-                    const report = await decisionReliability(dao, {
-                        ...(options.since !== undefined ? { since: options.since } : {}),
-                        catalog: service.status().perDecision.map((row) => ({
-                            decisionId: row.id,
-                            maker: row.maker,
-                        })),
-                        // 1263 R5: what "right" means for each decision comes from config.
-                        ...(outcomeMap !== undefined ? { outcomeMap } : {}),
-                    });
-                    // 1560 R4: the window rides beside the unchanged {generatedAt, groups} report, so a
-                    // reader can tell retained history from a filtered slice without new group keys.
-                    const withWindow = {
-                        ...report,
-                        evidenceWindow: { since: options.since ?? null, basis: 'retained-ledger' as const },
-                    };
-                    if (options.json === true) {
-                        context.output.write(toEnvelopeJson(withWindow, { enveloped: options.jsonEnvelope === true }));
-                    } else {
-                        for (const group of report.groups) {
-                            context.output.write(
-                                [
-                                    group.decisionId,
-                                    group.maker,
-                                    group.evidence,
-                                    String(group.samples),
-                                    group.acceptedRate.toFixed(4),
-                                    toJson(group.fallbacks),
-                                    group.medianConfidence === null ? '-' : String(group.medianConfidence),
-                                    group.p50DurationMs === null ? '-' : String(group.p50DurationMs),
-                                    group.p95DurationMs === null ? '-' : String(group.p95DurationMs),
-                                    group.firstSeen ?? '-',
-                                    group.lastSeen ?? '-',
-                                    toJson(group.outcomes),
-                                    group.accuracy === null ? '-' : group.accuracy.toFixed(4),
-                                    group.fallbackAccuracy === null ? '-' : group.fallbackAccuracy.toFixed(4),
-                                ].join('\t'),
-                            );
-                        }
-                    }
-                    return;
-                }
-                if (options.since !== undefined) {
-                    throw new Error('--since is only valid together with --reliability');
-                }
-                const status: DecisionStatus = service.status();
-                const readiness: DecisionStatusReadiness = await readDecisionStatusReadiness(
-                    new SystemEventDao(await context.getDb()),
-                    status,
-                    context.spurConfig?.decisions?.outcomeMap,
-                );
-                if (options.probe === true) {
-                    // Progress goes to stderr: stdout stays the report (and, with --json, one
-                    // parseable document). A probe is opted into and bounded per driver, but a
-                    // cold local model can still take its full budget per maker.
-                    readiness.probes = await probeDecisionMakers(service, status, {
-                        onResult: (result) => context.output.error(`probing ${result.maker}: ${renderProbe(result)}`),
-                    });
-                }
-                if (options.json === true) {
-                    context.output.write(
-                        toEnvelopeJson(
-                            {
-                                ...status,
-                                perDecision: readiness.perDecision,
-                                makers: readiness.makers,
-                                evidenceWindow: readiness.evidenceWindow,
-                                nounStatus: decisionReadinessToNounStatus(readiness),
-                                ...(readiness.probes !== undefined ? { probes: readiness.probes } : {}),
-                            },
-                            { enveloped: options.jsonEnvelope === true },
-                        ),
+    bootFree(
+        noun
+            .command('status')
+            .summary('catalog and maker-config readiness report')
+            .description(
+                [
+                    'Readiness report in labelled sections: one status line, then errors, the',
+                    'makers with their registration, configuration source, served decisions and',
+                    'recorded evidence, the served decisions with their effective maker and',
+                    'evidence, and the catalog layer counts.',
+                    '',
+                    'Three marks stay separate per row: registered (the registry holds the',
+                    'maker), configured (a config key names it), and recorded (the ledger holds',
+                    'outcomes). A maker can be registered and configured and still have never',
+                    'succeeded: that is what the recorded/accepted counts show.',
+                    '',
+                    'With --probe, each distinct registered effective maker is asked one',
+                    'liveness decision (maker-liveness) through the real resolution, validation',
+                    'and fallback seam, and reports whether it answered. A failing probe never',
+                    'changes the exit code, writes no decision_logs row and emits no decision',
+                    'event, so recorded evidence stays uncontaminated. Without --probe no maker',
+                    'is constructed.',
+                    '',
+                    'With --reliability, reports recorded decision outcomes per decision',
+                    'and maker from the `decision.end` ledger instead (task 1096): samples,',
+                    'acceptedRate, fallbacks by reason, medianConfidence, p50/p95 durationMs',
+                    'and firstSeen/lastSeen. Catalog ids with no recorded rows report',
+                    "evidence: 'none'. Reads recorded rows only and never calls a maker.",
+                    '',
+                    'Exits 0 when clean; exits 1 on any catalog or maker-config error.',
+                ].join('\n'),
+            )
+            .option('--reliability', 'report recorded decision outcomes per decision and maker from the ledger')
+            .option('--probe', 'ask one liveness decision of each distinct registered effective maker')
+            .option('--since <iso>', 'with --reliability: only rows at or after this ISO timestamp')
+            .option(...SHARED_OPTIONS.json)
+            .option(...SHARED_OPTIONS.jsonEnvelope)
+            .action(async (options) => {
+                try {
+                    const service = await getDecisionService(
+                        context.spurConfig ?? null,
+                        context.cwd,
+                        undefined,
+                        EMBEDDED_SPUR_SCHEMAS,
                     );
-                } else {
-                    context.output.write(renderDecisionStatus(status, readiness));
+                    // Refused before the reliability branch returns and before any maker call.
+                    if (options.probe === true && options.reliability === true) {
+                        throw new Error('--probe and --reliability cannot be combined: run one report at a time');
+                    }
+                    if (options.reliability === true) {
+                        if (options.since !== undefined && Number.isNaN(Date.parse(options.since))) {
+                            throw new Error(`invalid --since "${options.since}": expected an ISO timestamp`);
+                        }
+                        const dao = new SystemEventDao(await context.getDb());
+                        const outcomeMap = context.spurConfig?.decisions?.outcomeMap;
+                        const report = await decisionReliability(dao, {
+                            ...(options.since !== undefined ? { since: options.since } : {}),
+                            catalog: service.status().perDecision.map((row) => ({
+                                decisionId: row.id,
+                                maker: row.maker,
+                            })),
+                            // 1263 R5: what "right" means for each decision comes from config.
+                            ...(outcomeMap !== undefined ? { outcomeMap } : {}),
+                        });
+                        // 1560 R4: the window rides beside the unchanged {generatedAt, groups} report, so a
+                        // reader can tell retained history from a filtered slice without new group keys.
+                        const withWindow = {
+                            ...report,
+                            evidenceWindow: { since: options.since ?? null, basis: 'retained-ledger' as const },
+                        };
+                        if (options.json === true) {
+                            context.output.write(
+                                toEnvelopeJson(withWindow, { enveloped: options.jsonEnvelope === true }),
+                            );
+                        } else {
+                            for (const group of report.groups) {
+                                context.output.write(
+                                    [
+                                        group.decisionId,
+                                        group.maker,
+                                        group.evidence,
+                                        String(group.samples),
+                                        group.acceptedRate.toFixed(4),
+                                        toJson(group.fallbacks),
+                                        group.medianConfidence === null ? '-' : String(group.medianConfidence),
+                                        group.p50DurationMs === null ? '-' : String(group.p50DurationMs),
+                                        group.p95DurationMs === null ? '-' : String(group.p95DurationMs),
+                                        group.firstSeen ?? '-',
+                                        group.lastSeen ?? '-',
+                                        toJson(group.outcomes),
+                                        group.accuracy === null ? '-' : group.accuracy.toFixed(4),
+                                        group.fallbackAccuracy === null ? '-' : group.fallbackAccuracy.toFixed(4),
+                                    ].join('\t'),
+                                );
+                            }
+                        }
+                        return;
+                    }
+                    if (options.since !== undefined) {
+                        throw new Error('--since is only valid together with --reliability');
+                    }
+                    const status: DecisionStatus = service.status();
+                    const dbUrl = resolveDatabaseUrl(context.cwd, context.env);
+                    const dbAvailable =
+                        dbUrl === IN_MEMORY_DATABASE_URL
+                            ? context.injectedDb !== undefined
+                            : await context.fs.exists(dbUrl);
+                    const readiness: DecisionStatusReadiness = dbAvailable
+                        ? await readDecisionStatusReadiness(
+                              new SystemEventDao(await context.getDb()),
+                              status,
+                              context.spurConfig?.decisions?.outcomeMap,
+                          )
+                        : decisionStatusReadiness(status, []);
+                    if (options.probe === true) {
+                        // Progress goes to stderr: stdout stays the report (and, with --json, one
+                        // parseable document). A probe is opted into and bounded per driver, but a
+                        // cold local model can still take its full budget per maker.
+                        readiness.probes = await probeDecisionMakers(service, status, {
+                            onResult: (result) =>
+                                context.output.error(`probing ${result.maker}: ${renderProbe(result)}`),
+                        });
+                    }
+                    if (options.json === true) {
+                        // Additive feature-O shared card: same typed details the Board consumes, with the
+                        // retained ledger row already read for this report.
+                        const nounStatus = await collectCliNounStatus(context, 'decision', {
+                            ...(dbAvailable ? { decisionReadiness: async () => readiness } : {}),
+                            decisionCatalogLayers: async () => ({
+                                project: status.layers.project ?? 0,
+                                registered: status.layers.registered ?? 0,
+                                shared: status.layers.shared ?? 0,
+                            }),
+                        });
+                        context.output.write(
+                            toEnvelopeJson(
+                                {
+                                    ...status,
+                                    perDecision: readiness.perDecision,
+                                    makers: readiness.makers,
+                                    evidenceWindow: readiness.evidenceWindow,
+                                    nounStatus,
+                                    ...(readiness.probes !== undefined ? { probes: readiness.probes } : {}),
+                                },
+                                { enveloped: options.jsonEnvelope === true },
+                            ),
+                        );
+                    } else {
+                        context.output.write(renderDecisionStatus(status, readiness));
+                    }
+                    if (!status.ok) context.setExitCode(1);
+                } catch (error) {
+                    fail(context, options, error);
                 }
-                if (!status.ok) context.setExitCode(1);
-            } catch (error) {
-                fail(context, options, error);
-            }
-        });
+            }),
+        'status',
+    );
 }
 
 const DECISION_LAYERS = ['project', 'registered', 'shared'] as const;

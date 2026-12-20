@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import ModuleIcon from '../../components/ModuleIcon';
 import { ModuleHeader, ModuleShell, ModuleTabs } from '../../components/module-kit';
-import { attentionCount, loadSettingsStatus } from './StatusView';
+import { attentionCount, loadSettingsStatus, subscribeSettingsStatus } from './StatusView';
 import { SETTINGS_TABS } from './tabs';
 import { useSettingsTab } from './useSettingsTab';
 
@@ -20,6 +20,11 @@ export default function SettingsShell() {
 
     useEffect(() => {
         let cancelled = false;
+        // Every settled response (initial load or Status-tab refresh) updates the badge from the
+        // same payload the cards render, so the count and the cards can never disagree.
+        const unsubscribe = subscribeSettingsStatus((response) => {
+            if (!cancelled) setAttention(attentionCount(response.cards));
+        });
         void loadSettingsStatus()
             .then((response) => {
                 if (!cancelled) setAttention(attentionCount(response.cards));
@@ -27,6 +32,7 @@ export default function SettingsShell() {
             .catch(() => {});
         return () => {
             cancelled = true;
+            unsubscribe();
         };
     }, []);
 
