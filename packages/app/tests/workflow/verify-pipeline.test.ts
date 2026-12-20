@@ -300,6 +300,7 @@ describe('verify-pipeline routing fixtures (D67 1635 R2)', () => {
                 // Run the certify shells in declaration order: the folding shells read the
                 // cert-inputs/cert-verdict files the earlier shells produced, then cert.status is folded.
                 for (const command of shellsFor('certify', '')) {
+                    if (command.includes('cert-file.txt')) continue; // CLI output is already seeded for this routing fixture.
                     runShell(f.dir, command, env);
                 }
                 return readToken(f.dir, `${RUN}-verify-cert.status`);
@@ -323,10 +324,17 @@ describe('verify-pipeline routing fixtures (D67 1635 R2)', () => {
     });
 
     test('certify route: PASS records; repairable FAIL repairs only and within the review cap', () => {
-        const route = (cert: string, fixPolicy: string, repairCount: string, progress: string): string => {
+        const route = (
+            cert: string,
+            fixPolicy: string,
+            repairCount: string,
+            progress: string,
+            gate = 'PASS',
+        ): string => {
             const f = fixture();
             try {
                 writeToken(f.dir, `${RUN}-verify-cert.status`, `${cert}\n`);
+                writeToken(f.dir, `${RUN}-verify-gate.status`, `${gate}\n`);
                 writeToken(f.dir, `${RUN}-verify-review-repair`, repairCount);
                 writeToken(f.dir, `${RUN}-verify-review-progress.status`, `${progress}\n`);
                 const env = { ...f.env, __runId: RUN, wbs: WBS, fixPolicy, reviewRepairCap: '2' };
@@ -342,6 +350,9 @@ describe('verify-pipeline routing fixtures (D67 1635 R2)', () => {
         expect(route('FAIL', 'all', '', 'progress')).toBe('repair');
         expect(route('FAIL', 'all', '2', 'progress')).toBe('record');
         expect(route('FAIL', 'all', '', 'no-progress')).toBe('record');
+        expect(route('PARTIAL', 'blockers-first', '', 'progress')).toBe('record');
+        expect(route('PARTIAL', 'all', '', 'progress')).toBe('repair');
+        expect(route('FAIL', 'all', '', 'progress', 'FAIL')).toBe('record');
     });
 
     test('record route: strict ship applies only for fixPolicy=all + feature + single mode', () => {
@@ -361,6 +372,8 @@ describe('verify-pipeline routing fixtures (D67 1635 R2)', () => {
             try {
                 writeToken(f.dir, `${RUN}-verify-cert.status`, `${cert}\n`);
                 writeToken(f.dir, `${RUN}-verify-ship.status`, `${ship}\n`);
+                writeToken(f.dir, `${RUN}-verify-record.status`, 'PASS\n');
+                writeToken(f.dir, `${RUN}-verify-done.status`, 'SKIPPED\n');
                 writeToken(f.dir, `${WBS}-verdict.json`, JSON.stringify({ verdict }));
                 const env = { ...f.env, __runId: RUN, wbs: WBS, fixPolicy: 'all' };
                 for (const command of shellsFor('report', 'report')) {

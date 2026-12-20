@@ -4,7 +4,7 @@ name: Compose standalone verification workflow with guarded remediation
 status: done
 template: feature-impl
 created_at: 2026-12-20T08:26:39.257Z
-updated_at: "2026-12-20T19:42:12.053Z"
+updated_at: "2026-12-20T22:38:08.180Z"
 feature_id: D67
 priority: P2
 tags:
@@ -88,30 +88,31 @@ Verification: AC1/R1 requires real engine host/subprocess run trace and result; 
 
 **Pipeline verify results**
 
-- Verdict: PASS (from verdict artifact)
+- Verdict: FAIL (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | config/workflows/verify-pipeline.yaml:1, packages/app/tests/workflow/verify-pipeline.test.ts:1 |
-| R2 | MET | config/workflows/verify-pipeline.yaml:1, packages/app/tests/workflow/verify-pipeline.test.ts:1 |
-| R3 | MET | config/workflows/verify-pipeline.yaml:1, packages/app/tests/workflow/verify-pipeline.test.ts:1 |
+| R1 | PARTIAL | spur workflow validate verify-pipeline.yaml --json (PASS); live d67-reverify-1633 engine reached gate then repair pause after failed full gate; healthy host and subprocess traces unavailable |
+| R2 | UNMET | config/workflows/verify-pipeline.yaml:274 treats any non-none policy alike for failed certification; :266 collapses PARTIAL to FAIL; :295 selects repair lane from stale prior state; :241 empty typed fallback. Existing routing fixtures PASS but omit actual engine boundary. |
+| R3 | UNMET | config/workflows/verify-pipeline.yaml:336 soft-fails record; :346 closes based on artifact PASS without requiring cert or record status; :408 report ignores record status and transition outcome |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/task-review-evidence.test.ts tests/services/task-verdict.test.ts tests/workflow/verify-pipeline.test.ts (PASS), bun run test-pre-check (PASS) |
-| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/task-review-evidence.test.ts tests/services/task-verdict.test.ts tests/workflow/verify-pipeline.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/d67-verification-baseline.test.ts tests/commands/task/verdict.test.ts (PASS) |
-| AC3 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/d67-verification-baseline.test.ts tests/commands/task/verdict.test.ts (PASS), cd apps/cli && bun run typecheck (PASS) |
+| AC1 | PARTIAL | command | Live host trace d67-reverify-1633 reached repair; workflow validate PASS; no completed healthy host/subprocess candidate |
+| AC2 | UNMET | test | 105 application tests PASS; source inspection proves blockers-first and all repair paths collapse PARTIAL to FAIL |
+| AC3 | UNMET | static-ref | config/workflows/verify-pipeline.yaml:346 ignores certification and record outcome when closing; feature strict check exit 1 |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: PASS)
+**SECU findings** (pipeline verify step — verdict: FAIL)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | — | — | No findings (verify verdict PASS) |
+| P1 | secua-finding:1:P1 | — | Task completion is not guarded by successful independent certification and record. |
+| P2 | secua-finding:2:P2 | — | Remediation policies do not distinguish PARTIAL from FAIL. |
 
 ### References
 

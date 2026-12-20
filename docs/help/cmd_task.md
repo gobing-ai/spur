@@ -391,6 +391,7 @@ spur task verdict [options] <wbs>
 |---|---|
 | `--from-answer <path>` | Path to the verify answer text file (default: `.spur/run/<wbs>-verify-answer.txt`) |
 | `--fallback-answer <path>` | Markdown cert used only when `--from-answer` is absent; never a rescue for a rejected typed answer |
+| `--standalone [runId]` | Internal verification-workflow input; require a current full-tier receipt, task check, exact criterion coverage and (when supplied) the workflow's passing gate observation |
 | `--folder <path>` | Custom tasks folder |
 | `--json` | Output machine-readable JSON |
 

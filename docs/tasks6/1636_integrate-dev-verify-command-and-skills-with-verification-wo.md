@@ -4,7 +4,7 @@ name: Integrate dev-verify command and skills with verification workflow
 status: done
 template: feature-impl
 created_at: 2026-12-20T08:26:39.257Z
-updated_at: "2026-12-20T19:46:29.052Z"
+updated_at: "2026-12-20T22:38:10.195Z"
 feature_id: D67
 priority: P2
 tags:
@@ -82,28 +82,28 @@ Verification: AC1/R1-R3 requires source CLI and temporary installed adapter pari
 
 **Pipeline verify results**
 
-- Verdict: PASS (from verdict artifact)
+- Verdict: PARTIAL (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | plugins/sp/commands/dev-verify.md:48 |
-| R2 | MET | plugins/sp/commands/dev-verify.md:48, plugins/sp/skills/code-verification/SKILL.md:76 |
-| R3 | MET | plugins/sp/skills/spur-dev/references/dev-operations.md:147, plugins/sp/skills/code-verification/references/verify-remediation.md:73 |
+| R1 | PARTIAL | plugins/sp/commands/dev-verify.md:48 maps flags; 240 plugin contract tests PASS; live host run red gate/repair only; terminal re-audit no-op not surfaced by workflow report at config/workflows/verify-pipeline.yaml:416 |
+| R2 | PARTIAL | plugins/sp/skills/code-verification/SKILL.md:76 documents host/subprocess routing; host pause observed in .spur/run/d67-reverify-1633-launch.json; no actual subprocess candidate trace |
+| R3 | PARTIAL | 10 aggregation tests passed on this run; docs/reports/d67-verification-adoption.md:109 records adapter dry-run only; no installed adapter execution; strict feature check FAIL |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/d67-verification-baseline.test.ts tests/commands/task/verdict.test.ts (PASS) |
+| AC1 | PARTIAL | command | 240 plugin tests and 10 aggregate tests PASS; actual source host run paused after full gate failed; installed adapter/subprocess parity not demonstrated |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: PASS)
+**SECU findings** (pipeline verify step — verdict: PARTIAL)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | — | — | No findings (verify verdict PASS) |
+| P2 | secua-finding:1:P2 | — | Dry-run adapter materialization is insufficient evidence for installed adapter execution parity. |
 
 ### References
 

@@ -4,7 +4,7 @@ name: Share run-bound verification evidence and gate operations
 status: done
 template: feature-impl
 created_at: 2026-12-20T08:26:39.256Z
-updated_at: "2026-12-20T19:25:26.057Z"
+updated_at: "2026-12-20T22:38:06.128Z"
 feature_id: D67
 priority: P2
 tags:
@@ -90,28 +90,29 @@ Verification: AC1 covers R1-R3 via real source CLI gate/evidence/verdict/record 
 
 **Pipeline verify results**
 
-- Verdict: PASS (from verdict artifact)
+- Verdict: FAIL (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/task-review-evidence.ts:550, packages/app/src/services/task-review-evidence.ts:335 |
-| R2 | MET | packages/app/src/services/task-review-evidence.ts:437, packages/app/src/services/task-verdict.ts:438, apps/cli/tests/commands/task/d67-verification-baseline.test.ts:1 |
-| R3 | MET | packages/app/tests/services/task-review-evidence.test.ts:433, packages/app/tests/services/task-verdict.test.ts:150 |
+| R1 | PARTIAL | packages/app/src/services/task-review-evidence.ts:550 implements standalone certifier; apps/cli/src/commands/task/verdict.ts:80 and :137 bypass standalone task check/full-tier path |
+| R2 | UNMET | config/workflows/verify-pipeline.yaml:241 selects Markdown on empty typed input; :266 and :346 permit canonical artifact PASS to remain independently of failed certification. Finding-only source anchor bug repaired in apps/cli/src/commands/task/verdict.ts:131; regression test in apps/cli/tests/commands/task/verdict.test.ts:277 (43 tests PASS). |
+| R3 | MET | bun test tests/commands/task/verdict.test.ts tests/commands/task/d67-verification-baseline.test.ts (43 PASS, zero failures); prior 105 app tests PASS |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/d67-verification-baseline.test.ts tests/commands/task/verdict.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/task-review-evidence.test.ts tests/services/task-verdict.test.ts (PASS), bun run test-pre-check (PASS) |
+| AC1 | UNMET | test | 43 focused CLI tests and 105 app tests PASS but no actual standalone full-tier certification through the CLI; empty typed input bypass and canonical false PASS remain in graph |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: PASS)
+**SECU findings** (pipeline verify step — verdict: FAIL)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | — | — | No findings (verify verdict PASS) |
+| P1 | secua-finding:1:P1 | — | Empty typed input triggers Markdown fallback against required rejection. |
+| P1 | secua-finding:2:P1 | — | Task closure checks canonical verdict rather than independent certification and record result. |
 
 ### References
 

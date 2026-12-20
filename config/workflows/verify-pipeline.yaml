@@ -128,7 +128,7 @@ states:
       - kind: shell
         options:
           command: >-
-            R=".spur/run/$__runId-verify"; n=$(cat "$R-gate-visits" 2>/dev/null); [ -n "$n" ] || n=0; printf "%s" $((n + 1)) > "$R-gate-visits"; m=recheck; [ "$n" = 0 ] && m=run; printf "%s\n" "$m" > "$R-gate-mode.txt"
+            R=".spur/run/$__runId-verify"; n=$(cat "$R-gate-visits" 2>/dev/null); [ -n "$n" ] || n=0; printf "%s" $((n + 1)) > "$R-gate-visits"; m=run; [ "$n" != 0 ] && [ "$(cat "$R-gate.status" 2>/dev/null)" != PASS ] && m=recheck; printf "%s\n" "$m" > "$R-gate-mode.txt"
       - kind: file.read.into-var
         options:
           path: .spur/run/${vars.__runId}-verify-gate-mode.txt
@@ -168,6 +168,10 @@ states:
         options:
           command: >-
             R=".spur/run/$__runId-verify"; g=$(cat "$R-gate.status" 2>/dev/null); r=review; [ "$g" = BLOCKED ] && r=failed; [ "$g" = FAIL ] && [ "$(cat "$R-gate-repairable.txt")" = yes ] && r=repair; printf "%s\n" "$r" > "$R-gate-route.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; printf "gate\n" > "$R-repair-lane.txt"
 
   - id: review
     display:
@@ -208,7 +212,11 @@ states:
             /sp:dev-review --tasks ${vars.wbs} --auto --focus ${vars.focus}
             Write the typed cert to `.spur/run/${vars.reviewAttemptId}-review-cert.json`:
             {schemaVersion:1,wbs,runId,requirements,acceptanceCriteria,checks}; rows {id,status,evidenceType,evidenceRefs}.
-            `checks` rows carry severity blocker|major|minor|advisory. MET rows cite `.spur/run/${vars.reviewAttemptId}-review-evidence.json` refs (test:/gate:/command:) or a repo-root `path:line`.
+            Read `.spur/run/${vars.reviewAttemptId}-review-evidence.json` and the task's declared R/AC IDs first.
+            Each MET row uses exactly one evidence type: `test` cites only captured `test:` IDs;
+            `command` cites only captured `gate:` or `command:` IDs; `static-ref` cites only repo-root `path:line` anchors.
+            Core AC rows require `test` or `command`. Never mix reference kinds within a row.
+            `checks` is required (empty if no findings); finding rows carry severity blocker|major|minor|advisory.
             `runId` MUST equal `${vars.reviewAttemptId}`.
             End with one line `Verdict: PASS|PARTIAL|FAIL`.
           answerFile: .spur/run/${vars.reviewAttemptId}-review-answer.txt
@@ -238,7 +246,7 @@ states:
       - kind: shell
         options:
           command: >-
-            R=".spur/run/$__runId-verify"; c=".spur/run/$reviewAttemptId-review-cert.json"; [ -s "$c" ] || c=".spur/run/$reviewAttemptId-review-cert.md"; printf "%s\n" "$c" > "$R-cert-file.txt"
+            R=".spur/run/$__runId-verify"; c=".spur/run/$reviewAttemptId-review-cert.json"; : > ".spur/run/$wbs-verdict.json"; printf "%s\n" "$c" > "$R-cert-file.txt"
       - kind: file.read.into-var
         options:
           path: .spur/run/${vars.__runId}-verify-cert-file.txt
@@ -248,7 +256,7 @@ states:
         options:
           id: verify-certify-verdict
           executable: "${vars.spurBin}"
-          args: ["task", "verdict", "${vars.wbs}", "--from-answer", "${vars.certFile}", "--fallback-answer", ".spur/run/${vars.reviewAttemptId}-review-cert.md"]
+          args: ["task", "verdict", "${vars.wbs}", "--standalone", "${vars.__runId}", "--from-answer", "${vars.certFile}", "--fallback-answer", ".spur/run/${vars.reviewAttemptId}-review-cert.md"]
           resultFile: .spur/run/${vars.__runId}-verify-certify.status
           softFail: true
           timeoutMs: "120000"
@@ -259,23 +267,27 @@ states:
       - kind: shell
         options:
           command: >-
-            R=".spur/run/$__runId-verify"; r=$(jq -r '.status // "none"' ".spur/run/$wbs-check-receipt.json" 2>/dev/null); v=$(jq -r '.verdict // "UNKNOWN"' ".spur/run/$wbs-verdict.json" 2>/dev/null); printf "%s:%s" "$r" "$v" > "$R-cert-verdict.txt"
+            R=".spur/run/$__runId-verify"; r=$(jq -r '.status // "none"' ".spur/run/$wbs-check-receipt.json" 2>/dev/null); v=$(jq -r '.verdict // "UNKNOWN"' ".spur/run/$wbs-verdict.json" 2>/dev/null); [ -n "$v" ] || v=UNKNOWN; printf "%s:%s" "$r" "$v" > "$R-cert-verdict.txt"
       - kind: shell
         options:
           command: >-
-            R=".spur/run/$__runId-verify"; ok=PASS; [ "$(cat "$R-certify.status" 2>/dev/null)" = PASS ] || ok=FAIL; [ "$(cat "$R-cert-inputs.txt")" = "PASS:full" ] || ok=FAIL; [ "$(cat "$R-cert-verdict.txt")" = "PASS:PASS" ] || ok=FAIL; printf "%s\n" "$ok" > "$R-cert.status"
+            R=".spur/run/$__runId-verify"; ok=FAIL; [ "$(cat "$R-cert-inputs.txt")" = "PASS:full" ] && [ "$(cat "$R-cert-verdict.txt")" = "PASS:PARTIAL" ] && ok=PARTIAL; [ "$(cat "$R-certify.status" 2>/dev/null)" = PASS ] && [ "$(cat "$R-cert-inputs.txt")" = "PASS:full" ] && [ "$(cat "$R-cert-verdict.txt")" = "PASS:PASS" ] && ok=PASS; printf "%s\n" "$ok" > "$R-cert.status"
       - kind: shell
         options:
           command: >-
-            R=".spur/run/$__runId-verify"; c=$(jq -cS '.checks // []' ".spur/run/$wbs-verdict.json" 2>/dev/null | shasum -a 256 | cut -c1-12); k="$(cat "$R-cert-inputs.txt"):$c"; p=$(cat "$R-cert-progress.key" 2>/dev/null); [ "$p" = "$k" ] && echo no-progress > "$R-review-progress.status" || echo progress > "$R-review-progress.status"; [ "$p" = "$k" ] || printf "%s" "$k" > "$R-cert-progress.key"
+            R=".spur/run/$__runId-verify"; c=$(jq -cS '{requirements,acceptanceCriteria,checks}' ".spur/run/$wbs-verdict.json" 2>/dev/null | shasum -a 256 | cut -c1-12); k="$(jq -r ' .inputDigest // "none" ' ".spur/run/$wbs-check-receipt.json" 2>/dev/null):$(cat "$R-cert-inputs.txt"):$c"; p=$(cat "$R-cert-progress.key" 2>/dev/null); [ "$p" = "$k" ] && echo no-progress > "$R-review-progress.status" || echo progress > "$R-review-progress.status"; [ "$p" = "$k" ] || printf "%s" "$k" > "$R-cert-progress.key"
       - kind: shell
         options:
           command: >-
-            R=".spur/run/$__runId-verify"; n=$(cat "$R-review-repair" 2>/dev/null); [ -n "$n" ] || n=0; y=no; [ "$fixPolicy" != none ] && [ "$(cat "$R-review-progress.status")" = progress ] && [ "$n" -lt "$reviewRepairCap" ] && y=yes; printf "%s\n" "$y" > "$R-cert-repairable.txt"
+            R=".spur/run/$__runId-verify"; n=$(cat "$R-review-repair" 2>/dev/null); [ -n "$n" ] || n=0; y=no; [ "$(cat "$R-gate.status")" = PASS ] && [ "$(cat "$R-review-progress.status")" = progress ] && [ "$n" -lt "$reviewRepairCap" ] && y=yes; printf "%s\n" "$y" > "$R-cert-repairable.txt"
       - kind: shell
         options:
           command: >-
-            R=".spur/run/$__runId-verify"; c=$(cat "$R-cert.status"); r=record; [ "$c" = FAIL ] && [ "$(cat "$R-cert-repairable.txt")" = yes ] && r=repair; printf "%s\n" "$r" > "$R-cert-route.txt"
+            R=".spur/run/$__runId-verify"; y=$(cat "$R-cert-repairable.txt"); [ "$fixPolicy" = none ] && y=no; [ "$fixPolicy" = blockers-first ] && [ "$(cat "$R-cert.status")" != FAIL ] && y=no; printf "%s\n" "$y" > "$R-cert-repairable.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; c=$(cat "$R-cert.status"); r=record; [ "$c" != PASS ] && [ "$(cat "$R-cert-repairable.txt")" = yes ] && r=repair; [ "$r" != repair ] || printf "review\n" > "$R-repair-lane.txt"; printf "%s\n" "$r" > "$R-cert-route.txt"
 
   - id: repair
     display:
@@ -292,7 +304,7 @@ states:
       - kind: shell
         options:
           command: >-
-            R=".spur/run/$__runId-verify"; L=ship; g=$(cat "$R-gate.status" 2>/dev/null); c=$(cat "$R-cert.status" 2>/dev/null); [ "$g" = FAIL ] && L=gate; [ "$g" != FAIL ] && [ "$c" = FAIL ] && L=review; printf "%s\n" "$L" > "$R-repair-lane.txt"
+            R=".spur/run/$__runId-verify"; L=$(cat "$R-repair-lane.txt"); case "$L" in gate|review|ship) exit 0;; *) exit 1;; esac
       - kind: shell
         options:
           command: >-
@@ -301,16 +313,20 @@ states:
         options:
           command: >-
             p=$($spurBin task show "$wbs" --json | jq -er '.frontmatter.mutationPolicy // "code"'); [ "$p" = code ] || { echo "repair: mutation policy forbids automatic code repair (task=$p)" >&2; exit 1; }
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; case "$(cat "$R-repair-lane.txt")" in gate) cat ".spur/run/$wbs-test-gate.log";; review) cat ".spur/run/$wbs-verdict.json";; ship) cat "$R-ship.json";; esac > "$R-repair.log"
       - kind: agent.run
         options:
           agent: ${vars.agent}
           role: coder
           session: reuse
-          input: /sp:dev-fixall "${vars.qualityGateCmd}" --gate-log .spur/run/${vars.wbs}-gate.log --findings "${vars.gateFindings}"
+          input: /sp:dev-fixall "${vars.qualityGateCmd}" --gate-log .spur/run/${vars.__runId}-verify-repair.log
           answerFile: .spur/run/${vars.__runId}-verify-repair-answer.txt
           expectFile: .spur/run/${vars.__runId}-verify-repair-answer.txt
           inputs:
-            - path: .spur/run/${vars.wbs}-gate.log
+            - path: .spur/run/${vars.__runId}-verify-repair.log
               kind: artifact
           timeoutMs: ${vars.stepTimeoutMs}
           requiresCapabilities:
@@ -339,11 +355,15 @@ states:
       - kind: shell
         options:
           command: >-
-            R=".spur/run/$__runId-verify"; s=$($spurBin task show "$wbs" --json 2>/dev/null | jq -r '.status // empty'); [ "$s" = wip ] && $spurBin task update "$wbs" testing --no-lifecycle >/dev/null 2>&1 && s=testing; printf "%s\n" "$s" > "$R-record-status.txt"
+            R=".spur/run/$__runId-verify"; s=$($spurBin task show "$wbs" --json 2>/dev/null | jq -r '.status // empty'); [ "$next" = true ] && [ "$(cat "$R-cert.status")" = PASS ] && [ "$(cat "$R-record.status")" = PASS ] && [ "$s" = wip ] && $spurBin task update "$wbs" testing --no-lifecycle >/dev/null 2>&1 && s=testing; printf "%s\n" "$s" > "$R-record-status.txt"
       - kind: shell
         options:
           command: >-
-            R=".spur/run/$__runId-verify"; s=$(cat "$R-record-status.txt"); v=$(jq -r '.verdict // "UNKNOWN"' ".spur/run/$wbs-verdict.json" 2>/dev/null); [ "$next" = true ] && [ "$v" = PASS ] && [ "$s" = testing ] && $spurBin task update "$wbs" done --no-lifecycle > "$R-done.status" 2>&1; exit 0
+            R=".spur/run/$__runId-verify"; d=SKIPPED; [ "$next" = true ] && [ "$(cat "$R-cert.status")" = PASS ] && [ "$(cat "$R-record.status")" = PASS ] && d=$(cat "$R-record-status.txt"); printf "%s\n" "$d" > "$R-done.route"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; d=FAIL; case "$(cat "$R-done.route")" in testing) $spurBin task update "$wbs" done --no-lifecycle > "$R-done.log" 2>&1 && d=PASS;; done|cancelled|SKIPPED) d=SKIPPED;; esac; printf "%s\n" "$d" > "$R-done.status"
       - kind: shell
         options:
           command: >-
@@ -389,7 +409,7 @@ states:
       - kind: shell
         options:
           command: >-
-            R=".spur/run/$__runId-verify"; s=$(cat "$R-ship.status" 2>/dev/null); r=report; [ "$s" = FAIL ] && [ "$(cat "$R-ship-repairable.txt")" = yes ] && r=repair; printf "%s\n" "$r" > "$R-ship-route.txt"
+            R=".spur/run/$__runId-verify"; s=$(cat "$R-ship.status" 2>/dev/null); r=report; [ "$s" = FAIL ] && [ "$(cat "$R-ship-repairable.txt")" = yes ] && r=repair; [ "$r" != repair ] || printf "ship\n" > "$R-repair-lane.txt"; printf "%s\n" "$r" > "$R-ship-route.txt"
 
   - id: report
     display:
@@ -405,7 +425,7 @@ states:
       - kind: shell
         options:
           command: >-
-            R=".spur/run/$__runId-verify"; c=$(cat "$R-cert.status" 2>/dev/null); s=$(cat "$R-ship.status" 2>/dev/null); [ -n "$s" ] || s=SKIPPED; printf "%s:%s" "$c" "$s" > "$R-report-inputs.txt"
+            R=".spur/run/$__runId-verify"; c=$(cat "$R-cert.status" 2>/dev/null); [ "$(cat "$R-record.status" 2>/dev/null)" = PASS ] || c=FAIL; [ "$(cat "$R-done.status" 2>/dev/null)" != FAIL ] || c=FAIL; s=$(cat "$R-ship.status" 2>/dev/null); [ -n "$s" ] || s=SKIPPED; printf "%s:%s" "$c" "$s" > "$R-report-inputs.txt"
       - kind: shell
         options:
           command: >-
@@ -413,7 +433,7 @@ states:
       - kind: shell
         options:
           command: >-
-            R=".spur/run/$__runId-verify"; v=$(jq -r '.verdict // "UNKNOWN"' ".spur/run/$wbs-verdict.json" 2>/dev/null); printf '{"wbs":"%s","runId":"%s","status":"%s","verdict":"%s","ship":"%s"}\n' "$wbs" "$__runId" "$(cat "$R-final.status")" "$v" "$(cat "$R-ship.status" 2>/dev/null)" > "$R-result.json"; printf '# Verify report — %s\n- verdict: %s\n- certification: %s\n- ship: %s\n- fixPolicy: %s\n' "$wbs" "$v" "$(cat "$R-cert.status" 2>/dev/null)" "$(cat "$R-ship.status" 2>/dev/null)" "$fixPolicy" > "$R-report.md"
+            R=".spur/run/$__runId-verify"; v=$(jq -r '.verdict // "UNKNOWN"' ".spur/run/$wbs-verdict.json" 2>/dev/null); [ -n "$v" ] || v=UNKNOWN; printf '{"wbs":"%s","runId":"%s","status":"%s","verdict":"%s","ship":"%s"}\n' "$wbs" "$__runId" "$(cat "$R-final.status")" "$v" "$(cut -d: -f2 "$R-report-inputs.txt")" > "$R-result.json"; printf '# Verify report — %s\n- verdict: %s\n- certification: %s\n- ship: %s\n- fixPolicy: %s\n' "$wbs" "$v" "$(cat "$R-cert.status" 2>/dev/null)" "$(cat "$R-ship.status" 2>/dev/null)" "$fixPolicy" > "$R-report.md"
 
   - id: done
     description: "Terminal — verification cleared and recorded (PASS, ship cleared or skipped)."

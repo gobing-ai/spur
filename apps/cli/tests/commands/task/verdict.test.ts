@@ -274,6 +274,35 @@ describe('spur task verdict — typed review certification', () => {
         expect(JSON.parse(artifact).verdict).toBe('PASS');
     });
 
+    test('resolves source anchors cited only by semantic findings', async () => {
+        const certPath = join(repo, '.spur', 'run', 'run-1-review-cert.json');
+        await Bun.write(
+            certPath,
+            JSON.stringify({
+                schemaVersion: 1,
+                wbs: '1589',
+                runId: 'run-1',
+                requirements: [
+                    { id: 'R1', status: 'MET', evidenceType: 'test', evidenceRefs: ['test:typed rows resolve'] },
+                ],
+                acceptanceCriteria: [
+                    { id: 'AC2', status: 'MET', evidenceType: 'command', evidenceRefs: ['gate:test'] },
+                ],
+                checks: [{ id: 'minor-finding', status: 'FAIL', severity: 'minor', evidenceRefs: ['src/mod.ts:1'] }],
+            }),
+        );
+        const output = createCapturedOutput();
+        const exitCode = await main(['task', 'verdict', '1589', '--from-answer', certPath, '--json'], {
+            cwd: repo,
+            output,
+        });
+        expect(exitCode).toBe(0);
+        expect(JSON.parse(lastMessage(output))).toMatchObject({
+            verdict: 'PASS',
+            checks: [{ name: 'minor-finding', status: 'fail', severity: 'minor', evidence: 'src/mod.ts:1' }],
+        });
+    });
+
     test('a non-exempt MET AC with static-ref evidence fails with an ac-evidence-type blocker (1619)', async () => {
         const certPath = join(repo, '.spur', 'run', 'run-1-review-cert.json');
         await Bun.write(
@@ -355,6 +384,19 @@ describe('spur task verdict — typed review certification', () => {
 
         expect(exitCode).toBe(0);
         expect(JSON.parse(lastMessage(output)).verdict).toBe('PASS');
+    });
+
+    test('standalone rejects incomplete Markdown fallback and persists the failure', async () => {
+        const output = createCapturedOutput();
+        const answer = join(repo, '.spur', 'run', 'run-3-review-cert.md');
+        const rc = await main(['task', 'verdict', '1589', '--standalone', '--from-answer', answer, '--json'], {
+            cwd: repo,
+            output,
+        });
+        expect(rc).toBe(1);
+        const artifact = await Bun.file(join(repo, '.spur/run/1589-verdict.json')).json();
+        expect(artifact.verdict).toBe('FAIL');
+        expect(artifact.checks.some((row: { name: string }) => row.name === 'standalone-criteria')).toBe(true);
     });
 
     test.each(['markdown', 'foreign-task', 'foreign-run'])('rejects %s at the typed cert path', async (variant) => {

@@ -164,3 +164,51 @@ bun run --filter @gobing-ai/spur build:bundle && bun run spur-check && bun run b
 
 Artifacts: `.spur/run/d67-verification-adoption/{paired-results.json,candidate-deterministic-results.json,validate.log,dry-run.json,cost.json,budget-gate.json,spur-check.log,build.log,test-cf.log,validate-commands.log,build-bundle.log}`
 (scratch, ADR-131 — values transcribed above).
+
+## 6. Forced re-verification and recovery (2026-12-20)
+
+The original adoption report above retained the pre-migration observations and identified the
+unexecuted live surfaces. A forced re-audit reproduced the certification and repair-routing defects,
+then exercised the source workflow in fresh isolated Git repositories containing the same addition
+function and Bun test as the legacy fixture. The recreated tasks use the canonical `AC1` alias.
+The pinned legacy SHA and historical observations remain in the baseline report. Original
+per-run raw legacy files, exact durations and provider model versions are unavailable. No speed-up
+or token-cost claim is made from these cohorts.
+
+| Surface or case | Run IDs | Actual outcome | Wall time |
+| --- | --- | --- | --- |
+| Host inline healthy | `d67-live-2`, `-3`, `-4` | 3 terminal PASS, one gate and one review each | p50 26,364 ms (26,355 / 26,364 / 26,410) |
+| Pi subprocess healthy | `d67-process-1`, `-2`, `-4` | 3 terminal PASS, one gate and one review each | p50 171,459 ms (171,459 / 251,130 / 42,565) |
+| Invalid subprocess certificate | `d67-process-3` | FAIL, mixed reference kinds rejected; prompt subsequently clarified | 57,971 ms |
+| Installed Codex adapter | `d67-adapter-1` | PASS, actual project-local Superskill installation and host work-item execution | 36,831 ms |
+| Current `--next` path | `d67-final` | PASS; fixture moved wip → testing → done | 25,942 ms |
+| Red-gate all-MET submission | `d67-red` | FAIL; missing gate proof and failed trusted gate both recorded; no close | 25,142 ms |
+| Repair and fresh certification | `d67-repair` | PASS; actual failing addition test repaired, two gate visits, one repair and one review | 49,341 ms |
+| Forced terminal re-audit | `d67-terminal` | PASS; old full-tier receipt reused, no gate command rerun, terminal status preserved | 62,928 ms |
+
+The manifest `.spur/run/d67-verification-adoption/paired-results.json` records fixture commit and
+source/test digests, observed workflow/agent stages, per-run verdicts, elapsed time, nullable tokens,
+and SHA-256 digests of each retained trace, summary and verdict. The restored deterministic replay
+results are in `.spur/run/d67-verification-baseline/deterministic-results.json` (current candidate
+replay of the frozen cases, not a new legacy measurement). The temporary installed adapter digest
+and installation log are under `.spur/run/d67-live-replay/`.
+
+The re-audit fixed standalone certification through the shared CLI operation, exact declared
+criterion coverage, rejected empty typed input without rescuing it through Markdown, and made
+record/transition success a prerequisite for workflow completion. It also separated PARTIAL from
+FAIL for remediation, used the actual failed lane's diagnostic log, and retained named-test proof
+when a current full receipt is reused. Focused regression and actual engine runs cover these
+corrections, including the deliberately failed proof case. Production-scale cost and token ceilings
+remain unenforced until attributable production observations exist; fixture elapsed time is retained
+separately from production wall time.
+
+Replay the live fixtures by creating a clean Git repository with `.spur/` ignored, `src/thing.ts`
+exporting `(a: number, b: number) => a + b`, and `tests/thing.test.ts` asserting `add(2, 3) === 5`.
+Create task `0001` with the CLI, write R1/AC1 and the implementation sections through `spur task
+update`, move it to wip, and commit the fixture. Run the source `verify-pipeline.yaml` with
+`wbs=0001`, `qualityGateCmd=bun test`, `fixPolicy=none`, `shipMode=batch-deferred`, and either
+`executor=host` or `agent=pi`. For the host path, review the actual manifest and fixture source,
+write the typed certificate and answer, and continue with its host receipt. For the red fixture use
+`qualityGateCmd=false`; for repair, start with subtraction, correct the actual failing test's
+implementation at the repair pause, and resume the workflow. The recorded gate-reuse regression
+also runs via `bun test tests/services/quality-gate-tree-receipt.test.ts` in `packages/app`.

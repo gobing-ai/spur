@@ -4,7 +4,7 @@ name: Certify verification workflow behavior and performance before adoption
 status: done
 template: feature-impl
 created_at: 2026-12-20T08:26:39.257Z
-updated_at: "2026-12-20T19:59:05.126Z"
+updated_at: "2026-12-20T22:38:12.845Z"
 feature_id: D67
 priority: P2
 tags:
@@ -82,28 +82,28 @@ Verification: AC1/R1-R3 requires paired machine-readable result manifest, replay
 
 **Pipeline verify results**
 
-- Verdict: PASS (from verdict artifact)
+- Verdict: FAIL (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | docs/reports/d67-verification-adoption.md:1 |
-| R2 | MET | docs/reports/d67-verification-adoption.md:1, config/pipeline-budgets.json:74 |
-| R3 | MET | docs/reports/d67-verification-adoption.md:1, packages/app/tests/workflow/replay-matrix.test.ts:75 |
+| R1 | UNMET | docs/reports/d67-verification-adoption.md:101 states zero live candidate terminal runs; paired-results.json absent in current workspace; no matched live healthy observations |
+| R2 | PARTIAL | docs/reports/d67-verification-adoption.md:83 records deterministic thresholds; live red gate/repair observed in .spur/run/d67-reverify-1633-launch.json; actual guard defects at config/workflows/verify-pipeline.yaml:266 and :346 invalidate no-false-PASS claim |
+| R3 | PARTIAL | spur workflow validate verify-pipeline.yaml --json PASS; 240 plugin and 105 application tests PASS; actual full gate FAIL with 7 failures; report :109 indicates adapter dry-run only; strict feature gate FAIL |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/d67-verification-baseline.test.ts tests/commands/task/verdict.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/task-review-evidence.test.ts tests/services/task-verdict.test.ts tests/workflow/replay-matrix.test.ts tests/workflow/verify-pipeline.test.ts (PASS), bun run test-pre-check (PASS) |
+| AC1 | UNMET | command | No actual matched candidate host/subprocess/installed-adapter traces or current paired manifest; first live host attempt blocked at repair; strict feature check failed |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: PASS)
+**SECU findings** (pipeline verify step — verdict: FAIL)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | — | — | No findings (verify verdict PASS) |
+| P1 | secua-finding:1:P1 | — | Adoption requires matched live runs; report explicitly says none executed. |
 
 ### References
 

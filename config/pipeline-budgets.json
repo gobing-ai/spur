@@ -75,11 +75,11 @@
             "modelQueries": 2,
             "wallClockMs": null,
             "tokenCostUsd": null,
-            "source": "New standalone verification workflow (D67 1635): modelQueries counts the two agent.run states (review, repair) extracted from config/workflows/verify-pipeline.yaml. wallClockMs and tokenCostUsd are null (unmeasured) until real terminal runs anchor them \u2014 null is unenforced, never zero. The query count is guarded against the live definition by extractResolvedWorkflowFacts.",
+            "source": "Standalone verification workflow (D67 1635): modelQueries counts review and repair, extracted from config/workflows/verify-pipeline.yaml. Isolated live fixture observations exist; production wall-clock and token-cost ceilings remain null until attributable production runs anchor them.",
             "decision": {
                 "date": "2026-12-20",
                 "wbs": "1637",
-                "note": "D67 adoption measurement (docs/reports/d67-verification-adoption.md): modelQueries stays 2 (review, repair), guarded against the live definition by extractResolvedWorkflowFacts. 0 terminal verify-pipeline runs recorded in 1637, so wallClockMs and tokenCostUsd remain null (unmeasured, unenforced, never zero) until real runs anchor them. Measured candidate deterministic/routing fixture suites: p50 1895 ms (n=3) and p50 1425 ms (n=3)."
+                "note": "D67 adoption measurement (docs/reports/d67-verification-adoption.md §6): modelQueries stays 2; actual healthy isolated host and subprocess paths each visit only review once. Host p50 26364 ms (n=3), successful Pi subprocess p50 171459 ms (n=3). The tiny fixture gate and unavailable attributable token counts cannot anchor a production wall-clock or cost ceiling; both remain null."
             }
         },
         "fixall-pipeline": {

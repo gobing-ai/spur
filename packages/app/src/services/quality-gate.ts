@@ -1526,10 +1526,8 @@ export function runQualityGate(
     const attemptFile = rel('-test-fix-attempt');
     const abs = (p: string): string => (cwd ? join(cwd, p) : p);
 
-    // 1198 R1 — capture the prior gate log BEFORE the truncation below wipes it: the
-    // contended-retry predicate reads the failed log's shape, and a post-truncation read is always
-    // empty (the recheck truncates before the no-progress decision runs). A missing log reads ''.
-    const priorLog = mode === 'recheck' && existsSync(abs(logFile)) ? readFileSync(abs(logFile), 'utf8') : '';
+    // Capture before truncation for contended retry and same-tree receipt evidence reuse.
+    const priorLog = existsSync(abs(logFile)) ? readFileSync(abs(logFile), 'utf8') : '';
     const timeoutMs = gateTimeoutMsFor(env, options);
     /** Set once a spawn hits the deadline: the visit is BLOCKED, never a red gate (1319 R1). */
     let timedOut: { cmd: string } | undefined;
@@ -1570,6 +1568,10 @@ export function runQualityGate(
         reusePass = decision.reuse;
     }
     if (reusePass) {
+        const marker = `\ngit-tree: ${treeKey}\n`;
+        const end = priorLog.lastIndexOf(marker);
+        // Preserve the gate's original proof, excluding anything appended after its tree marker.
+        if (end >= 0) writeFileSync(abs(logFile), priorLog.slice(0, end + marker.length));
         const line = `check.reused — full-tier PASS receipt at git tree ${treeKey}; gate skipped\n`;
         process.stdout.write(line); // tee: stdout and the log
         appendFileSync(abs(logFile), line);

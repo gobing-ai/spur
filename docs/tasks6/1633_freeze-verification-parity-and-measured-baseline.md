@@ -4,7 +4,7 @@ name: Freeze verification parity and measured baseline
 status: done
 template: feature-impl
 created_at: 2026-12-20T08:26:39.254Z
-updated_at: "2026-12-20T19:15:37.687Z"
+updated_at: "2026-12-20T22:38:04.152Z"
 feature_id: D67
 priority: P2
 tags:
@@ -83,29 +83,29 @@ Verification: AC1/R1-R2 requires a repeatable baseline fixture report with real 
 
 **Pipeline verify results**
 
-- Verdict: PASS (from verdict artifact)
+- Verdict: FAIL (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | docs/reports/d67-verification-baseline.md:36, docs/reports/d67-verification-baseline.md:84, apps/cli/tests/commands/task/d67-verification-fixtures.json:1 |
-| R2 | MET | docs/reports/d67-verification-baseline.md:63, docs/reports/d67-verification-baseline.md:108, docs/reports/d67-verification-baseline.md:118 |
-| R3 | MET | docs/reports/d67-verification-baseline.md:150 |
+| R1 | MET | docs/reports/d67-verification-baseline.md:36; bun test tests/commands/task/d67-verification-baseline.test.ts (PASS, 25 fixtures) |
+| R2 | PARTIAL | docs/reports/d67-verification-baseline.md:120 (three historical healthy observations); original raw fixture roots and result manifest absent in current workspace; exact matched model identity and per-run timing unavailable |
+| R3 | MET | docs/reports/d67-verification-baseline.md:150; source-anchored seam audit inspected; downstream dependency ordering confirmed by spur task list --feature D67 --json |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/d67-verification-baseline.test.ts (PASS), bun run test-pre-check (PASS) |
-| AC2 | MET | command | bun run test-pre-check (PASS), cd apps/cli && bun run typecheck (PASS) |
+| AC1 | PARTIAL | command | Baseline fixture suite PASS; historical raw model outputs unavailable as noted in report |
+| AC2 | MET | command | spur task list --feature D67 --json exit 0; dependency ordering and report seam mapping checked |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: PASS)
+**SECU findings** (pipeline verify step — verdict: FAIL)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | — | — | No findings (verify verdict PASS) |
+| P1 | secua-finding:1:P1 | — | Live full gate failed (7 tests); persistent runtime-requires and server decision parity failures reproduced. |
 
 ### References
 

@@ -1,9 +1,10 @@
 import { basename, isAbsolute, relative, sep } from 'node:path';
-import type { Command } from '@commander-js/extra-typings';
+import { type Command, Option } from '@commander-js/extra-typings';
 import { readReceiptEvidenceStatus, resolvePlanningFolders } from '@gobing-ai/spur-app';
 import type { CliContext } from '../../context';
 import { writeJsonError } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
+import { makeCheckService, makeTaskLocator } from './shared';
 
 /** Repo-root-relative `path:line` anchor a typed review row may cite as `static-ref` proof. */
 const SOURCE_REF_RE = /^[\w@./-]+\.[A-Za-z]+:\d+$/;
@@ -26,18 +27,22 @@ export function registerTaskVerdictCommand(task: Command, context: CliContext): 
             'Markdown cert used only when the primary answer file is absent (typed answer preferred)',
         )
         .option(...SHARED_OPTIONS.folderTasks)
+        .addOption(new Option('--standalone [runId]', 'Require current full-tier standalone evidence').hideHelp())
         .option(...SHARED_OPTIONS.json)
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (wbs, options) => {
             // Lazy-import to keep the barrel clean for typecheck.
             const {
                 captureGateGitTree,
+                canonicalRowId,
+                certifyStandaloneVerification,
                 declaredCriteria,
                 deriveVerdict,
                 finalizeVerdictRows,
                 parseTypedReviewCert,
                 readTaskAcceptanceCriteria,
                 readTaskReviewCriteria,
+                readReceiptStatus,
                 validateTypedReview,
             } = await import('@gobing-ai/spur-app');
             const answerPath = options.fromAnswer ?? `.spur/run/${wbs}-verify-answer.txt`;
@@ -60,13 +65,14 @@ export function registerTaskVerdictCommand(task: Command, context: CliContext): 
                     answerText = null;
                 }
             }
-            if (answerText === null) {
+            if (answerText === null && !options.standalone) {
                 writeJsonError(context.output, options, `Answer file not found: ${answerPath}`);
                 context.setExitCode(1);
                 return;
             }
+            if (answerText === null) answerText = '';
 
-            const { foldersConfig, featuresDir } = await resolvePlanningFolders(context.fs);
+            const { foldersConfig, featuresDir, severityOverrides } = await resolvePlanningFolders(context.fs);
             const corpusDeps = {
                 fs: context.fs,
                 tasksDir: context.fs.resolve(options.folder ?? foldersConfig.active_folder),
@@ -77,7 +83,11 @@ export function registerTaskVerdictCommand(task: Command, context: CliContext): 
             // Derive verdict from the answer. The pipeline's verify→record
             // transition already gates on task check independently, so the
             // answer text is the sole input here.
-            const taskCheckPassed = true; // Pipeline runs its own check guard
+            const hit = options.standalone ? await (await makeTaskLocator(context)).findByWbs(wbs) : null;
+            const taskCheckPassed =
+                !options.standalone ||
+                (hit !== null &&
+                    (await (await makeCheckService(context)).check(hit.filePath, wbs, { severityOverrides })).pass);
             const typed = parseTypedReviewCert(answerText);
             const typedPath = !usedFallback && answerPath.endsWith('.json');
 
@@ -130,18 +140,21 @@ export function registerTaskVerdictCommand(task: Command, context: CliContext): 
                 const declared = declaredCriteria(criteria.requirements, taskAc, criteria.scenarioTitles);
                 const anchors = await resolveAnchors(
                     context,
-                    [...typed.requirements, ...typed.acceptanceCriteria].flatMap((row) =>
+                    [...typed.requirements, ...typed.acceptanceCriteria, ...(typed.checks ?? [])].flatMap((row) =>
                         (row.evidenceRefs ?? []).map(bareAnchor).filter((ref) => SOURCE_REF_RE.test(ref)),
                     ),
                 );
-                const validation = validateTypedReview({
+                const input = {
                     cert: typed,
                     manifest,
                     currentTreeDigest: tree.ok ? tree.tree : '',
                     declared,
                     taskAcceptanceCriteria: taskAc,
-                    resolveSourceRef: (ref) => anchors.get(bareAnchor(ref)) === true,
-                });
+                    resolveSourceRef: (ref: string) => anchors.get(bareAnchor(ref)) === true,
+                };
+                const validation = options.standalone
+                    ? certifyStandaloneVerification({ ...input, taskCheckPassed })
+                    : validateTypedReview(input);
                 const finalized = finalizeVerdictRows({
                     requirements: validation.requirements,
                     acceptanceCriteria: validation.acceptanceCriteria,
@@ -161,6 +174,117 @@ export function registerTaskVerdictCommand(task: Command, context: CliContext): 
                         ? { validatedReview: manifest.capturedAt }
                         : {}),
                 };
+            }
+
+            if (options.standalone) {
+                const tree = captureGateGitTree(context.cwd);
+                const gate = readReceiptStatus(
+                    context.fs.resolve(`.spur/run/${wbs}-check-receipt.json`),
+                    tree.ok ? tree.tree : '',
+                    wbs,
+                );
+                const block = (name: string, evidence: string) => {
+                    result.checks.push({ name, status: 'fail', severity: 'blocker', evidence });
+                    result.verdict = 'FAIL';
+                };
+                if (!gate.reuse) block('standalone-full-gate', `Current full gate receipt rejected: ${gate.reason}`);
+                if (typeof options.standalone === 'string') {
+                    const runId = options.standalone;
+                    const gateStatus = SAFE_ARTIFACT_ID.test(runId)
+                        ? await readText(context, `.spur/run/${runId}-verify-gate.status`)
+                        : null;
+                    if (gateStatus?.trim() !== 'PASS')
+                        block('standalone-gate-run', 'Standalone workflow gate did not pass');
+                    if (typed && !typed.runId.startsWith(`${runId}-r`))
+                        block('standalone-attempt', 'Certificate is foreign to the current standalone run');
+                }
+                if (!taskCheckPassed) block('standalone-task-check', 'Task check failed');
+                const criteria = await readTaskReviewCriteria(wbs, corpusDeps);
+                const declared = declaredCriteria(
+                    criteria.requirements,
+                    criteria.acceptanceCriteria,
+                    criteria.scenarioTitles,
+                );
+                const covers = (rows: { id: string }[], ids: string[]) => {
+                    const keys = rows.map((row) => canonicalRowId(row.id, declared));
+                    return (
+                        keys.length === ids.length && ids.every((id) => keys.filter((key) => key === id).length === 1)
+                    );
+                };
+                if (
+                    !covers(result.requirements, declared.requirements) ||
+                    !covers(result.acceptanceCriteria ?? [], declared.acceptanceCriteria)
+                ) {
+                    block(
+                        'standalone-criteria',
+                        'Certificate does not cover each declared requirement and AC exactly once',
+                    );
+                    for (const id of declared.requirements) {
+                        if (!result.requirements.some((row) => canonicalRowId(row.id, declared) === id))
+                            result.requirements.push({ id, status: 'UNMET', evidence: 'No certified requirement row' });
+                    }
+                    result.acceptanceCriteria ??= [];
+                    for (const id of declared.acceptanceCriteria) {
+                        if (!result.acceptanceCriteria.some((row) => canonicalRowId(row.id, declared) === id))
+                            result.acceptanceCriteria.push({
+                                id,
+                                status: 'UNMET',
+                                evidenceType: 'n/a',
+                                evidence: 'No certified acceptance criterion row',
+                            });
+                    }
+                }
+                if (typed !== null && typed.checks === undefined)
+                    block('standalone-findings', 'Missing semantic checks array');
+                if (typed === null && result.verdict === 'PASS') {
+                    const attempt = /^([\w-]+)-review-cert\.(?:json|md)$/.exec(basename(answerPath))?.[1];
+                    const manifestText = attempt
+                        ? await readText(context, `.spur/run/${attempt}-review-evidence.json`)
+                        : null;
+                    let manifest: import('@gobing-ai/spur-app').ReviewEvidenceManifest | null = null;
+                    try {
+                        manifest = manifestText ? JSON.parse(manifestText) : null;
+                    } catch {
+                        /* Invalid proof stays rejected. */
+                    }
+                    if (
+                        manifest?.schemaVersion !== 'review-evidence/v1' ||
+                        manifest.wbs !== wbs ||
+                        manifest.runId !== attempt ||
+                        manifest.treeDigest !== (tree.ok ? tree.tree : '') ||
+                        manifest.tier !== 'full' ||
+                        !Array.isArray(manifest.entries)
+                    ) {
+                        block(
+                            'standalone-legacy-proof',
+                            'Markdown fallback has no current attempt-bound full-gate manifest',
+                        );
+                    } else {
+                        const rows = [...result.requirements, ...(result.acceptanceCriteria ?? [])];
+                        const anchors = await resolveAnchors(
+                            context,
+                            rows.flatMap((row) => row.evidence.match(/[\w@./-]+\.[A-Za-z]+:\d+/g) ?? []),
+                        );
+                        for (const row of rows.filter((row) => row.status === 'MET')) {
+                            const executable =
+                                'evidenceType' in row &&
+                                (row.evidenceType === 'test' || row.evidenceType === 'command');
+                            const observed = manifest.entries.some(
+                                (entry) =>
+                                    entry.result.toUpperCase() === 'PASS' &&
+                                    (row.evidence.includes(entry.id) || row.evidence.includes(entry.source)) &&
+                                    (!executable ||
+                                        (row.evidenceType === 'test' ? entry.kind === 'test' : entry.kind !== 'test')),
+                            );
+                            if (
+                                !observed &&
+                                (executable ||
+                                    ![...anchors].some(([ref, valid]) => valid && row.evidence.includes(ref)))
+                            )
+                                block('standalone-legacy-proof', `Unbound Markdown evidence for ${row.id}`);
+                        }
+                    }
+                }
             }
 
             // Emit verdict artifact.

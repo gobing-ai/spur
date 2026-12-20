@@ -170,7 +170,7 @@ describe('receipt reuse identity (AC2)', () => {
         const { dir, cleanup } = gitRepo();
         const sentinel = join(dir, '.spur', 'run', 'gate-ran');
         try {
-            const first = gate('run', dir);
+            const first = gate('run', dir, { qualityGateCmd: "printf '(pass) captured named test\\n'" });
             expect(first.status).toBe('PASS');
             const receipt = storedReceipt(dir);
             expect(receipt.inputDigest).toBe(treeOf(dir));
@@ -183,6 +183,9 @@ describe('receipt reuse identity (AC2)', () => {
             expect(existsSync(sentinel)).toBe(false);
             expect(readFileSync(join(dir, '.spur', 'run', `${WBS}-test-gate.log`), 'utf8')).toContain(
                 `check.reused — full-tier PASS receipt at git tree ${treeOf(dir)}; gate skipped`,
+            );
+            expect(readFileSync(join(dir, '.spur', 'run', `${WBS}-test-gate.log`), 'utf8')).toContain(
+                '(pass) captured named test',
             );
             expect(readFileSync(receiptPath(dir), 'utf8')).toBe(`${JSON.stringify(receipt, null, 2)}\n`);
         } finally {

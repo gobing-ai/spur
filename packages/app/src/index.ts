@@ -441,7 +441,9 @@ export {
 } from './services/task-readiness';
 export { parseTesting, readVerdict } from './services/task-record';
 export {
+    canonicalRowId,
     captureReviewEvidence,
+    certifyStandaloneVerification,
     declaredCriteria,
     parseTypedReviewCert,
     REVIEW_EVIDENCE_SCHEMA_VERSION,
