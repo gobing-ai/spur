@@ -3,7 +3,7 @@ kind: design
 title: "Server bootstrap and scheduler contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-10-02
+updated_at: 2026-12-19
 related: ["0863"]
 tags: [contract, server]
 ---
@@ -145,8 +145,9 @@ tick, and skips occurrences missed while a tick runs. Anything outside the gramm
 
 **Trust boundary.** `command` is trusted operator input from the project's own config file, executed
 as `/bin/sh -c <command>` with the project root as `cwd`. It is never echoed into an event payload
-or a log line — only the job `name` is. Spur adds no per-job `cwd`, `env`, `enabled`, timeout, or
-concurrency knob; a job that needs those wraps them in the script it invokes.
+or a log line — only the job `name` is. Spur adds no per-job `cwd`, `env`, or concurrency knob; a
+job that needs those wraps them in the script it invokes. The Spur-owned per-job switches are
+`enabled` (above), `timeoutMs` (execution bound below) and `misfireWindowMs` (catch-up above).
 
 **Execution bounds** (`handleSchedulerCustomJob`): buffered output capped at 1,000,000 bytes, a
 native execution deadline of 600,000 ms (task 0813) — overridable per job via

@@ -2,7 +2,7 @@
 kind: design
 title: "Project gateway — one port, path prefixes, LaunchAgent (feature K4)"
 created_at: 2026-11-16
-updated_at: 2026-12-11
+updated_at: 2026-12-19
 related: [K4, K1]
 tags: [system, K4, server, web, cli]
 doc: design/project-gateway
