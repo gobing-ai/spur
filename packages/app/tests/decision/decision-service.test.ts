@@ -582,6 +582,7 @@ decisions:
             port: 0,
             hostname: '127.0.0.1',
             fetch: async (request) => {
+                // Kev accepts plain JSON even when the large request would trigger SDK compression.
                 if (request.headers.has('content-encoding')) {
                     return Response.json({ detail: 'There was an error parsing the body' }, { status: 400 });
                 }

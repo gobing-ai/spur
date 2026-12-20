@@ -4,7 +4,7 @@ name: Support per-job scheduler enable switches
 status: done
 template: standard
 created_at: 2026-12-20T05:59:51.734Z
-updated_at: "2026-12-20T07:33:24.132Z"
+updated_at: "2026-12-20T07:45:52.152Z"
 
 done_forced: "false"
 done_reason: unforced close
@@ -48,7 +48,7 @@ Keep normalization and validation in ts-infra. The optional boolean is preserved
 | Site | Change |
 | --- | --- |
 | ts-libs/packages/infra/src/scheduler/types.ts and application-node.ts | Optional flag, strict boolean validation and preserved definitions. |
-| apps/server/src/serve.ts | Skip disabled jobs in registration and catch-up; preserve flag with installed dependency compatibility. |
+| apps/server/src/serve.ts | Skip disabled jobs in registration and catch-up using the resolved upstream job flag. |
 | apps/server/src/server-config.ts | Respect the global YAML switch. |
 | packages/app/src/services/project-gateway.ts | Warm only projects with active jobs. |
 | packages/config/src/index.ts and apps/cli/schemas/spur-config.schema.json | Preserve and validate per-job flag. |
@@ -63,6 +63,8 @@ Additional fixes required by the integrated gate:
 - The three fleet scratch scaffold callers in `scripts/commands/fleet-e2e.ts` now merge the declared fleet and executor into the existing agent mapping, preventing a duplicate YAML key. Both performance and matrix test files pass.
 
 - The new decision-status live-card reconciliation from the preceding settings commit lacked CLI coverage. The registered-backend test now exercises the actual `decision status --json` command with server-provided maker configuration, routing, decision rows and retained ledger evidence (`apps/cli/tests/commands/noun-status.test.ts:126`). The canonical gate measures `apps/cli/src/commands/decision.ts` at 98.53% line coverage and 95.24% function coverage.
+
+The remaining Kev wire fixture now retains its strict uncompressed-body rejection, with an explanatory comment in `packages/app/tests/decision/decision-service.test.ts:585`. The real wire regression passed against the patched installed provider.
 
 ### Testing
 
@@ -121,4 +123,10 @@ Full-gate remediation preserves the original assertions and fixes the host-probe
 - `.spur/run/1632-reverify-gate.log:768-773` records 14,820 tests passing, no failures, and post-check PASS. Certified run `fffc9b19-d090-4f32-af5b-ae7945dabd57` reports 98.96% lines and 99.06% functions; decision command coverage 98.53% lines.
 - `.spur/run/1632-reverify-upstream.log:245-248` records 3,318 tests passing, no failures. Upstream build, Spur build, CLI bundle, Cloudflare check and `.spur/run/1632-reverify-e2e.log:2-3` passed.
 - Shippable: N/A (no feature context). Task was already done and wrapped; forced verification refreshed evidence without reopening its lifecycle.
+
+**Pre-commit shippability recheck**
+
+- Source-local `spur feature check A2 --verify` PASS, receipt `run_3958a0f5-3ce4-4602-95f1-9a03a3c50c49`; strict `feature check A2 --as done --strict` PASS with no findings. All 13 feature verification stages passed, including 14,820 standard tests, 64 repo-wide tests, 184 heavy tests with 1 pre-existing conditional skip, and 0 failures.
+- Coverage re-certified for the final tree under run `7d435c64-5695-403b-8955-f0c4e6dba088`. The task itself has no feature_id; the existing embedded job queue and scheduler feature A2 was independently verified for shippability.
+- Updated `.spur/run/1632-verify-answer.txt` and `.spur/run/1632-verdict.json` to include the fresh feature gate. No additional commit made.
 
