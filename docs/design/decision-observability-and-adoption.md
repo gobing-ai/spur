@@ -3,7 +3,7 @@ kind: design
 title: Decision observability and staged workflow adoption
 status: accepted
 created_at: 2026-10-06
-updated_at: 2026-12-09
+updated_at: 2026-12-20
 related: [ADR-134, ADR-125, feature D961, feature D9611, decision-catalog.md]
 tags: [decision, events, workflow, observability]
 ---
@@ -411,9 +411,8 @@ config; add separate prerequisite readiness rather than reinterpreting that fiel
 Catalog loading receives the composition root's embedded schema map through DecisionService,
 including CLI, server MCP, workflow and self-status callers. The config loader owns schema
 resolution; both JSON-schema and SDK semantic validation remain enabled in standalone binaries.
-The service cache includes schema-map identity. `patches/@gobing-ai%2Fts-ai-decision@0.9.1.patch`
-reproducibly carries the upstream catalog resolver passthrough until a released SDK includes it;
-remove the patch when adopting that release. No SDK publication is required to build Spur.
+The service cache includes schema-map identity. The released `@gobing-ai/ts-ai-decision` 0.9.7
+provides the catalog resolver passthrough directly, replacing the earlier local patch.
 
 **§7.1 is implemented by task 1560** — the shipped behaviour is documented in §3.4.1. Task 1561
 implements the bounded fixture evaluation in §7.2.
