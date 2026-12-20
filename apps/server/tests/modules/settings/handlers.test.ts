@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
+import { generalResponseSchema } from '@gobing-ai/spur-contracts';
 import { createApp } from '../../../src/bootstrap';
 import type { ServerContext } from '../../../src/context';
 import { createSettingsHandlers } from '../../../src/modules/settings';
@@ -57,12 +58,20 @@ describe('settings handlers', () => {
             }),
         } as unknown as ServerContext;
         const handlers = createSettingsHandlers(ctx);
-        const general = (await rawHandler(handlers, 'general')({})) as { runtime: unknown[]; envVars: unknown[] };
-        expect(general.runtime).toHaveLength(6);
+        const general = generalResponseSchema.parse(await rawHandler(handlers, 'general')({}));
+        expect(general.runtime.map((field) => field.label)).toEqual([
+            'Spur version',
+            'Install mode',
+            'Runtime',
+            'Backend started',
+        ]);
+        expect(general.paths).toContainEqual({ label: 'Project root', path: cwd, scope: 'project', exists: true });
+        expect(general.paths?.find((field) => field.label === 'Project database')?.scope).toBe('project');
         expect(general.envVars.length).toBeGreaterThan(0);
         // Second call reuses the process-wide dependency probe cache.
-        const cached = (await rawHandler(handlers, 'general')({})) as { runtime: unknown[] };
-        expect(cached.runtime).toHaveLength(6);
+        const cached = generalResponseSchema.parse(await rawHandler(handlers, 'general')({}));
+        expect(cached.runtime.map((field) => field.label)).toEqual(general.runtime.map((field) => field.label));
+        expect(cached.dependencies).toEqual(general.dependencies);
         const status = (await rawHandler(handlers, 'status')({})) as { cards: unknown[] };
         expect(status.cards.length).toBeGreaterThan(0);
         const decisions = (await rawHandler(handlers, 'decisions')({})) as { files: unknown[] };

@@ -2,11 +2,11 @@
 schema_version: 1
 id: "F98"
 name: "Task and feature template single source of truth"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-17T23:10:29.033Z"
-updated_at: "2026-12-18T02:00:31.126Z"
+updated_at: "2026-12-19T18:16:00.670Z"
 ---
 
 # F98: Task and feature template single source of truth
@@ -76,4 +76,5 @@ Feature: Task and feature template single source of truth
 
 - 2026-12-18T01:42:13.506Z backlog → active (system)
 - 2026-12-18T02:00:31.126Z active → verifying (system)
+- 2026-12-19T18:16:00.670Z verifying → done (system)
 

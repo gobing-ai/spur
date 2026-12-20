@@ -4,7 +4,7 @@ name: "Settings feedback: restore syntax-highlighted Config and refine General, 
 status: wip
 template: feature-impl
 created_at: 2026-12-19T07:41:03.561Z
-updated_at: "2026-12-19T07:59:37.631Z"
+updated_at: "2026-12-19T17:55:44.910Z"
 feature_id: A86
 
 ac_altitude: task-local
@@ -119,6 +119,8 @@ Acceptance scope: AC1–AC9.
 - PASS: `bun test --config=bunfig.heavy.toml ./apps/web/tests/settings-tabs.heavy.test.ts` (HeadlessChrome, six tabs, no secret leaks, console errors or failed requests). Artifact `.spur/run/1630-build/settings-tabs.json` and screenshots.
 - Browser fixture is a standalone backend; the gateway counter timestamp and protocol state are read through the existing Integrations API contract. Live gateway timing still needs direct project verification.
 - Coverage: N/A (browser integration and focused regression checks; task gate pending).
+
+2026-12-19 feature-completion audit: the full A22 feature gate found a stale Settings server test (`apps/server/tests/modules/settings/handlers.test.ts:61,65` expected six old runtime rows). Updated the existing test to validate the four named current runtime facts, scoped project-root/database paths and cached dependency results. Focused server Settings handlers suite: 4 pass, 0 fail. This is a corrective regression assertion only; the refined task-1630 path and E2E requirements remain open.
 
 ### Review
 

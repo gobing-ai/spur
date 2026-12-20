@@ -2,11 +2,11 @@
 schema_version: 1
 id: G
 name: Collaboration
-status: active
+status: done
 priority: P3
 tags: [group]
 created_at: 2026-06-12T23:45:00.000Z
-updated_at: "2026-11-16T05:12:46.387Z"
+updated_at: "2026-12-19T18:16:04.227Z"
 ---
 
 # G: Collaboration
@@ -38,3 +38,6 @@ Feature group. Supervision shipped under G2. G4 wave 1 (occupant pin / coordinat
 ## History
 
 - 2026-06-12 — created (rd3-migration feature finalizing)
+- 2026-12-19T18:16:02.851Z active → verifying (system)
+- 2026-12-19T18:16:04.227Z verifying → done (system)
+
