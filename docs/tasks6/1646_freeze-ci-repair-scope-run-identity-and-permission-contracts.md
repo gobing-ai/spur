@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Freeze CI repair scope, run identity and permission contracts
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-20T18:16:34.908Z
-updated_at: "2026-12-20T19:15:29.239Z"
+updated_at: "2026-12-20T20:31:31.146Z"
 feature_id: D69
 priority: P2
 tags:
@@ -12,6 +12,8 @@ tags:
   - fixgha
 estimate_hours: 4
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1646. Freeze CI repair scope, run identity and permission contracts
@@ -28,13 +30,13 @@ Feature D69 R6; baseline independent of D67/D68. Current plugins/sp/commands/dev
 
 ### Requirements
 
-- [ ] R1. Freeze current direct command flag/context, branch/repo/HEAD, PR/run/workflow selectors, default latest-per-workflow, auth, local gate, commit/push/retry/no-push behavior; explicitly label known unsafe deviations and unresolved ambiguous context.
-- [ ] R2. Pin local real Git + fake gh transport fixture matrix with stable repo/workflow/run/attempt/head IDs, green/pending/missing/wrong SHA/attempt, duplicate names, PR fork or merge ambiguity, dirty tree, rejected push, transient/external, timeout, crash-before/after mutation and no-push cases; record observed legacy behavior and actual model/gate/command counts, elapsed and available cost.
-- [ ] R3. Publish source-anchored operation/permission map and pinned baseline; inspect existing process runner, command.gate, commit guard, external jobs/replay and D67/D68 proposed vs landed contracts. No real GitHub calls, production writes or workflow implementation.
+- [x] R1. Freeze current direct command flag/context, branch/repo/HEAD, PR/run/workflow selectors, default latest-per-workflow, auth, local gate, commit/push/retry/no-push behavior; explicitly label known unsafe deviations and unresolved ambiguous context.
+- [x] R2. Pin local real Git + fake gh transport fixture matrix with stable repo/workflow/run/attempt/head IDs, green/pending/missing/wrong SHA/attempt, duplicate names, PR fork or merge ambiguity, dirty tree, rejected push, transient/external, timeout, crash-before/after mutation and no-push cases; record observed legacy behavior and actual model/gate/command counts, elapsed and available cost.
+- [x] R3. Publish source-anchored operation/permission map and pinned baseline; inspect existing process runner, command.gate, commit guard, external jobs/replay and D67/D68 proposed vs landed contracts. No real GitHub calls, production writes or workflow implementation.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Legacy dev-fixgha behavior and baseline are frozen before migration (req: R1, R2, R3)
+- [x] AC1 — Legacy dev-fixgha behavior and baseline are frozen before migration (req: R1, R2, R3)
 
 Verification: actual offline legacy invocation output, pinned fixture data, metrics and source-anchored seam map; candidate comparison 1649.
 
@@ -63,18 +65,69 @@ Verification: actual offline legacy invocation output, pinned fixture data, metr
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+**Goal:** freeze the legacy `dev-fixgha` behaviour, fixture matrix, measured offline baseline and
+operation/permission map before migration (D69 R6). **Non-goals:** no workflow YAML, no command or
+skill change, no GitHub API call or production write, no new CLI verb. **AC addressed:** AC1
+(R1/R2/R3).
+
+**Change map**
+
+| File | Change |
+| --- | --- |
+| `docs/reports/workflow-owned-fixgha-baseline.md:1` | Durable baseline report: pinned provenance (§0), legacy parity matrix + labelled defects D1–D11 (§1), fixture matrix with measured outcomes and actual offline stage-command output excerpts (§2), operation/permission map, existing seam audit (process runner, command.gate, commit guard, job.await/replay, D67 landed vs D68 proposed) and gaps G1–G12 for 1647/1648/1649 (§3), repro commands (§4). |
+| `plugins/sp/tests/fixtures/d69-fixgha-fixtures.json:1` | Frozen fixture definitions F01–F16 with scenario, expected outcome, class (deterministic-cli / deterministic-git / prose-only) and labelled legacy defect. |
+| `plugins/sp/tests/fixtures/d69-fake-gh.ts:1` | Offline fake `gh` transport reading a JSON scenario and logging every invocation to a durable ledger; no network or credentials. |
+| `plugins/sp/tests/d69-fixgha-baseline.test.ts:1` | Deterministic replay of F01–F16: fake `gh` on PATH plus real local Git repos/bare remotes; 16 tests, 40 assertions; writes `.spur/run/D69-baseline/deterministic-results.json` when that results dir exists. |
+| `.spur/run/D69-baseline/deterministic-results.json:1` | Machine-readable per-fixture observed results, counts, elapsed and provenance digests (volatile scratch per ADR-131). |
+
+**Actions, permissions and seams frozen:** legacy stages 1–7 in `plugins/sp/commands/dev-fixgha.md:36-84`
+with the permission map in the report §3.1; existing seams audited at
+`packages/app/src/services/pr-review/index.ts:108` (process runner), `packages/app/src/workflow/actions/command-gate.ts:25`
+and `packages/app/src/workflow/commit-guard.ts:64` (gate/commit), `packages/app/src/workflow/actions/job-await.ts:79`
+and `docs/design/external-jobs.md:47` (idempotent external jobs — not applicable to `gh run rerun`),
+`packages/app/tests/workflow/replay-matrix.test.ts:4` (replay policy). D67 is landed (task 1637
+done; `docs/reports/d67-verification-adoption.md:1`); D68 remains proposed (tasks 1642–1645 todo, no
+`fixgha`/`fixall` pipeline in `config/workflows/`), so upstream shared repair APIs are marked
+pending for the 1647 re-audit.
+
+**Verification:** `cd plugins/sp && bun test tests/d69-fixgha-baseline.test.ts` → 16 pass / 0 fail /
+40 expect() calls; `bunx biome check` clean on the three new files. Probe: not-applicable (no public
+surface changed).
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | bun run test-pre-check (PASS), bunx biome check plugins/sp/tests/d69-fixgha-baseline.test.ts plugins/sp/tests/fixtures/d69-fake-gh.ts plugins/sp/tests/fixtures/d69-fixgha-fixtures.json (PASS) |
+| R2 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/d69-fixgha-baseline.test.ts (PASS) |
+| R3 | MET | docs/reports/workflow-owned-fixgha-baseline.md:165, packages/app/src/services/pr-review/index.ts:108, packages/app/src/workflow/actions/command-gate.ts:25, packages/app/src/workflow/commit-guard.ts:64, packages/app/src/workflow/actions/job-await.ts:79, docs/design/external-jobs.md:47, packages/app/tests/workflow/replay-matrix.test.ts:4 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/d69-fixgha-baseline.test.ts (PASS), bun run test-pre-check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 - Feature: D69
 
 ### History
+
+- 2026-12-20T20:29:00.752Z todo → wip (system)
+- 2026-12-20T20:31:29.127Z wip → testing (system)
+- 2026-12-20T20:31:31.140Z testing → done (system)
+

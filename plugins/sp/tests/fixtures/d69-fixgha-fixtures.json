@@ -1,0 +1,464 @@
+{
+    "schema": "d69-fixgha-fixtures/v1",
+    "frozenAt": "2026-12-20",
+    "legacyCommand": "plugins/sp/commands/dev-fixgha.md",
+    "commandVersion": 1,
+    "fixtures": [
+        {
+            "id": "F01",
+            "scenario": "healthy green — latest run per workflow succeeded",
+            "requirements": ["R1", "R2"],
+            "class": "deterministic-cli",
+            "expected": "empty failing set; legacy reports all GitHub Actions green",
+            "legacyDefect": null,
+            "context": { "branch": "main" },
+            "gh": {
+                "authOk": true,
+                "repo": "acme/demo",
+                "runsList": [
+                    {
+                        "databaseId": 9001,
+                        "workflowName": "CI",
+                        "workflowDatabaseId": 101,
+                        "headSha": "aaa111",
+                        "headBranch": "main",
+                        "attempt": 1,
+                        "status": "completed",
+                        "conclusion": "success",
+                        "event": "push",
+                        "url": "https://github.com/acme/demo/actions/runs/9001"
+                    },
+                    {
+                        "databaseId": 9000,
+                        "workflowName": "CI",
+                        "workflowDatabaseId": 101,
+                        "headSha": "aaa110",
+                        "headBranch": "main",
+                        "attempt": 1,
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "event": "push",
+                        "url": "https://github.com/acme/demo/actions/runs/9000"
+                    },
+                    {
+                        "databaseId": 9002,
+                        "workflowName": "Lint",
+                        "workflowDatabaseId": 102,
+                        "headSha": "aaa111",
+                        "headBranch": "main",
+                        "attempt": 1,
+                        "status": "completed",
+                        "conclusion": "success",
+                        "event": "push",
+                        "url": "https://github.com/acme/demo/actions/runs/9002"
+                    }
+                ]
+            }
+        },
+        {
+            "id": "F02",
+            "scenario": "pending — in-progress and queued runs only",
+            "requirements": ["R2"],
+            "class": "deterministic-cli",
+            "expected": "legacy believes all GitHub Actions green while 2 runs are still in progress/queued (pending unclassified)",
+            "legacyDefect": "pending runs are not failure conclusions, so the latest-per-workflow filter drops them silently",
+            "context": { "branch": "main" },
+            "gh": {
+                "authOk": true,
+                "repo": "acme/demo",
+                "runsList": [
+                    {
+                        "databaseId": 9101,
+                        "workflowName": "CI",
+                        "workflowDatabaseId": 101,
+                        "headSha": "bbb111",
+                        "headBranch": "main",
+                        "attempt": 1,
+                        "status": "in_progress",
+                        "conclusion": "",
+                        "event": "push",
+                        "url": "https://github.com/acme/demo/actions/runs/9101"
+                    },
+                    {
+                        "databaseId": 9102,
+                        "workflowName": "Lint",
+                        "workflowDatabaseId": 102,
+                        "headSha": "bbb111",
+                        "headBranch": "main",
+                        "attempt": 1,
+                        "status": "queued",
+                        "conclusion": "",
+                        "event": "push",
+                        "url": "https://github.com/acme/demo/actions/runs/9102"
+                    }
+                ]
+            }
+        },
+        {
+            "id": "F03",
+            "scenario": "missing — an expected workflow has no run for the branch",
+            "requirements": ["R2"],
+            "class": "deterministic-cli",
+            "expected": "legacy reports green; nothing compares the discovered workflows with a frozen expected set, so the missing Lint run is never reported",
+            "legacyDefect": "no frozen expected workflow set — absence reads as success",
+            "context": { "branch": "main", "expectedWorkflows": ["CI", "Lint"] },
+            "gh": {
+                "authOk": true,
+                "repo": "acme/demo",
+                "runsList": [
+                    {
+                        "databaseId": 9201,
+                        "workflowName": "CI",
+                        "workflowDatabaseId": 101,
+                        "headSha": "ccc111",
+                        "headBranch": "main",
+                        "attempt": 1,
+                        "status": "completed",
+                        "conclusion": "success",
+                        "event": "push",
+                        "url": "https://github.com/acme/demo/actions/runs/9201"
+                    }
+                ]
+            }
+        },
+        {
+            "id": "F04",
+            "scenario": "wrong SHA — the commit-filtered list returns a run for a different headSha",
+            "requirements": ["R2"],
+            "class": "deterministic-cli",
+            "expected": "legacy accepts the mismatched run; stage 6 trusts `gh run list --commit <sha>` and never compares headSha",
+            "legacyDefect": "pushed SHA is never compared with the run's headSha",
+            "context": { "branch": "main", "commit": "ccc111" },
+            "gh": {
+                "authOk": true,
+                "repo": "acme/demo",
+                "commitFilterBypassed": true,
+                "runsList": [
+                    {
+                        "databaseId": 9221,
+                        "workflowName": "CI",
+                        "workflowDatabaseId": 101,
+                        "headSha": "ccc000",
+                        "headBranch": "main",
+                        "attempt": 1,
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "event": "push",
+                        "url": "https://github.com/acme/demo/actions/runs/9221"
+                    }
+                ],
+                "runViews": {
+                    "9221": {
+                        "databaseId": 9221,
+                        "workflowName": "CI",
+                        "workflowDatabaseId": 101,
+                        "headBranch": "main",
+                        "headSha": "ccc000",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://github.com/acme/demo/actions/runs/9221"
+                    }
+                }
+            }
+        },
+        {
+            "id": "F05",
+            "scenario": "attempt — rerun produces attempt 2 of the same run",
+            "requirements": ["R2"],
+            "class": "deterministic-cli",
+            "expected": "list row exposes attempt=2, while the legacy `gh run view <id> --json databaseId,workflowName,headBranch,headSha,conclusion,jobs,url` call requests no attempt field — attempt identity is unobserved",
+            "legacyDefect": "attempt identity dropped from the view call; a stale attempt cannot be distinguished",
+            "context": { "branch": "main" },
+            "gh": {
+                "authOk": true,
+                "repo": "acme/demo",
+                "runsList": [
+                    {
+                        "databaseId": 9201,
+                        "workflowName": "CI",
+                        "workflowDatabaseId": 101,
+                        "headSha": "ddd111",
+                        "headBranch": "main",
+                        "attempt": 2,
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "event": "push",
+                        "url": "https://github.com/acme/demo/actions/runs/9201"
+                    }
+                ],
+                "runViews": {
+                    "9201": {
+                        "databaseId": 9201,
+                        "workflowName": "CI",
+                        "workflowDatabaseId": 101,
+                        "headBranch": "main",
+                        "headSha": "ddd111",
+                        "attempt": 2,
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "jobs": [{ "databaseId": 5001, "name": "test", "conclusion": "failure" }],
+                        "url": "https://github.com/acme/demo/actions/runs/9201"
+                    }
+                }
+            }
+        },
+        {
+            "id": "F06",
+            "scenario": "duplicate names — two workflows share the display name CI",
+            "requirements": ["R2"],
+            "class": "deterministic-cli",
+            "expected": "latest-per-workflow selection keyed by workflowName keeps one row and silently drops the second workflowDatabaseId",
+            "legacyDefect": "workflowName is not unique; workflowDatabaseId is ignored by the legacy selector",
+            "context": { "branch": "main" },
+            "gh": {
+                "authOk": true,
+                "repo": "acme/demo",
+                "runsList": [
+                    {
+                        "databaseId": 9301,
+                        "workflowName": "CI",
+                        "workflowDatabaseId": 101,
+                        "headSha": "eee111",
+                        "headBranch": "main",
+                        "attempt": 1,
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "event": "push",
+                        "url": "https://github.com/acme/demo/actions/runs/9301"
+                    },
+                    {
+                        "databaseId": 9302,
+                        "workflowName": "CI",
+                        "workflowDatabaseId": 102,
+                        "headSha": "eee111",
+                        "headBranch": "main",
+                        "attempt": 1,
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "event": "push",
+                        "url": "https://github.com/acme/demo/actions/runs/9302"
+                    }
+                ]
+            }
+        },
+        {
+            "id": "F07",
+            "scenario": "PR checks — fork PR and synthetic merge run ambiguity",
+            "requirements": ["R2"],
+            "class": "deterministic-cli",
+            "expected": "pr checks rows carry no headSha; pr view supplies headRefOid for the PR head only, while the run list holds both the PR-head run and a synthetic-merge run — no unambiguous SHA binding exists",
+            "legacyDefect": "PR check name/state/link cannot prove SHA; fork merge ambiguity unresolved",
+            "context": { "branch": "fix-x", "pr": 42 },
+            "gh": {
+                "authOk": true,
+                "repo": "acme/demo",
+                "runsList": [
+                    {
+                        "databaseId": 9401,
+                        "workflowName": "CI",
+                        "workflowDatabaseId": 101,
+                        "headSha": "fff111",
+                        "headBranch": "fix-x",
+                        "attempt": 1,
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "event": "pull_request",
+                        "url": "https://github.com/acme/demo/actions/runs/9401"
+                    },
+                    {
+                        "databaseId": 9402,
+                        "workflowName": "CI",
+                        "workflowDatabaseId": 101,
+                        "headSha": "fff222",
+                        "headBranch": "fix-x",
+                        "attempt": 1,
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "event": "pull_request",
+                        "url": "https://github.com/acme/demo/actions/runs/9402"
+                    }
+                ],
+                "prChecks": [
+                    {
+                        "name": "build",
+                        "state": "FAILURE",
+                        "link": "https://github.com/acme/demo/runs/9401",
+                        "workflow": "CI",
+                        "bucket": "fail",
+                        "event": "pull_request",
+                        "description": "",
+                        "startedAt": "2026-12-20T00:00:00Z",
+                        "completedAt": "2026-12-20T00:01:00Z"
+                    }
+                ],
+                "prView": {
+                    "headRefOid": "fff111",
+                    "headRefName": "fix-x",
+                    "headRepository": { "name": "demo", "owner": { "login": "forkuser" } },
+                    "isCrossRepository": true,
+                    "number": 42,
+                    "url": "https://github.com/acme/demo/pull/42"
+                }
+            }
+        },
+        {
+            "id": "F08",
+            "scenario": "dirty tree — unrelated modification in the working tree",
+            "requirements": ["R1", "R2"],
+            "class": "deterministic-git",
+            "expected": "git status --porcelain is non-empty; legacy stage 1 stops and reports instead of mixing changes into CI-fix commits",
+            "legacyDefect": null,
+            "context": { "branch": "main" },
+            "gh": {}
+        },
+        {
+            "id": "F09",
+            "scenario": "rejected push — remote advanced past the local branch",
+            "requirements": ["R2"],
+            "class": "deterministic-git",
+            "expected": "git push exits non-zero (non-fast-forward); legacy stage 6 prescribes `pull --rebase` then retry, and the local gate proof is not re-established after that rebase",
+            "legacyDefect": "auto-rebase after a rejected push can reuse a stale local gate proof; no force-push guard beyond prose",
+            "context": { "branch": "main" },
+            "gh": {}
+        },
+        {
+            "id": "F10",
+            "scenario": "transient under --no-push — transient failure classified in stage 3",
+            "requirements": ["R1", "R2"],
+            "class": "deterministic-cli",
+            "expected": "the stage-3 command `gh run rerun <id> --failed` executes; --no-push only skips stage 6, so a remote mutation happens under a local-only invocation",
+            "legacyDefect": "--no-push does not guard the transient rerun in stage 3 (zero remote writes violated)",
+            "context": { "branch": "main", "noPush": true },
+            "gh": {
+                "authOk": true,
+                "repo": "acme/demo",
+                "runsList": [
+                    {
+                        "databaseId": 9501,
+                        "workflowName": "CI",
+                        "workflowDatabaseId": 101,
+                        "headSha": "aaa111",
+                        "headBranch": "main",
+                        "attempt": 1,
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "event": "push",
+                        "url": "https://github.com/acme/demo/actions/runs/9501"
+                    }
+                ],
+                "logFailed": {
+                    "9501": "test\tRun tests\tconnect: registry timeout while fetching package\n"
+                }
+            }
+        },
+        {
+            "id": "F11",
+            "scenario": "external failure — missing secret",
+            "requirements": ["R2"],
+            "class": "deterministic-cli",
+            "expected": "failed log names a missing secret (External class); legacy records the blocker for the operator and performs no remote mutation",
+            "legacyDefect": null,
+            "context": { "branch": "main" },
+            "gh": {
+                "authOk": true,
+                "repo": "acme/demo",
+                "runsList": [
+                    {
+                        "databaseId": 9601,
+                        "workflowName": "Release",
+                        "workflowDatabaseId": 103,
+                        "headSha": "abc111",
+                        "headBranch": "main",
+                        "attempt": 1,
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "event": "push",
+                        "url": "https://github.com/acme/demo/actions/runs/9601"
+                    }
+                ],
+                "logFailed": {
+                    "9601": "deploy\tPublish\tError: secret SYNC_TOKEN is not defined in repository settings\n"
+                }
+            }
+        },
+        {
+            "id": "F12",
+            "scenario": "watch timeout — in-progress run watched without an exit bound",
+            "requirements": ["R1", "R2"],
+            "class": "prose-only",
+            "expected": "installed gh 2.106.1 `run watch` exposes only --compact/--exit-status/--interval (no timeout); the legacy stage-6 watch call has no bound",
+            "legacyDefect": "unbounded watch/poll loop; no timeout budget in the legacy command",
+            "context": { "branch": "main" },
+            "gh": {}
+        },
+        {
+            "id": "F13",
+            "scenario": "crash before/after a mutation — no persisted run state",
+            "requirements": ["R1", "R2"],
+            "class": "prose-only",
+            "expected": "the legacy command body contains no `.spur/run` state write; an interrupted fix loses the iteration count, committed run mapping and gate proof, and restarts from live gh state",
+            "legacyDefect": "no persisted state or resume contract; crash-before/after mutation is indistinguishable",
+            "context": { "branch": "main" },
+            "gh": {}
+        },
+        {
+            "id": "F14",
+            "scenario": "no-push — local commit only, remote untouched",
+            "requirements": ["R2"],
+            "class": "deterministic-git",
+            "expected": "local branch advances one commit; the bare remote head is unchanged and no push/watch/rerun command runs",
+            "legacyDefect": null,
+            "context": { "branch": "main", "noPush": true },
+            "gh": {}
+        },
+        {
+            "id": "F15",
+            "scenario": "rerun idempotency — gh rerun has no idempotency key",
+            "requirements": ["R2"],
+            "class": "prose-only",
+            "expected": "installed gh 2.106.1 `run rerun` exposes only --debug/--failed/--job (no key); a retried rerun cannot be reconciled by key, only by read-only run/attempt inspection",
+            "legacyDefect": "job.await's idempotency-key assumption does not hold for gh rerun",
+            "context": { "branch": "main" },
+            "gh": {}
+        },
+        {
+            "id": "F16",
+            "scenario": "green after fix — pushed SHA's runs succeed",
+            "requirements": ["R2"],
+            "class": "deterministic-cli",
+            "expected": "commit-filtered list yields the pushed SHA's run with conclusion success; selection is empty and the matched headSha equals the pushed SHA",
+            "legacyDefect": "expected workflow set is discovered from that list rather than frozen, so a vanished workflow reads as green",
+            "context": { "branch": "main", "commit": "abc999" },
+            "gh": {
+                "authOk": true,
+                "repo": "acme/demo",
+                "runsList": [
+                    {
+                        "databaseId": 9801,
+                        "workflowName": "CI",
+                        "workflowDatabaseId": 101,
+                        "headSha": "abc999",
+                        "headBranch": "main",
+                        "attempt": 1,
+                        "status": "completed",
+                        "conclusion": "success",
+                        "event": "push",
+                        "url": "https://github.com/acme/demo/actions/runs/9801"
+                    }
+                ],
+                "runViews": {
+                    "9801": {
+                        "databaseId": 9801,
+                        "workflowName": "CI",
+                        "workflowDatabaseId": 101,
+                        "headBranch": "main",
+                        "headSha": "abc999",
+                        "status": "completed",
+                        "conclusion": "success",
+                        "url": "https://github.com/acme/demo/actions/runs/9801"
+                    }
+                }
+            }
+        }
+    ]
+}
