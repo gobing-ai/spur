@@ -595,3 +595,17 @@ describe('task 1390 — no live surface spells the batch schedule as --mode', ()
         expect(offenders).toEqual([]);
     });
 });
+
+// D68 1644: dev-fixall stays a thin workflow-owned entry with no executor flags invented.
+describe('dev-fixall keeps its five-flag surface (D68 1644)', () => {
+    test('no --agent/--auto/--next and the preserved flags stay in the argument-hint', () => {
+        const hint = argumentHint(readFileSync(join(COMMANDS_DIR, 'dev-fixall.md'), 'utf8'));
+        for (const flag of ['--max-retry', '--scope', '--gate-log', '--findings']) {
+            expect(hint).toContain(flag);
+        }
+        const flags = extractFlags(hint);
+        expect(flags.has('--agent')).toBe(false);
+        expect(flags.has('--auto')).toBe(false);
+        expect(flags.has('--next')).toBe(false);
+    });
+});

@@ -136,6 +136,7 @@ rules:
             - "apps/cli/src/commands/workflow/trace.ts" # FD byte-window tail of the mid-run run log for `workflow trace --follow` streaming (task 0428 / feature D2); readSync at offset over the observability sink's FDs
             - "apps/web/src/modules/discover.ts" # Vite/Astro module scanner fallback under bun test
             - "packages/app/src/services/quality-gate.ts" # gate artifacts (log/findings/receipt) written directly; merged-fd gate log and fsync-free atomic writes must stay byte-stable (task 1006 R1; `spur task gate` since script-absorption PR-3; mirrors history-anatomy.ts)
+            - "packages/app/src/services/standalone-gate.ts" # D68 1643 standalone (non-task) gate artifacts (complete log/status/exit/findings/progress) written synchronously beside the host gate lock, plus realpath scope containment; mirrors quality-gate.ts (task 1006 R1); the ts-runtime FileSystem seam is async and has no realpath containment
             - "packages/app/src/workflow/wrapup/steps.ts" # `spur task wrapup` steps (script-absorption PR-5): sync status/metrics appends and run-artifact writes byte-pinned to the retired plugin scripts' golden output (apps/cli/tests/script-absorption-pr5-parity.test.ts); the FileSystem seam is async and has no append
             - "packages/app/src/workflow/wrapup/drift-probe.ts" # drift-probe step beside steps.ts (same exemption)
             # Script-absorption PR-3: the triage diffstat glue moved here from the retired

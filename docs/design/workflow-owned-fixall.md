@@ -56,3 +56,69 @@ Freeze the actual legacy direct command/installed adapter and baseline fixture i
 4. Certify fixall behavior and gate economics — Run matched baseline/candidate healthy/red/coverage/custom/scope, no-progress, new actionable failure, and parent repair-only fixtures; validate true gate result, no duplicate full gate, bounded retries. Actual installed adapter, workflow validate/dry-run, measured report and owning gate.
 
 Detailed task requirements and evidence criteria are owned by feature D68's task corpus. Planning only; implementation handoff remains manual.
+
+## 7. Implemented contract — `config/workflows/fixall-pipeline.yaml` (task 1643)
+
+State machine `fixall-pipeline`, version `"1"`, `initialState: preflight`,
+`terminalStates: [done, failed, blocked]`, `failureStates: [failed, blocked]`, `iterationBound: 64`.
+States: `preflight → gate → (repair → recheck)* → report → done|failed|blocked`.
+Transitions: preflight→gate; gate→repair (route `repair`) else report; repair→recheck; recheck→repair
+(route `repair`) else report; report→done (`final=done`), report→blocked (`final=blocked`,
+`terminalReason: failed-timeout`), report→failed (`terminalReason: failed-check`, fallback).
+
+**Vars** (via `--vars JSON`): `validationCommand` (TRUSTED CONFIG ONLY, default
+`${spurBin:-spur} self exec check`), `scope` (default `.`), `maxRetry` (default `3`; `0` disables
+repair), `initialFindings`, `agent`, `profile`, `spurBin`, `gateTimeoutMs`, `gateBackstopMs`,
+`stepTimeoutMs`, runtime vars `attempt`, `prevAttempt`, `gateFindings`. No new public CLI verb or
+flag.
+
+**Non-task gate seam (`fixall.gate` action).** Registered in `packages/app/src/workflow/builtins.ts`
+over `packages/app/src/services/standalone-gate.ts`. Options: `command`, `scope`, `runId`,
+`attempt`, `timeoutMs`, `preexistingFile`, `statusFile`, `logFile`, `findingsFile`, `exitFile`,
+`routeFile`, `latestRouteFile`, `progressFile`, `requireFiles[]`; every path is confined beneath
+`.spur/run/` before any write/dispatch. Behaviour per call:
+
+1. scope normalized (`normalizeStandaloneScope`): absolute/`..`/missing/symlink-escape is
+   `BLOCKED` (`scope-escape`/`scope-missing`) without running the command;
+2. `requireFiles` missing/empty JSON is `BLOCKED` (`missing-proof`);
+3. tree proof digest = sha256 of the alternate git tree INCLUDING corpus (`createGitAlternateTree`
+   with `excludeGlobs: []`), the trusted command and the normalized scope; an identical digest
+   against a prior `FAIL` stops as `route: no-progress` (status `FAIL`) WITHOUT re-running the
+   command or updating the progress key;
+4. scope drift: any path changed since `preexistingFile` outside the scope is `BLOCKED`
+   (`scope-escape:<paths>`) before the command runs; pre-existing dirty paths are preserved and
+   never reverted;
+5. command runs under the host gate lock (`acquireGateLock`, `lock-timeout` → `BLOCKED`) through
+   the bounded `ProcessExecutor` (`timeoutMs`, process group); outcome `exit` + exit 0 → `PASS`,
+   outcome `exit` + any other exit (including a completed custom exit 2) → `FAIL` with the raw exit
+   preserved in `exitFile`, timeout/signal/cancel/launch error → `BLOCKED`;
+6. artifacts: `<runId>-fixall-<attempt>-gate.log` (complete output), `-gate.status` (`PASS|FAIL|BLOCKED`),
+   `-exit.json` (`exitCode`, `timedOut`, `ran`, `status`, `route`, `blockedReason`, `durationMs`),
+   `-findings.json` (`anchors` from `extractFindings`, `coverageShortfalls` from
+   `scanCoverageShortfalls` against `bunfig.toml` thresholds), `-gate.route` and the fixed
+   `<runId>-fixall-route.txt`; progress key `<runId>-fixall-progress.json`;
+7. graph route derivation: `pass|blocked|no-progress` stay; `fail` becomes `repair` while
+   `repairs < maxRetry`, else `cap`.
+
+**Repair work item (state `repair`, the only model query).** One `agent.run` (`role: coder`,
+`session: reuse`) receives the complete log path, findings JSON path, scope, trusted command and
+`initialFindings`; it must write `<runId>-fixall-<attempt>-repair.json` (`expectFile`) and returns
+the captured answer at `-repair-answer.txt`. The prompt names the focused skill
+`plugins/sp/skills/quality-gate-remediation/SKILL.md` (authored by task 1644: log-first diagnosis, scope-safe formatter, targeted probes, truthful residuals, no full gate, no recursion); task 1644 owns the
+wrapper entry and the repair-only leaf, so a standalone command never recursively invokes this
+graph. A failing gate-log-only leaf stays the existing task-pipeline `remediate` hop.
+
+**Report (state `report`).** `<runId>-fixall-summary.json` (`runId, status, final, attempts,
+repairs, route, exitCode`) and `<runId>-fixall-report.md`. Terminal outcome: current `PASS` →
+`done`; `BLOCKED` → `blocked`; residual `FAIL`/cap exhaustion/no-progress → `failed`.
+
+**Evidence.** `packages/app/tests/workflow/fixall-pipeline.test.ts` (14 pass): definition shape,
+one model query, no composition error or self-contained violation, seam helper probes and real
+engine fixtures (healthy one run/zero queries, completed exit 2 FAIL, repair→PASS, no-progress
+skip, cap 3, scope escape, timeout blocked). Budget: `config/pipeline-budgets.json`
+`fixall-pipeline` (`modelQueries: 1`, wall clock and token cost `null` — unmeasured until 1645);
+replay matrix entry added; test lane registered.
+
+## 8. Adoption evidence (task 1645)
+
+Task 1645 replays the pinned 1642 fixture matrix (F01–F16) against the integrated graph and entry/adapter: all hard correctness/invocation thresholds pass (no false PASS, no scope escape, no duplicate unchanged gate, healthy one gate with zero repair dispatch, repair-only leaf zero full gates, bounded attempts, completed exit 2 as FAIL, unrelated pre-existing edits preserved, repeatable resume entry). Candidate fixture suite p50: seam+graph 4090 ms (n=3), entry-contract 181 ms (n=3); tokens/cost remain null unavailable — no speedup claim. Decision: adopt on the hard thresholds; full-gate economics are owned by feature completion. Evidence: [workflow-owned-fixall-adoption](../reports/workflow-owned-fixall-adoption.md) and `.spur/run/D68-adoption/`.

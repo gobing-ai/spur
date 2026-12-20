@@ -33,7 +33,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | History CLI and refresh contracts | [history-cli-contracts](design/history-cli-contracts.md) |
 | Feature sync and agent command contracts | [planning-command-contracts](design/planning-command-contracts.md) |
 | Workflow-owned standalone verification (D67, shipped) | [workflow-owned-verification](design/workflow-owned-verification.md) · baseline [d67-verification-baseline](../reports/d67-verification-baseline.md) · adoption [d67-verification-adoption](../reports/d67-verification-adoption.md) |
-| Proposed standalone quality-gate remediation (D68) | [workflow-owned-fixall](design/workflow-owned-fixall.md) |
+| Workflow-owned standalone quality-gate remediation (D68; `fixall-pipeline` graph shipped, entry refinement in 1644, adopted in 1645) | [workflow-owned-fixall](design/workflow-owned-fixall.md) · baseline [workflow-owned-fixall-baseline](../reports/workflow-owned-fixall-baseline.md) · adoption [workflow-owned-fixall-adoption](../reports/workflow-owned-fixall-adoption.md) |
 | Proposed dogfood execution and report publication (H41) | [workflow-owned-dogfood](design/workflow-owned-dogfood.md) |
 | Proposed SHA-bound GitHub Actions repair (D69) | [workflow-owned-fixgha](design/workflow-owned-fixgha.md) |
 | Proposed preservation-safe workflow refactoring (D97) | [workflow-owned-refactor](design/workflow-owned-refactor.md) |

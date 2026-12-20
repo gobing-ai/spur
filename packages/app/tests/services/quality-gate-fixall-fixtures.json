@@ -1,0 +1,203 @@
+{
+    "version": 1,
+    "feature": "D68",
+    "task": "1642",
+    "baseline": {
+        "commit": "917cbbd7dd9fdb78f07261cac0c3461718809002",
+        "branch": "sp/runall-d68-6825",
+        "bun": "1.4.3",
+        "spur": "0.4.72",
+        "lockfileSha256": "64dbaa974797acfe856a3ee4aa2c0518efdd8cb8b93fdd9fb5aff988aa4649cc"
+    },
+    "legacySurface": {
+        "command": "plugins/sp/commands/dev-fixall.md:14-35",
+        "procedure": "plugins/sp/skills/spur-dev/references/dev-operations.md:741-836 (section 10 fixall)",
+        "parentInputProjection": "task-pipeline.yaml:590-656 (remediate state)",
+        "gateDefault": "qualityGateCmd=${spurBin:-spur} self exec check; gateProbeCmd=${spurBin:-spur} self exec lint; formatCmd=${spurBin:-spur} self exec format",
+        "gateVars": {
+            "qualityGateMaxFixAttempts": "2",
+            "reviewGateMaxFixAttempts": "2",
+            "maxEscalations": "2",
+            "gateTimeoutMs": "900000",
+            "maxRetryDefault": "3"
+        }
+    },
+    "fixtures": [
+        {
+            "id": "F01",
+            "name": "healthy standalone run",
+            "class": "deterministic",
+            "legacyBehavior": "format -> lint -> validation command at most once; exit 0 is the only success (dev-operations.md:755-767)",
+            "expected": "qualityGateMain run/recheck with a zero-exit command returns 0",
+            "anchor": {
+                "file": "packages/app/tests/services/quality-gate-main.test.ts",
+                "test": "main: run and recheck return the gate failure exit code in the selected cwd"
+            }
+        },
+        {
+            "id": "F02",
+            "name": "lint/type/test red (exit 1)",
+            "class": "deterministic",
+            "legacyBehavior": "a red gate loops the bounded fix loop; exit 1 is FAIL (dev-operations.md:752-760)",
+            "expected": "run mode returns 1 on the first non-lock failure without transient retry",
+            "anchor": {
+                "file": "packages/app/tests/services/quality-gate.test.ts",
+                "test": "run mode: non-lock failures fail on the first attempt without retrying"
+            }
+        },
+        {
+            "id": "F03",
+            "name": "coverage-only red (zero test failures)",
+            "class": "deterministic",
+            "legacyBehavior": "under-threshold coverage row is reported as a findings anchor even when every test passed",
+            "expected": "scanCoverageShortfalls emits `quality gate: coverage shortfall <path>:<line> funcs=<f> lines=<l>` and the failure names that anchor",
+            "anchor": {
+                "file": "packages/app/tests/services/quality-gate.test.ts",
+                "test": "a coverage-only failure names the under-threshold row as a findings anchor"
+            }
+        },
+        {
+            "id": "F04",
+            "name": "custom validation command completes with exit 2",
+            "class": "deterministic",
+            "legacyBehavior": "legacy prose treats every EXIT_CODE != 0 as an unfixed failure and continues the fix loop (dev-operations.md:762-770)",
+            "expected": "typed command.gate taxonomy maps exit 2 to BLOCKED (0=PASS, 1=FAIL, other=BLOCKED); a standalone adapter must tell a completed exit-2 failure from a refusal without changing command.gate semantics (task 1643 gap)",
+            "anchor": {
+                "file": "packages/app/tests/workflow/actions/command-gate.test.ts",
+                "test": "exit 2 records BLOCKED, exit 1 records FAIL, exit 0 records PASS"
+            }
+        },
+        {
+            "id": "F05",
+            "name": "timeout / spawn failure (blocked launch)",
+            "class": "deterministic",
+            "legacyBehavior": "a launch that never completes cannot be read as a red gate",
+            "expected": "timeout writes BLOCKED, keeps the partial log tail, writes no receipt and exits 2",
+            "anchor": {
+                "file": "packages/app/tests/services/quality-gate-timeout.test.ts",
+                "test": "a full-tier timeout writes BLOCKED + the findings tail and no receipt, exiting 2"
+            }
+        },
+        {
+            "id": "F06",
+            "name": "repeated unchanged red (no-progress)",
+            "class": "deterministic",
+            "legacyBehavior": "the legacy 7-phase loop caps retries and stops on repeated failure (dev-operations.md:772-796); DP9 no-progress skip exists in the gate",
+            "expected": "recheck at an unchanged digest skips the command and logs `check.skipped-no-progress`",
+            "anchor": {
+                "file": "packages/app/tests/services/quality-gate-receipt.test.ts",
+                "test": "run → recheck → recheck at an unchanged digest: the recheck persists its receipt and the second recheck skips"
+            }
+        },
+        {
+            "id": "F07",
+            "name": "novel red after a green receipt",
+            "class": "deterministic",
+            "legacyBehavior": "a new failure on a changed tree must still run the gate; only a matching tree may reuse a receipt",
+            "expected": "any receipt state other than a tree-matched PASS still runs the gate",
+            "anchor": {
+                "file": "packages/app/tests/services/quality-gate.test.ts",
+                "test": "any other receipt state still runs the gate (1016 R2)"
+            }
+        },
+        {
+            "id": "F08",
+            "name": "missing or unreadable --gate-log",
+            "class": "prose-only",
+            "legacyBehavior": "step 0 says to read the log first; the prose declares no block for an unreadable or missing log (known defect D-03)",
+            "expected": "repair-only invocation blocks on a declared-but-unreadable log (design section 3); legacy has no deterministic projection",
+            "anchor": {
+                "file": "plugins/sp/skills/spur-dev/references/dev-operations.md",
+                "quote": "declared-but-missing/unreadable log **blocks** without edits"
+            }
+        },
+        {
+            "id": "F09",
+            "name": "scope escape / symlink escape",
+            "class": "deterministic",
+            "legacyBehavior": "--scope limits writes to a path; a symlink or run-directory escape is refused before dispatch (command.gate confinement)",
+            "expected": "a symlink escaping .spur/run/ and sibling path prefixes are rejected before dispatch or write",
+            "anchor": {
+                "file": "packages/app/tests/workflow/actions/command-gate.test.ts",
+                "test": "rejects a symlink escape beneath .spur/run/ before dispatch or write (0785 R2)"
+            }
+        },
+        {
+            "id": "F10",
+            "name": "unrelated edits / input drift",
+            "class": "deterministic",
+            "legacyBehavior": "a tree-matched PASS receipt is reused; a code edit invalidates it",
+            "expected": "PASS receipt keyed by the unchanged tree is reused, a code edit invalidates it (corpus excluded by the tree capture)",
+            "anchor": {
+                "file": "packages/app/tests/workflow/task-pipeline-proof-chain.test.ts",
+                "test": "R11 behavioral: a PASS receipt keyed by the unchanged tree is reused, and a code edit invalidates it"
+            }
+        },
+        {
+            "id": "F11",
+            "name": "resume / interrupted host work item",
+            "class": "deterministic",
+            "legacyBehavior": "an interrupted run resumes against its recorded receipt; non-done outcomes and foreign run/state receipts are refused",
+            "expected": "receipt contract refuses every non-done outcome, foreign run and foreign state",
+            "anchor": {
+                "file": "packages/app/tests/workflow/receipt.test.ts",
+                "test": "refuses every non-done outcome, naming it (a timeout is outcome-unknown, never failure)"
+            }
+        },
+        {
+            "id": "F12",
+            "name": "--findings alone (standalone diagnosis)",
+            "class": "prose-only",
+            "legacyBehavior": "--findings alone seeds the failing set and keeps standalone diagnosis plus the final confirming gate (design section 3; wrapper line 31 makes only --gate-log the repair-only signal)",
+            "expected": "extractFindings returns unique sorted `file:line` anchors capped at MAX_FINDINGS; findings-alone retains the final gate",
+            "anchor": {
+                "file": "packages/app/tests/services/quality-gate.test.ts",
+                "test": "findings extraction: unique file:line anchors, sorted, capped at MAX_FINDINGS"
+            }
+        },
+        {
+            "id": "F13",
+            "name": "--gate-log with anchors (repair-only leaf)",
+            "class": "deterministic",
+            "legacyBehavior": "--gate-log selects the repair-only leaf: no full gate inside the hop, the gate recheck decides (wrapper line 31; dev-operations.md:756)",
+            "expected": "a failed gate routes to remediate which bumps the counter and re-gates in recheck",
+            "anchor": {
+                "file": "packages/app/tests/workflow/task-pipeline-proof-chain.test.ts",
+                "test": "behavioral: a failed gate routes to remediate, which bumps the counter and re-gates in recheck"
+            }
+        },
+        {
+            "id": "F14",
+            "name": "--gate-log without anchors / green log + appended review evidence",
+            "class": "deterministic",
+            "legacyBehavior": "empty anchors are valid; a previously green gate log with a non-PASS review appended reaches the repair-only leaf",
+            "expected": "a first-pass-green gate seeds remediate findings from the review answer (review lane only)",
+            "anchor": {
+                "file": "packages/app/tests/workflow/task-pipeline-proof-chain.test.ts",
+                "test": "behavioral: a first-pass-green gate seeds remediate findings from the review answer (1473 R3)"
+            }
+        },
+        {
+            "id": "F15",
+            "name": "--max-retry cap and exhaustion",
+            "class": "prose-only",
+            "legacyBehavior": "default max-retry 3; at the cap the legacy loop asks the operator Continue/Stop (dev-operations.md:772-796) — non-interactive exhaustion is unspecified (known defect D-04)",
+            "expected": "bounded repair attempts with truthful residuals; 1643 owns the attempt budget and terminal classification",
+            "anchor": {
+                "file": "plugins/sp/skills/spur-dev/references/dev-operations.md",
+                "quote": "default three attempts"
+            }
+        },
+        {
+            "id": "F16",
+            "name": "parent remediate input projection",
+            "class": "deterministic",
+            "legacyBehavior": "the parent task-pipeline projects a non-PASS review answer into the gate log only on the review lane, never after a red gate",
+            "expected": "remediate projects the review answer only on the review lane, never after a red gate",
+            "anchor": {
+                "file": "packages/app/tests/workflow/task-pipeline-proof-chain.test.ts",
+                "test": "behavioral: remediate projects the review answer only on the review lane, never after a red gate"
+            }
+        }
+    ]
+}

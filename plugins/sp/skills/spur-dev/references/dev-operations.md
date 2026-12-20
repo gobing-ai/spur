@@ -740,88 +740,12 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
 
 ### 10. fixall
 
-- **Purpose:** Fix all lint, type, and test errors systematically across the working tree.
-- **Inputs:** `--scope <path>` (default: entire working tree) — limits fixes to a file or directory. `--gate-log <path>` (R3, task 0482) — before fixing, read this captured validation-run log and start at the `file:line` anchors its findings name, rather than re-deriving the failure from a fresh gate run. `--findings <anchors>` (R3, task 0482) — space-separated `file:line` anchors already extracted from that log by the `gate` state; when present these ARE the failing set, so fix them in order and do not run the gate to discover what broke.
-- **Backing:** `inline` — lint + test fix loop.
-- **Behavior:** 0. **Start at the anchors, never at a discovery run.** If `--findings <anchors>` is given, that space-separated `file:line` list IS the failing set — open those locations first, in order, and fix them; do not run the gate to find out what broke. If only `--gate-log <path>` is given, read that log first and identify the failing findings (lint/test errors with their `file:line` anchors) before running the loop — the captured log is the authoritative source. Either way the first action of this hop is a read, not a gate run (R3, task 0482).
-  1. Inspect the project's formatter command, then settle formatter-only diffs. Without `--scope`, use the project formatter (here `spur self exec format`). With `--scope`, use a formatter invocation whose only path operands are inside the selected scope — for Biome, `bunx biome check --write "$SCOPE"`. Never append a path to a script already containing `.`: `biome check . --write <path>` still writes across the repository. Preserve quoted paths and apply the same scope to every later formatting pass. If no scoped formatter is available, report that limitation and leave out-of-scope files untouched. Here `spur self exec lint` checks formatting without rewriting it and also runs typecheck; formatting errors fail that check.
-  2. Run the project's read-only lint/type check (here `spur self exec lint`). Collect all errors. A repository-wide check may report outside-scope errors; report them without widening the authorized fix scope.
-  3. **Surface-change sweep (before any fix).** If the failing set is a **surface/parity** change — CLI noun/verb/flag surface, reference-file structure, or a renamed/moved symbol — do one upfront `rg` sweep across ALL test dirs + docs for stale references to the changed symbols (e.g. `rg -l "<old-noun>|<old-file>.md|Tier C" apps/*/tests plugins/sp/tests plugins/sp/skills docs`), and fix every in-scope pinned test/docs file in that sweep; report outside-scope matches without editing them. A surface change is pinned in **multiple independent test files** (each with its own hardcoded noun→reference map); discovering them one-by-one via full-suite probes is the dominant waste — each wave costs a suite run and a fresh edit loop (task 0436 R2 lesson). One sweep produces the complete edit set upfront.
-  4. If lint is clean, skip to step 6.
-  5. **Lint fix loop:** for each in-scope error, diagnose the root cause and apply the smallest fix. **Use targeted probes to verify each fix** (`bunx tsc --noEmit` on the affected package, `bunx biome check <file>`) — do NOT re-run the full gate after every batch. Loop until lint is green, or report outside-scope blockers without editing them.
-  6. For standalone execution, run `bun run test` and collect all failures. With `--gate-log`, use its failing set and targeted tests instead of running the full suite here.
-  7. If tests are green, proceed to the applicable standalone confirmation or pipeline handoff below.
-  8. **Test fix loop:** for each in-scope failure, diagnose (test bug vs implementation bug), apply the fix, re-run the **failing test only** (`bun test <file> --test-name-pattern "<test>"`). Report outside-scope blockers without editing them. Do NOT re-run the full suite per fix — it is the dominant loop cost (task 0436 R2).
-  9. **Confirming run — standalone invocation only (at most once).** After all fixes, repeat the scope-safe formatting invocation from step 1, then run the selected validation command **at most once** to confirm (here the default project gate is `spur self exec check`). If it passes, the hop is done. **Skip this step entirely when `--gate-log` is set** (see step 10) — under the pipeline nothing consumes its verdict.
-  10. **Pipeline-awareness (R4, task 0483; confirming run dropped 2026-08-31).** `--gate-log` is set only by the pipeline's `remediate` hop, so treat it as the pipeline signal. There, the `gate` state's recheck visit runs the full `${vars.qualityGateCmd}` gate immediately after this hop returns — that is the **deciding** run, the only one that writes PASS to `.spur/run/<wbs>-test-gate.status`. A confirming run inside this hop decides nothing and costs a second full gate (~105 s here) to answer a question the gate recheck is about to answer anyway. So under `--gate-log`: **run no full gate at all.** Your self-check is what step 8 already gives you — the failing tests you re-ran individually — plus **one `spur self exec lint`** (~7 s: Biome + typecheck) to catch type or lint breakage your fixes introduced. Then return and let the gate recheck judge. It opens with the same cheap `${vars.gateProbeCmd}` probe, so a still-red tree is caught in seconds rather than by a full suite. Historical anti-pattern this replaces: 0482 ran the gate 3× plus a standalone `bun run test`, and the recheck then ran it a 5th time.
-  11. Report: list what was fixed (file + one-line summary per fix). If any error could not be resolved, report it explicitly — do not suppress.
-- **Invariants:** Never bypass with `--no-verify`, `--force`, or new `biome-ignore`/`eslint-disable` suppressions. Never skip or `.skip` a test to make the suite green. Fix the root cause, not the symptom. Here lint checks formatting and types; it does not prove that the full test gate passed. Keep every write inside `--scope`. **Never re-run the full gate more than once per confirming pass** (R4) — use targeted probes during the fix loops and let the pipeline's `gate` recheck be the deciding run.
-- **MANDATORY Exit Condition — standalone only.** At step 9, execute the following once; do not add another confirming run:
-  1. Run validation command: `eval "$VALIDATION_CMD"`
-  2. Capture exit code: `EXIT_CODE=$?`
-  3. Output: `echo "EXIT_CODE=$EXIT_CODE"`
-  4. **EXIT_CODE must equal 0**
-
-  If EXIT_CODE != 0: NOT completed. Continue the bounded fix loop for in-scope failures; report outside-scope blockers.
-
-  **Pipeline exit condition (`--gate-log` set):** return the fixes and the targeted-test/lint evidence from step 10 to the `gate` recheck. Do not run the standalone validation command or claim a full-gate PASS; the recheck owns that verdict.
-
-  **Hallucination Red Flags — STOP if you think:**
-  - "The errors look fixed" — check exit code, not appearance
-  - "Most tests pass" — partial success = FAILURE
-  - "Good enough for now" — 0 is the ONLY acceptable exit code
-
-- **7-Phase Workflow:**
-
-  ```text
-  ┌─────────────────────────────────────────────────┐
-  │ RETRY LOOP (max --max-retry iterations)         │
-  │                                                 │
-  │  → Phase 1: Detect validation command           │
-  │  → Phase 2: Capture validation output           │
-  │  → Phase 3: Auto-fix (biome check --write)      │
-  │  → Phase 4: Parse and categorize errors         │
-  │  → Phase 5: Root cause diagnosis                │
-  │  → Phase 6: Fix by error type group             │
-  │  → Phase 7: Validate (check EXIT_CODE)          │
-  │                                                 │
-  │  If EXIT_CODE = 0: SUCCESS, exit loop           │
-  │  If EXIT_CODE != 0: continue                    │
-  │                                                 │
-  │  If counter >= MAX_RETRY:                       │
-  │    Ask user: [Continue / Stop]                  │
-  └─────────────────────────────────────────────────┘
-  ```
-
-  The 7 phases describe standalone execution: Phases 1–2 capture the gate, Phase 3 settles auto-fixable formatting within scope, Phases 4–6 are the per-group root-cause fix loops, Phase 7 is the final verification run. With `--gate-log`, use the supplied evidence instead of capturing the gate again, and hand off to the `gate` recheck instead of running Phase 7's full validation.
-
-- **Fix Priority:**
-
-  | Priority | Type          | Rationale                         |
-  | -------- | ------------- | --------------------------------- |
-  | 1        | Build/compile | Blocks everything downstream      |
-  | 2        | Import/module | May cause cascading type failures |
-  | 3        | Type errors   | Often reveals logic bugs          |
-  | 4        | Test failures | Confirms behavior correctness     |
-  | 5        | Lint warnings | Code quality (lowest priority)    |
-
-  **Critical Rule**: If THREE fixes fail consecutively, STOP. This signals architectural problems.
-
-- **Error Patterns — TypeScript:**
-
-  | Issue               | Root Cause Approach                                  |
-  | ------------------- | ---------------------------------------------------- |
-  | `any` type          | Trace where untyped data enters; add types at source |
-  | Unused variable     | Check if removal breaks anything                     |
-  | Missing return type | Read function to understand actual return            |
-  | Type mismatch       | Compare expected vs. actual; find divergence         |
-
-- **Bun/V8 Coverage Quirk.** Bun uses V8's function coverage which does NOT count implicit class constructors:
-
-  ```typescript
-  // biome-ignore lint/complexity/noUselessConstructor: V8 function coverage requires explicit constructor
-  constructor() {}
-  ```
+- **Purpose:** Repair a failing trusted validation gate (lint, type, test, coverage, rules) through focused, scope-safe remediation — workflow-owned standalone, or the parent pipeline's repair-only leaf.
+- **Inputs:** `[<validation-command>]` (default: project gate; trusted command text verbatim — the project gate is `spur self exec check`); `--max-retry <n>` (default: 3; `0` disables repair); `--scope <path>` (default: entire working tree; escapes rejected); `--gate-log <path>` (default: none; repair-only leaf signal for the parent `remediate` hop); `--findings <anchors>` (default: none; authoritative failing anchors with `--gate-log`, standalone `initialFindings` seed otherwise; empty anchors valid).
+- **Backing:** workflow `fixall-pipeline.yaml` (standalone) + focused skill `plugins/sp/skills/quality-gate-remediation/SKILL.md`. No `--agent`/`--auto` flag; host executor is the default and there is no silent subprocess fallback.
+- **Behavior — repair-only leaf (`--gate-log` set):** the parent task-pipeline (`remediate` hop) signal. A declared-but-missing/unreadable log **blocks** without edits. Read the complete log and anchors first; an empty anchor list or a previously green log carrying appended non-PASS review evidence is valid input. Invoke the focused skill for scoped fixes and targeted checks; run **no standalone workflow and no full gate**; return changed paths, actual targeted commands/exits and unresolved findings; the parent `gate` recheck decides. Respect the parent `stop` decision and the task `mutationPolicy`.
+- **Behavior — standalone (`--gate-log` absent):** drive `fixall-pipeline.yaml` through the existing host run/continue surface: `preflight → gate → (repair → recheck)* → report → done|failed|blocked`. The `gate` state runs the trusted command through the standalone seam (complete log, raw exit, findings, tree proof, gate lock, scope drift check); a red gate routes to a bounded `repair` work item (focused skill, default three attempts) and the recheck runs only when inputs changed (identical inputs stop as no-progress without a duplicate gate); only an actual current successful gate exit yields PASS. `--findings` alone seeds `initialFindings` and retains the final gate. Report from `.spur/run/<runId>-fixall-report.md` and `<runId>-fixall-summary.json`.
+- **Invariants:** never bypass with `--no-verify`, `--force`, suppressions or skipped tests; never claim final PASS from the model (only the authoritative gate/recheck yields PASS); keep every write inside `--scope` and preserve unrelated pre-existing edits; no commit/push or destructive rollback; no recursive command/workflow from the focused skill; targeted probes only inside repair (no full gate).
 
 ### 11. handover
 

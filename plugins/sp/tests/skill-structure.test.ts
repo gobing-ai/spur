@@ -2763,3 +2763,35 @@ describe('dev-rsi — RSI operator command contract', () => {
         expect(command).toContain('Normal task gates and review');
     });
 });
+
+describe('quality-gate-remediation focused skill (D68 1644)', () => {
+    const raw = readFileSync(join(SKILLS_DIR, 'quality-gate-remediation', 'SKILL.md'), 'utf8');
+    const fm = frontmatterOf(join(SKILLS_DIR, 'quality-gate-remediation', 'SKILL.md'));
+
+    test('declares name, coder role metadata and required capabilities', () => {
+        expect(fm.name).toBe('quality-gate-remediation');
+        expect(typeof fm.description).toBe('string');
+        expect(String(fm.requires ?? '')).toBeDefined();
+        expect(raw).toContain('role: coder');
+    });
+
+    test('owns diagnosis and scope-safe edits only — never the full gate or final PASS', () => {
+        for (const needle of [
+            'Never claim final PASS',
+            'No full gate inside this skill',
+            'No recursive orchestration',
+            'No weakening',
+            'Preserve unrelated edits',
+            'Coverage-only red',
+            'Rule failures',
+            'Targeted-test-first verification',
+            'changedPaths',
+            'probes',
+            'residuals',
+            'blocker',
+        ]) {
+            expect(raw).toContain(needle);
+        }
+        expect(raw).not.toMatch(/spur self exec check`?\s+(must|required)/i);
+    });
+});

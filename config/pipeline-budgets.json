@@ -81,6 +81,17 @@
                 "wbs": "1637",
                 "note": "D67 adoption measurement (docs/reports/d67-verification-adoption.md): modelQueries stays 2 (review, repair), guarded against the live definition by extractResolvedWorkflowFacts. 0 terminal verify-pipeline runs recorded in 1637, so wallClockMs and tokenCostUsd remain null (unmeasured, unenforced, never zero) until real runs anchor them. Measured candidate deterministic/routing fixture suites: p50 1895 ms (n=3) and p50 1425 ms (n=3)."
             }
+        },
+        "fixall-pipeline": {
+            "modelQueries": 1,
+            "wallClockMs": null,
+            "tokenCostUsd": null,
+            "source": "New standalone fixall workflow (D68 1643): modelQueries counts the one agent.run state (repair) extracted from config/workflows/fixall-pipeline.yaml. wallClockMs and tokenCostUsd are null (unmeasured) until real terminal runs anchor them \u2014 null is unenforced, never zero. The query count is guarded against the live definition by extractResolvedWorkflowFacts.",
+            "decision": {
+                "date": "2026-12-20",
+                "wbs": "1645",
+                "note": "D68 1645 adoption measurement (docs/reports/workflow-owned-fixall-adoption.md): modelQueries stays 1 (repair state), guarded against the live definition by extractResolvedWorkflowFacts. 0 terminal fixall-pipeline subprocess runs recorded (host-inline fixture evaluation only), so wallClockMs and tokenCostUsd remain null (unmeasured, unenforced, never zero). Measured candidate fixture suites: seam+graph p50 4090 ms (n=3, 19 pass), entry-contract p50 181 ms (n=3, 128 pass)."
+            }
         }
     }
 }
