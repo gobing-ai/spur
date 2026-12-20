@@ -227,6 +227,10 @@
                 "reason": "direct"
             },
             {
+                "path": "apps/server/tests/modules/settings/status-parity.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "apps/server/tests/project-files.e2e.test.ts",
                 "reason": "direct"
             },
@@ -396,6 +400,10 @@
             },
             {
                 "path": "packages/app/tests/services/workflow-service.test.ts",
+                "reason": "direct"
+            },
+            {
+                "path": "packages/app/tests/settings/noun-status.test.ts",
                 "reason": "direct"
             },
             {
