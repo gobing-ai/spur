@@ -266,11 +266,7 @@ describe('verify-pipeline routing fixtures (D67 1635 R2)', () => {
         const f = fixture();
         try {
             const env = { ...f.env, __runId: RUN, wbs: WBS };
-            const [modeShell] = shellsFor('gate', 'gate-mode').concat(
-                shellsFor('gate', 'gate-visits'),
-                shellsFor('gate', 'gate-mode.txt').length > 0 ? [] : [],
-            );
-            const command = shellsFor('gate', 'gate-visits')[0] ?? modeShell;
+            const command = shellsFor('gate', 'gate-visits')[0];
             expect(command).toBeDefined();
             runShell(f.dir, String(command), env);
             expect(readToken(f.dir, `${RUN}-verify-gate-mode.txt`)).toBe('run');
@@ -301,16 +297,9 @@ describe('verify-pipeline routing fixtures (D67 1635 R2)', () => {
                 writeToken(f.dir, `${WBS}-verdict.json`, JSON.stringify({ verdict: opts.verdict, checks: [] }));
                 writeToken(f.dir, `${RUN}-verify-certify.status`, `${opts.cert}\n`);
                 const env = { ...f.env, __runId: RUN, wbs: WBS, fixPolicy: 'none', reviewRepairCap: '2' };
-                for (const command of shellsFor('certify', 'cert-').filter((c) => c.includes('cert.status'))) {
-                    runShell(f.dir, command, env);
-                }
-                // The folding shells read cert-inputs/verdict files produced by the earlier shells.
+                // Run the certify shells in declaration order: the folding shells read the
+                // cert-inputs/cert-verdict files the earlier shells produced, then cert.status is folded.
                 for (const command of shellsFor('certify', '')) {
-                    if (command.includes('cert-inputs.txt') || command.includes('cert-verdict.txt')) {
-                        runShell(f.dir, command, env);
-                    }
-                }
-                for (const command of shellsFor('certify', '').filter((c) => c.includes('cert.status'))) {
                     runShell(f.dir, command, env);
                 }
                 return readToken(f.dir, `${RUN}-verify-cert.status`);
