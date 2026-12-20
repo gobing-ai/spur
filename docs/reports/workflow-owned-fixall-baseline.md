@@ -32,6 +32,12 @@ operation map that downstream tasks 1643–1645 consume. No implementation migra
 | Model / runner identity | Host session `deepseek/deepseek-v4.1-flash`, host-inline batch driver (`--agent inline`); no child model id reported |
 | D67 status | Landed before this baseline: `config/workflows/verify-pipeline.yaml` + `docs/reports/d67-verification-adoption.md`. The shared D67 seam is the verification pipeline/operations, **not** a standalone gate operation — `qualityGateMain` is still WBS-bound (G1 below) |
 
+Line anchors to `dev-operations.md` and `dev-fixall.md` in this report are frozen **at the baseline
+commit `917cbbd7dd9fdb78f07261cac0c3461718809002`** (§10 fixall is paragraphs `dev-operations.md:741-836`
+at that commit). Task 1644 rewrote §10 to the workflow-owned contract (`dev-operations.md:741-749` on
+current `main`), so read live text there; the pinned fixture anchors live in the tracked fixtures JSON,
+not in those line numbers.
+
 Measurements this environment cannot read are written as **`unavailable`** with the reason; they are
 never reported as zero.
 
