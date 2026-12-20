@@ -11,8 +11,10 @@ import {
     canonicalRowId,
     captureReviewEvidence,
     captureTestEntries,
+    certifyStandaloneVerification,
     declaredCriteria,
     parseTypedReviewCert,
+    type TypedReviewCert,
     validateTypedReview,
 } from '../../src/services/task-review-evidence';
 import { finalizeVerdictRows } from '../../src/services/task-verdict';
@@ -421,5 +423,186 @@ describe('typed cert parsing', () => {
     test('rejects a typed cert that mixes valid rows with malformed rows', () => {
         const parsed = parseTypedReviewCert(certJson({ requirements: [{ id: 'R1', status: 'MET' }, null] }));
         expect(parsed?.requirements).toEqual([]);
+    });
+});
+
+// ─── D67 1634: semantic checks, gate independence, standalone certification ──
+
+const GATE_ENTRY = { id: 'gate:test', kind: 'gate' as const, source: 'bun run test', result: 'PASS' };
+const CAPTURED_TEST_ENTRY = {
+    id: 'test:covers verdict rows',
+    kind: 'test' as const,
+    source: 'covers verdict rows',
+    result: 'pass',
+};
+const FULL_GATE_ENTRIES = [GATE_ENTRY, CAPTURED_TEST_ENTRY];
+const FULL_MANIFEST = { ...manifestWith(FULL_GATE_ENTRIES), tier: 'full' };
+const LIGHT_MANIFEST = { ...manifestWith(FULL_GATE_ENTRIES), tier: 'light' };
+const ANCHOR = 'apps/cli/src/commands/task/verdict.ts:10';
+
+const BASE_CERT_ROWS = {
+    requirements: [
+        { id: 'R1', status: 'MET', evidenceType: 'static-ref', evidenceRefs: [ANCHOR] },
+        { id: 'R2', status: 'MET', evidenceType: 'test', evidenceRefs: ['test:covers verdict rows'] },
+    ],
+    acceptanceCriteria: [
+        { id: 'AC1', status: 'MET', evidenceType: 'test', evidenceRefs: ['test:covers verdict rows'] },
+        { id: 'AC2', status: 'MET', evidenceType: 'command', evidenceRefs: ['gate:test'] },
+    ],
+};
+
+function parseCert(payload: Record<string, unknown>): TypedReviewCert {
+    const parsed = parseTypedReviewCert(certJson(payload));
+    if (parsed === null) throw new Error('fixture cert did not parse');
+    return parsed;
+}
+
+function certify(cert: TypedReviewCert, manifest: typeof FULL_MANIFEST | null = FULL_MANIFEST) {
+    return certifyStandaloneVerification({
+        cert,
+        manifest,
+        currentTreeDigest: TREE,
+        declared: DECLARED,
+        taskAcceptanceCriteria: TASK_AC,
+        resolveSourceRef: (ref) => ref === ANCHOR,
+        taskCheckPassed: true,
+    });
+}
+
+describe('D67 1634 — typed checks projection and gate independence', () => {
+    test('an all-MET cert on a full-tier PASS gate certifies independently as PASS', () => {
+        const result = certify(parseCert(BASE_CERT_ROWS));
+        expect(result.rejections).toEqual([]);
+        expect(result.verdict).toBe('PASS');
+    });
+
+    test('the pipeline caller keeps accepting the receipt without a tier (incremental gate)', () => {
+        const result = validateTypedReview({
+            cert: parseCert(BASE_CERT_ROWS),
+            manifest: GATE_AND_TEST,
+            currentTreeDigest: TREE,
+            declared: DECLARED,
+            taskAcceptanceCriteria: TASK_AC,
+            resolveSourceRef: (ref) => ref === ANCHOR,
+        });
+        expect(result.rejections).toEqual([]);
+    });
+
+    test('typed semantic checks project with severity: blocker FAIL, major PARTIAL, minor/advisory PASS', () => {
+        const withCheck = (severity: string) =>
+            certify(
+                parseCert({
+                    ...BASE_CERT_ROWS,
+                    checks: [
+                        { id: 'secua-check', status: 'fail', severity, evidenceRefs: ['test:covers verdict rows'] },
+                    ],
+                }),
+            );
+        const blocker = withCheck('blocker');
+        expect(blocker.verdict).toBe('FAIL');
+        expect(blocker.checks).toContainEqual({
+            name: 'secua-check',
+            status: 'fail',
+            severity: 'blocker',
+            evidence: 'covers verdict rows (pass)',
+        });
+        expect(withCheck('major').verdict).toBe('PARTIAL');
+        expect(withCheck('minor').verdict).toBe('PASS');
+        expect(withCheck('advisory').verdict).toBe('PASS');
+    });
+
+    test('malformed check rows are rejections, never silently dropped', () => {
+        const severity = certify(
+            parseCert({
+                ...BASE_CERT_ROWS,
+                checks: [
+                    { id: 'c1', status: 'fail', severity: 'critical', evidenceRefs: ['test:covers verdict rows'] },
+                ],
+            }),
+        );
+        expect(severity.rejections).toContain('unknown-severity:c1:critical');
+        expect(severity.verdict).toBe('FAIL');
+
+        const noProof = certify(
+            parseCert({ ...BASE_CERT_ROWS, checks: [{ id: 'c2', status: 'fail', severity: 'major' }] }),
+        );
+        expect(noProof.rejections).toContain('missing-proof:c2');
+
+        const foreign = certify(
+            parseCert({
+                ...BASE_CERT_ROWS,
+                checks: [{ id: 'c3', status: 'fail', severity: 'major', evidenceRefs: ['test:not captured'] }],
+            }),
+        );
+        expect(foreign.rejections).toContain('foreign-ref:test:not captured');
+
+        const duplicate = certify(
+            parseCert({
+                ...BASE_CERT_ROWS,
+                checks: [
+                    { id: 'dup', status: 'pass', evidenceRefs: ['gate:test'] },
+                    { id: 'dup', status: 'fail', severity: 'blocker', evidenceRefs: ['gate:test'] },
+                ],
+            }),
+        );
+        expect(duplicate.rejections).toContain('duplicate-check-id:dup');
+
+        const badStatus = certify(
+            parseCert({
+                ...BASE_CERT_ROWS,
+                checks: [{ id: 'c4', status: 'maybe', evidenceRefs: ['gate:test'] }],
+            }),
+        );
+        expect(badStatus.rejections).toContain('unknown-check-status:c4:maybe');
+    });
+
+    test('a failing gate receipt blocks the attempt even when every row is MET', () => {
+        const failedGate = {
+            ...manifestWith([
+                { id: 'gate:test', kind: 'gate', source: 'bun run test', result: 'FAIL' },
+                CAPTURED_TEST_ENTRY,
+            ]),
+            tier: 'full',
+        };
+        const result = certify(parseCert(BASE_CERT_ROWS), failedGate);
+        expect(result.rejections).toContain('gate-not-passing:gate:test');
+        expect(result.verdict).toBe('FAIL');
+    });
+
+    test('a missing gate receipt/evidence entry is a rejection, not an implied pass', () => {
+        const noGateEntry = {
+            ...manifestWith([CAPTURED_TEST_ENTRY]),
+            tier: 'full',
+        };
+        expect(certify(parseCert(BASE_CERT_ROWS), noGateEntry).rejections).toContain('gate-missing');
+
+        const missingReceipt = {
+            ...manifestWith([
+                { id: 'gate:missing', kind: 'gate' as const, source: '(no check receipt)', result: 'missing' },
+            ]),
+            tier: 'full',
+        };
+        expect(certify(parseCert(BASE_CERT_ROWS), missingReceipt).rejections).toContain('gate-missing');
+    });
+
+    test('standalone certification requires a full-tier receipt; a light receipt is evidence only', () => {
+        const result = certify(parseCert(BASE_CERT_ROWS), LIGHT_MANIFEST);
+        expect(result.rejections).toContain('gate-not-full-tier:light');
+        expect(result.verdict).toBe('FAIL');
+    });
+
+    test('captureReviewEvidence preserves the receipt tier when present', () => {
+        const manifest = captureReviewEvidence({
+            wbs: '1589',
+            runId: 'run-1',
+            treeDigest: TREE,
+            receipt: {
+                runId: 'run-0',
+                tier: 'light',
+                checks: [{ id: 'test', cmd: 'bun run test', status: 'PASS' }],
+            },
+            gateLogText: null,
+        });
+        expect(manifest.tier).toBe('light');
     });
 });

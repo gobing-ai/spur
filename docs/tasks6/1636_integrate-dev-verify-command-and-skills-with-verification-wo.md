@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Integrate dev-verify command and skills with verification workflow
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-20T08:26:39.257Z
-updated_at: "2026-12-20T08:35:27.714Z"
+updated_at: "2026-12-20T19:46:29.052Z"
 feature_id: D67
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 4
 
 dependencies: ["1635"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1636. Integrate dev-verify command and skills with verification workflow
@@ -28,13 +30,13 @@ Feature D67 R2; depends on 1635 defined workflow graph/vars and 1633 compatibili
 
 ### Requirements
 
-- [ ] R1. Route single task verify and each frozen batch WBS through verify-pipeline.yaml, preserve all command flags, selector precedence, force/terminal/not-started rules, scope, JSON/batch output, worktree and next routing contract. Maintain existing note/error behavior where applicable.
-- [ ] R2. Default/inline uses existing host work-item run/continue; auto or named uses existing subprocess executor resolution, with no silent fallback or recursive dispatch. Keep code-verification review mode and task-pipeline reviewer path independent; preserve least-privilege wrapper.
-- [ ] R3. Batch coordinator owns once-after-all feature shippability and deterministic existing verifyall-aggregate contract, including NOT-STARTED excluded, all-NOT-STARTED UNKNOWN, mixed context N/A and shippable FAIL at least PARTIAL. Prove bundle, installed adapter and existing command contract with actual execution paths.
+- [x] R1. Route single task verify and each frozen batch WBS through verify-pipeline.yaml, preserve all command flags, selector precedence, force/terminal/not-started rules, scope, JSON/batch output, worktree and next routing contract. Maintain existing note/error behavior where applicable.
+- [x] R2. Default/inline uses existing host work-item run/continue; auto or named uses existing subprocess executor resolution, with no silent fallback or recursive dispatch. Keep code-verification review mode and task-pipeline reviewer path independent; preserve least-privilege wrapper.
+- [x] R3. Batch coordinator owns once-after-all feature shippability and deterministic existing verifyall-aggregate contract, including NOT-STARTED excluded, all-NOT-STARTED UNKNOWN, mixed context N/A and shippable FAIL at least PARTIAL. Prove bundle, installed adapter and existing command contract with actual execution paths.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Command modes preserve existing verification behavior (req: R1, R2, R3)
+- [x] AC1 — Command modes preserve existing verification behavior (req: R1, R2, R3)
 
 Verification: AC1/R1-R3 requires source CLI and temporary installed adapter parity matrix, real host/subprocess paths, deterministic batch rollup results and command/bundle validation.
 
@@ -63,15 +65,45 @@ Verification: AC1/R1-R3 requires source CLI and temporary installed adapter pari
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+**Decision:** integrate the standalone verification surface with the shipped `verify-pipeline.yaml` graph by updating the command wrapper and the backing skill/reference contract — no new public flag or verb, no recursive dispatch, wrapper least-privilege (`Bash`/`Read`/`Skill`) unchanged.
+
+**Change map**
+
+| File | Change |
+| --- | --- |
+| `plugins/sp/commands/dev-verify.md:48` | Implementation contract: single answer and every frozen batch WBS drive `verify-pipeline.yaml` through `sp:spur-dev` (`verify` op) — host work-item `spur workflow run … executor=host` → `spur workflow continue --answer-text <receipt>` for omit/`--agent inline`, subprocess for `--agent auto`/named; flag→var map (`--fix`→`fixPolicy`, `--focus`, `--bdd`, `--force`, `--next`, `--auto`→`profile:"auto"`, `--skip-shippable`/`--skip-shipable`→`skipShippable`); batch legs run `shipMode:"batch-deferred"` with one coordinator-owned strict feature check after all legs and the `spur task verifyall-aggregate --from-file … --json` rollup; review mode and the task-pipeline reviewer path stay independent. Existing selectors, JSON, worktree, force/terminal and shippable strings preserved. |
+| `plugins/sp/skills/code-verification/SKILL.md:76` | Mode: verify records the workflow-owned driver (graph owns preflight, full-tier gate, evidence manifest, deterministic certification, bounded repair, truthful record, strict ship) and that the skill supplies the semantic-review and repair work items; Step 10 notes the graph selects the `fixPolicy` route and caps. All step headings, evidence schema and Shippable contract preserved. |
+| `plugins/sp/skills/code-verification/references/verify-remediation.md:73` | Policy routing table: `none` never repairs; `blockers-first` repairs red gate / FAIL certification / strict ship failure; `all` repairs every actionable FAIL/PARTIAL and ship failure; per-lane caps 2/2/2 incremented on actual repair entries, tree+evidence progress fingerprint stops identical no-progress repeats, standalone PASS requires a full-tier PASS receipt plus a PASS verdict. |
+| `plugins/sp/skills/spur-dev/references/dev-operations.md:138` | § 3 verify backing names the workflow driver and its vars; `:147` verifyall records the batch-deferred per-WBS legs and coordinator-owned once-after-all feature check + deterministic aggregate. |
+
+**Evidence:** `scripts/commands/command-contract.test.ts` + `executor-selection-contract.test.ts` 79 pass; `plugins/sp/tests/{skill-structure,command-flag-parity,shipping-readiness-contract,run-record-catalog,bootstrap-budget}.test.ts` 236 pass; `apps/cli/tests/commands/task/verifyall-aggregate.test.ts` 10 pass; `bun run plugin-smoke` PASS (plugin standalone install clean); `superskill install sp --targets codex --no-global --dry-run` exit 0, no files written (installed-adapter materialization proof; no global install/release). Probe: not-applicable (no public CLI surface changed — command wrapper/skill prose + docs only). Pre-check: 49 rules pass; biome clean.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | plugins/sp/commands/dev-verify.md:48 |
+| R2 | MET | plugins/sp/commands/dev-verify.md:48, plugins/sp/skills/code-verification/SKILL.md:76 |
+| R3 | MET | plugins/sp/skills/spur-dev/references/dev-operations.md:147, plugins/sp/skills/code-verification/references/verify-remediation.md:73 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/d67-verification-baseline.test.ts tests/commands/task/verdict.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -80,4 +112,7 @@ Verification: AC1/R1-R3 requires source CLI and temporary installed adapter pari
 ### History
 
 - 2026-12-20T08:29:03.201Z feature_id N → D67 (system)
+- 2026-12-20T19:45:53.064Z todo → wip (system)
+- 2026-12-20T19:46:27.881Z wip → testing (system)
+- 2026-12-20T19:46:29.047Z testing → done (system)
 

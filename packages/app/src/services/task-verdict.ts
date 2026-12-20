@@ -58,18 +58,22 @@ export function deriveVerdict(
     const exempt = taskAcExemptions(taskAcceptanceCriteria);
     // The evidence rule is applied once, inside `finalizeVerdictRows` (which owns the exemption
     // set too) — applying it here as well would downgrade an exempt row a second time.
+    // D67 1634 R2: the SECUA priority table is a semantic finding, not display text. Mapping
+    // P1 -> blocker, P2 -> major, P3 -> minor, P4 -> advisory lets the shared aggregate block
+    // an all-MET PASS on a blocker/major finding (minor/advisory stay nonblocking).
+    const semanticFindings = extractSemanticFindings(answerText);
     const { verdict, acceptanceCriteria } = finalizeVerdictRows({
         requirements,
         acceptanceCriteria: parsedAc.rows,
         taskAcceptanceCriteria,
         taskCheckPassed,
-        // The checks table is authored as output for record/rendering; the done
-        // gate re-parses the persisted artifact and applies check severities there
-        // (the authoritative re-evaluation, per the task's completion ordering).
-        checks: [],
+        checks: semanticFindings,
     });
     const rows = acceptanceCriteria ?? [];
-    const checks = extractChecks(answerText, taskCheckPassed, requirements, rows, parsedAc.dropped, exempt);
+    const checks = [
+        ...extractChecks(answerText, taskCheckPassed, requirements, rows, parsedAc.dropped, exempt),
+        ...semanticFindings,
+    ];
 
     // If we couldn't parse any requirements, the answer is unparseable.
     if (requirements.length === 0) {
@@ -424,6 +428,53 @@ export function requiresExecutableEvidence(id: string, exempt: Set<string>): boo
     return !exempt.has(normalizeTitle(id));
 }
 /** Extract checks from the answer text. Always includes a task-check entry. */
+/**
+ * Parse the SECUA priority table (`| Priority | Dimension | Location | Finding |`) into semantic
+ * check rows with the canonical severity vocabulary (D67 1634 R2).
+ *
+ * P1 -> blocker (FAIL), P2 -> major (PARTIAL), P3 -> minor and P4 -> advisory (nonblocking).
+ * Rows whose Finding cell says "no findings" are informational and stay advisory.
+ */
+function extractSemanticFindings(text: string): VerdictCheck[] {
+    const byPriority: Record<string, VerdictCheck['severity']> = {
+        P1: 'blocker',
+        P2: 'major',
+        P3: 'minor',
+        P4: 'advisory',
+    };
+    const findings: VerdictCheck[] = [];
+    let inTable = false;
+    let index = 0;
+    for (const line of text.split('\n')) {
+        const trimmed = line.trim();
+        if (/^#{1,6}\s/.test(trimmed)) inTable = false;
+        if (!trimmed.startsWith('|')) continue;
+        const cells = splitTableCells(trimmed);
+        if (cells.length >= 4) {
+            const h0 = (cells[0] ?? '').toLowerCase();
+            const h1 = (cells[1] ?? '').toLowerCase();
+            if (h0 === 'priority' && (h1 === 'dimension' || h1 === 'severity')) {
+                inTable = true;
+                continue;
+            }
+        }
+        if (!inTable || cells.length < 4 || /^[-:]+$/.test(cells[0] ?? '')) continue;
+        const priority = /^P([1-4])\b/i.exec((cells[0] ?? '').trim())?.[1];
+        if (priority === undefined) continue;
+        const severity = byPriority[`P${priority}`];
+        const finding = (cells[3] ?? '').trim();
+        if (finding === '' || /^[—–-]$/.test(finding)) continue;
+        index += 1;
+        findings.push({
+            name: `secua-finding:${index}:P${priority}`,
+            status: severity === 'blocker' || severity === 'major' ? 'fail' : 'warn',
+            ...(severity === undefined ? {} : { severity }),
+            evidence: finding,
+        });
+    }
+    return findings;
+}
+
 function extractChecks(
     _text: string,
     taskCheckPassed: boolean,

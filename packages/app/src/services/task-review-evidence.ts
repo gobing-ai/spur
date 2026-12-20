@@ -14,7 +14,13 @@
 import { parseChecklist } from '@gobing-ai/spur-domain';
 import { z } from 'zod';
 import { acRowProves, type VerdictAcceptanceCriteria, type VerdictCheck, type VerdictRequirement } from './task-record';
-import { isExecutableEvidenceType, requiresExecutableEvidence, taskAcExemptions } from './task-verdict';
+import {
+    finalizeVerdictRows,
+    isExecutableEvidenceType,
+    requiresExecutableEvidence,
+    taskAcExemptions,
+} from './task-verdict';
+import { CHECK_SEVERITIES, type VerdictAggregate } from './verify-verdict';
 
 // ─── Schema ─────────────────────────────────────────────────────────────
 
@@ -49,6 +55,8 @@ export interface ReviewEvidenceManifest {
     treeDigest: string;
     capturedAt: string;
     entries: ReviewEvidenceEntry[];
+    /** Receipt tier the gate evidence came from (`full` | `light`); absent on pre-1634 manifests. */
+    tier?: string;
 }
 
 /** One typed cert row: a declared criterion, its status, and the manifest refs that prove it. */
@@ -57,6 +65,8 @@ export interface TypedReviewRow {
     status: string;
     evidenceType?: string;
     evidenceRefs?: string[];
+    /** Check rows only: canonical severity (`blocker` | `major` | `minor` | `advisory`). */
+    severity?: string;
 }
 
 /** The typed reviewer answer (`.spur/run/<runId>-review-cert.json`). */
@@ -84,8 +94,8 @@ export interface CaptureReviewEvidenceInput {
     runId: string;
     /** `captureGateGitTree(cwd)`'s tree, or `''` when the capture failed (fail-closed downstream). */
     treeDigest: string;
-    /** The full-tier check receipt rows, or `null` when no receipt was written. */
-    receipt: { runId?: string; checks: CapturedReceiptRow[] } | null;
+    /** The gate receipt rows (tier optional), or `null` when no receipt was written. */
+    receipt: { runId?: string; tier?: string; checks: CapturedReceiptRow[] } | null;
     /** The captured gate log text, or `null` when the gate never wrote one. */
     gateLogText: string | null;
     capturedAt?: string;
@@ -154,6 +164,7 @@ export function captureReviewEvidence(input: CaptureReviewEvidenceInput): Review
         treeDigest: input.treeDigest,
         capturedAt: input.capturedAt ?? new Date().toISOString(),
         entries: [...gateEntries(input.receipt), ...captureTestEntries(input.gateLogText)],
+        ...(input.receipt?.tier === undefined ? {} : { tier: input.receipt.tier }),
     };
 }
 
@@ -164,6 +175,7 @@ const typedReviewRowSchema = z.object({
     status: z.string(),
     evidenceType: z.string().optional(),
     evidenceRefs: z.array(z.string()).optional(),
+    severity: z.string().optional(),
 });
 
 const typedReviewCertSchema = z.object({
@@ -265,6 +277,12 @@ export interface ValidateTypedReviewInput {
     taskAcceptanceCriteria: string;
     /** True when a repo-root-relative `path:line` anchor resolves in this tree. */
     resolveSourceRef: (ref: string) => boolean;
+    /**
+     * Standalone certification (D67 1634): the attempt's gate evidence must come from a full-tier
+     * receipt. The pipeline review path leaves this unset — its incremental (`DEFERRED`) light
+     * receipt is the evidence the default deferQualityGate policy produces.
+     */
+    requireFullGate?: boolean;
 }
 
 /** The validated projection: verdict rows for the shared aggregate, plus every rejection. */
@@ -312,6 +330,24 @@ export function validateTypedReview(input: ValidateTypedReviewInput): TypedRevie
     }
     if (cert.schemaVersion !== TYPED_REVIEW_CERT_SCHEMA_VERSION) {
         rejections.push(`schema-version:${cert.schemaVersion}`);
+    }
+
+    // ── gate evidence is independent of the row claims (D67 1634 R2) ──
+    // A missing or non-PASS receipt blocks the attempt even when every row is MET: a model's
+    // all-MET table can never publish PASS over a red or absent gate observation.
+    if (manifest !== null) {
+        const gateEntries = manifest.entries.filter((entry) => entry.kind === 'gate');
+        if (gateEntries.length === 0) rejections.push('gate-missing');
+        for (const entry of gateEntries) {
+            if (entry.id === 'gate:missing' || entry.result.toLowerCase() === 'missing') {
+                rejections.push('gate-missing');
+                continue;
+            }
+            if (entry.result.toUpperCase() !== 'PASS') rejections.push(`gate-not-passing:${entry.id}`);
+        }
+        if (input.requireFullGate === true && manifest.tier !== 'full') {
+            rejections.push(`gate-not-full-tier:${manifest.tier ?? 'unknown'}`);
+        }
     }
 
     const entries = new Map<string, ReviewEvidenceEntry>();
@@ -398,6 +434,48 @@ export function validateTypedReview(input: ValidateTypedReviewInput): TypedRevie
         evidence: row.evidence,
     }));
 
+    // ── semantic check rows (D67 1634 R1/R2) ──
+    // The typed cert's `checks` carry the review's own findings. They are projected with their
+    // severity so the shared aggregate can block a PASS (blocker -> FAIL, major -> PARTIAL,
+    // minor/advisory nonblocking); a malformed row is a rejection, never silently dropped.
+    const projectedChecks: VerdictCheck[] = [];
+    const seenChecks = new Set<string>();
+    for (const row of cert.checks ?? []) {
+        const name = row.id.trim();
+        if (name === '') {
+            rejections.push('check-missing-id');
+            continue;
+        }
+        if (seenChecks.has(name)) {
+            rejections.push(`duplicate-check-id:${name}`);
+            continue;
+        }
+        seenChecks.add(name);
+        const status = row.status.trim().toLowerCase();
+        if (status !== 'pass' && status !== 'fail' && status !== 'warn') {
+            rejections.push(`unknown-check-status:${name}:${row.status}`);
+            continue;
+        }
+        if (row.evidenceType !== undefined && evidenceTypeOf(row) === null) {
+            rejections.push(`bad-evidence-type:${name}:${row.evidenceType}`);
+            continue;
+        }
+        const severityRaw = row.severity?.trim().toLowerCase();
+        if (severityRaw !== undefined && !(CHECK_SEVERITIES as readonly string[]).includes(severityRaw)) {
+            rejections.push(`unknown-severity:${name}:${row.severity}`);
+            continue;
+        }
+        const refs = row.evidenceRefs ?? [];
+        if (status !== 'pass' && refs.length === 0) {
+            rejections.push(`missing-proof:${name}`);
+            continue;
+        }
+        const rendered = resolveCheckRefs(name, refs, entries, input, rejections);
+        const check: VerdictCheck = { name, status, evidence: rendered };
+        if (severityRaw !== undefined) check.severity = severityRaw as VerdictCheck['severity'];
+        projectedChecks.push(check);
+    }
+
     const checks: VerdictCheck[] = [];
     if (rejections.length > 0) {
         // A blocker dominates the aggregate: a rejected submission is never PASS, even when an
@@ -409,7 +487,82 @@ export function validateTypedReview(input: ValidateTypedReviewInput): TypedRevie
             evidence: `${rejections.length} typed review submission defect(s): ${rejections.join('; ')}`,
         });
     }
+    checks.push(...projectedChecks);
     return { requirements, acceptanceCriteria, checks, rejections };
+}
+
+/**
+ * Resolve a semantic check row's evidence references against the attempt manifest.
+ *
+ * A cited observation must exist in this attempt's evidence plane (`foreign-ref` otherwise), and
+ * a source anchor must resolve in this tree (`source-unresolved` otherwise) — the same provenance
+ * rule the coverage rows obey.
+ */
+function resolveCheckRefs(
+    name: string,
+    refs: string[],
+    entries: Map<string, ReviewEvidenceEntry>,
+    input: ValidateTypedReviewInput,
+    rejections: string[],
+): string {
+    const rendered: string[] = [];
+    for (const ref of refs) {
+        if (ref.startsWith('test:') || ref.startsWith('gate:') || ref.startsWith('command:')) {
+            const entry = entries.get(ref);
+            if (entry === undefined) {
+                rejections.push(`foreign-ref:${ref}`);
+                continue;
+            }
+            rendered.push(`${entry.source} (${entry.result})`);
+            continue;
+        }
+        if (/^[\w@./-]+\.[A-Za-z]+:\d+$/.test(ref)) {
+            if (!input.resolveSourceRef(ref)) {
+                rejections.push(`source-unresolved:${ref}`);
+                continue;
+            }
+            rendered.push(ref);
+            continue;
+        }
+        rejections.push(`unknown-ref:${name}:${ref}`);
+    }
+    return rendered.join(', ');
+}
+
+/** Inputs for {@link certifyStandaloneVerification} — the typed path without the gate-mode option. */
+export interface StandaloneCertificationInput extends Omit<ValidateTypedReviewInput, 'requireFullGate'> {
+    /** `spur task check` outcome for this tree; a failed check can never certify PASS. */
+    taskCheckPassed: boolean;
+}
+
+/** The standalone certification outcome: the shared aggregate plus the row projection. */
+export interface StandaloneCertificationResult extends TypedReviewValidation {
+    verdict: VerdictAggregate;
+}
+
+/**
+ * Standalone verification certification (D67 1634 R1/R2): the smallest shared seam over existing
+ * operations. It composes {@link validateTypedReview} (attempt/tree/criteria identity, gate
+ * evidence, projected semantic findings) with the shared aggregate, requiring the gate evidence to
+ * be a full-tier receipt — a light/deferred receipt is evidence, never standalone full-gate proof.
+ * The task-pipeline review caller keeps `validateTypedReview` without `requireFullGate`.
+ */
+export function certifyStandaloneVerification(input: StandaloneCertificationInput): StandaloneCertificationResult {
+    const validation = validateTypedReview({ ...input, requireFullGate: true });
+    const finalized = finalizeVerdictRows({
+        requirements: validation.requirements,
+        acceptanceCriteria: validation.acceptanceCriteria,
+        taskAcceptanceCriteria: input.taskAcceptanceCriteria,
+        taskCheckPassed: input.taskCheckPassed,
+        checks: validation.checks,
+    });
+    return {
+        verdict: finalized.verdict,
+        requirements: finalized.requirements,
+        acceptanceCriteria: finalized.acceptanceCriteria ?? [],
+        checks: validation.checks,
+        rejections: validation.rejections,
+    };
 }
 
 /**

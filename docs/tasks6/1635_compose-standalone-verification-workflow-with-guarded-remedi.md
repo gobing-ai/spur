@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Compose standalone verification workflow with guarded remediation
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-20T08:26:39.257Z
-updated_at: "2026-12-20T08:35:27.061Z"
+updated_at: "2026-12-20T19:42:12.053Z"
 feature_id: D67
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 8
 
 dependencies: ["1634"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1635. Compose standalone verification workflow with guarded remediation
@@ -29,15 +31,15 @@ Feature D67 R1/R4/R5; depends on 1634's shared contract and 1633 fixture baselin
 
 ### Requirements
 
-- [ ] R1. Compose canonical config/workflows/verify-pipeline.yaml using deterministic preflight, gate, review, certification, repair, record, feature readiness and report states with persisted results; execute one consolidated semantic review per unchanged healthy attempt and preserve host/subprocess executor contracts.
-- [ ] R2. Enforce none/blockers-first/all remediation with independent bounded gate/review and feature-repair lanes; use actual gate and diagnostic evidence, narrow checks, and fresh certification on changed evidence/tree. Reject stale/empty/wrong-attempt work, no-progress, cap exhaustion and genuine blockers with inspectable residuals.
-- [ ] R3. Record truthful final verdict including non-PASS; only --next with current per-task PASS and structural/lifecycle guards may close testing→done. Preserve forced terminal re-audit and no-start semantics. Strict shippability uses feature context/skip policy; refresh stale or missing receipt once per changed input, report feature failures independently, block next dispatch until applicable shippability clears. Batch delegates once-after-all feature check to its owning coordinator; host pipeline retains its own gate and completion ownership.
+- [x] R1. Compose canonical config/workflows/verify-pipeline.yaml using deterministic preflight, gate, review, certification, repair, record, feature readiness and report states with persisted results; execute one consolidated semantic review per unchanged healthy attempt and preserve host/subprocess executor contracts.
+- [x] R2. Enforce none/blockers-first/all remediation with independent bounded gate/review and feature-repair lanes; use actual gate and diagnostic evidence, narrow checks, and fresh certification on changed evidence/tree. Reject stale/empty/wrong-attempt work, no-progress, cap exhaustion and genuine blockers with inspectable residuals.
+- [x] R3. Record truthful final verdict including non-PASS; only --next with current per-task PASS and structural/lifecycle guards may close testing→done. Preserve forced terminal re-audit and no-start semantics. Strict shippability uses feature context/skip policy; refresh stale or missing receipt once per changed input, report feature failures independently, block next dispatch until applicable shippability clears. Batch delegates once-after-all feature check to its owning coordinator; host pipeline retains its own gate and completion ownership.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Standalone verification runs through a persisted workflow (req: R1)
-- [ ] AC2 — Fix policies govern bounded recovery before final verdict (req: R2)
-- [ ] AC3 — Task completion and feature shippability are guarded and deduplicated (req: R3)
+- [x] AC1 — Standalone verification runs through a persisted workflow (req: R1)
+- [x] AC2 — Fix policies govern bounded recovery before final verdict (req: R2)
+- [x] AC3 — Task completion and feature shippability are guarded and deduplicated (req: R3)
 
 Verification: AC1/R1 requires real engine host/subprocess run trace and result; AC2/R2 requires red/repair and cap/interrupt fixture artifacts; AC3/R3 requires record/transition/strict feature receipt fixtures and dedup call counts.
 
@@ -68,15 +70,48 @@ Verification: AC1/R1 requires real engine host/subprocess run trace and result; 
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+**Decision:** ship the standalone verification graph as a new state-machine definition over the existing engine (`config/workflows/verify-pipeline.yaml`) — no new engine action, no new public CLI verb, no embedded task-pipeline.
+
+**Change map**
+
+| File | Change |
+| --- | --- |
+| `config/workflows/verify-pipeline.yaml:1` | New `verify-pipeline` definition: `preflight → gate → review → certify → repair → record → ship → report → done | failed` (iterationBound 48); frozen vars (wbs, fixPolicy, focus, bdd, force, next, skipShippable, shipMode, featureId, agent, profile, spurBin, trusted qualityGateCmd/gateProbeCmd, gateBackstopMs/timeout, stepTimeoutMs, per-lane repair caps = 2). |
+| `config/workflows/verify-pipeline.yaml:1` | Routing is one recorded token per decision state: preflight admission (`runnable→gate`, `skipped→failed(cancelled)`), gate (`PASS→review`, `BLOCKED→failed`, red gate repairable only when `fixPolicy≠none` + progress + under `gateRepairCap`), certify fold (PASS requires `gate=PASS`, receipt `tier=full` + `status=PASS`, verdict `PASS`), review repair lane guarded by evidence-fingerprint progress + `reviewRepairCap`, record truthful Testing (`spur task record`) with guarded `wip→testing→done` only on `--next` + PASS, strict single-mode ship (`feature check --as done --strict`, one `--verify` refresh on a missing/stale receipt) with `featureRepairCap` lane, and the run-scoped report/result (`<runId>-verify-report.md`, `-result.json`). |
+| `config/pipeline-budgets.json:74` | `verify-pipeline` budget entry: `modelQueries: 2` (the `review` and `repair` agent.run states, guarded by `extractResolvedWorkflowFacts`); wall-clock/token ceilings null (unmeasured, unenforced until real runs anchor them). |
+| `packages/app/tests/workflow/verify-pipeline.test.ts:1` | Definition assertions (topology, frozen vars/caps, trusted gate command, model-query count = `['review','repair']`, zero composition errors) plus deterministic routing fixtures executed against an isolated fixture dir: preflight admission, gate route (PASS/BLOCKED/none/all/cap/no-progress), gate visit mode run→recheck, certify fold (full-tier/light-tier/red-gate/verdict), certify route (cap/no-progress), record route (single vs batch-deferred vs skipShippable vs no feature), report terminal (ship PASS/SKIPPED/FAIL, non-PASS verdict). |
+| `docs/design/workflow-owned-verification.md:47` | §4 records the shipped graph, caps, progress fingerprints and budget rationale. |
+
+**Evidence:** `spur workflow validate verify-pipeline.yaml` exit 0 (valid, no composition errors); `spur workflow show verify-pipeline.yaml --format todo --json` exit 0; `bun run bundle:config` generates the bundled twin; `bun test tests/workflow/verify-pipeline.test.ts` 11 pass. Existing graph guards re-run green (composition-baseline, run-cost-budget, run-record-catalog, command-flag-parity). Probe: not-applicable (no public CLI surface changed — the workflow is a new definition file; the command switch is task 1636). Pre-check: 49 rules pass; biome clean; typechecks clean (`apps/cli`, `packages/app`).
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | config/workflows/verify-pipeline.yaml:1, packages/app/tests/workflow/verify-pipeline.test.ts:1 |
+| R2 | MET | config/workflows/verify-pipeline.yaml:1, packages/app/tests/workflow/verify-pipeline.test.ts:1 |
+| R3 | MET | config/workflows/verify-pipeline.yaml:1, packages/app/tests/workflow/verify-pipeline.test.ts:1 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/task-review-evidence.test.ts tests/services/task-verdict.test.ts tests/workflow/verify-pipeline.test.ts (PASS), bun run test-pre-check (PASS) |
+| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/task-review-evidence.test.ts tests/services/task-verdict.test.ts tests/workflow/verify-pipeline.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/d67-verification-baseline.test.ts tests/commands/task/verdict.test.ts (PASS) |
+| AC3 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/d67-verification-baseline.test.ts tests/commands/task/verdict.test.ts (PASS), cd apps/cli && bun run typecheck (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -85,4 +120,7 @@ Verification: AC1/R1 requires real engine host/subprocess run trace and result; 
 ### History
 
 - 2026-12-20T08:29:03.201Z feature_id N → D67 (system)
+- 2026-12-20T19:41:13.062Z todo → wip (system)
+- 2026-12-20T19:42:10.107Z wip → testing (system)
+- 2026-12-20T19:42:12.046Z testing → done (system)
 

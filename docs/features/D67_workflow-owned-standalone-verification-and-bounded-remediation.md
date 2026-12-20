@@ -2,11 +2,11 @@
 schema_version: 1
 id: "D67"
 name: "Workflow-owned standalone verification and bounded remediation"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-20T08:24:51.911Z"
-updated_at: "2026-12-20T08:29:03.201Z"
+updated_at: "2026-12-20T19:15:37.074Z"
 ---
 
 # D67: Workflow-owned standalone verification and bounded remediation
@@ -99,7 +99,7 @@ Feature: Workflow-owned standalone verification and bounded remediation
 | 1634 | Share run-bound verification evidence and gate operations | todo |
 | 1637 | Certify verification workflow behavior and performance before adoption | todo |
 | 1635 | Compose standalone verification workflow with guarded remediation | todo |
-| 1633 | Freeze verification parity and measured baseline | todo |
+| 1633 | Freeze verification parity and measured baseline | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
@@ -107,4 +107,5 @@ Feature: Workflow-owned standalone verification and bounded remediation
 ## History
 
 - 2026-12-20T08:29:03.201Z moved N → D67 (system)
+- 2026-12-20T19:15:37.074Z backlog → active (system)
 

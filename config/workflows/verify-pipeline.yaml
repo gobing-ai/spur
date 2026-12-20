@@ -1,0 +1,452 @@
+# Standalone verification pipeline — workflow-owned verification and bounded remediation
+# (feature D67, task 1635). YAML over the existing dual-workflow engine; zero new engine code.
+#
+# Shape: preflight → gate → review → certify → record → ship → report → done | failed,
+#        with `repair` re-entering `gate` (gate / review / ship lanes).
+#        A non-PASS verdict is recorded truthfully; only a current PASS closes the task
+#        under `--next` and clears the strict feature shippability gate (`--fix all`).
+#
+# Evidence: run-scoped tokens live under `.spur/run/<runId>-verify-*`; the review manifest/cert
+# and the verdict artifact keep the 1634 contract names (`.spur/run/<attemptId>-review-evidence.json`,
+# `<attemptId>-review-cert.json`, `<wbs>-verdict.json`). A standalone PASS needs the full-tier check
+# receipt for the current tree (`tier: full`, `status: PASS`) — a light/deferred receipt is
+# evidence only.
+#
+# Remediation policy (`fixPolicy`): `none` never dispatches a repair; `blockers-first` repairs
+# only blocking outcomes (red gate, FAIL certification); `all` also repairs PARTIAL and strict
+# feature-check failures. Each lane has its own counter capped by `gateRepairCap` /
+# `reviewRepairCap` / `featureRepairCap` (default 2, matching the task pipeline) and a
+# tree+evidence fingerprint stops a repeated identical no-progress repair.
+#
+# Vars (via --vars JSON): wbs, fixPolicy, focus, bdd, force, next, skipShippable, shipMode
+# (single|batch-deferred), featureId, agent, profile, spurBin (CLI overrides), trusted
+# qualityGateCmd, gateProbeCmd, gateBackstopMs, gateTimeoutMs, stepTimeoutMs, gateRepairCap,
+# reviewRepairCap, featureRepairCap. No model-authored command is ever executed as the gate.
+
+"$schema": "@gobing-ai/spur/schemas/state-machine-workflow.schema.json"
+kind: state-machine
+name: verify-pipeline
+version: "1"
+description: "Standalone verification: preflight, quality gate, single semantic review, deterministic certification, bounded remediation, truthful record and strict shippability"
+iterationBound: 48
+initialState: preflight
+terminalStates: [done, failed]
+failureStates: [failed]
+vars:
+  wbs: "0000"
+  profile: "standard"
+  fixPolicy: "none"
+  focus: "all"
+  bdd: ""
+  force: ""
+  next: ""
+  skipShippable: ""
+  shipMode: "single"
+  featureId: ""
+  agent: "auto"
+  spurBin: "spur"
+  __runId: ""
+  # TRUSTED CONFIG ONLY — the gate commands come from the project configuration, never a model.
+  qualityGateCmd: "${spurBin:-spur} self exec check"
+  gateProbeCmd: "${spurBin:-spur} self exec lint"
+  gateTimeoutMs: "900000"
+  gateBackstopMs: "14400000"
+  stepTimeoutMs: "1800000"
+  gateRepairCap: "2"
+  reviewRepairCap: "2"
+  featureRepairCap: "2"
+  # Runtime-written run-scoped artifacts (re-read at each state boundary).
+  taskSpecPath: ""
+  taskPriority: ""
+  gateMode: ""
+  gateFindings: ""
+  reviewAttemptId: ""
+  certFile: ""
+
+states:
+  - id: preflight
+    display:
+      phase: prepare
+      phaseTitle: Prepare
+      title: Resolve target and admission
+    description: >
+      Resolve the task spec, priority and feature id, run the deterministic quick-readiness
+      admission (`spur task preflight <wbs> --operation verify [--force]`), and seed the
+      run-scoped counters. A skipped terminal task or an invalid target ends before any gate
+      or model work.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; mkdir -p .spur/run; $spurBin task path $wbs --json | jq -r ".path // .filePath // empty" > "$R-taskpath.txt"; test -s "$R-taskpath.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; p=$(cat "$R-taskpath.txt"); sed -n "s/^priority:[[:space:]]*//p" "$p" | head -1 | tr -d "[:space:]" | tr "[:lower:]" "[:upper:]" > "$R-priority.txt"
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-verify-taskpath.txt
+          var: taskSpecPath
+          missing: empty
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-verify-priority.txt
+          var: taskPriority
+          missing: empty
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; f=""; [ "$force" = true ] && f="--force"; $spurBin task preflight "$wbs" --operation verify $f --json > "$R-admission.json" 2>/dev/null; jq -r '.action // "invalid"' "$R-admission.json" 2>/dev/null > "$R-admission.status" || echo invalid > "$R-admission.status"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; : > "$R-gate-repair"; : > "$R-review-repair"; : > "$R-feature-repair"; : > "$R-gate-visits"; : > "$R-review-attempt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; printf "%s" "$featureId" > "$R-feature-id.txt"; [ -n "$featureId" ] || $spurBin task show "$wbs" --json 2>/dev/null | jq -r '.feature_id // .frontmatter.feature_id // empty' > "$R-feature-id.txt"
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-verify-feature-id.txt
+          var: featureId
+          missing: empty
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; a=$(cat "$R-admission.status" 2>/dev/null); r=failed; [ "$a" = runnable ] && r=gate; [ "$a" = skipped ] && r=skipped; printf "%s\n" "$r" > "$R-preflight-route.txt"
+
+  - id: gate
+    display:
+      phase: gate
+      phaseTitle: Gate
+      title: Run the full quality gate
+    description: >
+      Run the trusted project quality gate for the current tree (`run` on the first visit,
+      `recheck` after a repair) and compute the tree+findings progress fingerprint so an
+      identical repeated red gate stops the repair loop. Only the full tier writes PASS.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; n=$(cat "$R-gate-visits" 2>/dev/null); [ -n "$n" ] || n=0; printf "%s" $((n + 1)) > "$R-gate-visits"; m=recheck; [ "$n" = 0 ] && m=run; printf "%s\n" "$m" > "$R-gate-mode.txt"
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-verify-gate-mode.txt
+          var: gateMode
+          missing: empty
+      - kind: command.gate
+        options:
+          id: verify-quality-gate
+          executable: "${vars.spurBin}"
+          args: ["task", "gate", "${vars.wbs}", "${vars.gateMode}", "--no-logo", "--run-id", "${vars.__runId}"]
+          resultFile: .spur/run/${vars.__runId}-verify-gate.status
+          logFile: .spur/run/${vars.wbs}-gate.log
+          softFail: true
+          timeoutMs: "${vars.gateBackstopMs}"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; tr "\n" " " < ".spur/run/$wbs-test-gate.findings" 2>/dev/null | head -c 400 > "$R-gate-findings.txt"
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-verify-gate-findings.txt
+          var: gateFindings
+          missing: empty
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; h=$(shasum -a 256 ".spur/run/$wbs-test-gate.findings" 2>/dev/null | cut -c1-12); d=$(jq -r '.inputDigest // "none"' ".spur/run/$wbs-check-receipt.json" 2>/dev/null); printf "%s:%s" "$d" "$h" > "$R-gate-progress.cur"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; p=$(cat "$R-gate-progress.key" 2>/dev/null); c=$(cat "$R-gate-progress.cur"); [ "$p" = "$c" ] && echo no-progress > "$R-gate-progress.status" || echo progress > "$R-gate-progress.status"; [ "$p" = "$c" ] || cp "$R-gate-progress.cur" "$R-gate-progress.key"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; n=$(cat "$R-gate-repair" 2>/dev/null); [ -n "$n" ] || n=0; y=no; [ "$fixPolicy" != none ] && [ "$(cat "$R-gate-progress.status")" = progress ] && [ "$n" -lt "$gateRepairCap" ] && y=yes; printf "%s\n" "$y" > "$R-gate-repairable.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; g=$(cat "$R-gate.status" 2>/dev/null); r=review; [ "$g" = BLOCKED ] && r=failed; [ "$g" = FAIL ] && [ "$(cat "$R-gate-repairable.txt")" = yes ] && r=repair; printf "%s\n" "$r" > "$R-gate-route.txt"
+
+  - id: review
+    display:
+      phase: review
+      phaseTitle: Review
+      title: Semantic review (one model query)
+    description: >
+      Capture the attempt-bound evidence manifest and dispatch one consolidated semantic review
+      work item per unchanged attempt. The reviewer declares structured rows and typed `checks`
+      with severity into the attempt-unique cert; a retry gets a fresh attempt id so a previous
+      attempt's cert can never certify it.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; n=$(cat "$R-review-attempt" 2>/dev/null); [ -n "$n" ] || n=0; printf "%s" $((n + 1)) > "$R-review-attempt"; printf "%s-r%s\n" "$__runId" $((n + 1)) > "$R-review-attempt-id.txt"
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-verify-review-attempt-id.txt
+          var: reviewAttemptId
+          missing: empty
+      - kind: command.gate
+        options:
+          id: verify-review-evidence
+          executable: "${vars.spurBin}"
+          args: ["task", "review-evidence", "${vars.wbs}", "--run", "${vars.reviewAttemptId}"]
+          resultFile: .spur/run/${vars.__runId}-verify-review-evidence.status
+          softFail: true
+          timeoutMs: "120000"
+      - kind: agent.run
+        options:
+          agent: ${vars.agent}
+          role: reviewer
+          session: fresh
+          freshSession: true
+          priority: ${vars.taskPriority}
+          input: >-
+            /sp:dev-review --tasks ${vars.wbs} --auto --focus ${vars.focus}
+            Write the typed cert to `.spur/run/${vars.reviewAttemptId}-review-cert.json`:
+            {schemaVersion:1,wbs,runId,requirements,acceptanceCriteria,checks}; rows {id,status,evidenceType,evidenceRefs}.
+            `checks` rows carry severity blocker|major|minor|advisory. MET rows cite `.spur/run/${vars.reviewAttemptId}-review-evidence.json` refs (test:/gate:/command:) or a repo-root `path:line`.
+            `runId` MUST equal `${vars.reviewAttemptId}`.
+            End with one line `Verdict: PASS|PARTIAL|FAIL`.
+          answerFile: .spur/run/${vars.reviewAttemptId}-review-answer.txt
+          expectFile: .spur/run/${vars.reviewAttemptId}-review-answer.txt
+          inputs:
+            - path: .spur/run/${vars.reviewAttemptId}-review-evidence.json
+              kind: artifact
+            - path: .spur/run/${vars.reviewAttemptId}-review-cert.json
+              kind: artifact
+          timeoutMs: ${vars.stepTimeoutMs}
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; C=".spur/run/$reviewAttemptId-review-cert.md"; A=".spur/run/$reviewAttemptId-review-answer.txt"; [ -s "$C" ] || cp "$A" "$C" 2>/dev/null; exit 0
+
+  - id: certify
+    display:
+      phase: certify
+      phaseTitle: Certify
+      title: Deterministic certification
+    description: >
+      Derive the canonical verdict through `spur task verdict` (typed cert validated against
+      the attempt manifest; Markdown fallback only when typed input is absent) and fold the
+      independently observed gate state: a full-tier PASS receipt for this tree plus a PASS
+      verification are both required for certification.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; c=".spur/run/$reviewAttemptId-review-cert.json"; [ -s "$c" ] || c=".spur/run/$reviewAttemptId-review-cert.md"; printf "%s\n" "$c" > "$R-cert-file.txt"
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-verify-cert-file.txt
+          var: certFile
+          missing: empty
+      - kind: command.gate
+        options:
+          id: verify-certify-verdict
+          executable: "${vars.spurBin}"
+          args: ["task", "verdict", "${vars.wbs}", "--from-answer", "${vars.certFile}", "--fallback-answer", ".spur/run/${vars.reviewAttemptId}-review-cert.md"]
+          resultFile: .spur/run/${vars.__runId}-verify-certify.status
+          softFail: true
+          timeoutMs: "120000"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; g=$(cat "$R-gate.status" 2>/dev/null); t=$(jq -r '.tier // "none"' ".spur/run/$wbs-check-receipt.json" 2>/dev/null); printf "%s:%s" "$g" "$t" > "$R-cert-inputs.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; r=$(jq -r '.status // "none"' ".spur/run/$wbs-check-receipt.json" 2>/dev/null); v=$(jq -r '.verdict // "UNKNOWN"' ".spur/run/$wbs-verdict.json" 2>/dev/null); printf "%s:%s" "$r" "$v" > "$R-cert-verdict.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; ok=PASS; [ "$(cat "$R-certify.status" 2>/dev/null)" = PASS ] || ok=FAIL; [ "$(cat "$R-cert-inputs.txt")" = "PASS:full" ] || ok=FAIL; [ "$(cat "$R-cert-verdict.txt")" = "PASS:PASS" ] || ok=FAIL; printf "%s\n" "$ok" > "$R-cert.status"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; c=$(jq -cS '.checks // []' ".spur/run/$wbs-verdict.json" 2>/dev/null | shasum -a 256 | cut -c1-12); k="$(cat "$R-cert-inputs.txt"):$c"; p=$(cat "$R-cert-progress.key" 2>/dev/null); [ "$p" = "$k" ] && echo no-progress > "$R-review-progress.status" || echo progress > "$R-review-progress.status"; [ "$p" = "$k" ] || printf "%s" "$k" > "$R-cert-progress.key"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; n=$(cat "$R-review-repair" 2>/dev/null); [ -n "$n" ] || n=0; y=no; [ "$fixPolicy" != none ] && [ "$(cat "$R-review-progress.status")" = progress ] && [ "$n" -lt "$reviewRepairCap" ] && y=yes; printf "%s\n" "$y" > "$R-cert-repairable.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; c=$(cat "$R-cert.status"); r=record; [ "$c" = FAIL ] && [ "$(cat "$R-cert-repairable.txt")" = yes ] && r=repair; printf "%s\n" "$r" > "$R-cert-route.txt"
+
+  - id: repair
+    display:
+      phase: repair
+      phaseTitle: Repair
+      title: Bounded remediation
+    description: >
+      Bounded repair hop for the gate, review or ship lane: increments that lane's own counter
+      (actual repair entries only), refuses a task whose declared mutation policy forbids
+      automatic code repair, then dispatches one scoped `/sp:dev-fixall` work item with the
+      failing gate log and findings. The next state is `gate`, whose visit counter selects the
+      recheck mode.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; L=ship; g=$(cat "$R-gate.status" 2>/dev/null); c=$(cat "$R-cert.status" 2>/dev/null); [ "$g" = FAIL ] && L=gate; [ "$g" != FAIL ] && [ "$c" = FAIL ] && L=review; printf "%s\n" "$L" > "$R-repair-lane.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; L=$(cat "$R-repair-lane.txt"); f="$R-$L-repair"; n=$(cat "$f" 2>/dev/null); [ -n "$n" ] || n=0; printf "%s" $((n + 1)) > "$f"
+      - kind: shell
+        options:
+          command: >-
+            p=$($spurBin task show "$wbs" --json | jq -er '.frontmatter.mutationPolicy // "code"'); [ "$p" = code ] || { echo "repair: mutation policy forbids automatic code repair (task=$p)" >&2; exit 1; }
+      - kind: agent.run
+        options:
+          agent: ${vars.agent}
+          role: coder
+          session: reuse
+          input: /sp:dev-fixall "${vars.qualityGateCmd}" --gate-log .spur/run/${vars.wbs}-gate.log --findings "${vars.gateFindings}"
+          answerFile: .spur/run/${vars.__runId}-verify-repair-answer.txt
+          expectFile: .spur/run/${vars.__runId}-verify-repair-answer.txt
+          inputs:
+            - path: .spur/run/${vars.wbs}-gate.log
+              kind: artifact
+          timeoutMs: ${vars.stepTimeoutMs}
+          requiresCapabilities:
+            fsWrite: available
+            processSpawn: available
+
+  - id: record
+    display:
+      phase: record
+      phaseTitle: Record
+      title: Record the truthful verdict
+    description: >
+      Record the final canonical verdict through the existing testing projection
+      (`spur task record`, never a raw corpus write) — PASS, PARTIAL and FAIL all record
+      truthfully without completion. Only `--next` on a current PASS performs the guarded
+      `wip → testing → done` lifecycle transitions; a forced terminal re-audit stays terminal.
+    onEnter:
+      - kind: command.gate
+        options:
+          id: verify-record
+          executable: "${vars.spurBin}"
+          args: ["task", "record", "${vars.wbs}", "--verdict-file", ".spur/run/${vars.wbs}-verdict.json"]
+          resultFile: .spur/run/${vars.__runId}-verify-record.status
+          softFail: true
+          timeoutMs: "120000"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; s=$($spurBin task show "$wbs" --json 2>/dev/null | jq -r '.status // empty'); [ "$s" = wip ] && $spurBin task update "$wbs" testing --no-lifecycle >/dev/null 2>&1 && s=testing; printf "%s\n" "$s" > "$R-record-status.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; s=$(cat "$R-record-status.txt"); v=$(jq -r '.verdict // "UNKNOWN"' ".spur/run/$wbs-verdict.json" 2>/dev/null); [ "$next" = true ] && [ "$v" = PASS ] && [ "$s" = testing ] && $spurBin task update "$wbs" done --no-lifecycle > "$R-done.status" 2>&1; exit 0
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; r=report; [ "$fixPolicy" = all ] && [ -n "$featureId" ] && [ "$skipShippable" != true ] && [ "$shipMode" = single ] && r=ship; printf "%s\n" "$r" > "$R-record-route.txt"
+
+  - id: ship
+    display:
+      phase: ship
+      phaseTitle: Ship
+      title: Strict feature shippability
+    description: >
+      Evaluate strict feature readiness when `--fix all` runs with a feature context and the
+      skip flag is not set (single mode only). A missing/stale feature-verification receipt
+      triggers `spur feature check <id> --verify` once, then the strict check repeats. A ship
+      failure preserves the task verdict and blocks completion; in-scope `all` policy may
+      repair it within the feature lane cap. `batch-deferred` skips this state — the batch
+      coordinator owns the once-after-all check.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; a=no; [ "$fixPolicy" = all ] && [ -n "$featureId" ] && [ "$skipShippable" != true ] && [ "$shipMode" = single ] && a=yes; printf "%s\n" "$a" > "$R-ship-applies.txt"; printf "SKIPPED\n" > "$R-ship.status"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; [ "$(cat "$R-ship-applies.txt")" = yes ] || exit 0; $spurBin feature check "$featureId" --as done --strict --json > "$R-ship.json" 2>/dev/null; echo $? > "$R-ship-rc.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; [ "$(cat "$R-ship-applies.txt")" = yes ] || exit 0; grep -q "feature-receipt" "$R-ship.json" 2>/dev/null || exit 0; $spurBin feature check "$featureId" --verify --json > "$R-ship-verify.json" 2>/dev/null; $spurBin feature check "$featureId" --as done --strict --json > "$R-ship.json" 2>/dev/null; echo $? > "$R-ship-rc.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; [ "$(cat "$R-ship-applies.txt")" = yes ] || exit 0; [ "$(cat "$R-ship-rc.txt")" = 0 ] && printf "PASS\n" > "$R-ship.status" || printf "FAIL\n" > "$R-ship.status"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; cur=$(shasum -a 256 "$R-ship.json" 2>/dev/null | cut -c1-12); p=$(cat "$R-ship-progress.key" 2>/dev/null); [ "$p" = "$cur" ] && echo no-progress > "$R-ship-progress.status" || echo progress > "$R-ship-progress.status"; [ "$p" = "$cur" ] || printf "%s" "$cur" > "$R-ship-progress.key"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; n=$(cat "$R-feature-repair" 2>/dev/null); [ -n "$n" ] || n=0; y=no; [ "$(cat "$R-ship-progress.status")" = progress ] && [ "$fixPolicy" = all ] && [ "$n" -lt "$featureRepairCap" ] && y=yes; printf "%s\n" "$y" > "$R-ship-repairable.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; s=$(cat "$R-ship.status" 2>/dev/null); r=report; [ "$s" = FAIL ] && [ "$(cat "$R-ship-repairable.txt")" = yes ] && r=repair; printf "%s\n" "$r" > "$R-ship-route.txt"
+
+  - id: report
+    display:
+      phase: report
+      phaseTitle: Report
+      title: Verify report
+    description: >
+      Write the run-scoped final report and machine result (`.spur/run/<runId>-verify-report.md`,
+      `<runId>-verify-result.json`): status is `done` only when certification is PASS and ship is
+      PASS or SKIPPED; a genuine blocker, cap exhaustion or ship failure lands as `failed` with
+      the residual verdict recorded.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; c=$(cat "$R-cert.status" 2>/dev/null); s=$(cat "$R-ship.status" 2>/dev/null); [ -n "$s" ] || s=SKIPPED; printf "%s:%s" "$c" "$s" > "$R-report-inputs.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; k=$(cat "$R-report-inputs.txt"); st=failed; [ "$k" = "PASS:PASS" ] && st=done; [ "$k" = "PASS:SKIPPED" ] && st=done; printf "%s\n" "$st" > "$R-final.status"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; v=$(jq -r '.verdict // "UNKNOWN"' ".spur/run/$wbs-verdict.json" 2>/dev/null); printf '{"wbs":"%s","runId":"%s","status":"%s","verdict":"%s","ship":"%s"}\n' "$wbs" "$__runId" "$(cat "$R-final.status")" "$v" "$(cat "$R-ship.status" 2>/dev/null)" > "$R-result.json"; printf '# Verify report — %s\n- verdict: %s\n- certification: %s\n- ship: %s\n- fixPolicy: %s\n' "$wbs" "$v" "$(cat "$R-cert.status" 2>/dev/null)" "$(cat "$R-ship.status" 2>/dev/null)" "$fixPolicy" > "$R-report.md"
+
+  - id: done
+    description: "Terminal — verification cleared and recorded (PASS, ship cleared or skipped)."
+
+  - id: failed
+    description: "Terminal — a genuine blocker, exhausted repair budget or ship failure; the recorded verdict and run-scoped report preserve the residual."
+
+transitions:
+  - {from: preflight, to: failed, terminalReason: cancelled, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-verify-preflight-route.txt 2>/dev/null)" = skipped'}}}
+  - {from: preflight, to: gate, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-verify-preflight-route.txt 2>/dev/null)" = gate'}}}
+  - {from: preflight, to: failed, terminalReason: failed-check, guard: {kind: always}}
+
+  - {from: gate, to: failed, terminalReason: failed-check, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-verify-gate-route.txt 2>/dev/null)" = failed'}}}
+  - {from: gate, to: review, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-verify-gate-route.txt 2>/dev/null)" = review'}}}
+  - {from: gate, to: repair, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-verify-gate-route.txt 2>/dev/null)" = repair'}}}
+  - {from: gate, to: failed, terminalReason: failed-check, guard: {kind: always}}
+
+  - {from: review, to: failed, terminalReason: failed-check, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-verify-review-evidence.status 2>/dev/null)" = FAIL'}}}
+  - {from: review, to: certify, guard: {kind: always}}
+
+  - {from: certify, to: record, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-verify-cert-route.txt 2>/dev/null)" = record'}}}
+  - {from: certify, to: repair, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-verify-cert-route.txt 2>/dev/null)" = repair'}}}
+  - {from: certify, to: record, guard: {kind: always}}
+
+  - {from: repair, to: gate, guard: {kind: always}}
+
+  - {from: record, to: ship, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-verify-record-route.txt 2>/dev/null)" = ship'}}}
+  - {from: record, to: report, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-verify-record-route.txt 2>/dev/null)" = report'}}}
+  - {from: record, to: report, guard: {kind: always}}
+
+  - {from: ship, to: report, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-verify-ship-route.txt 2>/dev/null)" = report'}}}
+  - {from: ship, to: repair, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-verify-ship-route.txt 2>/dev/null)" = repair'}}}
+  - {from: ship, to: report, guard: {kind: always}}
+
+  - {from: report, to: done, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-verify-final.status 2>/dev/null)" = done'}}}
+  - {from: report, to: failed, terminalReason: failed-check, guard: {kind: always}}

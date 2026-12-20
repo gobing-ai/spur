@@ -133,14 +133,44 @@ describe('deriveVerdict', () => {
         expect(result.verdict).toBe('FAIL');
     });
 
-    test('a heading closes the checks table — SECUA rows never become checks (1003)', () => {
-        const answer = `${MET_ANSWER}\n### Checks\n| Check | Status | Evidence |\n| --- | --- | --- |\n| regression | pass | bun test exited 0 |\n### SECUA Review\n| Priority | Dimension | Location | Finding |\n| --- | --- | --- | --- |\n| P2 | Correctness | service.ts:1 | Fixed |`;
+    test('a heading closes the checks table — SECUA priority rows are semantic findings, not Check rows (1003, D67 1634)', () => {
+        const answer = `${MET_ANSWER}\n### Checks\n| Check | Status | Evidence |\n| --- | --- | --- |\n| regression | pass | bun test exited 0 |\n### SECUA Review\n| Priority | Dimension | Location | Finding |\n| --- | --- | --- | --- |\n| P4 | Correctness | service.ts:1 | No findings |`;
         const result = deriveVerdict(answer, true);
-        expect(result.checks.filter((check) => check.name !== 'spur task check')).toEqual([
+        // Only the `| Check | Status |` table feeds the generic checks list; the SECUA priority
+        // row is projected as its own semantic finding (advisory here, so the aggregate stays PASS).
+        expect(
+            result.checks.filter(
+                (check) => check.name !== 'spur task check' && !check.name.startsWith('secua-finding:'),
+            ),
+        ).toEqual([
             { name: 'lint', status: 'pass', evidence: 'biome clean' },
             { name: 'regression', status: 'pass', evidence: 'bun test exited 0' },
         ]);
+        expect(result.checks.filter((check) => check.name.startsWith('secua-finding:'))).toEqual([
+            { name: 'secua-finding:1:P4', status: 'warn', severity: 'advisory', evidence: 'No findings' },
+        ]);
         expect(result.verdict).toBe('PASS');
+    });
+
+    test('D67 1634: a blocker/major SECUA finding blocks an all-MET PASS; minor/advisory do not', () => {
+        const answerWithPriority = (priority: string): string =>
+            [
+                'Verdict: PASS',
+                '',
+                '| Req | Status | Evidence |',
+                '|-----|--------|----------|',
+                '| R1 | MET | `src/foo.ts:10` |',
+                '',
+                '### SECUA Review',
+                '',
+                '| Priority | Dimension | Location | Finding |',
+                '|----------|-----------|----------|---------|',
+                `| ${priority} | Correctness | src/foo.ts:10 | finding ${priority} |`,
+            ].join('\n');
+        expect(deriveVerdict(answerWithPriority('P1'), true).verdict).toBe('FAIL');
+        expect(deriveVerdict(answerWithPriority('P2'), true).verdict).toBe('PARTIAL');
+        expect(deriveVerdict(answerWithPriority('P3'), true).verdict).toBe('PASS');
+        expect(deriveVerdict(answerWithPriority('P4'), true).verdict).toBe('PASS');
     });
 
     test('a heading closes the requirement table — SECUA rows never become requirements (0714 R3)', () => {
@@ -495,7 +525,9 @@ describe('answer parser fixes (0590)', () => {
             'AC2: traceability mapped',
         ]);
         expect(result.checks.find((c) => c.name === 'ac-row-dropped')).toBeUndefined();
-        expect(result.verdict).toBe('PASS');
+        // D67 1634 R2: the fixture's P1/P2 SECUA rows are now blocking findings — an all-MET table
+        // carrying a blocker can no longer aggregate to PASS.
+        expect(result.verdict).toBe('FAIL');
     });
 
     test('(b) escaped pipe in AC evidence keeps full evidence text and stays out of ac-row-dropped', () => {

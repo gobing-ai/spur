@@ -69,3 +69,21 @@ fix pass are gitignored, so a `--fix all` pass can mutate deliverables invisibly
 to drift guards. The Testing write-back MUST name the exact artifact path and line range the fix
 pass touched (e.g. `.spur/run/0299-verdict.json:12-18 (re-evaluated R2 evidence after fix)`) so the
 mutation is discoverable from the tracked task file alone, without diffing untracked directories.
+
+## Policy routing under `verify-pipeline.yaml` (D67)
+
+The standalone workflow owns the policy decision and the loop bounds; the review/repair work items
+do not re-derive them.
+
+| `fixPolicy` (`--fix`) | Routes to the repair hop | Leaves to final record |
+| --- | --- | --- |
+| `none` (default) | never — the red gate or non-PASS certification is recorded truthfully | every outcome |
+| `blockers-first` | red gate, blocker rejection / FAIL certification, strict ship failure | PARTIAL (major finding only) |
+| `all` | every actionable FAIL/PARTIAL outcome and strict ship failures | none while progress remains |
+
+Per-lane caps are `gateRepairCap`, `reviewRepairCap` and `featureRepairCap` (default 2 each,
+incremented on an actual repair entry, never on a receipt replay). A tree + finding/evidence
+fingerprint stops a repeated identical red gate or certification as no-progress instead of spending
+another dispatch; cap exhaustion and no-progress leave the residual in the recorded verdict. A
+certified PASS requires a full-tier PASS receipt for the current tree plus a PASS verdict — a
+light/DEFERRED receipt is evidence only and cannot clear the standalone gate.

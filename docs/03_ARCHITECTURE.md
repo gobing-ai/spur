@@ -248,7 +248,7 @@ configuration — adding one edits YAML, not code. Flags and surface: `04 §1.1`
 
 ## 6. Workflows (`ts-dual-workflow-engine`, `spur workflow`)
 
-**Planned standalone verification workflow (D67).** Apply the existing host/subprocess interpreter to verification orchestration, sharing evidence certification and quality gate operations with the task pipeline. See [workflow-owned verification](design/workflow-owned-verification.md).
+**Standalone verification workflow (D67, shipped).** `verify-pipeline.yaml` drives standalone verification through the existing host/subprocess interpreter (`preflight → gate → review → certify → repair → record → ship → report → done|failed`), sharing evidence certification and quality gate operations with the task pipeline; `/sp:dev-verify` and each verifyall leg route through it, the batch coordinator owns the once-after-all strict feature check. See [workflow-owned verification](design/workflow-owned-verification.md) and [adoption evidence](../reports/d67-verification-adoption.md).
 
 **Planned external workflow measurements (I68 / ADR-159; not implemented).** The measured loop
 will pause on an immutable request; an explicit top-level comparator will publish a bound receipt.
