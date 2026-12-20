@@ -68,8 +68,10 @@ implement without inventing design:
    Plan steps and ACs. If no issue stays valid, cancel the task (`spur task update <wbs> cancelled`)
    and report `cancelled` instead of promoting it.
 3. Run `spur task check <wbs> --as todo --json`, fill unset priority/estimate, and promote
-   `backlog → todo`. If triage dropped issues, re-estimate and record old → new. Also record a
-   title that still names dropped scope; the CLI cannot rename a task.
+   `backlog → todo` when the ready checklist passes. In batch mode, follow the backing
+   contract for pending prerequisite premises and retain the current status. If triage dropped
+   issues, re-estimate and record old → new. Also record a title that still names dropped scope;
+   the CLI cannot rename a task.
 4. Report checklist rows `{id, pass, evidence}`.
 
 Refine targets `backlog`/`todo` tasks; a `wip`-or-later task needs explicit operator consent and is
@@ -82,7 +84,8 @@ ready synthesis may use a higher tier when the task spans packages/seams.
 - Apply the [inline-default execution-surface contract](../skills/spur-dev/references/cross-cutting.md#inline-default-execution-surface).
 - **Batch scope (`--all`, task 1390):** `--all` dispatches the former `dev-refine --all` operation —
   `Skill(skill="sp:spur-dev", args="refineall $ARGUMENTS-without---all")`, whose inner per-task leg is
-  `refine`. Every former `dev-refine --all` flag keeps its meaning; `--all` and `<wbs>` are mutually exclusive.
+  `refine`. Every former `dev-refine --all` flag keeps its meaning; `--all` and `<wbs>` are mutually
+  exclusive. Report specification refinement and implementation readiness separately.
 - Single task: `Skill(skill="sp:spur-dev", args="refine $ARGUMENTS")`
 - Contract: `plugins/sp/skills/spur-dev/references/dev-operations.md` § refine.
 
