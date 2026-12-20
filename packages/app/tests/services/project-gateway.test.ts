@@ -434,6 +434,10 @@ describe('createGatewayRuntime.warmScheduledProjects (1615)', () => {
             ['/tmp/scheduled', withScheduler(nightly)],
             ['/tmp/disabled', withScheduler({ ...nightly, enabled: false })],
             ['/tmp/no-jobs', withScheduler({ enabled: true, jobs: [] })],
+            [
+                '/tmp/all-disabled',
+                withScheduler({ enabled: true, jobs: nightly.jobs.map((job) => ({ ...job, enabled: false })) }),
+            ],
             ['/tmp/no-jobs-key', withScheduler({ enabled: true })],
             ['/tmp/no-block', {}],
             ['/tmp/no-config', null],

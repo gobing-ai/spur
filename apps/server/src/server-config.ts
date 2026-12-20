@@ -81,7 +81,7 @@ export function serverBootstrapConfig(
             },
         },
         jobqueue: { enabled: !isTest },
-        scheduler: { enabled: !isTest },
+        scheduler: { enabled: spurConfig?.bootstrap?.scheduler?.enabled ?? !isTest },
         a2a: {
             enabled: appConfig.server.a2a.enabled,
             authEnv: appConfig.server.a2a.authEnv ?? null,

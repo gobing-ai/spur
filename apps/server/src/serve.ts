@@ -77,7 +77,11 @@ import {
     RunDao,
     SystemEventDao,
 } from '@gobing-ai/spur-domain';
-import type { ApplicationRuntime, ApplicationStopReason, SchedulerJobConfig } from '@gobing-ai/ts-infra/application';
+import type {
+    ApplicationRuntime,
+    ApplicationStopReason,
+    SchedulerJobConfig as InfraSchedulerJobConfig,
+} from '@gobing-ai/ts-infra/application';
 import { runNodeApplication } from '@gobing-ai/ts-infra/application-node';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import {
@@ -264,6 +268,9 @@ function isFleetConfigFailure(error: unknown): boolean {
     return /\bagent\.(fleet|team)\b|fleet\.json/.test(message);
 }
 
+// shortcut: ts-infra 0.9.5 omits the flag, remove this intersection after upgrading.
+type SchedulerJobConfig = InfraSchedulerJobConfig & { readonly enabled?: boolean };
+
 /** Options for {@link registerSchedulerEntries} (task 0803 R4). */
 export interface SchedulerTickOptions {
     /**
@@ -323,7 +330,7 @@ export async function reconcileSchedulerMisfires(
     for (const configured of configuredJobs) {
         const window = configured.misfireWindowMs;
         if (typeof window === 'number' && Number.isFinite(window) && window > 0) {
-            windows.set(configured.name, window);
+            windows.set(configured.name.trim(), window);
         }
     }
     if (windows.size === 0) return report;
@@ -331,7 +338,7 @@ export async function reconcileSchedulerMisfires(
     const queue = await ctx.jobQueue();
     const events = ctx.eventBus();
     for (const job of jobs) {
-        if (job.cron === undefined) continue;
+        if (job.enabled === false || job.cron === undefined) continue;
         const misfireWindowMs = windows.get(job.name);
         if (misfireWindowMs === undefined) continue;
         try {
@@ -464,6 +471,7 @@ export function registerSchedulerEntries(
     // enqueue of `scheduler.custom`; the queue's existing retry/attempt policy owns
     // command execution, and `queue.job.*` events report the attempt outcome.
     for (const job of jobs) {
+        if (job.enabled === false) continue;
         const schedule = job.cron ?? String(job.intervalMinutes * 60_000);
         // Task 0806 R3 / 0813 R1: the stale-row sweep threshold derives from this
         // job's resolved execution policy (global default or
@@ -1012,6 +1020,17 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                 // the scheduler is disabled, `appRt.scheduler` is undefined and there is
                 // nothing to register.
                 const scheduler = appRt.config.scheduler.enabled ? appRt.scheduler : undefined;
+                // shortcut: 0.9.5 strips job flags, use the merged config until the upstream release.
+                // A failed config load cannot establish which custom jobs are enabled.
+                const configuredJobs = spurConfig?.bootstrap?.scheduler?.jobs ?? [];
+                const configuredJobFlags = new Map(configuredJobs.map((job) => [job.name.trim(), job.enabled]));
+                const schedulerJobs =
+                    configError === undefined
+                        ? appRt.config.scheduler.jobs.map((job: SchedulerJobConfig) => ({
+                              ...job,
+                              enabled: job.enabled ?? configuredJobFlags.get(job.name),
+                          }))
+                        : [];
 
                 const webDistPath = await resolveWebDistPath(options.webDistPath, projectRoot);
                 if (!webDistPath) {
@@ -1521,8 +1540,8 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                         if (scheduler !== undefined && !shuttingDown) {
                             await reconcileSchedulerMisfires({
                                 ctx,
-                                jobs: appRt.config.scheduler.jobs,
-                                configuredJobs: spurConfig?.bootstrap?.scheduler?.jobs ?? [],
+                                jobs: schedulerJobs,
+                                configuredJobs,
                                 logger: appRt.logger,
                             });
                         }
@@ -1532,12 +1551,14 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                         // Register built-in + configured entries before the upstream
                         // scheduler plugin auto-starts (registration order: user callback
                         // runs before scheduler start — verified in ts-infra application
-                        // tests). Configured jobs come only from the resolved runtime config.
-                        registerSchedulerEntries(scheduler, ctx, appRt.config.scheduler.jobs, {
+                        // tests). Configured jobs use the resolved runtime definitions.
+                        registerSchedulerEntries(scheduler, ctx, schedulerJobs, {
                             timeoutMs: schedulerCustomTimeoutMs,
                             env,
                         });
-                        appRt.logger.info('Scheduler entries registered', { jobs: appRt.config.scheduler.jobs.length });
+                        appRt.logger.info('Scheduler entries registered', {
+                            jobs: schedulerJobs.filter((job) => job.enabled !== false).length,
+                        });
                     }
 
                     // DNS-rebinding guard runs before any Hono middleware (csrf trusts the Host-derived origin).

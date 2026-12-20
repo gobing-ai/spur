@@ -124,6 +124,11 @@
                                         "minLength": 1,
                                         "description": "Job name, unique across the list after trimming. Reported as the `scheduler.custom:<name>` display name on scheduler.job.executed."
                                     },
+                                    "enabled": {
+                                        "type": "boolean",
+                                        "default": true,
+                                        "description": "Enable this job. False skips recurring ticks and boot misfire catch-up."
+                                    },
                                     "command": {
                                         "type": "string",
                                         "minLength": 1,

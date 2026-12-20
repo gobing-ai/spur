@@ -214,7 +214,7 @@ after its listener is bound (`apps/server/src/gateway.ts`) — never before, so 
 project serve — and does not await it: the listener answers while the serves come up. The warm reads
 the registry once, keeps the local entries only (`isLocalHost(entry.host)`), asks
 `deps.loadProjectConfig(entry.path)` for each and starts just those whose
-`bootstrap.scheduler.enabled === true` with a non-empty `jobs`. Each start goes through the same
+`bootstrap.scheduler.enabled === true` with at least one active job (`enabled` omitted or true). Each start goes through the same
 `ensureUpstream` as a request, so a request racing the warm shares the one start. Fan-out is bounded
 (`WARM_CONCURRENCY`, 4 at a time). Every project reports one `upstream.warm` event (`ok`, or `failed`
 with `reason`); a failed config read or start never stops its neighbours, and the call itself never
@@ -238,7 +238,7 @@ the stat→rotate→append chain cannot starve rotation.
 | --- | --- | --- |
 | `upstream.ensure` | Start of upstream for a routed prefix (the request-level `ensureUpstream` wrapper only — the retry's own start belongs to the restart occurrence) | `outcome` `ok`/`failed`, `ms`, `name`, `prefix`, `reason` (failed) |
 | `upstream.restart` | Adopted port died between adoption and request; one fresh start is attempted | `name`, `prefix` |
-| `upstream.warm` | Startup auto-warm (§4.2): one event per local project with an enabled scheduler and jobs; one event with no project identity when the registry read itself fails | `outcome` `ok`/`failed`, `ms`, `name`, `prefix`, `reason` (failed) |
+| `upstream.warm` | Startup auto-warm (§4.2): one event per local project with an enabled scheduler and active jobs; one event with no project identity when the registry read itself fails | `outcome` `ok`/`failed`, `ms`, `name`, `prefix`, `reason` (failed) |
 | `proxy.unreachable` | 502: dial refused on both families after ensure + retry | `name`, `dialed`, `reason` |
 | `route.collision` | 409: two project entries share the routed prefix | `prefix`, `names` |
 | `guard.host` | 421 host-guard refusal, before any upstream contact | `path`, `status` |

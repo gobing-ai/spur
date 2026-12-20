@@ -665,7 +665,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         const started = Date.now();
         try {
             const scheduler = (await loadProjectConfig(entry.path))?.bootstrap?.scheduler;
-            if (scheduler?.enabled !== true || (scheduler.jobs?.length ?? 0) === 0) return;
+            if (scheduler?.enabled !== true || !scheduler.jobs?.some((job) => job.enabled !== false)) return;
             await ensureUpstream(entry);
         } catch (err) {
             emit({

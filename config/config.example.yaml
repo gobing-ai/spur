@@ -45,6 +45,7 @@ bootstrap:
       # alone never does. Checkpoint resume + the rollup-freshness short-circuit
       # keep a no-op tick cheap (I81).
       - name: history-refresh
+        enabled: true # optional; false disables this job only
         cron: "*/10 7-23 * * *"
         command: spur --no-logo history daily
 

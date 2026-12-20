@@ -1387,6 +1387,7 @@ export const bootstrapOptionsSchema = z.object({
  */
 export const bootstrapSchedulerJobSchema = z.object({
     name: z.string(),
+    enabled: z.boolean().optional(),
     command: z.string(),
     cron: z.string().optional(),
     intervalMinutes: z.number().optional(),

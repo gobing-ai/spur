@@ -3,6 +3,7 @@ import {
     AgentConfigSchema,
     AgentExecutorConfigSchema,
     AgentFleetSchema,
+    bootstrapSchedulerJobSchema,
     DecisionsConfigSchema,
     FLEET_STRATEGIES,
     FleetMemberSchema,
@@ -13,6 +14,16 @@ import {
     resolveHistoryRefreshTrigger,
     tasksConfigSchema,
 } from '../src/index';
+
+describe('bootstrapSchedulerJobSchema', () => {
+    test('preserves explicit enable switches and rejects non-boolean values', () => {
+        const job = { name: 'job', command: 'echo ok', intervalMinutes: 5 };
+        expect(bootstrapSchedulerJobSchema.parse(job).enabled).toBeUndefined();
+        expect(bootstrapSchedulerJobSchema.parse({ ...job, enabled: false }).enabled).toBe(false);
+        expect(bootstrapSchedulerJobSchema.parse({ ...job, enabled: true }).enabled).toBe(true);
+        expect(bootstrapSchedulerJobSchema.safeParse({ ...job, enabled: 'false' }).success).toBe(false);
+    });
+});
 
 describe('DecisionsConfigSchema', () => {
     test('log key accepts the three write modes and stays optional (task 1100)', () => {

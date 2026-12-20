@@ -13,6 +13,11 @@ describe('serverBootstrapConfig', () => {
         expect(config.scheduler.enabled).toBe(false);
     });
 
+    test('honors an explicitly disabled scheduler in project config', () => {
+        const config = serverBootstrapConfig({}, { bootstrap: { scheduler: { enabled: false } } });
+        expect(config.scheduler.enabled).toBe(false);
+    });
+
     test('resolves the logging settings', () => {
         const config = serverBootstrapConfig({ SPUR_LOG_LEVEL: 'debug' });
 

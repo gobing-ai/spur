@@ -3362,8 +3362,11 @@ describe('configured scheduler jobs round-trip through the real queue (task 0734
         try {
             registerSchedulerEntries(scheduler, ctx, [
                 { name: 'ok-job', command: 'exit 0', intervalMinutes: 5 },
-                { name: 'bad-job', command: 'exit 3', intervalMinutes: 5 },
+                { name: 'bad-job', command: 'exit 3', intervalMinutes: 5, enabled: true },
+                { name: 'disabled-interval', command: 'exit 0', intervalMinutes: 5, enabled: false },
+                { name: 'disabled-cron', command: 'exit 0', cron: '0 3 * * *', enabled: false },
             ]);
+            expect(registered).toHaveLength(5);
             // Built-ins occupy 0 and 1; the configured jobs follow in order.
             await registered[2]?.action(tickCtx);
             await registered[3]?.action(tickCtx);
@@ -3384,6 +3387,8 @@ describe('configured scheduler jobs round-trip through the real queue (task 0734
             );
             const byName = new Map(rows.map((r) => [(JSON.parse(r.payload) as { name: string }).name, r] as const));
             expect(rows.every((r) => r.type === SCHEDULER_CUSTOM_JOB)).toBe(true);
+            expect(byName.has('disabled-interval')).toBe(false);
+            expect(byName.has('disabled-cron')).toBe(false);
             expect(byName.get('ok-job')?.status).toBe('completed');
             // Task 0803 R3: the tick enqueue carries maxRetries 1 — a failed attempt goes
             // terminal instead of re-pending, because a `pending` row counts as active in
@@ -3678,7 +3683,7 @@ describe('reconcileSchedulerMisfires (task 1616)', () => {
         }
     });
 
-    test('intervalMinutes jobs and jobs without a misfireWindowMs are skipped', async () => {
+    test('disabled jobs, intervalMinutes jobs and jobs without a misfireWindowMs are skipped', async () => {
         const { db, ctx } = await setup();
         try {
             const intervalJob = {
@@ -3688,8 +3693,12 @@ describe('reconcileSchedulerMisfires (task 1616)', () => {
             } as SchedulerJobConfig;
             const report = await reconcileSchedulerMisfires({
                 ctx,
-                jobs: [intervalJob, dailyJob()],
-                configuredJobs: [{ name: 'history-refresh', misfireWindowMs: 12 * 60 * 60_000 }, { name: DAILY }],
+                jobs: [intervalJob, dailyJob(), { ...dailyJob(), name: 'disabled-daily', enabled: false }],
+                configuredJobs: [
+                    { name: 'history-refresh', misfireWindowMs: 12 * 60 * 60_000 },
+                    { name: DAILY },
+                    { name: 'disabled-daily', misfireWindowMs: 12 * 60 * 60_000 },
+                ],
                 nowMs: local(2026, 12, 18, 8, 30),
             });
             expect(report.enqueued).toEqual([]);

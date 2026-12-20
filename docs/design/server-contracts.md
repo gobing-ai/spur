@@ -81,6 +81,7 @@ bootstrap:
         cron: "30 2 * * *" # five fields, local wall-clock time
         command: bun run load-history
       - name: hourly-analyze
+        enabled: false # optional; defaults to true
         intervalMinutes: 60 # 1..35791; mutually exclusive with `cron`
         command: spur history analyze
 ```
@@ -93,9 +94,15 @@ startup with an issue path under `bootstrap.scheduler.jobs.<index>.<field>`.
 
 **Startup consumer.** The project gateway reads the block through `GatewayDeps.loadProjectConfig`
 and, once its listener is bound, starts every **local** registered project whose
-`bootstrap.scheduler.enabled` is `true` with at least one job
+`bootstrap.scheduler.enabled` is `true` with at least one active job
 (`createGatewayRuntime(deps).warmScheduledProjects()`; [project-gateway.md](project-gateway.md) §4.2).
 The read is a gate only — an invalid job still fails in `runNodeApplication`, never in the gateway.
+
+**Per-job enable switch.** An omitted job `enabled` defaults to active. A job with
+`enabled: false` retains its validated definition and skips registration and boot catch-up.
+The global scheduler switch controls the entire scheduler, including built-ins. Changes take
+effect on server restart. Previously queued work can still run. A failed merged config load
+suspends custom job registration and catch-up until the config is corrected.
 
 **Boot misfire catch-up (task 1616).** A job entry may set `misfireWindowMs` (positive integer
 milliseconds; omitted = no catch-up — recommended for daily jobs only, `43200000` = 12 h, strictly
@@ -124,7 +131,7 @@ job is enqueued through the DB-unique `scheduler.custom` single-flight and
 
 `spur self serve` registers built-in **and** configured entries against `appRt.scheduler` inside the
 `start` callback — which runs before ts-infra's scheduler plugin starts the adapter — and reads
-configured jobs only from `appRt.config.scheduler.jobs`. `StartServerDeps.createScheduler` is gone:
+configured jobs from `appRt.config.scheduler.jobs` (with the job flag preserved from merged configuration for ts-infra 0.9.5 compatibility). `StartServerDeps.createScheduler` is gone:
 a second Spur-owned adapter would have run every entry twice once the production scheduler was
 enabled. `appRt.config.scheduler.enabled` is the effective gate; a disabled scheduler still carries
 validated job definitions but creates no adapter and runs nothing.
