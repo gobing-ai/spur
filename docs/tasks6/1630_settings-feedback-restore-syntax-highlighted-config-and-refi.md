@@ -4,7 +4,7 @@ name: "Settings feedback: restore syntax-highlighted Config and refine General, 
 status: done
 template: feature-impl
 created_at: 2026-12-19T07:41:03.561Z
-updated_at: "2026-12-19T17:55:44.910Z"
+updated_at: "2026-12-20T00:43:13.175Z"
 feature_id: A86
 
 ac_altitude: task-local
@@ -125,30 +125,28 @@ Acceptance scope: AC1–AC9.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
-| R2 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
-| R3 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/settings/general-info.test.ts (PASS) |
-| R4 | MET | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/settings/handlers.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/settings/general-info.test.ts (PASS), cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
-| R5 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/settings/handlers.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/settings/general-info.test.ts (PASS) |
-| R6 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
-| R7 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
-| R8 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS), cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
-| R9 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| R1 | MET | `apps/web/tests/settings-tabs.heavy.test.ts:176-202` real browser tabs and Home/End; web suite exit 0 (10 pass). |
+| R2 | MET | `apps/web/src/modules/settings/ConfigView.tsx:175`, `apps/web/src/modules/settings/YamlViewer.tsx:297`, `apps/web/tests/settings-tabs.heavy.test.ts:285-311` both YAML selections; server redact suite exit 0. |
+| R3 | MET | `apps/web/tests/settings-tabs.heavy.test.ts:235-276` standalone and gateway-served refresh via real server; web suite exit 0. |
+| R4 | MET | `packages/app/src/settings/general-info.ts:216-265`, `apps/server/tests/modules/settings/handlers.test.ts:103` explicit target and memory; app and server suites exit 0. |
+| R5 | MET | `apps/web/tests/settings-tabs.heavy.test.ts:216-233`, `apps/server/tests/modules/settings/handlers.test.ts:130` safe auth names and redaction; web and server suites exit 0. |
+| R6 | MET | `apps/web/src/modules/settings/GeneralView.tsx:140`, `apps/web/src/modules/settings/ConfigView.tsx:118`, `apps/web/src/modules/settings/StatusView.tsx:550`, `apps/web/src/modules/settings/DecisionsView.tsx:127`; browser request-count assertions exit 0. |
+| R7 | MET | `apps/web/src/modules/settings/DecisionsView.tsx:174`, `apps/web/tests/settings-tabs.heavy.test.ts:430-462` selection, tooltip, detail and refresh; browser exit 0. |
+| R8 | MET | `apps/web/src/modules/settings/AgentsView.tsx:408-498`, `apps/web/tests/settings-tabs.heavy.test.ts:467-482`, `apps/web/tests/modules/settings/agents-view.test.ts:227`; web suite exit 0. |
+| R9 | MET | `apps/web/tests/settings-tabs.heavy.test.ts:24` real browser exit 0; workspace artifact `.spur/run/1630-build/settings-tabs.json` line 2 pass true, zero leaks, console errors and failed requests. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
-| AC2 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
-| AC3 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
-| AC4 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
-| AC5 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
-| AC6 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
-| AC7 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
-| AC8 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
-| AC9 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| AC1 | MET | test | `apps/web/tests/settings-tabs.heavy.test.ts:176-202` exit 0. |
+| AC2 | MET | test | `apps/web/tests/settings-tabs.heavy.test.ts:285-311`, `apps/server/tests/modules/settings/redact.test.ts:38` exit 0. |
+| AC3 | MET | test | `apps/web/tests/settings-tabs.heavy.test.ts:235-276` exit 0. |
+| AC4 | MET | test | `apps/server/tests/modules/settings/handlers.test.ts:103`, `apps/web/tests/settings-tabs.heavy.test.ts:205-214` exit 0. |
+| AC5 | MET | test | `apps/server/tests/modules/settings/handlers.test.ts:130`, `apps/web/tests/settings-tabs.heavy.test.ts:216-233` exit 0. |
+| AC6 | MET | test | `apps/web/tests/settings-tabs.heavy.test.ts:246-311`, `apps/web/tests/settings-tabs.heavy.test.ts:449-462` exit 0; Status refresh verified within same browser test. |
+| AC7 | MET | test | `apps/web/tests/settings-tabs.heavy.test.ts:430-462` exit 0. |
+| AC8 | MET | test | `apps/web/tests/settings-tabs.heavy.test.ts:467-482`, `apps/web/tests/modules/settings/agents-view.test.ts:227` exit 0. |
+| AC9 | MET | command | cd apps/web && bun test --timeout 60000 tests/settings-tabs.heavy.test.ts tests/modules/settings/status-view.test.tsx tests/modules/settings/agents-view.test.ts (exit 0, 10 pass); workspace artifact `.spur/run/1630-build/settings-tabs.json` line 2 pass true. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
-
-2026-12-19 feature-completion audit: the full A22 feature gate found a stale Settings server test (`apps/server/tests/modules/settings/handlers.test.ts:61,65` expected six old runtime rows). Updated the existing test to validate the four named current runtime facts, scoped project-root/database paths and cached dependency results. Focused server Settings handlers suite: 4 pass, 0 fail. This is a corrective regression assertion only; the refined task-1630 path and E2E requirements remain open.
 
 ### Review
 

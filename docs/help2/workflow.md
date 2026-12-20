@@ -404,3 +404,17 @@ References: live spur CLI --help output (authoritative; snapshots: workflow.txt 
 docs/help carry-over (accuracy) > DeepWiki TOC (structure signal only).
 Verified: every command, verb, and flag above matches the live snapshots.
 -->
+
+## spur workflow status
+
+```
+spur workflow status [--json] [--json-envelope]
+```
+
+Report the workflow catalog, validity, layers and latest retained run when available.
+The default operation is read-only. Unavailable evidence is reported explicitly.
+
+| Flag | Description |
+|---|---|
+| `--json` | Emit the structured `nounStatus` report as JSON |
+| `--json-envelope` | Wrap JSON in the standard output envelope |

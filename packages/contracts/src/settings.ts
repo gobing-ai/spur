@@ -239,7 +239,7 @@ export const projectsStatusDetailsSchema = z.object({
             name: z.string(),
             prefix: z.string().nullable(),
             port: z.number().int().nullable(),
-            state: z.enum(['running', 'stopped', 'unreachable']),
+            state: z.enum(['running', 'stopped', 'unreachable', 'unknown']),
         })
         .nullable(),
 });

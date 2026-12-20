@@ -8,6 +8,7 @@
 
 | Subcommand | Description |
 |---|---|
+| `status` | Read-only noun readiness report |
 | `import` | Import session history from a JSONL file or a history root (`--source all` fans out with per-source failure isolation) |
 | `analyze` | Aggregate imported history with SQL and write a versioned JSON artifact (Q1-Q10 forensic query set) |
 | `report` | Render a previously-generated artifact as a spend + forensic report (pure renderer — never opens the DB) |
@@ -180,6 +181,20 @@ The `sp:daily-summary` report: ccusage token usage, the day's git activity, the 
 findings from the project `.spur/spur.db`, and operator annotations (prompted unless
 `SP_DAILY_SUMMARY_NO_PROMPT=1`; non-TTY stdin supplies the three answers as lines). Writes
 `docs/daily/summary_<YYYYMMDD>.md` (or `--output`). Exit `0` written, `1` generation failed.
+
+## spur history status
+
+```
+spur history status [--json] [--json-envelope]
+```
+
+Report retained import checkpoint evidence when a safe database reader is available.
+The default operation is read-only. Unavailable evidence is reported explicitly.
+
+| Flag | Description |
+|---|---|
+| `--json` | Emit the structured `nounStatus` report as JSON |
+| `--json-envelope` | Wrap JSON in the standard output envelope |
 
 ## See Also
 

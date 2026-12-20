@@ -134,6 +134,8 @@ function.
   never fabricated zeros; a valid empty catalog is `not-applicable`/`missing` as documented per noun.
   Every card carries typed `details` (discriminated by `kind: StatusNoun`); ledger-bearing details
   carry `evidenceState: available | empty | unavailable` and null counts/timestamps when unavailable.
+  Projects report unprobed remote liveness as `unknown`; the aggregate running count is null and
+  the response is partial when any project's liveness is unavailable.
   `collectLegacySelfNounStatuses` keeps the old `self.*` subsection envelopes for `self status` only.
   Link map reuses existing Board routes only: agent → `/board/settings/agents`, decision →
   `/board/settings/decisions`, feature → `/board/features`, history → `/board/history`, projects →

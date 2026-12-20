@@ -320,3 +320,17 @@ References: live spur CLI --help output (authoritative; snapshots: task.txt + ve
 docs/help carry-over (accuracy) > DeepWiki TOC (structure signal only).
 Verified: every command, verb, and flag above matches the live snapshots.
 -->
+
+## spur task status
+
+```
+spur task status [--json] [--json-envelope]
+```
+
+Report task totals, lifecycle counts and readiness across configured task folders.
+The default operation is read-only. Unavailable evidence is reported explicitly.
+
+| Flag | Description |
+|---|---|
+| `--json` | Emit the structured `nounStatus` report as JSON |
+| `--json-envelope` | Wrap JSON in the standard output envelope |

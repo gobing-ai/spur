@@ -275,6 +275,30 @@ describe('collectNounStatuses (feature O)', () => {
         }
     });
 
+    test('remote project liveness remains unknown without a remote probe', async () => {
+        const { cwd, env, cleanup } = fixture();
+        try {
+            const card = await collectNounStatus(
+                baseContext(cwd, env, {
+                    registry: () => ({
+                        projects: [{ name: 'remote', path: cwd, host: 'remote.invalid', port: 1234 }],
+                        unreadable: false,
+                    }),
+                }),
+                'projects',
+            );
+            expect(card.state).toBe('degraded');
+            expect(nounStatusSchema.parse(card).details).toMatchObject({
+                kind: 'projects',
+                remote: 1,
+                running: null,
+                selected: { state: 'unknown' },
+            });
+        } finally {
+            cleanup();
+        }
+    });
+
     test('history with a seeded checkpoint reports sources; absent DB reports unavailable', async () => {
         const { cwd, env, cleanup } = fixture();
         const db = await createMigratedDb(':memory:');

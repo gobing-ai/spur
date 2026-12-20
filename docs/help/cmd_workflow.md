@@ -10,6 +10,7 @@
 
 | Subcommand | Description |
 |---|---|
+| `status` | Read-only noun readiness report |
 | `validate <file>` | Validate a workflow definition (schema + semantic) |
 | `show <file>` | Render a workflow definition as a fenced mermaid FSM diagram (read-only) |
 | `run <file>` | Execute a workflow definition |
@@ -691,6 +692,20 @@ conflict markers.
 | `always` | Always allow the transition |
 | `never` | Always block the transition |
 | `action-ok` | Succeed if the most recent action in the source state succeeded |
+
+## spur workflow status
+
+```
+spur workflow status [--json] [--json-envelope]
+```
+
+Report the workflow catalog, validity, layers and latest retained run when available.
+The default operation is read-only. Unavailable evidence is reported explicitly.
+
+| Flag | Description |
+|---|---|
+| `--json` | Emit the structured `nounStatus` report as JSON |
+| `--json-envelope` | Wrap JSON in the standard output envelope |
 
 ## See Also
 

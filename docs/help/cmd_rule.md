@@ -9,6 +9,7 @@
 
 | Subcommand | Description |
 |---|---|
+| `status` | Read-only noun readiness report |
 | `run` | Evaluate constraint rules over the working tree |
 | `validate [file-or-preset]` | Validate a rule file or preset without evaluating it |
 | `list` | List discovered rule files, or list rules in a preset |
@@ -206,6 +207,20 @@ the `ts-rule-engine` `RulePersistenceAdapter`; Spur writes via `DbRulePersistenc
 | `recommended-pre-check` | Cheap static source-shape rules (default) |
 | `recommended-post-check` | Heavier artifact-dependent quality checks (coverage) |
 | `strict-check` | Strict boundary + runtime + HTTP rules |
+
+## spur rule status
+
+```
+spur rule status [--json] [--json-envelope]
+```
+
+Report the rule and preset inventory, enabled rules and latest retained run when available.
+The default operation is read-only. Unavailable evidence is reported explicitly.
+
+| Flag | Description |
+|---|---|
+| `--json` | Emit the structured `nounStatus` report as JSON |
+| `--json-envelope` | Wrap JSON in the standard output envelope |
 
 ## See Also
 

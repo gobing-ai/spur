@@ -9,6 +9,7 @@
 
 | Subcommand | Description |
 |---|---|
+| `status` | Read-only noun readiness report |
 | `create <title>` | Create a new task with race-safe WBS allocation |
 | `show <wbs>` | Show a task by WBS (frontmatter at top level under `--json`) |
 | `update <wbs> [status]` | Lifecycle transition, or `--section`/`--feature`/`--priority` mutation |
@@ -626,6 +627,20 @@ Diff the working tree against `.spur/run/<wbs>-base.sha` and write
 `.spur/run/<wbs>-diffstat.json` `{files, insertions, deletions, paths, sensitive}` for the triage
 lane. Fail safe: a missing or malformed base or a failing git call writes `sensitive: true` and
 exits `0`. Exit `1` only when stdout is redirected onto the artifact itself.
+
+## spur task status
+
+```
+spur task status [--json] [--json-envelope]
+```
+
+Report task totals, lifecycle counts and readiness across configured task folders.
+The default operation is read-only. Unavailable evidence is reported explicitly.
+
+| Flag | Description |
+|---|---|
+| `--json` | Emit the structured `nounStatus` report as JSON |
+| `--json-envelope` | Wrap JSON in the standard output envelope |
 
 ## See Also
 

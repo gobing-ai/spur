@@ -124,3 +124,17 @@ spur history summary [--date <date>] [--dry-run] [--output <path>] [--all-projec
 | `--all-projects` | Cross-project `Projects` section: status per registered project (`ok`/`stopped`/`unreachable`/`gateway-down`/`remote-not-proxied`), today's event counts, five latest events. Today only |
 | `--no-git` | Skip git history collection |
 | `--no-ccusage` | Skip token usage collection |
+
+## spur history status
+
+```
+spur history status [--json] [--json-envelope]
+```
+
+Report retained import checkpoint evidence when a safe database reader is available.
+The default operation is read-only. Unavailable evidence is reported explicitly.
+
+| Flag | Description |
+|---|---|
+| `--json` | Emit the structured `nounStatus` report as JSON |
+| `--json-envelope` | Wrap JSON in the standard output envelope |

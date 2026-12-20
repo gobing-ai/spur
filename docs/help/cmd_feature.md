@@ -9,6 +9,7 @@
 
 | Subcommand | Description |
 |---|---|
+| `status` | Read-only noun readiness report |
 | `create <name>` | Allocate a hierarchical ID under the create-lock |
 | `show <id>` | Show a feature by ID (summary + content) |
 | `update <id> [status]` | Lifecycle transition, `--field/--value` scalar, or `--section/--from-file` body replace |
@@ -344,6 +345,20 @@ The `idea-pipeline.yaml` finalization (0518/0824; script-absorption PR-5 replace
 refreshes the feature roster, checks every created task and writes
 `.spur/run/<runId>-idea-handoff.md` with exactly one next command. Exit `0` success, `1` on any
 failure (fail closed, never a silent skip).
+
+## spur feature status
+
+```
+spur feature status [--json] [--json-envelope]
+```
+
+Report feature totals and canonical lifecycle counts from the configured feature catalog.
+The default operation is read-only. Unavailable evidence is reported explicitly.
+
+| Flag | Description |
+|---|---|
+| `--json` | Emit the structured `nounStatus` report as JSON |
+| `--json-envelope` | Wrap JSON in the standard output envelope |
 
 ## See Also
 

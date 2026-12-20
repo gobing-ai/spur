@@ -14,6 +14,7 @@
 
 | Subcommand | Description |
 |---|---|
+| `status` | Read-only noun readiness report |
 | `bundle-config <out-dir> [flags]` | Stage the checkout's `config/` tree with `$schema` injection |
 | `bundle-web [out-dir] [flags]` | Stage the built Board assets into the CLI package tree |
 | `verify-pack <tgz> [flags]` | Inspect a packed tarball (member safety, archive-owned versions) |
@@ -319,3 +320,17 @@ mermaid `gitGraph`; `json` prints the `{ base, generatedAt, branches[], omitted,
 object; `text` prints the aligned table only.
 Exit codes: `0` ok, `1` usage (bad `--format`/`--limit`/`--max-commits`, unknown base ref,
 `--local` with `--remote`), `2` git failure (not a repository, `git` missing).
+
+## spur builder status
+
+```
+spur builder status [--json] [--json-envelope]
+```
+
+Report local Git branch, dirty state, package version, tag and release readiness without querying remote PRs.
+The default operation is read-only. Unavailable evidence is reported explicitly.
+
+| Flag | Description |
+|---|---|
+| `--json` | Emit the structured `nounStatus` report as JSON |
+| `--json-envelope` | Wrap JSON in the standard output envelope |

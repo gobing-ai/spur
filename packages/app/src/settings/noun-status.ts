@@ -877,17 +877,18 @@ async function collectProjectsDraft(ctx: NounStatusContext): Promise<NounDraft> 
         name: string;
         prefix: string | null;
         port: number | null;
-        state: 'running' | 'stopped' | 'unreachable';
+        state: 'running' | 'stopped' | 'unreachable' | 'unknown';
     } | null = null;
     if (selected !== undefined) {
         const port = selected.port ?? 0;
         const state = localEntries.includes(selected)
             ? (localStates.find(([entry]) => entry === selected)?.[1] ?? 'stopped')
-            : 'unreachable';
+            : 'unknown';
         selectedOut = { name: selected.name, prefix: selected.prefix ?? null, port: port > 0 ? port : null, state };
     }
     const gateway = await gatewayVerdict(ctx);
-    const running = localStates.filter(([, state]) => state === 'running').length;
+    const partial = remoteEntries.length > 0 || localStates.some(([, state]) => state === 'unreachable');
+    const running = partial ? null : localStates.filter(([, state]) => state === 'running').length;
     const details: NounStatusDetails = {
         kind: 'projects',
         registered: snapshot.projects.length,
@@ -898,11 +899,7 @@ async function collectProjectsDraft(ctx: NounStatusContext): Promise<NounDraft> 
         selected: selectedOut,
     };
     const state: NounStatus['state'] =
-        snapshot.projects.length === 0
-            ? 'not-applicable'
-            : selected !== undefined && selectedOut?.state === 'unreachable'
-              ? 'degraded'
-              : 'ready';
+        snapshot.projects.length === 0 ? 'not-applicable' : partial ? 'degraded' : 'ready';
     return {
         state,
         summary: `${snapshot.projects.length} registered · ${localEntries.length} local · ${remoteEntries.length} remote${selectedOut === null ? ' · this project not registered' : ` · selected ${selectedOut.name} (${selectedOut.state})`}`,
@@ -915,6 +912,7 @@ async function collectProjectsDraft(ctx: NounStatusContext): Promise<NounDraft> 
             { label: 'gateway', value: gateway, tone: gateway === 'ready' ? 'success' : 'neutral' },
         ],
         details,
+        partial,
     };
 }
 

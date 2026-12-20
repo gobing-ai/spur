@@ -114,6 +114,22 @@ describe('per-noun status leaves (feature O R1/R6)', () => {
         }
     });
 
+    test('legacy agent, decision and self status stay read-only without a project database', async () => {
+        const fx = makeFixture();
+        try {
+            const before = inventory(fx.root);
+            for (const [noun] of [['agent'], ['decision'], ['self']] as const) {
+                const result = await runMain([noun, 'status', '--json', '--no-logo'], fx.cwd, fx.env);
+                expect([0, 1], `${noun} exit`).toContain(result.code ?? -1);
+                expect(existsSync(join(fx.cwd, '.spur', 'spur.db')), `${noun} created a project database`).toBe(false);
+            }
+            expect(inventory(fx.root)).toEqual(before);
+            expect(existsSync(join(fx.root, 'home', 'projects.json'))).toBe(false);
+        } finally {
+            fx.cleanup();
+        }
+    });
+
     test('offline history reports unavailable truthfully with exit 1 but still emits JSON', async () => {
         const fx = makeFixture();
         try {

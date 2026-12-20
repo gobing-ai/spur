@@ -159,3 +159,17 @@ References: live spur CLI --help output (authoritative; snapshots: feature.txt +
 docs/help carry-over (accuracy) > DeepWiki TOC (structure signal only).
 Verified: every command, verb, and flag above matches the live snapshots.
 -->
+
+## spur feature status
+
+```
+spur feature status [--json] [--json-envelope]
+```
+
+Report feature totals and canonical lifecycle counts from the configured feature catalog.
+The default operation is read-only. Unavailable evidence is reported explicitly.
+
+| Flag | Description |
+|---|---|
+| `--json` | Emit the structured `nounStatus` report as JSON |
+| `--json-envelope` | Wrap JSON in the standard output envelope |
