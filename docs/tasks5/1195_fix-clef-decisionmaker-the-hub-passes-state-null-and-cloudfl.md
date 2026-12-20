@@ -4,13 +4,13 @@ name: "Fix clef DecisionMaker: the hub passes state null and Cloudflare rejects 
 status: done
 template: standard
 created_at: 2026-10-13T18:11:35.494Z
-updated_at: "2026-10-14T04:37:27.611Z"
+updated_at: "2026-12-20T01:03:58.056Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P1
 estimate_hours: 2
-feature_id: P1
+feature_id: D9611
 done_forced: "false"
 done_reason: unforced close; PASS artifact at .spur/memory/evidence/1195-verdict.json
 ---
@@ -268,4 +268,5 @@ Test observability: AC1/AC2 observe the real POST body through the injected-fetc
 - 2026-10-14T03:05:03.216Z todo → wip (system)
 - 2026-10-14T04:37:10.913Z wip → testing (system)
 - 2026-10-14T04:37:27.505Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P1 → D9611 (system)
 

@@ -4,8 +4,8 @@ name: Evaluate verification evidence decisions with labeled replay
 status: done
 template: feature-impl
 created_at: 2026-12-14T06:58:41.694Z
-updated_at: "2026-12-14T22:35:42.726Z"
-feature_id: P2
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D9612
 priority: P2
 estimate_hours: 4
 
@@ -134,4 +134,5 @@ Verdict: PASS
 - 2026-12-14T16:47:33.306Z todo → wip (system)
 - 2026-12-14T16:54:13.854Z wip → testing (system)
 - 2026-12-14T16:54:15.903Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P2 → D9612 (system)
 

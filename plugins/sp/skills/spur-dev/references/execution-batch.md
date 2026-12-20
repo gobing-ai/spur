@@ -550,7 +550,7 @@ By default — i.e. without `--auto` (1318 R1) — the **first** pipeline failur
 Remaining tasks in the plan are reported as `not-attempted`. The report lists succeeded, failed,
 and not-attempted tasks.
 
-**Run-failed / task-done (observed 2026-10-19, feature P1).** A run can fail *after* the task is
+**Run-failed / task-done (observed 2026-10-19, feature D9611).** A run can fail *after* the task is
 already finished: the `done` state's close commands run last, and a lint or anchor rule can refuse
 the transition on an otherwise green task. Resolve it the honest way — fix the finding through the
 owning surface, re-run the same close command, and confirm the task reads `done` with a PASS verdict

@@ -353,7 +353,7 @@ describe.each([
 });
 
 /**
- * AC3 (P12 1529 R4): registry readiness follows `decision-catalog.md` §3.6 over the 0.9.1 built-ins.
+ * AC3 (D96112 1529 R4): registry readiness follows `decision-catalog.md` §3.6 over the 0.9.1 built-ins.
  * Pinned because a wrong `only` list either hides a working backend or registers one that silently
  * degrades to a fallback on every call.
  */
@@ -909,7 +909,7 @@ describe('DecisionService — executor caller attribution (task 1264 R5)', () =>
     });
 });
 
-describe('DecisionService — served model reaches the decision_logs row (P12 1467 R2/R4)', () => {
+describe('DecisionService — served model reaches the decision_logs row (D96112 1467 R2/R4)', () => {
     // The builder and DAO are unit-tested alone; this pins the seam between them: the hub result's
     // `servedModel` must survive `decide` → `invocation.end` → `buildDecisionLogRow`, and only for an
     // accepted answer — a fallback that still names a model must store NULL.

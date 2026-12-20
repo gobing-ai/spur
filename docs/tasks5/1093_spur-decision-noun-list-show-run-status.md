@@ -4,8 +4,8 @@ name: "spur decision noun: list, show, run, status"
 status: done
 template: feature-impl
 created_at: 2026-10-06T17:55:55.425Z
-updated_at: "2026-10-07T00:42:14.353Z"
-feature_id: P
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D961
 priority: P1
 tags:
   - decision
@@ -126,4 +126,5 @@ Change-map (authored by the 2026-10-06 `--force --fix all` re-verify; the implem
 
 - 2026-10-06T21:33:21.415Z todo → testing (system)
 - 2026-10-06T21:36:16.074Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P → D961 (system)
 

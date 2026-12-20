@@ -4,8 +4,8 @@ name: Add the opt-in decision maker liveness probe
 status: done
 template: feature-impl
 created_at: 2026-10-11T23:23:17.424Z
-updated_at: "2026-10-13T02:58:38.775Z"
-feature_id: P11
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D96111
 
 done_forced: "false"
 done_reason: unforced close; PASS artifact at tracked Testing section (scratch verdict not retained)
@@ -171,4 +171,5 @@ Known external limit: the wall-clock backstop returns timeout data but cannot ca
 - 2026-10-12T01:57:02.740Z done → wip (system)
 - 2026-10-12T01:57:03.366Z wip → testing (system)
 - 2026-10-12T01:57:04.009Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P11 → D96111 (system)
 

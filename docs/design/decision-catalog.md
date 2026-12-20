@@ -4,7 +4,7 @@ title: Decision catalogs and the `spur decision` noun
 status: implemented
 created_at: 2026-10-06
 updated_at: 2026-12-19
-related: [ADR-134, ADR-125, ADR-113, feature P, feature P1, workflow-catalogue-refactor.md]
+related: [ADR-134, ADR-125, ADR-113, feature D961, feature D9611, workflow-catalogue-refactor.md]
 tags: [decision, workflow, cli, config]
 ---
 
@@ -17,17 +17,17 @@ Spur makes AI classifications in three places today, all inline `decide` actions
 Their vocabulary, threshold and fallback live inside workflow YAML. Operators cannot list them,
 inspect them, or run them outside a pipeline run.
 
-Feature P makes `@gobing-ai/ts-ai-decision` catalogs the single source of truth for these
+Feature D961 makes `@gobing-ai/ts-ai-decision` catalogs the single source of truth for these
 decisions. It adds a standalone `spur decision` noun (`list`, `show`, `run`, `status`) and lets
 the operator choose the DecisionMaker per decision point in the global config.
 
-Adoption is staged. Feature P does not touch any workflow. Its purpose is to let operators
-measure DecisionMaker reliability on real decision points. Child feature P1 owns all workflow
+Adoption is staged. Feature D961 does not touch any workflow. Its purpose is to let operators
+measure DecisionMaker reliability on real decision points. Child feature D9611 owns all workflow
 replacement. It is postponed until that reliability is established, and then proceeds one
-decision point at a time. P1 is done (2026-10-19): shipped workflows now call catalog decisions,
+decision point at a time. D9611 is done (2026-10-19): shipped workflows now call catalog decisions,
 and no inline `decide` remains in `config/workflows/`.
 
-**In scope (P):**
+**In scope (D961):**
 - The four verbs.
 - The `config/decisions/` SSOT and shipping it in the tarball. This includes catalog entries for
   the three existing decision points, so they can be measured with `spur decision run`.
@@ -37,7 +37,7 @@ and no inline `decide` remains in `config/workflows/`.
   mode (see `docs/design/decision-observability-and-adoption.md` §3.5).
 - Owner docs.
 
-**Deferred to P1:** migrating `decide` to catalog references and replacing every shipped workflow
+**Deferred to D9611:** migrating `decide` to catalog references and replacing every shipped workflow
 decision point (§3.5).
 
 **Out of scope:**
@@ -143,7 +143,7 @@ decision point (§3.5).
   called once at the Spur process boundary (`runCli`). A disposed service stays usable — the next
   ask rebuilds the maker.
 
-Today the CLI is the only consumer. In P1 the workflow action calls the same service, so neither
+Today the CLI is the only consumer. In D9611 the workflow action calls the same service, so neither
 builds its own hub.
 
 ### 3.4 CLI contract (`apps/cli/src/commands/decision.ts`)
@@ -160,7 +160,7 @@ builds its own hub.
   parameter, an unknown or unregistered maker (from the flag or from config), or an unreadable
   evidence file. All are rejected before any backend
   call.
-  `status --probe` reports a maker that falls back as data (feature P11); only an unresolvable
+  `status --probe` reports a maker that falls back as data (feature D96111); only an unresolvable
   liveness id or an unknown maker is a caller mistake there.
 - The human output is one line per result. `status` renders a sectioned readiness report
   (`decision-observability-and-adoption.md` §3.4.1): one status line, errors, then aligned
@@ -169,11 +169,11 @@ builds its own hub.
 - The `sp:spur-cli` reference `references/decision.md` lands in the same change, per the parity
   rule.
 
-### 3.5 `decide` migration (deferred to feature P1)
+### 3.5 `decide` migration (deferred to feature D9611)
 
-This section records the intended P1 shape. Feature P implements none of it.
+This section records the intended D9611 shape. Feature D961 implements none of it.
 
-P1 runs gradually:
+D9611 runs gradually:
 - It covers one decision point per slice: `task-triage`, `failure-class`, `review-failure-class`,
   then any later ones.
 - Each slice lands only with recorded `spur decision run` evidence for its effective maker.
@@ -212,7 +212,7 @@ The `decide` options become a union.
 - The catalog sets `defaults.minConfidence: 0.8`, keeping today's threshold over upstream's 0.7
   default.
 
-**Optional catalog fallback (P13 1590).** A catalog layer wins per file basename, so a project
+**Optional catalog fallback (D96113 1590).** A catalog layer wins per file basename, so a project
 override that replaces `task-pipeline.yaml` cannot define a decision it never heard of. A decide
 action may therefore declare `optionalCatalogFallback: <literal>`: when its id is absent from every
 loaded layer — or the decision service is unavailable — the action writes a degraded row with
@@ -306,10 +306,10 @@ registry and the probe registry, so registration and readiness cannot drift apar
 
 ## 4. Contract and compatibility
 
-- **Workflows:** no shipped workflow or `decide` behavior changes in P (feature P R10).
-- **resultFile rows (P1):** schemaVersion stays 1, and the field set is unchanged.
-- **Inline options (P1):** these keep working for one release, with a warning.
-- **Public surface:** the new noun has operator consent through the feature P idea. No existing
+- **Workflows:** no shipped workflow or `decide` behavior changes in D961 (feature D961 R10).
+- **resultFile rows (D9611):** schemaVersion stays 1, and the field set is unchanged.
+- **Inline options (D9611):** these keep working for one release, with a warning.
+- **Public surface:** the new noun has operator consent through the feature D961 idea. No existing
   noun or verb changes.
 - **Config:** the whole `decisions` section is optional and additive, and an absent section is
   valid. The shipped `config/config.global.yaml` documents it.
@@ -331,7 +331,7 @@ registry and the probe registry, so registration and readiness cannot drift apar
 | --- | --- | --- |
 | Noun converts non-deterministic decisions into deterministic ones | Decisions are *total*: closed vocabulary, declared fallback, recorded outcome. Fully deterministic only with the switch off | A model answer is not reproducible. Overclaiming determinism would hide real variance from operators |
 | Runtime relies on a new `decisions` config section pointing at the installed package | The shared layer auto-finds `bundledConfigRoot()/decisions`. `decisions.paths` is optional, for extra catalogs | An absolute path into `node_modules` breaks on reinstall, upgrade or relocation. The operator's current `workflows.paths` shows the failure mode |
-| Add a CLI noun | Noun first, with catalog entries for existing decision points. All workflow replacement is centralized in P1 and done gradually | Maker reliability is still unproven. Pipeline routing must not depend on it until `spur decision run` evidence exists (operator decision, 2026-10-06) |
+| Add a CLI noun | Noun first, with catalog entries for existing decision points. All workflow replacement is centralized in D9611 and done gradually | Maker reliability is still unproven. Pipeline routing must not depend on it until `spur decision run` evidence exists (operator decision, 2026-10-06) |
 | (not specified) | Global `decisions.maker` plus per-decision `decisions.makers.<id>` | The operator chooses the maker per decision point, which the catalog cannot know (operator request, 2026-10-06) |
 | `status` (unspecified) | Readiness: switch, makers, per-layer load errors, duplicate ids | Outcome history needs a store and retention policy. It is deferred (I11) |
 | Add the folder to the tarball | No `files` change; add the `schemaFor` mapping and ship the schema | `bundle-config.ts` already copies all of `config/` |
@@ -357,12 +357,12 @@ registry and the probe registry, so registration and readiness cannot drift apar
   shape. Per-file params are deferred until a decision needs them.
 - **Outcome history** for drift and calibration analytics is deferred to a follow-up feature.
 
-## 6. P2 maker adoption (implemented 2026-12-08 by task 1559)
+## 6. D9612 maker adoption (implemented 2026-12-08 by task 1559)
 
-P2 extends this service and registry; §3.7 above states the implemented behaviour and the sections
+D9612 extends this service and registry; §3.7 above states the implemented behaviour and the sections
 before it describe the surface as it ships. See
 [the plan](../plans/2026-12-08-decision-adoption-brainstorm.md). Tasks 1560 (operational status) and
-1561 (outcome-backed evaluation) carry the rest of P2.
+1561 (outcome-backed evaluation) carry the rest of D9612.
 
 - Register all eight upstream built-ins lazily: `typesafe`, `kev-local`, `llm-agent`, `fm-local`,
   `laya-local`, `clef`, `gemini`, `openai`. Registration is not live readiness. Known makers missing

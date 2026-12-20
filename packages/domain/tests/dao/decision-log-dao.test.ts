@@ -58,7 +58,7 @@ describe('DecisionLogDao', () => {
         adapter.close();
     });
 
-    test('round-trips the served model through insert and the summary select (P12 R2)', async () => {
+    test('round-trips the served model through insert and the summary select (D96112 R2)', async () => {
         const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
         await applyCliMigrations(adapter);
         const dao = new DecisionLogDao(adapter);

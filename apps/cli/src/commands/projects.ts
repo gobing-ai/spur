@@ -883,7 +883,7 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
             }
         });
 
-    // Feature O: read-only registry/project status (never list(), which heals entries).
+    // Feature A861: read-only registry/project status (never list(), which heals entries).
     bootFree(projectsCmd.command('status'), 'status')
         .summary('Read-only project registry and selected-project status')
         .description('Read-only project registry and selected-project status (never heals or rewrites entries).')

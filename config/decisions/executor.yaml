@@ -1,4 +1,4 @@
-# Executor-failure rescue catalog (feature P1, task 1264).
+# Executor-failure rescue catalog (feature D9611, task 1264).
 #
 # The executor loop escalates on `FAILURE_RULES` matches only (0407 precision bias). Anything the
 # rules miss — a reworded rate limit, "credits depleted", a proxy error body — ends the run as a

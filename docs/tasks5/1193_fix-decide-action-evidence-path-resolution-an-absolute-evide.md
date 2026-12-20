@@ -4,13 +4,13 @@ name: "Fix decide action evidence path resolution: an absolute evidence path is 
 status: done
 template: standard
 created_at: 2026-10-13T17:44:16.262Z
-updated_at: "2026-10-14T04:37:09.803Z"
+updated_at: "2026-12-20T01:03:58.056Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P1
 estimate_hours: 2
-feature_id: P1
+feature_id: D9611
 done_forced: "false"
 done_reason: unforced close; PASS artifact at .spur/memory/evidence/1193-verdict.json
 ---
@@ -215,4 +215,5 @@ Test observability: all four scenarios are observed in `packages/app/tests/workf
 - 2026-10-13T19:32:17.580Z todo → wip (system)
 - 2026-10-14T04:37:09.036Z wip → testing (system)
 - 2026-10-14T04:37:09.679Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P1 → D9611 (system)
 

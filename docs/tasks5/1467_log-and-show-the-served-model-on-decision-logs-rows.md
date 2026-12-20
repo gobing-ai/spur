@@ -4,8 +4,8 @@ name: Log and show the served model on decision_logs rows
 status: done
 template: feature-impl
 created_at: 2026-11-27T07:35:46.245Z
-updated_at: "2026-12-03T20:04:49.959Z"
-feature_id: P12
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D96112
 
 dependencies: ["1466"]
 estimate_hours: 3
@@ -177,4 +177,5 @@ Disposition: PASS — one nullable column threaded end to end, accepted-only wri
 - 2026-11-27T19:24:19.243Z todo → wip (system)
 - 2026-11-27T19:25:21.365Z wip → testing (system)
 - 2026-11-27T19:25:24.982Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P12 → D96112 (system)
 

@@ -4,8 +4,8 @@ name: Expose the TypeSafe served model as optional answer metadata in ts-ai-deci
 status: done
 template: feature-impl
 created_at: 2026-11-27T07:35:45.741Z
-updated_at: "2026-12-03T20:04:49.233Z"
-feature_id: P12
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D96112
 
 estimate_hours: 4
 priority: P2
@@ -167,4 +167,5 @@ Disposition: PASS — additive seam (`ask` untouched), one request path in the t
 - 2026-11-27T18:45:07.608Z todo → wip (system)
 - 2026-11-27T18:45:59.572Z wip → testing (system)
 - 2026-11-27T18:46:05.257Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P12 → D96112 (system)
 

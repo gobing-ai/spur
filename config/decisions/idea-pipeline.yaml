@@ -1,4 +1,4 @@
-# Decision catalogs for the idea pipeline (feature P1 / task 1097, design §5 S5).
+# Decision catalogs for the idea pipeline (feature D9611 / task 1097, design §5 S5).
 #
 # Rescue-only adoption (design §4): the deterministic parses in
 # config/workflows/idea-pipeline.yaml stay FIRST — the awk derivation over

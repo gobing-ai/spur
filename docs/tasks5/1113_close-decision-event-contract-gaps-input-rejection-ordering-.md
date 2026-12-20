@@ -4,8 +4,8 @@ name: "Close decision event contract gaps: input rejection ordering and full run
 status: done
 template: feature-impl
 created_at: 2026-10-07T16:26:13.398Z
-updated_at: "2026-10-08T16:17:05.230Z"
-feature_id: P1
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D9611
 
 tags: ["decision"]
 dependencies: ["1095"]
@@ -226,4 +226,5 @@ Each entry cites the first changed line per file (`file:line`).
 - 2026-10-07T18:32:31.160Z todo → wip (system)
 - 2026-10-07T19:58:36.654Z wip → testing (system)
 - 2026-10-07T20:00:49.259Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P1 → D9611 (system)
 

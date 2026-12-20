@@ -139,7 +139,7 @@ export class WorkflowRunOps {
             __runId: runId,
             // Task 1113 R3: full run correlation rides the same engine-var seam —
             // decide producers read __workflowName (and the snapshot-restored wbs)
-            // so every decision event joins back to this run (feature P1 R7).
+            // so every decision event joins back to this run (feature D9611 R7).
             __workflowName: workflow.name,
             // 0759 R5: inject the canonical definition digest on the same seam as __runId so a
             // pipeline can stamp it into its verdict proof block — verified-outcome then binds

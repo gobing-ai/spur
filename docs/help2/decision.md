@@ -80,7 +80,7 @@ maker is unregistered (errors are listed either way).
 
 | Option | Description |
 |---|---|
-| `--probe` | Ask one liveness decision of each distinct registered effective maker (feature P11). Refused together with `--reliability`; never changes the exit code, writes no decision log row and emits no decision event |
+| `--probe` | Ask one liveness decision of each distinct registered effective maker (feature D96111). Refused together with `--reliability`; never changes the exit code, writes no decision log row and emits no decision event |
 | `--reliability` | Report recorded decision outcomes per decision and maker from the `decision.end` ledger instead (task 1096) |
 | `--since <iso>` | With `--reliability`: only rows at or after this ISO timestamp |
 | `--json` | Output machine-readable JSON (bare payload) |
@@ -91,7 +91,7 @@ The readiness view separates four marks per maker and per decision: **registered
 (`RECORDED` / `ACCEPTED` / `LAST SEEN` from the ledger, matched on `(decisionId, maker)`), and
 **proven** (`PROBE`, only with `--probe`). `RECORDED` with `ACCEPTED 0` is the state that reads as
 healthy elsewhere: registered and configured, never once succeeded. `--json` is additive over the
-pre-P11 fields and adds `makers[]`, `perDecision[].evidence`, and `probes[]` under `--probe`.
+pre-D96111 fields and adds `makers[]`, `perDecision[].evidence`, and `probes[]` under `--probe`.
 
 With `--reliability [--since <iso>]`, report recorded decision outcomes per decision and maker from
 the `decision.end` ledger instead (task 1096): samples, acceptedRate, fallbacks by reason,

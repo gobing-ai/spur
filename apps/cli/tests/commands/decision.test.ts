@@ -6,7 +6,7 @@ import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { type MainOptions, main as runMain } from '../../src/index';
 
 /**
- * E2E CLI tests for `spur decision` (task 1093, feature P ACs R1–R5). Runs the real
+ * E2E CLI tests for `spur decision` (task 1093, feature D961 ACs R1–R5). Runs the real
  * command surface in-process against a temp project whose `.spur/decisions` fixture
  * joins the bundled shared catalog; makers stay offline (built-in `typesafe`).
  */
@@ -419,7 +419,7 @@ describe('spur decision status (AC5)', () => {
     });
 });
 
-describe('spur decision status readiness marks (feature P11)', () => {
+describe('spur decision status readiness marks (feature D96111)', () => {
     const CLEAN_JSON = (
         out: string,
     ): {

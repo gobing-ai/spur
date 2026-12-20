@@ -4,8 +4,8 @@ name: Make decision status operationally clear and actionable
 status: done
 template: feature-impl
 created_at: 2026-12-09T05:38:33.775Z
-updated_at: "2026-12-09T19:30:52.908Z"
-feature_id: P2
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D9612
 priority: P2
 estimate_hours: 6
 
@@ -171,4 +171,5 @@ computed, so adoption evidence must aggregate pairs explicitly rather than read 
 - 2026-12-09T07:00:21.701Z todo → wip (system)
 - 2026-12-09T07:01:36.417Z wip → testing (system)
 - 2026-12-09T07:01:40.494Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P2 → D9612 (system)
 

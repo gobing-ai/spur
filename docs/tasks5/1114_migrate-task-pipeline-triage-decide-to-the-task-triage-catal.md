@@ -4,8 +4,8 @@ name: Migrate task-pipeline triage decide to the task-triage catalog decision
 status: done
 template: feature-impl
 created_at: 2026-10-07T16:29:02.797Z
-updated_at: "2026-10-09T21:30:38.056Z"
-feature_id: P1
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D9611
 
 dependencies: ["1094"]
 tags: ["decision", "workflow"]
@@ -162,4 +162,5 @@ Residual risk: global-layer shadow until the operator refreshes the machine inst
 - 2026-10-08T07:33:25.180Z todo → wip (system)
 - 2026-10-08T07:33:38.233Z wip → testing (system)
 - 2026-10-08T07:33:40.921Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P1 → D9611 (system)
 

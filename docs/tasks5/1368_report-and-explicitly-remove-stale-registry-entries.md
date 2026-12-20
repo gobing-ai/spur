@@ -4,8 +4,8 @@ name: Report and explicitly remove stale registry entries
 status: done
 template: feature-impl
 created_at: 2026-11-17T08:50:47.852Z
-updated_at: "2026-11-17T09:20:15.756Z"
-feature_id: Q
+updated_at: "2026-12-20T01:03:57.632Z"
+feature_id: K48
 priority: P2
 tags:
   - registry
@@ -75,4 +75,5 @@ Add the classification beside the existing refresh/purge logic in the registry s
 - 2026-11-17T09:20:14.615Z done → wip (system)
 - 2026-11-17T09:20:15.139Z wip → testing (system)
 - 2026-11-17T09:20:15.662Z testing → done (system)
+- 2026-12-20T01:03:57.632Z feature_id Q → K48 (system)
 

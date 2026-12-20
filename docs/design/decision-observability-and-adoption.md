@@ -4,7 +4,7 @@ title: Decision observability and staged workflow adoption
 status: accepted
 created_at: 2026-10-06
 updated_at: 2026-12-09
-related: [ADR-134, ADR-125, feature P, feature P1, decision-catalog.md]
+related: [ADR-134, ADR-125, feature D961, feature D9611, decision-catalog.md]
 tags: [decision, events, workflow, observability]
 ---
 
@@ -12,13 +12,13 @@ tags: [decision, events, workflow, observability]
 
 ## 1. Issue and scope
 
-`spur decision` (feature P, [decision-catalog.md](decision-catalog.md)) serves catalog decisions,
+`spur decision` (feature D961, [decision-catalog.md](decision-catalog.md)) serves catalog decisions,
 but nothing records them. `DecisionService.decide`
 (`packages/app/src/decision/decision-service.ts:182`) returns a `ServedDecision` and emits no
-event. Feature P1 cannot start adopting decisions in workflows until reliability evidence exists
+event. Feature D9611 cannot start adopting decisions in workflows until reliability evidence exists
 (ADR-134), and today there is no evidence to collect.
 
-Feature P1 owns two things:
+Feature D9611 owns two things:
 
 1. **Observability.** The decision lifecycle is published on the system event bus and stored in
    `system_events`. A reliability report is built from those events.
@@ -147,7 +147,7 @@ each group it reports:
 It never calls a maker. A decision with zero rows reports `evidence: none`. This report is the
 evidence each adoption slice cites.
 
-**Accuracy (task 1263, feature P1).** Acceptance alone cannot say whether a maker is *right*:
+**Accuracy (task 1263, feature D9611).** Acceptance alone cannot say whether a maker is *right*:
 `review-failure-class` was accepted 15/15 at confidence 1.0 and only ever answered its own
 fallback. The report therefore also joins recorded outcomes by `invocationId` and adds, per group:
 `outcomes` (recorded outcomes by label), `accuracy` (correct accepted answers ÷ accepted answers
@@ -165,7 +165,7 @@ First write wins; every step ends in `exit 0`, so recording never changes routin
 produced is Spur config (`decisions.outcomeMap`), never a catalog field: the catalog schema belongs
 to ts-libs (ADR-033) and this mapping is Spur's reading of Spur's own artifacts.
 
-#### 3.4.1 Readiness view (the default `status` output, feature P11; extended by 1560)
+#### 3.4.1 Readiness view (the default `status` output, feature D96111; extended by 1560)
 
 The default output answers a different question than §3.4: not "how well did this maker do" but
 "is this maker registered, configured, and actually working". Four marks are reported separately,
@@ -370,25 +370,25 @@ decision fallback reproduces today's behavior.
   [--since <iso>] [--json]` — `status` already owns readiness reporting, so a flag is the smaller
   surface change; operator consent for the new public flag was granted. A separate `decision
   report` verb was rejected.
-- **Probe surface (2026-10-11, feature P11).** Chosen: the readiness marks render in the default
+- **Probe surface (2026-10-11, feature D96111).** Chosen: the readiness marks render in the default
   `status` output, and `--probe` is the one opt-in maker call. Readiness is what the operator asked
   `status` for, so a second verb would fragment the answer across two commands; `--probe` is a flag
   because it is a live, budgeted, potentially slow call that a readiness read must not cost by
   default. `--json` grows additively rather than reshape, so machine consumers and the Board are
   unaffected.
-- **Probe writes nothing (feature P11).** A probe result is deliberately not persisted — no event,
+- **Probe writes nothing (feature D96111).** A probe result is deliberately not persisted — no event,
   no `decision_logs` row. Tradeoff: a probe run leaves no audit trail, and "was this maker working
   last Tuesday" is answerable only from real decision traffic. Accepted because a recorded probe
   would inflate the very evidence the report shows beside it. Upgrade path: record probes under
   their own `decisionId` (`maker-liveness` already isolates them) if an audit trail is ever needed.
-- **Probe deadline (feature P11).** The per-driver budget is authoritative and the wall-clock
+- **Probe deadline (feature D96111).** The per-driver budget is authoritative and the wall-clock
   backstop only covers drivers without one. A local-model probe can therefore take its full load
   budget, and a timed-out call is abandoned rather than cancelled — the in-process ONNX runtime
   exposes no cancellation, so a wedged weight load can hold the process open after the report
   is printed. This is an upstream provider gap; the probe's own side effects are nil, so nothing is
   written after the deadline.
 - **`laya-local` process lifetime (corrected 2026-10-12).** The ~1 h block observed while
-  implementing P11 was not a missing driver budget — `startupTimeoutMs` (120 s) and
+  implementing D96111 was not a missing driver budget — `startupTimeoutMs` (120 s) and
   `requestTimeoutMs` (30 s) already bounded the call, and the answer came back in ~1.5 s. The cause
   was lifecycle: the then-current `createLayaDriver` kept a warm Python worker for the client's
   lifetime and exposed no disposal, and the worker's open pipes kept the calling process alive
@@ -402,7 +402,7 @@ decision fallback reproduces today's behavior.
   seam — `DecisionService.dispose()` delegates to `DecisionMakerRegistry.dispose()`
   ([decision catalog](decision-catalog.md) §3.3).
 
-## 7. P2 status and improvement loop (2026-12-08)
+## 7. D9612 status and improvement loop (2026-12-08)
 
 Extend existing DecisionService, readiness overlay, CLI renderer and outcome/reliability aggregation.
 Keep existing JSON keys, their meanings and exit semantics. `configuredBy` still means selected by
@@ -462,7 +462,7 @@ Use existing `decision run`, `decision outcome` and reliability seams to produce
 with case identity, sample/outcome coverage, maker/model/library provenance where available,
 attempts, served/fallback results, correctness, latency and unavailable candidates. Identify
 evaluation runs separately so replay/shadow samples cannot inflate production reliability. Honor
-redaction, log modes and retention; reuse P12 provenance and mark missing metadata unknown.
+redaction, log modes and retention; reuse D96112 provenance and mark missing metadata unknown.
 
 Reuse upstream chain/shadow semantics where needed, with opt-in call/cost bounds. Chains advance
 only on backend failures, never low confidence; no implicit hosted escalation is permitted. A

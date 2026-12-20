@@ -177,7 +177,7 @@ export type ServedDecision = DecisionResult & {
     evidenceDigest: string | null;
 };
 
-/** One maker's liveness-probe result (feature P11 R5) — the readiness report's "working now" mark. */
+/** One maker's liveness-probe result (feature D96111 R5) — the readiness report's "working now" mark. */
 export interface DecisionProbeOutcome {
     maker: string;
     /** The maker answered without falling back (`source: model`). */
@@ -234,7 +234,7 @@ export class DecisionService {
     private readonly duplicateIds: Map<string, string[]>;
     /** Catalog-level errors beyond file loading (e.g. an unregistered catalog maker), from hub loads. */
     private readonly catalogErrors: string[] = [];
-    /** Probe-only hub (feature P11 R5): bounded drivers, built on first probe, never by `status`. */
+    /** Probe-only hub (feature D96111 R5): bounded drivers, built on first probe, never by `status`. */
     private probeOnlyHub: DecisionHub | undefined;
     /** The probe's own registry, held only so {@link dispose} can release the makers it resolved. */
     private probeRegistry: DecisionMakerRegistry | undefined;
@@ -312,7 +312,7 @@ export class DecisionService {
     }
 
     /**
-     * Serve one liveness probe with a bounded maker (feature P11 R5). The probe gets its own
+     * Serve one liveness probe with a bounded maker (feature D96111 R5). The probe gets its own
      * registry so a budget never shortens a real decision call: `probeDriverBudgetMs` is the
      * DRIVER's own timeout (`timeoutMs` for the hosted backend, `startupTimeoutMs` /
      * `requestTimeoutMs` for the local ones), so a dead or cold backend reports `timeout`

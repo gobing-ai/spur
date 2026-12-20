@@ -1,4 +1,4 @@
-# Decision catalog for the history-anatomy workflow (feature P1 / task 1098).
+# Decision catalog for the history-anatomy workflow (feature D9611 / task 1098).
 #
 # `anatomy-validation-verdict` backs the rescue-only classification of an
 # ambiguous validation artifact in config/workflows/history-anatomy.yaml

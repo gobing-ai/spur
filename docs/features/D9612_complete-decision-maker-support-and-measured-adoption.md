@@ -1,15 +1,15 @@
 ---
 schema_version: 1
-id: "P2"
+id: "D9612"
 name: "Complete decision maker support and measured adoption"
 status: done
 priority: P2
 tags: []
 created_at: "2026-12-09T05:35:26.737Z"
-updated_at: "2026-12-15T06:25:04.716Z"
+updated_at: "2026-12-20T01:06:25.103Z"
 ---
 
-# P2: Complete decision maker support and measured adoption
+# D9612: Complete decision maker support and measured adoption
 
 ## Goal
 
@@ -24,7 +24,7 @@ Evaluation and execution sequence: docs/plans/2026-12-08-decision-adoption-brain
 - In scope: actionable human status and additive JSON readiness diagnostics, stale override warnings, workflow switch visibility, opt-in probes and explicit quality/evidence windows.
 - In scope: repeatable redacted evaluation over existing decisions, optional upstream shadow comparison, outcome-backed maker/threshold/adoption recommendations and retained declared fallbacks.
 - In scope: independently labeled replay and passive shadow evaluation for the task-evidence-support decision. Compare against the deterministic certification baseline and keep fixture, maker, and shadow results separately attributable.
-- Reuse P11 readiness mechanisms and P12 served-model provenance; no duplicate storage or decision router.
+- Reuse D96111 readiness mechanisms and D96112 served-model provenance; no duplicate storage or decision router.
 - Out of scope: automatic model/toolchain installation, global config rewrites, implicit hosted escalation, new public nouns/verbs, autonomous policy mutation, broad new workflow decision points, Board/server UI, or implementation/fleet dispatch during planning.
 
 ## Acceptance Criteria
@@ -89,11 +89,12 @@ Feature: Complete decision maker support and measured adoption
 
 ## Notes
 
-R4 uses the deterministic baseline from F97 (1589) and the shadow observations from P13 (1590). Task 1591 owns evaluation. Scenario provenance: L R5.
+R4 uses the deterministic baseline from F97 (1589) and the shadow observations from D96113 (1590). Task 1591 owns evaluation. Scenario provenance: L R5.
 
 ## History
 
 - 2026-12-09T06:50:09.012Z backlog → active (system)
 - 2026-12-15T06:25:03.720Z active → verifying (system)
 - 2026-12-15T06:25:04.716Z verifying → done (system)
+- 2026-12-20T01:03:58.056Z moved P2 → D9612 (system)
 

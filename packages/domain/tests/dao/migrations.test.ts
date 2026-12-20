@@ -310,7 +310,7 @@ describe('db migrations', () => {
             expect(DECISION_LOGS_SCHEMA_SQL).toContain('idx_decision_logs_started_at');
         });
 
-        test('served-model migration adds a nullable served_model behind a column guard (P12 1467)', async () => {
+        test('served-model migration adds a nullable served_model behind a column guard (D96112 1467)', async () => {
             const index = CLI_MIGRATIONS.findIndex((m) => m.id === '0057_spur_cli_decision_logs_served_model');
             expect(index).toBeGreaterThanOrEqual(0);
             expect(CLI_MIGRATIONS[index]?.sql).toBe(DECISION_LOGS_SERVED_MODEL_SCHEMA_SQL);
@@ -553,7 +553,7 @@ describe('db migrations', () => {
             const applied = await applyCliMigrations(adapter);
             // 0052 journals + applies: standalone CREATE TABLE IF NOT EXISTS (0046 precedent).
             // 0054 journals + applies: DROP IF EXISTS + CREATE (1266 R1), no guard needed.
-            // 0057 adds the nullable served_model column (P12); the stub has decision_logs, so it
+            // 0057 adds the nullable served_model column (D96112); the stub has decision_logs, so it
             // applies behind the column guard.
             // 0059 creates the evolution ledger tables (standalone, no guard needed).
             // 0061 drops the redundant history indexes (standalone, IF EXISTS — no guard needed).

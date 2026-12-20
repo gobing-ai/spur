@@ -87,7 +87,7 @@ export const generalResponseSchema = z.object({
 export type GeneralResponse = z.infer<typeof generalResponseSchema>;
 
 /**
- * The ten public CLI nouns that own a `status` leaf, in `spur --help` order (feature O).
+ * The ten public CLI nouns that own a `status` leaf, in `spur --help` order (feature A861).
  * The Settings Status tab renders exactly one dedicated card per entry, in this order.
  */
 export const PUBLIC_STATUS_NOUNS = [
@@ -103,7 +103,7 @@ export const PUBLIC_STATUS_NOUNS = [
     'workflow',
 ] as const;
 
-/** One public status noun id (feature O). */
+/** One public status noun id (feature A861). */
 export type StatusNoun = (typeof PUBLIC_STATUS_NOUNS)[number];
 
 /** Zod enum for a public status noun. */
@@ -346,7 +346,7 @@ export const nounStatusSchema = z.object({
     link: z.string().nullable(),
     source: z.string(),
     durationMs: z.number().nullable(),
-    /** Typed noun-specific detail payload (additive, feature O). */
+    /** Typed noun-specific detail payload (additive, feature A861). */
     details: nounStatusDetailsSchema.optional(),
 });
 

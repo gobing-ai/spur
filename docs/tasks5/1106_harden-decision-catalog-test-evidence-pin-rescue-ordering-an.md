@@ -4,8 +4,8 @@ name: "Harden decision-catalog test evidence: pin rescue ordering and persisted 
 status: done
 template: feature-impl
 created_at: 2026-10-07T07:09:24.800Z
-updated_at: "2026-10-08T16:25:29.975Z"
-feature_id: P1
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D9611
 
 ac_altitude: task-local
 priority: P3
@@ -147,6 +147,7 @@ Key anchors: rescue step `config/workflows/history-anatomy.yaml:253`; scan test 
 - 2026-10-07T18:09:52.749Z todo → wip (system)
 - 2026-10-07T18:27:09.399Z wip → testing (system)
 - 2026-10-07T18:29:18.727Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P1 → D9611 (system)
 
 ### Notes
 

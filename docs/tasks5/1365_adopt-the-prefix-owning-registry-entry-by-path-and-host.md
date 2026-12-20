@@ -4,8 +4,8 @@ name: Adopt the prefix-owning registry entry by path and host
 status: done
 template: feature-impl
 created_at: 2026-11-17T08:50:47.851Z
-updated_at: "2026-11-17T09:20:11.714Z"
-feature_id: Q
+updated_at: "2026-12-20T01:03:57.632Z"
+feature_id: K48
 priority: P1
 tags:
   - gateway
@@ -74,4 +74,5 @@ Thread identity through the one seam that lost it: `packages/app/src/services/pr
 - 2026-11-17T09:20:10.509Z done → wip (system)
 - 2026-11-17T09:20:11.092Z wip → testing (system)
 - 2026-11-17T09:20:11.615Z testing → done (system)
+- 2026-12-20T01:03:57.632Z feature_id Q → K48 (system)
 

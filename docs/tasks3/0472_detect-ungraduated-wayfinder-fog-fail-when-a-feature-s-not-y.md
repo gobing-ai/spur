@@ -6,14 +6,14 @@ description: ""
 status: done
 type: task
 profile: standard
-feature_id: N
+feature_id: F53
 parent_wbs: null
 priority: P2
 tags: []
 dependencies: []
 ac_numbering: task-local
 created_at: "2026-08-07T05:48:12.113Z"
-updated_at: "2026-08-18T04:42:48.537Z"
+updated_at: "2026-12-20T01:03:57.192Z"
 ---
 
 ## 0472. Detect ungraduated wayfinder fog: fail when a feature's Not-yet-specified shrinks without new tickets
@@ -554,6 +554,9 @@ N
 <!-- Links to the parent feature, design docs, related tasks, or external references. -->
 
 ### History
+
 - 2026-08-08T17:06:38.653Z todo → wip (system)
 - 2026-08-08T18:22:27.763Z wip → testing (system)
 - 2026-08-08T18:22:30.497Z testing → done (system)
+- 2026-12-20T01:03:57.192Z feature_id N → F53 (system)
+

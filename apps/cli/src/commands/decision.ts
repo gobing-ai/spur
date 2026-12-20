@@ -481,7 +481,7 @@ export function registerDecisionCommand(program: Command, context: CliContext): 
                         });
                     }
                     if (options.json === true) {
-                        // Additive feature-O shared card: same typed details the Board consumes, with the
+                        // Additive feature-A861 shared card: same typed details the Board consumes, with the
                         // retained ledger row already read for this report.
                         const nounStatus = await collectCliNounStatus(context, 'decision', {
                             ...(dbAvailable ? { decisionReadiness: async () => readiness } : {}),
@@ -524,7 +524,7 @@ function isDecisionLayer(value: string): value is (typeof DECISION_LAYERS)[numbe
 }
 
 /**
- * Readiness report for `spur decision status` (feature P11 R1): labelled sections, one
+ * Readiness report for `spur decision status` (feature D96111 R1): labelled sections, one
  * aligned table per subject, `✓`/`✗` status glyphs and `—` for an empty cell — the shape
  * `agent doctor` established (`packages/app/src/services/agent-service.ts:3158`). Object
  * values never render as raw JSON: the layer counts and duplicates read as `name value`

@@ -126,7 +126,7 @@ spur decision status [options]
 | Option | Description |
 |---|---|
 | `--reliability` | Report recorded decision outcomes per decision and maker from the `decision.end` ledger (task 1096) instead of the readiness view |
-| `--probe` | Ask one liveness decision of each distinct registered effective maker (feature P11). Refused together with `--reliability`. Never changes the exit code, writes no decision log row and emits no decision event |
+| `--probe` | Ask one liveness decision of each distinct registered effective maker (feature D96111). Refused together with `--reliability`. Never changes the exit code, writes no decision log row and emits no decision event |
 | `--since <iso>` | With `--reliability`: only rows at or after this ISO timestamp |
 | `--json` | Output machine-readable JSON |
 | `--json-envelope` | Wrap `--json` output in the `{ok, data}` envelope |
@@ -137,10 +137,10 @@ maker named in config). Errors are listed either way.
 `--json` payload: `{ ok, layers: {project, registered, shared}, loadErrors, duplicateIds,
 registeredMakers, configDefaultMaker, configDecisionMakers, perDecision: [{id, type, maker, source,
 registered, layer, minConfidence, evidence: {recorded, accepted, lastSeen}}], errors, makers: [{name,
-registered, configuredBy, serves, evidence}] }` — additive over the pre-P11 fields, plus `probes:
+registered, configuredBy, serves, evidence}] }` — additive over the pre-D96111 fields, plus `probes:
 [{maker, ok, value, reason, durationMs}]` only under `--probe`.
 
-The readiness view separates four marks per maker and per decision (feature P11): **registered**
+The readiness view separates four marks per maker and per decision (feature D96111): **registered**
 (the `ST` glyph), **configured** (`CONFIGURED BY` names `decisions.maker` / `decisions.makers.<id>`),
 **recorded** (`RECORDED` / `ACCEPTED` / `LAST SEEN` from the ledger, matched on `(decisionId,
 maker)`), and **proven** (`PROBE`, only with `--probe`). `RECORDED` with `ACCEPTED 0` is the state

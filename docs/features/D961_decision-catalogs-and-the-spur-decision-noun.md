@@ -1,19 +1,19 @@
 ---
 schema_version: 1
-id: "P"
+id: "D961"
 name: "Decision catalogs and the spur decision noun"
 status: done
 priority: P2
 tags: []
 created_at: "2026-10-06T17:50:56.789Z"
-updated_at: "2026-10-21T18:39:51.056Z"
+updated_at: "2026-12-20T01:06:24.437Z"
 ---
 
-# P: Decision catalogs and the spur decision noun
+# D961: Decision catalogs and the spur decision noun
 
 ## Goal
 
-Make YAML decision catalogs (`@gobing-ai/ts-ai-decision`) the single source of truth for AI decisions and give operators a standalone `spur decision` noun to list, inspect, run and health-check them, with the default DecisionMaker per decision point chosen in the global spur config. Each decision has a closed answer vocabulary and a deterministic declared fallback. This stage exists to measure DecisionMaker reliability; adopting the catalogs in existing workflows is deferred to child feature P1 and will happen gradually once that reliability is established.
+Make YAML decision catalogs (`@gobing-ai/ts-ai-decision`) the single source of truth for AI decisions and give operators a standalone `spur decision` noun to list, inspect, run and health-check them, with the default DecisionMaker per decision point chosen in the global spur config. Each decision has a closed answer vocabulary and a deterministic declared fallback. This stage exists to measure DecisionMaker reliability; adopting the catalogs in existing workflows is deferred to child feature D9611 and will happen gradually once that reliability is established.
 
 ## Scope
 
@@ -28,7 +28,7 @@ Make YAML decision catalogs (`@gobing-ai/ts-ai-decision`) the single source of t
 
 **Out of scope**
 
-- Any change to existing workflows or the workflow `decide` action: all replacement of workflow decision points is centralized in child feature P1 and postponed until DecisionMaker reliability is established.
+- Any change to existing workflows or the workflow `decide` action: all replacement of workflow decision points is centralized in child feature D9611 and postponed until DecisionMaker reliability is established.
 - Durable decision-outcome history store or analytics in `status`.
 - Server/oRPC/Board surfaces for decisions.
 - New maker drivers or changes to `@gobing-ai/ts-ai-decision` itself.
@@ -114,13 +114,13 @@ Feature: Decision catalogs and the spur decision noun
     When a maintainer reads them
     Then they record each point where the shipped design differs from the original proposal with its reason
     And they state that the guarantee is a closed answer vocabulary with a deterministic fallback rather than deterministic model output
-    And they state that workflow adoption is staged into child feature P1 behind DecisionMaker reliability evidence
+    And they state that workflow adoption is staged into child feature D9611 behind DecisionMaker reliability evidence
 
   @edge
   Scenario: R10 — Shipped workflows keep their current decide actions in this stage
     # covers: operator feedback (staging)
-    Given feature P is complete
-    When the shipped workflow definitions under config/workflows are compared with their state before feature P
+    Given feature D961 is complete
+    When the shipped workflow definitions under config/workflows are compared with their state before feature D961
     Then every existing decide action and its result file are unchanged
     And spur decision run on a catalog decision never writes a workflow result file
 ```
@@ -138,11 +138,12 @@ Feature: Decision catalogs and the spur decision noun
 
 ### Current reading — 2026-10-21
 
-P1 implements the production workflow/event adoption originally deferred by this catalog-foundation feature. Decision catalogs and the spur decision noun remain current; the original staged deferrals below are historical.
+D9611 implements the production workflow/event adoption originally deferred by this catalog-foundation feature. Decision catalogs and the spur decision noun remain current; the original staged deferrals below are historical.
 
 ## History
 
 - 2026-10-06T19:30:17.882Z backlog → active (system)
 - 2026-10-06T21:45:14.036Z active → verifying (system)
 - 2026-10-06T21:47:43.604Z verifying → done (system)
+- 2026-12-20T01:03:58.056Z moved P → D961 (system)
 

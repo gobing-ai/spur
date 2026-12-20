@@ -1,15 +1,15 @@
 ---
 schema_version: 1
-id: "P12"
+id: "D96112"
 name: "Record the TypeSafe model that served each decision"
 status: done
 priority: P2
 tags: []
 created_at: "2026-11-22T07:44:51.004Z"
-updated_at: "2026-12-15T06:24:50.442Z"
+updated_at: "2026-12-20T01:03:58.056Z"
 ---
 
-# P12: Record the TypeSafe model that served each decision
+# D96112: Record the TypeSafe model that served each decision
 
 ## Goal
 
@@ -65,4 +65,5 @@ Feature: Record the TypeSafe model that served each decision
 - 2026-11-27T18:46:03.559Z backlog → active (system)
 - 2026-12-15T06:24:49.475Z active → verifying (system)
 - 2026-12-15T06:24:50.442Z verifying → done (system)
+- 2026-12-20T01:03:58.056Z moved P12 → D96112 (system)
 

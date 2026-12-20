@@ -336,7 +336,7 @@ export const decisionLogRowSchema = z.object({
     confidence: z.number().nullable(),
     confidenceLevel: z.enum(['HIGH', 'MEDIUM', 'LOW']),
     error: z.string().nullable(),
-    /** The model the backend actually served (feature P12); null when nothing was served. */
+    /** The model the backend actually served (feature D96112); null when nothing was served. */
     servedModel: z.string().nullable(),
     startedAt: z.string(),
     endedAt: z.string(),

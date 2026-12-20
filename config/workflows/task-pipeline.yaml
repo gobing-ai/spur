@@ -134,7 +134,7 @@ vars:
     __decisionInvocationId: ""
     # 1608 R3: the resolved feature id the done close syncs (read from the run-scoped capture).
     featureId: ""
-    # P13 1590: shadow evidence decision pilot. OFF by default (empty ≠ "true"): when "" the
+    # D96113 1590: shadow evidence decision pilot. OFF by default (empty ≠ "true"): when "" the
     # candidate file stays empty, the decide step degrades without a maker call, and nothing
     # leaves the process. Opt in per run with
     # `--vars '{"verificationEvidenceShadow":"true"}'`. No lifecycle guard reads its row.
@@ -815,7 +815,7 @@ states:
             options:
                 command: >-
                   mkdir -p .spur/run; printf '%s\n' "$(jq -rn --arg p "$profile" --arg a "$__hitlAnswer" 'if $p == "auto" then (if $a == "no" then "DENIED" else "APPROVED" end) else (if $a == "yes" then "APPROVED" else "DENIED" end) end')" > ".spur/run/$wbs-approval.status"
-          # (f) P13 1590 shadow evidence decision — AFTER the review verdict and approval tokens,
+          # (f) D96113 1590 shadow evidence decision — AFTER the review verdict and approval tokens,
           # so the approval evidence snapshot can never include it, and read by NO lifecycle guard.
           # The candidate is the first validated row (requirements, then ACs, in task order) whose
           # status is PARTIAL with recorded evidence — i.e. the deterministic rules resolved

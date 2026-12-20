@@ -4,8 +4,8 @@ name: Warn about colliding and duplicate-prefix routes on the Board
 status: done
 template: feature-impl
 created_at: 2026-11-17T08:50:47.852Z
-updated_at: "2026-11-17T09:20:14.408Z"
-feature_id: Q
+updated_at: "2026-12-20T01:03:57.632Z"
+feature_id: K48
 priority: P2
 tags:
   - board
@@ -73,4 +73,5 @@ Extend the existing projects payload and reuse one shared message builder: the r
 - 2026-11-17T09:20:13.268Z done → wip (system)
 - 2026-11-17T09:20:13.794Z wip → testing (system)
 - 2026-11-17T09:20:14.314Z testing → done (system)
+- 2026-12-20T01:03:57.632Z feature_id Q → K48 (system)
 

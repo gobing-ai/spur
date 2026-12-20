@@ -28,9 +28,9 @@ built from `docs/prototypes/settings-refactor/src/`. **Workflows keeps its produ
 (Mermaid diagram + syntax-highlighted YAML, `workflows-reading-surface.md`); the prototype's
 Workflows retains its production view. First-round operator feedback (task 1630) restores the Config viewer, revises General and Decisions, and places Agent Fleet immediately after Agent Roles.
 
-Delivered by feature **O** (task 1631): the seven remaining public noun `status` verbs and the ten dedicated Status cards; moving the existing
+Delivered by feature **A861** (task 1631): the seven remaining public noun `status` verbs and the ten dedicated Status cards; moving the existing
 health-module `/project/configs` and `/project/workflows` handlers onto `implement(contract)`
-(follow-up feature **R**); any Board mutation of config, catalogs or env.
+(follow-up feature **A862**); any Board mutation of config, catalogs or env.
 
 ## 2. Context and constraints
 
@@ -39,7 +39,7 @@ health-module `/project/configs` and `/project/workflows` handlers onto `impleme
 | Settings tabs are a `tabs.tsx` registry; the active tab is the path segment, unknown → default | `SETTINGS_TABS` (`apps/web/src/modules/settings/tabs.tsx`), `useSettingsTab.ts` |
 | No Settings tab state is persisted (layout state does not key on Settings tab ids) | `apps/web/src/lib/layout-state.ts` |
 | Tabs are append-only: never reorder or rename without a migration | `DESIGN.md` § Append-only tabs |
-| All ten public nouns expose a read-only status leaf and one shared app collector (feature O, task 1631); originally only self/agent/decision did | `packages/app/src/settings/noun-status.ts`, `docs/design/concrete-spur-self.md` |
+| All ten public nouns expose a read-only status leaf and one shared app collector (feature A861, task 1631); originally only self/agent/decision did | `packages/app/src/settings/noun-status.ts`, `docs/design/concrete-spur-self.md` |
 | Self readiness is ten typed sections with a 5 s deadline, never mutating | `packages/app/src/services/self-status.ts:28,51,356` |
 | Dependencies are resolved on PATH without executing them (no versions today) | `self-status.ts:110-127` |
 | Decision readiness and catalog resolution are pure app readers | `packages/app/src/decision/decision-status-readiness.ts:213`, `decision-catalog-resolver.ts:125` |
@@ -244,7 +244,7 @@ errors and that the seeded secrets appear in neither DOM nor any captured respon
   on the server's General endpoint with deadlines and a cache, never inside `self status`.
 - **Status scope.** Cards cover self sections + agent + decision only. Prototype cards for
   task/feature/workflow/rule/history/projects/mcp/builder that are not already a self section wait
-  for follow-up feature O and its operator consent.
+  for follow-up feature A861 and its operator consent.
 - **Reliability** reuses the existing reader rather than a new query; if the ledger is empty the
   panel says so.
 - **Not adopted from the prototype:** its Workflows summary (operator decision) and its mock data.

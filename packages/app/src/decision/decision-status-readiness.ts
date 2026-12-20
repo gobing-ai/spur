@@ -1,5 +1,5 @@
 /**
- * Readiness overlay for `spur decision status` — feature P11, design/
+ * Readiness overlay for `spur decision status` — feature D96111, design/
  * decision-observability-and-adoption.md §3.4. It separates the three marks an operator
  * actually needs, per decision and per maker:
  *

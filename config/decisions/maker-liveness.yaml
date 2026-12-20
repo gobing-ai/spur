@@ -1,4 +1,4 @@
-# Liveness probe catalog (feature P11, docs/design/decision-observability-and-adoption.md §3.4).
+# Liveness probe catalog (feature D96111, docs/design/decision-observability-and-adoption.md §3.4).
 #
 # `maker-liveness` is served by exactly one caller: `spur decision status --probe`,
 # which asks it once per distinct registered effective maker to prove the maker

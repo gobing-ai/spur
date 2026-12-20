@@ -4,8 +4,8 @@ name: Establish outcome-backed decision evaluation and adoption evidence
 status: done
 template: feature-impl
 created_at: 2026-12-09T05:38:33.776Z
-updated_at: "2026-12-09T19:30:53.449Z"
-feature_id: P2
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D9612
 priority: P2
 estimate_hours: 8
 
@@ -176,4 +176,5 @@ and must not be claimed from this evidence.
 - 2026-12-09T07:26:58.780Z todo → wip (system)
 - 2026-12-09T07:27:21.123Z wip → testing (system)
 - 2026-12-09T07:27:23.235Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P2 → D9612 (system)
 

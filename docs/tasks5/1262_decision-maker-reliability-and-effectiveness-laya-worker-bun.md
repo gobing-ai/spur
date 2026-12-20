@@ -4,12 +4,12 @@ name: "Decision-maker reliability and effectiveness: laya worker bundling, decid
 status: done
 template: issue
 created_at: 2026-10-19T18:00:11.379Z
-updated_at: "2026-10-20T02:39:59.795Z"
+updated_at: "2026-12-20T01:03:58.056Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P1
-feature_id: P1
+feature_id: D9611
 done_forced: "false"
 done_reason: unforced close; PASS artifact at .spur/memory/evidence/1262-verdict.json
 ---
@@ -331,4 +331,5 @@ Confidence: MEDIUM
 - 2026-10-19T23:01:21.619Z todo → wip (system)
 - 2026-10-19T23:15:47.609Z wip → testing (system)
 - 2026-10-19T23:17:19.399Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P1 → D9611 (system)
 

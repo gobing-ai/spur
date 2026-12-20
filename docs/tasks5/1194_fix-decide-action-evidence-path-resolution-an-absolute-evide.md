@@ -4,11 +4,11 @@ name: "Fix decide action evidence path resolution: an absolute evidence path is 
 status: cancelled
 template: standard
 created_at: 2026-10-13T17:51:42.390Z
-updated_at: "2026-10-13T17:58:59.040Z"
+updated_at: "2026-12-20T01:03:58.056Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
-feature_id: P1
+feature_id: D9611
 priority: P2
 estimate_hours: 2
 ---
@@ -140,4 +140,5 @@ Apply at the five sites: `options.evidence.map((path) => resolveWorkdirPath(work
 
 - 2026-10-13T17:58:09.333Z backlog → todo (system)
 - 2026-10-13T17:58:59.040Z todo → cancelled (system)
+- 2026-12-20T01:03:58.056Z feature_id P1 → D9611 (system)
 

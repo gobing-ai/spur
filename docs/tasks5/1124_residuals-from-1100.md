@@ -4,11 +4,11 @@ name: Residuals from 1100
 status: done
 template: standard
 created_at: 2026-10-08T16:31:15.479Z
-updated_at: "2026-10-09T21:30:39.961Z"
+updated_at: "2026-12-20T01:03:58.056Z"
 
 ac_numbering: task-local
 ac_altitude: task-local
-feature_id: P1
+feature_id: D9611
 done_forced: "true"
 done_reason: "Implemented and verified inside /sp:dev-verifyall --feature P1 --fix all (2026-10-08), not via task-pipeline; verdict PASS (.spur/memory/evidence/1124-verdict.json), test apps/web/tests/modules/observability/decisions-tab.test.tsx:216, inline review recorded. Operator-approved audited bypass."
 ---
@@ -107,4 +107,5 @@ Scenario: AC1 — Refresh refetches the decision list with the active filters (r
 - 2026-10-08T16:38:16.768Z todo → wip (system)
 - 2026-10-08T16:38:51.193Z wip → testing (system)
 - 2026-10-08T16:43:38.361Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P1 → D9611 (system)
 

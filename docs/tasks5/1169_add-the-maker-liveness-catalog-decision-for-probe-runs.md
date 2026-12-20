@@ -4,8 +4,8 @@ name: Add the maker-liveness catalog decision for probe runs
 status: done
 template: feature-impl
 created_at: 2026-10-11T23:23:16.306Z
-updated_at: "2026-10-13T02:58:32.265Z"
-feature_id: P11
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D96111
 
 done_forced: "false"
 done_reason: unforced close; PASS artifact at tracked Testing section (scratch verdict not retained)
@@ -163,4 +163,5 @@ No unresolved implementation finding in this slice. Live provider quality is out
 - 2026-10-12T01:56:43.527Z done → wip (system)
 - 2026-10-12T01:56:59.667Z wip → testing (system)
 - 2026-10-12T01:57:00.313Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P11 → D96111 (system)
 

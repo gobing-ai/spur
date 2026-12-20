@@ -1,4 +1,4 @@
-# Decision catalog for evidence-mode operator gates (feature P1 / task 1099,
+# Decision catalog for evidence-mode operator gates (feature D9611 / task 1099,
 # decision-observability-and-adoption.md §4, class keep-human).
 #
 # `gate-evidence` serves `hitl.confirm` actions configured with

@@ -4,13 +4,13 @@ name: Decision outcome pairing and accuracy report for catalog decisions
 status: done
 template: issue
 created_at: 2026-10-19T18:27:32.374Z
-updated_at: "2026-10-20T02:42:48.333Z"
+updated_at: "2026-12-20T01:03:58.056Z"
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P2
 dependencies: ["1262"]
-feature_id: P1
+feature_id: D9611
 done_forced: "false"
 done_reason: unforced close; PASS artifact at .spur/memory/evidence/1263-verdict.json
 ---
@@ -261,4 +261,5 @@ Confidence: MEDIUM
 - 2026-10-19T23:28:55.129Z todo → wip (system)
 - 2026-10-20T00:57:33.426Z wip → testing (system)
 - 2026-10-20T00:57:37.855Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P1 → D9611 (system)
 

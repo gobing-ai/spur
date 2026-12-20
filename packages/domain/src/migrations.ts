@@ -279,7 +279,7 @@ ALTER TABLE coordination_runs ADD COLUMN remote_context_id TEXT;
 `;
 
 /**
- * The model a backend actually served, per decision row (feature P12 R1, task 1467). Nullable and
+ * The model a backend actually served, per decision row (feature D96112 R1, task 1467). Nullable and
  * additive: a pre-0057 row, a maker that reports no model, a fallback and a rejection all read NULL.
  * Since ts-libs 0.9.0 laya-local reports a model too, so the SQL mirror's "non-typesafe" wording is
  * stale; the applied migration file stays unchanged. Mirror: `drizzle/0057_spur_cli_decision_logs_served_model.sql`.
@@ -1905,7 +1905,7 @@ export const CLI_MIGRATIONS: CliMigration[] = [
         addColumnIfMissing: { table: 'coordination_runs', column: 'remote_context_id' },
     },
     {
-        // P12 (task 1467): the served model rides the existing decision row, never a new table.
+        // D96112 (task 1467): the served model rides the existing decision row, never a new table.
         id: '0057_spur_cli_decision_logs_served_model',
         sql: DECISION_LOGS_SERVED_MODEL_SCHEMA_SQL,
         addColumnIfMissing: { table: 'decision_logs', column: 'served_model' },

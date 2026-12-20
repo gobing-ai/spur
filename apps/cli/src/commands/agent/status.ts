@@ -58,7 +58,7 @@ async function runAgentStatus(
         };
     });
     if (opts.json) {
-        // Additive feature-O card: the shared collector observes the same live process feed the
+        // Additive feature-A861 card: the shared collector observes the same live process feed the
         // Board reads; an unreachable feed says observed: unavailable instead of inferring stopped.
         const nounStatus = await collectNounStatus(
             buildCliNounContext(context, {

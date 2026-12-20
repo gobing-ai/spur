@@ -91,7 +91,7 @@ export function createSettingsHandlers(ctx?: SettingsContext) {
             const cwd = ctx.cwd;
             const config = (await ctx.reloadAgentConfig?.().catch(() => null)) ?? ctx.spurConfig ?? null;
             const fleet = ctx.fleet;
-            // Database safety (feature O): the lazy server DB opener creates/migrates a missing file
+            // Database safety (feature A861): the lazy server DB opener creates/migrates a missing file
             // and ts-db enables WAL, so only an actual in-memory target or an existing file that the
             // server already owns may be read. Anything else reports ledger evidence unavailable.
             const safeDb = async (): Promise<DbAdapter | null> => {

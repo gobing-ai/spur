@@ -163,7 +163,7 @@ member has no recorded session. `--json` rows carry `source: file` (plus `path`)
 `stopped` with a stderr warning. `--server <url>` targets the supervisor API; without it the URL is
 the registered local project's canonical gateway API (`http://localhost:<gateway.port><prefix>/api`),
 falling back to direct `http://localhost:<server.port>/api` only for an unregistered project (1088 R1,
-amended by 1444). Feature O (task 1631) adds the shared typed `nounStatus` card to `agent status --json`
+amended by 1444). Feature A861 (task 1631) adds the shared typed `nounStatus` card to `agent status --json`
 alongside the legacy `agents` rows; when the process feed is unreachable the card reports
 `observed: unavailable` and `status: unknown` rather than inferring `stopped`.
 

@@ -20,7 +20,7 @@ This noun is **frozen at exactly thirteen verbs** (`bump-ver`, `drop-tags`, `pub
 script-absorption entries; `show-branches` and the four flat PR verbs `pr-status`, `pr-check`,
 `pr-open`, `pr-review` from the 2026-10-16 feature-A951 entries; `build-cli`, `build-server`,
 `build-binaries`, `bundle-config`, `bundle-web`, `verify-pack` from the A93 2026-11-16 entry; plus, since A94 1410, `bundle-plugins`,
-`emit-board-types`, `emit-migration-sql` (`bundle-laya-worker` was removed by P12 1529 with its
+`emit-board-types`, `emit-migration-sql` (`bundle-laya-worker` was removed by D96112 1529 with its
 source package `ts-laya-mlx`); and since A94 1411, `check-deps`,
 which absorbed `link-check` and `dependency-drift-check`) by operator consent
 (`docs/design/harness-surface-governance.md` §3 and the A93 row in §4) — do not invent additional

@@ -105,7 +105,7 @@ function never<T>(): Promise<T> {
     return new Promise<T>(() => {});
 }
 
-describe('collectNounStatuses (feature O)', () => {
+describe('collectNounStatuses (feature A861)', () => {
     test('invalid planning config reports errors instead of default folder counts', async () => {
         const { cwd, env, cleanup } = fixture();
         try {

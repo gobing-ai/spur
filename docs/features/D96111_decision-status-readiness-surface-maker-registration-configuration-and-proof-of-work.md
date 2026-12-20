@@ -1,15 +1,15 @@
 ---
 schema_version: 1
-id: "P11"
+id: "D96111"
 name: "Decision status readiness surface: maker registration, configuration and proof of work"
 status: done
 priority: P2
 tags: []
 created_at: "2026-10-11T23:22:45.710Z"
-updated_at: "2026-10-12T02:30:17.138Z"
+updated_at: "2026-12-20T01:03:58.056Z"
 ---
 
-# P11: Decision status readiness surface: maker registration, configuration and proof of work
+# D96111: Decision status readiness surface: maker registration, configuration and proof of work
 
 ## Goal
 
@@ -139,4 +139,5 @@ Feature: Decision status readiness surface: maker registration, configuration an
 - 2026-10-12T01:56:54.931Z done → active (system)
 - 2026-10-12T01:58:59.295Z active → verifying (system)
 - 2026-10-12T02:00:13.994Z verifying → done (system)
+- 2026-12-20T01:03:58.056Z moved P11 → D96111 (system)
 

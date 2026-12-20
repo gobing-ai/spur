@@ -92,7 +92,7 @@ export interface DecisionEndFields {
     readonly reason?: string;
     readonly maker?: string;
     readonly confidence?: number | null;
-    /** The model the backend actually served (P12); present only on an accepted model answer. */
+    /** The model the backend actually served (D96112); present only on an accepted model answer. */
     readonly servedModel?: string;
 }
 

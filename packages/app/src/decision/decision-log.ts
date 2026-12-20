@@ -98,7 +98,7 @@ export interface DecisionLogRecord {
     readonly reason?: string;
     readonly confidence?: number | null;
     readonly error?: string;
-    /** The model the accepted backend actually served (P12); never the requested/configured one. */
+    /** The model the accepted backend actually served (D96112); never the requested/configured one. */
     readonly servedModel?: string;
     readonly startedAtMs: number;
     readonly endedAtMs: number;

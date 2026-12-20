@@ -5,7 +5,7 @@ import { toEnvelopeJson, writeJsonError } from '../../output';
 import { collectCliNounStatus, renderNounStatusHuman } from '../../status-runner';
 import { SHARED_OPTIONS } from '../shared-options';
 
-/** Register `spur workflow status` — read-only, boot-free, shared JSON flags (feature O). */
+/** Register `spur workflow status` — read-only, boot-free, shared JSON flags (feature A861). */
 export function registerWorkflowStatusCommand(noun: Command, context: CliContext): void {
     bootFree(noun.command('status'), 'status')
         .summary('Read-only workflow catalog and latest run readiness')

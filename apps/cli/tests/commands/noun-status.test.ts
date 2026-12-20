@@ -76,7 +76,7 @@ function inventory(dir: string): string[] {
     return out;
 }
 
-describe('per-noun status leaves (feature O R1/R6)', () => {
+describe('per-noun status leaves (feature A861 R1/R6)', () => {
     test('registered backend supplies typed status and a foreign project falls back locally', async () => {
         const fx = makeFixture();
         const db = await createMigratedDbAdapter(fx.cwd, fx.env, ':memory:');

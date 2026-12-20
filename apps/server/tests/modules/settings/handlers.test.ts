@@ -173,7 +173,7 @@ describe('settings handlers', () => {
     });
 });
 
-describe('settings status cards (feature O)', () => {
+describe('settings status cards (feature A861)', () => {
     const freshProject = () => {
         const root = mkdtempSync(join(tmpdir(), 'spur-settings-status-'));
         const project = join(root, 'project');

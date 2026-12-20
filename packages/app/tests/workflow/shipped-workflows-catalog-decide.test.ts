@@ -1,5 +1,5 @@
 /**
- * 1116 R5 (feature P1 R2, first clause): every `kind: decide` action in the shipped workflow
+ * 1116 R5 (feature D9611 R2, first clause): every `kind: decide` action in the shipped workflow
  * definitions (config/ 'workflows' dir) must use the catalog-reference form (`isCatalogDecideOptions`,
  * 1094 R1). On failure the test names the file, the state and the inline id so the offending slice
  * is obvious.

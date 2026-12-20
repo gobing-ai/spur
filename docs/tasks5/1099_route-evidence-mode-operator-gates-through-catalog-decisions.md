@@ -4,8 +4,8 @@ name: Route evidence-mode operator gates through catalog decisions
 status: done
 template: feature-impl
 created_at: 2026-10-07T01:02:20.692Z
-updated_at: "2026-10-08T16:23:22.628Z"
-feature_id: P1
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D9611
 priority: P2
 tags:
   - decision
@@ -141,4 +141,5 @@ Slice S7 of docs/design/decision-observability-and-adoption.md §5. Evidence-mod
 
 - 2026-10-07T07:00:51.939Z todo → testing (system)
 - 2026-10-07T07:01:41.113Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P1 → D9611 (system)
 

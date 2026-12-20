@@ -4,8 +4,8 @@ name: Per-noun status collectors and dedicated Settings status cards
 status: done
 template: feature-impl
 created_at: 2026-12-19T07:41:03.914Z
-updated_at: "2026-12-20T01:02:39.909Z"
-feature_id: O
+updated_at: "2026-12-20T01:03:58.520Z"
+feature_id: A861
 
 priority: P2
 estimate_hours: 12
@@ -190,4 +190,5 @@ Functional review: AC1–AC4 met for task scope. CLI and Board share one typed a
 - 2026-12-19T18:25:27.912Z todo → wip (system)
 - 2026-12-20T00:19:29.465Z wip → testing (system)
 - 2026-12-20T00:19:30.726Z testing → done (system)
+- 2026-12-20T01:03:58.520Z feature_id O → A861 (system)
 

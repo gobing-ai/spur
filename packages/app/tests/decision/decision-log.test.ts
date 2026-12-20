@@ -67,7 +67,7 @@ describe('decision log row builder', () => {
         expect(row.source).toBe('default');
     });
 
-    test('the served model is stored only on an accepted answer (P12 R2/R4)', () => {
+    test('the served model is stored only on an accepted answer (D96112 R2/R4)', () => {
         const accepted = buildDecisionLogRow(sink(), record({ servedModel: 'm-x' }));
         expect(accepted.served_model).toBe('m-x');
         // A driver that reports no model (fm-local, laya-local, llm-agent) stores nothing.

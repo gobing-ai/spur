@@ -4,7 +4,7 @@ import type { WorkflowPersistenceAdapter } from '@gobing-ai/ts-dual-workflow-eng
  * Run correlation loaded from persisted run state (task 1113 R3): the workflow
  * name comes from the run row and the WBS from the latest snapshot's
  * effective vars. Both fields are optional — absent values stay absent and
- * nothing is inferred (feature P1 R7).
+ * nothing is inferred (feature D9611 R7).
  */
 export interface RunCorrelation {
     readonly workflowName?: string;

@@ -25,7 +25,7 @@ export type DecideDegradedReason =
     | 'timeout'
     | 'low-confidence'
     | 'no-evidence'
-    /** P13 1590: the catalog id is absent from every loaded layer (optional-fallback action only). */
+    /** D96113 1590: the catalog id is absent from every loaded layer (optional-fallback action only). */
     | 'missing-catalog';
 
 /** `minConfidence` when the options omit it (0941 R1). */

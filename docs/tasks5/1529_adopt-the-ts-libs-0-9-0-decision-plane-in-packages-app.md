@@ -4,11 +4,11 @@ name: Adopt the ts-libs 0.9.0 decision plane in packages/app
 status: done
 template: standard
 created_at: 2026-12-03T04:48:15.549Z
-updated_at: "2026-12-03T20:24:11.640Z"
+updated_at: "2026-12-20T01:03:58.056Z"
 
 priority: P1
 estimate_hours: 8
-feature_id: P12
+feature_id: D96112
 ac_altitude: task-local
 done_forced: "false"
 done_reason: unforced close
@@ -403,4 +403,5 @@ references `builder.md`, `decision.md`, `decision/lifecycle.md`. Historical reco
 - 2026-12-03T08:48:19.805Z todo → wip (system)
 - 2026-12-03T08:51:06.475Z wip → testing (system)
 - 2026-12-03T08:51:07.875Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P12 → D96112 (system)
 

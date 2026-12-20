@@ -20,7 +20,7 @@ function commandPaths(root: CommandNode, prefix: string[] = []): string[] {
     return out;
 }
 
-describe('status command surface (feature O R1)', () => {
+describe('status command surface (feature A861 R1)', () => {
     test('exactly the ten public nouns own a status leaf', () => {
         const output: CommandOutput = { write: () => {}, error: () => {} };
         const program = buildProgram(createCliContext({ output }), output);

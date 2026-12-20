@@ -4,8 +4,8 @@ name: Persist decision invocations to decision_logs and add a Board Decisions ta
 status: done
 template: feature-impl
 created_at: 2026-10-07T02:58:40.297Z
-updated_at: "2026-10-09T21:30:36.114Z"
-feature_id: P1
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D9611
 
 dependencies: ["1095", "1113"]
 priority: P2
@@ -344,4 +344,5 @@ Run-1 findings — resolution verdicts, each independently re-verified this run 
 - 2026-10-07T21:34:39.103Z wip → blocked (system)
 - 2026-10-07T22:43:01.796Z blocked → todo (system)
 - 2026-10-08T02:10:10.057Z todo → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P1 → D9611 (system)
 

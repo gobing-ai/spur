@@ -6,14 +6,14 @@ description: ""
 status: done
 type: issue
 profile: standard
-feature_id: N
+feature_id: F53
 parent_wbs: null
 priority: P2
 tags: ["bug"]
 dependencies: ["0473"]
 ac_numbering: task-local
 created_at: "2026-08-07T22:42:21.495Z"
-updated_at: "2026-08-08T19:43:59.831Z"
+updated_at: "2026-12-20T01:03:57.192Z"
 ---
 
 ## 0476. Skip the DD-09 task-scenario subset check for map-parented tasks
@@ -206,6 +206,9 @@ N
 - `packages/app/src/services/task-check.ts` — DD-09 subset comparison emitting `L4.uncovered-task-scenario`.
 - `packages/config/src/finding-codes.ts` — finding-code catalog.
 ### History
+
 - 2026-08-08T19:43:07.666Z todo → wip (system)
 - 2026-08-08T19:43:11.094Z wip → testing (system)
 - 2026-08-08T19:43:59.831Z testing → done (system)
+- 2026-12-20T01:03:57.192Z feature_id N → F53 (system)
+

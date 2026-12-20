@@ -124,7 +124,7 @@ changing the maker); fallbacks that were right point at lowering it. Change the 
 catalog entry (or `defaults.minConfidence`), record the new samples, and compare the same two
 numbers — never one of them alone.
 
-## Readiness marks (`status`, feature P11)
+## Readiness marks (`status`, feature D96111)
 
 The default `status` output separates four marks per maker and per decision
 (`docs/design/decision-observability-and-adoption.md` §3.4.1):
@@ -136,7 +136,7 @@ The default `status` output separates four marks per maker and per decision
 | recorded | `RECORDED` / `ACCEPTED` / `LAST SEEN` | the recorded `decision.end` ledger, matched on `(decisionId, maker)` |
 | proven | `PROBE` (only with `--probe`) | one live liveness decision per maker |
 
-`decision status --json` also carries the shared feature-O `nounStatus` card (same typed decisions,
+`decision status --json` also carries the shared feature-A861 `nounStatus` card (same typed decisions,
 makers, catalog layers and evidence fields the Board renders). Offline without a safe database it
 reports `evidenceState: unavailable` with null counts and never opens/migrates the DB; `--probe` and
 `--reliability` keep their existing explicit semantics.

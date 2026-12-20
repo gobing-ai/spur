@@ -34,7 +34,7 @@ describe('self status nounStatuses parity (1626 R5)', () => {
         };
         try {
             // Seed the project DB the way an operator would; self status itself never creates it.
-            // Default status commands are read-only (feature O), so migration is the explicit seed.
+            // Default status commands are read-only (feature A861), so migration is the explicit seed.
             await runCli(['self', 'migrate'], cwd, env);
             const result = await runCli(['self', 'status', '--json'], cwd, env);
             const json = result.json as SelfStatusJson;

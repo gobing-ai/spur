@@ -6,14 +6,14 @@ description: ""
 status: done
 type: issue
 profile: standard
-feature_id: N
+feature_id: F53
 parent_wbs: null
 priority: P1
 tags: ["bug"]
 dependencies: []
 ac_numbering: task-local
 created_at: "2026-08-09T05:50:21.046Z"
-updated_at: "2026-08-09T21:48:35.820Z"
+updated_at: "2026-12-20T01:03:57.192Z"
 ---
 
 ## 0487. Post-mortem (task 0486): implement-skill sibling-task conflation, precheck auth gate, and large-task executor sizing
@@ -282,6 +282,8 @@ Coverage: 99.29% functions / 99.33% lines (full `spur-check`).
 - 2026-08-09T19:05:48.473Z todo → wip (system)
 - 2026-08-09T19:32:52.643Z wip → testing (system)
 - 2026-08-09T19:32:53.480Z testing → done (system)
+- 2026-12-20T01:03:57.192Z feature_id N → F53 (system)
+
 ### Notes
 
 - **Self-application of the size precheck:** this task carries 7 R-items (> the max-5 default). Its own pipeline run must pass `--vars '{"maxImplementReqs":"10"}'`, or precheck fails exactly like run `d5f4f7cd`. After R3 lands, the same run also needs a `capable`-tier implement executor (`--vars '{"implementAgent":"claude"}'` or equivalent) or the new gate blocks it. This is intentional dogfooding: the run exercises the R2/R3 gates.

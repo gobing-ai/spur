@@ -1,4 +1,4 @@
-# Decision catalogs for the task pipeline (feature P1, ADR-134).
+# Decision catalogs for the task pipeline (feature D9611, ADR-134).
 #
 # The shipped `config/workflows/task-pipeline.yaml` decide actions reference these ids
 # (`failure-class`). Each entry's
@@ -41,7 +41,7 @@ decisions:
                 a network or registry failure, or a timeout — so editing the tree cannot fix it.
         fallback: fix
 
-    # P13 1590 (shadow, off by default). The review hop runs at most one of these per attempt,
+    # D96113 1590 (shadow, off by default). The review hop runs at most one of these per attempt,
     # for the first validated row whose support the deterministic rules could not resolve, and
     # only after the review verdict and approval tokens are finalized — no lifecycle guard reads
     # its row, so a shadow answer can never change a status, a verdict or a completion.

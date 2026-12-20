@@ -297,7 +297,7 @@ Status: **implemented** (consent JE granted 2026-12-02; task 1525; plan
 
 ADR-091 left default flipping open "after a documented migration window". That open window kept every new
 verb on the dual path: the count of verbs declaring `SHARED_OPTIONS.jsonEnvelope` grew from 66 to 104
-(103 after P12 1529 retired `builder bundle-laya-worker`; `apps/cli/tests/json-envelope-inventory.test.ts`).
+(103 after D96112 1529 retired `builder bundle-laya-worker`; `apps/cli/tests/json-envelope-inventory.test.ts`).
 
 **Decision.**
 

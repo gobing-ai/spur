@@ -984,7 +984,7 @@ export const WorkflowsConfigSchema = z.object({
 });
 
 /**
- * Schema for the `decisions` section (feature P / task 1092, ADR-134): optional
+ * Schema for the `decisions` section (feature D961 / task 1092, ADR-134): optional
  * extra catalog folders for the registered decision layer, the default
  * DecisionMaker for every decision point and per-decision-point overrides.
  * An unregistered maker name is a config error, never a silent fallback

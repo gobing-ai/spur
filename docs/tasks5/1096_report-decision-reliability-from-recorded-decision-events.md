@@ -4,8 +4,8 @@ name: Report decision reliability from recorded decision events
 status: done
 template: feature-impl
 created_at: 2026-10-07T01:02:20.691Z
-updated_at: "2026-10-08T16:19:00.197Z"
-feature_id: P1
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D9611
 priority: P2
 tags:
   - decision
@@ -242,4 +242,5 @@ Each entry cites the first changed line per file (`file:line`).
 - 2026-10-07T04:37:51.053Z todo → wip (system)
 - 2026-10-07T05:38:10.400Z wip → testing (system)
 - 2026-10-07T05:38:24.736Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P1 → D9611 (system)
 

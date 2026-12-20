@@ -577,7 +577,7 @@ describe('task-pipeline evidence chain — review certifies (D65 R2)', () => {
             'shell',
             // 1609 R3: the interactive operator override settles the gate-evidence outcome.
             'shell',
-            // P13 1590: the opt-in evidence shadow runs last, after every lifecycle token.
+            // D96113 1590: the opt-in evidence shadow runs last, after every lifecycle token.
             'shell',
             'decide',
         ]);
@@ -760,7 +760,7 @@ describe('task-pipeline evidence chain — review certifies (D65 R2)', () => {
         }
     }, 60000);
 
-    test('P13 1590: the evidence shadow is last, opt-in, and owns no lifecycle input', () => {
+    test('D96113 1590: the evidence shadow is last, opt-in, and owns no lifecycle input', () => {
         const onEnter = stateOf('review')?.onEnter ?? [];
         const shadowIndex = onEnter.findIndex(
             (a) => a.kind === 'decide' && String(a.options?.id) === 'verification-evidence-shadow',
@@ -786,7 +786,7 @@ describe('task-pipeline evidence chain — review certifies (D65 R2)', () => {
         expect(guards.filter((g) => g.includes('verification-evidence.decision'))).toEqual([]);
     });
 
-    test('P13 1590: the shadow candidate only uses the first partial row from the current validated review', () => {
+    test('D96113 1590: the shadow candidate only uses the first partial row from the current validated review', () => {
         const dir = mkdtempSync(join(tmpdir(), 'tp-shadow-'));
         const runDir = join(dir, '.spur/run');
         const script = cmdOf('review', '-verification-evidence-candidate.md');

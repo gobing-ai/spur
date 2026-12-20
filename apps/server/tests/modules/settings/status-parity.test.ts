@@ -17,7 +17,7 @@ function stripObservation(card: NounStatus): unknown {
     return rest;
 }
 
-describe('CLI ↔ Board Settings status parity (feature O AC2)', () => {
+describe('CLI ↔ Board Settings status parity (feature A861 AC2)', () => {
     const previous = new Map<string, string | undefined>();
     const keys = ['HOME', 'SPUR_PROJECTS_FILE', 'SPUR_GLOBAL_RULES_DIR', 'SPUR_RULES_PATH'] as const;
     for (const key of keys) previous.set(key, getEnvVar(key));

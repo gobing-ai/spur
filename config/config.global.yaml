@@ -154,7 +154,7 @@ agent:
 workflows:
     paths: []
 
-# Decision catalogs (feature P / ADR-134): the project layer is always
+# Decision catalogs (feature D961 / ADR-134): the project layer is always
 # `<cwd>/.spur/decisions` and the shared layer is the installed package's own
 # `config/decisions`, so no config entry is needed to discover the shipped
 # catalogs. `paths` registers extra catalog folders (absolute or

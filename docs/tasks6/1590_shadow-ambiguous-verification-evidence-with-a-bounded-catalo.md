@@ -4,8 +4,8 @@ name: Shadow ambiguous verification evidence with a bounded catalog decision
 status: done
 template: feature-impl
 created_at: 2026-12-14T06:58:41.693Z
-updated_at: "2026-12-14T22:55:56.594Z"
-feature_id: P13
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D96113
 priority: P2
 estimate_hours: 5
 
@@ -143,4 +143,5 @@ Verdict: PASS
 - 2026-12-14T08:36:25.561Z todo → wip (system)
 - 2026-12-14T08:39:00.952Z wip → testing (system)
 - 2026-12-14T08:39:03.308Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P13 → D96113 (system)
 

@@ -1,15 +1,15 @@
 ---
 schema_version: 1
-id: "P13"
+id: "D96113"
 name: "Shadow decisions for ambiguous task verification evidence"
 status: done
 priority: P2
 tags: []
 created_at: "2026-12-14T07:04:50.342Z"
-updated_at: "2026-12-15T06:24:57.582Z"
+updated_at: "2026-12-20T01:06:25.480Z"
 ---
 
-# P13: Shadow decisions for ambiguous task verification evidence
+# D96113: Shadow decisions for ambiguous task verification evidence
 
 ## Goal
 
@@ -51,11 +51,12 @@ Feature: Shadow decisions for ambiguous task verification evidence
 
 ## Notes
 
-Depends on F97 (1589) for validated evidence. P2 (1591) evaluates the resulting observations. Scenario provenance: L R3–R4.
+Depends on F97 (1589) for validated evidence. D9612 (1591) evaluates the resulting observations. Scenario provenance: L R3–R4.
 
 ## History
 
 - 2026-12-14T08:39:02.359Z backlog → active (system)
 - 2026-12-15T06:24:56.609Z active → verifying (system)
 - 2026-12-15T06:24:57.582Z verifying → done (system)
+- 2026-12-20T01:03:58.056Z moved P13 → D96113 (system)
 

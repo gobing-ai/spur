@@ -627,7 +627,7 @@
         },
         "decisions": {
             "type": "object",
-            "description": "Decision-catalog resolution and DecisionMaker selection (feature P / ADR-134). The whole section is optional.",
+            "description": "Decision-catalog resolution and DecisionMaker selection (feature D961 / ADR-134). The whole section is optional.",
             "properties": {
                 "paths": {
                     "type": "array",

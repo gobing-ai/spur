@@ -1,15 +1,15 @@
 ---
 schema_version: 1
-id: "Q"
+id: "K48"
 name: "Gateway and Board surfaces honor the project switcher registry"
 status: done
 priority: P2
 tags: []
 created_at: "2026-11-17T08:48:26.135Z"
-updated_at: "2026-11-17T09:26:50.543Z"
+updated_at: "2026-12-20T01:03:57.632Z"
 ---
 
-# Q: Gateway and Board surfaces honor the project switcher registry
+# K48: Gateway and Board surfaces honor the project switcher registry
 
 ## Goal
 
@@ -121,4 +121,5 @@ Feature: Gateway and Board surfaces honor the project switcher registry
 - 2026-11-17T09:18:49.023Z backlog → active (system)
 - 2026-11-17T09:19:15.305Z active → verifying (system)
 - 2026-11-17T09:26:50.543Z verifying → done (system)
+- 2026-12-20T01:03:57.632Z moved Q → K48 (system)
 

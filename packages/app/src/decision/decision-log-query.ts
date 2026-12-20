@@ -50,7 +50,7 @@ export interface DecisionLogSummaryEntry {
     /** Derived level (HIGH ≥ 0.8, MEDIUM ≥ 0.5, LOW otherwise; absent/out-of-range → LOW). */
     confidenceLevel: ConfidenceLevel;
     error: string | null;
-    /** The model the backend actually served (P12); null when nothing was served. */
+    /** The model the backend actually served (D96112); null when nothing was served. */
     servedModel: string | null;
     startedAt: string;
     endedAt: string;

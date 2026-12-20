@@ -40,7 +40,7 @@ failures.
 
 <a id="per-noun-status-surface"></a>
 
-#### Per-noun `status` surface (feature O, 2026-12-18)
+#### Per-noun `status` surface (feature A861, 2026-12-18)
 
 All ten public nouns (`agent`, `builder`, `decision`, `feature`, `history`, `projects`, `rule`, `self`,
 `task`, `workflow`) expose exactly one read-only `status` leaf. The seven added leaves

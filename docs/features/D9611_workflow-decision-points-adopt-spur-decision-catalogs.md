@@ -1,15 +1,15 @@
 ---
 schema_version: 1
-id: "P1"
+id: "D9611"
 name: "Spur decision production readiness: events and workflow adoption"
 status: done
 priority: P2
 tags: []
 created_at: "2026-10-06T18:15:41.140Z"
-updated_at: "2026-10-20T01:22:43.842Z"
+updated_at: "2026-12-20T01:03:58.056Z"
 ---
 
-# P1: Workflow decision points adopt spur decision catalogs
+# D9611: Workflow decision points adopt spur decision catalogs
 
 ## Goal
 
@@ -221,4 +221,5 @@ Feature: Spur decision production readiness: events and workflow adoption
 - 2026-10-13T22:25:03.151Z verifying → active (system)
 - 2026-10-20T01:22:42.177Z active → verifying (system)
 - 2026-10-20T01:22:43.842Z verifying → done (system)
+- 2026-12-20T01:03:58.056Z moved P1 → D9611 (system)
 

@@ -5,7 +5,7 @@ import { toEnvelopeJson, writeJsonError } from '../../output';
 import { collectCliNounStatus, renderNounStatusHuman } from '../../status-runner';
 import { SHARED_OPTIONS } from '../shared-options';
 
-/** Register `spur feature status` — read-only, boot-free, shared JSON flags (feature O). */
+/** Register `spur feature status` — read-only, boot-free, shared JSON flags (feature A861). */
 export function registerFeatureStatusCommand(noun: Command, context: CliContext): void {
     bootFree(noun.command('status'), 'status')
         .summary('Read-only feature catalog readiness')

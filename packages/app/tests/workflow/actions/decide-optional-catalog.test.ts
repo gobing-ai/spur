@@ -1,5 +1,5 @@
 /**
- * P13 1590 — the optional catalog fallback.
+ * D96113 1590 — the optional catalog fallback.
  *
  * A project override replaces a shipped catalog file by basename, so a decision the override never
  * heard of must not fail the pipeline. `optionalCatalogFallback` is the explicit, per-action opt-in
@@ -59,7 +59,7 @@ const SHADOW_OPTIONS = {
     resultFile: 'out/evidence.decision.json',
 };
 
-describe('decide optional catalog fallback (P13 1590)', () => {
+describe('decide optional catalog fallback (D96113 1590)', () => {
     test.each([true, false])('diagnoses invalid definitions with the maker switch %s', async (enabled) => {
         const { fs, writes } = fakeFs();
         const service = {
@@ -135,7 +135,7 @@ describe('decide optional catalog fallback (P13 1590)', () => {
     });
 });
 
-describe('composition lint accepts the optional fallback (P13 1590)', () => {
+describe('composition lint accepts the optional fallback (D96113 1590)', () => {
     const def = (options: Record<string, unknown>) => ({
         name: 'lint-shadow',
         kind: 'state-machine' as const,

@@ -6,13 +6,13 @@ description: "Fix 6 findings from the 0451 pipeline runs: YAML shell syntax vali
 status: done
 type: task
 profile: standard
-feature_id: N
+feature_id: F53
 parent_wbs: null
 priority: P2
 tags: ["pipeline", "infrastructure", "process"]
 dependencies: []
 created_at: "2026-08-05T23:59:00.000Z"
-updated_at: "2026-08-06T03:10:46.510Z"
+updated_at: "2026-12-20T01:03:57.192Z"
 ---
 
 ## 0453. 0451 pipeline post-mortem: process and infrastructure hardening
@@ -541,3 +541,5 @@ No open P1–P2. Phantom SECUA subsection headings removed from prior review dum
 - 2026-08-06T00:59:39.066Z todo → wip (system)
 - 2026-08-06T01:37:18.369Z wip → testing (system)
 - 2026-08-06T01:37:19.202Z testing → done (system)
+- 2026-12-20T01:03:57.192Z feature_id N → F53 (system)
+

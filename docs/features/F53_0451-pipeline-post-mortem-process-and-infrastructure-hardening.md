@@ -1,15 +1,15 @@
 ---
 schema_version: 1
-id: "N"
+id: "F53"
 name: "0451 pipeline post-mortem: process and infrastructure hardening"
 status: done
 priority: P2
 tags: []
 created_at: "2026-08-06T00:33:02.145Z"
-updated_at: "2026-08-09T22:09:49.880Z"
+updated_at: "2026-12-20T01:03:57.192Z"
 ---
 
-# N: 0451 pipeline post-mortem: process and infrastructure hardening
+# F53: 0451 pipeline post-mortem: process and infrastructure hardening
 
 ## Goal
 Prevent 0451-class pipeline waste: reopen completed features for follow-up work, make verify verdict parsing tolerant of real agent tables, catch shell syntax in workflow validate, and tighten skill authoring contracts for Req tables and Solution citations.
@@ -104,6 +104,9 @@ Feature: 0451 pipeline post-mortem process and infrastructure hardening
 ## Notes
 
 ## History
+
 - 2026-08-06T01:37:18.879Z backlog → active (system)
 - 2026-08-09T22:09:02.910Z active → verifying (system)
 - 2026-08-09T22:09:49.880Z verifying → done (system)
+- 2026-12-20T01:03:57.192Z moved N → F53 (system)
+

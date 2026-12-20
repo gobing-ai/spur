@@ -37,7 +37,7 @@ export interface DecisionLogRow {
     confidence: number | null;
     /** Redacted maker error or rejection message (≤ 2 KiB); null when nothing failed. */
     error: string | null;
-    /** The model the accepted backend actually served (P12); null for a fallback, a rejection, a
+    /** The model the accepted backend actually served (D96112); null for a fallback, a rejection, a
      * non-typesafe maker, or a row written before migration 0057. */
     served_model: string | null;
     /** Invocation start — the caller's evidence-reading clock when it supplied one. ISO string. */

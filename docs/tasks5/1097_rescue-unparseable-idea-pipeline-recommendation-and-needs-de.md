@@ -4,8 +4,8 @@ name: Rescue unparseable idea-pipeline recommendation and needs-design signals w
 status: done
 template: feature-impl
 created_at: 2026-10-07T01:02:20.691Z
-updated_at: "2026-10-08T16:22:47.734Z"
-feature_id: P1
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D9611
 priority: P2
 tags:
   - decision
@@ -158,4 +158,5 @@ Both configured ids show ≥1 recorded sample with the configured (catalog-defau
 
 - 2026-10-07T06:33:01.336Z todo → testing (system)
 - 2026-10-07T06:33:03.608Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P1 → D9611 (system)
 

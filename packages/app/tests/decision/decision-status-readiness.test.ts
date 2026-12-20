@@ -11,7 +11,7 @@ import {
 } from '../../src/decision/decision-status-readiness';
 
 /**
- * App-service tests for the readiness overlay (feature P11, tasks 1170/1171).
+ * App-service tests for the readiness overlay (feature D96111, tasks 1170/1171).
  *
  * Failure modes this file enumerates before trusting the probe (task 1171 R6), because a
  * readiness report is only useful if each one lands as DATA, never as a raised error:

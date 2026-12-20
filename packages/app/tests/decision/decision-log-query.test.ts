@@ -74,7 +74,7 @@ describe('DecisionLogQueryService.list', () => {
         adapter.close();
     });
 
-    test('maps the served model through the summary select (P12 R3)', async () => {
+    test('maps the served model through the summary select (D96112 R3)', async () => {
         const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
         await applyCliMigrations(adapter);
         const dao = new DecisionLogDao(adapter);

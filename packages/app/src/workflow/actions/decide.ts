@@ -108,7 +108,7 @@ export const CatalogDecideOptionsSchema = z
          */
         skipWhenEvidenceEmpty: z.boolean().optional(),
         /**
-         * P13 1590: the literal this action answers when the catalog id is absent from every loaded
+         * D96113 1590: the literal this action answers when the catalog id is absent from every loaded
          * layer (a project override replacing the shipped file by basename). Without it, an absent
          * id stays a hard failure — mandatory decisions keep strict lookup.
          */
@@ -409,7 +409,7 @@ export class DecideActionRunner implements ActionRunner {
             return { ok: true, data: { value: row.value, decision: row } };
         };
 
-        // P13 1590: an optional-fallback action answers its own literal when the catalog id is
+        // D96113 1590: an optional-fallback action answers its own literal when the catalog id is
         // absent from every loaded layer — a project override that replaces the shipped file by
         // basename cannot define a decision it never heard of. Mandatory decisions keep strict
         // lookup: without `optionalCatalogFallback` the same absence fails the action.

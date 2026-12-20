@@ -4,8 +4,8 @@ name: Gateway dials both loopback families for local upstreams
 status: done
 template: feature-impl
 created_at: 2026-11-17T08:50:47.848Z
-updated_at: "2026-11-17T09:20:10.256Z"
-feature_id: Q
+updated_at: "2026-12-20T01:03:57.632Z"
+feature_id: K48
 priority: P1
 tags:
   - gateway
@@ -77,4 +77,5 @@ Extend the dial step in `packages/app/src/services/project-gateway.ts` instead o
 - 2026-11-17T09:20:08.840Z done → wip (system)
 - 2026-11-17T09:20:09.483Z wip → testing (system)
 - 2026-11-17T09:20:10.150Z testing → done (system)
+- 2026-12-20T01:03:57.632Z feature_id Q → K48 (system)
 

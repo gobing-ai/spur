@@ -152,7 +152,7 @@ describe('dependency-drift-check (0738 R3/R17)', () => {
         await rm(dir, { recursive: true });
     });
 
-    test('resolves transitive-only packages through the bun .bun store layout (regression: feature P verification)', async () => {
+    test('resolves transitive-only packages through the bun .bun store layout (regression: feature D961 verification)', async () => {
         const dir = await mkdtemp(join(tmpdir(), 'drift-check-test-'));
         const lockPath = join(dir, 'bun.lock');
         const nodeModulesDir = join(dir, 'node_modules');

@@ -6,7 +6,7 @@ status: done
 priority: P2
 tags: []
 created_at: "2026-12-14T07:04:49.978Z"
-updated_at: "2026-12-15T06:23:42.487Z"
+updated_at: "2026-12-20T01:09:34.399Z"
 ---
 
 # F97: Evidence-grounded task verdict certification
@@ -51,7 +51,7 @@ Feature: Evidence-grounded task verdict certification
 
 ## Notes
 
-Task 1589 provides the validated evidence view for the shadow decision in P13 (1590). Scenario provenance: L R1–R2.
+Task 1589 provides the validated evidence view for the shadow decision in D96113 (1590). Scenario provenance: L R1–R2.
 
 ## History
 

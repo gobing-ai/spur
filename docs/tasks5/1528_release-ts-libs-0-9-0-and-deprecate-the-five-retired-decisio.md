@@ -4,12 +4,12 @@ name: Release ts-libs 0.9.0 and deprecate the five retired decision packages
 status: done
 template: feature-impl
 created_at: 2026-12-03T03:58:01.452Z
-updated_at: "2026-12-03T20:12:51.178Z"
+updated_at: "2026-12-20T01:03:58.056Z"
 
 tags: ["release", "npm", "ts-libs"]
 priority: P2
 estimate_hours: 1
-feature_id: P12
+feature_id: D96112
 ac_altitude: task-local
 done_forced: "false"
 done_reason: unforced close
@@ -177,4 +177,5 @@ Agent-side evidence (2026-12-03, updated after the operator npm steps):
 - 2026-12-03T20:12:36.732Z todo → wip (system)
 - 2026-12-03T20:12:37.776Z wip → testing (system)
 - 2026-12-03T20:12:51.068Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P12 → D96112 (system)
 

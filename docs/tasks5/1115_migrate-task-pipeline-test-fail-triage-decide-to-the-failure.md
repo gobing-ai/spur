@@ -4,8 +4,8 @@ name: Migrate task-pipeline test-fail-triage decide to the failure-class catalog
 status: done
 template: feature-impl
 created_at: 2026-10-07T16:29:03.102Z
-updated_at: "2026-10-09T21:30:38.653Z"
-feature_id: P1
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D9611
 
 dependencies: ["1094"]
 tags: ["decision", "workflow"]
@@ -155,4 +155,5 @@ Findings (severity per P1–P4 scale):
 - 2026-10-07T16:29:38.473Z backlog → blocked (system)
 - 2026-10-07T22:43:06.819Z blocked → todo (system)
 - 2026-10-08T05:45:50.062Z todo → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P1 → D9611 (system)
 

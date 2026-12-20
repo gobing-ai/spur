@@ -4,8 +4,8 @@ name: Decision catalog resolver, DecisionService and bundled config/decisions
 status: done
 template: feature-impl
 created_at: 2026-10-06T17:55:55.420Z
-updated_at: "2026-10-07T00:23:04.129Z"
-feature_id: P
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D961
 priority: P1
 tags:
   - decision
@@ -162,4 +162,5 @@ R1 compiled-binary measurement (`bun build --compile apps/cli/src/index.ts`, dar
 - 2026-10-06T18:58:32.492Z todo → wip (system)
 - 2026-10-06T19:52:53.801Z wip → testing (system)
 - 2026-10-06T19:53:33.603Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P → D961 (system)
 

@@ -4,8 +4,8 @@ name: Render the sectioned decision status readiness report and wire --probe
 status: done
 template: feature-impl
 created_at: 2026-10-11T23:23:17.914Z
-updated_at: "2026-10-13T02:58:42.119Z"
-feature_id: P11
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D96111
 
 done_forced: "false"
 done_reason: unforced close; PASS artifact at tracked Testing section (scratch verdict not retained)
@@ -208,4 +208,5 @@ The local table renderer fits the existing CLI boundary; another renderer with d
 - 2026-10-12T01:57:04.563Z done → wip (system)
 - 2026-10-12T01:57:05.207Z wip → testing (system)
 - 2026-10-12T01:57:05.874Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P11 → D96111 (system)
 

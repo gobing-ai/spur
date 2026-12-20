@@ -4,8 +4,8 @@ name: Rescue ambiguous history-anatomy verdicts without overturning FAIL
 status: done
 template: feature-impl
 created_at: 2026-10-07T01:02:20.692Z
-updated_at: "2026-10-08T16:22:45.272Z"
-feature_id: P1
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D9611
 priority: P2
 tags:
   - decision
@@ -141,4 +141,5 @@ E2E evidence: `.spur/run/1098-verdicts.json` — the validate state's normalizat
 
 - 2026-10-07T06:25:52.910Z todo → testing (system)
 - 2026-10-07T06:26:00.417Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P1 → D9611 (system)
 

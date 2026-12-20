@@ -89,7 +89,7 @@ async function runStatusCore(
         agentSpecs: async () => new FleetService({ ...context, openDb: () => context.getDb() }).listAgentSpecs(),
         decisionReadiness,
     });
-    // Additive feature-O consolidated self report: one card, shared with the Board.
+    // Additive feature-A861 consolidated self report: one card, shared with the Board.
     const nounStatus = await collectCliNounStatus(context, 'self', {
         selfStatus: async () => aggregate,
         git: aggregate.git,

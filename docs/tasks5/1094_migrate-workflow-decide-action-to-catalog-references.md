@@ -4,8 +4,8 @@ name: Migrate workflow decide action to catalog references
 status: done
 template: feature-impl
 created_at: 2026-10-06T17:55:55.426Z
-updated_at: "2026-10-08T16:17:45.337Z"
-feature_id: P1
+updated_at: "2026-12-20T01:03:58.056Z"
+feature_id: D9611
 priority: P2
 tags:
   - decision
@@ -317,4 +317,5 @@ Each entry cites the first changed line per file (`file:line`).
 - 2026-10-07T21:30:37.552Z todo → wip (system)
 - 2026-10-07T21:30:43.111Z wip → testing (system)
 - 2026-10-07T21:30:44.845Z testing → done (system)
+- 2026-12-20T01:03:58.056Z feature_id P1 → D9611 (system)
 

@@ -318,7 +318,7 @@ export function collectDecideViolations(def: WorkflowDef, catalogTypes?: Readonl
             const location = `${stateId}/${DECIDE_KIND}[${idx}]`;
             const type = catalogTypes.get(parsed.data.decision);
             if (type === undefined) {
-                // P13 1590: an action that declares its own absent-catalog answer stays valid —
+                // D96113 1590: an action that declares its own absent-catalog answer stays valid —
                 // an older project override replaces the shipped catalog file by basename, so the
                 // id it never heard of must not fail the workflow. A declared id with a wrong type
                 // is still diagnosed below.

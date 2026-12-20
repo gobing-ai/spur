@@ -6,7 +6,7 @@ status: cancelled
 priority: P2
 tags: []
 created_at: "2026-12-14T06:57:57.982Z"
-updated_at: "2026-12-14T07:05:55.498Z"
+updated_at: "2026-12-20T01:09:34.070Z"
 ---
 
 # L: Evidence-grounded task verification and measured decision adoption
@@ -81,8 +81,8 @@ Superseded by the ownership split below. The original scope and scenarios preser
 | Original scenarios | Current owner | Task |
 | --- | --- | --- |
 | R1–R2 | [F97 R1–R2](F97_evidence-grounded-task-verdict-certification.md) | 1589 |
-| R3–R4 | [P13 R1–R2](P13_shadow-decisions-for-ambiguous-task-verification-evidence.md) | 1590 |
-| R5 | [P2 R4](P2_complete-decision-maker-support-and-measured-adoption.md) | 1591 |
+| R3–R4 | [D96113 R1–R2](D96113_shadow-decisions-for-ambiguous-task-verification-evidence.md) | 1590 |
+| R5 | [D9612 R4](D9612_complete-decision-maker-support-and-measured-adoption.md) | 1591 |
 
 Execution order across the current features is 1589 → 1590 → 1591.
 

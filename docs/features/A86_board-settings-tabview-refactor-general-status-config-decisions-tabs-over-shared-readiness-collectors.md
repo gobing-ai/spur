@@ -6,7 +6,7 @@ status: active
 priority: P2
 tags: []
 created_at: "2026-12-19T00:58:31.490Z"
-updated_at: "2026-12-19T07:42:12.059Z"
+updated_at: "2026-12-20T01:09:50.736Z"
 ---
 
 # A86: Board Settings tabview refactor: General, Status, Config, Decisions tabs over shared readiness collectors
@@ -29,8 +29,8 @@ In scope:
 
 Out of scope:
 - Workflows tab behavior. Agent Fleet moves immediately after Agent Roles with aligned cards.
-- New per-noun status verbs and dedicated cards are implemented by linked follow-up feature O; MCP service health is shown in General/Self.
-- Migrating the existing health-module `/project/configs` and `/project/workflows` handlers onto `implement(contract)` (follow-up feature R).
+- New per-noun status verbs and dedicated cards are implemented by linked follow-up feature A861; MCP service health is shown in General/Self.
+- Migrating the existing health-module `/project/configs` and `/project/workflows` handlers onto `implement(contract)` (follow-up feature A862).
 - Any mutation from the Board: editing config, catalogs or env vars.
 - Stitch-generated designs; operator feedback supersedes the original prototype where specified.
 
@@ -181,12 +181,12 @@ Feature: Board Settings tabview refactor
 | 1627 | Settings Decisions tab: read-only catalog browser with maker reliability | done |
 | 1624 | Settings tab registry, routing migration and Config tab with effective values | done |
 | 1626 | Settings Status tab over a shared NounStatus envelope | done |
-| 1630 | Settings feedback: restore syntax-highlighted Config and refine General, Decisions, Agents | todo |
+| 1630 | Settings feedback: restore syntax-highlighted Config and refine General, Decisions, Agents | done |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
-First-round operator feedback (2026-12-18) supersedes the original UI-specific expectations in R1, R4, R5, R7, R9, R11, R12 and R15. Task 1630 owns the revised visible tab behavior and browser proof. Feature O/task 1631 owns the new per-noun CLI and Board status surface. Original scenario identities remain for historical task traceability; their amended criteria are covered by the follow-up tasks.
+First-round operator feedback (2026-12-18) supersedes the original UI-specific expectations in R1, R4, R5, R7, R9, R11, R12 and R15. Task 1630 owns the revised visible tab behavior and browser proof. Feature A861/task 1631 owns the new per-noun CLI and Board status surface. Original scenario identities remain for historical task traceability; their amended criteria are covered by the follow-up tasks.
 
 ## History
 

@@ -1,5 +1,5 @@
 /**
- * P12 R3 (task 1467) — the decision drawer shows the served model only when a backend reported one.
+ * D96112 R3 (task 1467) — the decision drawer shows the served model only when a backend reported one.
  *
  * The failure modes: the row rendering an empty "Served model" for a fallback (noise that reads as
  * missing data), and a non-null model being dropped from the field list.
@@ -63,7 +63,7 @@ async function renderDrawer(servedModel: string | null): Promise<HTMLElement> {
     return view.container;
 }
 
-describe('P12 R3 — served model in the decision detail drawer', () => {
+describe('D96112 R3 — served model in the decision detail drawer', () => {
     test('renders the field with the reported model', async () => {
         const text = (await renderDrawer('m-x')).textContent ?? '';
         expect(text).toContain('Served model');
