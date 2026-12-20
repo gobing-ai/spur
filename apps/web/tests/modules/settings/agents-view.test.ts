@@ -222,3 +222,28 @@ test('remote members carry a transport badge, render remote target without false
     expect(envCard?.querySelector('[data-roster-declared]')?.textContent).toContain('disabled · remote transport');
     expect(envCard?.querySelector('[data-roster-issue="disabled"]')?.textContent).toContain('UNSET_PEER_URL');
 });
+
+// ─── R8/R9: unavailable process feed reports the roster as unavailable, not stopped ───────────
+test('unavailable process feed reports the roster as unavailable instead of treating members as stopped', async () => {
+    const fleet = {
+        ...FLEET,
+        members: [
+            {
+                instanceId: 'proj-coder',
+                localId: 'coder',
+                role: 'coder',
+                executor: 'claude',
+                enabled: true,
+                writeCapable: true,
+                capabilityState: 'available',
+            },
+        ],
+    };
+    setFetchForTesting((async (input: Request) =>
+        input.url.endsWith('/project/fleet') ? json(fleet) : json({ error: 'boom' }, 500)) as typeof fetch);
+    const view = render(createElement(AgentsView, { pollMs: 60_000 }));
+    await waitFor(() => expect(view.container.querySelector('[data-roster-fetch-failed="true"]')).not.toBeNull());
+    const alert = view.container.querySelector('[data-roster-fetch-failed="true"]');
+    expect(alert?.getAttribute('role')).toBe('alert');
+    expect(alert?.textContent).toContain('Fleet roster unavailable');
+});

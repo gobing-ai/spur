@@ -22,7 +22,7 @@ const CARD = (noun: string, state: string) => ({
 });
 
 const RESPONSE = {
-    cards: [CARD('self.installation', 'ready'), CARD('agent', 'degraded')],
+    cards: [CARD('self.installation', 'ready'), CARD('task', 'ready'), CARD('agent', 'degraded')],
     generatedAt: '2026-12-19T00:00:00.000Z',
     partial: false,
 };
@@ -34,7 +34,7 @@ afterEach(() => {
 });
 
 describe('StatusView', () => {
-    test('attentionCount counts degraded, missing and error cards only', () => {
+    test('attentionCount counts degraded, missing, error and unavailable cards', () => {
         expect(
             attentionCount([
                 CARD('a', 'ready'),
@@ -43,7 +43,7 @@ describe('StatusView', () => {
                 CARD('d', 'error'),
                 CARD('e', 'unavailable'),
             ] as never),
-        ).toBe(3);
+        ).toBe(4);
     });
 
     test('filters to needs-attention, opens JSON inspect and shows the deep link', async () => {
@@ -56,6 +56,7 @@ describe('StatusView', () => {
         );
         const view = render(<StatusView />);
         await waitFor(() => expect(view.container.querySelectorAll('[data-status-card]').length).toBe(2));
+        expect(view.container.querySelector('[data-status-card="self.installation"]')).toBeNull();
 
         expect(view.container.querySelector('[data-status-link="agent"]')?.getAttribute('href')).toBe(
             '/board/settings/agents',

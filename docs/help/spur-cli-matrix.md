@@ -19,7 +19,7 @@
 
 | Verb \ Noun | agent | builder | decision | feature | history | projects | rule | self | task | workflow |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **Verb count** | **8** | **9** | **5** | **10** | **6** | **7** | **4** | **9** | **16** | **12** |
+| **Verb count** | **8** | **10** | **5** | **11** | **7** | **8** | **5** | **9** | **17** | **13** |
 | **add** |   |   |   |   |   | ✅ |   |   |   |   |
 | **advance** |   |   |   | ✅ |   |   |   |   |   |   |
 | **analyze** |   |   |   |   | ✅ |   |   |   |   |   |
@@ -70,7 +70,7 @@
 | **show-branches** |   | ✅ |   |   |   |   |   |   |   |   |
 | **signals** |   |   |   |   |   | ✅ |   |   |   |   |
 | **start** | ✅ |   |   |   |   | ✅ |   |   |   |   |
-| **status** | ✅ |   | ✅ |   |   |   |   | ✅ |   |   |
+| **status** | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | **stop** | ✅ |   |   |   |   | ✅ |   |   |   |   |
 | **summary** |   |   |   |   | ✅ |   |   |   |   | ✅ |
 | **sync** |   |   |   | ✅ |   |   |   |   |   |   |
@@ -81,7 +81,7 @@
 | **usage** | ✅ |   |   |   |   |   |   |   |   |   |
 | **validate** |   |   |   |   |   |   | ✅ |   |   | ✅ |
 | **verdict** |   |   |   |   |   |   |   |   | ✅ |   |
-| **Verb count** | **8** | **9** | **5** | **10** | **6** | **7** | **4** | **9** | **16** | **12** |
+| **Verb count** | **8** | **10** | **5** | **11** | **7** | **8** | **5** | **9** | **17** | **13** |
 
 ## Legacy nouns — removed (task 1388)
 
@@ -97,7 +97,7 @@ aliases of `spur self <verb>` and are **gone**: `init`, `maintain`, `migrate`, `
 | Compound nouns (with verbs) | **10** |
 | Hidden legacy aliases | **5** |
 | Unique verbs | **61** |
-| Total noun×verb cells | **86** |
+| Total noun×verb cells | **93** |
 
 > **Hidden since A372 1594:** `workflow progress` (now `workflow trace <run-id> --view progress`) and
 > `history reset` (now `spur self maintain --reset-history --yes`) are still registered aliases but no

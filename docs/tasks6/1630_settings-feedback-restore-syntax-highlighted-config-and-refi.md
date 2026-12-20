@@ -1,15 +1,17 @@
 ---
 schema_version: 1
 name: "Settings feedback: restore syntax-highlighted Config and refine General, Decisions, Agents"
-status: wip
+status: done
 template: feature-impl
 created_at: 2026-12-19T07:41:03.561Z
-updated_at: "2026-12-19T07:59:37.631Z"
+updated_at: "2026-12-19T16:26:46.097Z"
 feature_id: A86
 
 ac_altitude: task-local
 priority: P2
 estimate_hours: 5
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1630. Settings feedback: restore syntax-highlighted Config and refine General, Decisions, Agents
@@ -32,27 +34,27 @@ Implemented baseline: commit `1846e00131` plus current working-tree corrections.
 
 ### Requirements
 
-- [ ] R1. Tabs are General, Config, Status, Decisions, Agents, Workflows in that order with stable URL ids and keyboard navigation.
-- [ ] R2. Config uses the v0.4.70 YAML-only viewer for both global and project files; syntax highlighting, copy, safe redaction and missing-file states remain usable. The effective-values table is absent from Config; the existing API remains compatible.
-- [ ] R3. General shows backend process startup and uptime, observed gateway startup and uptime when its health is available, and effective A2A/MCP enablement, served URL and configured auth readiness without credential values. Distinguish disabled, standalone, unavailable and configured-but-unverified protocol state.
-- [ ] R4. General lists resolved global/project/shared/registered paths once per applicable role, with scope and existence. The database path uses the server's actual resolved target; in-memory or other non-file targets are clearly identified without invented paths or credential-bearing URLs. Removing separate self subsection inventory cards belongs to 1631.
-- [ ] R5. Every environment table has Name, Description, Value. Show safe registered values and credential variable references (including SPUR_A2A_AUTH_ENV and SPUR_MCP_AUTH_ENV); hide actual registry/configured credential values, including custom auth-selected registered variables, at the server boundary.
-- [ ] R6. General, Config, Status and Decisions use accessible refresh icon buttons, disable/reveal progress while a request is active, and reload current data.
-- [ ] R7. Decision navigation groups Project, Registered when present, and Shared; filenames appear as tooltips. Selected details show question, typed answers/fallback, parameters, maker instructions, reliability and YAML; refresh preserves selection when it still exists.
-- [ ] R8. Agent Fleet immediately follows Agent Roles in content and navigation, with aligned roster rows, state, controls and honest empty/unavailable states.
-- [ ] R9. Repeatable browser proof validates corrected flows and records artifacts. Out of scope: ten-noun Status collectors/cards (1631), changes to Workflows except the already-fixed SVG rendering defect, deployment, live restart and new public APIs.
+- [x] R1. Tabs are General, Config, Status, Decisions, Agents, Workflows in that order with stable URL ids and keyboard navigation.
+- [x] R2. Config uses the v0.4.70 YAML-only viewer for both global and project files; syntax highlighting, copy, safe redaction and missing-file states remain usable. The effective-values table is absent from Config; the existing API remains compatible.
+- [x] R3. General shows backend process startup and uptime, observed gateway startup and uptime when its health is available, and effective A2A/MCP enablement, served URL and configured auth readiness without credential values. Distinguish disabled, standalone, unavailable and configured-but-unverified protocol state.
+- [x] R4. General lists resolved global/project/shared/registered paths once per applicable role, with scope and existence. The database path uses the server's actual resolved target; in-memory or other non-file targets are clearly identified without invented paths or credential-bearing URLs. Removing separate self subsection inventory cards belongs to 1631.
+- [x] R5. Every environment table has Name, Description, Value. Show safe registered values and credential variable references (including SPUR_A2A_AUTH_ENV and SPUR_MCP_AUTH_ENV); hide actual registry/configured credential values, including custom auth-selected registered variables, at the server boundary.
+- [x] R6. General, Config, Status and Decisions use accessible refresh icon buttons, disable/reveal progress while a request is active, and reload current data.
+- [x] R7. Decision navigation groups Project, Registered when present, and Shared; filenames appear as tooltips. Selected details show question, typed answers/fallback, parameters, maker instructions, reliability and YAML; refresh preserves selection when it still exists.
+- [x] R8. Agent Fleet immediately follows Agent Roles in content and navigation, with aligned roster rows, state, controls and honest empty/unavailable states.
+- [x] R9. Repeatable browser proof validates corrected flows and records artifacts. Out of scope: ten-noun Status collectors/cards (1631), changes to Workflows except the already-fixed SVG rendering defect, deployment, live restart and new public APIs.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — General, Config, Status, Decisions, Agents and Workflows appear in that order; existing routes resolve. (req: R1)
-- [ ] AC2 — Both YAML files use the v0.4.70 viewer layout with syntax highlighting and server redaction; effective-values UI is absent. (req: R2)
-- [ ] AC3 — Runtime shows backend process start/uptime, measured gateway start/uptime where available and truthful A2A/MCP configuration/auth state. (req: R3)
-- [ ] AC4 — General lists resolved scoped paths with existence and the actual database target including explicit override and in-memory mode. (req: R4)
-- [ ] AC5 — Environment table has exactly Name, Description and Value; auth-env names are visible and credential values absent in JSON and DOM. (req: R5)
-- [ ] AC6 — Refresh icon buttons have accessible names and loading states and trigger a new request. (req: R6)
-- [ ] AC7 — Decisions navigation groups layers and uses filename tooltips; detail remains readable and selection survives refresh. (req: R7)
-- [ ] AC8 — Agent Fleet follows Agent Roles and uses aligned cards, including populated and unavailable states. (req: R8)
-- [ ] AC9 — Repeatable browser artifact exercises the amended UI and captures both themes for General. (req: R9)
+- [x] AC1 — General, Config, Status, Decisions, Agents and Workflows appear in that order; existing routes resolve. (req: R1)
+- [x] AC2 — Both YAML files use the v0.4.70 viewer layout with syntax highlighting and server redaction; effective-values UI is absent. (req: R2)
+- [x] AC3 — Runtime shows backend process start/uptime, measured gateway start/uptime where available and truthful A2A/MCP configuration/auth state. (req: R3)
+- [x] AC4 — General lists resolved scoped paths with existence and the actual database target including explicit override and in-memory mode. (req: R4)
+- [x] AC5 — Environment table has exactly Name, Description and Value; auth-env names are visible and credential values absent in JSON and DOM. (req: R5)
+- [x] AC6 — Refresh icon buttons have accessible names and loading states and trigger a new request. (req: R6)
+- [x] AC7 — Decisions navigation groups layers and uses filename tooltips; detail remains readable and selection survives refresh. (req: R7)
+- [x] AC8 — Agent Fleet follows Agent Roles and uses aligned cards, including populated and unavailable states. (req: R8)
+- [x] AC9 — Repeatable browser artifact exercises the amended UI and captures both themes for General. (req: R9)
 
 ### Q&A
 
@@ -83,8 +85,8 @@ Implemented baseline: commit `1846e00131` plus current working-tree corrections.
 - [x] Reuse integration status and process timestamp; add scoped path inventory and safe environment table (R3–R5 baseline).
 - [x] Improve Decision navigation/detail and fleet order/layout; correct invalid Mermaid SVG height (R7–R8).
 - [x] Update owning Settings design and run focused workspace tests and six-tab browser proof (baseline artifact).
-- [ ] Add failing server/app fixture for explicit DB target, default and in-memory; wire actual `databaseTarget` and assert no fictitious or credential-bearing path (R4).
-- [ ] Extend controlled E2E fixtures to exercise both YAML selections, gateway timing/standalone availability, exact env headers and safe references/config-selected secret, refresh interactions, populated/unavailable fleet and existing selection behavior (R2–R3, R5–R9). Use actual server route and read-only gateway inputs; no live deployment.
+- [x] Add failing server/app fixture for explicit DB target, default and in-memory; wire actual `databaseTarget` and assert no fictitious or credential-bearing path (R4).
+- [x] Extend controlled E2E fixtures to exercise both YAML selections, gateway timing/standalone availability, exact env headers and safe references/config-selected secret, refresh interactions, populated/unavailable fleet and existing selection behavior (R2–R3, R5–R9). Use actual server route and read-only gateway inputs; no live deployment.
 - [ ] Re-run focused workspace tests, real-browser artifact and task gate against the revised tree. Re-derive verify verdict through the supported task pipeline so previous PASS is not used as proof of amended criteria. Obtain operator completion approval and preserve WIP until it passes.
 
 ### Solution
@@ -98,35 +100,61 @@ Acceptance scope: AC1–AC9.
 | `apps/web/src/modules/settings/tabs.tsx:17` | Stable IDs, Config second and Status third. |
 | `apps/web/src/modules/settings/ConfigView.tsx:24` | Restored the tagged YAML reading flow and removed effective-values UI. |
 | `apps/web/src/modules/settings/GeneralView.tsx:177` | Service state and startup information from Integrations; scoped path inventory and three-column env display. |
-| `packages/app/src/settings/general-info.ts:191` | Credential names, runtime timestamp and path collector using existing config/catalog resolvers. |
-| `apps/server/src/modules/settings/index.ts:46` | Supplies resolved config and credential-name context and redacts actual values. |
+| `packages/app/src/settings/general-info.ts:216` | Classifies the database target (path, in-memory, safe non-file kind), dedupes path rows and marks configured credential names secret. |
+| `apps/server/src/context.ts:171` | Exposes the resolved internal `databaseTarget` on the server context. |
+| `apps/server/src/modules/settings/index.ts:28` | Supplies resolved config, credential names and the actual database target; redacts actual values. |
 | `packages/contracts/src/settings.ts:72` | Additive optional scoped path rows. |
 | `packages/config/src/env-registry.ts:124` | A2A token registry entry. |
 | `apps/web/src/modules/settings/StatusView.tsx:191` | Accessible refresh icon. |
 | `apps/web/src/modules/settings/DecisionsView.tsx:178` | Layer grouping, filename tooltips, selection refresh and detail layout. |
 | `apps/web/src/modules/settings/AgentsView.tsx:434` | Fleet follows roles in navigation and content; aligned roster cards. |
 | `apps/web/src/modules/task-kanban/MarkdownBody.tsx:83` | Remove invalid SVG height attribute exposed by Workflows browser regression; existing CSS handles height. |
-| `apps/web/tests/settings-tabs.heavy.test.ts:140` | Real browser proof of tab order, YAML, paths, decision grouping and fleet placement. |
+| `apps/web/tests/settings-tabs.heavy.test.ts:200` | Real browser proof: both YAML targets, env headers and auth references, refresh requests, served gateway timing, populated fleet and selection retention. |
 | `apps/web/tests/modules/settings/tabs.test.ts:8` | Tab registry regression check. |
-| `packages/app/tests/settings/general-info.test.ts:66` | Runtime, path and auth env regression check. |
+| `apps/web/tests/modules/settings/agents-view.test.ts:227` | Unavailable process feed reports the roster unavailable instead of stopped. |
+| `packages/app/tests/settings/general-info.test.ts:123` | Runtime, database target, credential-name and env regression checks. |
+| `apps/server/tests/modules/settings/handlers.test.ts:91` | Server database target and config-selected credential redaction checks. |
 | `docs/design/board-settings-tabview.md:20` | Document revised view and data contract. |
 | `DESIGN.md:551` | Record operator-authorized tab reorder. |
 
 ### Testing
 
-- PASS: 19 Settings web tests, 4 General collector tests, 2 server Settings redaction tests, 2 config registry tests.
-- PASS: typecheck for web, app and server workspaces.
-- PASS: `bun test --config=bunfig.heavy.toml ./apps/web/tests/settings-tabs.heavy.test.ts` (HeadlessChrome, six tabs, no secret leaks, console errors or failed requests). Artifact `.spur/run/1630-build/settings-tabs.json` and screenshots.
-- Browser fixture is a standalone backend; the gateway counter timestamp and protocol state are read through the existing Integrations API contract. Live gateway timing still needs direct project verification.
-- Coverage: N/A (browser integration and focused regression checks; task gate pending).
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| R2 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| R3 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/settings/general-info.test.ts (PASS) |
+| R4 | MET | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/settings/handlers.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/settings/general-info.test.ts (PASS), cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| R5 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/settings/handlers.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/settings/general-info.test.ts (PASS) |
+| R6 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| R7 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| R8 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS), cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| R9 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| AC2 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| AC3 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| AC4 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| AC5 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| AC6 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| AC7 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| AC8 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+| AC9 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/settings-tabs.heavy.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 | Severity | File | Finding | Recommendation |
 | --- | --- | --- | --- |
-| P4 | `apps/web/src/modules/settings/StatusView.tsx:191` | The first-round UI phase only changes the refresh action on Status. Dedicated noun cards and removal of self subsection cards are owned by task 1631. | Implement task 1631 against feature O. |
+| P4 | `packages/app/src/settings/general-info.ts:216` | A `file:` database URL is reported as the `file (non-file)` kind instead of a resolved path. | Acceptable safe display; only extend if file-URL configurations become supported. |
 
-Functional review: AC1–AC9 met for this task scope. Browser E2E and changed-scope gate pass. Live gateway `/api/health` and `/spur-new/api/integrations/status` returned the same startup time and enabled protocol URLs. No new P1–P3 defect in the reviewed change. The feature-wide full gate remains deferred by the pipeline configuration.
+Functional review: AC1–AC9 met. The database target now comes from the server context (explicit override, env/default fallback, `:memory:` and non-file kinds) with no invented or credential-bearing paths. Environment tables keep Name/Description/Value and hide configured credentials, including a registered non-secret-looking variable selected by config. General, Config, Status and Decisions refresh controls were exercised in the real browser; served gateway timing, populated fleet, both YAML targets and selection retention after refresh are proven. Changed-scope gate PASS; the full feature gate remains deferred by the pipeline configuration. No P1–P3 findings.
 
 ### References
 
@@ -136,4 +164,6 @@ Functional review: AC1–AC9 met for this task scope. Browser E2E and changed-sc
 
 - 2026-12-19T07:42:12.672Z backlog → todo (system)
 - 2026-12-19T07:48:20.027Z todo → wip (system)
+- 2026-12-19T16:26:44.861Z wip → testing (system)
+- 2026-12-19T16:26:46.090Z testing → done (system)
 

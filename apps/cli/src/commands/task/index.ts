@@ -19,6 +19,7 @@ import { registerTaskRunLinkCommand } from './run-link';
 import { registerTaskScaffoldTestsCommand } from './scaffold-tests';
 import { registerTaskSectionsCommand } from './sections';
 import { registerTaskShowCommand } from './show';
+import { registerTaskStatusCommand } from './status';
 import { registerTaskUpdateCommand } from './update';
 import { registerTaskVerdictCommand } from './verdict';
 import { registerTaskVerifyallAggregateCommand } from './verifyall-aggregate';
@@ -51,6 +52,7 @@ export function registerTaskCommand(program: Command, context: CliContext): void
     registerTaskScaffoldTestsCommand(task, context);
     registerTaskGateCommand(task, context);
     registerTaskDiffstatCommand(task, context);
+    registerTaskStatusCommand(task, context);
 }
 
 export { makeCheckService, makeService, makeTaskLocator } from './shared';

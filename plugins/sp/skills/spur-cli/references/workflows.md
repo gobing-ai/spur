@@ -108,6 +108,7 @@ The skill's logic divides by **whether the LLM adds value**:
 
 | Operation | Backed by | Input | Output (done-when) |
 | --------- | --------- | ----- | ------------------ |
+| `status` | `spur workflow status` (CLI) | `[--json] [--json-envelope]` | Read-only catalog status: total/valid/invalid workflows by layer and latest run when a safe DB is available |
 | `validate` | `sp_workflow_validate` (MCP) — CLI fallback: `spur workflow validate <file> --json` | `<file> [--no-schema]` | Schema + semantic verdict |
 | `show` | `sp_workflow_show` (MCP) — CLI fallback: `spur workflow show <file> --json` | `<file> [--format <mermaid\|todo>] [--json]` | Rendered definition: the FSM diagram or the declared-step checklist |
 | `run` | `sp_workflow_run` (MCP) — CLI fallback: `spur workflow run <file> --json` | `<file> [--run-id <id>] [--vars <json>] [--dry-run] [--async] [--no-plan] [--quiet/--silent/--verbose] [--detail <level>] [--trace-file] [--no-log] [--no-summary] [--steer]` | Terminal state reached (sync) or run started (async); trace readable |
@@ -283,6 +284,7 @@ spur workflow continue [run-id] [--yes] [--answer <yes|no|cancel>] [--answer-tex
 spur workflow cancel   <run-id> [--json]
 spur workflow clean    [--older-than <minutes>] [--force] [--logs] [--dry-run] [--json]
 spur workflow list     [--json]
+spur workflow status   [--json] [--json-envelope]
 spur workflow trace    [run-id] [--workflow <name>] [--status <s>] [--since <iso>] [--last <n>] [--follow] [--poll <ms>] [--output] [--timeout <ms>] [--json]
 spur workflow trace <run-id> --view progress [--json]   # hidden alias: spur workflow progress <run-id>
 spur workflow summary  (--progress <[label=]file>... | --rollup <[label=]file>...) [--transcript <path>] [--since <iso>] [--markdown]

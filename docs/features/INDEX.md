@@ -284,7 +284,7 @@
     ├── [done] **M5**: Teams declared by role: a member is a role plus an executor ([M5_teams-declared-by-role-a-member-is-a-role-plus-an-executor.md](./M5_teams-declared-by-role-a-member-is-a-role-plus-an-executor.md))
     └── [cancelled] **M6**: Workspace Overview removal and Inbox/Teams supervisor-label split ([M6_workspace-overview-removal-and-inbox-teams-supervisor-label-split.md](./M6_workspace-overview-removal-and-inbox-teams-supervisor-label-split.md))
 [done] **N**: 0451 pipeline post-mortem: process and infrastructure hardening ([N_0451-pipeline-post-mortem-process-and-infrastructure-hardening.md](./N_0451-pipeline-post-mortem-process-and-infrastructure-hardening.md))
-[backlog] **O**: Per-noun status verbs for remaining CLI nouns ([O_per-noun-status-verbs-for-remaining-cli-nouns.md](./O_per-noun-status-verbs-for-remaining-cli-nouns.md))
+[active] **O**: Per-noun status verbs for remaining CLI nouns ([O_per-noun-status-verbs-for-remaining-cli-nouns.md](./O_per-noun-status-verbs-for-remaining-cli-nouns.md))
 [done] **P**: Decision catalogs and the spur decision noun ([P_decision-catalogs-and-the-spur-decision-noun.md](./P_decision-catalogs-and-the-spur-decision-noun.md))
     ├── [done] **P1**: Spur decision production readiness: events and workflow adoption ([P1_workflow-decision-points-adopt-spur-decision-catalogs.md](./P1_workflow-decision-points-adopt-spur-decision-catalogs.md))
         ├── [done] **P11**: Decision status readiness surface: maker registration, configuration and proof of work ([P11_decision-status-readiness-surface-maker-registration-configuration-and-proof-of-work.md](./P11_decision-status-readiness-surface-maker-registration-configuration-and-proof-of-work.md))

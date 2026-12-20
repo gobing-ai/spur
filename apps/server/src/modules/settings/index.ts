@@ -3,17 +3,19 @@ import {
     collectEffectiveConfig,
     collectGeneralInfo,
     collectNounStatuses,
-    collectSelfStatus,
+    configSecretValues,
     decisionReliability,
-    getDecisionService,
+    gitContext,
+    mapAgentProcessStatus,
     probeToolVersions,
-    readDecisionStatusReadiness,
     reduceDecisionReliability,
     registeredDecisionPaths,
+    statusProjectId,
     type ToolVersionProbe,
 } from '@gobing-ai/spur-app';
-import { getEnvVars } from '@gobing-ai/spur-config';
+import { getEnvVars, IN_MEMORY_DATABASE_URL } from '@gobing-ai/spur-config';
 import { contract, type Dependency } from '@gobing-ai/spur-contracts';
+import { type DbAdapter, readMemberSessions } from '@gobing-ai/spur-domain';
 import { implement } from '@orpc/server';
 import { version } from '../../../package.json';
 import type { ServerContext } from '../../context';
@@ -22,7 +24,20 @@ import { redactSettingsPayload, settingsSecrets } from './redact';
 const os = implement(contract).settings;
 
 type SettingsContext = Pick<ServerContext, 'cwd'> &
-    Partial<Pick<ServerContext, 'fleet' | 'systemEventDao' | 'reloadAgentConfig' | 'spurConfig' | 'bootConfig'>>;
+    Partial<
+        Pick<
+            ServerContext,
+            | 'fleet'
+            | 'systemEventDao'
+            | 'reloadAgentConfig'
+            | 'spurConfig'
+            | 'bootConfig'
+            | 'databaseTarget'
+            | 'fs'
+            | 'getDb'
+            | 'supervisor'
+        >
+    >;
 
 /** Process-wide dependency probe cache (60 s) — tools do not change mid-session. */
 const DEPENDENCY_CACHE_MS = 60_000;
@@ -58,11 +73,12 @@ export function createSettingsHandlers(ctx?: SettingsContext) {
                 version,
                 config,
                 credentialNames,
+                ...(ctx.databaseTarget !== undefined ? { databaseTarget: ctx.databaseTarget } : {}),
             });
-            const secrets = settingsSecrets(
-                env,
-                credentialNames.map((name) => env[name] ?? ''),
-            );
+            const secrets = settingsSecrets(env, [
+                ...credentialNames.map((name) => env[name] ?? ''),
+                ...configSecretValues(config),
+            ]);
             const redacted = redactSettingsPayload(info, secrets);
             return {
                 ...redacted,
@@ -73,35 +89,82 @@ export function createSettingsHandlers(ctx?: SettingsContext) {
             if (!ctx?.cwd) return { cards: [], generatedAt: new Date().toISOString(), partial: false };
             const env = getEnvVars();
             const cwd = ctx.cwd;
-            const config = (await ctx.reloadAgentConfig?.().catch(() => null)) ?? null;
+            const config = (await ctx.reloadAgentConfig?.().catch(() => null)) ?? ctx.spurConfig ?? null;
             const fleet = ctx.fleet;
-            const systemEventDao = ctx.systemEventDao;
+            // Database safety (feature O): the lazy server DB opener creates/migrates a missing file
+            // and ts-db enables WAL, so only an actual in-memory target or an existing file that the
+            // server already owns may be read. Anything else reports ledger evidence unavailable.
+            const safeDb = async (): Promise<DbAdapter | null> => {
+                if (ctx.getDb === undefined || ctx.databaseTarget === undefined) return null;
+                if (ctx.databaseTarget === IN_MEMORY_DATABASE_URL) {
+                    try {
+                        return await ctx.getDb.call(ctx);
+                    } catch {
+                        return null;
+                    }
+                }
+                const exists = ctx.fs === undefined ? false : await ctx.fs.exists(ctx.databaseTarget);
+                if (!exists) return null;
+                try {
+                    return await ctx.getDb.call(ctx);
+                } catch {
+                    return null;
+                }
+            };
+            let git: { root: string | null; branch: string | null; dirty: boolean } | undefined;
+            try {
+                git = await gitContext(cwd);
+            } catch {
+                git = undefined;
+            }
+            const supervisor = ctx.supervisor;
+            const agentProcesses =
+                supervisor === undefined
+                    ? undefined
+                    : async () => {
+                          try {
+                              const entries = supervisor.call(ctx).list();
+                              let sessions = new Map<string, { mode: string; id?: string }>();
+                              try {
+                                  const db = await safeDb();
+                                  if (db !== null)
+                                      sessions = await readMemberSessions(
+                                          db,
+                                          entries.map((e) => e.agentId),
+                                      );
+                              } catch {
+                                  sessions = new Map();
+                              }
+                              const map = new Map();
+                              for (const entry of entries) {
+                                  const session = sessions.get(entry.agentId);
+                                  map.set(entry.agentId, {
+                                      status: mapAgentProcessStatus(entry.status),
+                                      pid: entry.pid ?? null,
+                                      ...(session === undefined ? {} : { session }),
+                                  });
+                              }
+                              return map;
+                          } catch {
+                              return null;
+                          }
+                      };
             const response = await collectNounStatuses({
                 cwd,
                 env,
                 config,
                 version,
-                selfStatus: () =>
-                    collectSelfStatus({
-                        cwd,
-                        env,
-                        config,
-                        git: { root: null, branch: null, dirty: false },
-                        version,
-                    }),
+                embeddedSchemas: undefined,
+                ...(git === undefined ? {} : { git }),
+                safeDb,
                 ...(fleet !== undefined ? { agentSpecs: () => fleet.call(ctx).listAgentSpecs(cwd) } : {}),
-                ...(systemEventDao !== undefined
-                    ? {
-                          decisionReadiness: async () => {
-                              const service = await getDecisionService(config, cwd);
-                              const status = service.status();
-                              const dao = await systemEventDao.call(ctx);
-                              return readDecisionStatusReadiness(dao, status, config?.decisions?.outcomeMap);
-                          },
-                      }
-                    : {}),
+                ...(agentProcesses === undefined ? {} : { agentProcesses }),
             });
-            return redactSettingsPayload(response, settingsSecrets(env));
+            const secrets = settingsSecrets(env, configSecretValues(config));
+            return {
+                ...redactSettingsPayload(response, secrets),
+                projectId: statusProjectId(cwd),
+            };
         }),
         decisions: os.decisions.handler(async () => {
             if (!ctx?.cwd) return { files: [], loadErrors: [], duplicateIds: [] };

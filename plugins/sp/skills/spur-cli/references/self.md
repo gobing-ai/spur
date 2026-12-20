@@ -222,6 +222,11 @@ health: 0 when the project config exists, 1 when it is missing, unreadable, or t
 argument fails. Optional `[path]` targets a file/dir to describe. Flags: `--json`,
 `--json-envelope`.
 
+Feature O (task 1631) keeps the legacy `nounStatuses` subsection envelopes and adds one consolidated
+`nounStatus` card (`details.kind: self`) over the same ten sections. Every other public noun also
+owns a boot-free read-only `status` leaf sharing `collectNounStatus`; none opens or migrates the
+project database, and online it prefers the registered live backend's typed status response.
+
 ## What this skill is NOT
 
 - **Not the agent supervisor.** `self serve` hosts the supervisor API; `spur agent start` / `stop` /

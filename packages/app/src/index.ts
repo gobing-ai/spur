@@ -36,6 +36,7 @@ export {
 export {
     type DecisionStatusEvidenceRow,
     type DecisionStatusReadiness,
+    decisionStatusReadiness,
     probeDecisionMakers,
     readDecisionStatusReadiness,
 } from './decision/decision-status-readiness';
@@ -510,13 +511,28 @@ export {
 export {
     type AgentSpecSummary,
     agentSpecsToNounStatus,
+    collectLegacySelfNounStatuses,
+    collectNounStatus,
     collectNounStatuses,
     decisionReadinessToNounStatus,
+    LEGACY_SELF_LINKS,
+    NOUN_STATUS_DEADLINE_MS,
     NOUN_STATUS_LINKS,
+    type NounDraft,
     type NounStatusCollectOptions,
     type NounStatusContext,
+    type ProjectRegistryEntrySummary,
+    PUBLIC_STATUS_NOUNS,
+    type StatusNoun,
     selfSectionToNounStatus,
+    statusProjectId,
 } from './settings/noun-status';
+export {
+    configSecretValues,
+    inlineSecretValues,
+    redactSettingsPayload,
+    settingsSecrets,
+} from './settings/redaction';
 export type { ActionTraceFailure } from './workflow/action-trace';
 export {
     createRunLogTraceFailureRecorder,

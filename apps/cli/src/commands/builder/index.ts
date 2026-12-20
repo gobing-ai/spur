@@ -12,6 +12,7 @@ import { registerBuilderDropTagsCommand } from './drop-tags';
 import { registerBuilderPrCommand } from './pr';
 import { registerBuilderPublishCommand } from './publish';
 import { registerBuilderShowBranchesCommand } from './show-branches';
+import { registerBuilderStatusCommand } from './status';
 
 /**
  * Register `spur builder` — release plumbing promoted from spur-dev (task 0617, ADR-051
@@ -39,4 +40,5 @@ export function registerBuilderCommand(program: Command, context: CliContext): v
 
     registerBuilderShowBranchesCommand(noun, context);
     registerBuilderPrCommand(noun, context);
+    registerBuilderStatusCommand(noun, context);
 }

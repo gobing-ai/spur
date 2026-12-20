@@ -1,15 +1,17 @@
 ---
 schema_version: 1
 name: Per-noun status collectors and dedicated Settings status cards
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-19T07:41:03.914Z
-updated_at: "2026-12-19T07:59:38.511Z"
+updated_at: "2026-12-20T00:19:30.732Z"
 feature_id: O
 
 priority: P2
 estimate_hours: 12
 dependencies: ["1630"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1631. Per-noun status collectors and dedicated Settings status cards
@@ -32,25 +34,25 @@ Feature O implements the seven missing status verbs and replaces Settings' read-
 
 ### Requirements
 
-- [ ] R1. All ten public nouns expose `status`; add builder, feature, history, projects, rule, task and workflow leaves with human output plus `--json` and `--json-envelope`. Existing agent/decision/self flags, JSON keys and documented exit semantics remain compatible. Default status performs no project, registry, DB, repository, remote, workflow, or model mutation.
-- [ ] R2. Application-level `collectNounStatus` and `collectNounStatuses` own one typed per-noun report. CLI and Board derive the same semantic payload for the same data, ignoring observation timestamps/duration. Preserve stable legacy self subsection output while Board uses exactly one self report. No CLI subprocess or output scraping by server.
-- [ ] R3. Status tab uses exactly ten dedicated noun cards in CLI-help noun order with actual metrics, details, state, explicit scope and meaningful links when routes exist. No `self.*` cards or duplicate General path inventory. Preserve inspection/copy, per-card diagnostic and responsive layout.
-- [ ] R4. Use the noun report content and source matrix in Design. Self consolidates existing section health; agent distinguishes declared vs observed/unknown; decision retains catalog, maker registration/configuration and retained evidence window. Builder and project status are bounded read-only; all configured task folders and canonical feature/task states are represented.
-- [ ] R5. Collection has independent bounded outcomes under a shared 5s wall-clock deadline; absent/read-failed/malformed/missing sources cannot masquerade as zero. Empty valid corpus is explicit. Preserve every available card when another fails; set `partial` for unavailable/error/partial card detail and reflect unavailable in attention filter/count. All transports redact actual credentials, auth settings reference names remain safe. Refresh recollects and updates shell badge and cards from one response.
-- [ ] R6. Add failing observable fixtures for contracts before implementation and verify CLI JSON/headless output/API parity, no mutation in missing DB/config/failed reader cases, reference inventories, typed schema, and production-shaped browser rendering. The full feature gate runs after task completion. Out of scope: new top-level nouns, invocation of status through CLI child processes, active model or remote probes from default status, changes to existing status flags outside additive compatibility, restart/deploy, new database adapters/dependencies.
+- [x] R1. All ten public nouns expose `status`; add builder, feature, history, projects, rule, task and workflow leaves with human output plus `--json` and `--json-envelope`. Existing agent/decision/self flags, JSON keys and documented exit semantics remain compatible. Default status performs no project, registry, DB, repository, remote, workflow, or model mutation.
+- [x] R2. Application-level `collectNounStatus` and `collectNounStatuses` own one typed per-noun report. CLI and Board derive the same semantic payload for the same data, ignoring observation timestamps/duration. Preserve stable legacy self subsection output while Board uses exactly one self report. No CLI subprocess or output scraping by server.
+- [x] R3. Status tab uses exactly ten dedicated noun cards in CLI-help noun order with actual metrics, details, state, explicit scope and meaningful links when routes exist. No `self.*` cards or duplicate General path inventory. Preserve inspection/copy, per-card diagnostic and responsive layout.
+- [x] R4. Use the noun report content and source matrix in Design. Self consolidates existing section health; agent distinguishes declared vs observed/unknown; decision retains catalog, maker registration/configuration and retained evidence window. Builder and project status are bounded read-only; all configured task folders and canonical feature/task states are represented.
+- [x] R5. Collection has independent bounded outcomes under a shared 5s wall-clock deadline; absent/read-failed/malformed/missing sources cannot masquerade as zero. Empty valid corpus is explicit. Preserve every available card when another fails; set `partial` for unavailable/error/partial card detail and reflect unavailable in attention filter/count. All transports redact actual credentials, auth settings reference names remain safe. Refresh recollects and updates shell badge and cards from one response.
+- [x] R6. Add failing observable fixtures for contracts before implementation and verify CLI JSON/headless output/API parity, no mutation in missing DB/config/failed reader cases, reference inventories, typed schema, and production-shaped browser rendering. The full feature gate runs after task completion. Out of scope: new top-level nouns, invocation of status through CLI child processes, active model or remote probes from default status, changes to existing status flags outside additive compatibility, restart/deploy, new database adapters/dependencies.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — R1 — Every public noun provides read-only status (req: R1, R4)
-- [ ] AC2 — R2 — Board and CLI share noun status data (req: R2, R3, R4)
-- [ ] AC3 — R3 — Partial readiness stays truthful (req: R5)
-- [ ] AC4 — R4 — Status contracts are verified (req: R6)
+- [x] AC1 — R1 — Every public noun provides read-only status (req: R1, R4)
+- [x] AC2 — R2 — Board and CLI share noun status data (req: R2, R3, R4)
+- [x] AC3 — R3 — Partial readiness stays truthful (req: R5)
+- [x] AC4 — R4 — Status contracts are verified (req: R6)
 
 Verification detail for the linked feature scenarios:
-- [ ] AC1 — command tree exactly ten status leaves; source-local CLI runs every `status` in human, raw JSON and envelope mode (existing self/agent/decision keys/flags intact). Run default new status commands against an absent DB and fake registry snapshot; compare tree/registry/file inventory before and after. No mutation, no startup, no remote calls or maker probes.
-- [ ] AC2 — seeded same project via source CLI and actual server Settings procedure. Compare `nounStatus` with matching `cards[noun]` after excluding `durationMs` and observation-only timestamps, using same available evidence. Assert every card has its noun-specific detail and exactly ten keys; no `self.*`. Browser shows each dedicated detail section, per-card inspection and valid existing links.
-- [ ] AC3 — valid empty vs absent vs corrupt/unreadable folder/registry, inactive backend, unavailable process feed and unavailable ledger; inject one hung/throwing collector and verify bounded completion, ten cards, truthful `partial`/attention count and no credential values in stdout/API/DOM. Click refresh and verify shell count changes with new server response.
-- [ ] AC4 — production-shaped browser test in `apps/web/tests/settings-tabs.heavy.test.ts` plus source CLI command and contract/ref parity tests. Receipt includes screenshots, command/API comparison and side-effect checks.
+- [x] AC1 — command tree exactly ten status leaves; source-local CLI runs every `status` in human, raw JSON and envelope mode (existing self/agent/decision keys/flags intact). Run default new status commands against an absent DB and fake registry snapshot; compare tree/registry/file inventory before and after. No mutation, no startup, no remote calls or maker probes.
+- [x] AC2 — seeded same project via source CLI and actual server Settings procedure. Compare `nounStatus` with matching `cards[noun]` after excluding `durationMs` and observation-only timestamps, using same available evidence. Assert every card has its noun-specific detail and exactly ten keys; no `self.*`. Browser shows each dedicated detail section, per-card inspection and valid existing links.
+- [x] AC3 — valid empty vs absent vs corrupt/unreadable folder/registry, inactive backend, unavailable process feed and unavailable ledger; inject one hung/throwing collector and verify bounded completion, ten cards, truthful `partial`/attention count and no credential values in stdout/API/DOM. Click refresh and verify shell count changes with new server response.
+- [x] AC4 — production-shaped browser test in `apps/web/tests/settings-tabs.heavy.test.ts` plus source CLI command and contract/ref parity tests. Receipt includes screenshots, command/API comparison and side-effect checks.
 
 ### Q&A
 
@@ -102,25 +104,81 @@ All counts are nonnegative numbers or null when unavailable; canonical status di
 
 ### Plan
 
-- [ ] Confirm 1630 done, clean task lane, actual database-target context and baseline browser proof. Freeze public tuple, compatibility and no-mutation fixtures before code (R1–R2, R6).
-- [ ] Implement additive noun detail schemas and app `collectNounStatus`/aggregate, legacy self mapper, shared bounded/partial/redaction semantics. Tests first for timeout, absent providers and empty/corrupt input (R2, R5).
-- [ ] Implement file/config/read-only Git collectors for builder, feature, task, workflow catalog, rules inventory and projects registry. Use actual configured dirs/enum and bounded liveness; verify with seeded real fixtures (R4).
-- [ ] Refine agent and decision read projections plus self consolidated report; add history checkpoint reader and optional rule/workflow ledger facts through safe existing context. Preserve legacy CLI keys and explicitly distinguish unavailable evidence (R4–R5).
-- [ ] Wire seven boot-free CLI leaves, human and raw/enveloped JSON, existing three default status paths and compatibility flags. Read existing live project status procedure only when identified, otherwise offline truth; no eager boot or DB opener. Test every noun with DB absent and compare CLI/API (R1–R2, R6).
-- [ ] Wire existing Settings handler to the same app collectors with resolved config and safe DB availability. Implement ten explicit detail renderers over existing shared frame; update shell attention and refresh response path (R2–R3, R5).
+- [x] Confirm 1630 done, clean task lane, actual database-target context and baseline browser proof. Freeze public tuple, compatibility and no-mutation fixtures before code (R1–R2, R6).
+- [x] Implement additive noun detail schemas and app `collectNounStatus`/aggregate, legacy self mapper, shared bounded/partial/redaction semantics. Tests first for timeout, absent providers and empty/corrupt input (R2, R5).
+- [x] Implement file/config/read-only Git collectors for builder, feature, task, workflow catalog, rules inventory and projects registry. Use actual configured dirs/enum and bounded liveness; verify with seeded real fixtures (R4).
+- [x] Refine agent and decision read projections plus self consolidated report; add history checkpoint reader and optional rule/workflow ledger facts through safe existing context. Preserve legacy CLI keys and explicitly distinguish unavailable evidence (R4–R5).
+- [x] Wire seven boot-free CLI leaves, human and raw/enveloped JSON, existing three default status paths and compatibility flags. Read existing live project status procedure only when identified, otherwise offline truth; no eager boot or DB opener. Test every noun with DB absent and compare CLI/API (R1–R2, R6).
+- [x] Wire existing Settings handler to the same app collectors with resolved config and safe DB availability. Implement ten explicit detail renderers over existing shared frame; update shell attention and refresh response path (R2–R3, R5).
 - [ ] Update command references, design contracts, parity inventories and generated artifacts via owners. Run focused workspace checks, heavy real-browser proof and full per-task gate. Record evidence and verify PASS; relink/build CLI locally; feature O verification pass when task done (R6).
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+Goal: all ten public nouns expose read-only status through one shared app collector and the Board renders ten dedicated cards.
+Non-goals: new top-level nouns, CLI child-process scraping, mutating or remote status probes, new dependencies.
+
+| Site | Change |
+| --- | --- |
+| `packages/contracts/src/settings.ts:93` | `PUBLIC_STATUS_NOUNS`/`StatusNoun` tuple, `nounStatusDetailsSchema` discriminated by kind, additive `details` on `nounStatusSchema` v1. |
+| `packages/app/src/settings/noun-status.ts:1231` | `collectNounStatus`/`collectNounStatuses` ten typed read-only collectors with shared 5 s deadline, typed details, truthful unavailable/missing/error states and legacy self mapper. |
+| `packages/app/src/settings/redaction.ts:8` | Shared settings secret collection and payload redaction used by CLI and server boundaries. |
+| `packages/app/src/index.ts` | Export the new collectors, status project id and status noun tuple. |
+| `packages/domain/src/analytics/index.ts` | Export bounded history checkpoint read helpers for the history collector. |
+| `apps/cli/src/status-runner.ts:133` | Boot-free CLI status context: live registered-backend status read first, read-only local fallback, human renderer, no DB opening. |
+| `apps/cli/src/commands/builder/status.ts:9` | Builder status leaf (same pattern for feature, history, rule, task, workflow). |
+| `apps/cli/src/commands/feature/status.ts:9` | Feature status leaf. |
+| `apps/cli/src/commands/history/status.ts:9` | History status leaf. |
+| `apps/cli/src/commands/rule/status.ts:9` | Rule status leaf. |
+| `apps/cli/src/commands/task/status.ts:9` | Task status leaf. |
+| `apps/cli/src/commands/workflow/status.ts:9` | Workflow status leaf. |
+| `apps/cli/src/commands/projects.ts:887` | Projects status leaf (boot-free, read-only registry selection). |
+| `apps/cli/src/commands/agent/status.ts:30` | Agent status keeps legacy rows, adds shared `nounStatus` and boot-free registration. |
+| `apps/cli/src/commands/decision.ts:486` | Decision status keeps probe/reliability flags and legacy overlay; offline readiness falls back without opening the DB. |
+| `apps/cli/src/commands/self/status.ts:93` | Self status keeps legacy `nounStatuses` and adds consolidated `nounStatus`. |
+| `apps/cli/src/context.ts:50` | Injectable already-open DB seam for programmatic status reads. |
+| `apps/server/src/modules/settings/index.ts:88` | Settings status handler binds shared collectors to real config, Git context, safe DB target and process observer; redacts secrets. |
+| `apps/server/src/modules/settings/redact.ts` | Delegates to the shared app redaction utility with configured credential values. |
+| `apps/web/src/modules/settings/StatusView.tsx:78` | Ten explicit noun detail renderers over the shared card frame; ten-card ordering, attention includes unavailable. |
+| `apps/web/src/modules/settings/SettingsShell.tsx:4` | Shell attention badge subscribes to and refreshes from the shared status response. |
+| `apps/cli/tests/commands/noun-status.test.ts:76` | CLI cover for all seven new leaves: human/raw/envelope, offline truth, no mutation, boot-free tree. |
+| `apps/server/tests/modules/settings/status-parity.test.ts` | CLI↔server card parity for all ten nouns over the real HTTP route. |
+| `packages/app/tests/settings/noun-status.test.ts` | Collector tests: ten-card order, details, empty/missing/unreadable, timeout/throw, secret sanitization, legacy self layout. |
+| `apps/web/tests/settings-tabs.heavy.test.ts:317` | Real-browser proof: ten cards, per-noun details, valid links, degraded-rule refresh with shell badge change, per-card screenshots and `1631-build` artifact. |
+| `plugins/sp/skills/spur-cli/references/*.md` | Generated verb inventories plus hand-maintained rules/workflows surfaces and additive CLI parity notes. |
+| `docs/help/cmd_projects.md`, `docs/help2/projects.md`, `docs/help/spur-cli-matrix.md` | Projects status documentation and noun×verb matrix counts/cells (93 cells). |
+| `docs/design/board-settings-tabview.md`, `docs/design/concrete-spur-self.md`, `docs/design/harness-surface-governance.md` | Status contracts, ten-card Settings surface, governance consent row. |
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/agent/status.test.ts tests/commands/builder/index.test.ts tests/commands/builder/status.test.ts tests/commands/decision-evaluation.e2e.test.ts tests/commands/decision.test.ts tests/commands/feature/index.test.ts tests/commands/feature/status.test.ts tests/commands/history/index.test.ts tests/commands/history/status.test.ts tests/commands/noun-status.test.ts tests/commands/projects-all.test.ts tests/commands/projects-list-url.test.ts tests/commands/projects-port.test.ts tests/commands/projects-prefix.test.ts tests/commands/projects-signals.test.ts tests/commands/projects.test.ts tests/commands/rule/status.test.ts tests/commands/self/noun-status-parity.test.ts tests/commands/self/status.test.ts tests/commands/status-command-tree.test.ts tests/commands/status-gateway.test.ts tests/commands/task/index.test.ts tests/commands/task/status.test.ts tests/commands/workflow/index.test.ts tests/commands/workflow/status.test.ts tests/context.test.ts tests/json-envelope-inventory.test.ts tests/status-runner.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
+| R2 | MET | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/settings/handlers.test.ts tests/modules/settings/redact.test.ts tests/modules/settings/status-parity.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/agent/status.test.ts tests/commands/builder/index.test.ts tests/commands/builder/status.test.ts tests/commands/decision-evaluation.e2e.test.ts tests/commands/decision.test.ts tests/commands/feature/index.test.ts tests/commands/feature/status.test.ts tests/commands/history/index.test.ts tests/commands/history/status.test.ts tests/commands/noun-status.test.ts tests/commands/projects-all.test.ts tests/commands/projects-list-url.test.ts tests/commands/projects-port.test.ts tests/commands/projects-prefix.test.ts tests/commands/projects-signals.test.ts tests/commands/projects.test.ts tests/commands/rule/status.test.ts tests/commands/self/noun-status-parity.test.ts tests/commands/self/status.test.ts tests/commands/status-command-tree.test.ts tests/commands/status-gateway.test.ts tests/commands/task/index.test.ts tests/commands/task/status.test.ts tests/commands/workflow/index.test.ts tests/commands/workflow/status.test.ts tests/context.test.ts tests/json-envelope-inventory.test.ts tests/status-runner.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/settings/general-info.test.ts tests/settings/noun-status.test.ts tests/settings/redaction.test.ts (PASS) |
+| R3 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/modules/settings/status-view.test.tsx tests/settings-tabs.heavy.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/settings/handlers.test.ts tests/modules/settings/redact.test.ts tests/modules/settings/status-parity.test.ts (PASS) |
+| R4 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/settings/general-info.test.ts tests/settings/noun-status.test.ts tests/settings/redaction.test.ts (PASS), cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/modules/settings/status-view.test.tsx tests/settings-tabs.heavy.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/settings/handlers.test.ts tests/modules/settings/redact.test.ts tests/modules/settings/status-parity.test.ts (PASS) |
+| R5 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/settings/general-info.test.ts tests/settings/noun-status.test.ts tests/settings/redaction.test.ts (PASS), cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/modules/settings/status-view.test.tsx tests/settings-tabs.heavy.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/settings/handlers.test.ts tests/modules/settings/redact.test.ts tests/modules/settings/status-parity.test.ts (PASS) |
+| R6 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/agent/status.test.ts tests/commands/builder/index.test.ts tests/commands/builder/status.test.ts tests/commands/decision-evaluation.e2e.test.ts tests/commands/decision.test.ts tests/commands/feature/index.test.ts tests/commands/feature/status.test.ts tests/commands/history/index.test.ts tests/commands/history/status.test.ts tests/commands/noun-status.test.ts tests/commands/projects-all.test.ts tests/commands/projects-list-url.test.ts tests/commands/projects-port.test.ts tests/commands/projects-prefix.test.ts tests/commands/projects-signals.test.ts tests/commands/projects.test.ts tests/commands/rule/status.test.ts tests/commands/self/noun-status-parity.test.ts tests/commands/self/status.test.ts tests/commands/status-command-tree.test.ts tests/commands/status-gateway.test.ts tests/commands/task/index.test.ts tests/commands/task/status.test.ts tests/commands/workflow/index.test.ts tests/commands/workflow/status.test.ts tests/context.test.ts tests/json-envelope-inventory.test.ts tests/status-runner.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/settings/handlers.test.ts tests/modules/settings/redact.test.ts tests/modules/settings/status-parity.test.ts (PASS), cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/modules/settings/status-view.test.tsx tests/settings-tabs.heavy.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/agent/status.test.ts tests/commands/builder/index.test.ts tests/commands/builder/status.test.ts tests/commands/decision-evaluation.e2e.test.ts tests/commands/decision.test.ts tests/commands/feature/index.test.ts tests/commands/feature/status.test.ts tests/commands/history/index.test.ts tests/commands/history/status.test.ts tests/commands/noun-status.test.ts tests/commands/projects-all.test.ts tests/commands/projects-list-url.test.ts tests/commands/projects-port.test.ts tests/commands/projects-prefix.test.ts tests/commands/projects-signals.test.ts tests/commands/projects.test.ts tests/commands/rule/status.test.ts tests/commands/self/noun-status-parity.test.ts tests/commands/self/status.test.ts tests/commands/status-command-tree.test.ts tests/commands/status-gateway.test.ts tests/commands/task/index.test.ts tests/commands/task/status.test.ts tests/commands/workflow/index.test.ts tests/commands/workflow/status.test.ts tests/context.test.ts tests/json-envelope-inventory.test.ts tests/status-runner.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
+| AC2 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/settings/handlers.test.ts tests/modules/settings/redact.test.ts tests/modules/settings/status-parity.test.ts (PASS), cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/modules/settings/status-view.test.tsx tests/settings-tabs.heavy.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/agent/status.test.ts tests/commands/builder/index.test.ts tests/commands/builder/status.test.ts tests/commands/decision-evaluation.e2e.test.ts tests/commands/decision.test.ts tests/commands/feature/index.test.ts tests/commands/feature/status.test.ts tests/commands/history/index.test.ts tests/commands/history/status.test.ts tests/commands/noun-status.test.ts tests/commands/projects-all.test.ts tests/commands/projects-list-url.test.ts tests/commands/projects-port.test.ts tests/commands/projects-prefix.test.ts tests/commands/projects-signals.test.ts tests/commands/projects.test.ts tests/commands/rule/status.test.ts tests/commands/self/noun-status-parity.test.ts tests/commands/self/status.test.ts tests/commands/status-command-tree.test.ts tests/commands/status-gateway.test.ts tests/commands/task/index.test.ts tests/commands/task/status.test.ts tests/commands/workflow/index.test.ts tests/commands/workflow/status.test.ts tests/context.test.ts tests/json-envelope-inventory.test.ts tests/status-runner.test.ts (PASS) |
+| AC3 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/settings/general-info.test.ts tests/settings/noun-status.test.ts tests/settings/redaction.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/settings/handlers.test.ts tests/modules/settings/redact.test.ts tests/modules/settings/status-parity.test.ts (PASS), cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/modules/settings/status-view.test.tsx tests/settings-tabs.heavy.test.ts (PASS) |
+| AC4 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/settings/agents-view.test.ts tests/modules/settings/status-view.test.tsx tests/settings-tabs.heavy.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/settings/handlers.test.ts tests/modules/settings/redact.test.ts tests/modules/settings/status-parity.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/agent/status.test.ts tests/commands/builder/index.test.ts tests/commands/builder/status.test.ts tests/commands/decision-evaluation.e2e.test.ts tests/commands/decision.test.ts tests/commands/feature/index.test.ts tests/commands/feature/status.test.ts tests/commands/history/index.test.ts tests/commands/history/status.test.ts tests/commands/noun-status.test.ts tests/commands/projects-all.test.ts tests/commands/projects-list-url.test.ts tests/commands/projects-port.test.ts tests/commands/projects-prefix.test.ts tests/commands/projects-signals.test.ts tests/commands/projects.test.ts tests/commands/rule/status.test.ts tests/commands/self/noun-status-parity.test.ts tests/commands/self/status.test.ts tests/commands/status-command-tree.test.ts tests/commands/status-gateway.test.ts tests/commands/task/index.test.ts tests/commands/task/status.test.ts tests/commands/workflow/index.test.ts tests/commands/workflow/status.test.ts tests/context.test.ts tests/json-envelope-inventory.test.ts tests/status-runner.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| P4 | `packages/app/src/settings/noun-status.ts` | The projects card's \`selected.state\` contract has no unknown literal, so an unprobed remote selected entry is reported as \`unreachable\`. | Leave unless a future contract version adds an explicit unknown state. |
+| P4 | `packages/app/src/settings/noun-status.ts` | The ten collectors live in one large module (~1500 lines). | Acceptable for one cohesive report owner; split per noun if it keeps growing. |
+
+Functional review: AC1–AC4 met for task scope. CLI and Board share one typed app collector; all ten public nouns expose boot-free read-only status leaves with truthful unavailable/empty/missing states and bounded 5 s collection. The Board renders ten explicit detail renderers with valid existing routes, unavailable attention and a shared refresh response that updates the shell badge. Default status commands never create or migrate the database, and credentials are redacted at both boundaries. Reference inventories, matrix, help docs and design satellites are updated; CLI/server/browser/plugin parity checks and the changed-scope gate PASS. The full feature gate remains deferred by the pipeline configuration. No P1–P3 findings.
 
 ### References
 
@@ -129,4 +187,7 @@ All counts are nonnegative numbers or null when unavailable; canonical status di
 ### History
 
 - 2026-12-19T07:42:13.003Z backlog → todo (system)
+- 2026-12-19T18:25:27.912Z todo → wip (system)
+- 2026-12-20T00:19:29.465Z wip → testing (system)
+- 2026-12-20T00:19:30.726Z testing → done (system)
 

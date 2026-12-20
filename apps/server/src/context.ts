@@ -164,6 +164,11 @@ export interface ServerContext {
      * the load failed — resolvers treat it as absent config, not fatal.
      */
     readonly spurConfig?: SpurConfig;
+    /**
+     * Actual database target resolved for this server (path, `:memory:` or non-file URI).
+     * Internal read-only fact for Settings; never an HTTP surface.
+     */
+    readonly databaseTarget?: string;
     readonly embeddedSchemas?: ReadonlyMap<string, string>;
 
     /**
@@ -498,6 +503,7 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
     return {
         cwd,
         fs,
+        databaseTarget: dbUrl,
         ...(options.spurConfig != null ? { spurConfig: options.spurConfig } : {}),
         embeddedSchemas: options.embeddedSchemas,
         runDir: join(cwd, '.spur', 'run'),

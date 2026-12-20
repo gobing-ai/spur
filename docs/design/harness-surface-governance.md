@@ -254,6 +254,7 @@ builder verb means adding its row in the same change.
 | `build-binaries` | A93 (2026-11-16, §4 row) |
 | `check-deps` | A94 (2026-11-20, §2 block) |
 | `bump-ver` | 0617 (§3 row); `--check` added by PR-9 (2026-10-15) |
+| `status` | feature O (2026-12-18, operator feedback on Settings; task 1631) |
 | `drop-tags` | 0617 (§3 row) |
 | `publish` | PR-9 (2026-10-15, §3 amendment) |
 | `show-branches` | A951 (2026-10-16, §3 amendment) |

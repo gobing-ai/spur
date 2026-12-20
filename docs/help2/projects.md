@@ -10,6 +10,7 @@ workflow can address and start/stop them.
 | `add <path>` | Register a project root (`--port` pins the bind port) |
 | `remove <target>` | Remove a registered project |
 | `list` | List registered projects |
+| `status` | Read-only readiness report: registered/local/remote/running counts and the selected project |
 | `start [target]` | Start a registered project's server (`--all` for every local entry) |
 | `stop [target]` | Stop a registered project's server (`--all` for every local entry) |
 | `signals` | Aggregate anonymized failure signatures across registered local projects |
@@ -39,6 +40,16 @@ entries whose directory is gone, reports entries whose directory still exists bu
 ephemeral (`/tmp`, `$TMPDIR`) or registered more than once, and terminates processes lingering on
 occupied ports (`--no-terminate-processes` skips the termination; `--remove-suspects` also removes
 the reported entries).
+
+## Status
+
+```bash
+spur projects status [--json]
+```
+
+Read-only readiness report for the registry: registered, local, remote and running counts, gateway
+state and the selected project. It never mutates the registry, starts a server or probes remote
+entries.
 
 ## Signals
 

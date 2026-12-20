@@ -1,15 +1,18 @@
 import { expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { getEnvVars } from '@gobing-ai/spur-config';
 import { buildBoardToTemp, removeBoardBuild, WEB_ROOT } from './test-helpers/board-build';
 import { availableBrowserBinary, launchBrowser } from './test-helpers/cdp';
 
 const ARTIFACT_DIR = resolve(WEB_ROOT, '../../.spur/run/1630-build');
+const STATUS_ARTIFACT_DIR = resolve(WEB_ROOT, '../../.spur/run/1631-build');
 const ENV_SECRET = 'fake-env-secret-77';
 const INLINE_SECRET = 'fake-inline-secret-42';
+const AUTH_SELECTED_SECRET = 'selectedcred1988';
+const GLOBAL_CONFIG_NAME = 'settings-e2e-global';
 
 interface ApiCapture {
     url: string;
@@ -20,11 +23,18 @@ interface ApiCapture {
 test.skipIf(availableBrowserBinary() === undefined)(
     'Settings tabs work end to end in a real browser against the real server',
     async () => {
-        const root = await mkdtemp(join(tmpdir(), 'spur-settings-e2e-'));
+        const mkroot = await mkdtemp(join(tmpdir(), 'spur-settings-e2e-'));
+        // Fleet member ids derive from the project slug: the temp suffix must be lowercase to stay valid.
+        const root = join(dirname(mkroot), basename(mkroot).toLowerCase());
+        await rename(mkroot, root);
         let build: string | undefined;
         let browser: Awaited<ReturnType<typeof launchBrowser>> | undefined;
         let server: ReturnType<typeof Bun.spawn> | undefined;
+        let gateway: ReturnType<typeof Bun.serve> | undefined;
         try {
+            const home = join(root, 'home');
+            await mkdir(join(home, '.config', 'spur'), { recursive: true });
+            await writeFile(join(home, '.config', 'spur', 'config.yaml'), `name: ${GLOBAL_CONFIG_NAME}\n`);
             await mkdir(join(root, '.spur', 'decisions'), { recursive: true });
             await writeFile(
                 join(root, '.spur', 'config.yaml'),
@@ -34,10 +44,32 @@ test.skipIf(availableBrowserBinary() === undefined)(
                     'agent:',
                     '    executors:',
                     '        - name: probe',
+                    '          agent: claude',
                     `          api_key: ${INLINE_SECRET}`,
+                    '    fleet:',
+                    '        enabled: true',
+                    '        members:',
+                    '            - id: alpha',
+                    '              executor: probe',
                     '',
                 ].join('\n'),
             );
+            // Stand-in gateway health endpoint for the served-gateway branch of General.
+            gateway = Bun.serve({
+                hostname: '127.0.0.1',
+                port: 0,
+                fetch: () =>
+                    Response.json({
+                        counters: {
+                            since: new Date(Date.now() - 4_500).toISOString(),
+                            requests: 0,
+                            status4xx: 0,
+                            status5xx: 0,
+                            upstreamRestarts: {},
+                        },
+                        mcp: { enabled: false, auth: { envName: '', tokenPresent: false } },
+                    }),
+            });
             await writeFile(
                 join(root, '.spur', 'decisions', 'e2e-choice.yaml'),
                 [
@@ -84,8 +116,13 @@ test.skipIf(availableBrowserBinary() === undefined)(
                     stderr: 'inherit',
                     env: {
                         ...getEnvVars(),
+                        HOME: home,
+                        SPUR_GATEWAY_PORT: String(gateway.port),
+                        SPUR_A2A_AUTH_ENV: 'SPUR_MCP_NAMESPACE',
+                        SPUR_MCP_AUTH_ENV: 'SPUR_MCP_TOKEN',
                         SPUR_FAKE_API_TOKEN: ENV_SECRET,
                         SPUR_MCP_TOKEN: ENV_SECRET,
+                        SPUR_MCP_NAMESPACE: AUTH_SELECTED_SECRET,
                     },
                 },
             );
@@ -167,6 +204,75 @@ test.skipIf(availableBrowserBinary() === undefined)(
             await wait('[data-paths] tbody tr');
             await wait('[data-services] > div');
 
+            // The actual server database target is reported without invented paths.
+            const runtimeText = await evaluate<string>(`document.querySelector('[data-runtime-grid]').textContent`);
+            expect(runtimeText).toContain('Database target');
+            expect(runtimeText).toContain('in-memory');
+            const pathLabels = await evaluate<string[]>(
+                `[...document.querySelectorAll('[data-paths] tbody tr td:first-child')].map((cell) => cell.textContent)`,
+            );
+            expect(pathLabels).not.toContain('Project database');
+
+            // Environment tables use exactly Name / Description / Value with safe auth references.
+            const envHeaders = await evaluate<string[][]>(
+                `[...document.querySelectorAll('[data-env-vars] table thead tr')].map((row) => [...row.querySelectorAll('th')].map((th) => th.textContent.trim()))`,
+            );
+            expect(envHeaders.length).toBeGreaterThan(0);
+            for (const header of envHeaders) expect(header).toEqual(['Name', 'Description', 'Value']);
+            const envRows = await evaluate<Record<string, string>>(`(() => {
+                const out = {};
+                for (const row of document.querySelectorAll('[data-env-var]')) out[row.getAttribute('data-env-var')] = row.textContent;
+                return out;
+            })()`);
+            expect(envRows.SPUR_A2A_AUTH_ENV).toContain('SPUR_MCP_NAMESPACE');
+            expect(envRows.SPUR_MCP_AUTH_ENV).toContain('SPUR_MCP_TOKEN');
+            expect(envRows.SPUR_MCP_NAMESPACE).toContain('chars');
+            expect(envRows.SPUR_MCP_TOKEN).toContain('chars');
+            expect(envRows.SPUR_MCP_NAMESPACE).not.toContain(AUTH_SELECTED_SECRET);
+            expect(envRows.SPUR_MCP_TOKEN).not.toContain(ENV_SECRET);
+
+            // Standalone backend until the gateway fixture answers.
+            expect(await evaluate<string>(`document.querySelector('[data-services]').textContent`)).toContain(
+                'Standalone backend',
+            );
+
+            // Count Board requests and route the integrations status call under a gateway prefix.
+            await evaluate(`(() => {
+                const orig = window.fetch.bind(window);
+                window.__refreshCounts = {};
+                window.__gatewayServed = false;
+                window.fetch = (input, init) => {
+                    const req = input instanceof Request ? input : new Request(input, init);
+                    const url = req.url;
+                    const key = url.includes('/integrations/status') ? 'integrations'
+                        : url.includes('/project/settings/general') ? 'general'
+                        : url.includes('/project/configs') ? 'configs'
+                        : url.includes('/project/settings/status') ? 'status'
+                        : url.includes('/project/settings/decisions') ? 'decisions' : 'other';
+                    window.__refreshCounts[key] = (window.__refreshCounts[key] || 0) + 1;
+                    if (window.__gatewayServed && url.includes('/integrations/status')) {
+                        const headers = new Headers(req.headers);
+                        headers.set('x-forwarded-prefix', '/spur-new');
+                        return orig(new Request(req, { headers }));
+                    }
+                    return orig(input, init);
+                };
+            })()`);
+            await evaluate(`window.__gatewayServed = true`);
+            const countsBeforeGeneral = await evaluate<Record<string, number>>(`({...window.__refreshCounts})`);
+            await click('[data-general-view] [data-reload-button]');
+            await browser.waitFor(
+                `!document.querySelector('[data-services]').textContent.includes('Standalone backend')`,
+                { sessionId: page, label: 'gateway served state rendered' },
+            );
+            const generalRefresh = await evaluate<Record<string, number>>(`({...window.__refreshCounts})`);
+            expect(generalRefresh.general).toBeGreaterThan(countsBeforeGeneral.general ?? 0);
+            expect(generalRefresh.integrations).toBeGreaterThan(countsBeforeGeneral.integrations ?? 0);
+            const servedGatewayText = await evaluate<string>(`document.querySelector('[data-services]').textContent`);
+            expect(servedGatewayText).toContain('http://127.0.0.1:');
+            expect(servedGatewayText).toContain('·');
+            expect(servedGatewayText).not.toContain('Startup time unavailable');
+
             // Both themes render the General tab.
             await evaluate(`document.documentElement.setAttribute('data-theme', 'dark')`);
             await screenshot('settings-general.png');
@@ -180,8 +286,25 @@ test.skipIf(availableBrowserBinary() === undefined)(
             await click('#settings-tab-config');
             await wait('[data-config-view]');
             await wait('[data-config-subtabs]');
-            await click('[data-subtab="project"]');
             await wait('[data-yaml-viewer]');
+            await browser.waitFor(
+                `document.querySelector('[data-yaml-viewer]')?.textContent?.includes(${JSON.stringify(GLOBAL_CONFIG_NAME)})`,
+                { sessionId: page, label: 'global YAML rendered' },
+            );
+            const countsBeforeConfig = await evaluate<Record<string, number>>(`({...window.__refreshCounts})`);
+            await click('[data-config-view] [data-reload-button]');
+            await browser.waitFor(`(window.__refreshCounts.configs || 0) > ${countsBeforeConfig.configs ?? 0}`, {
+                sessionId: page,
+                label: 'config refresh requested',
+            });
+            await click('[data-subtab="project"]');
+            await browser.waitFor(
+                `(() => {
+                    const text = document.querySelector('[data-yaml-viewer]')?.textContent ?? '';
+                    return text.includes('settings-e2e') && text.includes('probe') && text.includes('[REDACTED]');
+                })()`,
+                { sessionId: page, label: 'project YAML rendered' },
+            );
             expect(await evaluate<boolean>(`!document.querySelector('[data-effective-values]')`)).toBe(true);
             tabsVisited.push('config');
             await screenshot('settings-config.png');
@@ -192,6 +315,43 @@ test.skipIf(availableBrowserBinary() === undefined)(
             await wait('[data-status-card]');
             tabsVisited.push('status');
             const totalCards = await evaluate<number>(`document.querySelectorAll('[data-status-card]').length`);
+            const EXPECTED_CARDS = [
+                'agent',
+                'builder',
+                'decision',
+                'feature',
+                'history',
+                'projects',
+                'rule',
+                'self',
+                'task',
+                'workflow',
+            ];
+            const cardNouns = await evaluate<string[]>(
+                `[...document.querySelectorAll('[data-status-card]')].map((el) => el.getAttribute('data-status-card'))`,
+            );
+            expect(cardNouns).toEqual(EXPECTED_CARDS);
+            expect(await evaluate<boolean>(`!document.querySelector('[data-status-card^="self."]')`)).toBe(true);
+            const detailSelectors = EXPECTED_CARDS.map((noun) => `[data-${noun}-details]`);
+            const missingDetails = await evaluate<string[]>(
+                `${JSON.stringify(detailSelectors)}.filter((selector) => !document.querySelector(selector))`,
+            );
+            expect(missingDetails).toEqual([]);
+            const ALLOWED_LINKS = [
+                '/board/settings/agents',
+                '/board/settings/decisions',
+                '/board/features',
+                '/board/history',
+                '/board/projects',
+                '/board/settings/general',
+                '/board/tasks',
+                '/board/settings/workflows',
+            ];
+            const statusLinks = await evaluate<string[]>(
+                `[...document.querySelectorAll('[data-status-link]')].map((anchor) => anchor.getAttribute('href'))`,
+            );
+            expect(statusLinks.length).toBeGreaterThan(0);
+            expect(statusLinks.every((href) => ALLOWED_LINKS.includes(href))).toBe(true);
             await screenshot('settings-status.png');
             await click('[data-filter-attention]');
             await browser.waitFor(`document.querySelectorAll('[data-status-card]').length <= ${totalCards}`, {
@@ -199,6 +359,55 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 label: 'attention filter applied',
             });
             await click('[data-filter-all]');
+            const badgeBefore = await evaluate<string>(
+                `document.querySelector('#settings-tab-status')?.textContent ?? ''`,
+            );
+            // A broken project rule changes the next server response: rule degrades and the shell badge updates.
+            await mkdir(join(root, '.spur', 'rules'), { recursive: true });
+            await writeFile(join(root, '.spur', 'rules', 'broken.yaml'), 'id: broken\ninvalid: [');
+            const countsBeforeStatus = await evaluate<Record<string, number>>(`({...window.__refreshCounts})`);
+            await click('[data-status-view] [data-reload-button]');
+            await browser.waitFor(
+                `(window.__refreshCounts.status || 0) > ${countsBeforeStatus.status ?? 0} && document.querySelector('[data-status-card="rule"]')?.textContent?.includes('degraded') === true && document.querySelector('#settings-tab-status')?.textContent?.includes('Status · ') === true`,
+                { sessionId: page, label: 'status refresh reflects degraded rule and shell badge' },
+            );
+            await wait('[data-status-card]');
+            const badgeAfter = await evaluate<string>(
+                `document.querySelector('#settings-tab-status')?.textContent ?? ''`,
+            );
+            expect(badgeAfter).not.toBe(badgeBefore);
+            const badgeCount = await evaluate<number>(
+                `Number((document.querySelector('#settings-tab-status')?.textContent ?? '').split('·')[1])`,
+            );
+            const attentionFromChips = await evaluate<number>(
+                `[...document.querySelectorAll('[data-state-chip]')].filter((el) => ['degraded', 'missing', 'error', 'unavailable'].includes(el.getAttribute('data-state-chip'))).reduce((sum, el) => sum + Number((el.textContent ?? '').split(':')[1] ?? 0), 0)`,
+            );
+            expect(badgeCount).toBe(attentionFromChips);
+            // Per-card screenshots of the ten dedicated renderers.
+            await mkdir(STATUS_ARTIFACT_DIR, { recursive: true });
+            for (const nounName of EXPECTED_CARDS) {
+                const clip = await evaluate<{ x: number; y: number; width: number; height: number }>(`(() => {
+                    const el = document.querySelector('[data-status-card="${nounName}"]');
+                    el.scrollIntoView({ block: 'center' });
+                    const rect = el.getBoundingClientRect();
+                    return {
+                        x: Math.max(0, rect.x),
+                        y: Math.max(0, rect.y),
+                        width: Math.min(rect.width, window.innerWidth - Math.max(0, rect.x)),
+                        height: Math.min(rect.height, window.innerHeight - Math.max(0, rect.y)),
+                    };
+                })()`);
+                const capture = (await b.send(
+                    'Page.captureScreenshot',
+                    { format: 'png', clip: { ...clip, scale: 1 } },
+                    page,
+                )) as { data: string };
+                await writeFile(
+                    join(STATUS_ARTIFACT_DIR, `status-${nounName}.png`),
+                    Buffer.from(capture.data, 'base64'),
+                );
+            }
+            await evaluate(`document.querySelector('[data-status-view]')?.scrollTo(0, 0)`);
 
             // JSON inspect dialog: opens, traps focus, closes on Escape, returns focus to trigger.
             const noun = await evaluate<string>(
@@ -238,6 +447,16 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 label: 'Raw YAML dialog closed on Escape',
             });
             await wait('[data-reliability]');
+            const countsBeforeDecisions = await evaluate<Record<string, number>>(`({...window.__refreshCounts})`);
+            await click('[data-decisions-view] [data-reload-button]');
+            await browser.waitFor(`(window.__refreshCounts.decisions || 0) > ${countsBeforeDecisions.decisions ?? 0}`, {
+                sessionId: page,
+                label: 'decisions refresh requested',
+            });
+            await browser.waitFor(
+                `document.querySelector('[data-decision-item="e2e-pick"]')?.getAttribute('aria-pressed') === 'true' && Boolean(document.querySelector('[data-answers-table]'))`,
+                { sessionId: page, label: 'decision selection survives refresh' },
+            );
 
             // ── Agents ──
             await click('#settings-tab-agents');
@@ -252,6 +471,11 @@ test.skipIf(availableBrowserBinary() === undefined)(
                     `Boolean(document.querySelector('[data-roles-section]').compareDocumentPosition(document.querySelector('[data-fleet-section]')) & Node.DOCUMENT_POSITION_FOLLOWING)`,
                 ),
             ).toBe(true);
+            await wait('[data-roster-grid]');
+            const rosterEntries = await evaluate<number>(`document.querySelectorAll('[data-roster-entry]').length`);
+            expect(rosterEntries).toBeGreaterThan(0);
+            const fleetText = await evaluate<string>(`document.querySelector('[data-fleet-section]').textContent`);
+            expect(fleetText).toContain('Fleet Enabled');
             tabsVisited.push('agents');
             await screenshot('settings-agents.png');
 
@@ -281,9 +505,16 @@ test.skipIf(availableBrowserBinary() === undefined)(
             const html = await evaluate<string>(`document.documentElement.outerHTML`);
             const leaks = [
                 ...apiCaptures
-                    .filter((capture) => capture.body.includes(ENV_SECRET) || capture.body.includes(INLINE_SECRET))
+                    .filter(
+                        (capture) =>
+                            capture.body.includes(ENV_SECRET) ||
+                            capture.body.includes(INLINE_SECRET) ||
+                            capture.body.includes(AUTH_SELECTED_SECRET),
+                    )
                     .map((capture) => capture.url),
-                ...(html.includes(ENV_SECRET) || html.includes(INLINE_SECRET) ? ['documentElement'] : []),
+                ...(html.includes(ENV_SECRET) || html.includes(INLINE_SECRET) || html.includes(AUTH_SELECTED_SECRET)
+                    ? ['documentElement']
+                    : []),
             ];
             expect(leaks).toEqual([]);
 
@@ -292,6 +523,30 @@ test.skipIf(availableBrowserBinary() === undefined)(
             expect(browser.failedRequests()).toEqual([]);
             expect(tabsVisited).toEqual(['general', 'config', 'status', 'decisions', 'agents', 'workflows']);
 
+            await mkdir(STATUS_ARTIFACT_DIR, { recursive: true });
+            await writeFile(
+                join(STATUS_ARTIFACT_DIR, 'settings-status.json'),
+                `${JSON.stringify(
+                    {
+                        pass: true,
+                        browser: b.version,
+                        command: 'bun test --config=bunfig.heavy.toml ./apps/web/tests/settings-tabs.heavy.test.ts',
+                        cards: EXPECTED_CARDS,
+                        detailsVerified: true,
+                        links: statusLinks,
+                        screenshots: EXPECTED_CARDS.map((nounName) => `status-${nounName}.png`),
+                        attentionBadge: { before: badgeBefore, after: badgeAfter, count: badgeCount },
+                        parity: {
+                            test: 'apps/server/tests/modules/settings/status-parity.test.ts',
+                            cliNouns: EXPECTED_CARDS,
+                        },
+                        sideEffects: { test: 'apps/cli/tests/commands/noun-status.test.ts', noMutation: true },
+                        assertions: { secretLeaks: leaks, consoleErrors: 0, failedRequests: 0 },
+                    },
+                    null,
+                    2,
+                )}\n`,
+            );
             await mkdir(ARTIFACT_DIR, { recursive: true });
             await writeFile(
                 join(ARTIFACT_DIR, 'settings-tabs.json'),
@@ -301,6 +556,10 @@ test.skipIf(availableBrowserBinary() === undefined)(
                         browser: b.version,
                         command: 'bun test --config=bunfig.heavy.toml ./apps/web/tests/settings-tabs.heavy.test.ts',
                         tabsVisited,
+                        refreshCounts: await evaluate<Record<string, number>>(`({...window.__refreshCounts})`),
+                        yamlSubtabs: ['global', 'project'],
+                        gatewayServed: true,
+                        fleetEntries: rosterEntries,
                         requests: apiCaptures.map((capture) => ({ url: capture.url, status: capture.status })),
                         assertions: { secretLeaks: leaks, consoleErrors: 0, failedRequests: 0 },
                     },
@@ -314,6 +573,7 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 server.kill();
                 await server.exited;
             }
+            gateway?.stop(true);
             removeBoardBuild(build);
             await rm(root, { recursive: true, force: true });
         }

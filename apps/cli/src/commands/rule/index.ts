@@ -16,6 +16,7 @@ import { SHARED_OPTIONS } from '../shared-options';
 import { registerRuleCertifyCoverageCommand } from './certify-coverage';
 import { registerRuleCheckCoverageCertCommand } from './check-coverage-cert';
 import { registerRuleCheckShimsCommand } from './check-shims';
+import { registerRuleStatusCommand } from './status';
 
 /** Register the `spur rule` command and its subcommands on the CLI program. */
 export function registerRuleCommand(program: Command, context: CliContext): void {
@@ -25,6 +26,7 @@ export function registerRuleCommand(program: Command, context: CliContext): void
     registerRuleCheckShimsCommand(rule, context);
     registerRuleCheckCoverageCertCommand(rule, context);
     registerRuleCertifyCoverageCommand(rule, context);
+    registerRuleStatusCommand(rule, context);
 
     rule.command('run')
         .summary('Evaluate constraint rules over the working tree.')

@@ -81,6 +81,7 @@ export async function main(argv = process.argv.slice(2), options: MainOptions = 
         cwd,
         env,
         output,
+        ...(options.db !== undefined ? { db: options.db } : {}),
         loadAgentConfig: loadProjectConfigOrNull,
     });
     const bootProgram = buildProgram(bootContext, output, {

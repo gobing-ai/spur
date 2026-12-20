@@ -49,6 +49,7 @@ The former `pr <op>` pass-through was removed by task 1290 (two-level `spur <nou
 | `pr-status` | Read-only composition of the status and collect operations: repository, branch, PR/base, local changes, CI and Codex state, plus `review` — the current-HEAD Codex record when the branch has a PR, else null. Writes no verdict: a status probe is not a gate. Exit codes: 0 ok · 2 probe failure. | `--head` `--json` `--since` `--status-file` |
 | `publish` | CI publish for npm Trusted Publishing (OIDC): rewrite workspace:/catalog: ranges in <dir>/package.json, run `bun run build:bundle`, `npm publish --access public`, and restore the manifest on every exit path. | `--otp` |
 | `show-branches` | `sp_builder_show_branches` (MCP) — CLI fallback: `spur builder show-branches --json` | `--base` `--format` `--hide-contained` `--json` `--limit` `--local` `--max-commits` `--pr` `--remote` `--theme` |
+| `status` | Read-only builder readiness: branch, package contents and release readiness (read-only; never creates or migrates the project database). | `--json` `--json-envelope` |
 | `verify-pack` | *Plumbing (hidden).* — | `--json` `--json-envelope` `--require` |
 <!-- /generated:inventory:noun:builder -->
 

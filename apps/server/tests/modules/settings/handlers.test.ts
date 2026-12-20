@@ -1,8 +1,11 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { statusProjectId } from '@gobing-ai/spur-app';
 import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
+import { nounStatusSchema, PUBLIC_STATUS_NOUNS } from '@gobing-ai/spur-contracts';
+import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { createApp } from '../../../src/bootstrap';
 import type { ServerContext } from '../../../src/context';
 import { createSettingsHandlers } from '../../../src/modules/settings';
@@ -57,12 +60,16 @@ describe('settings handlers', () => {
             }),
         } as unknown as ServerContext;
         const handlers = createSettingsHandlers(ctx);
-        const general = (await rawHandler(handlers, 'general')({})) as { runtime: unknown[]; envVars: unknown[] };
-        expect(general.runtime).toHaveLength(6);
+        const general = (await rawHandler(handlers, 'general')({})) as {
+            runtime: Array<{ label: string; value: string }>;
+            envVars: unknown[];
+            paths?: Array<{ label: string; path: string }>;
+        };
+        expect(general.runtime).toHaveLength(5);
         expect(general.envVars.length).toBeGreaterThan(0);
         // Second call reuses the process-wide dependency probe cache.
         const cached = (await rawHandler(handlers, 'general')({})) as { runtime: unknown[] };
-        expect(cached.runtime).toHaveLength(6);
+        expect(cached.runtime).toHaveLength(5);
         const status = (await rawHandler(handlers, 'status')({})) as { cards: unknown[] };
         expect(status.cards.length).toBeGreaterThan(0);
         const decisions = (await rawHandler(handlers, 'decisions')({})) as { files: unknown[] };
@@ -88,6 +95,65 @@ describe('settings handlers', () => {
         });
     });
 
+    test('general reports the server database target including explicit overrides and in-memory', async () => {
+        const explicitTarget = join(cwd, '.spur', 'server.db');
+        const explicit = createSettingsHandlers({
+            cwd,
+            reloadAgentConfig: async () => null,
+            databaseTarget: explicitTarget,
+        } as unknown as ServerContext);
+        const explicitGeneral = (await rawHandler(explicit, 'general')({})) as {
+            runtime: Array<{ label: string; value: string }>;
+            paths?: Array<{ label: string; path: string }>;
+        };
+        expect(explicitGeneral.runtime.find((field) => field.label === 'Database target')?.value).toBe(explicitTarget);
+        expect(explicitGeneral.paths?.find((row) => row.label === 'Project database')?.path).toBe(explicitTarget);
+
+        const memory = createSettingsHandlers({
+            cwd,
+            reloadAgentConfig: async () => null,
+            databaseTarget: ':memory:',
+        } as unknown as ServerContext);
+        const memoryGeneral = (await rawHandler(memory, 'general')({})) as {
+            runtime: Array<{ label: string; value: string }>;
+            paths?: Array<{ label: string; path: string }>;
+        };
+        expect(memoryGeneral.runtime.find((field) => field.label === 'Database target')?.value).toBe('in-memory');
+        expect(memoryGeneral.paths?.some((row) => row.label === 'Project database')).toBe(false);
+    });
+
+    test('general hides a credential selected by env under a registered non-secret-looking variable name', async () => {
+        const secret = 'selected-credential-value-9';
+        const previousNamespace = getEnvVar('SPUR_MCP_NAMESPACE');
+        const previousAuthEnv = getEnvVar('SPUR_A2A_AUTH_ENV');
+        setEnvVar('SPUR_MCP_NAMESPACE', secret);
+        setEnvVar('SPUR_A2A_AUTH_ENV', 'SPUR_MCP_NAMESPACE');
+        try {
+            const handlers = createSettingsHandlers({
+                cwd,
+                reloadAgentConfig: async () => null,
+            } as unknown as ServerContext);
+            const general = (await rawHandler(handlers, 'general')({})) as {
+                envVars: Array<{ name: string; secret: boolean; value: string | null; length: number | null }>;
+            };
+            expect(general.envVars.find((row) => row.name === 'SPUR_MCP_NAMESPACE')).toMatchObject({
+                secret: true,
+                value: null,
+                length: secret.length,
+            });
+            expect(general.envVars.find((row) => row.name === 'SPUR_A2A_AUTH_ENV')).toMatchObject({
+                secret: false,
+                value: 'SPUR_MCP_NAMESPACE',
+            });
+            expect(JSON.stringify(general)).not.toContain(secret);
+        } finally {
+            if (previousNamespace === undefined) removeEnvVar('SPUR_MCP_NAMESPACE');
+            else setEnvVar('SPUR_MCP_NAMESPACE', previousNamespace);
+            if (previousAuthEnv === undefined) removeEnvVar('SPUR_A2A_AUTH_ENV');
+            else setEnvVar('SPUR_A2A_AUTH_ENV', previousAuthEnv);
+        }
+    });
+
     test('serves effective values for the project directory over /api', async () => {
         setEnvVar('HOME', home);
         mkdirSync(join(cwd, '.spur'), { recursive: true });
@@ -99,5 +165,121 @@ describe('settings handlers', () => {
         const body = (await response.json()) as { rows: Array<{ key: string; value: string; layer: string }> };
         const row = body.rows.find((entry) => entry.key === 'name');
         expect(row).toEqual({ key: 'name', value: 'settings-cwd', layer: 'project' });
+    });
+});
+
+describe('settings status cards (feature O)', () => {
+    const freshProject = () => {
+        const root = mkdtempSync(join(tmpdir(), 'spur-settings-status-'));
+        const project = join(root, 'project');
+        const home = join(root, 'home');
+        mkdirSync(join(project, '.spur'), { recursive: true });
+        mkdirSync(home, { recursive: true });
+        writeFileSync(join(project, '.spur', 'config.yaml'), 'name: status-fixture\n');
+        return {
+            root,
+            project,
+            home,
+            env: {
+                HOME: home,
+                SPUR_PROJECTS_FILE: join(home, 'projects.json'),
+                SPUR_GLOBAL_RULES_DIR: join(home, 'rules'),
+            },
+        };
+    };
+
+    test('returns ten typed cards in CLI-help order with projectId and per-noun details', async () => {
+        const fx = freshProject();
+        try {
+            const handlers = createSettingsHandlers({
+                cwd: fx.project,
+                fs: createNodeFileSystem(fx.project),
+                reloadAgentConfig: async () => null,
+                databaseTarget: ':memory:',
+                getDb: async () => {
+                    throw new Error('no database');
+                },
+            } as unknown as ServerContext);
+            const response = (await rawHandler(handlers, 'status')({})) as {
+                cards: Array<{ noun: string; details?: { kind: string } }>;
+                generatedAt: string;
+                partial: boolean;
+                projectId?: string;
+            };
+            expect(response.cards.map((card) => card.noun)).toEqual([...PUBLIC_STATUS_NOUNS]);
+            for (const card of response.cards) {
+                expect(() => nounStatusSchema.parse(card)).not.toThrow();
+                expect(card.details?.kind).toBe(card.noun);
+            }
+            expect(response.projectId).toBe(statusProjectId(fx.project));
+            expect(typeof response.generatedAt).toBe('string');
+            expect(typeof response.partial).toBe('boolean');
+        } finally {
+            rmSync(fx.root, { recursive: true, force: true });
+        }
+    });
+
+    test('a missing database file is neither opened nor created by the default status read', async () => {
+        const fx = freshProject();
+        try {
+            let opened = 0;
+            const target = join(fx.project, '.spur', 'spur.db');
+            const handlers = createSettingsHandlers({
+                cwd: fx.project,
+                fs: createNodeFileSystem(fx.project),
+                reloadAgentConfig: async () => null,
+                databaseTarget: target,
+                getDb: async () => {
+                    opened += 1;
+                    throw new Error('should not open the database');
+                },
+            } as unknown as ServerContext);
+            const response = (await rawHandler(handlers, 'status')({})) as {
+                cards: Array<{ noun: string; state: string; details?: Record<string, unknown> }>;
+                partial: boolean;
+            };
+            expect(opened).toBe(0);
+            expect(existsSync(target)).toBe(false);
+            expect(response.cards).toHaveLength(10);
+            const history = response.cards.find((card) => card.noun === 'history');
+            expect(history?.state).toBe('unavailable');
+            expect(history?.details).toMatchObject({ kind: 'history', evidenceState: 'unavailable', sources: [] });
+            expect(response.partial).toBe(true);
+        } finally {
+            rmSync(fx.root, { recursive: true, force: true });
+        }
+    });
+
+    test('an existing in-memory database is read for ledger-backed details', async () => {
+        const fx = freshProject();
+        const { createMigratedDb } = await import('@gobing-ai/spur-domain');
+        const db = await createMigratedDb({ url: ':memory:' });
+        try {
+            await db.run(
+                "INSERT INTO history_import_checkpoint (source, source_file, updated_at) VALUES ('pi', 'one.jsonl', '2026-12-18T00:00:00.000Z'), ('pi', 'two.jsonl', '2026-12-18T00:00:00.000Z')",
+            );
+            const handlers = createSettingsHandlers({
+                cwd: fx.project,
+                fs: createNodeFileSystem(fx.project),
+                reloadAgentConfig: async () => null,
+                databaseTarget: ':memory:',
+                getDb: async () => db,
+            } as unknown as ServerContext);
+            const response = (await rawHandler(handlers, 'status')({})) as {
+                cards: Array<{ noun: string; state: string; details?: Record<string, unknown> }>;
+            };
+            const history = response.cards.find((card) => card.noun === 'history');
+            expect(history?.state).toBe('ready');
+            expect(history?.details).toMatchObject({
+                kind: 'history',
+                evidenceState: 'available',
+                sources: [{ id: 'pi', importedFiles: 2 }],
+            });
+            const decision = response.cards.find((card) => card.noun === 'decision');
+            expect(decision?.details).toMatchObject({ kind: 'decision', evidenceState: 'available' });
+        } finally {
+            await db.close?.();
+            rmSync(fx.root, { recursive: true, force: true });
+        }
     });
 });

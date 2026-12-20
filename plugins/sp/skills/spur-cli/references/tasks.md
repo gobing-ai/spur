@@ -103,6 +103,7 @@ content up front — not to accumulate more into one oversized task.
 | `scaffold-tests` | *Plumbing (hidden).* — | `--file` `--folder` `--json` `--json-envelope` |
 | `sections` | `sp_task_sections` (MCP) — CLI fallback: `spur task sections <wbs> <op> [name] --json` | `--folder` `--json` `--json-envelope` |
 | `show` | `sp_task_show` (MCP) — CLI fallback: `spur task show <wbs> --json` | `--folder` `--json` `--json-envelope` `--section` `--sections` `--summary` |
+| `status` | Read-only task corpus readiness across configured folders (read-only; never creates or migrates the project database). | `--json` `--json-envelope` |
 | `update` | `sp_task_update`, `sp_task_transition` (MCP) — CLI fallback: `spur task update <wbs> [status] --json` | `--ac-altitude` `--ac-numbering` `--add-tag` `--append` `--assignee` `--estimate-hours` `--feature` `--folder` `--force-done` `--from-file` `--json` `--json-envelope` `--no-lifecycle` `--no-reopen` `--priority` `--provenance-bypass` `--reason` `--remove-tag` `--section` `--verdict-dir` |
 | `verdict` | — | `--fallback-answer` `--folder` `--from-answer` `--json` `--json-envelope` |
 | `verifyall-aggregate` | *Plumbing (hidden).* Reads a JSON array of per-task outcomes ({wbs,outcome}) and emits the batch verdict with NOT-STARTED tasks excluded from the rollup. Replaces agent-discretion rollup prose (dev-operations.md §3a) with deterministic code (task 0341). | `--from-file` `--json` `--json-envelope` |

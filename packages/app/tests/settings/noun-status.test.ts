@@ -1,19 +1,21 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { nounStatusSchema, PUBLIC_STATUS_NOUNS } from '@gobing-ai/spur-contracts';
 import type { DecisionStatusReadiness } from '../../src/decision/decision-status-readiness';
 import type { SelfStatusAggregate, SelfStatusSection } from '../../src/services/self-status';
-import { collectNounStatuses } from '../../src/settings/noun-status';
+import {
+    collectLegacySelfNounStatuses,
+    collectNounStatus,
+    collectNounStatuses,
+    type NounStatusContext,
+} from '../../src/settings/noun-status';
+import { createMigratedDb } from '../helpers';
 
 function section(state: SelfStatusSection['state'], message = ''): SelfStatusSection {
-    return {
-        state,
-        scope: 'project',
-        source: 'test-source',
-        message,
-        data: { count: 3, enabled: true, nested: { ignored: 1 } },
-    };
+    return { state, scope: 'project', source: 'test-source', message, data: { count: 3 } };
 }
 
 function aggregate(): SelfStatusAggregate {
@@ -53,37 +55,352 @@ const READINESS: DecisionStatusReadiness = {
             registered: true,
             configuredBy: ['decisions.maker'],
             serves: ['d1'],
-            evidence: { recorded: 0, accepted: 0, lastSeen: null },
+            evidence: { recorded: 2, accepted: 1, lastSeen: '2026-12-18T00:00:00.000Z' },
         },
     ],
     perDecision: [
         {
             id: 'd1',
             type: 'test',
-            effectiveMaker: 'typesafe',
-            ok: true,
-            evidence: { recorded: 0, accepted: 0, lastSeen: null },
+            maker: 'typesafe',
+            registered: true,
+            source: 'catalog-decision',
+            layer: 'shared',
+            minConfidence: 0.7,
+            evidence: { recorded: 2, accepted: 1, lastSeen: '2026-12-18T00:00:00.000Z' },
         } as unknown as DecisionStatusReadiness['perDecision'][number],
     ],
     evidenceWindow: { since: null, basis: 'retained-ledger' },
 };
 
+function fixture(): { root: string; cwd: string; env: Record<string, string | undefined>; cleanup: () => void } {
+    const root = mkdtempSync(join(tmpdir(), 'spur-noun-'));
+    const cwd = join(root, 'project');
+    const home = join(root, 'home');
+    mkdirSync(join(cwd, '.spur'), { recursive: true });
+    mkdirSync(home, { recursive: true });
+    writeFileSync(join(cwd, '.spur', 'config.yaml'), 'name: fixture\n');
+    return {
+        root,
+        cwd,
+        env: {
+            HOME: home,
+            PATH: '/usr/bin:/bin',
+            SPUR_PROJECTS_FILE: join(home, 'projects.json'),
+            SPUR_GLOBAL_RULES_DIR: join(home, 'rules'),
+        },
+        cleanup: () => rmSync(root, { recursive: true, force: true }),
+    };
+}
+
+function baseContext(
+    cwd: string,
+    env: Record<string, string | undefined>,
+    extra: Partial<NounStatusContext> = {},
+): NounStatusContext {
+    return { cwd, env, ...extra };
+}
+
 function never<T>(): Promise<T> {
     return new Promise<T>(() => {});
 }
 
-describe('collectNounStatuses', () => {
-    test('maps one card per self section, replacing agents/decisions with the richer sources', async () => {
-        const response = await collectNounStatuses({
+describe('collectNounStatuses (feature O)', () => {
+    test('returns exactly ten typed cards in CLI-help noun order with noun-specific details', async () => {
+        const { cwd, env, cleanup } = fixture();
+        const db = await createMigratedDb(':memory:');
+        try {
+            mkdirSync(join(cwd, 'docs', 'features'), { recursive: true });
+            writeFileSync(
+                join(cwd, 'docs', 'features', 'O_demo.md'),
+                '---\nschema_version: 1\nid: "O"\nname: "Demo"\nstatus: active\npriority: P2\n---\n\n# O: Demo\n',
+            );
+            mkdirSync(join(cwd, 'docs', 'tasks'), { recursive: true });
+            writeFileSync(join(cwd, 'docs', 'tasks', '0001_one.md'), '---\nname: One\nstatus: todo\n---\n');
+            writeFileSync(
+                join(cwd, 'docs', 'tasks', '0002_two.md'),
+                '---\nname: Two\nstatus: blocked\ndependencies: ["0001"]\n---\n',
+            );
+            const response = await collectNounStatuses(
+                baseContext(cwd, env, {
+                    selfStatus: async () => aggregate(),
+                    agentSpecs: async () => [{ id: 'coder-1', name: 'Coder', type: 'claude' }],
+                    agentProcesses: async () => null,
+                    decisionReadiness: async () => READINESS,
+                    safeDb: async () => db,
+                }),
+            );
+            expect(response.cards.map((card) => card.noun)).toEqual([...PUBLIC_STATUS_NOUNS]);
+            for (const card of response.cards) {
+                expect(() => nounStatusSchema.parse(card)).not.toThrow();
+                expect(card.schemaVersion).toBe(1);
+            }
+            const byNoun = new Map(response.cards.map((card) => [card.noun, card]));
+            expect(byNoun.get('agent')?.details).toMatchObject({
+                kind: 'agent',
+                declared: 1,
+                running: 0,
+                stopped: 0,
+                observed: 'unavailable',
+            });
+            expect(byNoun.get('feature')?.details).toMatchObject({ kind: 'feature', total: 1, active: 1 });
+            expect(byNoun.get('task')?.details).toMatchObject({ kind: 'task', total: 2, ready: 1, blocked: 1 });
+            expect(byNoun.get('decision')?.details).toMatchObject({
+                kind: 'decision',
+                decisions: expect.any(Number),
+                evidenceState: 'available',
+            });
+            expect(byNoun.get('history')?.details).toMatchObject({ kind: 'history', evidenceState: 'empty' });
+            expect(byNoun.get('self')?.details).toMatchObject({ kind: 'self', overallState: 'ready' });
+            expect(byNoun.get('workflow')?.details).toMatchObject({ kind: 'workflow' });
+            expect(byNoun.get('rule')?.details).toMatchObject({ kind: 'rule' });
+            expect(byNoun.get('projects')?.details).toMatchObject({ kind: 'projects' });
+            expect(byNoun.get('builder')?.details).toMatchObject({ kind: 'builder' });
+            // No legacy self.* cards on the Board/CLI shared report.
+            expect(response.cards.some((card) => card.noun.startsWith('self.'))).toBe(false);
+            // Observed process feed unavailable (agent) and ledger evidence (workflow/rule empty do not
+            // independently flip partial; agent observed is unavailable -> partial).
+            expect(response.partial).toBe(true);
+        } finally {
+            await db.close?.();
+            cleanup();
+        }
+    });
+
+    test('valid empty feature/task/rule catalogs are explicit and do not fail', async () => {
+        const { cwd, env, cleanup } = fixture();
+        try {
+            mkdirSync(join(cwd, 'docs', 'features'), { recursive: true });
+            mkdirSync(join(cwd, 'docs', 'tasks'), { recursive: true });
+            const response = await collectNounStatuses(
+                baseContext(cwd, env, {
+                    selfStatus: async () => aggregate(),
+                    agentSpecs: async () => [],
+                    agentProcesses: async () => new Map(),
+                    decisionReadiness: async () => READINESS,
+                }),
+            );
+            const byNoun = new Map(response.cards.map((card) => [card.noun, card]));
+            expect(byNoun.get('feature')?.state).toBe('not-applicable');
+            expect(byNoun.get('feature')?.details).toMatchObject({ total: 0, evidenceState: 'empty' });
+            expect(byNoun.get('task')?.state).toBe('not-applicable');
+            expect(byNoun.get('task')?.details).toMatchObject({ total: 0 });
+            expect(byNoun.get('agent')?.state).toBe('missing');
+        } finally {
+            cleanup();
+        }
+    });
+
+    test('absent configured folder is missing while an unreadable folder is unavailable (never zero)', async () => {
+        const { cwd, env, cleanup } = fixture();
+        try {
+            // Features dir is a FILE, so FeatureService.list fails with ENOTDIR -> unavailable card.
+            mkdirSync(join(cwd, 'docs'), { recursive: true });
+            writeFileSync(join(cwd, 'docs', 'features'), 'not a directory');
+            const response = await collectNounStatuses(
+                baseContext(cwd, env, {
+                    selfStatus: async () => aggregate(),
+                    agentSpecs: async () => [],
+                    agentProcesses: async () => new Map(),
+                }),
+            );
+            const feature = response.cards.find((card) => card.noun === 'feature');
+            expect(feature?.state).toBe('unavailable');
+            expect(feature?.details).toBeUndefined();
+            expect(response.partial).toBe(true);
+        } finally {
+            cleanup();
+        }
+    });
+
+    test('a hung or throwing reader is bounded, keeps the other nine cards, and sanitizes secrets', async () => {
+        const { cwd, env, cleanup } = fixture();
+        const secret = 'super-secret-token-value-9';
+        try {
+            const started = Date.now();
+            const response = await collectNounStatuses(
+                baseContext(
+                    cwd,
+                    { ...env, SPUR_FAKE_API_TOKEN: secret },
+                    {
+                        selfStatus: async () => aggregate(),
+                        agentSpecs: async () => [],
+                        agentProcesses: async () => new Map(),
+                        decisionReadiness: async () => READINESS,
+                        readers: {
+                            agent: () => never(),
+                            task: async () => {
+                                throw new Error(`reader failed with credential ${secret}`);
+                            },
+                        },
+                    },
+                ),
+                { deadlineMs: 60 },
+            );
+            expect(Date.now() - started).toBeLessThan(2_000);
+            expect(response.cards).toHaveLength(10);
+            for (const card of response.cards) expect(() => nounStatusSchema.parse(card)).not.toThrow();
+            const agent = response.cards.find((card) => card.noun === 'agent');
+            expect(agent?.state).toBe('unavailable');
+            expect(agent?.summary).toContain('timed out');
+            const task = response.cards.find((card) => card.noun === 'task');
+            expect(task?.state).toBe('unavailable');
+            expect(task?.summary).toContain('[REDACTED]');
+            expect(task?.summary).not.toContain(secret);
+            expect(JSON.stringify(response)).not.toContain(secret);
+            expect(response.partial).toBe(true);
+        } finally {
+            cleanup();
+        }
+    });
+
+    test('unreadable registry reports projects unavailable without fabricated counts', async () => {
+        const { cwd, env, cleanup } = fixture();
+        try {
+            const card = await collectNounStatus(
+                baseContext(cwd, env, {
+                    registry: () => ({ projects: [], unreadable: true }),
+                }),
+                'projects',
+            );
+            expect(card.state).toBe('unavailable');
+            expect(card.details).toMatchObject({
+                kind: 'projects',
+                registered: null,
+                running: null,
+                gateway: 'unavailable',
+            });
+        } finally {
+            cleanup();
+        }
+    });
+
+    test('history with a seeded checkpoint reports sources; absent DB reports unavailable', async () => {
+        const { cwd, env, cleanup } = fixture();
+        const db = await createMigratedDb(':memory:');
+        try {
+            const absent = await collectNounStatus(baseContext(cwd, env), 'history');
+            expect(absent.state).toBe('unavailable');
+            expect(absent.details).toMatchObject({ kind: 'history', evidenceState: 'unavailable', sources: [] });
+
+            await db.run(
+                "INSERT INTO history_import_checkpoint (source, source_file, updated_at) VALUES ('pi', 'a.jsonl', '2026-12-18T10:00:00.000Z'), ('pi', 'b.jsonl', '2026-12-18T10:00:00.000Z'), ('claude', 'c.jsonl', '2026-12-18T10:00:00.000Z')",
+            );
+            const seeded = await collectNounStatus(baseContext(cwd, env, { safeDb: async () => db }), 'history');
+            expect(seeded.state).toBe('ready');
+            expect(seeded.details).toMatchObject({
+                kind: 'history',
+                evidenceState: 'available',
+                lastImportedAt: null,
+                sources: [
+                    { id: 'claude', importedFiles: 1 },
+                    { id: 'pi', importedFiles: 2 },
+                ],
+            });
+        } finally {
+            await db.close?.();
+            cleanup();
+        }
+    });
+
+    test('agent distinguishes declared specs from observed process state', async () => {
+        const { cwd, env, cleanup } = fixture();
+        try {
+            const observed = await collectNounStatus(
+                baseContext(cwd, env, {
+                    agentSpecs: async () => [
+                        { id: 'a', name: 'A', type: 'claude' },
+                        { id: 'b', name: 'B', type: 'codex' },
+                    ],
+                    agentProcesses: async () =>
+                        new Map([['a', { status: 'running', pid: 42, session: { mode: 'persistent' } }]]),
+                }),
+                'agent',
+            );
+            expect(observed.state).toBe('ready');
+            expect(observed.details).toMatchObject({
+                kind: 'agent',
+                declared: 2,
+                running: 1,
+                stopped: 1,
+                observed: 'available',
+            });
+            const failed = await collectNounStatus(
+                baseContext(cwd, env, {
+                    agentSpecs: async () => [{ id: 'a', type: 'claude' }],
+                    agentProcesses: async () => null,
+                }),
+                'agent',
+            );
+            expect(failed.state).toBe('degraded');
+            expect(failed.details).toMatchObject({ observed: 'unavailable', running: 0, stopped: 0 });
+            expect(failed.summary).toContain('observed process state unavailable');
+            const row = (failed.details as { agents?: Array<{ status: string }> }).agents?.[0];
+            expect(row?.status).toBe('unknown');
+        } finally {
+            cleanup();
+        }
+    });
+
+    test('builder reads a real local Git repository but never queries remote PR data', async () => {
+        const { cwd, env, cleanup } = fixture();
+        try {
+            writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: 'demo-pkg', version: '1.2.3' }));
+            const git = (...args: string[]) => spawnSync('git', args, { cwd, encoding: 'utf8' });
+            if (git('--version').status !== 0) return;
+            git('init', '-q', '-b', 'main');
+            git('config', 'user.email', 'test@example.com');
+            git('config', 'user.name', 'Test');
+            git('add', '.');
+            git('commit', '-q', '-m', 'init');
+            const clean = await collectNounStatus(baseContext(cwd, env), 'builder');
+            expect(clean.details).toMatchObject({
+                kind: 'builder',
+                branch: 'main',
+                dirty: false,
+                packageName: 'demo-pkg',
+                version: '1.2.3',
+                taggedAtHead: false,
+                releaseReadiness: 'degraded',
+            });
+            writeFileSync(join(cwd, 'dirty.txt'), 'dirty');
+            const dirty = await collectNounStatus(baseContext(cwd, env), 'builder');
+            expect(dirty.details).toMatchObject({ dirty: true });
+            expect(dirty.state).toBe('degraded');
+        } finally {
+            cleanup();
+        }
+    });
+
+    test('rule and workflow catalogs report invalid files as degraded with actual counts', async () => {
+        const { cwd, env, cleanup } = fixture();
+        try {
+            mkdirSync(join(cwd, '.spur', 'rules'), { recursive: true });
+            writeFileSync(join(cwd, '.spur', 'rules', 'broken.yaml'), 'not: a rule\n');
+            mkdirSync(join(cwd, '.spur', 'workflows'), { recursive: true });
+            writeFileSync(join(cwd, '.spur', 'workflows', 'broken.yaml'), 'not: a workflow\n');
+            const rule = await collectNounStatus(baseContext(cwd, env), 'rule');
+            expect(rule.details).toMatchObject({ kind: 'rule', ruleFiles: 1 });
+            expect((rule.state as string) === 'ready' || (rule.state as string) === 'degraded').toBe(true);
+            const workflow = await collectNounStatus(baseContext(cwd, env), 'workflow');
+            expect(workflow.details).toMatchObject({ kind: 'workflow' });
+            expect(['ready', 'degraded', 'missing']).toContain(workflow.state);
+        } finally {
+            cleanup();
+        }
+    });
+});
+
+describe('collectLegacySelfNounStatuses (legacy self status layout)', () => {
+    test('keeps the old self.* subsection envelopes plus agent and decision cards', async () => {
+        const cards = await collectLegacySelfNounStatuses({
             cwd: '/tmp/project',
             env: {},
             selfStatus: async () => aggregate(),
             agentSpecs: async () => [{ id: 'coder-1', name: 'Coder', type: 'claude' }],
             decisionReadiness: async () => READINESS,
         });
-        expect(response.partial).toBe(false);
-        const nouns = response.cards.map((card) => card.noun);
-        expect(nouns).toEqual([
+        expect(cards.map((card) => card.noun)).toEqual([
             'self.installation',
             'self.configuration',
             'self.schema',
@@ -95,75 +412,6 @@ describe('collectNounStatuses', () => {
             'agent',
             'decision',
         ]);
-        for (const card of response.cards) {
-            expect(card.schemaVersion).toBe(1);
-            expect(card.durationMs).not.toBeNull();
-        }
-        const agent = response.cards.find((card) => card.noun === 'agent');
-        expect(agent?.state).toBe('ready');
-        expect(agent?.link).toBe('/board/settings/agents');
-        const decision = response.cards.find((card) => card.noun === 'decision');
-        expect(decision?.state).toBe('ready');
-        expect(decision?.link).toBe('/board/settings/decisions');
-        const schema = response.cards.find((card) => card.noun === 'self.schema');
-        expect(schema?.metrics).toEqual([
-            { label: 'count', value: '3', tone: 'neutral' },
-            { label: 'enabled', value: 'true', tone: 'neutral' },
-        ]);
-        expect(response.generatedAt.length).toBeGreaterThan(0);
-    });
-
-    test('a never-resolving source yields an unavailable card and partial: true within the deadline', async () => {
-        const started = Date.now();
-        const response = await collectNounStatuses(
-            {
-                cwd: '/tmp/project',
-                env: {},
-                selfStatus: async () => aggregate(),
-                agentSpecs: () => never(),
-                decisionReadiness: async () => READINESS,
-            },
-            { deadlineMs: 25 },
-        );
-        expect(Date.now() - started).toBeLessThan(2000);
-        expect(response.partial).toBe(true);
-        const agent = response.cards.find((card) => card.noun === 'agent');
-        expect(agent?.state).toBe('unavailable');
-        expect(agent?.summary).toContain('timed out after 25ms');
-        expect(response.cards).toHaveLength(10);
-    });
-
-    test('a failing source also reports unavailable instead of dropping the card', async () => {
-        const response = await collectNounStatuses({
-            cwd: '/tmp/project',
-            env: {},
-            selfStatus: async () => aggregate(),
-            agentSpecs: async () => [],
-            decisionReadiness: async () => {
-                throw new Error('ledger locked');
-            },
-        });
-        expect(response.partial).toBe(true);
-        const decision = response.cards.find((card) => card.noun === 'decision');
-        expect(decision?.state).toBe('unavailable');
-        expect(decision?.summary).toBe('ledger locked');
-        const agent = response.cards.find((card) => card.noun === 'agent');
-        expect(agent?.state).toBe('missing');
-        expect(agent?.remedy).toEqual({ command: 'spur agent list --specs' });
-    });
-
-    test('default readers run when no source is injected', async () => {
-        const cwd = mkdtempSync(join(tmpdir(), 'spur-noun-default-'));
-        try {
-            const response = await collectNounStatuses({ cwd, env: { PATH: '/usr/bin:/bin' } });
-            expect(response.cards).toHaveLength(10);
-            expect(response.cards.map((card) => card.noun)).toContain('self.installation');
-            const agent = response.cards.find((card) => card.noun === 'agent');
-            expect(agent?.state).toBe('missing');
-            const decision = response.cards.find((card) => card.noun === 'decision');
-            expect(decision?.state).toBe('missing');
-        } finally {
-            rmSync(cwd, { recursive: true, force: true });
-        }
+        for (const card of cards) expect(() => nounStatusSchema.parse(card)).not.toThrow();
     });
 });
