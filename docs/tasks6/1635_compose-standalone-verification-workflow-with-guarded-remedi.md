@@ -4,7 +4,7 @@ name: Compose standalone verification workflow with guarded remediation
 status: done
 template: feature-impl
 created_at: 2026-12-20T08:26:39.257Z
-updated_at: "2026-12-20T22:38:08.180Z"
+updated_at: "2026-12-20T23:29:08.878Z"
 feature_id: D67
 priority: P2
 tags:
@@ -88,31 +88,30 @@ Verification: AC1/R1 requires real engine host/subprocess run trace and result; 
 
 **Pipeline verify results**
 
-- Verdict: FAIL (from verdict artifact)
+- Verdict: PASS (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | PARTIAL | spur workflow validate verify-pipeline.yaml --json (PASS); live d67-reverify-1633 engine reached gate then repair pause after failed full gate; healthy host and subprocess traces unavailable |
-| R2 | UNMET | config/workflows/verify-pipeline.yaml:274 treats any non-none policy alike for failed certification; :266 collapses PARTIAL to FAIL; :295 selects repair lane from stale prior state; :241 empty typed fallback. Existing routing fixtures PASS but omit actual engine boundary. |
-| R3 | UNMET | config/workflows/verify-pipeline.yaml:336 soft-fails record; :346 closes based on artifact PASS without requiring cert or record status; :408 report ignores record status and transition outcome |
+| R1 | MET | config/workflows/verify-pipeline.yaml:67 uses canonical graph; spur workflow validate config/workflows/verify-pipeline.yaml --json valid; actual host d67-live-2/3/4 and Pi d67-process-1/2/4 terminal PASS, one review each. |
+| R2 | MET | config/workflows/verify-pipeline.yaml:270 distinguishes FAIL/PARTIAL, bounds each lane and captures failing lane; d67-repair PASS after one repair and fresh gate; d67-exhausted FAIL after one no-progress repair with no review-lane retry; 11 graph fixtures PASS and 53 host/receipt/replay/graph tests PASS. |
+| R3 | MET | config/workflows/verify-pipeline.yaml:335 record and transition guards gate on current certification and record status; d67-final actual wip→testing→done PASS; d67-red FAIL no close; d67-terminal forced re-audit unchanged done with gate receipt reused; batch-deferred ship status SKIPPED and feature strict gate verified separately. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | PARTIAL | command | Live host trace d67-reverify-1633 reached repair; workflow validate PASS; no completed healthy host/subprocess candidate |
-| AC2 | UNMET | test | 105 application tests PASS; source inspection proves blockers-first and all repair paths collapse PARTIAL to FAIL |
-| AC3 | UNMET | static-ref | config/workflows/verify-pipeline.yaml:346 ignores certification and record outcome when closing; feature strict check exit 1 |
+| AC1 | MET | command | spur workflow validate config/workflows/verify-pipeline.yaml --json valid; actual host and subprocess terminal traces, one review per healthy run, paired-results.json. Final repository and heavy stages passed in .spur/run/run_62c19af7-5c30-4d8c-8e6a-9e2113fa8c01-feature-verification.log:838 and :932; all 13 stages PASS, feature receipt invalidated by concurrent H41 merge. A current feature receipt is the separate remaining ship gate. |
+| AC2 | MET | command | bun test tests/workflow/verify-pipeline.test.ts tests/workflow/receipt.test.ts tests/workflow/host-executor.test.ts tests/workflow/replay-matrix.test.ts (53 PASS before final cap check, final graph 11 PASS); d67-repair PASS and d67-exhausted FAIL with actual no-progress stop. Final repository and heavy stages passed in .spur/run/run_62c19af7-5c30-4d8c-8e6a-9e2113fa8c01-feature-verification.log:838 and :932; all 13 stages PASS, feature receipt invalidated by concurrent H41 merge. A current feature receipt is the separate remaining ship gate. |
+| AC3 | MET | command | d67-final PASS actual guarded transition; d67-terminal PASS terminal no-op and one reused full gate; d67-red FAIL no close. 106 quality gate receipt tests PASS; strict completion correctly refused the stale feature receipt. Final repository and heavy stages passed in .spur/run/run_62c19af7-5c30-4d8c-8e6a-9e2113fa8c01-feature-verification.log:838 and :932; all 13 stages PASS, feature receipt invalidated by concurrent H41 merge. A current feature receipt is the separate remaining ship gate. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: FAIL)
+**SECU findings** (pipeline verify step — verdict: PASS)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P1 | secua-finding:1:P1 | — | Task completion is not guarded by successful independent certification and record. |
-| P2 | secua-finding:2:P2 | — | Remediation policies do not distinguish PARTIAL from FAIL. |
+| P4 | secua-finding:1:P4 | — | No unresolved D67 implementation findings. Feature receipt refresh is pending on the concurrent merged tree. |
 
 ### References
 

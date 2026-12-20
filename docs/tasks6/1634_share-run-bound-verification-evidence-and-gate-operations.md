@@ -4,7 +4,7 @@ name: Share run-bound verification evidence and gate operations
 status: done
 template: feature-impl
 created_at: 2026-12-20T08:26:39.256Z
-updated_at: "2026-12-20T22:38:06.128Z"
+updated_at: "2026-12-20T23:29:08.418Z"
 feature_id: D67
 priority: P2
 tags:
@@ -90,29 +90,28 @@ Verification: AC1 covers R1-R3 via real source CLI gate/evidence/verdict/record 
 
 **Pipeline verify results**
 
-- Verdict: FAIL (from verdict artifact)
+- Verdict: PASS (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | PARTIAL | packages/app/src/services/task-review-evidence.ts:550 implements standalone certifier; apps/cli/src/commands/task/verdict.ts:80 and :137 bypass standalone task check/full-tier path |
-| R2 | UNMET | config/workflows/verify-pipeline.yaml:241 selects Markdown on empty typed input; :266 and :346 permit canonical artifact PASS to remain independently of failed certification. Finding-only source anchor bug repaired in apps/cli/src/commands/task/verdict.ts:131; regression test in apps/cli/tests/commands/task/verdict.test.ts:277 (43 tests PASS). |
-| R3 | MET | bun test tests/commands/task/verdict.test.ts tests/commands/task/d67-verification-baseline.test.ts (43 PASS, zero failures); prior 105 app tests PASS |
+| R1 | MET | apps/cli/src/commands/task/verdict.ts:135 wires shared standalone certifier, exact current full receipt and task check; config/workflows/verify-pipeline.yaml:249 binds workflow gate; real d67-final terminal PASS. |
+| R2 | MET | 60 CLI tests PASS, 106 quality-gate/receipt tests PASS, d67-red FAIL, d67-process-3 invalid mixed refs FAIL, d67-exhausted FAIL; full-tier typed validation, absent-only fallback, exact coverage, source anchors and retained named test proof. .spur/run/d67-verification-adoption/reuse-manifest.json records named test from reused receipt. |
+| R3 | MET | bun test tests/commands/task/verdict.test.ts tests/commands/task/d67-verification-baseline.test.ts tests/commands/task/record.test.ts tests/commands/task/verifyall-aggregate.test.ts (60 PASS); application evidence/aggregate/replay suites 105 PASS; hidden standalone option preserves task-pipeline typed/Markdown defaults. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | UNMET | test | 43 focused CLI tests and 105 app tests PASS but no actual standalone full-tier certification through the CLI; empty typed input bypass and canonical false PASS remain in graph |
+| AC1 | MET | command | 60 focused CLI tests PASS; 106 gate receipt tests PASS; live final, red, invalid-proof and exhausted candidate traces in .spur/run/d67-verification-adoption/paired-results.json. Final repository and heavy stages passed in .spur/run/run_62c19af7-5c30-4d8c-8e6a-9e2113fa8c01-feature-verification.log:838 and :932; all 13 stages PASS, feature receipt invalidated by concurrent H41 merge. A current feature receipt is the separate remaining ship gate. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: FAIL)
+**SECU findings** (pipeline verify step — verdict: PASS)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P1 | secua-finding:1:P1 | — | Empty typed input triggers Markdown fallback against required rejection. |
-| P1 | secua-finding:2:P1 | — | Task closure checks canonical verdict rather than independent certification and record result. |
+| P4 | secua-finding:1:P4 | — | No unresolved D67 implementation findings. Feature receipt refresh is pending on the concurrent merged tree. |
 
 ### References
 

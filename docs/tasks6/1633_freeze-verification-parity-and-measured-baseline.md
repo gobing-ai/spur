@@ -4,7 +4,7 @@ name: Freeze verification parity and measured baseline
 status: done
 template: feature-impl
 created_at: 2026-12-20T08:26:39.254Z
-updated_at: "2026-12-20T22:38:04.152Z"
+updated_at: "2026-12-20T23:29:07.877Z"
 feature_id: D67
 priority: P2
 tags:
@@ -83,29 +83,29 @@ Verification: AC1/R1-R2 requires a repeatable baseline fixture report with real 
 
 **Pipeline verify results**
 
-- Verdict: FAIL (from verdict artifact)
+- Verdict: PASS (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | docs/reports/d67-verification-baseline.md:36; bun test tests/commands/task/d67-verification-baseline.test.ts (PASS, 25 fixtures) |
-| R2 | PARTIAL | docs/reports/d67-verification-baseline.md:120 (three historical healthy observations); original raw fixture roots and result manifest absent in current workspace; exact matched model identity and per-run timing unavailable |
-| R3 | MET | docs/reports/d67-verification-baseline.md:150; source-anchored seam audit inspected; downstream dependency ordering confirmed by spur task list --feature D67 --json |
+| R1 | MET | docs/reports/d67-verification-baseline.md:36; frozen fixture matrix apps/cli/tests/commands/task/d67-verification-fixtures.json:1; candidate replay deterministic-results.json restored and 25 fixtures pass. |
+| R2 | MET | docs/reports/d67-verification-baseline.md:120 records three actual legacy Pi observations, pinned source/CLI/fixture identities and explicitly unavailable exact per-run timings, provider models and token cost; current adoption report §6 preserves this distinction and the baseline SHA. |
+| R3 | MET | docs/reports/d67-verification-baseline.md:150; verified dependency order with spur task list --feature D67 --json; source-anchored G1–G11 seam audit and downstream decision record. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | PARTIAL | command | Baseline fixture suite PASS; historical raw model outputs unavailable as noted in report |
-| AC2 | MET | command | spur task list --feature D67 --json exit 0; dependency ordering and report seam mapping checked |
+| AC1 | MET | command | bun test tests/commands/task/d67-verification-baseline.test.ts (PASS, candidate replay of frozen cases); baseline report §0–3 records actual legacy observations and unavailable fields. Final repository and heavy stages passed in .spur/run/run_62c19af7-5c30-4d8c-8e6a-9e2113fa8c01-feature-verification.log:838 and :932; all 13 stages PASS, feature receipt invalidated by concurrent H41 merge. A current feature receipt is the separate remaining ship gate. |
+| AC2 | MET | command | spur task list --feature D67 --json and spur task check 1633 --strict-core --json exit 0; baseline report §4–5 source-anchored seam inventory and replay commands. Final repository and heavy stages passed in .spur/run/run_62c19af7-5c30-4d8c-8e6a-9e2113fa8c01-feature-verification.log:838 and :932; all 13 stages PASS, feature receipt invalidated by concurrent H41 merge. A current feature receipt is the separate remaining ship gate. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: FAIL)
+**SECU findings** (pipeline verify step — verdict: PASS)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P1 | secua-finding:1:P1 | — | Live full gate failed (7 tests); persistent runtime-requires and server decision parity failures reproduced. |
+| P4 | secua-finding:1:P4 | — | No unresolved D67 implementation findings. Feature receipt refresh is pending on the concurrent merged tree. |
 
 ### References
 

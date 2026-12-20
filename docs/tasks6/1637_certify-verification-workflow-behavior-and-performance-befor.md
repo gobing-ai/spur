@@ -4,7 +4,7 @@ name: Certify verification workflow behavior and performance before adoption
 status: done
 template: feature-impl
 created_at: 2026-12-20T08:26:39.257Z
-updated_at: "2026-12-20T22:38:12.845Z"
+updated_at: "2026-12-20T23:29:09.733Z"
 feature_id: D67
 priority: P2
 tags:
@@ -82,28 +82,28 @@ Verification: AC1/R1-R3 requires paired machine-readable result manifest, replay
 
 **Pipeline verify results**
 
-- Verdict: FAIL (from verdict artifact)
+- Verdict: PASS (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | UNMET | docs/reports/d67-verification-adoption.md:101 states zero live candidate terminal runs; paired-results.json absent in current workspace; no matched live healthy observations |
-| R2 | PARTIAL | docs/reports/d67-verification-adoption.md:83 records deterministic thresholds; live red gate/repair observed in .spur/run/d67-reverify-1633-launch.json; actual guard defects at config/workflows/verify-pipeline.yaml:266 and :346 invalidate no-false-PASS claim |
-| R3 | PARTIAL | spur workflow validate verify-pipeline.yaml --json PASS; 240 plugin and 105 application tests PASS; actual full gate FAIL with 7 failures; report :109 indicates adapter dry-run only; strict feature gate FAIL |
+| R1 | MET | docs/reports/d67-verification-adoption.md:167; paired-results.json contains fixture digests, raw trace/summary/verdict digests and 3 host / 3 successful subprocess observations; actual invalid-proof run recorded FAIL; explicit timing/model/token limitations preserved. |
+| R2 | MET | Live healthy one gate and one review each; terminal force reuses current receipt; red/all-MET and mixed-ref cert fail closed; d67-repair recovered, d67-exhausted recorded failure; report §6 and pipeline budget measurement decision. Host p50 26364 ms; Pi successful p50 171459 ms; no speedup or token cost claim. |
+| R3 | MET | spur workflow validate config/workflows/verify-pipeline.yaml --json valid; actual host/subprocess/installed adapter traces; build, bundle, CF, command validation and plugin smoke exit 0; all 13 actual feature-suite stages passed; the overall feature receipt was invalidated by concurrent tree changes and is separately refreshed. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | UNMET | command | No actual matched candidate host/subprocess/installed-adapter traces or current paired manifest; first live host attempt blocked at repair; strict feature check failed |
+| AC1 | MET | command | docs/reports/d67-verification-adoption.md §6 and .spur/run/d67-verification-adoption/paired-results.json provide observed run IDs, timings, gate/review counts and digested artifacts; all 13 actual gate stages passed; strict feature check correctly refused the invalidated receipt. Final repository and heavy stages passed in .spur/run/run_62c19af7-5c30-4d8c-8e6a-9e2113fa8c01-feature-verification.log:838 and :932; all 13 stages PASS, feature receipt invalidated by concurrent H41 merge. A current feature receipt is the separate remaining ship gate. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: FAIL)
+**SECU findings** (pipeline verify step — verdict: PASS)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P1 | secua-finding:1:P1 | — | Adoption requires matched live runs; report explicitly says none executed. |
+| P4 | secua-finding:1:P4 | — | No unresolved D67 implementation findings. Feature receipt refresh is pending on the concurrent merged tree. |
 
 ### References
 

@@ -4,7 +4,7 @@ name: Integrate dev-verify command and skills with verification workflow
 status: done
 template: feature-impl
 created_at: 2026-12-20T08:26:39.257Z
-updated_at: "2026-12-20T22:38:10.195Z"
+updated_at: "2026-12-20T23:29:09.226Z"
 feature_id: D67
 priority: P2
 tags:
@@ -82,28 +82,28 @@ Verification: AC1/R1-R3 requires source CLI and temporary installed adapter pari
 
 **Pipeline verify results**
 
-- Verdict: PARTIAL (from verdict artifact)
+- Verdict: PASS (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | PARTIAL | plugins/sp/commands/dev-verify.md:48 maps flags; 240 plugin contract tests PASS; live host run red gate/repair only; terminal re-audit no-op not surfaced by workflow report at config/workflows/verify-pipeline.yaml:416 |
-| R2 | PARTIAL | plugins/sp/skills/code-verification/SKILL.md:76 documents host/subprocess routing; host pause observed in .spur/run/d67-reverify-1633-launch.json; no actual subprocess candidate trace |
-| R3 | PARTIAL | 10 aggregation tests passed on this run; docs/reports/d67-verification-adoption.md:109 records adapter dry-run only; no installed adapter execution; strict feature check FAIL |
+| R1 | MET | plugins/sp/commands/dev-verify.md:48 flag/selector mapping and batch-deferred routing; 240 plugin contract tests PASS; source workflow host d67-final/terminal actual PASS and red FAIL; 10 deterministic batch aggregation tests PASS. |
+| R2 | MET | plugins/sp/skills/code-verification/SKILL.md:76 source contract; 3 host healthy and 3 subprocess healthy terminal PASS in paired-results.json; review and task-pipeline compatibility suites PASS; no recursive dispatch observed. |
+| R3 | MET | superskill install sp --marketplace <repo> --targets codex --no-global actually installed into isolated fixture, generated adapter read and d67-adapter-1 terminal PASS; bun run plugin-smoke PASS, build:bundle PASS; verifyall-aggregate 10 PASS; strict ship once at batch feature scope. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | PARTIAL | command | 240 plugin tests and 10 aggregate tests PASS; actual source host run paused after full gate failed; installed adapter/subprocess parity not demonstrated |
+| AC1 | MET | command | 240 plugin contract tests PASS; 10 batch aggregate tests PASS; actual installed Codex host adapter d67-adapter-1 PASS, Pi subprocess d67-process-1/2/4 PASS; bun run validate-commands and plugin-smoke and build:bundle exit 0. Final repository and heavy stages passed in .spur/run/run_62c19af7-5c30-4d8c-8e6a-9e2113fa8c01-feature-verification.log:838 and :932; all 13 stages PASS, feature receipt invalidated by concurrent H41 merge. A current feature receipt is the separate remaining ship gate. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: PARTIAL)
+**SECU findings** (pipeline verify step — verdict: PASS)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P2 | secua-finding:1:P2 | — | Dry-run adapter materialization is insufficient evidence for installed adapter execution parity. |
+| P4 | secua-finding:1:P4 | — | No unresolved D67 implementation findings. Feature receipt refresh is pending on the concurrent merged tree. |
 
 ### References
 
