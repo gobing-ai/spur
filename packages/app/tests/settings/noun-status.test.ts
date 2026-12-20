@@ -426,6 +426,85 @@ describe('collectNounStatuses (feature A861)', () => {
             cleanup();
         }
     });
+
+    test('decision reports static readiness separately from project routing assignment', async () => {
+        const { cwd, env, cleanup } = fixture();
+        try {
+            const card = await collectNounStatus(
+                baseContext(
+                    cwd,
+                    { ...env, TYPESAFE_API_KEY: 'test-key-not-real' },
+                    {
+                        config: {
+                            version: '1.2',
+                            decisions: { maker: 'fm-local' },
+                        } as NounStatusContext['config'],
+                    },
+                ),
+                'decision',
+            );
+            expect(card.state).toBe('ready');
+            expect(card.remedy).toBeNull();
+            const parsed = nounStatusSchema.parse(card);
+            expect(parsed.details?.kind).toBe('decision');
+            if (parsed.details?.kind !== 'decision') return;
+            const byName = new Map(parsed.details.makerRows.map((row) => [row.name, row]));
+            expect(byName.get('kev-local')).toMatchObject({
+                configured: true,
+                configuredBy: [],
+                serves: [],
+            });
+            expect(byName.get('fm-local')).toMatchObject({
+                configured: true,
+                configuredBy: ['decisions.maker'],
+            });
+            expect(byName.get('fm-local')?.serves.length).toBeGreaterThan(0);
+            expect(byName.get('llm-agent')?.configured).toBe(true);
+            expect(byName.get('typesafe')?.configured).toBe(true);
+            for (const missing of ['laya-local', 'gemini', 'openai']) {
+                const row = byName.get(missing);
+                expect(row?.configured).toBe(false);
+                expect(row?.requirements?.length).toBeGreaterThan(0);
+            }
+            expect(parsed.details.assignedMakers).toBe(1);
+            expect(parsed.details.evidenceState).toBe('unavailable');
+        } finally {
+            cleanup();
+        }
+    });
+
+    test('decision degrades when a project routes a decision to an unconfigured maker', async () => {
+        const { cwd, env, cleanup } = fixture();
+        try {
+            const card = await collectNounStatus(
+                baseContext(cwd, env, {
+                    config: {
+                        version: '1.2',
+                        decisions: {
+                            maker: 'kev-local',
+                            makers: { 'failure-class': 'laya-local' },
+                        },
+                    } as NounStatusContext['config'],
+                }),
+                'decision',
+            );
+            expect(card.state).toBe('degraded');
+            expect(card.remedy).toEqual({ command: 'spur decision status --json' });
+            const parsed = nounStatusSchema.parse(card);
+            if (parsed.details?.kind !== 'decision') return;
+            const laya = parsed.details.makerRows.find((row) => row.name === 'laya-local');
+            expect(laya).toMatchObject({
+                configured: false,
+                serves: ['failure-class'],
+                configuredBy: ['decisions.makers.failure-class'],
+            });
+            expect(laya?.requirements).toContain('LAYA_MODEL_DIR');
+            expect(parsed.details.assignedMakers).toBe(2);
+            expect(parsed.metrics.find((m) => m.label === 'active')?.tone).toBe('warning');
+        } finally {
+            cleanup();
+        }
+    });
 });
 
 describe('collectLegacySelfNounStatuses (legacy self status layout)', () => {

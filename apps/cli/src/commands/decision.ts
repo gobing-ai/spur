@@ -27,13 +27,14 @@ import {
     UnknownDecisionInvocationError,
 } from '@gobing-ai/spur-app';
 import { getEnvVars, IN_MEMORY_DATABASE_URL } from '@gobing-ai/spur-config';
+import type { NounStatus } from '@gobing-ai/spur-contracts';
 import { SystemEventDao } from '@gobing-ai/spur-domain';
 import { EventBus } from '@gobing-ai/ts-infra';
 import { bootFree } from '../boot-free-route';
 import { EMBEDDED_SPUR_SCHEMAS } from '../config/embedded-schemas';
 import { type CliContext, resolveDatabaseUrl } from '../context';
 import { toEnvelopeJson, toJson, writeJsonError } from '../output';
-import { collectCliNounStatus } from '../status-runner';
+import { collectCliNounStatus, collectCliNounStatusWithSource } from '../status-runner';
 import { attachSystemEventLedger } from '../system-event-ledger';
 import { SHARED_OPTIONS } from './shared-options';
 
@@ -471,43 +472,69 @@ export function registerDecisionCommand(program: Command, context: CliContext): 
                               context.spurConfig?.decisions?.outcomeMap,
                           )
                         : decisionStatusReadiness(status, []);
+                    let effectiveStatus: DecisionStatus = status;
+                    let effectiveReadiness: DecisionStatusReadiness = readiness;
+                    let liveCard: NounStatus | undefined;
                     if (options.probe === true) {
                         // Progress goes to stderr: stdout stays the report (and, with --json, one
                         // parseable document). A probe is opted into and bounded per driver, but a
                         // cold local model can still take its full budget per maker.
-                        readiness.probes = await probeDecisionMakers(service, status, {
+                        effectiveReadiness.probes = await probeDecisionMakers(service, effectiveStatus, {
                             onResult: (result) =>
                                 context.output.error(`probing ${result.maker}: ${renderProbe(result)}`),
                         });
+                    } else {
+                        const collected = await collectCliNounStatusWithSource(context, 'decision', {
+                            ...(dbAvailable ? { decisionReadiness: async () => effectiveReadiness } : {}),
+                            decisionCatalogLayers: async () => ({
+                                project: effectiveStatus.layers.project ?? 0,
+                                registered: effectiveStatus.layers.registered ?? 0,
+                                shared: effectiveStatus.layers.shared ?? 0,
+                            }),
+                        });
+                        liveCard = collected.card;
+                        if (collected.source === 'live') {
+                            const reconciled = reconcileDecisionStatusFromLiveCard(
+                                effectiveStatus,
+                                effectiveReadiness,
+                                collected.card,
+                            );
+                            effectiveStatus = reconciled.status;
+                            effectiveReadiness = reconciled.readiness;
+                        }
                     }
                     if (options.json === true) {
                         // Additive feature-A861 shared card: same typed details the Board consumes, with the
                         // retained ledger row already read for this report.
-                        const nounStatus = await collectCliNounStatus(context, 'decision', {
-                            ...(dbAvailable ? { decisionReadiness: async () => readiness } : {}),
-                            decisionCatalogLayers: async () => ({
-                                project: status.layers.project ?? 0,
-                                registered: status.layers.registered ?? 0,
-                                shared: status.layers.shared ?? 0,
-                            }),
-                        });
+                        const nounStatus =
+                            liveCard ??
+                            (await collectCliNounStatus(context, 'decision', {
+                                ...(dbAvailable ? { decisionReadiness: async () => effectiveReadiness } : {}),
+                                decisionCatalogLayers: async () => ({
+                                    project: effectiveStatus.layers.project ?? 0,
+                                    registered: effectiveStatus.layers.registered ?? 0,
+                                    shared: effectiveStatus.layers.shared ?? 0,
+                                }),
+                            }));
                         context.output.write(
                             toEnvelopeJson(
                                 {
-                                    ...status,
-                                    perDecision: readiness.perDecision,
-                                    makers: readiness.makers,
-                                    evidenceWindow: readiness.evidenceWindow,
+                                    ...effectiveStatus,
+                                    perDecision: effectiveReadiness.perDecision,
+                                    makers: effectiveReadiness.makers,
+                                    evidenceWindow: effectiveReadiness.evidenceWindow,
                                     nounStatus,
-                                    ...(readiness.probes !== undefined ? { probes: readiness.probes } : {}),
+                                    ...(effectiveReadiness.probes !== undefined
+                                        ? { probes: effectiveReadiness.probes }
+                                        : {}),
                                 },
                                 { enveloped: options.jsonEnvelope === true },
                             ),
                         );
                     } else {
-                        context.output.write(renderDecisionStatus(status, readiness));
+                        context.output.write(renderDecisionStatus(effectiveStatus, effectiveReadiness));
                     }
-                    if (!status.ok) context.setExitCode(1);
+                    if (!effectiveStatus.ok) context.setExitCode(1);
                 } catch (error) {
                     fail(context, options, error);
                 }
@@ -534,8 +561,97 @@ function isDecisionLayer(value: string): value is (typeof DECISION_LAYERS)[numbe
  * block down, and a list of every served id inlined here would be wider than the table it
  * belongs to. The ids stay on `makers[].serves` in `--json`.
  */
+/**
+ * Reconcile CLI `DecisionStatus` and `DecisionStatusReadiness` with the live Board backend's
+ * `decision` card so human output and `--json` top-level fields never contradict the server's
+ * environment, config, catalog layers, or retained ledger evidence.
+ */
+function reconcileDecisionStatusFromLiveCard(
+    status: DecisionStatus,
+    readiness: DecisionStatusReadiness,
+    card: NounStatus,
+): { status: DecisionStatus; readiness: DecisionStatusReadiness } {
+    if (card.details?.kind !== 'decision') return { status, readiness };
+    const details = card.details;
+    const liveMakerByName = new Map(details.makerRows.map((row) => [row.name, row]));
+    const localMakerByName = new Map(readiness.makers.map((maker) => [maker.name, maker]));
+    const localDecisionByPair = new Map(readiness.perDecision.map((row) => [`${row.id}\u0000${row.maker}`, row]));
+
+    const makerCapabilities = status.makerCapabilities.map((capability) => {
+        const liveRow = liveMakerByName.get(capability.name);
+        if (liveRow === undefined) return capability;
+        return {
+            ...capability,
+            staticConfigured: liveRow.configured,
+            requirements: liveRow.requirements ?? capability.requirements,
+        };
+    });
+
+    const defaultMakerRow = details.makerRows.find((row) => row.configuredBy?.includes('decisions.maker'));
+    const effectiveDefaultMaker =
+        defaultMakerRow !== undefined
+            ? { name: defaultMakerRow.name, source: 'config-default' as const }
+            : status.effectiveDefaultMaker;
+
+    const makers: DecisionStatusReadiness['makers'] = details.makerRows.map((row) => {
+        const existing = localMakerByName.get(row.name);
+        const evidence =
+            details.evidenceState !== 'unavailable' && row.samples !== null
+                ? {
+                      recorded: row.samples,
+                      accepted: row.acceptedRate === null ? 0 : Math.round(row.samples * row.acceptedRate),
+                      lastSeen: row.lastSeen,
+                  }
+                : { recorded: 0, accepted: 0, lastSeen: null };
+        return {
+            name: row.name,
+            registered: row.registered,
+            configuredBy: row.configuredBy ? [...row.configuredBy] : (existing?.configuredBy ?? []),
+            serves: [...row.serves],
+            evidence,
+        };
+    });
+
+    const perDecision: DecisionStatusEvidenceRow[] = details.decisionRows.map((row) => {
+        const localRow = localDecisionByPair.get(`${row.id}\u0000${row.maker}`);
+        return {
+            id: row.id,
+            type: row.type as DecisionStatusEvidenceRow['type'],
+            maker: row.maker,
+            ...(row.makers !== undefined ? { makers: row.makers } : {}),
+            source: row.source as DecisionStatusEvidenceRow['source'],
+            registered: row.registered,
+            layer: row.layer as DecisionStatusEvidenceRow['layer'],
+            minConfidence: row.minConfidence,
+            evidence: row.evidence ?? { recorded: 0, accepted: 0, lastSeen: null },
+            ...(localRow?.quality !== undefined ? { quality: localRow.quality } : {}),
+        };
+    });
+
+    const statusPerDecision: DecisionStatus['perDecision'] = perDecision.map(
+        ({ evidence: _evidence, quality: _quality, ...row }) => row,
+    );
+
+    return {
+        status: {
+            ...status,
+            layers: { ...details.catalogLayers },
+            makerCapabilities,
+            effectiveDefaultMaker,
+            perDecision: statusPerDecision,
+        },
+        readiness: {
+            ...readiness,
+            makers,
+            perDecision,
+            evidenceWindow: details.evidenceWindow ?? readiness.evidenceWindow,
+        },
+    };
+}
+
 function renderDecisionStatus(status: DecisionStatus, readiness: DecisionStatusReadiness): string {
     const makers = readiness.makers;
+    const activeMakers = makers.filter((maker) => maker.serves.length > 0).length;
     const probes = new Map((readiness.probes ?? []).map((probe) => [probe.maker, probe]));
     const unconfigured = status.makerCapabilities.filter((capability) => !capability.staticConfigured);
     const switchNames = Object.entries(status.workflowSwitches)
@@ -553,7 +669,7 @@ function renderDecisionStatus(status: DecisionStatus, readiness: DecisionStatusR
         '',
         'Readiness',
         `  catalog     ${status.ok ? 'valid' : `invalid (${status.errors.length})`} · ${status.layers.project + status.layers.registered + status.layers.shared} files`,
-        `  selected    ${makers.length} effective maker${makers.length === 1 ? '' : 's'} · ${status.perDecision.length} decisions`,
+        `  selected    ${activeMakers} effective maker${activeMakers === 1 ? '' : 's'} · ${status.perDecision.length} decisions`,
         `  configured  ${status.makerCapabilities.filter((c) => c.staticConfigured).length}/${status.makerCapabilities.length} built-ins statically configured — configuration only, never reachability`,
         `  probed      ${readiness.probes === undefined ? 'no (static report; run --probe to ask each effective maker once)' : `${readiness.probes.length} maker${readiness.probes.length === 1 ? '' : 's'} this invocation`}`,
         `  evidence    retained ledger${readiness.evidenceWindow.since === null ? ' (whole retained window)' : ` since ${readiness.evidenceWindow.since}`}`,

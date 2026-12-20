@@ -142,6 +142,10 @@ function NounDetails({ card }: { card: NounStatus }) {
                             label="configured"
                             value={details.configuredMakers === null ? '—' : String(details.configuredMakers)}
                         />
+                        <Fact
+                            label="active"
+                            value={details.assignedMakers == null ? '—' : String(details.assignedMakers)}
+                        />
                         <Fact label="evidence" value={details.evidenceState} />
                     </div>
                     <div className="flex flex-wrap gap-1.5" data-decision-layers>
@@ -157,27 +161,59 @@ function NounDetails({ card }: { card: NounStatus }) {
                     </div>
                     {details.makerRows.length > 0 && (
                         <div className="space-y-1" data-decision-maker-rows>
-                            {details.makerRows.map((row) => (
-                                <div key={row.name} className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                                    <span className="font-mono text-spur-text">{row.name}</span>
-                                    <Badge size="sm" variant={row.configured ? 'success' : 'warning'}>
-                                        {row.configured ? 'configured' : 'unconfigured'}
-                                    </Badge>
-                                    <span className="font-mono text-spur-text-muted">
-                                        samples {row.samples === null ? '—' : row.samples}
-                                    </span>
-                                    {row.acceptedRate !== null && (
+                            {details.makerRows.map((row) => {
+                                const active = row.serves.length > 0;
+                                const missingRequirements = !row.configured && (row.requirements?.length ?? 0) > 0;
+                                const assignedTitle =
+                                    row.configuredBy && row.configuredBy.length > 0
+                                        ? row.configuredBy.join(', ')
+                                        : active
+                                          ? 'implicit default'
+                                          : undefined;
+                                return (
+                                    <div
+                                        key={row.name}
+                                        data-decision-maker={row.name}
+                                        className="flex flex-wrap items-center gap-1.5 text-[11px]"
+                                    >
+                                        <span className="font-mono text-spur-text">{row.name}</span>
+                                        <Badge
+                                            size="sm"
+                                            variant={row.configured ? 'success' : active ? 'warning' : 'ghost'}
+                                            title={
+                                                missingRequirements
+                                                    ? `Needs ${row.requirements?.join(', ')}`
+                                                    : undefined
+                                            }
+                                        >
+                                            {row.configured ? 'configured' : 'unconfigured'}
+                                        </Badge>
+                                        {active && (
+                                            <Badge
+                                                size="sm"
+                                                variant="outline"
+                                                className="font-mono"
+                                                title={assignedTitle}
+                                            >
+                                                serves {row.serves.length}
+                                            </Badge>
+                                        )}
                                         <span className="font-mono text-spur-text-muted">
-                                            accepted {row.acceptedRate.toFixed(2)}
+                                            samples {row.samples === null ? '—' : row.samples}
                                         </span>
-                                    )}
-                                    {row.fallbackRate !== null && (
-                                        <span className="font-mono text-spur-text-muted">
-                                            fallback {row.fallbackRate.toFixed(2)}
-                                        </span>
-                                    )}
-                                </div>
-                            ))}
+                                        {row.acceptedRate !== null && (
+                                            <span className="font-mono text-spur-text-muted">
+                                                accepted {row.acceptedRate.toFixed(2)}
+                                            </span>
+                                        )}
+                                        {row.fallbackRate !== null && (
+                                            <span className="font-mono text-spur-text-muted">
+                                                fallback {row.fallbackRate.toFixed(2)}
+                                            </span>
+                                        )}
+                                    </div>
+                                );
+                            })}
                         </div>
                     )}
                     {details.decisionRows.length > 0 && (

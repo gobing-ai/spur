@@ -18,7 +18,7 @@ import {
 import { createNodeFileSystem, type FileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { getDecisionService } from '../decision/decision-service';
 import type { DecisionStatusReadiness } from '../decision/decision-status-readiness';
-import { readDecisionStatusReadiness } from '../decision/decision-status-readiness';
+import { decisionStatusReadiness, readDecisionStatusReadiness } from '../decision/decision-status-readiness';
 import type { AgentProcessStatus } from '../services/agent-process-status';
 import { FeatureService } from '../services/feature-service';
 import { FleetService } from '../services/fleet-service';
@@ -588,37 +588,35 @@ async function collectDecisionDraft(ctx: NounStatusContext): Promise<NounDraft> 
         evidenceError = error instanceof Error ? error.message : String(error);
         evidenceState = 'unavailable';
     }
+    const capabilitiesByName = new Map(status.makerCapabilities.map((cap) => [cap.name, cap]));
     const makers: Array<{
         name: string;
         registered: boolean;
         configuredBy: readonly string[];
         serves: readonly string[];
         evidence: { recorded: number; accepted: number; lastSeen: string | null };
-    }> =
-        readiness?.makers ??
-        (status.registeredMakers ?? []).map((name) => ({
-            name,
-            registered: true,
-            configuredBy: [] as string[],
-            serves: [] as string[],
-            evidence: { recorded: 0, accepted: 0, lastSeen: null },
-        }));
-    const makerRows = makers.map((maker) => ({
-        name: maker.name,
-        registered: maker.registered,
-        configured: maker.configuredBy.length > 0,
-        serves: [...maker.serves],
-        samples: evidenceState === 'unavailable' ? null : maker.evidence.recorded,
-        acceptedRate:
-            evidenceState === 'unavailable' || maker.evidence.recorded === 0
-                ? null
-                : maker.evidence.accepted / maker.evidence.recorded,
-        fallbackRate:
-            evidenceState === 'unavailable' || maker.evidence.recorded === 0
-                ? null
-                : (maker.evidence.recorded - maker.evidence.accepted) / maker.evidence.recorded,
-        lastSeen: evidenceState === 'unavailable' ? null : maker.evidence.lastSeen,
-    }));
+    }> = readiness?.makers ?? decisionStatusReadiness(status, []).makers;
+    const makerRows = makers.map((maker) => {
+        const cap = capabilitiesByName.get(maker.name);
+        return {
+            name: maker.name,
+            registered: maker.registered,
+            configured: cap?.staticConfigured === true,
+            configuredBy: [...maker.configuredBy],
+            requirements: [...(cap?.requirements ?? [])],
+            serves: [...maker.serves],
+            samples: evidenceState === 'unavailable' ? null : maker.evidence.recorded,
+            acceptedRate:
+                evidenceState === 'unavailable' || maker.evidence.recorded === 0
+                    ? null
+                    : maker.evidence.accepted / maker.evidence.recorded,
+            fallbackRate:
+                evidenceState === 'unavailable' || maker.evidence.recorded === 0
+                    ? null
+                    : (maker.evidence.recorded - maker.evidence.accepted) / maker.evidence.recorded,
+            lastSeen: evidenceState === 'unavailable' ? null : maker.evidence.lastSeen,
+        };
+    });
     const decisionRows = (readiness?.perDecision ?? status.perDecision).map((row) => {
         const rowEvidence = (row as { evidence?: { recorded: number; accepted: number; lastSeen: string | null } })
             .evidence;
@@ -645,12 +643,14 @@ async function collectDecisionDraft(ctx: NounStatusContext): Promise<NounDraft> 
     });
     const decisions = status.perDecision.length;
     const configuredMakers = makerRows.filter((maker) => maker.configured).length;
+    const assignedMakers = makerRows.filter((maker) => maker.serves.length > 0).length;
+    const unconfiguredAssigned = makerRows.some((maker) => maker.serves.length > 0 && !maker.configured);
     const state: NounStatus['state'] =
         decisions === 0
             ? 'not-applicable'
             : status.errors.length > 0
               ? 'degraded'
-              : configuredMakers === 0
+              : configuredMakers === 0 || unconfiguredAssigned
                 ? 'degraded'
                 : 'ready';
     const details: NounStatusDetails = {
@@ -658,6 +658,7 @@ async function collectDecisionDraft(ctx: NounStatusContext): Promise<NounDraft> 
         decisions,
         makers: makerRows.length,
         configuredMakers,
+        assignedMakers,
         evidenceState,
         evidenceWindow: readiness?.evidenceWindow ?? null,
         makerRows,
@@ -666,7 +667,7 @@ async function collectDecisionDraft(ctx: NounStatusContext): Promise<NounDraft> 
     };
     return {
         state,
-        summary: `${decisions} decision(s) · ${makerRows.length} maker(s) · ${configuredMakers} configured · evidence ${evidenceState}`,
+        summary: `${decisions} decision(s) · ${makerRows.length} maker(s) · ${configuredMakers} configured · ${assignedMakers} active · evidence ${evidenceState}`,
         source: 'decision/decision-status-readiness.ts',
         metrics: [
             { label: 'decisions', value: String(decisions), tone: 'neutral' },
@@ -676,10 +677,15 @@ async function collectDecisionDraft(ctx: NounStatusContext): Promise<NounDraft> 
                 value: String(configuredMakers),
                 tone: configuredMakers === 0 ? 'warning' : 'success',
             },
+            {
+                label: 'active',
+                value: String(assignedMakers),
+                tone: unconfiguredAssigned || assignedMakers === 0 ? 'warning' : 'neutral',
+            },
             { label: 'evidence', value: evidenceState, tone: evidenceState === 'available' ? 'success' : 'warning' },
         ],
         details,
-        remedy: decisions === 0 ? { command: 'spur decision status --json' } : null,
+        remedy: decisions === 0 || unconfiguredAssigned ? { command: 'spur decision status --json' } : null,
         partial: evidenceState === 'unavailable',
         ...(evidenceError === null
             ? {}

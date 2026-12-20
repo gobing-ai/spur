@@ -86,4 +86,106 @@ describe('StatusView', () => {
         await loadSettingsStatus();
         expect(calls).toBe(2);
     });
+
+    test('renders decision maker static readiness separately from active routing', async () => {
+        const decisionCard = {
+            ...CARD('decision', 'degraded'),
+            details: {
+                kind: 'decision',
+                decisions: 3,
+                makers: 4,
+                configuredMakers: 2,
+                assignedMakers: 2,
+                evidenceState: 'available',
+                evidenceWindow: { since: null, basis: 'retained-ledger' },
+                catalogLayers: { project: 0, registered: 0, shared: 3 },
+                decisionRows: [],
+                makerRows: [
+                    {
+                        name: 'kev-local',
+                        registered: true,
+                        configured: true,
+                        configuredBy: ['decisions.maker'],
+                        requirements: ['a reachable Kev server'],
+                        serves: ['d1', 'd2'],
+                        samples: 10,
+                        acceptedRate: 0.9,
+                        fallbackRate: 0.1,
+                        lastSeen: null,
+                    },
+                    {
+                        name: 'fm-local',
+                        registered: true,
+                        configured: true,
+                        configuredBy: [],
+                        requirements: [],
+                        serves: [],
+                        samples: 0,
+                        acceptedRate: null,
+                        fallbackRate: null,
+                        lastSeen: null,
+                    },
+                    {
+                        name: 'laya-local',
+                        registered: true,
+                        configured: false,
+                        configuredBy: ['decisions.makers.d3'],
+                        requirements: ['LAYA_MODEL_DIR'],
+                        serves: ['d3'],
+                        samples: 0,
+                        acceptedRate: null,
+                        fallbackRate: null,
+                        lastSeen: null,
+                    },
+                    {
+                        name: 'openai',
+                        registered: true,
+                        configured: false,
+                        configuredBy: [],
+                        requirements: ['OPENAI_API_KEY'],
+                        serves: [],
+                        samples: 0,
+                        acceptedRate: null,
+                        fallbackRate: null,
+                        lastSeen: null,
+                    },
+                ],
+            },
+        };
+        setFetchForTesting(
+            (async () =>
+                new Response(
+                    JSON.stringify({
+                        cards: [decisionCard],
+                        generatedAt: '2026-12-19T00:00:00.000Z',
+                        partial: false,
+                    }),
+                    { status: 200, headers: { 'content-type': 'application/json' } },
+                )) as unknown as typeof fetch,
+        );
+        const view = render(<StatusView />);
+        await waitFor(() => expect(view.container.querySelector('[data-decision-maker-rows]')).not.toBeNull());
+
+        const row = (name: string) =>
+            view.container.querySelector(`[data-decision-maker="${name}"]`) as HTMLElement | null;
+
+        const kev = row('kev-local');
+        expect(kev?.querySelector('.badge-success')?.textContent).toBe('configured');
+        expect(kev?.querySelector('.badge-outline')?.textContent).toBe('serves 2');
+
+        const fm = row('fm-local');
+        expect(fm?.querySelector('.badge-success')?.textContent).toBe('configured');
+        expect(fm?.querySelector('.badge-outline')).toBeNull();
+
+        const laya = row('laya-local');
+        const layaBadge = laya?.querySelector('.badge-warning');
+        expect(layaBadge?.textContent).toBe('unconfigured');
+        expect(layaBadge?.getAttribute('title')).toContain('LAYA_MODEL_DIR');
+        expect(laya?.querySelector('.badge-outline')?.textContent).toBe('serves 1');
+
+        const openai = row('openai');
+        expect(openai?.querySelector('.badge-ghost')?.textContent).toBe('unconfigured');
+        expect(openai?.querySelector('.badge-warning')).toBeNull();
+        expect(openai?.querySelector('.badge-outline')).toBeNull();
+    });
 });

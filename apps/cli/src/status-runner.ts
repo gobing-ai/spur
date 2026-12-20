@@ -1,5 +1,6 @@
 import {
     collectNounStatus,
+    defaultResolveOwnerPort,
     FleetService,
     fetchAgentProcesses,
     isLocalHost,
@@ -41,8 +42,20 @@ function localEntry(context: CliContext): { port: number; host: string } | null 
     }
 }
 
-async function readRegisteredAgentProcesses(context: CliContext, timeoutMs: number) {
+/**
+ * Resolve the live local backend for this project: registry entry with `port > 0` first, then
+ * read-only `.spur/server-owner.lock` discovery when `projects.json` still records `port: 0`.
+ */
+async function resolveLiveEndpoint(context: CliContext): Promise<{ port: number; host: string } | null> {
     const entry = localEntry(context);
+    if (entry !== null) return entry;
+    const ownerPort = await defaultResolveOwnerPort(context.cwd);
+    if (ownerPort === null) return null;
+    return { host: '127.0.0.1', port: ownerPort };
+}
+
+async function readRegisteredAgentProcesses(context: CliContext, timeoutMs: number) {
+    const entry = await resolveLiveEndpoint(context);
     if (entry === null) return null;
     try {
         return await fetchAgentProcesses(`http://${entry.host}:${entry.port}/api`, {
@@ -92,7 +105,7 @@ export function buildCliNounContext(
  * older backend with `self.*` keys, unreachable health) so the caller falls back to local readers.
  */
 async function fetchLiveStatus(context: CliContext, deadlineAt: number): Promise<StatusResponse | null> {
-    const entry = localEntry(context);
+    const entry = await resolveLiveEndpoint(context);
     if (entry === null) return null;
     const base = `http://${entry.host}:${entry.port}/api`;
     const remaining = () => deadlineAt - Date.now();
@@ -129,17 +142,17 @@ function selectLiveNounCard(response: StatusResponse, noun: StatusNoun): NounSta
     return card;
 }
 
-/** Collect one noun status for the CLI: live-backend parity first, then local read-only collectors. */
-export async function collectCliNounStatus(
+/** Collect one noun status and report whether it came from the live backend or local fallback. */
+export async function collectCliNounStatusWithSource(
     context: CliContext,
     noun: StatusNoun,
     overrides: Partial<NounStatusContext> = {},
-): Promise<NounStatus> {
+): Promise<{ card: NounStatus; source: 'live' | 'local' }> {
     const deadlineAt = Date.now() + NOUN_STATUS_DEADLINE_MS;
     const live = await fetchLiveStatus(context, deadlineAt);
     if (live !== null) {
         const card = selectLiveNounCard(live, noun);
-        if (card !== null) return card;
+        if (card !== null) return { card, source: 'live' };
     }
     const extra: Partial<NounStatusContext> = {};
     if (noun === 'self') {
@@ -151,9 +164,20 @@ export async function collectCliNounStatus(
         extra.daemon = () => readDaemonStatusOrNull();
     }
     const remaining = Math.max(1, deadlineAt - Date.now());
-    return collectNounStatus(buildCliNounContext(context, { ...extra, ...overrides }), noun, {
+    const card = await collectNounStatus(buildCliNounContext(context, { ...extra, ...overrides }), noun, {
         deadlineMs: remaining,
     });
+    return { card, source: 'local' };
+}
+
+/** Collect one noun status for the CLI: live-backend parity first, then local read-only collectors. */
+export async function collectCliNounStatus(
+    context: CliContext,
+    noun: StatusNoun,
+    overrides: Partial<NounStatusContext> = {},
+): Promise<NounStatus> {
+    const { card } = await collectCliNounStatusWithSource(context, noun, overrides);
+    return card;
 }
 
 /** Shared human rendering: heading, report fields, noun-specific details and diagnostics. */
@@ -183,11 +207,12 @@ export function renderNounStatusHuman(card: NounStatus): string {
                 break;
             case 'decision':
                 lines.push(
-                    `decisions=${details.decisions ?? '—'} makers=${details.makers ?? '—'} configured=${details.configuredMakers ?? '—'} evidence=${details.evidenceState}`,
+                    `decisions=${details.decisions ?? '—'} makers=${details.makers ?? '—'} configured=${details.configuredMakers ?? '—'} active=${details.assignedMakers ?? '—'} evidence=${details.evidenceState}`,
                 );
                 for (const maker of details.makerRows) {
+                    const serves = maker.serves.length > 0 ? ` serves=${maker.serves.length}` : '';
                     lines.push(
-                        `  maker ${maker.name} registered=${maker.registered} configured=${maker.configured} samples=${maker.samples ?? '—'} acceptedRate=${maker.acceptedRate === null ? '—' : maker.acceptedRate.toFixed(4)} fallbackRate=${maker.fallbackRate === null ? '—' : maker.fallbackRate.toFixed(4)}`,
+                        `  maker ${maker.name} registered=${maker.registered} configured=${maker.configured}${serves} samples=${maker.samples ?? '—'} acceptedRate=${maker.acceptedRate === null ? '—' : maker.acceptedRate.toFixed(4)} fallbackRate=${maker.fallbackRate === null ? '—' : maker.fallbackRate.toFixed(4)}`,
                     );
                 }
                 for (const row of details.decisionRows) {

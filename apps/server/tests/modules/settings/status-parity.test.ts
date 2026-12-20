@@ -127,4 +127,113 @@ describe('CLI ↔ Board Settings status parity (feature A861 AC2)', () => {
             rmSync(root, { recursive: true, force: true });
         }
     }, 60_000);
+
+    test('decision status CLI follows live server env when CLI shell env differs', async () => {
+        const root = realpathSync(mkdtempSync(join(tmpdir(), 'spur-decision-env-parity-')));
+        const cwd = join(root, 'project');
+        const home = join(root, 'home');
+        mkdirSync(join(cwd, '.spur'), { recursive: true });
+        mkdirSync(home, { recursive: true });
+        writeFileSync(join(cwd, '.spur', 'config.yaml'), 'name: env-parity-fixture\n');
+        const registryFile = join(home, 'projects.json');
+        const prevCfAccount = getEnvVar('CLOUDFLARE_ACCOUNT_ID');
+        const prevCfToken = getEnvVar('CLOUDFLARE_AUTH_TOKEN');
+        setEnvVar('HOME', home);
+        setEnvVar('SPUR_PROJECTS_FILE', registryFile);
+        setEnvVar('SPUR_GLOBAL_RULES_DIR', join(home, 'rules'));
+        setEnvVar('SPUR_RULES_PATH', '');
+        removeEnvVar('CLOUDFLARE_ACCOUNT_ID');
+        removeEnvVar('CLOUDFLARE_AUTH_TOKEN');
+
+        const appRt = mockRuntime();
+        const ctx = createServerContext(appRt, {
+            cwd,
+            fs: createNodeFileSystem(cwd),
+            dbUrl: ':memory:',
+            spurConfig: null,
+        });
+        const db = await ctx.getDb();
+        const app = createApp(appRt, { fs: createNodeFileSystem(cwd), ctx });
+        const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
+        try {
+            const port = server.port ?? 0;
+            writeFileSync(
+                registryFile,
+                JSON.stringify({
+                    schema_version: 1,
+                    projects: [
+                        { name: 'env-parity-fixture', path: cwd, host: 'localhost', port, prefix: '/env-parity' },
+                    ],
+                }),
+            );
+            const apiResponse = await fetch(`http://127.0.0.1:${port}/api/project/settings/status`);
+            expect(apiResponse.status).toBe(200);
+            const apiStatus = (await apiResponse.json()) as StatusResponse;
+            const serverDecision = apiStatus.cards.find((card) => card.noun === 'decision');
+            expect(serverDecision?.details?.kind).toBe('decision');
+            if (serverDecision?.details?.kind !== 'decision') return;
+            const serverClef = serverDecision.details.makerRows.find((row) => row.name === 'clef');
+            expect(serverClef?.configured).toBe(false);
+            const serverConfiguredCount = serverDecision.details.configuredMakers ?? -1;
+
+            // Spawn CLI WITH Cloudflare creds that the live server does NOT have.
+            const cliEnv = {
+                ...getEnvVars(),
+                HOME: home,
+                PATH: [dirname(process.execPath), '/usr/bin', '/bin'].join(':'),
+                SPUR_PROJECTS_FILE: registryFile,
+                SPUR_GLOBAL_RULES_DIR: join(home, 'rules'),
+                SPUR_RULES_PATH: '',
+                CLOUDFLARE_ACCOUNT_ID: 'cf-acct-cli-only',
+                CLOUDFLARE_AUTH_TOKEN: 'cf-token-cli-only',
+            };
+            const jsonProc = Bun.spawn({
+                cmd: [process.execPath, 'run', CLI_ENTRY, 'decision', 'status', '--json', '--no-logo'],
+                cwd,
+                env: cliEnv,
+                stdout: 'pipe',
+                stderr: 'pipe',
+            });
+            const [jsonOut, jsonErr] = await Promise.all([
+                new Response(jsonProc.stdout).text(),
+                new Response(jsonProc.stderr).text(),
+            ]);
+            expect(await jsonProc.exited, jsonErr).toBe(0);
+            const payload = JSON.parse(jsonOut) as {
+                makerCapabilities: Array<{ name: string; staticConfigured: boolean }>;
+                nounStatus: NounStatus;
+            };
+            expect(payload.makerCapabilities.find((cap) => cap.name === 'clef')?.staticConfigured).toBe(false);
+            expect(payload.nounStatus.details?.kind).toBe('decision');
+            if (payload.nounStatus.details?.kind !== 'decision') return;
+            expect(payload.nounStatus.details.makerRows.find((row) => row.name === 'clef')?.configured).toBe(false);
+            expect(stripObservation(payload.nounStatus)).toEqual(stripObservation(serverDecision));
+
+            const humanProc = Bun.spawn({
+                cmd: [process.execPath, 'run', CLI_ENTRY, 'decision', 'status', '--no-logo'],
+                cwd,
+                env: cliEnv,
+                stdout: 'pipe',
+                stderr: 'pipe',
+            });
+            const [humanOut, humanErr] = await Promise.all([
+                new Response(humanProc.stdout).text(),
+                new Response(humanProc.stderr).text(),
+            ]);
+            expect(await humanProc.exited, humanErr).toBe(0);
+            expect(humanOut).toContain('clef is not statically configured');
+            expect(humanOut).toContain(
+                `${serverConfiguredCount}/${serverDecision.details.makers} built-ins statically configured`,
+            );
+            expect(humanOut).toContain('selected    1 effective maker ');
+        } finally {
+            server.stop(true);
+            await db.close?.();
+            if (prevCfAccount === undefined) removeEnvVar('CLOUDFLARE_ACCOUNT_ID');
+            else setEnvVar('CLOUDFLARE_ACCOUNT_ID', prevCfAccount);
+            if (prevCfToken === undefined) removeEnvVar('CLOUDFLARE_AUTH_TOKEN');
+            else setEnvVar('CLOUDFLARE_AUTH_TOKEN', prevCfToken);
+            rmSync(root, { recursive: true, force: true });
+        }
+    }, 60_000);
 });

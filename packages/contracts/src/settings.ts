@@ -162,7 +162,12 @@ export const decisionEvidenceSchema = z.object({
 export const decisionMakerRowSchema = z.object({
     name: z.string(),
     registered: z.boolean(),
+    /** Static prerequisites satisfied (`staticConfigured` from `DecisionMakerRegistry.configured()`), matching `spur decision status`. */
     configured: z.boolean(),
+    /** Config keys naming this maker (`decisions.maker`, `decisions.makers.<id>`). */
+    configuredBy: z.array(z.string()).optional(),
+    /** Prerequisite guidance names/notes from `DecisionService.status().makerCapabilities`. */
+    requirements: z.array(z.string()).optional(),
     serves: z.array(z.string()),
     samples: z.number().int().nonnegative().nullable(),
     acceptedRate: z.number().nullable(),
@@ -190,6 +195,8 @@ export const decisionStatusDetailsSchema = z.object({
     decisions: z.number().int().nonnegative().nullable(),
     makers: z.number().int().nonnegative().nullable(),
     configuredMakers: z.number().int().nonnegative().nullable(),
+    /** Count of makers actively serving at least one decision (`serves.length > 0`). */
+    assignedMakers: z.number().int().nonnegative().nullable().optional(),
     evidenceState: nounEvidenceStateSchema,
     evidenceWindow: z.object({ since: z.string().nullable(), basis: z.literal('retained-ledger') }).nullable(),
     makerRows: z.array(decisionMakerRowSchema),

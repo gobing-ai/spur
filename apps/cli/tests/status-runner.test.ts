@@ -35,4 +35,60 @@ describe('status-runner human rendering', () => {
         expect(text).toContain('branch=main');
         expect(text).toContain('releaseReadiness=degraded');
     });
+
+    test('renders decision static readiness, active count, and serves count', () => {
+        const decisionCard = nounStatusSchema.parse({
+            schemaVersion: 1,
+            noun: 'decision',
+            title: 'Decisions',
+            command: 'spur decision status --json',
+            scope: 'project',
+            state: 'ready',
+            summary: '2 decision(s) · 2 maker(s) · 2 configured · 1 active · evidence unavailable',
+            metrics: [],
+            details: {
+                kind: 'decision',
+                decisions: 2,
+                makers: 2,
+                configuredMakers: 2,
+                assignedMakers: 1,
+                evidenceState: 'unavailable',
+                evidenceWindow: null,
+                makerRows: [
+                    {
+                        name: 'kev-local',
+                        registered: true,
+                        configured: true,
+                        configuredBy: ['decisions.maker'],
+                        serves: ['d1', 'd2'],
+                        samples: null,
+                        acceptedRate: null,
+                        fallbackRate: null,
+                        lastSeen: null,
+                    },
+                    {
+                        name: 'fm-local',
+                        registered: true,
+                        configured: true,
+                        configuredBy: [],
+                        serves: [],
+                        samples: null,
+                        acceptedRate: null,
+                        fallbackRate: null,
+                        lastSeen: null,
+                    },
+                ],
+                decisionRows: [],
+                catalogLayers: { project: 0, registered: 0, shared: 2 },
+            },
+            remedy: null,
+            link: '/board/settings/decisions',
+            source: 'decision/decision-status-readiness.ts',
+            durationMs: 1,
+        });
+        const text = renderNounStatusHuman(decisionCard);
+        expect(text).toContain('configured=2 active=1');
+        expect(text).toContain('maker kev-local registered=true configured=true serves=2');
+        expect(text).toContain('maker fm-local registered=true configured=true samples=—');
+    });
 });
