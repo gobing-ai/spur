@@ -2,7 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { collectNounStatuses, statusProjectId } from '@gobing-ai/spur-app';
 import { nounStatusSchema, PUBLIC_STATUS_NOUNS } from '@gobing-ai/spur-contracts';
+import { createCliContext, createMigratedDbAdapter } from '../../src/context';
+import { buildProgram } from '../../src/index';
+import { collectCliNounStatus, renderNounStatusHuman } from '../../src/status-runner';
 import { runMain } from '../helpers';
 
 const NEW_NOUNS = ['builder', 'feature', 'history', 'projects', 'rule', 'task', 'workflow'] as const;
@@ -73,6 +77,90 @@ function inventory(dir: string): string[] {
 }
 
 describe('per-noun status leaves (feature O R1/R6)', () => {
+    test('registered backend supplies typed status and a foreign project falls back locally', async () => {
+        const fx = makeFixture();
+        const db = await createMigratedDbAdapter(fx.cwd, fx.env, ':memory:');
+        await db.run(
+            "INSERT INTO history_import_checkpoint (source, source_file, updated_at) VALUES ('pi', 'one.jsonl', '2026-12-18T00:00:00.000Z')",
+        );
+        const response = await collectNounStatuses({
+            cwd: fx.cwd,
+            env: fx.env,
+            safeDb: async () => db,
+            agentSpecs: async () => [{ id: 'coder', type: 'claude' }],
+            agentProcesses: async () =>
+                new Map([['coder', { status: 'running', pid: 123, session: { mode: 'persistent', id: 'session' } }]]),
+        });
+        let foreign = false;
+        const server = Bun.serve({
+            port: 0,
+            hostname: '127.0.0.1',
+            fetch: (request) => {
+                const path = new URL(request.url).pathname;
+                if (path === '/api/health') return Response.json({ ok: true });
+                if (path === '/api/project/settings/status')
+                    return Response.json({ ...response, projectId: foreign ? 'foreign' : statusProjectId(fx.cwd) });
+                return new Response('unavailable', { status: 503 });
+            },
+        });
+        try {
+            writeFileSync(
+                fx.env.SPUR_PROJECTS_FILE ?? '',
+                JSON.stringify({
+                    schema_version: 1,
+                    projects: [{ name: 'fixture', path: fx.cwd, host: 'localhost', port: server.port }],
+                }),
+            );
+            const output = { write: () => {}, error: () => {} };
+            const ctx = createCliContext({ cwd: fx.cwd, env: fx.env, output, db });
+            for (const card of response.cards) {
+                expect(await collectCliNounStatus(ctx, card.noun as (typeof PUBLIC_STATUS_NOUNS)[number])).toEqual(
+                    card,
+                );
+                expect(renderNounStatusHuman(card)).toContain(card.title);
+            }
+            foreign = true;
+            const fallback = await collectCliNounStatus(ctx, 'agent');
+            expect(fallback.details).toMatchObject({ kind: 'agent', observed: 'unavailable' });
+            const history = await collectCliNounStatus(ctx, 'history');
+            expect(history.details).toMatchObject({ kind: 'history', evidenceState: 'available' });
+            const projects = await collectCliNounStatus(ctx, 'projects');
+            expect(renderNounStatusHuman(projects)).toContain('selected fixture');
+        } finally {
+            server.stop(true);
+            await db.close?.();
+            fx.cleanup();
+        }
+    });
+
+    test('status commands report an output transport failure with a nonzero exit', async () => {
+        const fx = makeFixture();
+        try {
+            for (const noun of NEW_NOUNS) {
+                let code = 0;
+                const errors: string[] = [];
+                const output = {
+                    write: () => {
+                        throw new Error('output closed');
+                    },
+                    error: (message: string) => errors.push(message),
+                };
+                const ctx = createCliContext({
+                    cwd: fx.cwd,
+                    env: fx.env,
+                    output,
+                    setExitCode: (value) => {
+                        code = value;
+                    },
+                });
+                await buildProgram(ctx, output).parseAsync([noun, 'status'], { from: 'user' });
+                expect(code).toBe(1);
+                expect(errors).toContain('output closed');
+            }
+        } finally {
+            fx.cleanup();
+        }
+    });
     test('every new noun answers human, raw JSON and envelope output without mutating the workspace or creating a DB', async () => {
         const fx = makeFixture();
         try {

@@ -4,7 +4,7 @@ name: "Settings feedback: restore syntax-highlighted Config and refine General, 
 status: done
 template: feature-impl
 created_at: 2026-12-19T07:41:03.561Z
-updated_at: "2026-12-20T00:43:13.175Z"
+updated_at: "2026-12-20T01:02:50.506Z"
 feature_id: A86
 
 ac_altitude: task-local
@@ -133,7 +133,7 @@ Acceptance scope: AC1–AC9.
 | R6 | MET | `apps/web/src/modules/settings/GeneralView.tsx:140`, `apps/web/src/modules/settings/ConfigView.tsx:118`, `apps/web/src/modules/settings/StatusView.tsx:550`, `apps/web/src/modules/settings/DecisionsView.tsx:127`; browser request-count assertions exit 0. |
 | R7 | MET | `apps/web/src/modules/settings/DecisionsView.tsx:174`, `apps/web/tests/settings-tabs.heavy.test.ts:430-462` selection, tooltip, detail and refresh; browser exit 0. |
 | R8 | MET | `apps/web/src/modules/settings/AgentsView.tsx:408-498`, `apps/web/tests/settings-tabs.heavy.test.ts:467-482`, `apps/web/tests/modules/settings/agents-view.test.ts:227`; web suite exit 0. |
-| R9 | MET | `apps/web/tests/settings-tabs.heavy.test.ts:24` real browser exit 0; workspace artifact `.spur/run/1630-build/settings-tabs.json` line 2 pass true, zero leaks, console errors and failed requests. |
+| R9 | MET | `apps/web/tests/settings-tabs.heavy.test.ts:24` real browser exit 0; workspace artifact `.spur/run/1630-build/settings-tabs.json` line 2 pass true, zero leaks, console errors and failed requests. Feature A86 verification PASS via same-tree reuse of full 13-stage run, workspace artifact `.spur/run/1630-feature-verification.json` line 7. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|

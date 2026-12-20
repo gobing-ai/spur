@@ -4,7 +4,7 @@ name: Per-noun status collectors and dedicated Settings status cards
 status: done
 template: feature-impl
 created_at: 2026-12-19T07:41:03.914Z
-updated_at: "2026-12-20T00:43:13.533Z"
+updated_at: "2026-12-20T01:02:39.909Z"
 feature_id: O
 
 priority: P2
@@ -161,14 +161,14 @@ Non-goals: new top-level nouns, CLI child-process scraping, mutating or remote s
 | R3 | MET | `apps/web/tests/settings-tabs.heavy.test.ts:314-428`; ten cards, details, links, inspection and badge; web suite exit 0. |
 | R4 | MET | `packages/app/tests/settings/noun-status.test.ts:109-169`, `packages/app/tests/settings/noun-status.test.ts:278-417`; typed reports, remote unknown regression, history, agent, Git and catalog fixtures; app suite exit 0. |
 | R5 | MET | `packages/app/tests/settings/noun-status.test.ts:194-302`, `apps/server/tests/modules/settings/handlers.test.ts:227`, `apps/web/tests/modules/settings/status-view.test.tsx:37-74`; timeout, unavailable, redaction, no DB creation, attention and shared refresh; all exit 0. |
-| R6 | MET | `apps/cli/tests/commands/noun-status.test.ts:76`, `apps/server/tests/modules/settings/status-parity.test.ts:33`, `apps/web/tests/settings-tabs.heavy.test.ts:24`; CLI, server, app, web and plugin parity exit 0 (61, 12, 23, 10, 140 pass respectively). Workspace artifact `.spur/run/1631-build/settings-status.json` line 2 pass true. |
+| R6 | MET | `apps/cli/tests/commands/noun-status.test.ts:76`, `apps/server/tests/modules/settings/status-parity.test.ts:33`, `apps/web/tests/settings-tabs.heavy.test.ts:24`; CLI, server, app, web and plugin parity exit 0 (61, 12, 23, 10, 140 pass respectively). Workspace artifact `.spur/run/1631-build/settings-status.json` line 2 pass true. Final `spur feature check O --verify --json` PASS, 14,813 regular tests, 64 repo-wide, 184 heavy tests (1 skip); receipt `.spur/run/1631-feature-verification.json` line 7. Fixed missing help flags (`docs/help/cmd_builder.md:324` and companion pages), remote liveness, and coverage via `apps/cli/tests/commands/noun-status.test.ts:82`, `apps/server/tests/modules/settings/handlers.test.ts:227`, `packages/app/tests/settings/noun-status.test.ts:109`; all per-file thresholds met. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
 | AC1 | MET | test | `apps/cli/tests/commands/status-command-tree.test.ts:29`, `apps/cli/tests/commands/noun-status.test.ts:76-168`; exit 0. |
 | AC2 | MET | test | `apps/server/tests/modules/settings/status-parity.test.ts:33`, `apps/web/tests/settings-tabs.heavy.test.ts:314-428`; exit 0. |
 | AC3 | MET | test | `packages/app/tests/settings/noun-status.test.ts:194-302`, `apps/web/tests/modules/settings/status-view.test.tsx:37-74`; exit 0. |
-| AC4 | MET | command | cd plugins/sp && bun test --timeout 20000 tests/cli-surface-parity.test.ts tests/command-flag-parity.test.ts tests/help-docs-parity.test.ts (exit 0, 140 pass); browser and CLI/server/app suites exit 0. |
+| AC4 | MET | command | cd plugins/sp && bun test --timeout 20000 tests/cli-surface-parity.test.ts tests/command-flag-parity.test.ts tests/help-docs-parity.test.ts (exit 0, 140 pass); browser and CLI/server/app suites exit 0. Final feature O full 13-stage verification PASS: workspace artifact `.spur/run/1631-feature-verification.json` line 7. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

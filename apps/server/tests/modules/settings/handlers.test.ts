@@ -224,6 +224,41 @@ describe('settings status cards (feature O)', () => {
         }
     });
 
+    test('an existing unreadable database and failed supervisor preserve unavailable evidence', async () => {
+        const fx = freshProject();
+        const databaseTarget = join(fx.project, 'unreadable.db');
+        writeFileSync(databaseTarget, 'invalid sqlite');
+        try {
+            const handlers = createSettingsHandlers({
+                cwd: fx.project,
+                fs: createNodeFileSystem(fx.project),
+                databaseTarget,
+                getDb: async () => {
+                    throw new Error('database unavailable');
+                },
+                fleet: () => ({ listAgentSpecs: async () => [{ id: 'coder', type: 'claude' }] }),
+                supervisor: () => ({
+                    list: () => {
+                        throw new Error('supervisor unavailable');
+                    },
+                }),
+            } as unknown as ServerContext);
+            const response = (await rawHandler(handlers, 'status')({})) as {
+                cards: Array<{ noun: string; details?: unknown }>;
+                partial: boolean;
+            };
+            expect(response.partial).toBe(true);
+            expect(response.cards.find((card) => card.noun === 'agent')?.details).toMatchObject({
+                observed: 'unavailable',
+            });
+            expect(response.cards.find((card) => card.noun === 'history')?.details).toMatchObject({
+                evidenceState: 'unavailable',
+            });
+        } finally {
+            rmSync(fx.root, { recursive: true, force: true });
+        }
+    });
+
     test('a missing database file is neither opened nor created by the default status read', async () => {
         const fx = freshProject();
         try {
@@ -269,6 +304,8 @@ describe('settings status cards (feature O)', () => {
                 reloadAgentConfig: async () => null,
                 databaseTarget: ':memory:',
                 getDb: async () => db,
+                fleet: () => ({ listAgentSpecs: async () => [{ id: 'coder', type: 'claude' }] }),
+                supervisor: () => ({ list: () => [{ agentId: 'coder', status: 'running', pid: 123 }] }),
             } as unknown as ServerContext);
             const response = (await rawHandler(handlers, 'status')({})) as {
                 cards: Array<{ noun: string; state: string; details?: Record<string, unknown> }>;
@@ -282,6 +319,10 @@ describe('settings status cards (feature O)', () => {
             });
             const decision = response.cards.find((card) => card.noun === 'decision');
             expect(decision?.details).toMatchObject({ kind: 'decision', evidenceState: 'available' });
+            expect(response.cards.find((card) => card.noun === 'agent')?.details).toMatchObject({
+                observed: 'available',
+                running: 1,
+            });
         } finally {
             await db.close?.();
             rmSync(fx.root, { recursive: true, force: true });

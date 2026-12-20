@@ -106,6 +106,19 @@ function never<T>(): Promise<T> {
 }
 
 describe('collectNounStatuses (feature O)', () => {
+    test('invalid planning config reports errors instead of default folder counts', async () => {
+        const { cwd, env, cleanup } = fixture();
+        try {
+            const ctx = baseContext(cwd, env, { configError: 'invalid planning configuration' });
+            for (const noun of ['feature', 'task'] as const) {
+                const card = await collectNounStatus(ctx, noun);
+                expect(card.state).toBe('error');
+                expect(card.details).toBeUndefined();
+            }
+        } finally {
+            cleanup();
+        }
+    });
     test('returns exactly ten typed cards in CLI-help noun order with noun-specific details', async () => {
         const { cwd, env, cleanup } = fixture();
         const db = await createMigratedDb(':memory:');
@@ -416,6 +429,26 @@ describe('collectNounStatuses (feature O)', () => {
 });
 
 describe('collectLegacySelfNounStatuses (legacy self status layout)', () => {
+    test('default readers and failed readers preserve a truthful legacy report', async () => {
+        const { cwd, env, cleanup } = fixture();
+        try {
+            const defaults = await collectLegacySelfNounStatuses({ cwd, env });
+            expect(defaults.map((card) => card.noun)).toContain('agent');
+            const failed = async () => {
+                throw new Error('reader unavailable');
+            };
+            const cards = await collectLegacySelfNounStatuses({
+                cwd,
+                env,
+                selfStatus: failed,
+                agentSpecs: failed,
+                decisionReadiness: failed,
+            });
+            expect(cards.map((card) => card.state)).toEqual(['unavailable', 'unavailable', 'unavailable']);
+        } finally {
+            cleanup();
+        }
+    });
     test('keeps the old self.* subsection envelopes plus agent and decision cards', async () => {
         const cards = await collectLegacySelfNounStatuses({
             cwd: '/tmp/project',
