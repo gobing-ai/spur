@@ -32,7 +32,7 @@
   <!-- src: config/test-lanes.json:230 · confidence: HIGH -->
 - refine task 1631 per-noun status collectors spec (2bab6da4c7)
 - scope per-noun status acceptance criteria for remaining CLI nouns (fe20a872d0)
-  <!-- src: docs/features/O_per-noun-status-verbs-for-remaining-cli-nouns.md:29 · confidence: HIGH -->
+  <!-- src: docs/features/A861_per-noun-status-verbs-for-remaining-cli-nouns.md:29 · confidence: HIGH -->
 
 ## [0.4.71] - 2026-12-18
 

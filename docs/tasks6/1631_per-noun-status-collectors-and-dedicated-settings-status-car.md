@@ -4,7 +4,7 @@ name: Per-noun status collectors and dedicated Settings status cards
 status: done
 template: feature-impl
 created_at: 2026-12-19T07:41:03.914Z
-updated_at: "2026-12-20T01:03:58.520Z"
+updated_at: "2026-12-20T01:42:21.141Z"
 feature_id: A861
 
 priority: P2
@@ -18,9 +18,9 @@ done_reason: unforced close
 
 ### Background
 
-Feature O implements the seven missing status verbs and replaces Settings' read-side status aggregation after task 1630. User explicitly authorized the additional public leaf verbs in first-round Settings feedback. `spur --help --no-logo` lists ten public nouns; the existing command-tree test (`apps/cli/tests/commands/status-command-tree.test.ts:29`) pins only agent/decision/self status. The UI currently renders uniform cards including `self.*` sections via `packages/app/src/settings/noun-status.ts:187`, `apps/web/src/modules/settings/StatusView.tsx:47` and `apps/server/src/modules/settings/index.ts:79`.
+Feature A861 (formerly O) implements the seven missing status verbs and replaces Settings' read-side status aggregation after task 1630. User explicitly authorized the additional public leaf verbs in first-round Settings feedback. `spur --help --no-logo` lists ten public nouns; the original command-tree test (`apps/cli/tests/commands/status-command-tree.test.ts:29`) pinned only agent/decision/self status. At refinement the UI rendered uniform cards including `self.*` sections via `packages/app/src/settings/noun-status.ts:187`, `apps/web/src/modules/settings/StatusView.tsx:47` and `apps/server/src/modules/settings/index.ts:79`.
 
-**Refine corrections (2026-12-18)**
+**Historical refinement corrections (2026-12-18; completed, see Testing)**
 - CLI compatibility: self currently returns legacy aggregate fields and `nounStatuses` containing `self.*`, agent returns `agents` + `nounStatus`, decision returns the existing status/readiness overlay + `nounStatus` and supports explicit reliability/probe flags. Add the consolidated self `nounStatus`; separate the old self projection from the new ten-card collector. Preserve old flags, JSON keys and documented exit behavior.
 - Read-only boundary: `apps/cli/src/index.ts:92` has a boot-free `status` mode. Normal CLI boot calls migrated DB creation; even `packages/domain/src/db.ts:97` `openExistingDb` may create a missing file and installed ts-db 0.9.5 opens with WAL pragmas. Use boot-free status and existing live read-only Board status for DB-dependent evidence, never a mutating opener from the new default status path. Offline ledger facts are unavailable; catalog/file facts remain usable. Explicit legacy decision probe/reliability behavior is retained.
 - Task totals: `TaskQueryOps.list` reads one folder, `resolvePlanningFolders` can fall back on invalid config. Enumerate all configured folders explicitly, deduplicate WBS and distinguish missing/unreadable from empty. `FeatureService.list` accepts ENOENT as empty and returns string status; use existence and canonical enums. No hard-coded status buckets.
@@ -28,7 +28,7 @@ Feature O implements the seven missing status verbs and replaces Settings' read-
 - Decision's pure `decisionStatusReadiness(status, groups)` maps absent evidence to zero counts, so missing ledger must be labelled unavailable, not zero reliability. Keep catalog and maker facts even if retained evidence is inaccessible.
 - Rule list has layered file/preset inventory; trace requires a DB. Workflow list includes `source`, `valid`, error/version; run facts require an existing read context. Builder's topology can enrich PR remotely, so bound local Git reads and never call `--pr` for status. History must use bounded checkpoint/read-side summary, not refresh/rebuild marts.
 - `NounStatus` v1 is an existing DTO with string metrics, `StatusResponse.cards` and `partial`; extend additively with typed noun details, maintain the existing route. Shell counts only degraded/missing/error today; include unavailable in attention state and refresh shell count from the same response.
-- 1630 is WIP and owns DB target and shared UI/refresh. 1631 depends on 1630 to avoid co-editing Settings surfaces and consume actual target metadata. No other WIP task or worktree was detected during refinement.
+- At refinement 1630 was WIP and owned DB target and shared UI/refresh. 1631 depends on 1630 to avoid co-editing Settings surfaces and consume actual target metadata. No other WIP task or worktree was detected during refinement.
 
 - Environment verified: running Bun 1.4.3 matches `package.json:25`; installed ts-db 0.9.5 matches `package.json:34` and `bun.lock:226`. No toolchain or dependency change required.
 
@@ -64,7 +64,7 @@ Verification detail for the linked feature scenarios:
 - Closed: source of truth is app-level projection. Retained ledger facts require safely available evidence; prefer current live registered backend when CLI lacks a safe read adapter, and degrade explicitly when offline rather than opening/migrating SQLite.
 - Closed: legacy `self status --json` subsection envelopes stay in `nounStatuses`; additive `nounStatus` provides one consolidated self card. Agent legacy `agents` and decision status/probe/reliability fields remain present. Default Board collection never performs those explicit probes.
 - Closed: one dedicated card per CLI noun, no separate MCP/A2A card (protocols belong in General/Self). Stable CLI-help order and existing route/URL ids; unavailable is attention-worthy, valid empty is not.
-- Closed: task 1630 supplies stable Settings layout, accessible refresh and resolved server DB target; ordered execution avoids overlapping writes. Feature O remains owner of status expansion.
+- Closed: task 1630 supplies stable Settings layout, accessible refresh and resolved server DB target; ordered execution avoids overlapping writes. Feature A861 (formerly O) remains owner of status expansion.
 
 ### Design
 
@@ -100,7 +100,7 @@ All counts are nonnegative numbers or null when unavailable; canonical status di
 
 - Test-first: `apps/cli/tests/commands/status-command-tree.test.ts` currently expects three leaves; change expectation to exact tuple (source registration). Extend `apps/cli/tests/commands/self/noun-status-parity.test.ts`, `agent/status.test.ts`, decision/status tests; add source-local new-status fixture covering all seven new default paths, raw/enveloped JSON, no DB creation and stable CLI/API parity. For CLI offline versus online, compare within same evidence availability and assert explicit unavailable for offline ledger.
 - `packages/app/tests/settings/noun-status.test.ts` currently expects old self.* cards; retain legacy test separately and assert new collector tuple, per-noun details, one hung/failed reader, empty vs missing, secret sanitization. Use real temp config/corpus and Git/registry fixtures and injected existing DB for query evidence, not mocks of the mapping under test. `apps/server/tests/modules/settings/handlers.test.ts` exercises actual read route and existing/missing DB target from 1630. `apps/web/tests/modules/settings/status-view.test.tsx` and existing heavy Settings E2E prove actual rendered detail, refresh, badge and inspect. Artifact `.spur/run/1631-build/settings-status.json` plus screenshots of ten cards.
-- Update `plugins/sp/skills/spur-cli/references/{agent,builder,decision,features,history,projects,rules,self,tasks,workflows}.md` and owning subreferences as live CLI inventory requires, plus `docs/design/board-settings-tabview.md`, `docs/design/concrete-spur-self.md`, CLI status command surface and JSON envelope inventories. Run existing `plugins/sp/tests/{cli-surface-parity,command-flag-parity,help-docs-parity}.test.ts`, `apps/cli/tests/{spur-cli-parity,json-envelope-inventory,shared-option-parity,boot-free-route}.test.ts` and gate. Update generated contract artifacts via existing generator only if checker requires. After CLI source changes `bun link` in apps/cli and `bun run --filter @gobing-ai/spur build:bundle` per AGENTS; source CLI test provenance first. Feature O full `spur feature check O --verify` only when task is done.
+- Update `plugins/sp/skills/spur-cli/references/{agent,builder,decision,features,history,projects,rules,self,tasks,workflows}.md` and owning subreferences as live CLI inventory requires, plus `docs/design/board-settings-tabview.md`, `docs/design/concrete-spur-self.md`, CLI status command surface and JSON envelope inventories. Run existing `plugins/sp/tests/{cli-surface-parity,command-flag-parity,help-docs-parity}.test.ts`, `apps/cli/tests/{spur-cli-parity,json-envelope-inventory,shared-option-parity,boot-free-route}.test.ts` and gate. Update generated contract artifacts via existing generator only if checker requires. After CLI source changes `bun link` in apps/cli and `bun run --filter @gobing-ai/spur build:bundle` per AGENTS; source CLI test provenance first. Feature A861 full `spur feature check A861 --verify` only when task is done.
 
 ### Plan
 
@@ -110,7 +110,7 @@ All counts are nonnegative numbers or null when unavailable; canonical status di
 - [x] Refine agent and decision read projections plus self consolidated report; add history checkpoint reader and optional rule/workflow ledger facts through safe existing context. Preserve legacy CLI keys and explicitly distinguish unavailable evidence (R4–R5).
 - [x] Wire seven boot-free CLI leaves, human and raw/enveloped JSON, existing three default status paths and compatibility flags. Read existing live project status procedure only when identified, otherwise offline truth; no eager boot or DB opener. Test every noun with DB absent and compare CLI/API (R1–R2, R6).
 - [x] Wire existing Settings handler to the same app collectors with resolved config and safe DB availability. Implement ten explicit detail renderers over existing shared frame; update shell attention and refresh response path (R2–R3, R5).
-- [ ] Update command references, design contracts, parity inventories and generated artifacts via owners. Run focused workspace checks, heavy real-browser proof and full per-task gate. Record evidence and verify PASS; relink/build CLI locally; feature O verification pass when task done (R6).
+- [x] Update CLI references, design contracts, parity inventories and generated artifacts; execute focused and full gates and heavy browser proof; record PASS, relink/build the CLI, and verify feature A861 (formerly O) through strict completion (R6).
 
 ### Solution
 
@@ -161,24 +161,24 @@ Non-goals: new top-level nouns, CLI child-process scraping, mutating or remote s
 | R3 | MET | `apps/web/tests/settings-tabs.heavy.test.ts:314-428`; ten cards, details, links, inspection and badge; web suite exit 0. |
 | R4 | MET | `packages/app/tests/settings/noun-status.test.ts:109-169`, `packages/app/tests/settings/noun-status.test.ts:278-417`; typed reports, remote unknown regression, history, agent, Git and catalog fixtures; app suite exit 0. |
 | R5 | MET | `packages/app/tests/settings/noun-status.test.ts:194-302`, `apps/server/tests/modules/settings/handlers.test.ts:227`, `apps/web/tests/modules/settings/status-view.test.tsx:37-74`; timeout, unavailable, redaction, no DB creation, attention and shared refresh; all exit 0. |
-| R6 | MET | `apps/cli/tests/commands/noun-status.test.ts:76`, `apps/server/tests/modules/settings/status-parity.test.ts:33`, `apps/web/tests/settings-tabs.heavy.test.ts:24`; CLI, server, app, web and plugin parity exit 0 (61, 12, 23, 10, 140 pass respectively). Workspace artifact `.spur/run/1631-build/settings-status.json` line 2 pass true. Final `spur feature check O --verify --json` PASS, 14,813 regular tests, 64 repo-wide, 184 heavy tests (1 skip); receipt `.spur/run/1631-feature-verification.json` line 7. Fixed missing help flags (`docs/help/cmd_builder.md:324` and companion pages), remote liveness, and coverage via `apps/cli/tests/commands/noun-status.test.ts:82`, `apps/server/tests/modules/settings/handlers.test.ts:227`, `packages/app/tests/settings/noun-status.test.ts:109`; all per-file thresholds met. |
+| R6 | MET | `apps/cli/tests/commands/noun-status.test.ts:76`, `apps/server/tests/modules/settings/status-parity.test.ts:33`, `apps/web/tests/settings-tabs.heavy.test.ts:24`; CLI, server, app, web and plugin parity exit 0 (61, 12, 23, 10, 140 pass respectively). Workspace artifact `.spur/run/1631-build/settings-status.json` line 2 pass true. Final `spur feature check A861 --verify --json` PASS, 14,813 regular tests, 64 repo-wide, 184 heavy tests (1 skip); receipt `.spur/run/1631-feature-verification.json` line 7. Fixed missing help flags (`docs/help/cmd_builder.md:324` and companion pages), remote liveness, and coverage via `apps/cli/tests/commands/noun-status.test.ts:82`, `apps/server/tests/modules/settings/handlers.test.ts:227`, `packages/app/tests/settings/noun-status.test.ts:109`; all per-file thresholds met. Local CLI `bun link` and `bun run --filter @gobing-ai/spur build:bundle` both exit 0. Reparented feature A861 strict completion PASS, including corrected changelog anchor at `CHANGELOG.md:35`. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
 | AC1 | MET | test | `apps/cli/tests/commands/status-command-tree.test.ts:29`, `apps/cli/tests/commands/noun-status.test.ts:76-168`; exit 0. |
 | AC2 | MET | test | `apps/server/tests/modules/settings/status-parity.test.ts:33`, `apps/web/tests/settings-tabs.heavy.test.ts:314-428`; exit 0. |
 | AC3 | MET | test | `packages/app/tests/settings/noun-status.test.ts:194-302`, `apps/web/tests/modules/settings/status-view.test.tsx:37-74`; exit 0. |
-| AC4 | MET | command | cd plugins/sp && bun test --timeout 20000 tests/cli-surface-parity.test.ts tests/command-flag-parity.test.ts tests/help-docs-parity.test.ts (exit 0, 140 pass); browser and CLI/server/app suites exit 0. Final feature O full 13-stage verification PASS: workspace artifact `.spur/run/1631-feature-verification.json` line 7. |
+| AC4 | MET | command | cd plugins/sp && bun test --timeout 20000 tests/cli-surface-parity.test.ts tests/command-flag-parity.test.ts tests/help-docs-parity.test.ts (exit 0, 140 pass); browser and CLI/server/app suites exit 0. Final feature A861 full 13-stage verification PASS: workspace artifact `.spur/run/1631-feature-verification.json` line 7. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 | Severity | File | Finding | Recommendation |
 | --- | --- | --- | --- |
-| P4 | `packages/app/src/settings/noun-status.ts` | The projects card's \`selected.state\` contract has no unknown literal, so an unprobed remote selected entry is reported as \`unreachable\`. | Leave unless a future contract version adds an explicit unknown state. |
+| P4 | `packages/app/src/settings/noun-status.ts` | Resolved: unprobed remote liveness is `unknown`; aggregate running count is null and the response is partial/degraded when liveness is unavailable. | Regression covered by `packages/app/tests/settings/noun-status.test.ts:291`. |
 | P4 | `packages/app/src/settings/noun-status.ts` | The ten collectors live in one large module (~1500 lines). | Acceptable for one cohesive report owner; split per noun if it keeps growing. |
 
-Functional review: AC1–AC4 met for task scope. CLI and Board share one typed app collector; all ten public nouns expose boot-free read-only status leaves with truthful unavailable/empty/missing states and bounded 5 s collection. The Board renders ten explicit detail renderers with valid existing routes, unavailable attention and a shared refresh response that updates the shell badge. Default status commands never create or migrate the database, and credentials are redacted at both boundaries. Reference inventories, matrix, help docs and design satellites are updated; CLI/server/browser/plugin parity checks and the changed-scope gate PASS. The full feature gate remains deferred by the pipeline configuration. No P1–P3 findings.
+Functional review: AC1–AC4 met for task scope. CLI and Board share one typed app collector; all ten public nouns expose boot-free read-only status leaves with truthful unavailable/empty/missing states and bounded 5 s collection. The Board renders ten explicit detail renderers with valid existing routes, unavailable attention and a shared refresh response that updates the shell badge. Default status commands never create or migrate the database, and credentials are redacted at both boundaries. Reference inventories, matrix, help docs and design satellites are updated; CLI/server/browser/plugin parity checks and the changed-scope gate PASS. The full feature gate and strict completion check passed on the current tree. No P1–P3 findings.
 
 ### References
 

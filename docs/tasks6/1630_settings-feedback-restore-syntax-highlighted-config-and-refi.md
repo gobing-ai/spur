@@ -4,7 +4,7 @@ name: "Settings feedback: restore syntax-highlighted Config and refine General, 
 status: done
 template: feature-impl
 created_at: 2026-12-19T07:41:03.561Z
-updated_at: "2026-12-20T01:02:50.506Z"
+updated_at: "2026-12-20T01:42:19.522Z"
 feature_id: A86
 
 ac_altitude: task-local
@@ -18,11 +18,11 @@ done_reason: unforced close
 
 ### Background
 
-First-round Settings feedback for A86, following the original tabview refactor. The operator requested General runtime and path visibility, safe environment values, Config restoration from `@gobing-ai/spur-v0.4.70`, icon refresh, Decision navigation/detail and Fleet ordering. The 10-noun Status redesign belongs to feature O/task 1631.
+First-round Settings feedback for A86, following the original tabview refactor. The operator requested General runtime and path visibility, safe environment values, Config restoration from `@gobing-ai/spur-v0.4.70`, icon refresh, Decision navigation/detail and Fleet ordering. The 10-noun Status redesign belongs to feature A861 (formerly O)/task 1631.
 
-Implemented baseline: commit `1846e00131` plus current working-tree corrections. The existing six-tab browser receipt `.spur/run/1630-build/settings-tabs.json` passed; run `d81e041b-9859-4b82-8fda-be64747a1e6f` reached review PASS and paused for operator completion approval. WIP remains WIP. This refinement corrects the spec and identifies remaining proof/fix work; the earlier verdict is preserved as historical evidence, and must be revalidated against the amended criteria before approval.
+Historical implementation baseline at refinement: commit `1846e00131` plus subsequent corrections. The existing six-tab browser receipt `.spur/run/1630-build/settings-tabs.json` passed; run `d81e041b-9859-4b82-8fda-be64747a1e6f` reached review PASS and paused for operator completion approval. At that point the task was WIP awaiting revalidation against the amended criteria. The subsequent unforced completion and fresh PASS evidence supersede the paused run.
 
-**Refine corrections (2026-12-18)**
+**Historical refinement corrections (2026-12-18; completed, see Testing)**
 - R1/R2/R6/R7/R8: tab order, YAML-only Config, refresh icons, Decision layer navigation and Fleet order are present in the current tree. Retain their original requirements and completed Plan entries because this is an implemented WIP task with traceability evidence, not a backlog defect filing.
 - R3: `collectRuntime` uses the backend process start time; General consumes existing Integrations status/counter `since` for the gateway. An enabled protocol and configured auth do not prove an independent live protocol handshake. AC3 now precisely distinguishes boot configuration, auth readiness and observed gateway health; show unavailable when its health cannot be read.
 - R4: `createServerContext` resolves `options.dbUrl` internally (`apps/server/src/context.ts:439`), but `collectPaths` derives the DB path from env/default (`packages/app/src/settings/general-info.ts:244`). An explicit server override or `:memory:` can be shown as an incorrect filesystem path. Thread the actual database target from context; show non-file targets as runtime facts. Status subsection path duplication is owned by 1631, not this task.
@@ -66,7 +66,11 @@ Implemented baseline: commit `1846e00131` plus current working-tree corrections.
 - Closed: gateway start is the observed counter `since`; backend start is process uptime. Protocol enablement and configured auth are reported as such; no extra active handshake is needed.
 - Closed: use the actual server database target; only filesystem paths get an existence indicator. Explicit server target wins env/default. Never display credential-bearing URLs.
 - Closed: 1631 owns removal of separate self-section cards and all new status verbs. Task 1630 owns existing shared refresh behavior only. Sequencing: 1630 completion before 1631 implementation.
-- Pending operator completion approval for run d81e041b-9859-4b82-8fda-be64747a1e6f; after refinement the amended spec and corrective evidence must be verified before approval. No deployment authorization is inferred.
+- Historical: run d81e041b-9859-4b82-8fda-be64747a1e6f paused for approval before amended criteria were revalidated. Superseded by the later unforced completion and PASS evidence.
+
+#### Q&A entry — 2026-12-20T01:16:52.030Z
+
+- Closed: the earlier pending approval entry concerned the superseded 2026-12-19 run. The task subsequently reached `done` through an unforced lifecycle close and fresh verification; the operator's current request explicitly authorizes completing the remaining close-out checks.
 
 ### Design
 
@@ -87,7 +91,7 @@ Implemented baseline: commit `1846e00131` plus current working-tree corrections.
 - [x] Update owning Settings design and run focused workspace tests and six-tab browser proof (baseline artifact).
 - [x] Add failing server/app fixture for explicit DB target, default and in-memory; wire actual `databaseTarget` and assert no fictitious or credential-bearing path (R4).
 - [x] Extend controlled E2E fixtures to exercise both YAML selections, gateway timing/standalone availability, exact env headers and safe references/config-selected secret, refresh interactions, populated/unavailable fleet and existing selection behavior (R2–R3, R5–R9). Use actual server route and read-only gateway inputs; no live deployment.
-- [ ] Re-run focused workspace tests, real-browser artifact and task gate against the revised tree. Re-derive verify verdict through the supported task pipeline so previous PASS is not used as proof of amended criteria. Obtain operator completion approval and preserve WIP until it passes.
+- [x] Re-run focused workspace tests, real-browser proof, and task and feature gates against the revised tree. Record fresh PASS, confirm unforced completion, and refresh A86 strict completion evidence.
 
 ### Solution
 
@@ -133,7 +137,7 @@ Acceptance scope: AC1–AC9.
 | R6 | MET | `apps/web/src/modules/settings/GeneralView.tsx:140`, `apps/web/src/modules/settings/ConfigView.tsx:118`, `apps/web/src/modules/settings/StatusView.tsx:550`, `apps/web/src/modules/settings/DecisionsView.tsx:127`; browser request-count assertions exit 0. |
 | R7 | MET | `apps/web/src/modules/settings/DecisionsView.tsx:174`, `apps/web/tests/settings-tabs.heavy.test.ts:430-462` selection, tooltip, detail and refresh; browser exit 0. |
 | R8 | MET | `apps/web/src/modules/settings/AgentsView.tsx:408-498`, `apps/web/tests/settings-tabs.heavy.test.ts:467-482`, `apps/web/tests/modules/settings/agents-view.test.ts:227`; web suite exit 0. |
-| R9 | MET | `apps/web/tests/settings-tabs.heavy.test.ts:24` real browser exit 0; workspace artifact `.spur/run/1630-build/settings-tabs.json` line 2 pass true, zero leaks, console errors and failed requests. Feature A86 verification PASS via same-tree reuse of full 13-stage run, workspace artifact `.spur/run/1630-feature-verification.json` line 7. |
+| R9 | MET | `apps/web/tests/settings-tabs.heavy.test.ts:24` real browser exit 0; workspace artifact `.spur/run/1630-build/settings-tabs.json` line 2 pass true, zero leaks, console errors and failed requests. Feature A86 verification PASS via same-tree reuse of fresh A861 full 13-stage run, workspace artifact `.spur/run/1630-feature-verification.json` line 7. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
@@ -154,7 +158,7 @@ Acceptance scope: AC1–AC9.
 | --- | --- | --- | --- |
 | P4 | `packages/app/src/settings/general-info.ts:216` | A `file:` database URL is reported as the `file (non-file)` kind instead of a resolved path. | Acceptable safe display; only extend if file-URL configurations become supported. |
 
-Functional review: AC1–AC9 met. The database target now comes from the server context (explicit override, env/default fallback, `:memory:` and non-file kinds) with no invented or credential-bearing paths. Environment tables keep Name/Description/Value and hide configured credentials, including a registered non-secret-looking variable selected by config. General, Config, Status and Decisions refresh controls were exercised in the real browser; served gateway timing, populated fleet, both YAML targets and selection retention after refresh are proven. Changed-scope gate PASS; the full feature gate remains deferred by the pipeline configuration. No P1–P3 findings.
+Functional review: AC1–AC9 met. The database target now comes from the server context (explicit override, env/default fallback, `:memory:` and non-file kinds) with no invented or credential-bearing paths. Environment tables keep Name/Description/Value and hide configured credentials, including a registered non-secret-looking variable selected by config. General, Config, Status and Decisions refresh controls were exercised in the real browser; served gateway timing, populated fleet, both YAML targets and selection retention after refresh are proven. Changed-scope gate PASS; the full feature gate and strict completion check passed on the current tree. No P1–P3 findings.
 
 ### References
 
