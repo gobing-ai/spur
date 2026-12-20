@@ -2,11 +2,11 @@
 schema_version: 1
 id: "D69"
 name: "Persisted GitHub Actions diagnosis, repair and SHA-bound verification workflow"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-20T18:16:22.971Z"
-updated_at: "2026-12-20T19:16:09.194Z"
+updated_at: "2026-12-20T20:31:30.436Z"
 ---
 
 # D69: Persisted GitHub Actions diagnosis, repair and SHA-bound verification workflow
@@ -79,9 +79,12 @@ Feature: Persisted GitHub Actions diagnosis, repair and SHA-bound verification w
 | 1648 | Refine dev-fixgha command and diagnostic repair skill | todo |
 | 1649 | Certify CI repair workflow with isolated Git and gh fixtures | todo |
 | 1647 | Compose persisted CI repair workflow with SHA-bound confirmation | todo |
-| 1646 | Freeze CI repair scope, run identity and permission contracts | todo |
+| 1646 | Freeze CI repair scope, run identity and permission contracts | done |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-20T20:31:30.436Z backlog → active (system)
+
