@@ -1,0 +1,286 @@
+# Standalone fixall workflow — workflow-owned quality-gate remediation (feature D68, task 1643).
+# YAML over the existing dual-workflow engine; one narrow non-task gate seam (`fixall.gate`).
+#
+# Shape: preflight → gate → (repair → recheck)* → report → done | failed | blocked.
+# `gate` and `recheck` run the trusted validation command through the standalone gate seam; a red
+# gate routes to a bounded focused repair work item, and the recheck runs the gate only when the
+# inputs actually changed (identical inputs stop as no-progress without a duplicate full gate).
+# Only an actual current successful gate run yields PASS — no model-authored success.
+#
+# Vars (via --vars JSON): validationCommand (TRUSTED CONFIG ONLY), scope, maxRetry (default 3; 0
+# disables repair), initialFindings, agent, profile, spurBin, gateTimeoutMs, gateBackstopMs,
+# stepTimeoutMs. Artifacts: `.spur/run/<runId>-fixall-<attempt>-gate.log`, `-gate.status`,
+# `-exit.json`, `-findings.json`, `-repair.json`, `-gate.route`, plus `<runId>-fixall-summary.json`
+# and `<runId>-fixall-report.md`.
+
+"$schema": "@gobing-ai/spur/schemas/state-machine-workflow.schema.json"
+kind: state-machine
+name: fixall-pipeline
+version: "1"
+description: "Workflow-owned standalone quality-gate remediation: trusted standalone gate, bounded focused repair, changed-input recheck, truthful terminal report"
+iterationBound: 64
+initialState: preflight
+terminalStates: [done, failed, blocked]
+failureStates: [failed, blocked]
+vars:
+  # TRUSTED CONFIG ONLY — never model-authored text.
+  validationCommand: "${spurBin:-spur} self exec check"
+  scope: "."
+  maxRetry: "3"
+  initialFindings: ""
+  agent: "auto"
+  profile: "standard"
+  spurBin: "spur"
+  gateTimeoutMs: "900000"
+  gateBackstopMs: "14400000"
+  stepTimeoutMs: "1800000"
+  __runId: ""
+  # Runtime-written run-scoped artifacts (re-read at each state boundary).
+  attempt: ""
+  prevAttempt: ""
+  gateFindings: ""
+
+states:
+  - id: preflight
+    display:
+      phase: prepare
+      phaseTitle: Prepare
+      title: Seed run state and snapshot the tree
+    description: >
+      Initialize the run-scoped attempt/repair counters, record the pre-existing dirty paths
+      (preserved, never reverted, never treated as drift), the initial findings seed and the
+      declared scope, then enter the gate. No model work and no command run happens here.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-fixall"; mkdir -p .spur/run; printf '0' > "$R-visits.txt"; printf '0' > "$R-repairs.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-fixall"; printf '%s\n' "$initialFindings" > "$R-initial-findings.txt"; printf '%s\n' "$scope" > "$R-scope.txt"
+      - kind: shell
+        options:
+          command: >-
+            git status --porcelain --untracked-files=all 2>/dev/null | sed 's/^...//' > ".spur/run/$__runId-fixall-preexisting.txt"
+
+  - id: gate
+    display:
+      phase: gate
+      phaseTitle: Gate
+      title: Run the trusted validation command
+    description: >
+      First gate visit: bump the attempt counter, run the trusted validation command through the
+      standalone gate seam (gate lock, bounded execution, complete log, raw exit, findings, tree
+      proof) and derive the route token. PASS/BLOCKED/no-progress/exhausted cap go to report; a
+      repairable FAIL inside the cap goes to repair.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-fixall"; n=$(cat "$R-visits.txt" 2>/dev/null || echo 0); n=$((n + 1)); printf '%s' "$n" > "$R-visits.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-fixall"; cp "$R-visits.txt" "$R-attempt.txt"
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-fixall-attempt.txt
+          var: attempt
+          missing: empty
+      - kind: fixall.gate
+        options:
+          id: fixall-gate-run
+          command: "${vars.validationCommand}"
+          scope: "${vars.scope}"
+          runId: "${vars.__runId}"
+          attempt: "${vars.attempt}"
+          timeoutMs: "${vars.gateBackstopMs}"
+          preexistingFile: .spur/run/${vars.__runId}-fixall-preexisting.txt
+          statusFile: .spur/run/${vars.__runId}-fixall-${vars.attempt}-gate.status
+          logFile: .spur/run/${vars.__runId}-fixall-${vars.attempt}-gate.log
+          findingsFile: .spur/run/${vars.__runId}-fixall-${vars.attempt}-findings.json
+          exitFile: .spur/run/${vars.__runId}-fixall-${vars.attempt}-exit.json
+          routeFile: .spur/run/${vars.__runId}-fixall-${vars.attempt}-gate.route
+          latestRouteFile: .spur/run/${vars.__runId}-fixall-route.txt
+          progressFile: .spur/run/${vars.__runId}-fixall-progress.json
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-fixall"; a=$(cat "$R-attempt.txt"); jq -r '((.anchors // []) | join(" ")) + " " + ((.coverageShortfalls // []) | join(" "))' ".spur/run/$__runId-fixall-$a-findings.json" 2>/dev/null | head -c 400 > ".spur/run/$__runId-fixall-$a-findings.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-fixall"; tok=$(cat "$R-route.txt" 2>/dev/null); [ "$tok" = fail ] && printf 'repair\n' > "$R-route.txt"; exit 0
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-fixall"; tok=$(cat "$R-route.txt" 2>/dev/null); n=$(cat "$R-repairs.txt" 2>/dev/null || echo 0); [ "$tok" = repair ] && [ "$n" -ge "$maxRetry" ] && printf 'cap\n' > "$R-route.txt"; exit 0
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-fixall-${vars.attempt}-findings.txt
+          var: gateFindings
+          missing: empty
+
+  - id: repair
+    display:
+      phase: repair
+      phaseTitle: Repair
+      title: Bounded focused repair
+    description: >
+      Counts the actual repair attempt, then dispatches one focused remediation work item with the
+      complete failing log, findings, scope and initial seed. The work item diagnoses the root
+      cause and changes only in-scope files; it never runs the full gate. The next state is the
+      recheck.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-fixall"; n=$(cat "$R-repairs.txt" 2>/dev/null || echo 0); n=$((n + 1)); printf '%s' "$n" > "$R-repairs.txt"
+      - kind: agent.run
+        options:
+          agent: ${vars.agent}
+          role: coder
+          session: reuse
+          input: >-
+            Apply the focused quality-gate-remediation skill. The trusted validation command
+            `${vars.validationCommand}` failed on attempt ${vars.attempt}. Read the complete gate
+            log at `.spur/run/${vars.__runId}-fixall-${vars.attempt}-gate.log` and the findings at
+            `.spur/run/${vars.__runId}-fixall-${vars.attempt}-findings.json` (initial seed
+            `${vars.initialFindings}`). Diagnose the root cause, change only files inside scope
+            `${vars.scope}`, preserve unrelated edits, run targeted probes only (no full gate),
+            and write the repair summary to `.spur/run/${vars.__runId}-fixall-${vars.attempt}-repair.json`.
+          answerFile: .spur/run/${vars.__runId}-fixall-${vars.attempt}-repair-answer.txt
+          expectFile: .spur/run/${vars.__runId}-fixall-${vars.attempt}-repair.json
+          inputs:
+            - path: .spur/run/${vars.__runId}-fixall-${vars.attempt}-gate.log
+              kind: artifact
+            - path: .spur/run/${vars.__runId}-fixall-${vars.attempt}-findings.json
+              kind: artifact
+          timeoutMs: ${vars.stepTimeoutMs}
+          requiresCapabilities:
+            fsWrite: available
+            processSpawn: available
+
+  - id: recheck
+    display:
+      phase: recheck
+      phaseTitle: Recheck
+      title: Re-run the gate on changed inputs
+    description: >
+      Post-repair gate visit: requires the prior attempt's gate artifacts and repair summary
+      (missing/stale proof blocks), then runs the same standalone gate seam. Unchanged inputs
+      stop as no-progress without a duplicate gate run; a new repairable failure continues within
+      the retry cap.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-fixall"; p=$(cat "$R-attempt.txt" 2>/dev/null || echo 1); printf '%s' "$p" > "$R-prev-attempt.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-fixall"; n=$(cat "$R-visits.txt" 2>/dev/null || echo 0); n=$((n + 1)); printf '%s' "$n" > "$R-visits.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-fixall"; cp "$R-visits.txt" "$R-attempt.txt"
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-fixall-attempt.txt
+          var: attempt
+          missing: empty
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-fixall-prev-attempt.txt
+          var: prevAttempt
+          missing: empty
+      - kind: fixall.gate
+        options:
+          id: fixall-recheck-run
+          command: "${vars.validationCommand}"
+          scope: "${vars.scope}"
+          runId: "${vars.__runId}"
+          attempt: "${vars.attempt}"
+          timeoutMs: "${vars.gateBackstopMs}"
+          preexistingFile: .spur/run/${vars.__runId}-fixall-preexisting.txt
+          statusFile: .spur/run/${vars.__runId}-fixall-${vars.attempt}-gate.status
+          logFile: .spur/run/${vars.__runId}-fixall-${vars.attempt}-gate.log
+          findingsFile: .spur/run/${vars.__runId}-fixall-${vars.attempt}-findings.json
+          exitFile: .spur/run/${vars.__runId}-fixall-${vars.attempt}-exit.json
+          routeFile: .spur/run/${vars.__runId}-fixall-${vars.attempt}-gate.route
+          latestRouteFile: .spur/run/${vars.__runId}-fixall-route.txt
+          progressFile: .spur/run/${vars.__runId}-fixall-progress.json
+          requireFiles:
+            - .spur/run/${vars.__runId}-fixall-${vars.prevAttempt}-gate.status
+            - .spur/run/${vars.__runId}-fixall-${vars.prevAttempt}-gate.log
+            - .spur/run/${vars.__runId}-fixall-${vars.prevAttempt}-repair.json
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-fixall"; a=$(cat "$R-attempt.txt"); jq -r '((.anchors // []) | join(" ")) + " " + ((.coverageShortfalls // []) | join(" "))' ".spur/run/$__runId-fixall-$a-findings.json" 2>/dev/null | head -c 400 > ".spur/run/$__runId-fixall-$a-findings.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-fixall"; tok=$(cat "$R-route.txt" 2>/dev/null); [ "$tok" = fail ] && printf 'repair\n' > "$R-route.txt"; exit 0
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-fixall"; tok=$(cat "$R-route.txt" 2>/dev/null); n=$(cat "$R-repairs.txt" 2>/dev/null || echo 0); [ "$tok" = repair ] && [ "$n" -ge "$maxRetry" ] && printf 'cap\n' > "$R-route.txt"; exit 0
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-fixall-${vars.attempt}-findings.txt
+          var: gateFindings
+          missing: empty
+
+  - id: report
+    display:
+      phase: report
+      phaseTitle: Report
+      title: Write the fixall report
+    description: >
+      Write the run-scoped summary JSON and report Markdown from the recorded status, raw exit,
+      attempt and repair counts. A current PASS is `done`; a BLOCKED gate (timeout, lock, launch
+      failure, scope escape, missing proof) is `blocked`; residual red or cap exhaustion is
+      `failed`.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-fixall"; st=$(cat ".spur/run/$__runId-fixall-$(cat "$R-attempt.txt" 2>/dev/null)-gate.status" 2>/dev/null); final=failed; [ "$st" = PASS ] && final=done; printf '%s\n' "$final" > "$R-final.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-fixall"; st=$(cat ".spur/run/$__runId-fixall-$(cat "$R-attempt.txt" 2>/dev/null)-gate.status" 2>/dev/null); [ "$st" = BLOCKED ] && printf 'blocked\n' > "$R-final.txt"; exit 0
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-fixall"; a=$(cat "$R-attempt.txt" 2>/dev/null); st=$(cat ".spur/run/$__runId-fixall-$a-gate.status" 2>/dev/null); ec=$(jq -r '.exitCode // "null"' ".spur/run/$__runId-fixall-$a-exit.json" 2>/dev/null || echo null); printf '{"runId":"%s","status":"%s","final":"%s","attempts":%s,"repairs":%s,"route":"%s","exitCode":%s}\n' "$__runId" "$st" "$(cat "$R-final.txt")" "$(cat "$R-visits.txt")" "$(cat "$R-repairs.txt")" "$(cat "$R-route.txt")" "$ec" > "$R-summary.json"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-fixall"; printf '# Fixall report — %s\n- status: %s\n- final: %s\n- attempts: %s\n- repairs: %s\n- route: %s\n' "$__runId" "$(cat ".spur/run/$__runId-fixall-$(cat "$R-attempt.txt" 2>/dev/null)-gate.status" 2>/dev/null)" "$(cat "$R-final.txt")" "$(cat "$R-visits.txt")" "$(cat "$R-repairs.txt")" "$(cat "$R-route.txt")" > "$R-report.md"
+
+  - id: done
+    description: "Terminal — the current validation gate passed (exit 0) and no repair is outstanding."
+
+  - id: failed
+    description: "Terminal — residual red gate or exhausted repair cap; the run-scoped report preserves the evidence."
+
+  - id: blocked
+    description: "Terminal — the gate could not decide (timeout, lock, launch failure, scope escape or missing proof)."
+
+transitions:
+  - {from: preflight, to: gate, guard: {kind: always}}
+
+  - {from: gate, to: repair, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-fixall-route.txt 2>/dev/null)" = repair'}}}
+  - {from: gate, to: report, guard: {kind: always}}
+
+  - {from: repair, to: recheck, guard: {kind: always}}
+
+  - {from: recheck, to: repair, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-fixall-route.txt 2>/dev/null)" = repair'}}}
+  - {from: recheck, to: report, guard: {kind: always}}
+
+  - {from: report, to: done, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-fixall-final.txt 2>/dev/null)" = done'}}}
+  - {from: report, to: blocked, terminalReason: failed-timeout, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-fixall-final.txt 2>/dev/null)" = blocked'}}}
+  - {from: report, to: failed, terminalReason: failed-check, guard: {kind: always}}

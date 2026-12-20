@@ -73,6 +73,9 @@ const MATRIX: Record<string, StateMatrixRow> = {
     // D67 1635: preflight re-derives the deterministic admission and re-initialises the run-scoped
     // counters/fingerprints (never the corpus); no state declares rerun-enter or an in-graph pause.
     'verify-pipeline': { resumeRerunStates: [], pauseGates: [], entryClass: 'repeatable' },
+    // D68 1643: preflight re-initialises the run-scoped counters and tree snapshot (never the
+    // corpus); no state declares rerun-enter or an in-graph pause.
+    'fixall-pipeline': { resumeRerunStates: [], pauseGates: [], entryClass: 'repeatable' },
 };
 
 interface CanonicalDoc {

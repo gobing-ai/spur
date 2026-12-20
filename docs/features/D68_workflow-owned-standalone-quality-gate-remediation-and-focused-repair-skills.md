@@ -2,11 +2,11 @@
 schema_version: 1
 id: "D68"
 name: "Workflow-owned standalone quality-gate remediation and focused repair skills"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-20T18:15:47.334Z"
-updated_at: "2026-12-20T19:12:11.897Z"
+updated_at: "2026-12-20T20:29:12.833Z"
 ---
 
 # D68: Workflow-owned standalone quality-gate remediation and focused repair skills
@@ -78,10 +78,13 @@ Feature: Workflow-owned standalone quality-gate remediation and focused repair s
 | --- | ---- | ------ |
 | 1643 | Compose standalone fixall workflow and bounded targeted recovery | todo |
 | 1644 | Refine dev-fixall entry point and focused remediation skill | todo |
-| 1642 | Freeze fixall baseline and D67 shared remediation contract | todo |
+| 1642 | Freeze fixall baseline and D67 shared remediation contract | testing |
 | 1645 | Certify fixall behavior and gate economics | todo |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-20T20:29:12.833Z backlog → active (system)
+

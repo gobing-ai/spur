@@ -1277,3 +1277,93 @@ describe('0934 AC3 — commands are thin wrappers', () => {
         }
     });
 });
+
+// ─── D68 1644 — dev-fixall workflow-owned entry + focused remediation skill contract ───────────
+describe('D68 1644 — dev-fixall entry contract fixtures', () => {
+    const squash = (text: string): string => text.replace(/\s+/g, ' ').trim();
+    const raw = squash(readFileSync(join(COMMANDS_DIR, 'dev-fixall.md'), 'utf8'));
+    const ops = squash(readFileSync(join(SKILLS_DIR, 'spur-dev', 'references', 'dev-operations.md'), 'utf8'));
+    const skill = squash(readFileSync(join(SKILLS_DIR, 'quality-gate-remediation', 'SKILL.md'), 'utf8'));
+    const fixallSection = squash(ops.split('### 10. fixall')[1]?.split('### 11.')[0] ?? '');
+
+    test('flag surface is unchanged — no --agent, --auto or --next, preserved five flags only', () => {
+        const hint = raw.match(/argument-hint: "(.*?)"/)?.[1] ?? '';
+        for (const flag of ['--max-retry', '--scope', '--gate-log', '--findings', '<validation-command>']) {
+            expect(hint).toContain(flag);
+        }
+        for (const absent of ['--agent', '--auto', '--next', '--json', '--worktree']) {
+            expect(hint).not.toContain(absent);
+        }
+        expect(raw).toContain('no new public flags');
+        expect(raw).toContain('Host default');
+    });
+
+    test('custom quoted validation command is passed verbatim to the trusted var map', () => {
+        expect(raw).toContain('verbatim (spaces/quotes preserved)');
+        expect(raw).toContain('"validationCommand":"<cmd>"');
+        expect(raw).toContain('positional validation command → `validationCommand`');
+        expect(raw).toContain('`--max-retry` → `maxRetry`');
+        expect(raw).toContain('`--scope` → `scope`');
+        expect(raw).toContain('`--findings` → `initialFindings`');
+        expect(ops).toContain('the project gate is `spur self exec check`');
+    });
+
+    test('scope defaults to the tree and escapes are rejected', () => {
+        expect(raw).toContain('repo-root relative; escapes rejected');
+        expect(ops).toContain('default: entire working tree; escapes rejected');
+        expect(skill).toContain('Scope | File or directory; every write stays inside it');
+        expect(skill).toContain('scope escape');
+    });
+
+    test('--findings alone seeds standalone diagnosis and retains the final gate', () => {
+        expect(raw).toContain('alone they seed the standalone diagnosis and the final gate is still required');
+        expect(raw).toContain('`--findings` alone seeds the diagnosis');
+        expect(ops).toContain('`--findings` alone seeds `initialFindings` and retains the final gate');
+    });
+
+    test('--gate-log selects the repair-only leaf with or without anchors', () => {
+        expect(raw).toContain('Repair-only leaf (`--gate-log <path>` present)');
+        expect(raw).toContain('Empty anchors are valid');
+        expect(raw).toContain('no standalone workflow start and no full gate');
+        expect(ops).toContain('repair-only leaf (`--gate-log` set)');
+        expect(ops).toContain('run **no standalone workflow and no full gate**');
+        expect(ops).toContain('the parent task-pipeline (`remediate` hop) signal');
+    });
+
+    test('a missing or unreadable gate log blocks without edits', () => {
+        expect(raw).toContain('Block on a declared-but-missing/unreadable log without edits');
+        expect(ops).toContain('declared-but-missing/unreadable log **blocks** without edits');
+        expect(skill).toContain('declared-but-missing or unreadable log');
+        expect(skill).toContain('report the missing log and stop without edits');
+    });
+
+    test('a previously green log carrying appended non-PASS review evidence is valid input', () => {
+        expect(raw).toContain('previously green log carrying appended non-PASS review evidence is valid input');
+        expect(ops).toContain('previously green log carrying appended non-PASS review evidence');
+        expect(skill).toContain('previously green log with appended non-PASS review evidence is valid');
+    });
+
+    test('healthy standalone runs one gate with zero repair dispatch (graph-owned)', () => {
+        expect(raw).toContain('Healthy input runs the gate once with zero repair dispatch');
+        expect(ops).toContain('only an actual current successful gate exit yields PASS');
+        expect(skill).not.toContain('dispatch a repair');
+    });
+
+    test('the focused skill is a distinct semantic contract and the leaf never runs a full gate', () => {
+        expect(raw).toContain('../skills/quality-gate-remediation/SKILL.md');
+        expect(raw).toContain('spur workflow run fixall-pipeline.yaml');
+        expect(raw).toContain('"executor":"host"');
+        expect(raw).toContain('spur workflow continue');
+        expect(skill).toContain('No full gate inside this skill');
+        expect(skill).toContain('No recursive orchestration');
+        expect(skill).toContain('Never claim final PASS');
+        expect(skill).toContain('changedPaths');
+        expect(skill).toContain('probes');
+        expect(skill).toContain('residuals');
+        expect(skill).toContain('blocker');
+        expect(skill).toContain('bun test <file>');
+        expect(skill).toContain('Coverage-only red');
+        expect(skill).toContain('Preserve unrelated edits');
+        expect(fixallSection).toContain('focused skill');
+    });
+});

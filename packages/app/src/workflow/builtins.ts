@@ -44,6 +44,7 @@ import { ProofFingerprintActionRunner } from './actions/proof-fingerprint';
 import { RuleCheckActionRunner } from './actions/rule-check';
 import { RunArtifactActionRunner } from './actions/run-artifact';
 import { StreamingShellActionRunner } from './actions/shell';
+import { StandaloneGateActionRunner } from './actions/standalone-gate';
 import type { DecisionEvaluator } from './decision-hitl-responder';
 import { enqueueExternalJobPoll } from './external-job-settle';
 import { ExternalJobStore } from './external-job-store';
@@ -230,6 +231,12 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
     );
     host.registerAction(
         new CommandGateActionRunner(options.processExecutor ?? new NodeProcessExecutor(), fileSystem),
+        'builtin',
+    );
+    // D68 1643: standalone (non-task) validation gate for the fixall workflow — the same bounded
+    // executor and confinement as command.gate, with raw exit and completed-failure classification.
+    host.registerAction(
+        new StandaloneGateActionRunner(options.processExecutor ?? new NodeProcessExecutor(), fileSystem),
         'builtin',
     );
     // Pre-launch executor doctor probe (task 0608 / D6 R4–R5). Replaces the task-pipeline

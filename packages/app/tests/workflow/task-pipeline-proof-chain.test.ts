@@ -1097,3 +1097,60 @@ describe('review answer contract — producer vocabulary (1254)', () => {
         }
     }, 120000);
 });
+
+describe('D68 1644 — repair leaf vs standalone fixall graph', () => {
+    interface FixallState {
+        id: string;
+        onEnter?: Array<{ kind: string; options?: Record<string, unknown> }>;
+    }
+    interface FixallDef {
+        states: FixallState[];
+        transitions: Array<{ from: string; to: string }>;
+    }
+    const fixallRaw = readFileSync(join(WORKFLOWS_DIR, 'fixall-pipeline.yaml'), 'utf8');
+    const fixall = parseYaml(fixallRaw) as FixallDef;
+
+    test('parent remediate keeps the pure-slash fixall leaf (gate-log + findings), never the standalone graph', () => {
+        const repair = actionOf('remediate', 'agent.run');
+        const input = String(repair?.options?.input ?? '');
+        expect(input).toBe(
+            `/sp:dev-fixall "\${vars.qualityGateCmd}" --gate-log .spur/run/\${vars.wbs}-test-gate.log --findings "\${vars.gateFindings}"`,
+        );
+        expect(input).not.toContain('fixall-pipeline.yaml');
+        expect(input).not.toContain('workflow run');
+        // the parent still owns the gate recheck — remediate -> gate is the deciding visit
+        expect(DEF.transitions.map((t: Transition) => `${t.from}->${t.to}`)).toContain('remediate->gate');
+    });
+
+    test('fixall-pipeline repair work item never recurses or runs the full gate itself', () => {
+        const repairState = fixall.states.find((s) => s.id === 'repair');
+        const actions = repairState?.onEnter ?? [];
+        expect(actions.map((a) => a.kind).sort()).toEqual(['agent.run', 'shell']);
+        for (const action of actions) {
+            if (action.kind === 'shell') {
+                const cmd = String(action.options?.command ?? '');
+                expect(cmd).not.toContain('self exec check');
+                expect(cmd).not.toContain('self exec test');
+                expect(cmd).not.toContain('workflow run');
+            }
+            if (action.kind === 'agent.run') {
+                const input = String(action.options?.input ?? '');
+                expect(input).not.toContain('/sp:dev-fixall');
+                expect(input).not.toContain('dev-run');
+                expect(input).not.toContain('fixall-pipeline');
+                expect(input).not.toContain('task-pipeline');
+                expect(String(action.options?.role)).toBe('coder');
+            }
+        }
+    });
+
+    test('only the gate and recheck states run the trusted standalone gate seam', () => {
+        const seamStates = fixall.states
+            .filter((s) => (s.onEnter ?? []).some((a) => a.kind === 'fixall.gate'))
+            .map((s) => s.id);
+        expect(seamStates).toEqual(['gate', 'recheck']);
+        const edges = fixall.transitions.map((t) => `${t.from}->${t.to}`);
+        expect(edges).toContain('repair->recheck');
+        expect(edges).toContain('recheck->report');
+    });
+});
