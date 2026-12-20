@@ -20,6 +20,7 @@ const EXPECTED_PROBES = [
     'fenced code keeps its language class and literal dangerous-looking text stays inert',
     'plan and design heading anchors stay consistent after sanitization',
     'a mermaid fence still routes to MermaidBlock and its SVG is sanitized',
+    'MermaidBlock resets error state and renders SVG when switching to a valid diagram',
     'drops executable elements, event handlers and unsafe URLs',
     'preserves ordinary Markdown output: headings, links, code and checkbox inputs',
 ];

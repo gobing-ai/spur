@@ -36,6 +36,7 @@ mock.module('mermaid', () => ({
         initialize: () => {},
         render: async (_id: string, code: string) => {
             renderedDiagrams.push(code);
+            if (code.includes('SYNTAX_ERROR')) throw new Error('mock parse error');
             return { svg: '<svg onload="window.pwned=1"><text>diagram</text></svg>' };
         },
     },
@@ -238,6 +239,19 @@ describe('AC2 — supported behavior is preserved', () => {
         expect(renderedDiagrams).toContain('graph TD; A-->B');
         expect(diagram.querySelector('svg')?.getAttribute('onload')).toBeNull();
         expect(container.querySelector('code.language-mermaid')).toBeNull();
+    });
+
+    test('MermaidBlock resets error state and renders SVG when switching to a valid diagram', async () => {
+        const { container, rerender, findByTestId } = render(
+            <MarkdownBody source={'```mermaid\ngraph TD; SYNTAX_ERROR\n```'} />,
+        );
+        await waitFor(() => expect(container.querySelector('pre code')?.textContent).toContain('SYNTAX_ERROR'), {
+            timeout: 5000,
+        });
+        rerender(<MarkdownBody source={'```mermaid\ngraph TD; OK-->DONE\n```'} />);
+        const diagram = await findByTestId('mermaid-diagram');
+        await waitFor(() => expect(diagram.innerHTML).toContain('<svg'), { timeout: 5000 });
+        expect(renderedDiagrams).toContain('graph TD; OK-->DONE');
     });
 });
 

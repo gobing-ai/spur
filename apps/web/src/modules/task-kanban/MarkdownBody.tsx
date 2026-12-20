@@ -64,6 +64,8 @@ export function MermaidBlock({ code }: { code: string }) {
 
     useEffect(() => {
         let cancelled = false;
+        setError(false);
+        setSvg(null);
         void (async () => {
             try {
                 const mermaid = (await import('mermaid')).default;
@@ -81,7 +83,10 @@ export function MermaidBlock({ code }: { code: string }) {
                 const svgWithFullWidth = sanitizeMermaidSvg(rendered.svg)
                     .replace(/(<svg[^>]*?)\s+width="[^"]*"/, '$1 width="100%"')
                     .replace(/(<svg[^>]*?)\s+height="[^"]*"/, '$1');
-                if (!cancelled) setSvg(svgWithFullWidth);
+                if (!cancelled) {
+                    setError(false);
+                    setSvg(svgWithFullWidth);
+                }
             } catch {
                 if (!cancelled) setError(true);
             }
@@ -93,11 +98,12 @@ export function MermaidBlock({ code }: { code: string }) {
 
     // Inject the rendered SVG via the DOM API — mermaid returns a complete SVG
     // string with no node-based render alternative. It was sanitized above.
+    // Depend on `error` too so recovering from error=true remounts and injects the new SVG.
     useEffect(() => {
-        if (containerRef.current) {
+        if (!error && containerRef.current) {
             containerRef.current.innerHTML = svg ?? '';
         }
-    }, [svg]);
+    }, [svg, error]);
 
     if (error) {
         return (

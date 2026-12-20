@@ -29,24 +29,26 @@ export function escId(id: string): string {
 
 /**
  * Escape text for use inside a quoted Mermaid node label ["..."] or tooltip "...".
- * Replaces double-quotes with single-quotes and collapses whitespace.
+ * Replaces double-quotes and backticks with single-quotes and collapses whitespace.
+ * Backticks trigger Mermaid v11's `MD_STR` lexer token inside `"..."`, which `click`
+ * tooltip directives reject (`Expecting 'STR', 'LINK_TARGET', got 'MD_STR'`).
  * Preserves natural parentheses, brackets, and UTF-8 characters.
  */
 export function escQuotedText(text: string): string {
     return text
-        .replace(/"/g, "'")
+        .replace(/["`]/g, "'")
         .replace(/[\r\n]+/g, ' ')
         .trim();
 }
 
 /**
  * Escape text for use inside a double-quoted Mermaid edge label |"..."|.
- * Replaces double-quotes with single-quotes, pipes with '/', and collapses whitespace.
+ * Replaces double-quotes and backticks with single-quotes, pipes with '/', and collapses whitespace.
  * Natural parentheses and brackets are preserved without entity mangling.
  */
 export function escEdgeText(text: string): string {
     return text
-        .replace(/"/g, "'")
+        .replace(/["`]/g, "'")
         .replace(/\|/g, '/')
         .replace(/[\r\n]+/g, ' ')
         .trim();

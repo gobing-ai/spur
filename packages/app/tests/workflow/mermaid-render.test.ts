@@ -196,4 +196,33 @@ describe('renderWorkflowMermaid — DAG kind (engine 0.5.15)', () => {
     test('renders the declared description as a tooltip', () => {
         expect(renderWorkflowMermaid(dag, { fenced: false })).toContain('guarded ship');
     });
+
+    test('escapes backticks in tooltip and edge descriptions so Mermaid v11 never lexes MD_STR', () => {
+        const wf: WorkflowDef = {
+            kind: 'state-machine',
+            name: 'backtick-sm',
+            initialState: 'freeze',
+            terminalStates: ['done'],
+            failureStates: [],
+            states: [
+                {
+                    id: 'freeze',
+                    description: '`kk stage run freeze-bundle` — hash bundle',
+                },
+                { id: 'done' },
+            ],
+            transitions: [
+                {
+                    from: 'freeze',
+                    to: 'done',
+                    description: '`bundle.json` written',
+                },
+            ],
+        };
+        const out = renderWorkflowMermaid(wf, { fenced: false });
+        expect(out).not.toContain('"`');
+        expect(out).not.toContain('`');
+        expect(out).toContain('click freeze href "javascript:void(0)" "\'kk stage run freeze-bundle\' — hash bundle"');
+        expect(out).toContain('freeze -->|"\'bundle.json\' written"| done');
+    });
 });
