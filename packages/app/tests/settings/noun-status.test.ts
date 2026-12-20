@@ -312,6 +312,27 @@ describe('collectNounStatuses (feature A861)', () => {
         }
     });
 
+    test('a reachable local gateway with malformed health JSON reports degraded', async () => {
+        const { cwd, env, cleanup } = fixture();
+        const server = Bun.serve({ hostname: 'localhost', port: 0, fetch: () => new Response('not-json') });
+        try {
+            const card = await collectNounStatus(
+                baseContext(cwd, env, {
+                    config: { server: { gateway: { port: server.port } } } as NounStatusContext['config'],
+                    registry: () => ({
+                        projects: [{ name: 'local', path: cwd, host: 'localhost', port: server.port }],
+                        unreadable: false,
+                    }),
+                }),
+                'projects',
+            );
+            expect(card.details).toMatchObject({ kind: 'projects', running: 1, gateway: 'degraded' });
+        } finally {
+            server.stop(true);
+            cleanup();
+        }
+    });
+
     test('history with a seeded checkpoint reports sources; absent DB reports unavailable', async () => {
         const { cwd, env, cleanup } = fixture();
         const db = await createMigratedDb(':memory:');
@@ -333,6 +354,24 @@ describe('collectNounStatuses (feature A861)', () => {
                     { id: 'claude', importedFiles: 1 },
                     { id: 'pi', importedFiles: 2 },
                 ],
+            });
+        } finally {
+            await db.close?.();
+            cleanup();
+        }
+    });
+
+    test('a fresh history ledger without importer tables is empty', async () => {
+        const { cwd, env, cleanup } = fixture();
+        const db = await createMigratedDb(':memory:');
+        try {
+            await db.run('DROP TABLE history_import_checkpoint');
+            const card = await collectNounStatus(baseContext(cwd, env, { safeDb: async () => db }), 'history');
+            expect(card.details).toMatchObject({
+                kind: 'history',
+                evidenceState: 'empty',
+                sources: [],
+                lastImportedAt: null,
             });
         } finally {
             await db.close?.();
