@@ -86,7 +86,7 @@ describe('StandaloneGateActionRunner option validation', () => {
         }
     });
 
-    test('runs one real gate attempt and writes the confined artifacts', async () => {
+    test.each([true, false])('runs one real gate attempt with explicit progress path=%s', async (explicitProgress) => {
         const dir = mkdtempSync(join(tmpdir(), 'spur-fixall-action-'));
         try {
             mkdirSync(join(dir, '.spur', 'run'), { recursive: true });
@@ -117,7 +117,7 @@ describe('StandaloneGateActionRunner option validation', () => {
                     findingsFile: '.spur/run/fx3-fixall-1-findings.json',
                     exitFile: '.spur/run/fx3-fixall-1-exit.json',
                     routeFile: '.spur/run/fx3-fixall-1-gate.route',
-                    progressFile: '.spur/run/fx3-fixall-progress.json',
+                    ...(explicitProgress ? { progressFile: '.spur/run/fx3-fixall-progress.json' } : {}),
                 },
                 context(dir),
             );
@@ -126,6 +126,9 @@ describe('StandaloneGateActionRunner option validation', () => {
             expect(result.data?.route).toBe('pass');
             expect(readFileSync(join(dir, '.spur', 'run', 'fx3-fixall-1-gate.status'), 'utf8').trim()).toBe('PASS');
             expect(readFileSync(join(dir, '.spur', 'run', 'fx3-fixall-1-gate.log'), 'utf8')).toContain('ran');
+            expect(
+                JSON.parse(readFileSync(join(dir, '.spur', 'run', 'fx3-fixall-progress.json'), 'utf8')),
+            ).toBeDefined();
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }

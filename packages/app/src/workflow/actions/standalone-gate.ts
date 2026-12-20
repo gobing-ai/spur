@@ -29,6 +29,7 @@ function positiveInt(value: unknown): number | null {
     return Math.trunc(parsed);
 }
 
+/** Validate workflow options and confine artifacts before running the standalone gate. */
 export class StandaloneGateActionRunner implements ActionRunner {
     readonly kind = KIND;
 

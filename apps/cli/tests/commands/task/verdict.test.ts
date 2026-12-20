@@ -482,3 +482,109 @@ describe('spur task verdict — typed review certification', () => {
         expect(JSON.parse(lastMessage(output)).entries.map((e: { id: string }) => e.id)).toEqual(['gate:missing']);
     });
 });
+
+describe('standalone verification CLI proof boundary', () => {
+    let repo: string;
+    const run = 'verification-run';
+    const attempt = `${run}-r1`;
+    const primary = `.spur/run/${attempt}-review-cert.json`;
+    const fallback = `.spur/run/${attempt}-review-cert.md`;
+    const manifest = `.spur/run/${attempt}-review-evidence.json`;
+    const gateStatus = `.spur/run/${run}-verify-gate.status`;
+    const invoke = async (args: string[]) => {
+        const output = createCapturedOutput();
+        const rc = await main(args, { cwd: repo, output });
+        return { rc, output };
+    };
+    const write = (path: string, body: string) => Bun.write(join(repo, path), body);
+    const certify = async (args: string[] = []) => {
+        const { rc } = await invoke([
+            'task',
+            'verdict',
+            '0001',
+            '--standalone',
+            run,
+            '--from-answer',
+            primary,
+            '--fallback-answer',
+            fallback,
+            '--json',
+            ...args,
+        ]);
+        const artifact = await Bun.file(join(repo, '.spur/run/0001-verdict.json')).json();
+        return { rc, artifact };
+    };
+    const typed = {
+        schemaVersion: 1,
+        wbs: '0001',
+        runId: attempt,
+        requirements: [{ id: 'R1', status: 'MET', evidenceType: 'static-ref', evidenceRefs: ['src/mod.ts:1'] }],
+        acceptanceCriteria: [{ id: 'AC1', status: 'MET', evidenceType: 'test', evidenceRefs: ['test:fixture proof'] }],
+        checks: [],
+    };
+    const markdown = (evidence: string) =>
+        `Verdict: PASS\n\n### Per-Requirement Traceability\n| Req | Status | Evidence |\n| --- | --- | --- |\n| R1 | MET | src/mod.ts:1 |\n\n### Acceptance Criteria Verification\n| AC | Status | Evidence Type | Evidence |\n| --- | --- | --- | --- |\n| AC1 | MET | test | ${evidence} |\n`;
+
+    beforeAll(async () => {
+        repo = join(cwd, 'standalone-repo');
+        await mkdir(join(repo, '.spur/run'), { recursive: true });
+        await mkdir(join(repo, 'docs/tasks'), { recursive: true });
+        await write('.gitignore', '.spur/\n');
+        await write('src/mod.ts', 'export const x = 1;\n');
+        await write(
+            'docs/tasks/0001_fixture.md',
+            '---\nschema_version: 1\nname: Fixture\nstatus: wip\ntemplate: standard\ncreated_at: 2026-12-20T00:00:00Z\nupdated_at: 2026-12-20T00:00:00Z\n---\n\n## 0001. Fixture\n\n### Background\n\nFixture proof.\n\n### Requirements\n\n- [ ] R1. Return one.\n\n### Acceptance Criteria\n\n- [ ] AC1 — Return one (req: R1)\n\n### Q&A\n\n### Design\n\nReturn one.\n\n### Plan\n\n1. Run the fixture test.\n\n### Solution\n\nImplemented in `src/mod.ts:1`.\n\n### Testing\n\n### Review\n\n### References\n',
+        );
+        for (const args of [
+            ['init', '-q'],
+            ['add', '-A'],
+            ['-c', 'user.email=t@example.com', '-c', 'user.name=tester', 'commit', '-qm', 'fixture'],
+        ]) {
+            expect(spawnSync('git', args, { cwd: repo }).status).toBe(0);
+        }
+        expect((await invoke(['task', 'check', '0001', '--strict-core', '--json'])).rc).toBe(0);
+        expect((await invoke(['task', 'gate', '0001', 'run', '--cmd', "printf '(pass) fixture proof\\n'"])).rc).toBe(0);
+        expect((await invoke(['task', 'review-evidence', '0001', '--run', attempt, '--json'])).rc).toBe(0);
+        await write(gateStatus, 'PASS\n');
+    });
+
+    test('certifies current typed evidence, rejects foreign runs and a red workflow gate', async () => {
+        await write(primary, JSON.stringify(typed));
+        expect((await certify()).artifact.verdict).toBe('PASS');
+        await write(gateStatus, 'FAIL\n');
+        await write(primary, JSON.stringify({ ...typed, runId: 'foreign-r1', checks: undefined }));
+        const { rc, artifact } = await certify();
+        expect(rc).toBe(1);
+        expect(artifact.verdict).toBe('FAIL');
+        expect(artifact.checks.map((row: { name: string }) => row.name)).toContain('standalone-gate-run');
+        expect(artifact.checks.map((row: { name: string }) => row.name)).toContain('standalone-attempt');
+        expect(artifact.checks.map((row: { name: string }) => row.name)).toContain('standalone-findings');
+        await write(gateStatus, 'PASS\n');
+    });
+
+    test('allows absent-only Markdown fallback with matching proof and rejects unbound or malformed evidence', async () => {
+        rmSync(join(repo, primary));
+        await write(fallback, markdown('test:fixture proof (pass)'));
+        expect((await certify()).artifact.verdict).toBe('PASS');
+        await write(fallback, markdown('test:invented proof (pass)'));
+        expect((await certify()).artifact.checks).toContainEqual(
+            expect.objectContaining({ name: 'standalone-legacy-proof', evidence: 'Unbound Markdown evidence for AC1' }),
+        );
+        await write(fallback, markdown('test:fixture proof (pass)'));
+        await write(manifest, '{invalid');
+        expect((await certify()).artifact.checks).toContainEqual(
+            expect.objectContaining({ name: 'standalone-legacy-proof' }),
+        );
+        await write(primary, '');
+        expect((await certify()).artifact.verdict).toBe('FAIL');
+    });
+
+    test('records missing criteria as UNMET when neither certificate exists', async () => {
+        rmSync(join(repo, primary));
+        rmSync(join(repo, fallback));
+        const { artifact } = await certify();
+        expect(artifact.verdict).toBe('FAIL');
+        expect(artifact.requirements).toEqual([expect.objectContaining({ id: 'R1', status: 'UNMET' })]);
+        expect(artifact.acceptanceCriteria).toEqual([expect.objectContaining({ id: 'AC1', status: 'UNMET' })]);
+    });
+});

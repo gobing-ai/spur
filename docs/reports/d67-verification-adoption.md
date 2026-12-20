@@ -184,6 +184,7 @@ or token-cost claim is made from these cohorts.
 | Current `--next` path | `d67-final` | PASS; fixture moved wip → testing → done | 25,942 ms |
 | Red-gate all-MET submission | `d67-red` | FAIL; missing gate proof and failed trusted gate both recorded; no close | 25,142 ms |
 | Repair and fresh certification | `d67-repair` | PASS; actual failing addition test repaired, two gate visits, one repair and one review | 49,341 ms |
+| Exhausted gate recovery | `d67-exhausted` | FAIL; unchanged red gate stops after one repair and records the residual without spending the separate review-repair budget | 44,746 ms |
 | Forced terminal re-audit | `d67-terminal` | PASS; old full-tier receipt reused, no gate command rerun, terminal status preserved | 62,928 ms |
 
 The manifest `.spur/run/d67-verification-adoption/paired-results.json` records fixture commit and
@@ -201,6 +202,13 @@ when a current full receipt is reused. Focused regression and actual engine runs
 corrections, including the deliberately failed proof case. Production-scale cost and token ceilings
 remain unenforced until attributable production observations exist; fixture elapsed time is retained
 separately from production wall time.
+
+The standalone CLI proof-boundary E2E suite exercises valid typed and Markdown fallback proofs,
+foreign/current gate identities, missing findings, missing certificates, and malformed or invented
+legacy proof. Its focused coverage is 95.45% functions and 94.77% lines for `task/verdict.ts`
+(22 tests, zero failures), above both required per-file thresholds.
+The shared Fixall action's explicit and default progress-file paths are both covered by the real
+execution fixture (four action tests, zero failures; 100% function and line coverage for the action).
 
 Replay the live fixtures by creating a clean Git repository with `.spur/` ignored, `src/thing.ts`
 exporting `(a: number, b: number) => a + b`, and `tests/thing.test.ts` asserting `add(2, 3) === 5`.

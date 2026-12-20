@@ -22,14 +22,18 @@ import {
     scanCoverageShortfalls,
 } from './quality-gate';
 
+/** Observed validation status for one standalone gate attempt. */
 export type StandaloneGateStatus = 'PASS' | 'FAIL' | 'BLOCKED';
+/** Workflow route derived from the observed status and progress. */
 export type StandaloneGateRoute = 'pass' | 'fail' | 'blocked' | 'no-progress';
 
+/** Parsed source anchors and below-threshold coverage from the validation log. */
 export interface StandaloneGateFindings {
     anchors: string[];
     coverageShortfalls: string[];
 }
 
+/** Persisted result of one bounded standalone validation attempt. */
 export interface StandaloneGateOutcome {
     status: StandaloneGateStatus;
     route: StandaloneGateRoute;
@@ -44,6 +48,7 @@ export interface StandaloneGateOutcome {
     durationMs: number;
 }
 
+/** Trusted command, scope, limits and artifact destinations for the gate. */
 export interface StandaloneGateRunOptions {
     cwd: string;
     /** Trusted validation command (config-supplied, never model text). Executed via `/bin/sh -c`. */
