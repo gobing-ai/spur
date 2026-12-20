@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Freeze verification parity and measured baseline
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-20T08:26:39.254Z
-updated_at: "2026-12-20T08:34:50.663Z"
+updated_at: "2026-12-20T19:15:37.687Z"
 feature_id: D67
 priority: P2
 tags:
@@ -12,6 +12,8 @@ tags:
   - workflow
 estimate_hours: 4
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1633. Freeze verification parity and measured baseline
@@ -27,14 +29,14 @@ Feature D67 R7/R8; first task, no predecessor. The direct command delegates to a
 
 ### Requirements
 
-- [ ] R1. Freeze the existing command flags, scope/terminal/next rules, output/rollup, gate and proof semantics as a parity matrix and repeatable fixtures; include clean PASS, all-MET with red gate or blocker, minor finding, no-fix, blockers-first, successful and exhausted fix-all, no/malformed/stale/cross-run certificate, valid-reference but irrelevant evidence, terminal force, batch mixed/NOT-STARTED, stale feature proof and interrupted host work item.
-- [ ] R2. Run the legacy direct verification entry point on equivalent isolated fixture inputs and publish pinned commit/config/adapter/CLI/model fixture identities, expected and actual outcomes, invocation and gate counts, elapsed time, available tokens/cost and artifacts. Mark unavailable values explicitly; distinguish historical incident and deterministic fixture evidence from actual model observations.
-- [ ] R3. Audit the gate, manifest, certification, record, preflight, batch aggregation and host receipt APIs against D67; document confirmed gaps, reusable owners and any necessary scope decision before downstream work. No workflow or engine implementation in this task.
+- [x] R1. Freeze the existing command flags, scope/terminal/next rules, output/rollup, gate and proof semantics as a parity matrix and repeatable fixtures; include clean PASS, all-MET with red gate or blocker, minor finding, no-fix, blockers-first, successful and exhausted fix-all, no/malformed/stale/cross-run certificate, valid-reference but irrelevant evidence, terminal force, batch mixed/NOT-STARTED, stale feature proof and interrupted host work item.
+- [x] R2. Run the legacy direct verification entry point on equivalent isolated fixture inputs and publish pinned commit/config/adapter/CLI/model fixture identities, expected and actual outcomes, invocation and gate counts, elapsed time, available tokens/cost and artifacts. Mark unavailable values explicitly; distinguish historical incident and deterministic fixture evidence from actual model observations.
+- [x] R3. Audit the gate, manifest, certification, record, preflight, batch aggregation and host receipt APIs against D67; document confirmed gaps, reusable owners and any necessary scope decision before downstream work. No workflow or engine implementation in this task.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Existing verification behavior is captured before migration (req: R1, R2)
-- [ ] AC2 — Shared workflow enhancements are evidence justified (req: R3)
+- [x] AC1 — Existing verification behavior is captured before migration (req: R1, R2)
+- [x] AC2 — Shared workflow enhancements are evidence justified (req: R3)
 
 Verification: AC1/R1-R2 requires a repeatable baseline fixture report with real legacy invocation provenance and observed results; AC2/R3 requires a source-anchored seam/ownership map with explicit decisions, dependencies and reproducibility commands.
 
@@ -63,15 +65,47 @@ Verification: AC1/R1-R2 requires a repeatable baseline fixture report with real 
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+**Decision:** freeze the legacy verification surface as a deterministic fixture matrix + measured baseline report + seam/ownership audit; no workflow, engine, or source change (R3 limit).
+
+**Change map**
+
+| File | Change |
+| --- | --- |
+| `docs/reports/d67-verification-baseline.md:1` | Baseline report: pinned provenance, legacy parity matrix (R1), fixture outcomes and counts (R2), seam/ownership audit and confirmed gaps G1–G9 (R3), repro commands and artifact list. |
+| `apps/cli/tests/commands/task/d67-verification-fixtures.json:1` | Frozen fixture definitions F01–F28 with requirement, surface, expected outcome and measurement class (deterministic-cli / existing-test / prose-only / model-observation). |
+| `apps/cli/tests/commands/task/d67-verification-baseline.test.ts:1` | Deterministic replay of F01–F25 against an isolated mkdtemp git fixture root through `main()` — 23 tests, 86 assertions; writes `deterministic-results.json` only when the run-scoped results dir exists. |
+
+**Confirmed gaps handed to downstream tasks (source-anchored in the report §4):** G1 no combined verdict+gate fold; G2 typed `checks[]` not projected; G3 no severity input path; G4 SECUA priority table not parsed; G5 done guard vs `task check --as done` inconsistency; G7 fix policy prose-only.
+
+**Evidence probe:** probe: not-applicable (no public surface changed). Pre-check: `spur rule run --preset recommended-pre-check --fail-on warning` → 49 rules passed; `biome check` clean on the two new test files.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | docs/reports/d67-verification-baseline.md:36, docs/reports/d67-verification-baseline.md:84, apps/cli/tests/commands/task/d67-verification-fixtures.json:1 |
+| R2 | MET | docs/reports/d67-verification-baseline.md:63, docs/reports/d67-verification-baseline.md:108, docs/reports/d67-verification-baseline.md:118 |
+| R3 | MET | docs/reports/d67-verification-baseline.md:150 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/d67-verification-baseline.test.ts (PASS), bun run test-pre-check (PASS) |
+| AC2 | MET | command | bun run test-pre-check (PASS), cd apps/cli && bun run typecheck (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -80,4 +114,7 @@ Verification: AC1/R1-R2 requires a repeatable baseline fixture report with real 
 ### History
 
 - 2026-12-20T08:29:03.201Z feature_id N → D67 (system)
+- 2026-12-20T19:14:00.956Z todo → wip (system)
+- 2026-12-20T19:15:36.135Z wip → testing (system)
+- 2026-12-20T19:15:37.681Z testing → done (system)
 

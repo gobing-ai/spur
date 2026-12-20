@@ -70,6 +70,9 @@ const MATRIX: Record<string, StateMatrixRow> = {
     // refuses interrupted-entry replay by default; host pauses resume skip-enter. An interrupted
     // immutable application claim requires reconciliation, never a replacement effect.
     'improvement-review': { resumeRerunStates: [], pauseGates: [], entryClass: 'identity-deduplicated' },
+    // D67 1635: preflight re-derives the deterministic admission and re-initialises the run-scoped
+    // counters/fingerprints (never the corpus); no state declares rerun-enter or an in-graph pause.
+    'verify-pipeline': { resumeRerunStates: [], pauseGates: [], entryClass: 'repeatable' },
 };
 
 interface CanonicalDoc {

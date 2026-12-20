@@ -127,6 +127,10 @@
                 "reason": "direct"
             },
             {
+                "path": "apps/cli/tests/commands/task/d67-verification-baseline.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "apps/cli/tests/commands/task/diffstat.test.ts",
                 "reason": "direct"
             },
@@ -516,6 +520,10 @@
             },
             {
                 "path": "packages/app/tests/workflow/task-pipeline-triage-routing.test.ts",
+                "reason": "direct"
+            },
+            {
+                "path": "packages/app/tests/workflow/verify-pipeline.test.ts",
                 "reason": "direct"
             },
             {

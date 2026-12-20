@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Share run-bound verification evidence and gate operations
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-20T08:26:39.256Z
-updated_at: "2026-12-20T08:35:26.464Z"
+updated_at: "2026-12-20T19:25:26.057Z"
 feature_id: D67
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 4
 
 dependencies: ["1633"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1634. Share run-bound verification evidence and gate operations
@@ -28,13 +30,13 @@ Feature D67 R3; depends on 1633 baseline/fixture and seam map. Existing typed ca
 
 ### Requirements
 
-- [ ] R1. Reuse existing task gate, review-evidence, verdict and record operations, with the smallest shared application seam only where confirmed by 1633. Provide a standalone verification certification path through existing CLI/service operations that resolves exact declared criteria, current attempt/run/WBS/tree evidence and real task/gate check status.
-- [ ] R2. Reject missing, empty, malformed, stale, foreign, duplicate, missing-ID, or unsupported MET certificates and retain current legacy fallback only when typed input is absent. Ensure all-MET plus blocker/major finding or failed required gate cannot publish PASS; gate failure is blocking, major yields PARTIAL, minor/advisory remains nonblocking. Truthful non-PASS evidence remains recordable without transition.
-- [ ] R3. Preserve existing task-pipeline artifact paths, Markdown/typed compatibility and task record Testing projection for equivalent valid evidence; do not change general done policy, unrelated review modes or introduce a new public verb.
+- [x] R1. Reuse existing task gate, review-evidence, verdict and record operations, with the smallest shared application seam only where confirmed by 1633. Provide a standalone verification certification path through existing CLI/service operations that resolves exact declared criteria, current attempt/run/WBS/tree evidence and real task/gate check status.
+- [x] R2. Reject missing, empty, malformed, stale, foreign, duplicate, missing-ID, or unsupported MET certificates and retain current legacy fallback only when typed input is absent. Ensure all-MET plus blocker/major finding or failed required gate cannot publish PASS; gate failure is blocking, major yields PARTIAL, minor/advisory remains nonblocking. Truthful non-PASS evidence remains recordable without transition.
+- [x] R3. Preserve existing task-pipeline artifact paths, Markdown/typed compatibility and task record Testing projection for equivalent valid evidence; do not change general done policy, unrelated review modes or introduce a new public verb.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Certification rejects invalid or stale proof (req: R1, R2, R3)
+- [x] AC1 — Certification rejects invalid or stale proof (req: R1, R2, R3)
 
 Verification: AC1 covers R1-R3 via real source CLI gate/evidence/verdict/record fixture results, with typed/legacy supported inputs, severity and actual gate cases; task-pipeline compatibility tests confirm no regression.
 
@@ -64,15 +66,52 @@ Verification: AC1 covers R1-R3 via real source CLI gate/evidence/verdict/record 
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+**Decision:** close the four confirmed gaps from task 1633 (G1 combined certification, G2 typed `checks` projection, G3 severity input, G4 SECUA priority table) with a minimal additive service seam over the existing gate/evidence/verdict operations — no new public verb, no workflow/engine change, pipeline caller contract preserved.
+
+**Change map**
+
+| File | Change |
+| --- | --- |
+| `packages/app/src/services/task-review-evidence.ts:63` | `TypedReviewRow.severity?` + `severity` in the cert schema; `ReviewEvidenceManifest.tier?` carries the receipt tier (`full`/`light`) captured from `CaptureReviewEvidenceInput.receipt` (`:59`, `:98`). |
+| `packages/app/src/services/task-review-evidence.ts:335` | Gate evidence enforced independently of the row claims: a `gate:missing` entry or any non-`PASS` gate entry rejects (`gate-missing` / `gate-not-passing:<id>`); `requireFullGate` rejects a non-full receipt (`gate-not-full-tier:<tier>`). |
+| `packages/app/src/services/task-review-evidence.ts:437` | Typed `checks` projected into `VerdictCheck[]` with canonical severity (`unknown-check-status`, `unknown-severity`, `duplicate-check-id`, `missing-proof`, `check-missing-id` rejections); `resolveCheckRefs` (`:501`) resolves `test:`/`gate:`/`command:` refs against the manifest and `path:line` anchors in-tree. |
+| `packages/app/src/services/task-review-evidence.ts:550` | `certifyStandaloneVerification(...)` composes `validateTypedReview({ requireFullGate: true })` with the shared `finalizeVerdictRows` aggregate — the standalone certification path for 1635/1636. |
+| `packages/app/src/services/task-verdict.ts:438` | `extractSemanticFindings` maps the legacy Markdown SECUA priority table (P1→blocker, P2→major, P3→minor, P4→advisory) into severity-bearing checks; `deriveVerdict` (`:64`) feeds them into `finalizeVerdictRows`, so an all-MET table carrying a blocker/major finding can no longer publish PASS. |
+| `apps/cli/src/commands/task/verdict.ts:257` | `readReceipt` forwards the check receipt's `tier` into the manifest so the standalone path can require a full-tier receipt. |
+| `packages/app/tests/services/task-review-evidence.test.ts` | New D67 1634 suite: checks projection/severity, malformed-row rejections, gate-not-passing/gate-missing, light-tier refusal, pipeline caller compatibility, tier capture. |
+| `packages/app/tests/services/task-verdict.test.ts` | P1 blocker/major P2/P3 minor/P4 advisory aggregate mapping; SECUA table boundary tests updated to the new contract. |
+| `apps/cli/tests/commands/task/d67-verification-baseline.test.ts:214` | Re-pointed F05/F06 to the closed G4 contract (`secua-finding:` projection; F06 now FAIL); added F29–F32 (typed checks blocker/major/minor + red-gate all-MET cert rejected via `gate-missing`). |
+| `docs/design/workflow-owned-verification.md:20` | §2 records the resolved seam (1634). |
+| `docs/reports/d67-verification-baseline.md:86` | F06 row annotated: gap G4 closed by 1634 (the frozen baseline line stays as the pre-migration record). |
+
+**Evidence:** CLI fixtures F07/F29–F32 via `spur task verdict --from-answer` in the isolated git fixture root; unit tests for `certifyStandaloneVerification`. Probe: not-applicable (no public surface changed — no new verb/flag/route; `TypedReviewCert` gains an optional `severity` field only). Pre-check: `spur rule run --preset recommended-pre-check --fail-on warning` → 49 rules passed; biome clean; typecheck clean in `packages/app` and `apps/cli`.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | packages/app/src/services/task-review-evidence.ts:550, packages/app/src/services/task-review-evidence.ts:335 |
+| R2 | MET | packages/app/src/services/task-review-evidence.ts:437, packages/app/src/services/task-verdict.ts:438, apps/cli/tests/commands/task/d67-verification-baseline.test.ts:1 |
+| R3 | MET | packages/app/tests/services/task-review-evidence.test.ts:433, packages/app/tests/services/task-verdict.test.ts:150 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/d67-verification-baseline.test.ts tests/commands/task/verdict.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/task-review-evidence.test.ts tests/services/task-verdict.test.ts (PASS), bun run test-pre-check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -81,4 +120,7 @@ Verification: AC1 covers R1-R3 via real source CLI gate/evidence/verdict/record 
 ### History
 
 - 2026-12-20T08:29:03.201Z feature_id N → D67 (system)
+- 2026-12-20T19:24:33.442Z todo → wip (system)
+- 2026-12-20T19:25:24.136Z wip → testing (system)
+- 2026-12-20T19:25:26.047Z testing → done (system)
 

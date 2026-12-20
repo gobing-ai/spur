@@ -32,7 +32,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Implemented downstream-usable absorption of remaining repository scripts (A94) | [downstream-tooling-absorption](design/downstream-tooling-absorption.md) |
 | History CLI and refresh contracts | [history-cli-contracts](design/history-cli-contracts.md) |
 | Feature sync and agent command contracts | [planning-command-contracts](design/planning-command-contracts.md) |
-| Proposed workflow-owned standalone verification (D67) | [workflow-owned-verification](design/workflow-owned-verification.md) |
+| Workflow-owned standalone verification (D67, shipped) | [workflow-owned-verification](design/workflow-owned-verification.md) · baseline [d67-verification-baseline](../reports/d67-verification-baseline.md) · adoption [d67-verification-adoption](../reports/d67-verification-adoption.md) |
 | Proposed standalone quality-gate remediation (D68) | [workflow-owned-fixall](design/workflow-owned-fixall.md) |
 | Proposed dogfood execution and report publication (H41) | [workflow-owned-dogfood](design/workflow-owned-dogfood.md) |
 | Proposed SHA-bound GitHub Actions repair (D69) | [workflow-owned-fixgha](design/workflow-owned-fixgha.md) |

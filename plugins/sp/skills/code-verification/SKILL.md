@@ -73,6 +73,16 @@ The verify step is where it is enforced hardest: a PASS verdict is a completion 
 
 The task-oriented path: prove the implementation satisfies the task's requirements + AC.
 
+**Workflow-owned driver (D67).** `/sp:dev-verify` and each batch WBS run
+`verify-pipeline.yaml`: the graph owns preflight, the full-tier quality gate, the
+attempt-bound evidence manifest, deterministic certification (`spur task verdict` over the typed
+cert + the independently observed gate state), bounded repair routing, truthful `spur task record`
+and the strict feature shippability check. This skill supplies the model work items the graph
+dispatches — one consolidated semantic review per unchanged attempt (Steps 3–9, 12 → the typed
+cert with rows and severity-tagged `checks`) and the scoped repair work item
+(`references/verify-remediation.md`). Step 10 describes the fix policy the workflow routes on; the
+graph's per-lane caps and progress fingerprints bound the loop.
+
 ### Step 1 — Load the task and parse flags
 
 ```bash
@@ -267,7 +277,9 @@ fix policy and checked every required gate.
 ### Step 10 — Fix pass and required gate evidence
 
 Read and execute [verify-remediation.md](references/verify-remediation.md) now. Run the selected
-fix policy and resolve required gate failures before emitting a final verdict. With `--fix all`,
+fix policy and resolve required gate failures before emitting a final verdict. Under
+`verify-pipeline.yaml` the graph selects the policy route (`fixPolicy` none / blockers-first / all)
+and the bounded repair hop; the work item repairs only the findings the route dispatched. With `--fix all`,
 act on authorized repairs in this invocation, including a known red quality gate, and recheck
 the final tree. A preliminary non-PASS result triggers repair, not chain termination.
 

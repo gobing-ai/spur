@@ -244,7 +244,7 @@ async function readReceipt(
     context: CliContext,
     wbs: string,
     treeDigest: string,
-): Promise<{ runId?: string; checks: { id: string; cmd: string; status: string }[] } | null> {
+): Promise<{ runId?: string; tier?: string; checks: { id: string; cmd: string; status: string }[] } | null> {
     const path = context.fs.resolve(`.spur/run/${wbs}-check-receipt.json`);
     // Evidence, not gate reuse: a deferred/light receipt bound to this tree is valid proof
     // (2026-12-15). The gate's own reuse decision still refuses a light receipt.
@@ -254,11 +254,13 @@ async function readReceipt(
     try {
         const parsed = JSON.parse(text) as {
             runId?: unknown;
+            tier?: unknown;
             checks?: { id?: unknown; cmd?: unknown; status?: unknown }[];
         };
         const rows = Array.isArray(parsed.checks) ? parsed.checks : [];
         return {
             ...(typeof parsed.runId === 'string' ? { runId: parsed.runId } : {}),
+            ...(typeof parsed.tier === 'string' ? { tier: parsed.tier } : {}),
             checks: rows.map((row) => ({
                 id: String(row.id ?? ''),
                 cmd: String(row.cmd ?? ''),

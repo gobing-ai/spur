@@ -1,0 +1,264 @@
+{
+    "schemaVersion": 1,
+    "task": "1633",
+    "feature": "D67",
+    "description": "Frozen verification parity fixture matrix (task 1633 R1). `measurement` classifies how each scenario is observed: deterministic-cli (replayed by d67-verification-baseline.test.ts / d67-receipt-fixtures.test.ts), prose-only (legacy skill instruction with no deterministic CLI surface), or model-observation (requires a live model run; measured separately).",
+    "fixtures": [
+        {
+            "id": "F01",
+            "requirement": "R1/R2",
+            "scenario": "clean PASS (legacy Markdown answer)",
+            "surface": "spur task verdict --from-answer",
+            "expected": "verdict PASS, exit 0",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F02",
+            "requirement": "R1",
+            "scenario": "hollow MET row (empty evidence cell)",
+            "surface": "spur task verdict --from-answer",
+            "expected": "verdict PARTIAL, exit 1",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F03",
+            "requirement": "R1",
+            "scenario": "UNMET requirement row",
+            "surface": "spur task verdict --from-answer",
+            "expected": "verdict FAIL, exit 1",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F04",
+            "requirement": "R1",
+            "scenario": "unparseable answer (no requirement table)",
+            "surface": "spur task verdict --from-answer",
+            "expected": "verdict UNKNOWN, exit 1",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F05",
+            "requirement": "R1",
+            "scenario": "minor finding in SECUA priority table (P3)",
+            "surface": "spur task verdict --from-answer",
+            "expected": "verdict PASS; the P3 row projects as a minor semantic finding (nonblocking) \u2014 1634 closed the capture gap",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F06",
+            "requirement": "R1",
+            "scenario": "blocker finding in SECUA priority table (P1)",
+            "surface": "spur task verdict --from-answer",
+            "expected": "verdict FAIL, exit 1; the P1 row projects as a blocker semantic finding (gap G4 closed by 1634)",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F07",
+            "requirement": "R1/R2",
+            "scenario": "clean PASS (typed review cert citing attempt-bound manifest)",
+            "surface": "spur task gate + task review-evidence + task verdict --from-answer <cert.json>",
+            "expected": "verdict PASS, exit 0",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F08",
+            "requirement": "R1",
+            "scenario": "malformed typed certificate",
+            "surface": "spur task verdict --from-answer <malformed .json>",
+            "expected": "not PASS (rejected-cert projection: schema-version:0, manifest-missing, missing-id); exit 1",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F09",
+            "requirement": "R1",
+            "scenario": "no attempt-bound manifest (cert without captured evidence)",
+            "surface": "spur task verdict --from-answer <cert.json>",
+            "expected": "not PASS; rejection names manifest-missing",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F10",
+            "requirement": "R1",
+            "scenario": "stale certificate (tree changed after manifest capture)",
+            "surface": "spur task verdict --from-answer <cert.json>",
+            "expected": "not PASS; rejection names tree-changed",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F11",
+            "requirement": "R1",
+            "scenario": "cross-run certificate (cert runId differs from manifest run)",
+            "surface": "spur task verdict --from-answer <cert.json>",
+            "expected": "not PASS; rejection names manifest-missing",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F12",
+            "requirement": "R1",
+            "scenario": "foreign evidence reference (test: id absent from manifest)",
+            "surface": "spur task verdict --from-answer <cert.json>",
+            "expected": "not PASS; rejection names foreign-ref",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F13",
+            "requirement": "R1",
+            "scenario": "valid reference but irrelevant evidence (static-ref resolves, content unrelated)",
+            "surface": "spur task verdict --from-answer <cert.json>",
+            "expected": "verdict PASS: provenance validity is checked, semantic relevance is reviewer responsibility",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F14",
+            "requirement": "R1",
+            "scenario": "unknown and missing row identities",
+            "surface": "spur task verdict --from-answer <cert.json>",
+            "expected": "not PASS; rejections name unknown-id and missing-id",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F15",
+            "requirement": "R1",
+            "scenario": "MET test row without evidence references",
+            "surface": "spur task verdict --from-answer <cert.json>",
+            "expected": "not PASS; rejection names missing-proof",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F16",
+            "requirement": "R1/R2",
+            "scenario": "red gate",
+            "surface": "spur task gate <wbs> run --cmd <failing>",
+            "expected": "FAIL status token, exit 1, findings extracted",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F17",
+            "requirement": "R1/R2",
+            "scenario": "green gate + unchanged-tree receipt reuse",
+            "surface": "spur task gate <wbs> run|status",
+            "expected": "PASS receipt; status reuse=true; second run skips the gate command (one invocation)",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F18",
+            "requirement": "R1",
+            "scenario": "deferred (incremental) tier token",
+            "surface": "spur task gate <wbs> deferred",
+            "expected": "status token is DEFERRED or FAIL, never PASS",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F19",
+            "requirement": "R1",
+            "scenario": "all-MET verdict alongside a red gate",
+            "surface": "spur task verdict + spur task gate",
+            "expected": "two independent artifacts (verdict PASS, gate FAIL); no single CLI fold exists (confirmed gap)",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F20",
+            "requirement": "R1",
+            "scenario": "batch mixed outcomes with NOT-STARTED",
+            "surface": "spur task verifyall-aggregate --from-file",
+            "expected": "batch verdict PARTIAL; NOT-STARTED excluded from rollup",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F21",
+            "requirement": "R1",
+            "scenario": "batch all PASS plus NOT-STARTED",
+            "surface": "spur task verifyall-aggregate --from-file",
+            "expected": "batch verdict PASS; NOT-STARTED excluded",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F22",
+            "requirement": "R1",
+            "scenario": "batch all NOT-STARTED",
+            "surface": "spur task verifyall-aggregate --from-file",
+            "expected": "batch verdict UNKNOWN",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F23",
+            "requirement": "R1",
+            "scenario": "terminal re-audit and force re-verification",
+            "surface": "spur task preflight <wbs> --operation verify [--force]",
+            "expected": "done task skipped (code DONE); --force admission runnable (code FORCE)",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F24",
+            "requirement": "R1",
+            "scenario": "record Testing from a PASS verdict; done guard re-evaluates persisted check rows",
+            "surface": "spur task record --transition testing --no-lifecycle; spur task update <wbs> done --no-lifecycle",
+            "expected": "Testing written and status testing; a self-inconsistent PASS artifact (failing check row) is refused at done",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F25",
+            "requirement": "R1",
+            "scenario": "stale feature proof (no current feature verification receipt)",
+            "surface": "spur feature check <id> --as done --strict",
+            "expected": "exit 1; findings include L4.feature-receipt-missing",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F26",
+            "requirement": "R1/R3",
+            "scenario": "interrupted host work item receipt",
+            "surface": "packages/app/tests/workflow/receipt.test.ts:186 (validateWorkItemReceipt)",
+            "expected": "outcome-unknown receipt refused; done receipt accepted",
+            "measurement": "existing-test"
+        },
+        {
+            "id": "F27",
+            "requirement": "R1",
+            "scenario": "fix policy none / blockers-first / all (successful and exhausted)",
+            "surface": "sp:code-verification Step 10 + references/verify-remediation.md (model instructions)",
+            "expected": "prose-only policy: no deterministic CLI verb selects or bounds the fix policy",
+            "measurement": "prose-only"
+        },
+        {
+            "id": "F28",
+            "requirement": "R1",
+            "scenario": "healthy-path legacy direct verification invocation (/sp:dev-verify)",
+            "surface": "plugins/sp/commands/dev-verify.md -> sp:code-verification (model-driven)",
+            "expected": "recorded separately as model observation provenance",
+            "measurement": "model-observation"
+        },
+        {
+            "id": "F29",
+            "requirement": "R2",
+            "scenario": "typed cert with a blocker semantic check",
+            "surface": "spur task verdict --from-answer <cert.json> (typed)",
+            "expected": "verdict FAIL, exit 1; check projected with severity blocker",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F30",
+            "requirement": "R2",
+            "scenario": "typed cert with a major semantic check",
+            "surface": "spur task verdict --from-answer <cert.json> (typed)",
+            "expected": "verdict PARTIAL, exit 1",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F31",
+            "requirement": "R2",
+            "scenario": "typed cert with a minor/advisory check on an all-MET cert",
+            "surface": "spur task verdict --from-answer <cert.json> (typed)",
+            "expected": "verdict PASS, exit 0 (nonblocking)",
+            "measurement": "deterministic-cli"
+        },
+        {
+            "id": "F32",
+            "requirement": "R2",
+            "scenario": "all-MET typed cert on a red gate (no PASS receipt)",
+            "surface": "spur task gate + task review-evidence + task verdict",
+            "expected": "not PASS; rejection names gate-missing (the failed gate wrote no PASS receipt)",
+            "measurement": "deterministic-cli"
+        }
+    ]
+}
