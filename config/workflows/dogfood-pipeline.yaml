@@ -1,0 +1,292 @@
+# Dogfood workflow — host-only driver for a frozen testee invocation, bounded attempts,
+# content-aware workspace proof and guarded report publication (feature H41, task 1639).
+#
+# Shape: preflight → plan → select → execute → diagnose → (repair → select) → monitor → next
+#        → finalize → publish → done | aborted | blocked.
+#        The driver is ALWAYS the host executor (executor=host): the parent engine pauses at a host
+#        work item and the current session invokes the frozen testee exactly once per authorized
+#        attempt. The nested-workflow guard (SPUR_WORKFLOW_RUN_ACTIVE) is never cleared, never
+#        bypassed and no shell here starts another workflow.
+#
+# Evidence: frozen plan `.spur/run/<runId>-dogfood-plan.json`, run state + cursor
+# `<runId>-dogfood-state.json`, per-attempt receipts `.spur/run/<runId>-dogfood-attempts/<attemptId>.json`,
+# @1.2 report candidate/cert `<runId>-dogfood-report-candidate.md` / `<runId>-dogfood-report-cert.json`,
+# publication intent + dual-readback receipt `<runId>-dogfood-publication-{intent,receipt}.json`.
+# Deterministic halves live in the hidden `spur agent dogfood-run --action <name>` transport.
+
+"$schema": "@gobing-ai/spur/schemas/state-machine-workflow.schema.json"
+kind: state-machine
+name: dogfood-pipeline
+version: "1"
+description: "Workflow-owned dogfood: host-only driver, normalized admission, frozen testee plan with bounded attempts, content-aware drift, and guarded dual publication"
+iterationBound: 32
+initialState: preflight
+terminalStates: [done, aborted, blocked]
+failureStates: [aborted, blocked]
+vars:
+  testee: ""
+  maxRetry: ""
+  testeeAgent: ""
+  chainFollow: "false"
+  full: "false"
+  taskSink: "false"
+  proofWindow: "closed"
+  date: ""
+  profile: "standard"
+  executor: "host"
+  spurBin: "spur"
+  stepTimeoutMs: "1800000"
+  __runId: ""
+  stepId: ""
+  attempt: ""
+  attemptId: ""
+  repairAttemptId: ""
+
+states:
+  - id: preflight
+    display:
+      phase: preflight
+      phaseTitle: Preflight
+      title: Normalize admission and host-only driver
+    description: >
+      Validate the outer retry policy and the host-only driver, then run the deterministic
+      normalized admission gate (`evaluateDogfoodGate`). A refused or malformed admission aborts
+      before any plan or model work; a non-host driver is blocked (never falls back to a subprocess).
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            $spurBin agent dogfood-run --action preflight --run "$__runId" --testee "$testee" --max-retry "$maxRetry" --executor "$executor"
+
+  - id: plan
+    display:
+      phase: plan
+      phaseTitle: Plan
+      title: Freeze plan, identities and report reservation
+    description: >
+      Freeze the run-scoped immutable plan: testee classification, normalized outer maxRetry,
+      derived semantic step IDs, implement-heavy advisory and the collision-safe report path
+      reservation, plus the initial cursor/attempt ledger. Re-entry returns the frozen plan.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            $spurBin agent dogfood-run --action plan --run "$__runId" --testee "$testee" --max-retry "$maxRetry" --agent "$testeeAgent" --chain-follow "$chainFollow" --full "$full" --task "$taskSink" --date "$date"
+
+  - id: select
+    display:
+      phase: select
+      phaseTitle: Select
+      title: Select next step and open a bounded attempt
+    description: >
+      Select the next unsettled executable plan step and open its next attempt (1 initial +
+      maxRetry driver repairs), recording the content-aware before snapshot in the attempt marker.
+      No model call is made here; no executable step left routes to `next`.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            $spurBin agent dogfood-run --action select --run "$__runId"
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-dogfood-select-stepId.txt
+          var: stepId
+          missing: empty
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-dogfood-select-attemptId.txt
+          var: attemptId
+          missing: empty
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-dogfood-select-attempt.txt
+          var: attempt
+          missing: empty
+
+  - id: execute
+    display:
+      phase: execute
+      phaseTitle: Execute
+      title: Invoke the frozen testee once (host work item)
+    description: >
+      One host work item performs the exact frozen user-facing testee invocation once and records
+      the attempt outcome through `dogfood-run --action settle`. The parent engine is paused; the
+      testee runs as an independent top-level invocation (never a nested engine child, never a
+      split or replayed pipeline).
+    onEnter:
+      - kind: agent.run
+        options:
+          role: reviewer
+          input: >-
+            Execute the frozen dogfood testee invocation exactly once: ${vars.testee}
+            (attempt ${vars.attemptId}; do not expand, replay or split it; never clear SPUR_WORKFLOW_RUN_ACTIVE).
+            Forward a testee-scoped agent only: when "${vars.testeeAgent}" is non-empty append --agent ${vars.testeeAgent} to that invocation, otherwise forward nothing and never select the driver executor.
+            Then record the attempt outcome: ${vars.spurBin} agent dogfood-run --action settle --run ${vars.__runId} --outcome <done|failed|unknown> --json
+          expectFile: .spur/run/${vars.__runId}-dogfood-attempts/${vars.attemptId}.json
+          inputs:
+            - path: .spur/run/${vars.__runId}-dogfood-plan.json
+              kind: artifact
+          timeoutMs: ${vars.stepTimeoutMs}
+
+  - id: diagnose
+    display:
+      phase: diagnose
+      phaseTitle: Diagnose
+      title: Classify the attempt outcome
+    description: >
+      Deterministic diagnosis of the recorded attempt: a done/skipped attempt settles the step
+      (PASS or FIXED); a failed attempt with remaining repair budget and non-empty progress routes
+      a bounded repair; an unchanged attempt or exhausted budget settles UNRESOLVED; an unknown
+      outcome is never retried and settles UNRESOLVED with an unknown-outcome record.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            $spurBin agent dogfood-run --action decide --run "$__runId"
+
+  - id: repair
+    display:
+      phase: repair
+      phaseTitle: Repair
+      title: Bounded driver repair (host work item)
+    description: >
+      One bounded driver repair inside the maxRetry budget: the host applies the smallest fix to
+      the testee or its real dependency and records the repair attempt outcome with its
+      driver-attributed workspace delta. A non-empty, successful repair returns to `select` for the
+      next execute attempt; an empty or failed repair settles the step UNRESOLVED.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            $spurBin agent dogfood-run --action repair-start --run "$__runId"
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-dogfood-repair-attemptId.txt
+          var: repairAttemptId
+          missing: empty
+      - kind: agent.run
+        options:
+          role: coder
+          input: >-
+            Bounded dogfood driver repair for the failed attempt of: ${vars.testee}
+            Apply the smallest fix to the testee or its real dependency (never weaken a gate or stub the failure away).
+            Then record the repair outcome: ${vars.spurBin} agent dogfood-run --action settle --run ${vars.__runId} --outcome <done|failed> --json (repair ${vars.repairAttemptId}).
+          expectFile: .spur/run/${vars.__runId}-dogfood-attempts/${vars.repairAttemptId}.json
+          inputs:
+            - path: .spur/run/${vars.__runId}-dogfood-plan.json
+              kind: artifact
+          timeoutMs: ${vars.stepTimeoutMs}
+      - kind: shell
+        options:
+          command: >-
+            $spurBin agent dogfood-run --action repair-result --run "$__runId"
+
+  - id: monitor
+    display:
+      phase: monitor
+      phaseTitle: Monitor
+      title: Record drift and ledger rows
+    description: >
+      Compare the content-aware workspace snapshot against the last attempt snapshot: unexplained
+      changes become `drift:external` documentary rows (P2 finding, never credited as attempt work).
+      The tracked report mirror is never written here — live ledger only.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            $spurBin agent dogfood-run --action monitor --run "$__runId"
+
+  - id: next
+    display:
+      phase: next
+      phaseTitle: Next
+      title: Advance the step cursor or finalize
+    description: >
+      Settle remaining non-executable observation steps as explicit N/A rows (chained-leg
+      observation is read-only; the chained leg is never executed). Routes back to `select` when an
+      executable step remains, otherwise to `finalize`.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            $spurBin agent dogfood-run --action next --run "$__runId"
+
+  - id: finalize
+    display:
+      phase: finalize
+      phaseTitle: Finalize
+      title: Finalize @1.2 candidate and workflow certification
+    description: >
+      Build the canonical @1.2 report candidate from the frozen plan and observed ledger, write the
+      canonical live ledger only (untracked), run the legacy shape/cost validator plus the workflow
+      certification (all planned rows settled, unique step IDs, run identity, reserved paths,
+      honest unknown cost) and record the candidate digest.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            $spurBin agent dogfood-run --action finalize --run "$__runId"
+
+  - id: publish
+    display:
+      phase: publish
+      phaseTitle: Publish
+      title: Guarded dual publication and readback receipt
+    description: >
+      Per-file atomic publication of the live ledger and the reserved tracked report path, then an
+      authoritative dual-readback receipt. A proof window freezes the tracked mirror (live +
+      pending intent only, resumable after close); an unknown proof window, candidate or intent
+      mismatch, readback failure or ambiguous task sink never claims completion.
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            $spurBin agent dogfood-run --action publish --run "$__runId" --proof-window "$proofWindow" --task-sink "$taskSink" --spur-bin "$spurBin"
+
+  - id: done
+    description: "Terminal — report finalized, dual-readback published and receipt written."
+
+  - id: aborted
+    description: "Terminal — admission refused, invalid/partial publication, proof window still open or unknown outcome; truthful incomplete result."
+
+  - id: blocked
+    description: "Terminal — non-host driver, invalid outer retry/date input, or plan/reservation failure; no testee work ran."
+
+transitions:
+  - {from: preflight, to: aborted, terminalReason: failed-check, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-dogfood-preflight-route.txt 2>/dev/null)" = aborted'}}}
+  - {from: preflight, to: blocked, terminalReason: failed-guard, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-dogfood-preflight-route.txt 2>/dev/null)" = blocked'}}}
+  - {from: preflight, to: plan, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-dogfood-preflight-route.txt 2>/dev/null)" = plan'}}}
+  - {from: preflight, to: blocked, terminalReason: failed-guard, guard: {kind: always}}
+
+  - {from: plan, to: select, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-dogfood-plan-route.txt 2>/dev/null)" = select'}}}
+  - {from: plan, to: blocked, terminalReason: failed-guard, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-dogfood-plan-route.txt 2>/dev/null)" = blocked'}}}
+  - {from: plan, to: blocked, terminalReason: failed-guard, guard: {kind: always}}
+
+  - {from: select, to: execute, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-dogfood-select-route.txt 2>/dev/null)" = execute'}}}
+  - {from: select, to: next, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-dogfood-select-route.txt 2>/dev/null)" = next'}}}
+  - {from: select, to: blocked, terminalReason: failed-guard, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-dogfood-select-route.txt 2>/dev/null)" = blocked'}}}
+  - {from: select, to: blocked, terminalReason: failed-guard, guard: {kind: always}}
+
+  - {from: execute, to: diagnose, guard: {kind: always}}
+
+  - {from: diagnose, to: repair, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-dogfood-diagnose-route.txt 2>/dev/null)" = repair'}}}
+  - {from: diagnose, to: monitor, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-dogfood-diagnose-route.txt 2>/dev/null)" = monitor'}}}
+  - {from: diagnose, to: monitor, guard: {kind: always}}
+
+  - {from: repair, to: select, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-dogfood-repair-route.txt 2>/dev/null)" = select'}}}
+  - {from: repair, to: monitor, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-dogfood-repair-route.txt 2>/dev/null)" = monitor'}}}
+  - {from: repair, to: monitor, guard: {kind: always}}
+
+  - {from: monitor, to: next, guard: {kind: always}}
+
+  - {from: next, to: select, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-dogfood-next-route.txt 2>/dev/null)" = select'}}}
+  - {from: next, to: finalize, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-dogfood-next-route.txt 2>/dev/null)" = finalize'}}}
+  - {from: next, to: finalize, guard: {kind: always}}
+
+  - {from: finalize, to: publish, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-dogfood-finalize-route.txt 2>/dev/null)" = publish'}}}
+  - {from: finalize, to: aborted, terminalReason: failed-check, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-dogfood-finalize-route.txt 2>/dev/null)" = aborted'}}}
+  - {from: finalize, to: aborted, terminalReason: failed-check, guard: {kind: always}}
+
+  - {from: publish, to: done, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-dogfood-publish-route.txt 2>/dev/null)" = done'}}}
+  - {from: publish, to: aborted, terminalReason: failed-check, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-dogfood-publish-route.txt 2>/dev/null)" = aborted'}}}
+  - {from: publish, to: aborted, terminalReason: failed-check, guard: {kind: always}}

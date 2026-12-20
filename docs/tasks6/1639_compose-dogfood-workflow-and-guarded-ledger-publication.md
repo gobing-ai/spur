@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Compose dogfood workflow and guarded ledger publication
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-20T18:15:23.529Z
-updated_at: "2026-12-20T19:27:51.100Z"
+updated_at: "2026-12-20T22:01:50.890Z"
 feature_id: H41
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 6
 
 dependencies: ["1638", "1637"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1639. Compose dogfood workflow and guarded ledger publication
@@ -30,14 +32,14 @@ Feature H41 R2/R3; depends on 1638 baseline (which depends on completed 1655) an
 
 ### Requirements
 
-- [ ] R1. Compose canonical config/workflows/dogfood-pipeline.yaml with host-only driver, deterministic normalized admission, frozen testee invocation and executable step/observation plan, bounded step cursor/attempts, actual outcome receipts and explicit no-progress/unknown/cap behavior. Use existing detector, expand confirmed residual aliases/mutation modes with regression cases; preserve 1655 diagnostics and default 2/explicit retry policy/driver-only observe.
-- [ ] R2. Record actual testee invocation and per-attempt status/log/evidence/usage, distinguish driver repairs and testee mutations from external/unknown drift, preserve proof-window mirror freeze and chain-follow read-only. Resume via actual work-item and child run receipts; never replay settled or uncertain mutating testee, never dispatch nested engine or fabricate model evidence; continue independent observable steps on exhausted ordinary failure as existing protocol permits.
-- [ ] R3. Independently finalize actual frozen plan and ledger, require validated candidate report identity/shape/cost and matching live/tracked content before authoritative complete receipt; per-file atomic publication and resumable mirror sync after proof window. Record aborted/incomplete truthfully, reserve unique report identity, no duplicate task sink or false complete. Preserve report schema @1.2 and legacy validator compatibility; workflow proof additional.
+- [x] R1. Compose canonical config/workflows/dogfood-pipeline.yaml with host-only driver, deterministic normalized admission, frozen testee invocation and executable step/observation plan, bounded step cursor/attempts, actual outcome receipts and explicit no-progress/unknown/cap behavior. Use existing detector, expand confirmed residual aliases/mutation modes with regression cases; preserve 1655 diagnostics and default 2/explicit retry policy/driver-only observe.
+- [x] R2. Record actual testee invocation and per-attempt status/log/evidence/usage, distinguish driver repairs and testee mutations from external/unknown drift, preserve proof-window mirror freeze and chain-follow read-only. Resume via actual work-item and child run receipts; never replay settled or uncertain mutating testee, never dispatch nested engine or fabricate model evidence; continue independent observable steps on exhausted ordinary failure as existing protocol permits.
+- [x] R3. Independently finalize actual frozen plan and ledger, require validated candidate report identity/shape/cost and matching live/tracked content before authoritative complete receipt; per-file atomic publication and resumable mirror sync after proof window. Record aborted/incomplete truthfully, reserve unique report identity, no duplicate task sink or false complete. Preserve report schema @1.2 and legacy validator compatibility; workflow proof additional.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Dogfood work items and retries are bounded and resumable (req: R1, R2)
-- [ ] AC2 — Dogfood report publication is atomic and evidence certified (req: R3)
+- [x] AC1 — Dogfood work items and retries are bounded and resumable (req: R1, R2)
+- [x] AC2 — Dogfood report publication is atomic and evidence certified (req: R3)
 
 Verification: actual engine and isolated real workflow/shell testee fixture trace; stable attempts, drift/proof-window, retry/cap and dual-readback publication receipts; classifier and command parity also tested in 1640.
 
@@ -62,25 +64,91 @@ Verification: actual engine and isolated real workflow/shell testee fixture trac
 
 ### Plan
 
-1. Require 1638 baseline/1655 proof and landed 1637 actual shared API; author failing admission, identity, host and publication fixtures (R1-R3).
-2. Compose host workflow, normalized detector/admission and frozen plan/cursor/actual testee receipt flow; reuse existing operations and explicit unknown classification (R1/R2).
-3. Implement content-aware drift/proof-window, per-attempt transitions, bounded repair/resume and independent dual publication gate; prove actual engine and receipt recovery (R2/R3).
-4. Validate/dry-run and composition budget; publish typed graph/ledger/admission contract and fixture results for 1640, no command activation here (R3).
+- [x] Require 1638 baseline/1655 proof and landed 1637 actual shared API; author failing admission, identity, host and publication fixtures (R1-R3).
+- [x] Compose host workflow, normalized detector/admission and frozen plan/cursor/actual testee receipt flow; reuse existing operations and explicit unknown classification (R1/R2).
+- [x] Implement content-aware drift/proof-window, per-attempt transitions, bounded repair/resume and independent dual publication gate; prove actual engine and receipt recovery (R2/R3).
+- [x] Validate/dry-run and composition budget; publish typed graph/ledger/admission contract and fixture results for 1640, no command activation here (R3).
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+Goal: compose the host-only dogfood workflow with normalized admission, frozen testee plan/cursor, content-aware drift and guarded dual report publication (no command activation; 1640 follows).
+Non-goals: wiring /sp:dev-dogfood or the legacy skill prose to the workflow, new workflow engine code, public CLI flags or nouns.
+Addresses AC1 (R1, R2), AC2 (R3).
+
+| Site | Change |
+| --- | --- |
+| `config/workflows/dogfood-pipeline.yaml:1` | Canonical state machine: preflight → plan → select → execute → diagnose → repair → monitor → next → finalize → publish → done/aborted/blocked; host-only driver, two host work items (execute/repair), route-token transitions, no nested workflow launch. |
+| `apps/cli/config/workflows/dogfood-pipeline.yaml:1` | Generated bundled twin (`bun run bundle:config`). |
+| `packages/app/src/services/dogfood/workflow.ts:1` | New deterministic run service: frozen plan + collision-safe report reservation (`createOrLoadDogfoodPlan`:461), content-aware snapshots/diffs (`captureWorkspaceSnapshot`:538), bounded attempts/repair/no-progress/unknown (`recordAttempt`:733), drift monitoring (`monitorRun`:886), @1.2 candidate + workflow certification (`buildReportCandidate`:1014, `finalizeDogfoodReport`:1221), per-file atomic publication + dual readback + proof-window freeze + task-sink dedup (`publishDogfoodReport`:1288), outer argv normalization. |
+| `packages/app/src/services/dogfood/workflow-cli.ts:113` | Hidden `dogfood-run --action` transport (one logical command per YAML shell; writes route tokens + select vars files). |
+| `packages/app/src/services/dogfood/pipeline-detect.ts:109` | Confirmed residual mutation modes (`dev-unit`, `dev-simplify`, `dev-debug`, `dev-gtd`, `dev-feature-change --apply`, `dev-gitmsg --commit/--squash`, `dev-pr-review fix`), installed `sp-*`/batch-scope aliases; 1655 diagnostics and read-only negatives preserved. |
+| `packages/app/src/services/dogfood/pipeline-detect.ts:183` | `isUnclassifiedMutation` + `UNCLASSIFIED_MUTATION_REFUSE_MESSAGE`: arbitrary shell whose mutation cannot be ruled out requires the explicit retry policy; known read-only markers stay admitted. |
+| `packages/app/src/services/dogfood/index.ts:10` | Export the new service, transport and admission symbols. |
+| `apps/cli/src/commands/agent/dogfood.ts:68` | Register the hidden `spur agent dogfood-run` verb. |
+| `apps/cli/tests/commands/surface-visibility.test.ts:46` | Hidden-verb set includes `dogfood-run`. |
+| `packages/app/tests/services/dogfood/admission-residual.test.ts:1` | Residual mutation/alias/unclassified/outer-argv regression fixtures. |
+| `packages/app/tests/services/dogfood/dogfood-run.test.ts:1` | Service fixtures: reservation collision, bounded repair/no-progress/unknown, content drift on dirty path, certification, proof-window/partial-publication recovery, task-sink once. |
+| `packages/app/tests/workflow/dogfood-pipeline.test.ts:1` | Definition structure + actual engine host-executor E2E on a temp git project (healthy, chain-follow N/A, unknown, proof-window abort + resume, refused admission, non-host blocked). |
+| `docs/design/workflow-owned-dogfood.md:58` | Landed contract §7 (graph, ledger, admission extension, publication gate, fixture ownership for 1640). |
+| `docs/04_DESIGN.md:37` | Design index row updated to the landed composition + baseline link. |
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | packages/app/src/services/dogfood/pipeline-detect.ts:109, packages/app/src/services/dogfood/workflow.ts:461, config/workflows/dogfood-pipeline.yaml:1 |
+| R2 | MET | packages/app/src/services/dogfood/workflow.ts:538, packages/app/src/services/dogfood/workflow.ts:733, docs/design/workflow-owned-dogfood.md:58 |
+| R3 | MET | packages/app/src/services/dogfood/workflow.ts:1221, packages/app/src/services/dogfood/workflow.ts:1288, docs/design/workflow-owned-dogfood.md:58 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | bun run test-pre-check (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability/workflow-run-log-sink.test.ts tests/services/dogfood/admission-residual.test.ts tests/services/dogfood/pipeline-detect.test.ts tests/services/dogfood/workflow-cli.test.ts tests/services/dogfood/workflow.test.ts tests/services/workflow-cancel-external-service.test.ts tests/services/workflow-cancel-external.test.ts tests/services/workflow-catalog-scan.test.ts tests/services/workflow-clean-ops.test.ts tests/services/workflow-engine-continuation-production.test.ts tests/services/workflow-engine-evolution.test.ts tests/services/workflow-engine-factory.test.ts tests/services/workflow-handoff-dispatch.test.ts tests/services/workflow-handoff-production.test.ts tests/services/workflow-host-executor.test.ts tests/services/workflow-inspect-ops.test.ts tests/services/workflow-member-runner.test.ts tests/services/workflow-receipt-claim-race.test.ts tests/services/workflow-resume-ops.test.ts tests/services/workflow-run-ops.test.ts tests/services/workflow-run-recording.test.ts tests/services/workflow-run-vars.test.ts tests/services/workflow-service.test.ts tests/services/workflow-trace-projection.test.ts tests/services/workflow-worktree-lease.test.ts tests/workflow/dogfood-pipeline.test.ts tests/workflow/workflow-catalog-parity.test.ts tests/workflow/workflow-eval-improvement-e2e.test.ts tests/workflow/workflow-inventory.test.ts tests/workflow/workflow-resolver.test.ts (PASS) |
+| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability/workflow-run-log-sink.test.ts tests/services/dogfood/admission-residual.test.ts tests/services/dogfood/pipeline-detect.test.ts tests/services/dogfood/workflow-cli.test.ts tests/services/dogfood/workflow.test.ts tests/services/workflow-cancel-external-service.test.ts tests/services/workflow-cancel-external.test.ts tests/services/workflow-catalog-scan.test.ts tests/services/workflow-clean-ops.test.ts tests/services/workflow-engine-continuation-production.test.ts tests/services/workflow-engine-evolution.test.ts tests/services/workflow-engine-factory.test.ts tests/services/workflow-handoff-dispatch.test.ts tests/services/workflow-handoff-production.test.ts tests/services/workflow-host-executor.test.ts tests/services/workflow-inspect-ops.test.ts tests/services/workflow-member-runner.test.ts tests/services/workflow-receipt-claim-race.test.ts tests/services/workflow-resume-ops.test.ts tests/services/workflow-run-ops.test.ts tests/services/workflow-run-recording.test.ts tests/services/workflow-run-vars.test.ts tests/services/workflow-service.test.ts tests/services/workflow-trace-projection.test.ts tests/services/workflow-worktree-lease.test.ts tests/workflow/dogfood-pipeline.test.ts tests/workflow/workflow-catalog-parity.test.ts tests/workflow/workflow-eval-improvement-e2e.test.ts tests/workflow/workflow-inventory.test.ts tests/workflow/workflow-resolver.test.ts (PASS), cd packages/app && bun run typecheck (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+#### Review Report — 1639
+
+**Scope:** task 1639 diff (dogfood-pipeline.yaml, dogfood workflow services/CLI transport, admission extension, tests, design contract)
+**Dimensions:** functional, security, efficiency, correctness, usability, architecture (focus all)
+**Verdict:** PASS
+
+##### Findings (ranked)
+
+| # | Priority | Dimension | Finding | Location | Disposition | Enforce |
+|---|----------|-----------|---------|----------|-------------|---------|
+| 1 | P2 (major) | functional | Execute host work item prompt froze the testee invocation but omitted the testee-scoped `--agent` forwarding instruction; the frozen plan recorded `testeeAgent` while the host prompt could not apply it. | `config/workflows/dogfood-pipeline.yaml:178` | RESOLVED (prompt now forwards testee-scoped `--agent` only when non-empty; twin regenerated; re-certified on the new tree `37140a05…`) | test |
+| 2 | P4 (advisory) | correctness | Host work-item prompt is not a slash command (composition advisory `agent-run-chars` warn only); the engine composes it verbatim from vars and the frozen invocation string stays the exact testee string. | `config/workflows/dogfood-pipeline.yaml:178` | ACCEPTED | prose |
+
+##### Functional Traceability
+
+| Req | Status | Evidence |
+|-----|--------|----------|
+| R1 | MET | `packages/app/src/services/dogfood/pipeline-detect.ts:109` residual mutation/alias classifier; `packages/app/src/services/dogfood/workflow.ts:461` frozen plan/cursor; `config/workflows/dogfood-pipeline.yaml:1` host-only graph |
+| R2 | MET | `packages/app/src/services/dogfood/workflow.ts:538` content-aware snapshot/diff; `packages/app/src/services/dogfood/workflow.ts:733` bounded attempt/no-progress/unknown; `docs/design/workflow-owned-dogfood.md:58` landed contract |
+| R3 | MET | `packages/app/src/services/dogfood/workflow.ts:1221` finalize + certification; `packages/app/src/services/dogfood/workflow.ts:1288` guarded dual publication; `docs/design/workflow-owned-dogfood.md:58` |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 — Dogfood work items and retries are bounded and resumable | MET | command | bun run test-pre-check (PASS) (`gate:rules:pre`); gate test packages/app (PASS) (`gate:test:packages/app`) |
+| AC2 — Dogfood report publication is atomic and evidence certified | MET | command | gate test packages/app (PASS) (`gate:test:packages/app`); gate typecheck packages/app (PASS) (`gate:typecheck:packages/app`) |
+
+**Next:** none — review certified PASS on the current tree; approval decision point closes the task.
+
+Verdict: PASS
 
 ### References
 
 - Feature: H41
 
 ### History
+
+- 2026-12-20T21:53:12.344Z todo → wip (system)
+- 2026-12-20T22:01:49.549Z wip → testing (system)
+- 2026-12-20T22:01:50.885Z testing → done (system)
+

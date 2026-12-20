@@ -448,6 +448,8 @@ the effect are per-command — this flag is a family, not one behavior:
 - `dev-debug` `[<wbs>]` — **attaches** findings to an existing task. Optional WBS names it.
 - `dev-dogfood` (no value) — **creates** a new review-template task for the run's findings
   (`spur task create --template review`); it does not attach to or update the task under test.
+  The workflow-owned sink creates at most one review task per run (receipt reuse, never a second
+  duplicate on resume or ambiguous create).
 
 ### `--since <ref>` — lower bound on a range
 
@@ -573,7 +575,11 @@ failed fix attempts, stop and ask the operator rather than looping indefinitely.
 the default is `2` (fix mode) and `--max-retry 0` selects observe-only — matching the backing
 `sp:dogfood-testing` skill; the command table and the skill must not drift on this default.
 Pipeline-driving or mutating testees require explicit `--max-retry`; the gate classifies the
-testee, and observe-only bounds driver writes while the testee may still mutate.
+testee, and observe-only bounds driver writes while the testee may still mutate. `dev-dogfood`
+normalizes only the outer single-dash spelling (`-max-retry n`) and validates a non-negative
+integer before dispatch; an inner testee `--max-retry` never acknowledges the outer gate.
+Arbitrary shell testees whose mutation the classifier cannot rule out (`unclassifiedMutation`)
+require the same explicit acknowledgement.
 
 ### `--no-push` — commit locally, stop before push
 
@@ -604,7 +610,8 @@ handoff for `/sp:dev-job-continue`.
 
 - `dev-next`: rewrite a `dev-run … --next` primary dispatch into `dev-run <wbs> --mode full`
   (without `--next`). No effect on non-run routes (warning W-FULL).
-- `dev-dogfood`: full report verbosity — emit all report sections rather than the summary set.
+- `dev-dogfood`: full report verbosity — the six @1.2 headings stay mandatory on every report;
+  `--full` only expands narrative prose (a sparse run still emits all six headings).
 
 The shared spelling is historical. A rename would be the cleaner fix; until then each command's
 Argument Flags row states its own meaning and this entry records that they differ.

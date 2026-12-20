@@ -43,7 +43,7 @@ const PLUMBING_BY_NOUN: Record<string, readonly string[]> = {
         'anatomy-refresh',
         'anatomy-publish',
     ],
-    agent: ['dogfood-gate', 'dogfood-validate-report', 'doctor-hosts'],
+    agent: ['dogfood-gate', 'dogfood-validate-report', 'dogfood-run', 'doctor-hosts'],
     rule: ['check-shims', 'certify-coverage', 'check-coverage-cert'],
     feature: ['verify'],
     builder: [

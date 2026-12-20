@@ -18,6 +18,7 @@
 | `doctor-hosts` | Probe each installed host's wake channel and version, and write the capability report |
 | `doctor [agent]` | Check agent readiness (usable, authenticated, version) |
 | `dogfood-gate` / `dogfood-validate-report` | Dogfood-testing gates: pipeline-driving refusal and report validation |
+| `dogfood-run` | Deterministic halves of `dogfood-pipeline` (hidden transport: plan, bounded attempts, drift, certify, guarded publish) |
 | `trace <runId>` | Run lineage (workflow → agent runs), optionally followed to completion |
 | `wait [specId]` | Identity-pinned wait for an occupant run to reach a lifecycle state, or (`--inbox`) for a guest's queued work |
 | `loop` | Supervisor-internal self-draining loop for an agent spec (hidden from `--help`) |
@@ -308,6 +309,38 @@ retired `validate-report.ts`). Exit `0` clean, `2` validation failed (error code
 |---|---|
 | `--file <path>` | Report markdown path (positional alias) |
 | `--json` | Print the validation result as JSON |
+
+## spur agent dogfood-run
+
+```
+spur agent dogfood-run [options]
+```
+
+Hidden deterministic transport for the workflow-owned `dogfood-pipeline.yaml` graph (feature
+H41, tasks 1639/1640). One hidden verb with `--action <name>` keeps each workflow shell action a
+single logical command; every action writes its route token under
+`.spur/run/<runId>-dogfood-<state>-route.txt` and the workflow transitions read the route.
+
+| Flag | Description |
+|---|---|
+| `--action <action>` | `preflight` \| `plan` \| `select` \| `settle` \| `decide` \| `repair-start` \| `repair-result` \| `monitor` \| `next` \| `finalize` \| `publish` |
+| `--run <runId>` | Workflow run id |
+| `--testee <invocation>` | Frozen testee invocation string (quoted, verbatim) |
+| `--max-retry <value>` | Normalized outer `--max-retry` value (validated non-negative integer) |
+| `--executor <name>` | Driver executor (`host` only; any other value routes `blocked`) |
+| `--agent <name>` | Testee-scoped agent (forwarded to the testee only, never the driver) |
+| `--chain-follow <bool>` | Read existing chained-leg artifacts only (never execute the leg) |
+| `--full <bool>` | Expand report narrative prose (six headings stay mandatory) |
+| `--task <bool>` | Optional review-template task sink (created at most once) |
+| `--date <YYYY-MM-DD>` | Report path date component |
+| `--outcome <outcome>` | Settle outcome: `done` \| `failed` \| `unknown` \| `skipped` |
+| `--reason <text>` | Settle reason |
+| `--log <path>` | Attempt log path |
+| `--proof-window <state>` | `open` \| `closed` — open freezes the tracked mirror (`mirror-sync-pending`) |
+| `--task-sink <bool>` | Publish-time task-sink flag |
+| `--spur-bin <bin>` | Spur binary used for the one-shot task sink |
+| `--now <iso>` | Timestamp override (fixtures/tests) |
+| `--json` | Output machine-readable JSON |
 
 ## Agent spec sources
 

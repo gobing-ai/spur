@@ -54,3 +54,66 @@ Before migration pin and execute the actual legacy direct command, real installe
 4. Validate dogfood workflow parity, failure recovery and measured cost — Run baseline/candidate matched fixtures and actual temporary installed adapter, including malformed report, interruption, drift, mutation acknowledgement and retry cap. Confirm zero false complete, no duplicate testee writes or duplicate full gates. Validate workflow, command, plugin smoke, bundle and project gate; record comparative report.
 
 Detailed task requirements and evidence criteria are owned by feature H41's task corpus. Task 1655 is complete. Task 1638 is independent of D67 and ready for baseline capture. Tasks 1639–1641 require the actual landed D67 task 1637 contract and preceding H41 artifacts; re-audit those premises before implementation. Planning only; implementation handoff remains manual.
+
+## 7. Landed contract — task 1639
+
+Task 1639 lands the deterministic halves of the dogfood workflow without activating the command
+(1640 owns command/skill parity):
+
+- **Workflow (`config/workflows/dogfood-pipeline.yaml`, generated twin `apps/cli/config/workflows/dogfood-pipeline.yaml`).**
+  `preflight → plan → select → execute → diagnose → (repair → select) → monitor → next → finalize →
+  publish → done | aborted | blocked`. `executor=host` is enforced in `preflight` (a non-host driver
+  is terminal `blocked`). `execute` and `repair` are the only two host work items (roles `reviewer` /
+  `coder`); each work item's `expectFile` is its attempt receipt under
+  `.spur/run/<runId>-dogfood-attempts/`. No shell starts another workflow or clears
+  `SPUR_WORKFLOW_RUN_ACTIVE`.
+- **Hidden transport (`spur agent dogfood-run --action …`).** One hidden verb (`apps/cli/src/commands/agent/dogfood.ts`)
+  over `packages/app/src/services/dogfood/workflow-cli.ts` and `workflow.ts`: `preflight`, `plan`,
+  `select`, `settle`, `decide`, `repair-start`, `repair-result`, `monitor`, `next`, `finalize`,
+  `publish`. Each action writes its route token under `.spur/run/<runId>-dogfood-<state>-route.txt`;
+  the YAML transitions read that route, so a routed abort is a terminal state, not an engine step
+  failure.
+- **Frozen plan + reservation.** `.spur/run/<runId>-dogfood-plan.json` (schema `dogfood-plan/v1`)
+  freezes testee, classification, testee-scoped agent (omitted forwards nothing), effective
+  `maxRetry` (explicit wins; default 2 only when the gate allowed the run), the derived step IDs
+  (`s1` execute; optional non-executable `o1` chained-leg observation with `chainFollow` + `--next`),
+  admission result, advisory and `reservedPaths` (`live = .spur/run/dogfood/<runId>.md`, report =
+  first free `docs/dogfood/<date>-<slug>[-N]-dogfood.md`). Re-entry returns the frozen plan; a
+  same-day slug collision gets the next suffix and never overwrites another run's reservation.
+- **Cursor/attempt ledger.** `.spur/run/<runId>-dogfood-state.json` (schema `dogfood-state/v1`) plus
+  per-attempt receipts; attempts start at 1 and are capped at `1 + maxRetry` driver repairs. Each
+  attempt records the before/after **content-aware** workspace snapshot (HEAD + porcelain entries
+  + per-path content hash — the baseline-1638 porcelain-only blind spot on already-dirty paths is
+  covered), its delta attributed to `testee` or `driver-repair`, `noProgress` and the outcome.
+  An `unknown` outcome is never retried (settles `UNRESOLVED` + `-dogfood-unknown.json`); an empty
+  repair settles `UNRESOLVED`; external changes between attempts become `drift:external` rows.
+- **Candidate + certification.** `finalize` builds the @1.2 report from the frozen plan and ledger
+  (six sections, footer, unknown cost rows, drift rows excluded from cardinality), writes only the
+  live ledger `.spur/run/dogfood/<runId>.md` + staging candidate, validates it with the legacy
+  `validateReport` and writes `.spur/run/<runId>-dogfood-report-cert.json` (schema
+  `dogfood-report-cert/v1`: all steps settled, unique IDs, run id identity, reserved paths match,
+  honest cost, candidate digest).
+- **Guarded publication.** `publish` writes `.spur/run/<runId>-dogfood-publication-intent.json`,
+  atomically replaces each file (per-file temp + rename), then reads both back and writes
+  `.spur/run/<runId>-dogfood-publication-receipt.json` only when both digests equal the certified
+  candidate (schema `dogfood-publication/v1`, `readback: identical`). `proofWindow: open` freezes the
+  tracked mirror (`mirror-sync-pending`, live + intent only, resumable when closed); an unknown
+  window, a candidate that drifted since finalize, an intent digest mismatch, a readback mismatch
+  or an ambiguous task sink never claims completion. The optional `--task` sink is created at most
+  once (receipt reuse; ambiguous create is recorded and never retried).
+- **Admission extension (`pipeline-detect.ts`).** Confirmed residual mutation modes
+  (`dev-unit`, `dev-simplify`, `dev-debug`, `dev-gtd`, `dev-feature-change --apply`,
+  `dev-gitmsg --commit/--squash`, `dev-pr-review fix`) and installed `sp-*` / batch-scope aliases
+  now classify; 1655 messages/precedence and read-only negatives are unchanged. Arbitrary shell
+  invocations whose mutation the token classifier cannot rule out are `unclassifiedMutation`
+  (`UNCLASSIFIED_MUTATION_REFUSE_MESSAGE`) and require the explicit retry acknowledgement; known
+  read-only markers (`--help`, `--version`, `--dry-run`) and normal read-only forms stay admitted.
+  Outer argv normalization (`-max-retry` → `--max-retry`) applies to the driver argv only; an inner
+  `--max-retry` inside the testee string never satisfies the outer gate.
+- **Fixtures/tests.** `packages/app/tests/services/dogfood/admission-residual.test.ts`,
+  `packages/app/tests/services/dogfood/dogfood-run.test.ts`,
+  `packages/app/tests/workflow/dogfood-pipeline.test.ts` (structural + actual engine host runs on a
+  temporary git project: healthy, chain-follow N/A, unknown outcome, proof-window abort + resumable
+  publish, refused admission, non-host blocked). Command/skill parity landed in 1640
+  (`docs/design/dev-agent-flag-and-dogfood-skill.md` § Task 1640 amendment; `plugins/sp/commands/dev-dogfood.md`
+  routes `dogfood-pipeline.yaml` through the host run/continue wrapper).

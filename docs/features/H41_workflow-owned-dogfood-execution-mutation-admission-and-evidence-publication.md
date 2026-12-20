@@ -2,11 +2,11 @@
 schema_version: 1
 id: "H41"
 name: "Workflow-owned dogfood execution, mutation admission and evidence publication"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-20T18:15:10.552Z"
-updated_at: "2026-12-20T19:28:12.183Z"
+updated_at: "2026-12-20T20:43:03.978Z"
 ---
 
 # H41: Workflow-owned dogfood execution, mutation admission and evidence publication
@@ -86,7 +86,7 @@ Feature: Workflow-owned dogfood execution, mutation admission and evidence publi
 | --- | ---- | ------ |
 | 1655 | Recognize mutating dogfood testee commands and triage modes | done |
 | 1641 | Validate dogfood workflow parity, failure recovery and measured cost | todo |
-| 1638 | Freeze dogfood baseline, admission and ledger contracts | todo |
+| 1638 | Freeze dogfood baseline, admission and ledger contracts | testing |
 | 1639 | Compose dogfood workflow and guarded ledger publication | todo |
 | 1640 | Refine dev-dogfood command and semantic driver skills | todo |
 <!-- END AUTO-GENERATED -->
@@ -94,3 +94,6 @@ Feature: Workflow-owned dogfood execution, mutation admission and evidence publi
 ## Notes
 
 ## History
+
+- 2026-12-20T20:43:03.978Z backlog → active (system)
+

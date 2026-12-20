@@ -128,3 +128,17 @@ resolution already exists — we only forward the selector).
 - `plugins/sp/commands/dev-verify.md` — the canonical `--agent` block.
 - `plugins/sp/skills/spur-dev/references/cross-cutting.md` §Inline-default execution surface — the threading rule.
 - `plugins/sp/skills/dogfood-testing/SKILL.md` — the extracted backbone skill.
+
+## Task 1640 amendment — workflow-owned dogfood
+
+`/sp:dev-dogfood` is now a host-only wrapper over `config/workflows/dogfood-pipeline.yaml`
+(landed by 1639): it parses the quoted testee verbatim, normalizes only the outer single-dash
+flag aliases, validates an explicit non-negative `--max-retry`, and drives the graph via
+`spur workflow run` / `continue` with JSON host receipts. `--agent` stays testee-scoped only
+(forwarded once when supported; omitted forwards nothing; an unsupported forward is a finding,
+never forced) — the driver is always the host session. Admission, frozen plan/reservation,
+step cursor and bounded attempts, content-aware drift, @1.2 candidate certification and
+guarded dual publication belong to the graph (`spur agent dogfood-run --action …`);
+`sp:dogfood-testing` supplies the semantic guidance for the execute/repair host work items and
+the report narrative. The six @1.2 report headings stay mandatory (`--full` expands narrative
+only), `--save` stays a no-op, and the optional `--task` sink creates at most one review task.

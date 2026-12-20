@@ -1188,6 +1188,43 @@ describe('(i) task 0316 — dev-debug and dev-daily entry points', () => {
         expect(raw).toContain('never executes the chained leg itself');
         expect(skill).toContain('it does NOT license the driver to execute the chained leg itself');
     });
+
+    test('dev-dogfood routes the dogfood-pipeline host wrapper, and the skill/references carry the workflow-owned ownership contract (1639/1640)', () => {
+        const raw = readFileSync(join(COMMANDS_DIR, 'dev-dogfood.md'), 'utf8');
+        const skill = readFileSync(join(SKILLS_DIR, 'dogfood-testing', 'SKILL.md'), 'utf8');
+        const reportTemplate = readFileSync(
+            join(SKILLS_DIR, 'dogfood-testing', 'references', 'report-template.md'),
+            'utf8',
+        );
+        const ledger = readFileSync(join(SKILLS_DIR, 'dogfood-testing', 'references', 'monitor-ledger.md'), 'utf8');
+        const glossary = readFileSync(join(SKILLS_DIR, 'spur-dev', 'references', 'flag-glossary.md'), 'utf8');
+
+        // The command drives the 1639 graph with host run/continue and JSON receipts.
+        expect(raw).toContain('dogfood-pipeline.yaml');
+        expect(raw).toContain('"executor":"host"');
+        expect(raw).toContain('spur workflow continue <runId> --answer-text <receipt-path>');
+        expect(raw).toContain('single-dash aliases');
+        expect(raw).toContain('Never re-run the whole pipeline per derived label');
+        expect(raw).not.toContain('spur workflow run task-pipeline.yaml');
+        // --agent stays testee-scoped only; unsupported report as finding, never forced.
+        expect(raw).toContain('unsupported or conflicting forwarded flag is');
+        expect(raw).toContain('No driver executor routing and no new public flags');
+
+        // The skill names the deterministic graph ownership and keeps the six-heading contract.
+        expect(skill).toContain('## Workflow-owned execution (H41 1639/1640)');
+        expect(skill).toContain('`spur agent dogfood-run`');
+        expect(skill).toContain('Six @1.2 headings stay');
+        expect(skill).toContain('`--max-retry 0` disables driver product');
+        expect(skill).toContain('this skill supplies their');
+
+        // Report + ledger references carry the guarded publication and content-aware drift contracts.
+        expect(reportTemplate).toContain('## Workflow-owned publication (H41 1639/1640)');
+        expect(reportTemplate).toContain('dual-readback');
+        expect(ledger).toContain('## Workflow-owned ledger and drift (H41 1639/1640)');
+        expect(ledger).toContain('content-aware workspace snapshot');
+        expect(glossary).toContain('`unclassifiedMutation`');
+        expect(glossary).toContain('six @1.2 headings stay mandatory');
+    });
 });
 
 // ─── (j) task 0318 — least-privilege allowed-tools sweep ───────────────────

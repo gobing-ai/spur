@@ -1,15 +1,18 @@
 /**
- * `spur agent dogfood-gate|dogfood-validate-report` — dogfood-testing skill transport
- * (script-absorption PR-7). Replaces plugins/sp/scripts/dogfood-testing/*.ts.
+ * `spur agent dogfood-gate|dogfood-validate-report|dogfood-run` — dogfood transport
+ * (script-absorption PR-7; workflow-owned run ledger 1639).
  *
- * Thin Commander adapter over `@gobing-ai/spur-app/dogfood`. Exit codes match the
- * retired scripts: 0 proceed/ok · 1 usage · 2 refuse / validation failed.
+ * Thin Commander adapter over `@gobing-ai/spur-app/dogfood`. Exit codes match the retired
+ * scripts: gate 0 proceed/1 usage/2 refuse, validate 0 ok/2 invalid/1 usage; `dogfood-run`
+ * returns 0 with a route token (its actions are routed by the dogfood-pipeline transitions).
  */
 import type { Command } from '@commander-js/extra-typings';
 import {
     DOGFOOD_GATE_USAGE,
+    DOGFOOD_RUN_USAGE,
     DOGFOOD_VALIDATE_USAGE,
     runDogfoodGateCli,
+    runDogfoodRunCli,
     runDogfoodValidateCli,
 } from '@gobing-ai/spur-app/dogfood';
 import type { CliContext } from '../../context';
@@ -22,7 +25,7 @@ function writeResult(context: CliContext, result: { exitCode: number; stdout: st
     context.setExitCode(result.exitCode);
 }
 
-/** Register `spur agent dogfood-gate|dogfood-validate-report`. */
+/** Register the hidden dogfood transport verbs. */
 export function registerAgentDogfoodCommand(agent: Command, context: CliContext): void {
     agent
         .command('dogfood-gate', { hidden: true })
@@ -59,5 +62,41 @@ export function registerAgentDogfoodCommand(agent: Command, context: CliContext)
                 context,
                 await runDogfoodValidateCli(argv, (path) => context.fs.readFile(context.fs.resolve(path))),
             );
+        });
+
+    agent
+        .command('dogfood-run', { hidden: true })
+        .summary('Deterministic dogfood-pipeline workflow actions: plan, attempts, drift, certify, publish')
+        .description(DOGFOOD_RUN_USAGE)
+        .option(
+            '--action <action>',
+            'preflight | plan | select | settle | decide | repair-start | repair-result | monitor | next | finalize | publish',
+        )
+        .option('--run <runId>', 'workflow run id')
+        .option('--testee <invocation>', 'frozen testee invocation string')
+        .option('--max-retry <value>', 'normalized outer --max-retry value')
+        .option('--executor <name>', 'driver executor (host only)')
+        .option('--agent <name>', 'testee-scoped agent (never the driver)')
+        .option('--chain-follow <bool>', 'read existing chained-leg artifacts (never execute)')
+        .option('--full <bool>', 'full report verbosity')
+        .option('--task <bool>', 'optional review-template task sink')
+        .option('--date <YYYY-MM-DD>', 'report date component')
+        .option('--outcome <outcome>', 'settle outcome: done | failed | unknown | skipped')
+        .option('--reason <text>', 'settle reason')
+        .option('--log <path>', 'attempt log path')
+        .option('--proof-window <state>', 'open | closed (default closed)')
+        .option('--task-sink <bool>', 'optional review-template task sink')
+        .option('--spur-bin <bin>', 'spur binary for the task sink')
+        .option('--now <iso>', 'timestamp override (tests)')
+        .option(...SHARED_OPTIONS.json)
+        .action(async (options) => {
+            const argv: string[] = [];
+            const record = options as unknown as Record<string, unknown>;
+            for (const [key, value] of Object.entries(record)) {
+                if (value === undefined || key === 'json') continue;
+                const flag = `--${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+                argv.push(flag, String(value));
+            }
+            writeResult(context, await runDogfoodRunCli(argv, { cwd: context.cwd }));
         });
 }

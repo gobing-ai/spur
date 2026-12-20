@@ -99,3 +99,33 @@ describe('spur agent dogfood <op> removed (task 1290)', () => {
         expect(r.out).toBe('');
     });
 });
+
+describe('spur agent dogfood-run (1639 workflow transport)', () => {
+    test('preflight action maps CLI flags and routes plan', async () => {
+        const r = await run([
+            'agent',
+            'dogfood-run',
+            '--action',
+            'preflight',
+            '--run',
+            'cli-dogfood',
+            '--testee',
+            '/sp:dev-verify 0001',
+            '--max-retry',
+            '0',
+            '--executor',
+            'host',
+            '--chain-follow',
+            'true',
+            '--json',
+        ]);
+        expect(r.exitCode).toBe(0);
+        expect(r.out).toContain('"route": "plan"');
+    });
+
+    test('missing --action is a usage error through the CLI transport', async () => {
+        const r = await run(['agent', 'dogfood-run', '--run', 'cli-dogfood']);
+        expect(r.exitCode).toBe(1);
+        expect(r.err).toContain('Usage:');
+    });
+});

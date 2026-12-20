@@ -49,6 +49,14 @@ export const IMPLEMENT_HEAVY_ADVISORY_MESSAGE =
     '⚠ implement-heavy pipeline dogfood: prefer --max-retry 0 (observe-only) or step-split; operator --max-retry N overrides';
 
 /**
+ * Refuse message when a shell/skill testee is potentially mutating but the token classifier
+ * cannot certify it read-only (task 1639 R1). Unknown arbitrary shell/skill mutation is never
+ * certified non-mutating by regex; the operator must pass an explicit retry policy.
+ */
+export const UNCLASSIFIED_MUTATION_REFUSE_MESSAGE =
+    '⚠ unclassified potentially-mutating testee detected; pass --max-retry 0 (observe-only for the driver; unknown testee writes are not bounded) or --max-retry N (fix mode, driver + testee both mutate)';
+
+/**
  * Tokens that mark a derived step as implement-heavy (mutates product/code or
  * drives a mutating pipeline leg). Deliberately excludes verify/review/unit-only
  * surfaces even when they carry `--next`.
@@ -101,10 +109,87 @@ function matchesCommand(testee: string, command: string): boolean {
 function hasMutatingTestee(testee: string): boolean {
     if (hasMutatingFixMode(testee)) return true;
     if (matchesCommand(testee, 'dev-fixall') || matchesCommand(testee, 'dev-fixgha')) return true;
+    // Task 1639 R1: confirmed residual mutation modes (baseline 1638). Standalone commands
+    // whose whole contract mutates code/test/corpus surfaces.
+    for (const command of STANDALONE_MUTATING_COMMANDS) {
+        if (matchesCommand(testee, command)) return true;
+    }
+    // Commands that only mutate under an explicit mode flag; the bare invocation stays read-only.
+    for (const rule of CONDITIONAL_MUTATING_COMMANDS) {
+        if (matchesCommand(testee, rule.command) && rule.tokens.some((token) => tokenMatches(testee, token))) {
+            return true;
+        }
+    }
     const sessionReview = matchesCommand(testee, 'dev-review-session');
     if (sessionReview && /(?<![\w-])--fix[=\s]+auto(?![\w-])/i.test(testee)) return true;
     if (sessionReview && /(?<![\w-])--fix[=\s]+none(?![\w-])/i.test(testee)) return false;
     return (sessionReview || matchesCommand(testee, 'dev-review')) && tokenMatches(testee, '--triage');
+}
+
+/** Standalone commands whose whole contract mutates code/test/corpus surfaces (1639 R1). */
+const STANDALONE_MUTATING_COMMANDS = ['dev-unit', 'dev-debug', 'dev-simplify', 'dev-gtd'] as const;
+
+/** Commands read-only by default that mutate only under one of the listed mode tokens. */
+const CONDITIONAL_MUTATING_COMMANDS: readonly { command: string; tokens: readonly string[] }[] = [
+    { command: 'dev-feature-change', tokens: ['--apply'] },
+    { command: 'dev-gitmsg', tokens: ['--commit', '--squash'] },
+    { command: 'dev-pr-review', tokens: ['fix'] },
+];
+
+/**
+ * Installed `sp-*` aliases / batch-scope forms match the same pipeline tokens. The token array
+ * itself stays frozen (1655 R2 baseline); alias matching is an extra matcher, not a new token.
+ */
+const BARE_BATCH_TOKENS = ['runall', 'wrapall', 'refineall', 'verifyall'] as const;
+function pipelineTokenMatches(step: string, token: string): boolean {
+    if (tokenMatches(step, token)) return true;
+    if (token.startsWith('dev-')) return tokenMatches(step, `sp-${token}`);
+    if ((BARE_BATCH_TOKENS as readonly string[]).includes(token)) return tokenMatches(step, `sp-dev-${token}`);
+    return false;
+}
+
+/** Generic interpreters/shells that may mutate the tree but are not classified by token. */
+const GENERIC_SHELL_EXECUTORS = new Set([
+    'sh',
+    'bash',
+    'zsh',
+    'bun',
+    'bunx',
+    'npx',
+    'node',
+    'deno',
+    'python',
+    'python3',
+    'ruby',
+    'perl',
+    'make',
+    'git',
+    'curl',
+    'wget',
+    'gh',
+    'docker',
+    'kubectl',
+    'npm',
+    'pnpm',
+    'yarn',
+]);
+const READ_ONLY_MARKERS = ['--help', '-h', '--version', '--dry-run'] as const;
+
+/**
+ * True when the testee is an arbitrary shell/skill invocation whose mutation potential the token
+ * classifier cannot certify read-only. A regex cannot prove an unknown shell read-only (1639 R1),
+ * so it requires the operator's explicit retry policy instead of a blanket bypass.
+ */
+export function isUnclassifiedMutation(testee: string): boolean {
+    if (typeof testee !== 'string') return false;
+    const trimmed = testee.trim();
+    if (trimmed.length === 0) return false;
+    if (detectPipelineDriving(trimmed) || hasMutatingTestee(trimmed)) return false;
+    const shellShape = /[;&|`><]|\$\(/.test(trimmed) || /^(?:\.{1,2}\/|\/)[\w.@:+-]+\//.test(trimmed);
+    const first = trimmed.split(/\s+/)[0]?.toLowerCase() ?? '';
+    if (!shellShape && !GENERIC_SHELL_EXECUTORS.has(first)) return false;
+    if (READ_ONLY_MARKERS.some((marker) => tokenMatches(trimmed, marker))) return false;
+    return true;
 }
 
 /** `--all` on a base dev command is the batch scope the former `*all` commands carried (task 1390). */
@@ -120,7 +205,7 @@ const BATCH_SCOPE_BASES = ['run', 'wrap', 'refine', 'verify'] as const;
 function batchScopeBase(step: string): (typeof BATCH_SCOPE_BASES)[number] | null {
     if (!tokenMatches(step, '--all')) return null;
     for (const base of BATCH_SCOPE_BASES) {
-        if (tokenMatches(step, `dev-${base}`)) return base;
+        if (tokenMatches(step, `dev-${base}`) || tokenMatches(step, `sp-dev-${base}`)) return base;
     }
     return null;
 }
@@ -137,7 +222,7 @@ export function detectPipelineDriving(testee: string): boolean {
     }
     // A batch scope classifies exactly as the `dev-<base>all` token it replaced.
     if (batchScopeBase(testee) !== null) return true;
-    return PIPELINE_TOKENS.some((token) => tokenMatches(testee, token));
+    return PIPELINE_TOKENS.some((token) => pipelineTokenMatches(testee, token));
 }
 
 /**
@@ -191,6 +276,7 @@ export function detectImplementHeavy(testee: string, derivedSteps: string[] = []
 export interface GateResult {
     pipelineDriving: boolean;
     mutatingFix: boolean;
+    unclassifiedMutation: boolean;
     maxRetryPresent: boolean;
     implementHeavy: boolean;
     refuse: boolean;
@@ -224,12 +310,14 @@ export function evaluateDogfoodGate(
     const steps = options.steps ?? [];
     const pipelineDriving = detectPipelineDriving(testee);
     const mutatingFix = hasMutatingTestee(testee);
+    const unclassifiedMutation = isUnclassifiedMutation(testee);
     const implementHeavy = detectImplementHeavy(testee, steps);
 
     if (pipelineDriving && !maxRetryPresent) {
         return {
             pipelineDriving,
             mutatingFix,
+            unclassifiedMutation,
             maxRetryPresent,
             implementHeavy,
             refuse: true,
@@ -243,6 +331,7 @@ export function evaluateDogfoodGate(
         return {
             pipelineDriving,
             mutatingFix,
+            unclassifiedMutation,
             maxRetryPresent,
             implementHeavy,
             refuse: true,
@@ -252,10 +341,25 @@ export function evaluateDogfoodGate(
         };
     }
 
+    if (unclassifiedMutation && !maxRetryPresent) {
+        return {
+            pipelineDriving,
+            mutatingFix,
+            unclassifiedMutation,
+            maxRetryPresent,
+            implementHeavy,
+            refuse: true,
+            advisory: false,
+            message: UNCLASSIFIED_MUTATION_REFUSE_MESSAGE,
+            exitCode: 2,
+        };
+    }
+
     if (implementHeavy) {
         return {
             pipelineDriving,
             mutatingFix,
+            unclassifiedMutation,
             maxRetryPresent,
             implementHeavy,
             refuse: false,
@@ -268,6 +372,7 @@ export function evaluateDogfoodGate(
     return {
         pipelineDriving,
         mutatingFix,
+        unclassifiedMutation,
         maxRetryPresent,
         implementHeavy,
         refuse: false,

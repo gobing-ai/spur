@@ -270,3 +270,16 @@ Aggregate: total = `3700 + 2050 = 5750`; cached = `2050`; estimated reuse share 
 `round(2050 / 5750 * 100) = 36%` `[~estimate]`. A low estimated reuse share is reported only as a
 labeled-hypothesis `[unverifiable]` finding (or backed by a real meter) — never as an automatic
 causal waste claim (task 0913, R3).
+
+## Workflow-owned ledger and drift (H41 1639/1640)
+
+The deterministic graph owns the live ledger for a workflow-owned run: per-attempt receipts under
+`.spur/run/<runId>-dogfood-attempts/`, the frozen plan and cursor state
+`.spur/run/<runId>-dogfood-state.json`, and the @1.2 live ledger `.spur/run/dogfood/<runId>.md`.
+Each attempt records a content-aware workspace snapshot (HEAD + porcelain entries + per-path
+content hash) and attributes its delta to the testee or to a bounded driver repair; an external
+change between attempts becomes a `drift:external` documentary row with a P2 finding (including a
+content change on an already-dirty path, which a porcelain-only hash misses). The live ledger stays
+authoritative inside a proof window; captured provider usage stays `~unknown` when no meter is
+observable — unknown rows are excluded from any aggregate, never invented or folded in as zero.
+The graph's `publish` syncs the tracked mirror only after the proof window closes.

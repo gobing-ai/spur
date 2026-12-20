@@ -92,6 +92,17 @@
                 "wbs": "1645",
                 "note": "D68 1645 adoption measurement (docs/reports/workflow-owned-fixall-adoption.md): modelQueries stays 1 (repair state), guarded against the live definition by extractResolvedWorkflowFacts. 0 terminal fixall-pipeline subprocess runs recorded (host-inline fixture evaluation only), so wallClockMs and tokenCostUsd remain null (unmeasured, unenforced, never zero). Measured candidate fixture suites: seam+graph p50 4090 ms (n=3, 19 pass), entry-contract p50 181 ms (n=3, 128 pass)."
             }
+        },
+        "dogfood-pipeline": {
+            "modelQueries": 2,
+            "wallClockMs": null,
+            "tokenCostUsd": null,
+            "source": "H41 1639 dogfood workflow: modelQueries counts the two host work-item agent.run states (execute, repair) extracted from config/workflows/dogfood-pipeline.yaml. wallClockMs and tokenCostUsd are null (unmeasured) until real terminal runs anchor them — null is unenforced, never zero. The query count is guarded against the live definition by extractResolvedWorkflowFacts; the two composition agent-run-chars advisories are accepted because the host prompts embed the frozen testee invocation (non-interactive by construction, driver is always host).",
+            "decision": {
+                "date": "2026-12-20",
+                "wbs": "1641",
+                "note": "H41 adoption measurement (docs/reports/workflow-owned-dogfood-adoption.md): modelQueries stays 2 host work items (execute, repair); deterministic fixture matrix records elapsed p50 with n=3 per surface, model calls are 0 in the controlled shell-testee fixtures (the real model run is owned by the command wrapper), and unmeasured wall-clock/cost ceilings remain null."
+            }
         }
     }
 }

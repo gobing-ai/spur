@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Freeze dogfood baseline, admission and ledger contracts
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-20T18:15:23.526Z
-updated_at: "2026-12-20T19:27:46.158Z"
+updated_at: "2026-12-20T20:43:04.882Z"
 feature_id: H41
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 4
 
 dependencies: ["1655"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1638. Freeze dogfood baseline, admission and ledger contracts
@@ -29,13 +31,13 @@ Feature H41 R6; depends on completed mutation fix 1655. Current gate packages/ap
 
 ### Requirements
 
-- [ ] R1. Freeze existing dogfood flag/alias/parser, gate exit and diagnostics, driver/testee executor and mutation ownership, actual `--next`/chain-follow, step-split and report/task sink semantics. Inventory confirmed omitted pipeline aliases and command mutation modes; preserve 1655 and explicit report-only negatives. Record unknown arbitrary shell mutation limitations.
-- [ ] R2. Pin repeatable fixtures for admission, valid/invalid report including partial/mismatched/duplicate plan identity, retry/unknown outcome, live/track mirror proof windows, same-day slug collisions, same-dirty-path content drift, interruption between publications, real workflow testee and no recursive launches. Record actual legacy invocation outcome, full/targeted gates, driver/testee model counts, elapsed and available usage/cost; distinguish heuristic estimates.
-- [ ] R3. Publish source-anchored seam/ownership decisions and baseline matrix for 1639–1641. D67 actual shared operation API unknown until task 1637; no new workflow/core code or changes to completed 1655.
+- [x] R1. Freeze existing dogfood flag/alias/parser, gate exit and diagnostics, driver/testee executor and mutation ownership, actual `--next`/chain-follow, step-split and report/task sink semantics. Inventory confirmed omitted pipeline aliases and command mutation modes; preserve 1655 and explicit report-only negatives. Record unknown arbitrary shell mutation limitations.
+- [x] R2. Pin repeatable fixtures for admission, valid/invalid report including partial/mismatched/duplicate plan identity, retry/unknown outcome, live/track mirror proof windows, same-day slug collisions, same-dirty-path content drift, interruption between publications, real workflow testee and no recursive launches. Record actual legacy invocation outcome, full/targeted gates, driver/testee model counts, elapsed and available usage/cost; distinguish heuristic estimates.
+- [x] R3. Publish source-anchored seam/ownership decisions and baseline matrix for 1639–1641. D67 actual shared operation API unknown until task 1637; no new workflow/core code or changes to completed 1655.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Legacy dev-dogfood behavior and baseline are frozen before migration (req: R1, R2, R3)
+- [x] AC1 — Legacy dev-dogfood behavior and baseline are frozen before migration (req: R1, R2, R3)
 
 Verification: actual isolated legacy command outputs, classifier/validator probes, pinned fixture and metric manifest with reproduction and source anchors; post-migration comparison belongs to 1641.
 
@@ -58,25 +60,74 @@ Verification: actual isolated legacy command outputs, classifier/validator probe
 
 ### Plan
 
-1. Read 1655 verdict/corrected gate; pin source/adapter/executor and exact current command flags and testee invocation contracts (R1).
-2. Freeze known mutation mode/negative and report/ledger/proof-window/identity fixtures, independent expected outcomes (R1/R2).
-3. Run actual legacy direct driver on equivalent isolated testees, record observed results and measurements, no production writes (R2).
-4. Publish baseline and source-anchored seam/gap inventory, label D67 unlanded API, handoff to 1639–1641 (R3).
+- [x] Read 1655 verdict/corrected gate; pin source/adapter/executor and exact current command flags and testee invocation contracts (R1).
+- [x] Freeze known mutation mode/negative and report/ledger/proof-window/identity fixtures, independent expected outcomes (R1/R2).
+- [x] Run actual legacy direct driver on equivalent isolated testees, record observed results and measurements, no production writes (R2).
+- [x] Publish baseline and source-anchored seam/gap inventory, label D67 unlanded API, handoff to 1639–1641 (R3).
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+Goal: freeze the existing legacy dogfood baseline (admission classifier, report validator, dual-artifact ledger/mirror, workspace fingerprint, identity/collision, nested workflow guard, driver/testee semantics) before workflow migration.
+Non-goals: no workflow or core code change, no change to completed 1655, no implementation of 1639–1641 behavior.
+Addresses AC1 (R1, R2, R3).
+
+| Site | Change |
+| --- | --- |
+| `docs/reports/workflow-owned-dogfood-baseline.md:1` | New frozen legacy baseline report: identity/provenance, 34 admission + 9 report-validator fixtures with 3 matched observations each, source-anchored seam inventory, baseline matrix and handoff to 1639–1641. |
+| `.spur/run/H41-baseline/` | Pinned baseline evidence: `manifest.json` (identity, digests, source anchors), `admission-actual.json` (34 cases × 6 runs), `report-actual.json` + `report-fixtures/*.md` (9 fixtures × 3 runs), `identity-fixtures.json` (drift, slug collision, publication interruption, proof window, nested guard, validator fence), `expected.json` (expected vs actual), `commands.txt`, `handoff.json`. |
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | docs/reports/workflow-owned-dogfood-baseline.md:35, docs/reports/workflow-owned-dogfood-baseline.md:69 |
+| R2 | MET | docs/reports/workflow-owned-dogfood-baseline.md:85, docs/reports/workflow-owned-dogfood-baseline.md:157, docs/reports/workflow-owned-dogfood-baseline.md:189 |
+| R3 | MET | docs/reports/workflow-owned-dogfood-baseline.md:207, docs/reports/workflow-owned-dogfood-baseline.md:219 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | bun run test-pre-check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+#### Review Report — 1638
+
+**Scope:** task 1638 diff (`docs/reports/workflow-owned-dogfood-baseline.md`, `.spur/run/H41-baseline/` evidence, task corpus Plan/Solution)
+**Dimensions:** functional (fast lane; traceability is the certification input)
+**Verdict:** PASS
+
+##### Findings (ranked)
+
+| # | Priority | Dimension | Finding | Location | Disposition | Enforce |
+|---|----------|-----------|---------|----------|-------------|---------|
+| 1 | P4 (advisory) | — | No P1–P3 findings: 2 changed files reviewed on the functional dimension; R1–R3 and AC1 traceable to the frozen baseline artifacts. Evidence note `commands.txt` said 36 admission cases while the frozen set is 34 — corrected in place (advisory evidence prose only). | `docs/reports/workflow-owned-dogfood-baseline.md:85` | RESOLVED (evidence note corrected) | prose |
+
+##### Functional Traceability
+
+| Req | Status | Evidence |
+|-----|--------|----------|
+| R1 | MET | `docs/reports/workflow-owned-dogfood-baseline.md:35` admission flags/aliases/parser/exit/diagnostics; `docs/reports/workflow-owned-dogfood-baseline.md:69` driver/testee ownership, --next, step-split, sinks |
+| R2 | MET | `docs/reports/workflow-owned-dogfood-baseline.md:85` 34 admission + 9 report fixtures × 3 observations; `docs/reports/workflow-owned-dogfood-baseline.md:157` drift/slug/publication/proof-window/nested-guard identity fixtures; `docs/reports/workflow-owned-dogfood-baseline.md:189` observed outcomes, elapsed p50, null-reason model counts |
+| R3 | MET | `docs/reports/workflow-owned-dogfood-baseline.md:207` source-anchored seam/ownership matrix; `docs/reports/workflow-owned-dogfood-baseline.md:219` baseline matrix for 1639–1641 |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 — Legacy dev-dogfood behavior and baseline are frozen before migration | MET | command | bun run test-pre-check (PASS) (`gate:rules:pre`) |
+
+**Next:** none — baseline frozen; handoff to 1639–1641.
 
 ### References
 
 - Feature: H41
 
 ### History
+
+- 2026-12-20T20:38:40.283Z todo → wip (system)
+- 2026-12-20T20:43:02.795Z wip → testing (system)
+- 2026-12-20T20:43:04.875Z testing → done (system)
+

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Refine dev-dogfood command and semantic driver skills
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-20T18:15:23.530Z
-updated_at: "2026-12-20T19:27:56.123Z"
+updated_at: "2026-12-20T22:10:06.563Z"
 feature_id: H41
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 4
 
 dependencies: ["1639"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1640. Refine dev-dogfood command and semantic driver skills
@@ -28,14 +30,14 @@ Feature H41 R1/R4; depends on 1639 and transitive D67/1655. Current plugins/sp/c
 
 ### Requirements
 
-- [ ] R1. Route existing dev-dogfood command to dogfood-pipeline.yaml from 1639 using host run/continue wrapper. Preserve exact testee quote parsing, slash/skill/shell kinds, testee-scoped --agent inline/auto/name, retry default/mandatory explicit/0, single-dash normalization, --save, --task, --chain-follow and --full; no new public flags or driver executor routing.
-- [ ] R2. Refine focused dogfood skill/references for semantic planning, diagnosis and scoped driver repairs using typed step/attempt/evidence inputs/outputs, actual testee invocation not recreated stages, nested guard preserved. Use 1639 deterministic admission, cursor and publication contracts, no duplicate full gate or testee invocation, no fabricated outcome/usage.
-- [ ] R3. Preserve report @1.2 headings, ledger, cost honesty, proof-window freeze, chain attribution and review task sink; explicit real permission boundaries and truthful residual, normalized parse/output and actual installed/source adapter parity including previously fixed mutation cases and additional verified omissions.
+- [x] R1. Route existing dev-dogfood command to dogfood-pipeline.yaml from 1639 using host run/continue wrapper. Preserve exact testee quote parsing, slash/skill/shell kinds, testee-scoped --agent inline/auto/name, retry default/mandatory explicit/0, single-dash normalization, --save, --task, --chain-follow and --full; no new public flags or driver executor routing.
+- [x] R2. Refine focused dogfood skill/references for semantic planning, diagnosis and scoped driver repairs using typed step/attempt/evidence inputs/outputs, actual testee invocation not recreated stages, nested guard preserved. Use 1639 deterministic admission, cursor and publication contracts, no duplicate full gate or testee invocation, no fabricated outcome/usage.
+- [x] R3. Preserve report @1.2 headings, ledger, cost honesty, proof-window freeze, chain attribution and review task sink; explicit real permission boundaries and truthful residual, normalized parse/output and actual installed/source adapter parity including previously fixed mutation cases and additional verified omissions.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Admission and execution preserve testee authority and mutation policy (req: R1, R3)
-- [ ] AC2 — Dogfood skills and command retain flexible observable execution (req: R1, R2, R3)
+- [x] AC1 — Admission and execution preserve testee authority and mutation policy (req: R1, R3)
+- [x] AC2 — Dogfood skills and command retain flexible observable execution (req: R1, R2, R3)
 
 Verification: actual source and temporary installed adapter invocation matrix, normalized admission, testee-only agent, chain/task/report sink and proof-window/receipt behavior.
 
@@ -57,25 +59,86 @@ Verification: actual source and temporary installed adapter invocation matrix, n
 
 ### Plan
 
-1. Read landed 1639 graph and actual admission/host/report contracts; freeze command/caller fixture matrix (R1/R3).
-2. Route wrapper, refine semantic driver skill/reference contents and exact inputs/outcomes; preserve testee agent and host driver (R1/R2).
-3. Reconcile report, flag glossary, owner docs and contract tests; source/temporary installed adapter real invocation and chain evidence parity (R2/R3).
-4. Run command/skill budget, bundle/plugin and focused E2E validation; handoff parity artifacts to 1641 (R3).
+- [x] Read landed 1639 graph and actual admission/host/report contracts; freeze command/caller fixture matrix (R1/R3).
+- [x] Route wrapper, refine semantic driver skill/reference contents and exact inputs/outcomes; preserve testee agent and host driver (R1/R2).
+- [x] Reconcile report, flag glossary, owner docs and contract tests; source/temporary installed adapter real invocation and chain evidence parity (R2/R3).
+- [x] Run command/skill budget, bundle/plugin and focused E2E validation; handoff parity artifacts to 1641 (R3).
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+Goal: route `/sp:dev-dogfood` to the 1639 dogfood-pipeline via the host run/continue wrapper, refine the dogfood-testing skill/references to own only semantic work-item guidance, and reconcile command/flag/design contracts without new public flags or driver executor routing.
+Non-goals: new workflow engine/CLI flags/nouns, changing the command table defaults, or activating any new testee routing beyond the wrapper.
+Addresses AC1 (R1, R3), AC2 (R1, R2, R3).
+
+| Site | Change |
+| --- | --- |
+| `plugins/sp/commands/dev-dogfood.md:31` | Implementation now describes the host-only workflow wrapper: verbatim quoted testee, outer single-dash normalization, non-negative `--max-retry` validation before dispatch, testee-scoped `--agent` forwarding only (unsupported = finding), `spur workflow run dogfood-pipeline.yaml --vars '{"executor":"host",...}'` + host work-item JSON receipts + `spur workflow continue`; no nested workflow/testee replay; semantic work-item guidance still points to `sp:dogfood-testing`. |
+| `plugins/sp/skills/dogfood-testing/SKILL.md:48` | New "Workflow-owned execution (H41 1639/1640)" section: graph owns admission/plan/reservation/cursor/attempts/ledger/publication; host work items are execute/repair; no nested workflow or duplicate gate/testee; `--max-retry 0` keeps report/task-sink bookkeeping while a mutating testee may still mutate; six headings mandatory (`--full` prose only); `--save` no-op; live ledger authoritative in proof window; stays inside the 39,266 B body budget (39,239 B). |
+| `plugins/sp/skills/dogfood-testing/references/report-template.md:412` | New "Workflow-owned publication" contract: candidate + certification (coverage/identity/reserved paths/honest unknown cost), per-file atomic replace + dual-readback receipt, mirror frozen during proof windows and resumable after close, `--task` one-shot review-task sink, PASS/PARTIAL/FAIL grades the testee only. |
+| `plugins/sp/skills/dogfood-testing/references/monitor-ledger.md:274` | New "Workflow-owned ledger and drift" contract: attempt receipts + state ledger, content-aware snapshot/delta attribution (testee vs driver repair vs `drift:external`), dirty-path content drift, authoritative live ledger in proof window, unknown usage never fabricated. |
+| `plugins/sp/skills/spur-dev/references/flag-glossary.md:581` | `--max-retry`: outer single-dash normalization, inner testee value never acknowledges, `unclassifiedMutation` shell acknowledgement; `--full`: six headings mandatory, verbosity only; `--task`: one-shot review-task sink. |
+| `docs/design/dev-agent-flag-and-dogfood-skill.md:132` | Task 1640 amendment recording the workflow-owned command/skill contract and executor boundary. |
+| `docs/design/workflow-owned-dogfood.md:117` | §7 handoff note updated: command/skill parity landed in 1640. |
+| `scripts/commands/command-contract.test.ts:1192` | Contract test for the wrapper routing, testee-scoped agent statement, skill/reference ownership sections and glossary entries. |
+| `.spur/run/1640-adapter-parity.json:1` | Source vs temporary project-level adapter parity evidence (claude marketplace manifest + codex copied flattened skills; emitted dogfood skill/command carry the workflow-owned contract). |
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | plugins/sp/commands/dev-dogfood.md:31, docs/design/dev-agent-flag-and-dogfood-skill.md:132 |
+| R2 | MET | plugins/sp/skills/dogfood-testing/SKILL.md:48, plugins/sp/skills/dogfood-testing/references/report-template.md:412, plugins/sp/skills/dogfood-testing/references/monitor-ledger.md:274 |
+| R3 | MET | plugins/sp/skills/spur-dev/references/flag-glossary.md:581, scripts/commands/command-contract.test.ts:1192, docs/design/workflow-owned-dogfood.md:117 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS), bun run test-pre-check (PASS) |
+| AC2 | MET | command | cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+#### Review Report — 1640
+
+**Scope:** task 1640 diff (dev-dogfood command wrapper, dogfood-testing skill/references, flag glossary, owner design docs, command-contract test)
+**Dimensions:** functional, security, efficiency, correctness, usability, architecture (focus all)
+**Verdict:** PASS
+
+##### Findings (ranked)
+
+| # | Priority | Dimension | Finding | Location | Disposition | Enforce |
+|---|----------|-----------|---------|----------|-------------|---------|
+| 1 | P4 (advisory) | correctness | Command Implementation documents the host wrapper in prose; the outer single-dash/negative-retry validation is owned by the caller/enterprise service (`parseDogfoodOuterArgs`) and echoed in the plan but not re-derived by a command probe. | `plugins/sp/commands/dev-dogfood.md:31` | ACCEPTED | test |
+| 2 | P4 (advisory) | usability | The 1640 wrapper section adds ~900 chars to the dogfood-testing body while keeping under the 39,266 B baseline (now 39,239 B) and under the six-heading/report budget; future prose adds must replace, not grow. | `plugins/sp/skills/dogfood-testing/SKILL.md:48` | ACCEPTED | prose |
+
+##### Functional Traceability
+
+| Req | Status | Evidence |
+|-----|--------|----------|
+| R1 | MET | `plugins/sp/commands/dev-dogfood.md:31` host-only workflow wrapper (verbatim testee, outer single-dash normalization, non-negative `--max-retry`, testee-scoped `--agent` only, `spur workflow run dogfood-pipeline.yaml` + host receipts + `continue`); `docs/design/dev-agent-flag-and-dogfood-skill.md:132` amendment |
+| R2 | MET | `plugins/sp/skills/dogfood-testing/SKILL.md:48` workflow-owned execution ownership + execute/repair work items; `plugins/sp/skills/dogfood-testing/references/report-template.md:412` publication contract; `plugins/sp/skills/dogfood-testing/references/monitor-ledger.md:274` attempt ledger/content-aware drift |
+| R3 | MET | `plugins/sp/skills/spur-dev/references/flag-glossary.md:581` retry/full/task semantics; `scripts/commands/command-contract.test.ts:1192` wrapper/ownership contract test; `docs/design/workflow-owned-dogfood.md:117` parity handoff; `.spur/run/1640-adapter-parity.json:1` source vs temporary project-level adapter parity |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 — Admission and execution preserve testee authority and mutation policy | MET | command | gate test plugins/sp (PASS) (`gate:test:plugins/sp`); bun run test-pre-check (PASS) (`gate:rules:pre`) |
+| AC2 — Dogfood skills and command retain flexible observable execution | MET | command | gate test scripts (PASS) (`gate:test:scripts`); gate test plugins/sp (PASS) (`gate:test:plugins/sp`) |
+
+**Next:** none — approval decision point closes the task; parity handoff to 1641 in `.spur/run/1640-adapter-parity.json`.
+
+Verdict: PASS
 
 ### References
 
 - Feature: H41
 
 ### History
+
+- 2026-12-20T22:08:26.016Z todo → wip (system)
+- 2026-12-20T22:10:05.154Z wip → testing (system)
+- 2026-12-20T22:10:06.558Z testing → done (system)
+

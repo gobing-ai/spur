@@ -76,6 +76,9 @@ const MATRIX: Record<string, StateMatrixRow> = {
     // D68 1643: preflight re-initialises the run-scoped counters and tree snapshot (never the
     // corpus); no state declares rerun-enter or an in-graph pause.
     'fixall-pipeline': { resumeRerunStates: [], pauseGates: [], entryClass: 'repeatable' },
+    // H41 1639/1640: preflight admission and the frozen plan are deterministic; no state declares
+    // rerun-enter or an in-graph pause (host work items are the engine's executor pause transform).
+    'dogfood-pipeline': { resumeRerunStates: [], pauseGates: [], entryClass: 'repeatable' },
 };
 
 interface CanonicalDoc {

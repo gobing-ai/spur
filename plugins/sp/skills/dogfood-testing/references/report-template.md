@@ -408,3 +408,16 @@ spur task update <wbs> --section "Background" --from-file <path>   # body starts
 
 Always verify with `spur task check <wbs> --json` before handoff; the sink path below writes only
 `#### Review Findings` and leaves `### Review` as the scaffold.
+
+## Workflow-owned publication (H41 1639/1640)
+
+In a workflow-owned run the deterministic graph owns the delivery contract: `finalize` builds the
+@1.2 candidate from the frozen plan and the observed ledger (six headings always mandatory; `--full`
+only expands narrative prose; `--save` stays a no-op) and certifies plan coverage, step identity,
+runtime identity, reserved paths and honest unknown cost; `publish` atomically replaces the live
+ledger and the reserved tracked report path, then reads both back and writes the dual-readback
+receipt only when both digests equal the certified candidate. Inside a proof window the tracked
+mirror stays frozen (`mirror-sync-pending`, live + intent only) and resumes after the window
+closes. The optional `--task` sink creates one review-template task from the run's findings at most
+once and never attaches to the testee task. `Result` (PASS/PARTIAL/FAIL) grades the testee only; a
+complete report may truthfully carry unresolved issues or an unknown (never fabricated) usage row.
