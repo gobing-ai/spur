@@ -86,7 +86,7 @@ The JSON carries `{ wbs, name, status, filePath, content, frontmatter }`. Parse 
   AC targets). AC evaluation is mandatory when this section is non-empty; `--bdd` only tightens the
   scenario-to-test requirement.
 
-Flags: `--agent <inline|auto|name>` (execution surface — inline default, with named escalation triggers taking precedence — see [cross-cutting.md](../spur-dev/references/cross-cutting.md#inline-default-execution-surface)), `--auto` (no confirmations), `--force` (bypass the terminal-status guard), `--fix <none|blockers-first|all>` (post-verdict repair), `--focus <all|security|efficiency|correctness|usability|architecture>` (SECUA dimensions), `--bdd` (strict Gherkin scenario-to-test check), `--next` (on PASS, auto-transition `testing → done`; on PARTIAL/FAIL, stop), `--skip-shippable` (alias `--skip-shipable`) — disable the feature-level **Shippable readiness gate** that otherwise runs when `--fix all` and a feature context exists (see Step 13).
+Flags: `--agent <inline|auto|name>` (execution surface — inline default, with named escalation triggers taking precedence — see [cross-cutting.md](../spur-dev/references/cross-cutting.md#inline-default-execution-surface)), `--auto` (no confirmations), `--force` (bypass the terminal-status guard), `--fix <none|blockers-first|all>` (repair policy before the final verdict), `--focus <all|security|efficiency|correctness|usability|architecture>` (SECUA dimensions), `--bdd` (strict Gherkin scenario-to-test check), `--next` (on final PASS, advance through the normal lifecycle; stop on final PARTIAL/FAIL after remediation), `--skip-shippable` (alias `--skip-shipable`) — disable the feature-level **Shippable readiness gate** that otherwise runs when `--fix all` and a feature context exists (see Step 13).
 
 ### Step 2 — Status guard
 
@@ -255,18 +255,26 @@ Apply the stricter mapping rules from Step 5 to Gherkin scenarios. Passed execut
 MET; failed executable scenario → UNMET; no executable evidence → UNMET for core scenarios or
 PARTIAL only when explicitly advisory/deferred. Fold the AC statuses into the aggregate verdict.
 
-### Step 9 — Aggregate the verdict
+### Step 9 — Aggregate the preliminary verdict
 
 Apply the aggregation rule in
 [references/verdict-schema.md](references/verdict-schema.md#aggregation-rule): core UNMET or a
 blocker finding → FAIL; core PARTIAL or an unresolved major finding (no FAIL) → PARTIAL; everything
 MET or justified N/A → PASS. Minor/advisory findings do not block. Only `PASS` clears the pipeline
-completion gate (`PARTIAL`/`FAIL` route the pipeline to `failed`).
+completion gate. Treat this aggregate as preliminary until Step 10 has applied the selected
+fix policy and checked every required gate.
 
-### Step 10 — Emit the verdict artifact (the only verify output)
+### Step 10 — Fix pass and required gate evidence
 
-Assemble the evidence and **emit the canonical verdict artifact** — verification writes no task
-section (F92 0593 R1). Under the pipeline **you** write
+Read and execute [verify-remediation.md](references/verify-remediation.md) now. Run the selected
+fix policy and resolve required gate failures before emitting a final verdict. With `--fix all`,
+act on authorized repairs in this invocation, including a known red quality gate, and recheck
+the final tree. A preliminary non-PASS result triggers repair, not chain termination.
+
+### Step 11 — Emit the verdict artifact (the only verify output)
+
+After Step 10 resolves the fix policy and gate status, assemble the evidence and **emit the
+canonical verdict artifact** — verification writes no task section (F92 0593 R1). Under the pipeline **you** write
 `.spur/run/<wbs>-verify-answer.txt` (0726 R3: host `expectFile`, never captured/overwritten); a
 deterministic shell step derives `.spur/run/<wbs>-verdict.json`, and `record`
 transcribes `## Testing` from it.
@@ -294,10 +302,10 @@ spur task record <wbs> --verdict-file .spur/run/<wbs>-verdict.json  # renders ##
 > overwrite of authored Review. Writing `## Review` here destroys the review step's
 > three-dimensional findings.
 
-### Step 11 — State the verdict and hand off (the gate contract)
+### Step 12 — State the verdict and hand off (the gate contract)
 
-End the verify output with an explicit, parseable verdict line so the pipeline can transport it
-deterministically:
+Emit the final per-task verdict after remediation. Continue through Step 13 and Step 14 before
+ending the invocation; the per-task line remains parseable for the pipeline:
 
 ```
 Verdict: PASS    (or PARTIAL / FAIL)
@@ -334,7 +342,7 @@ R3): `Verdict: PARTIAL` first, append one row at a time, replace the verdict lin
 rows are certified — interruptions leave usable partial rows; retries fill only missing IDs.
 Host: `spur task verdict --from-answer` derives the verdict from the answer file, then runs
 `spur task check` (R9). Vocabularies and the AC identity rule: `references/verdict-schema.md`. Sections follow the
-Step 10 contract.
+Step 11 contract.
 
 **Standalone** (outside the pipeline — no host derive step), write the answer file and
 artifact yourself; shape and field-by-field contract in
@@ -352,39 +360,9 @@ measurement applies, include an explicit coverage line in the Testing evidence
 (`Coverage: N/A (documentation-only change; no runtime code path added).`) — this satisfies the task
 checker without pretending a coverage percentage was measured.
 
-### Step 12 — Fix pass (if `--fix` ≠ `none`)
-
-- `blockers-first` — repair only requirements/AC that are UNMET (the blockers), then re-run Steps 4-11.
-- `all` — repair UNMET + PARTIAL requirements/AC and major SECUA findings, then re-run Steps 4-11.
-- `none` — stop at the verdict; report and exit.
-
-Loop is bounded — if a fix doesn't move a requirement to MET after one retry, report the residual
-and stop (don't thrash).
-
-**Follow-up task create — record-then-reuse discipline (0341 R4).** The CLI dedup guard is **on by
-default** when `--feature <id>` is set: a second `spur task create` with an identical (case-insensitive)
-title under the same feature within 300 seconds exits `3` with `duplicate-follow-up` and names the
-existing WBS. This closes the dogfood double-create where an orphan skeleton + re-create produced
-two task files seconds apart.
-
-**On `duplicate-follow-up` (exit 3):** parse the existing WBS from the error and **reuse** it —
-populate its sections with `spur task update <wbs> --section …`. Do not call `--allow-duplicate-name`
-unless the operator explicitly authorizes a true second task.
-
-**Per-run ledger (belt-and-suspenders).** Maintain `.spur/run/<wbs>-fix-created.json` (empty `[]` if
-missing) as the fix pass's record of follow-ups minted. Before creating, check it for an identical
-name under the same `feature_id`; if found, reuse that WBS. After a successful create (or the CLI
-`duplicate-follow-up` reuse), append `{ wbs, name, feature_id, created_at }` to the ledger.
-
-**Gitignored fix-pass writes (disclosure rule).** Artifacts written under `.spur/run/**` during a
-fix pass are gitignored, so a `--fix all` pass can mutate deliverables invisibly to `git status` and
-to drift guards. The Testing write-back MUST name the exact artifact path and line range the fix
-pass touched (e.g. `.spur/run/0299-verdict.json:12-18 (re-evaluated R2 evidence after fix)`) so the
-mutation is discoverable from the tracked task file alone, without diffing untracked directories.
-
 ### Step 13 — Shippable readiness gate (feature-level)
 
-Per-task PASS is **not** the same as “this feature is ready to ship.” After Steps 11–12, when the
+Per-task PASS is **not** the same as “this feature is ready to ship.” After Steps 10–12, when the
 gate is **active**, evaluate feature AC satisfaction via the existing CLI.
 
 **When active**
@@ -420,13 +398,25 @@ gate is **active**, evaluate feature AC satisfaction via the existing CLI.
    gate such as `spur workflow cost --budget config/pipeline-budgets.json`, rerun that exact check
    on the current inputs before launching the full suite again. A persistent failure blocks
    shippability until it is resolved.
-2. Run (0568 R6 monorepo-safe: SPUR_BIN env > local CLI > PATH):
+2. With `--next`, record the final PASS and perform the guarded current-task `testing → done`
+   hop before this feature check (the batch does this for each task). A terminal re-audit needs no
+   transition. A guard refusal remains a blocker; do not force completion.
+
+   Run (0568 R6 monorepo-safe: SPUR_BIN env > local CLI > PATH):
 
    ```bash
    SPUR_BIN="${SPUR_BIN:-$([ -f apps/cli/src/index.ts ] && echo 'bun apps/cli/src/index.ts' || echo spur)}"
    $SPUR_BIN feature check <featureId> --as done --strict --json
    $SPUR_BIN task list --feature <featureId> --json
    ```
+
+   If the only missing/stale evidence is the feature-verification receipt, run
+   `spur feature check <featureId> --verify --json` using the declared feature gate, inspect the
+   returned PASS/FAIL receipt, then repeat the strict check. Under `--fix all`, fix actionable
+   failures of this gate in the authorized scope, recheck them narrowly, refresh affected task
+   verdict evidence, and rerun the feature verification after the last repair. Other tasks'
+   unfinished requirements remain explicit ship blockers rather than a reason to expand this task
+   implicitly.
 
 3. Classify **Shippable: PASS** only if **all** of:
    - Strict completion exits 0: PASS feature-verification receipts and required dogfood evidence.
@@ -465,8 +455,9 @@ gate is **active**, evaluate feature AC satisfaction via the existing CLI.
    - **PASS shippable:** print `Shippable: PASS`; per-task verdicts unchanged.
    - **N/A / skipped:** print `Shippable: N/A …` or `Shippable: SKIPPED (--skip-shippable)`.
 
-**`--fix all` may repair** verdict id mismatches and in-task Testing gaps for WBS already in the
-set. It must **not** auto-create implement tasks for ship gaps — report Recovery instead.
+**`--fix all` repairs** actionable gate findings, verdict id mismatches and in-task Testing gaps
+for WBS in scope before reporting a residual ship blocker. Do not auto-create implementation
+tasks for uncovered feature scope; report the specific Recovery required.
 
 **verifyall:** run this step **once** after all per-task verifies (and their fix passes), not once
 per WBS.
@@ -479,6 +470,9 @@ Full flag matrix and ops notes: [spur-dev/references/dev-operations.md](../spur-
 Show the per-task verdict, per-requirement table, gate outcome (cleared/blocked), and the
 **Shippable:** line from Step 13 when applicable. Under the pipeline the done-gate consumes the
 verdict; for a direct `/sp:dev-verify` invocation the full report is the operator's summary.
+With `--next`, invoke the router only after the final verdict, required gates and applicable
+shippability have cleared; report an actual residual blocker after the authorized recovery, not
+the first preliminary failure.
 
 **`--next` on a terminal task (no-op surfacing).** The transition cannot fire; the verify report
 line MUST state the no-op itself (e.g. `--next: no-op - task already terminal (<status>)`). The CLI
@@ -542,11 +536,11 @@ Do **not** use this skill for:
 1. **Presence ≠ content.** `spur task check` passing is **not** a PASS verdict. This skill is the
    content gate; never conflate the two.
 2. **Write the verdict artifact last.** The workflow guard reads it; a stale/partial file fails the
-   gate misleadingly. Emit it only after the verdict is final (Step 11).
+   gate misleadingly. Emit it only after the verdict is final (Step 12).
 3. **Never direct-write the task file.** All findings go through `spur task update --section`.
 4. **`PASS` is the only clear.** `PARTIAL` blocks the gate — there is no "good enough" pass.
-5. **Bounded fix loop.** `--fix` retries once per requirement, then reports residuals — don't loop
-   forever chasing a stubborn UNMET.
+5. **Bounded fix loop.** Repair and recheck using Step 10. Report persistent residuals when the
+   bounded recovery makes no progress.
 6. **Task PASS ≠ feature shippable.** When Step 13 is active, emit `Shippable:` and fold FAIL into
    batch cleanliness. Never auto-create implement tasks to clear shippable.
 

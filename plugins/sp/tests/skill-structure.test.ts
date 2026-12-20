@@ -277,6 +277,33 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
         expect(verdictSchema).toContain("evidenceType: 'test' | 'command' | 'static-ref'");
     });
 
+    test('dev-verify repairs before final verdict and chain decisions', () => {
+        const command = readFileSync(join(PLUGIN_ROOT, 'commands', 'dev-verify.md'), 'utf8');
+        const skill = readFileSync(join(SKILLS_DIR, 'code-verification', 'SKILL.md'), 'utf8');
+        const glossary = readFileSync(join(SKILLS_DIR, 'spur-dev', 'references', 'flag-glossary.md'), 'utf8');
+
+        expect(command).toContain('Execute the fix pass before evaluating the stop condition');
+        const repair = skill.indexOf('### Step 10 — Fix pass');
+        const emit = skill.indexOf('### Step 11 — Emit the verdict artifact');
+        const handoff = skill.indexOf('### Step 12 — State the verdict');
+        expect(repair).toBeGreaterThanOrEqual(0);
+        expect(emit).toBeGreaterThan(repair);
+        expect(handoff).toBeGreaterThan(emit);
+        const repairBody = skill.slice(repair, emit);
+        expect(repairBody).toContain('references/verify-remediation.md');
+        expect(repairBody).toContain('final verdict');
+        const remediation = readFileSync(
+            join(SKILLS_DIR, 'code-verification', 'references', 'verify-remediation.md'),
+            'utf8',
+        );
+        expect(remediation).toContain('spur task gate <wbs> status');
+        expect(remediation).toContain('spur task gate <wbs> run --cmd');
+        expect(remediation).toContain('coverage');
+        expect(glossary).toContain('after authorized remediation');
+        const shipGate = skill.split('### Step 13 — Shippable readiness gate')[1]?.split('### Step 14')[0] ?? '';
+        expect(shipGate).toContain('feature check <featureId> --verify --json');
+    });
+
     test('R21b — shippable readiness gate on verify/verifyall (default with --fix all)', () => {
         const verifyCmd = readFileSync(join(PLUGIN_ROOT, 'commands', 'dev-verify.md'), 'utf8');
         // 1390: `--all` is the batch scope now, so one file owns both forms; the redirect

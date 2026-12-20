@@ -21,7 +21,7 @@ Wraps the **sp:code-verification** skill.
 | `--json` | Emit the batch report as structured JSON. | off |
 | `--worktree` `[<name>]` | Run the batch in an isolated worktree. Requires `--all`. | off |
 | `--agent` `<inline\|auto\|name>` | Who runs the model-bearing verification. | omit |
-| `--fix` `<none\|blockers-first\|all>` | Auto-fix policy on findings. | none |
+| `--fix` `<none\|blockers-first\|all>` | Remediate findings and repairable gate failures before the final verdict. | none |
 | `--focus` `<lens>` | Verification lens. | omitted |
 | `--bdd` | Run BDD scenarios. | off |
 | `--auto` | Skip objective HITL gates. | off |
@@ -50,10 +50,16 @@ See `sp:code-verification` § Shippable readiness gate.
   `verify`, plus the same once-after-the-batch shippable gate. Every former `dev-verify --all` flag keeps its
   meaning; `--all` and `<wbs>` are mutually exclusive.
 - Single task: `Skill(skill="sp:code-verification", args="verify $ARGUMENTS")`
+- Execute the fix pass before evaluating the stop condition. With `--fix all`, start verification
+  immediately and continue in the same invocation through repair of actionable findings and
+  failed required gates, targeted checks, and the final gate/verdict. A known red gate triggers
+  remediation under this flag. Do not return a plan, a preliminary verdict, or a request to
+  rerun the command when an authorized repair is available. See the backing skill's fix pass.
 
 **Flags:**
 
-`--next`: chain-to-completion with
-propagation — on a PASS verdict, hand the task back to `sp:next-router` to advance and re-invoke
-until done or a gate stops it. The `testing → done` transition is the chain's first hop. A PARTIAL
-or FAIL verdict halts the chain (task stays `testing` as review-pending). **was: `--next` chain-ish (undefined formally).**
+`--next` advances only after the **final** per-task verdict and required gate evidence are green.
+The normal `testing → done` transition runs before applicable feature shippability checks; then
+hand off to `sp:next-router`. A final PARTIAL/FAIL or a genuine blocker halts progression after the
+selected fix policy has been applied. `--force` re-verifies terminal tasks without reopening them;
+`--auto` skips objective HITL prompts, subject to the existing permission boundaries.

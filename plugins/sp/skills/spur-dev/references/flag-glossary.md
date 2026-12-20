@@ -468,7 +468,8 @@ tasks by `updated_at >= date`).
 Remediation policy on verify-family commands (`dev-verify`), the refactor
 coordinator (`dev-refactor`) and the session review (`dev-review-session`):
 `none|blockers-first|all`. `none` reports findings without fixing; `blockers-first` fixes only P1/P2;
-`all` fixes everything found. On `dev-review-session` the vocabulary is `none|auto|all`: `none`
+`all` fixes actionable findings and required gate failures in the authorized scope before the final
+verdict. On `dev-review-session` the vocabulary is `none|auto|all`: `none`
 report-only, `auto` the `--triage` behavior (inline direct fixes, the rest filed as tasks), `all`
 fixes every actionable finding inline and files no task. Deprecated on `dev-review` (routes to
 `dev-verify --fix`).
@@ -727,13 +728,14 @@ does **not** live in the command files — per-command "what comes after me" log
 routing table seven or more times. Commands reference the glossary entry and the router; they do not
 describe successors.
 
-**Stop conditions.** A chain running under `--next` halts, cleanly, when any of these is true. Each
+**Stop conditions.** A chain running under `--next` halts, cleanly, when any of these is true after authorized remediation. An initial red gate or preliminary non-PASS verdict under `--fix all` starts the
+fix pass. Each
 is named so the operator can tell **which step halted the chain and why**:
 
 | Halt cause                                                         | Who reports it                               | Report shape                                                                                   |
 | ------------------------------------------------------------------ | -------------------------------------------- | ---------------------------------------------------------------------------------------------- |
 | A failing gate (lint/type/test/rule)                               | The step that hit it                         | "chain halted at `<step>` — `<gate>` failed: `<one-line cause>`"                               |
-| A non-PASS verdict (PARTIAL/FAIL)                                  | The verify step                              | "chain halted at `dev-verify <wbs>` — verdict `<VERDICT>`; see `.spur/run/<wbs>-verdict.json`" |
+| A final non-PASS verdict (PARTIAL/FAIL)                            | The verify step                              | "chain halted at `dev-verify <wbs>` — verdict `<VERDICT>`; see `.spur/run/<wbs>-verdict.json`" |
 | A HITL pause (taste gate, irreversible gate, multi-candidate fork) | The step that paused                         | "chain halted at `<step>` — HITL pause (`<which>`); resume after operator input"               |
 | Unmet dependencies                                                 | `dev-refine`/`dev-run` precheck or router A2 | "chain halted at `<step>` — unmet deps: `<WBS list>`"                                          |
 | Terminal status (`done`, `cancelled`)                              | The router                                   | "chain complete — task `<wbs>` is `<status>`" (distinct from a halt)                           |
