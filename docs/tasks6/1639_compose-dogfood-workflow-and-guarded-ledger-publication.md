@@ -4,7 +4,7 @@ name: Compose dogfood workflow and guarded ledger publication
 status: done
 template: feature-impl
 created_at: 2026-12-20T18:15:23.529Z
-updated_at: "2026-12-20T22:01:50.890Z"
+updated_at: "2026-12-20T23:33:31.774Z"
 feature_id: H41
 priority: P2
 tags:
@@ -79,15 +79,16 @@ Addresses AC1 (R1, R2), AC2 (R3).
 | --- | --- |
 | `config/workflows/dogfood-pipeline.yaml:1` | Canonical state machine: preflight → plan → select → execute → diagnose → repair → monitor → next → finalize → publish → done/aborted/blocked; host-only driver, two host work items (execute/repair), route-token transitions, no nested workflow launch. |
 | `apps/cli/config/workflows/dogfood-pipeline.yaml:1` | Generated bundled twin (`bun run bundle:config`). |
-| `packages/app/src/services/dogfood/workflow.ts:1` | New deterministic run service: frozen plan + collision-safe report reservation (`createOrLoadDogfoodPlan`:461), content-aware snapshots/diffs (`captureWorkspaceSnapshot`:538), bounded attempts/repair/no-progress/unknown (`recordAttempt`:733), drift monitoring (`monitorRun`:886), @1.2 candidate + workflow certification (`buildReportCandidate`:1014, `finalizeDogfoodReport`:1221), per-file atomic publication + dual readback + proof-window freeze + task-sink dedup (`publishDogfoodReport`:1288), outer argv normalization. |
-| `packages/app/src/services/dogfood/workflow-cli.ts:113` | Hidden `dogfood-run --action` transport (one logical command per YAML shell; writes route tokens + select vars files). |
+| `packages/app/src/services/dogfood/workflow.ts:1` | New deterministic run service: frozen plan + collision-safe report reservation (`createOrLoadDogfoodPlan`:455), content-aware snapshots/diffs (`captureWorkspaceSnapshot`:532), bounded attempts/repair/no-progress/unknown (`recordAttempt`:727), drift monitoring (`monitorRun`:880), @1.2 candidate + workflow certification (`buildReportCandidate`:1008, `finalizeDogfoodReport`:1215), per-file atomic publication + dual readback + proof-window freeze + task-sink dedup (`publishDogfoodReport`:1282), outer argv normalization. |
+| `packages/app/src/services/dogfood/workflow-cli.ts:112` | Hidden `dogfood-run --action` transport (one logical command per YAML shell; writes route tokens + select vars files). |
 | `packages/app/src/services/dogfood/pipeline-detect.ts:109` | Confirmed residual mutation modes (`dev-unit`, `dev-simplify`, `dev-debug`, `dev-gtd`, `dev-feature-change --apply`, `dev-gitmsg --commit/--squash`, `dev-pr-review fix`), installed `sp-*`/batch-scope aliases; 1655 diagnostics and read-only negatives preserved. |
 | `packages/app/src/services/dogfood/pipeline-detect.ts:183` | `isUnclassifiedMutation` + `UNCLASSIFIED_MUTATION_REFUSE_MESSAGE`: arbitrary shell whose mutation cannot be ruled out requires the explicit retry policy; known read-only markers stay admitted. |
 | `packages/app/src/services/dogfood/index.ts:10` | Export the new service, transport and admission symbols. |
 | `apps/cli/src/commands/agent/dogfood.ts:68` | Register the hidden `spur agent dogfood-run` verb. |
 | `apps/cli/tests/commands/surface-visibility.test.ts:46` | Hidden-verb set includes `dogfood-run`. |
 | `packages/app/tests/services/dogfood/admission-residual.test.ts:1` | Residual mutation/alias/unclassified/outer-argv regression fixtures. |
-| `packages/app/tests/services/dogfood/dogfood-run.test.ts:1` | Service fixtures: reservation collision, bounded repair/no-progress/unknown, content drift on dirty path, certification, proof-window/partial-publication recovery, task-sink once. |
+| `packages/app/tests/services/dogfood/workflow.test.ts:1` | Service fixtures: reservation collision, bounded repair/no-progress/unknown, content drift on dirty path, certification, proof-window/partial-publication recovery, task-sink once. |
+| `packages/app/tests/services/dogfood/workflow-cli.test.ts:1` | Hidden transport action cycles against a real temp git repo (healthy chain-follow, repair, missing-plan routes). |
 | `packages/app/tests/workflow/dogfood-pipeline.test.ts:1` | Definition structure + actual engine host-executor E2E on a temp git project (healthy, chain-follow N/A, unknown, proof-window abort + resume, refused admission, non-host blocked). |
 | `docs/design/workflow-owned-dogfood.md:58` | Landed contract §7 (graph, ledger, admission extension, publication gate, fixture ownership for 1640). |
 | `docs/04_DESIGN.md:37` | Design index row updated to the landed composition + baseline link. |
