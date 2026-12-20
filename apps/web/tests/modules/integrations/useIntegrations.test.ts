@@ -267,7 +267,8 @@ describe('1424 — hook data assembly', () => {
         expect(result.current.error?.message).toBe('boom');
         failing = false;
         act(() => result.current.retry());
-        await waitFor(() => expect(result.current.error).toBeNull());
+        await waitFor(() => expect(result.current.loading).toBe(false));
+        expect(result.current.error).toBeNull();
         expect(result.current.status?.a2a.enabled).toBe(true);
     });
 });

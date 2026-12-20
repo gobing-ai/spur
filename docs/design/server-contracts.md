@@ -131,7 +131,7 @@ job is enqueued through the DB-unique `scheduler.custom` single-flight and
 
 `spur self serve` registers built-in **and** configured entries against `appRt.scheduler` inside the
 `start` callback — which runs before ts-infra's scheduler plugin starts the adapter — and reads
-configured jobs from `appRt.config.scheduler.jobs` (with the job flag preserved from merged configuration for ts-infra 0.9.5 compatibility). `StartServerDeps.createScheduler` is gone:
+configured jobs from `appRt.config.scheduler.jobs` with the per-job flag preserved by ts-infra. `StartServerDeps.createScheduler` is gone:
 a second Spur-owned adapter would have run every entry twice once the production scheduler was
 enabled. `appRt.config.scheduler.enabled` is the effective gate; a disabled scheduler still carries
 validated job definitions but creates no adapter and runs nothing.

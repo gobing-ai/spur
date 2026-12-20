@@ -147,6 +147,7 @@
     "patchedDependencies": {
         "@gobing-ai/ts-ai-decision@0.9.1": "patches/@gobing-ai%2Fts-ai-decision@0.9.1.patch",
         "@gobing-ai/ts-ai-runner@0.9.1": "patches/@gobing-ai%2Fts-ai-runner@0.9.1.patch",
-        "@gobing-ai/ts-ai-decision@0.9.5": "patches/@gobing-ai%2Fts-ai-decision@0.9.5.patch"
+        "@gobing-ai/ts-ai-decision@0.9.5": "patches/@gobing-ai%2Fts-ai-decision@0.9.5.patch",
+        "@gobing-ai/ts-ai-decision@0.9.6": "patches/@gobing-ai%2Fts-ai-decision@0.9.6.patch"
     }
 }

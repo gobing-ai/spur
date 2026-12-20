@@ -1,10 +1,11 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { _resetAgentServiceShimsForTest, A2aMemberTransport, A2aTaskService } from '@gobing-ai/spur-app';
 import type { SpurConfig } from '@gobing-ai/spur-config';
 import { createMigratedDb } from '@gobing-ai/spur-domain';
+import { DoctorRunner } from '@gobing-ai/ts-ai-runner';
 import { runAgentRun } from '../../../src/commands/agent';
 import { resetAgentServerFetchForTesting, setAgentServerFetchForTesting } from '../../../src/commands/agent/shared';
 import { createCliContext } from '../../../src/context';
@@ -460,6 +461,8 @@ describe('agent doctor — member delivery block (1333 R6/AC4)', () => {
             }),
         );
         const output = captureOutput();
+        // Delivery rendering does not depend on the host's installed coding agents.
+        const doctor = spyOn(DoctorRunner.prototype, 'runAll').mockResolvedValue([]);
         try {
             const code = await main(['agent', 'doctor'], {
                 output,
@@ -474,6 +477,7 @@ describe('agent doctor — member delivery block (1333 R6/AC4)', () => {
             expect(probes).toBe(1);
             expect(typeof code).toBe('number');
         } finally {
+            doctor.mockRestore();
             rmSync(root, { recursive: true, force: true });
         }
     }, 60_000);
@@ -500,6 +504,8 @@ describe('agent doctor — member delivery block (1333 R6/AC4)', () => {
             stubFetch(async () => new Response(JSON.stringify({ processes: [] }), { status: 200 })),
         );
         const output = captureOutput();
+        // Delivery rendering does not depend on the host's installed coding agents.
+        const doctor = spyOn(DoctorRunner.prototype, 'runAll').mockResolvedValue([]);
         try {
             const code = await main(['agent', 'doctor'], {
                 output,
@@ -514,6 +520,7 @@ describe('agent doctor — member delivery block (1333 R6/AC4)', () => {
             expect(text).not.toContain('a2a 0.4.0');
             expect(typeof code).toBe('number');
         } finally {
+            doctor.mockRestore();
             rmSync(root, { recursive: true, force: true });
         }
     }, 60_000);

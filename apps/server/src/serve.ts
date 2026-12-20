@@ -77,11 +77,7 @@ import {
     RunDao,
     SystemEventDao,
 } from '@gobing-ai/spur-domain';
-import type {
-    ApplicationRuntime,
-    ApplicationStopReason,
-    SchedulerJobConfig as InfraSchedulerJobConfig,
-} from '@gobing-ai/ts-infra/application';
+import type { ApplicationRuntime, ApplicationStopReason, SchedulerJobConfig } from '@gobing-ai/ts-infra/application';
 import { runNodeApplication } from '@gobing-ai/ts-infra/application-node';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import {
@@ -267,9 +263,6 @@ function isFleetConfigFailure(error: unknown): boolean {
     const message = error instanceof Error ? error.message : String(error);
     return /\bagent\.(fleet|team)\b|fleet\.json/.test(message);
 }
-
-// shortcut: ts-infra 0.9.5 omits the flag, remove this intersection after upgrading.
-type SchedulerJobConfig = InfraSchedulerJobConfig & { readonly enabled?: boolean };
 
 /** Options for {@link registerSchedulerEntries} (task 0803 R4). */
 export interface SchedulerTickOptions {
@@ -1020,17 +1013,9 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                 // the scheduler is disabled, `appRt.scheduler` is undefined and there is
                 // nothing to register.
                 const scheduler = appRt.config.scheduler.enabled ? appRt.scheduler : undefined;
-                // shortcut: 0.9.5 strips job flags, use the merged config until the upstream release.
                 // A failed config load cannot establish which custom jobs are enabled.
                 const configuredJobs = spurConfig?.bootstrap?.scheduler?.jobs ?? [];
-                const configuredJobFlags = new Map(configuredJobs.map((job) => [job.name.trim(), job.enabled]));
-                const schedulerJobs =
-                    configError === undefined
-                        ? appRt.config.scheduler.jobs.map((job: SchedulerJobConfig) => ({
-                              ...job,
-                              enabled: job.enabled ?? configuredJobFlags.get(job.name),
-                          }))
-                        : [];
+                const schedulerJobs = configError === undefined ? appRt.config.scheduler.jobs : [];
 
                 const webDistPath = await resolveWebDistPath(options.webDistPath, projectRoot);
                 if (!webDistPath) {

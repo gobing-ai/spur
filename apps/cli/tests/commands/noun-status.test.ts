@@ -119,6 +119,102 @@ describe('per-noun status leaves (feature A861 R1/R6)', () => {
                 );
                 expect(renderNounStatusHuman(card)).toContain(card.title);
             }
+            const decisionIndex = response.cards.findIndex((card) => card.noun === 'decision');
+            expect(decisionIndex).toBeGreaterThanOrEqual(0);
+            const lastSeen = '2026-12-18T00:00:00.000Z';
+            const evidence = { recorded: 4, accepted: 3, lastSeen };
+            const liveDecision = nounStatusSchema.parse({
+                ...response.cards[decisionIndex],
+                state: 'ready',
+                details: {
+                    kind: 'decision',
+                    decisions: 2,
+                    makers: 2,
+                    configuredMakers: 1,
+                    assignedMakers: 1,
+                    evidenceState: 'available',
+                    evidenceWindow: { since: lastSeen, basis: 'retained-ledger' },
+                    makerRows: [
+                        {
+                            name: 'kev-local',
+                            registered: true,
+                            configured: true,
+                            configuredBy: ['decisions.maker'],
+                            requirements: ['live Kev configuration'],
+                            serves: ['live-decision', 'unrecorded'],
+                            samples: 4,
+                            acceptedRate: 0.75,
+                            fallbackRate: 0.25,
+                            lastSeen,
+                        },
+                        {
+                            name: 'typesafe',
+                            registered: true,
+                            configured: false,
+                            serves: [],
+                            samples: null,
+                            acceptedRate: null,
+                            fallbackRate: null,
+                            lastSeen: null,
+                        },
+                    ],
+                    decisionRows: [
+                        {
+                            id: 'live-decision',
+                            type: 'choice',
+                            registered: true,
+                            ok: true,
+                            maker: 'kev-local',
+                            makers: ['kev-local', 'typesafe'],
+                            source: 'config-default',
+                            minConfidence: 0.8,
+                            layer: 'project',
+                            evidence,
+                        },
+                        {
+                            id: 'unrecorded',
+                            type: 'choice',
+                            registered: true,
+                            ok: true,
+                            maker: 'kev-local',
+                            source: 'config-default',
+                            minConfidence: 0.8,
+                            layer: 'project',
+                            evidence: null,
+                        },
+                    ],
+                    catalogLayers: { project: 2, registered: 0, shared: 0 },
+                },
+            });
+            response.cards[decisionIndex] = liveDecision;
+            const messages: string[] = [];
+            const decisionOutput = { write: (message: string) => messages.push(message), error: () => {} };
+            const decisionContext = createCliContext({ cwd: fx.cwd, env: fx.env, output: decisionOutput, db });
+            await buildProgram(decisionContext, decisionOutput).parseAsync(['decision', 'status', '--json'], {
+                from: 'user',
+            });
+            const decisionStatus = JSON.parse(messages.join('\n'));
+            expect(decisionStatus).toMatchObject({
+                effectiveDefaultMaker: { name: 'kev-local', source: 'config-default' },
+                layers: { project: 2, registered: 0, shared: 0 },
+                makers: [
+                    { name: 'kev-local', configuredBy: ['decisions.maker'], evidence },
+                    { name: 'typesafe', evidence: { recorded: 0, accepted: 0, lastSeen: null } },
+                ],
+                perDecision: [
+                    { id: 'live-decision', maker: 'kev-local', makers: ['kev-local', 'typesafe'], evidence },
+                    { id: 'unrecorded', maker: 'kev-local', evidence: { recorded: 0, accepted: 0, lastSeen: null } },
+                ],
+                evidenceWindow: { since: lastSeen, basis: 'retained-ledger' },
+                nounStatus: liveDecision,
+            });
+            expect(decisionStatus.makerCapabilities).toContainEqual(
+                expect.objectContaining({
+                    name: 'kev-local',
+                    staticConfigured: true,
+                    requirements: ['live Kev configuration'],
+                }),
+            );
             foreign = true;
             const fallback = await collectCliNounStatus(ctx, 'agent');
             expect(fallback.details).toMatchObject({ kind: 'agent', observed: 'unavailable' });

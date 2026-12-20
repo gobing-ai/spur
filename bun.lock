@@ -215,6 +215,9 @@
       },
     },
   },
+  "patchedDependencies": {
+    "@gobing-ai/ts-ai-decision@0.9.6": "patches/@gobing-ai%2Fts-ai-decision@0.9.6.patch",
+  },
   "catalog": {
     "@commander-js/extra-typings": "14.0.0",
     "@gobing-ai/superskill": "0.4.8",

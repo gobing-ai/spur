@@ -69,6 +69,7 @@ import {
     type TurnBinary,
     type TurnSessionDriver,
 } from '@gobing-ai/ts-ai-runner';
+import { stringify as stringifyYaml } from 'yaml';
 import {
     type BatchAgentInterval,
     type BatchAgentProvenance,
@@ -709,6 +710,21 @@ function fleetConfigSection(agent = AGENT_TYPE, options: { maxWriters?: number; 
     ].join('\n');
 }
 
+function configureFleet(
+    scratch: string,
+    agent = AGENT_TYPE,
+    options: { maxWriters?: number; writerCount?: number } = {},
+): void {
+    const path = join(scratch, '.spur/config.yaml');
+    const config = parseConfigYaml(readFileSync(path, 'utf8'));
+    const fleet = parseConfigYaml(fleetConfigSection(agent, options));
+    config.agent = {
+        ...(config.agent as Record<string, unknown> | undefined),
+        ...(fleet.agent as Record<string, unknown>),
+    };
+    writeFileSync(path, stringifyYaml(config));
+}
+
 function fail(state: RunState, step: StepName, command: string, assertion: string, error: unknown): void {
     state.rows.set(step, {
         step,
@@ -1153,10 +1169,7 @@ async function scaffoldMatrixProject(scratch: string, binDir: string, env: Recor
     Bun.spawnSync(['git', 'init', '-q', '.'], { cwd: scratch });
     cliOk(['self', 'init', '--json'], scratch, { env });
     mkdirSync(join(scratch, 'docs/tasks'), { recursive: true });
-    writeFileSync(
-        join(scratch, '.spur/config.yaml'),
-        `${readFileSync(join(scratch, '.spur/config.yaml'), 'utf8')}${fleetConfigSection()}`,
-    );
+    configureFleet(scratch);
     writeFileSync(join(binDir, AGENT_TYPE), stubSource());
     chmodSync(join(binDir, AGENT_TYPE), 0o755);
     // The stub's shebang is `#!/usr/bin/env bun`: without a bun on this controlled PATH the agent
@@ -1812,10 +1825,7 @@ export async function scaffoldPerfProject(
     // The planner loop scans docs/tasks at startup — leg 1 creates the task before its loops
     // start, but the perf trials spawn loops first, so the dir must exist up front.
     mkdirSync(join(scratch, 'docs/tasks'), { recursive: true });
-    writeFileSync(
-        join(scratch, '.spur/config.yaml'),
-        `${readFileSync(join(scratch, '.spur/config.yaml'), 'utf8')}${fleetConfigSection(options.realAgents ? agent : AGENT_TYPE, options)}`,
-    );
+    configureFleet(scratch, options.realAgents ? agent : AGENT_TYPE, options);
     // The real-agent lane must NOT leave a fake binary named after the agent in the scratch tree:
     // the member resolves `claude` from PATH, and a stray stub would shadow the installed binary
     // for anyone reading the kept scratch project (task 1276 R1).
@@ -3478,10 +3488,7 @@ export async function runFleetE2e(args: string[]): Promise<number> {
             mkdirSync(state.binDir, { recursive: true });
             Bun.spawnSync(['git', 'init', '-q', '.'], { cwd: scratch });
             cliOk(['self', 'init', '--json'], scratch);
-            writeFileSync(
-                join(scratch, '.spur/config.yaml'),
-                `${readFileSync(join(scratch, '.spur/config.yaml'), 'utf8')}${fleetConfigSection()}`,
-            );
+            configureFleet(scratch);
             writeFileSync(state.stubPath, stubSource());
             chmodSync(state.stubPath, 0o755);
             // R4 skip arm: lay down the pre-1081 fixture CLI the guest-join leg will interrogate.
