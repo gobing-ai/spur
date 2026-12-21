@@ -4,7 +4,7 @@ name: Refine dev-fixgha command and diagnostic repair skill
 status: testing
 template: feature-impl
 created_at: 2026-12-20T18:16:34.917Z
-updated_at: "2026-12-21T05:44:20.221Z"
+updated_at: "2026-12-21T05:54:19.878Z"
 feature_id: D69
 priority: P2
 tags:
@@ -78,6 +78,8 @@ Goal: activate the persisted CI repair workflow behind the existing command and 
 | `docs/reports/workflow-owned-fixgha-baseline.md:92` | Durable pointer to frozen legacy command fixture. |
 
 **Actual evidence:** 239 scoped plugin tests passed before adding the new active contract test; the baseline and new contract then passed 17/17. Script command and flag parity 113/113, validate-commands 40 wrappers PASS, plugin smoke PASS, pre-check 49 rules PASS. Temporary Codex adapter installed with `superskill install sp --marketplace <repo> --targets codex --no-global`; source `e4a68b4f…`, adapter `16f3aa2e…`, skill `c4a2dc81…`. Three source healthy, three adapter healthy, and adapter local-only actual source CLI host graph fixtures passed. All use real isolated Git/fake gh and zero production calls. Raw parity records in `.spur/run/D69-reverify/1648-adapter-parity.json` and `live-parity-results.json`. The standalone Superskill command validator flags the required sibling plugin links as escaping its command-directory root (same behavior on existing dev-refactor); repository plugin-aware command/link validators pass. The skill's standalone structural validation passed with only host CLI availability advisory. Final adoption and empirical gate evidence are owned by 1649.
+
+**Full-gate remediation:** updated runtime-requires inventory to account for the new scratch-only skill and the command’s actual gh/spur dependencies; retained the existing flag surface in the executor-selection guard and used the authoritative skill link for host work item dispatch. All command contract, selector and flag tests passed (129), all focused plugin tests passed (244), and the 40-command thin-wrapper gate passed. Reinstalled the temporary Codex adapter and repeated three healthy source runs, three healthy adapter runs and one local-only adapter case; all passed. Current adapter and source digests are in `.spur/run/D69-reverify/1648-adapter-parity.json`.
 
 ### Testing
 
