@@ -4,7 +4,7 @@ name: Share run-bound verification evidence and gate operations
 status: done
 template: feature-impl
 created_at: 2026-12-20T08:26:39.256Z
-updated_at: "2026-12-20T23:29:08.418Z"
+updated_at: "2026-12-21T00:07:19.230Z"
 feature_id: D67
 priority: P2
 tags:
@@ -100,7 +100,7 @@ Verification: AC1 covers R1-R3 via real source CLI gate/evidence/verdict/record 
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | 60 focused CLI tests PASS; 106 gate receipt tests PASS; live final, red, invalid-proof and exhausted candidate traces in .spur/run/d67-verification-adoption/paired-results.json. Final repository and heavy stages passed in .spur/run/run_62c19af7-5c30-4d8c-8e6a-9e2113fa8c01-feature-verification.log:838 and :932; all 13 stages PASS, feature receipt invalidated by concurrent H41 merge. A current feature receipt is the separate remaining ship gate. |
+| AC1 | MET | command | 60 focused CLI tests PASS; 106 gate receipt tests PASS; live final, red, invalid-proof and exhausted candidate traces in .spur/run/d67-verification-adoption/paired-results.json. Final repository and heavy stages passed in .spur/run/run_d9923ded-2245-4dcb-8f53-0bbc290cfeea-feature-verification.log:840 and :934; all 13 stages PASS. Current feature receipt run_d9923ded-2245-4dcb-8f53-0bbc290cfeea PASS; spur feature check D67 --as done --strict exit 0. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -111,7 +111,7 @@ Verification: AC1 covers R1-R3 via real source CLI gate/evidence/verdict/record 
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | secua-finding:1:P4 | — | No unresolved D67 implementation findings. Feature receipt refresh is pending on the concurrent merged tree. |
+| P4 | secua-finding:1:P4 | — | No unresolved D67 implementation findings. Current strict feature check PASS. |
 
 ### References
 

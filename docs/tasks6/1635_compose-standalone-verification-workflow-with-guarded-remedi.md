@@ -4,7 +4,7 @@ name: Compose standalone verification workflow with guarded remediation
 status: done
 template: feature-impl
 created_at: 2026-12-20T08:26:39.257Z
-updated_at: "2026-12-20T23:29:08.878Z"
+updated_at: "2026-12-21T00:07:19.894Z"
 feature_id: D67
 priority: P2
 tags:
@@ -98,9 +98,9 @@ Verification: AC1/R1 requires real engine host/subprocess run trace and result; 
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | spur workflow validate config/workflows/verify-pipeline.yaml --json valid; actual host and subprocess terminal traces, one review per healthy run, paired-results.json. Final repository and heavy stages passed in .spur/run/run_62c19af7-5c30-4d8c-8e6a-9e2113fa8c01-feature-verification.log:838 and :932; all 13 stages PASS, feature receipt invalidated by concurrent H41 merge. A current feature receipt is the separate remaining ship gate. |
-| AC2 | MET | command | bun test tests/workflow/verify-pipeline.test.ts tests/workflow/receipt.test.ts tests/workflow/host-executor.test.ts tests/workflow/replay-matrix.test.ts (53 PASS before final cap check, final graph 11 PASS); d67-repair PASS and d67-exhausted FAIL with actual no-progress stop. Final repository and heavy stages passed in .spur/run/run_62c19af7-5c30-4d8c-8e6a-9e2113fa8c01-feature-verification.log:838 and :932; all 13 stages PASS, feature receipt invalidated by concurrent H41 merge. A current feature receipt is the separate remaining ship gate. |
-| AC3 | MET | command | d67-final PASS actual guarded transition; d67-terminal PASS terminal no-op and one reused full gate; d67-red FAIL no close. 106 quality gate receipt tests PASS; strict completion correctly refused the stale feature receipt. Final repository and heavy stages passed in .spur/run/run_62c19af7-5c30-4d8c-8e6a-9e2113fa8c01-feature-verification.log:838 and :932; all 13 stages PASS, feature receipt invalidated by concurrent H41 merge. A current feature receipt is the separate remaining ship gate. |
+| AC1 | MET | command | spur workflow validate config/workflows/verify-pipeline.yaml --json valid; actual host and subprocess terminal traces, one review per healthy run, paired-results.json. Final repository and heavy stages passed in .spur/run/run_d9923ded-2245-4dcb-8f53-0bbc290cfeea-feature-verification.log:840 and :934; all 13 stages PASS. Current feature receipt run_d9923ded-2245-4dcb-8f53-0bbc290cfeea PASS; spur feature check D67 --as done --strict exit 0. |
+| AC2 | MET | command | bun test tests/workflow/verify-pipeline.test.ts tests/workflow/receipt.test.ts tests/workflow/host-executor.test.ts tests/workflow/replay-matrix.test.ts (53 PASS before final cap check, final graph 11 PASS); d67-repair PASS and d67-exhausted FAIL with actual no-progress stop. Final repository and heavy stages passed in .spur/run/run_d9923ded-2245-4dcb-8f53-0bbc290cfeea-feature-verification.log:840 and :934; all 13 stages PASS. Current feature receipt run_d9923ded-2245-4dcb-8f53-0bbc290cfeea PASS; spur feature check D67 --as done --strict exit 0. |
+| AC3 | MET | command | d67-final PASS actual guarded transition; d67-terminal PASS terminal no-op and one reused full gate; d67-red FAIL no close. 106 quality gate receipt tests PASS; strict completion correctly refused the stale feature receipt. Final repository and heavy stages passed in .spur/run/run_d9923ded-2245-4dcb-8f53-0bbc290cfeea-feature-verification.log:840 and :934; all 13 stages PASS. Current feature receipt run_d9923ded-2245-4dcb-8f53-0bbc290cfeea PASS; spur feature check D67 --as done --strict exit 0. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -111,7 +111,7 @@ Verification: AC1/R1 requires real engine host/subprocess run trace and result; 
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | secua-finding:1:P4 | — | No unresolved D67 implementation findings. Feature receipt refresh is pending on the concurrent merged tree. |
+| P4 | secua-finding:1:P4 | — | No unresolved D67 implementation findings. Current strict feature check PASS. |
 
 ### References
 

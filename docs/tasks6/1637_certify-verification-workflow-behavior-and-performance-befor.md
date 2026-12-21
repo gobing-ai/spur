@@ -4,7 +4,7 @@ name: Certify verification workflow behavior and performance before adoption
 status: done
 template: feature-impl
 created_at: 2026-12-20T08:26:39.257Z
-updated_at: "2026-12-20T23:29:09.733Z"
+updated_at: "2026-12-21T00:07:21.345Z"
 feature_id: D67
 priority: P2
 tags:
@@ -88,11 +88,11 @@ Verification: AC1/R1-R3 requires paired machine-readable result manifest, replay
 |-------------|--------|----------|
 | R1 | MET | docs/reports/d67-verification-adoption.md:167; paired-results.json contains fixture digests, raw trace/summary/verdict digests and 3 host / 3 successful subprocess observations; actual invalid-proof run recorded FAIL; explicit timing/model/token limitations preserved. |
 | R2 | MET | Live healthy one gate and one review each; terminal force reuses current receipt; red/all-MET and mixed-ref cert fail closed; d67-repair recovered, d67-exhausted recorded failure; report §6 and pipeline budget measurement decision. Host p50 26364 ms; Pi successful p50 171459 ms; no speedup or token cost claim. |
-| R3 | MET | spur workflow validate config/workflows/verify-pipeline.yaml --json valid; actual host/subprocess/installed adapter traces; build, bundle, CF, command validation and plugin smoke exit 0; all 13 actual feature-suite stages passed; the overall feature receipt was invalidated by concurrent tree changes and is separately refreshed. |
+| R3 | MET | spur workflow validate config/workflows/verify-pipeline.yaml --json valid; actual host/subprocess/installed adapter traces; build, bundle, CF, command validation and plugin smoke exit 0; all 13 actual feature-suite stages passed on the current tree; receipt run_d9923ded-2245-4dcb-8f53-0bbc290cfeea PASS. |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | docs/reports/d67-verification-adoption.md §6 and .spur/run/d67-verification-adoption/paired-results.json provide observed run IDs, timings, gate/review counts and digested artifacts; all 13 actual gate stages passed; strict feature check correctly refused the invalidated receipt. Final repository and heavy stages passed in .spur/run/run_62c19af7-5c30-4d8c-8e6a-9e2113fa8c01-feature-verification.log:838 and :932; all 13 stages PASS, feature receipt invalidated by concurrent H41 merge. A current feature receipt is the separate remaining ship gate. |
+| AC1 | MET | command | docs/reports/d67-verification-adoption.md §6 and .spur/run/d67-verification-adoption/paired-results.json provide observed run IDs, timings, gate/review counts and digested artifacts; all 13 actual gate stages passed and strict feature check PASS. Final repository and heavy stages passed in .spur/run/run_d9923ded-2245-4dcb-8f53-0bbc290cfeea-feature-verification.log:840 and :934; all 13 stages PASS. Current feature receipt run_d9923ded-2245-4dcb-8f53-0bbc290cfeea PASS; spur feature check D67 --as done --strict exit 0. |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -103,7 +103,7 @@ Verification: AC1/R1-R3 requires paired machine-readable result manifest, replay
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | secua-finding:1:P4 | — | No unresolved D67 implementation findings. Feature receipt refresh is pending on the concurrent merged tree. |
+| P4 | secua-finding:1:P4 | — | No unresolved D67 implementation findings. Current strict feature check PASS. |
 
 ### References
 
