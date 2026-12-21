@@ -425,7 +425,8 @@ describe('history-anatomy sidecar guard wiring (1620 R3)', () => {
                         return `## ${s}\n\n### f\n\n- \`key\`: \`${key}\`\n- \`category\`: \`workflow\`\n- \`impact\`: i\n- \`trend\`: \`new\`\n- \`observation\`: o\n- \`inference\`: inf\n- \`contradictions\`: none\n- \`evidenceAnchor\`: \`a.md\`\n- \`severity\`: \`P2\`\n- \`reproCommand\`: \`bun run x\`\n- \`ownerSurface\`: \`AGENTS.md\``;
                     }
                     if (s === 'Remediation options') {
-                        return `## ${s}\n\n- **finding key:** \`${key}\`\n  **target path:** \`AGENTS.md\`\n  **hypothesis:** Shorter navigation.\n  **owner surface:** \`AGENTS.md\`.\n  **expected impact:** fewer hunts.\n  **verification method:** next report.\n  **reversibility:** revert.`;
+                        // 1663 R2: a missing target declares its existing-vs-new intent at the boundary.
+                        return `## ${s}\n\n- **finding key:** \`${key}\`\n  **target path:** \`AGENTS.md\`\n  **target intent:** \`new\`\n  **hypothesis:** Shorter navigation.\n  **owner surface:** \`AGENTS.md\`.\n  **expected impact:** fewer hunts.\n  **verification method:** next report.\n  **reversibility:** revert.`;
                     }
                     return `## ${s}\n\nbody`;
                 })
