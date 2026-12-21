@@ -27,7 +27,7 @@ map the downstream tasks (1647, 1648, 1649) consume.
 | gh (installed, local help only — no external call) | 2.106.1 (2026-12-03) |
 | Legacy surface under test | `plugins/sp/commands/dev-fixgha.md` (sha256 `d791386936851a1dcce4022fe2845363628d2cf8b1cf162256218176a5b5b576`) |
 | Fixture matrix | `plugins/sp/tests/fixtures/d69-fixgha-fixtures.json` (sha256 `7fbc834d5fd2db4046772adb85c294abffb4a04e545434297bef55e63ff55c33`) |
-| Fake gh transport | `plugins/sp/tests/fixtures/d69-fake-gh.ts` (sha256 `2f41dddbbe738e5b63fbeefcc99fcaed49b46dcb6b113c5e0b41e670f1972806`) |
+| Fake gh transport | `plugins/sp/tests/fixtures/d69-fake-gh.ts` (committed sha256 `5cafa334f8e01c9e343f2a6a9672d3967777975d732f3aa65a22563d11c2aced`) |
 | Model / runner identity | Host session model `deepseek/deepseek-v4.1-flash` — the deterministic fixtures make **0 model calls** |
 | Lockfile config | `bun install --frozen-lockfile --ignore-scripts`; `bun run bundle:config` run once |
 
@@ -91,7 +91,7 @@ synthetic `refs/pull/N/merge` runs cannot be bound from available `gh` JSON with
 ## 2. Fixture matrix and measured outcomes (R2)
 
 Machine-readable paired inputs/results: `.spur/run/D69-baseline/deterministic-results.json`
-(volatile run scratch per ADR-131 — this report is the durable record). Fixture definitions live in
+(volatile run scratch per ADR-131 — this report is the durable record). The legacy command bytes are preserved in `plugins/sp/tests/fixtures/d69-legacy-dev-fixgha.txt` after activation of the replacement wrapper. Fixture definitions live in
 `plugins/sp/tests/fixtures/d69-fixgha-fixtures.json` and are replayed by
 `plugins/sp/tests/d69-fixgha-baseline.test.ts`:
 
@@ -227,3 +227,9 @@ cd plugins/sp && bun test tests/d69-fixgha-baseline.test.ts
 
 No real GitHub API call, no credential read, no production write, and no workflow implementation
 occurred in task 1646; `config/workflows/fixgha-pipeline.yaml` remains absent.
+
+## 5. Baseline verification follow-up
+
+The committed fake-gh fixture digest was corrected to the SHA-256 verified against the 1646 implementation commit and the current fixture replay. On the current main tree, the 16 offline fixtures passed with 40 assertions and zero failures. The pinned command and fixture-matrix digests match §0. The deterministic observations remain distinct from model-driven full-command measurements, which are unavailable in the original baseline.
+
+Three additional healthy F01 observations used the legacy preflight and discovery commands in real isolated Git repos with the fake gh transport. Each recorded three gh calls, an empty failing set, zero gate calls, zero mutations and unchanged Git HEAD/worktree. Command execution elapsed 342, 263 and 294 ms (p50 294 ms, n=3), excluding fixture setup. These inline stage observations have no independently metered model call or token/cost data. A temporary Codex adapter installed with `superskill install sp --targets codex --no-global` from the current marketplace retained the flags and legacy stages; installed skill SHA-256 `2d93aaec8ace591457e5ae4b2f47ff4ed13a5f73f327074048d0d248f733287c`. The current source command SHA-256 matches §0. No production GitHub mutation occurred. Scratch traces are under `.spur/run/D69-reverify/`.

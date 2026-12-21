@@ -83,6 +83,8 @@ const MATRIX: Record<string, StateMatrixRow> = {
     // guarded mutations reconcile from apply/rollback intent readback and cached receipts (never
     // replay), so interrupted entry must not replay over a partial ledger. No state declares
     // resumeRerun or pause.
+    // CI commit/push/rerun intents need explicit readback; engine refuses interrupted-entry replay.
+    'fixgha-pipeline': { resumeRerunStates: [], pauseGates: [], entryClass: 'reconciliation-required' },
     'refactor-pipeline': { resumeRerunStates: [], pauseGates: [], entryClass: 'reconciliation-required' },
 };
 

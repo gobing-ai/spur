@@ -33,7 +33,15 @@ const MODE_AWARE_COMMANDS = readdirSync(COMMANDS_DIR)
 // Commands that delegate model-bearing work via Skill() but are NOT mode-aware
 // (CLI-mechanical or workflow-backed). These must not grow Skill() delegation without
 // also applying the contract — guarded by the test below.
-const EXCLUDED_COMMANDS = ['dev-changelog', 'dev-daily', 'dev-gitmsg', 'dev-fixall', 'dev-handover'] as const;
+// D69 fixgha preserves its original flag surface; workflow chooses the configured executor.
+const EXCLUDED_COMMANDS = [
+    'dev-changelog',
+    'dev-daily',
+    'dev-gitmsg',
+    'dev-fixall',
+    'dev-fixgha',
+    'dev-handover',
+] as const;
 
 // 0676 R1/R2: engine-driven headless surfaces must not present `inline` as usable.
 // They either omit it from the advertised options (this set) or document the stable

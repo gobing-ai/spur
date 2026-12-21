@@ -31,6 +31,7 @@ import {
 import { FileExistsActionRunner } from './actions/file-exists';
 import { FileReadActionRunner } from './actions/file-read';
 import { FileReadIntoVarActionRunner } from './actions/file-read-into-var';
+import { FixghaPipelineActionRunner } from './actions/fixgha-pipeline';
 import { HandoffDispatchActionRunner, type HandoffDispatchDeps } from './actions/handoff-dispatch';
 import { HitlConfirmActionRunner } from './actions/hitl-confirm';
 import { HitlInputActionRunner } from './actions/hitl-input';
@@ -218,6 +219,7 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
         }),
         'builtin',
     );
+    host.registerAction(new FixghaPipelineActionRunner(options.processExecutor), 'builtin');
     host.registerAction(new RuleCheckActionRunner(options.ruleService), 'builtin');
     host.registerAction(new FileExistsActionRunner(fileSystem), 'builtin');
     host.registerAction(new FileReadActionRunner(fileSystem), 'builtin');

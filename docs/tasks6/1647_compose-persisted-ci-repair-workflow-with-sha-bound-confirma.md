@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Compose persisted CI repair workflow with SHA-bound confirmation
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-20T18:16:34.917Z
-updated_at: "2026-12-20T19:16:08.736Z"
+updated_at: "2026-12-21T05:42:06.635Z"
 feature_id: D69
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 6
 
 dependencies: ["1646", "1637", "1645"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1647. Compose persisted CI repair workflow with SHA-bound confirmation
@@ -29,15 +31,15 @@ Feature D69 R1/R2/R3; depends on 1646 baseline, D67 1637, D68 1645. Current comm
 
 ### Requirements
 
-- [ ] R1. Compose config/workflows/fixgha-pipeline.yaml with deterministic preflight/discover, diagnose/repair, local gate, commit, optional push/rerun, bounded observe/reconcile/report terminal states. Freeze repo/remote/branch/HEAD, nonempty expected workflow/check set and selected failed runs, transparent context ambiguity; no external write without existing invocation authority.
-- [ ] R2. Route actual diagnostic classes and authorized scoped repairs, use D68 repair-only under CI-owned gate and D67 proof where applicable; bind local PASS to exact tree+command; verify hooks and scoped commit, revalidate on changed inputs, protect unrelated edits and secrets. Max retry default 3 with bounded transient rerun, no-push remote mutation zero, actual no-progress stops.
-- [ ] R3. Bind every frozen required workflow/check to exact verified pushed SHA, repo/branch/event, run ID and latest valid attempt; missing/pending/foreign/neutral/skipped/cancelled/timeout/unknown block green. Persist pre/post mutation intent/receipt and reconcile before retry; no blind replay or force push. Preserve local-only separate outcome, explicit residual and bounded read-only observation.
+- [x] R1. Compose config/workflows/fixgha-pipeline.yaml with deterministic preflight/discover, diagnose/repair, local gate, commit, optional push/rerun, bounded observe/reconcile/report terminal states. Freeze repo/remote/branch/HEAD, nonempty expected workflow/check set and selected failed runs, transparent context ambiguity; no external write without existing invocation authority.
+- [x] R2. Route actual diagnostic classes and authorized scoped repairs, use D68 repair-only under CI-owned gate and D67 proof where applicable; bind local PASS to exact tree+command; verify hooks and scoped commit, revalidate on changed inputs, protect unrelated edits and secrets. Max retry default 3 with bounded transient rerun, no-push remote mutation zero, actual no-progress stops.
+- [x] R3. Bind every frozen required workflow/check to exact verified pushed SHA, repo/branch/event, run ID and latest valid attempt; missing/pending/foreign/neutral/skipped/cancelled/timeout/unknown block green. Persist pre/post mutation intent/receipt and reconcile before retry; no blind replay or force push. Preserve local-only separate outcome, explicit residual and bounded read-only observation.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — CI repair preflight freezes the correct repository and failing run scope (req: R1)
-- [ ] AC2 — CI remediation is bounded and locally verified (req: R2)
-- [ ] AC3 — Remote verification binds every expected check to the pushed SHA (req: R3)
+- [x] AC1 — CI repair preflight freezes the correct repository and failing run scope (req: R1)
+- [x] AC2 — CI remediation is bounded and locally verified (req: R2)
+- [x] AC3 — Remote verification binds every expected check to the pushed SHA (req: R3)
 
 Verification: actual engine fake-gh/real Git fixture logs and receipt/operation order, exact SHA/run/attempt identity and no-push zero remote writes; wrapper activation 1648.
 
@@ -61,25 +63,65 @@ Verification: actual engine fake-gh/real Git fixture logs and receipt/operation 
 
 ### Plan
 
-1. Require 1646 baseline and actual landed 1637/1645 shared contracts; author failing offline engine/identity/permission fixtures (R1-R3).
-2. Compose frozen discovery/expected set, local diagnostic/repair and gate/commit state with actual readbacks (R1/R2).
-3. Add guarded push/rerun/observe, intent/receipt and reconciliation, local-only/no-progress/timeout terminal routes; actual engine fixture proof (R2/R3).
-4. Validate/dry-run and composition budget, report graph/receipt contract to 1648; no external operations (R3).
+- [x] Require 1646 baseline and actual landed 1637/1645 shared contracts; author failing offline engine/identity/permission fixtures (R1-R3).
+- [x] Compose frozen discovery/expected set, local diagnostic/repair and gate/commit state with actual readbacks (R1/R2).
+- [x] Add guarded push/rerun/observe, intent/receipt and reconciliation, local-only/no-progress/timeout terminal routes; actual engine fixture proof (R2/R3).
+- [x] Validate/dry-run and composition budget, report graph/receipt contract to 1648; no external operations (R3).
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+Goal: Implement the persisted CI repair graph with machine-JSON discovery, guarded local repair and real SHA-bound remote verification. Covers R1–R3 and AC1–AC3; wrapper activation is task 1648, empirical adoption is task 1649.
+
+| File | Change |
+| --- | --- |
+| `config/workflows/fixgha-pipeline.yaml:1` | State graph with host diagnosis scratch work item, gate/commit/push/observe/report, bounded retries and terminal local-only/blocked/failed/done. No interrupted mutation replay. |
+| `packages/app/src/services/fixgha-run.ts:108` | Freeze repository/ref/SHA and stable expected workflows, resolve run/workflow/PR/job selectors, verify current run attempts, redact bounded logs, validate scratch exact-content proposals, D68 standalone gate and scoped commit guard, persist atomic intents/proof and exact remote SHA readback. Unresolved mutation is held with readback evidence. |
+| `packages/app/src/workflow/actions/fixgha-pipeline.ts:7` | Native action transports trusted workflow vars and ledger digest. |
+| `packages/app/src/workflow/builtins.ts:222` | Registers native action. |
+| `packages/app/tests/services/fixgha-run.test.ts:115` | Real isolated Git/bare remote and fake-gh tests; source CLI host continuation. |
+| `packages/app/tests/workflow/actions/fixgha-pipeline.test.ts:4` | Runner rejection contract. |
+| `packages/app/tests/workflow/replay-matrix.test.ts:87` | Refuses interrupted-state replay. |
+| `config/pipeline-budgets.json` | One semantic model work-item budget, unmeasured cost/time null. |
+| `config/test-lanes.json` | Regenerated subprocess classification for real Git fixtures. |
+
+The workflow holds unsupported or ambiguous selectors and unsafe/untracked/test/secret file proposals; exact tracked content edits and ordinary fast-forward remote updates are the supported mutation boundary. All validation is offline with isolated Git and fake gh. No production GitHub mutation occurred. The final feature verification remains owned by task 1649 after all tasks close.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | config/workflows/fixgha-pipeline.yaml:1, packages/app/src/services/fixgha-run.ts:281, packages/app/tests/services/fixgha-run.test.ts:184 |
+| R2 | MET | packages/app/src/services/fixgha-run.ts:491, packages/app/src/services/fixgha-run.ts:645, packages/app/src/services/fixgha-run.ts:695, packages/app/tests/services/fixgha-run.test.ts:290 |
+| R3 | MET | packages/app/src/services/fixgha-run.ts:734, packages/app/src/services/fixgha-run.ts:776, packages/app/tests/services/fixgha-run.test.ts:139, packages/app/tests/services/fixgha-run.test.ts:333 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | spur self exec check (PASS) |
+| AC2 | MET | command | spur self exec check (PASS) |
+| AC3 | MET | command | spur self exec check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 - Feature: D69
 
 ### History
+
+- 2026-12-21T05:28:14.027Z todo → wip (system)
+- 2026-12-21T05:36:51.115Z wip → testing (system)
+- 2026-12-21T05:42:06.524Z testing → done (system)
+

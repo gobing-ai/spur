@@ -1,0 +1,171 @@
+# D69: persisted CI repair. Model stages only author a scratch proposal; native operations own effects.
+"$schema": "@gobing-ai/spur/schemas/state-machine-workflow.schema.json"
+kind: state-machine
+name: fixgha-pipeline
+version: "1"
+description: CI diagnosis, bounded local repair, checked commit and exact SHA remote verification
+iterationBound: 1024
+initialState: discover
+terminalStates: [done, failed, blocked, local-only]
+failureStates: [failed, blocked]
+vars:
+  context: ""
+  maxRetry: "3"
+  noPush: "false"
+  remoteAuthorized: "false"
+  workflowEditsAuthorized: "false"
+  validationCommand: "spur self exec check"
+  observeTimeoutMs: "300000"
+  pollIntervalMs: "3000"
+  agent: "auto"
+  __runId: ""
+  fixghaRoute: ""
+  fixghaLedgerDigest: ""
+states:
+  - id: discover
+    display:
+      phase: discover
+      phaseTitle: Discover
+      title: Discover CI repair
+    onEnter:
+      - kind: fixgha-pipeline
+        options:
+          operation: discover
+  - id: diagnose
+    display:
+      phase: diagnose
+      phaseTitle: Diagnose
+      title: Diagnose CI repair
+    onEnter:
+      - kind: agent.run
+        options:
+          agent: "${vars.agent}"
+          role: coder
+          input: >-
+            Use sp:ci-repair (and sp:quality-gate-remediation repair-only for a red local gate).
+            Read the bounded diagnostic artifact. Return classification, reason and exact existing-file
+            content proposals in the declared JSON output. No source edits, shell commands from logs,
+            commits, pushes, reruns or model-authored gate results.
+          inputs:
+            - path: .spur/run/${vars.__runId}-fixgha-diagnostic.json
+              kind: artifact
+          expectFile: .spur/run/${vars.__runId}-fixgha-candidate.json
+          timeoutMs: "1800000"
+  - id: repair
+    display:
+      phase: repair
+      phaseTitle: Repair
+      title: Repair CI repair
+    onEnter:
+      - kind: fixgha-pipeline
+        options:
+          operation: repair
+  - id: gate
+    display:
+      phase: gate
+      phaseTitle: Gate
+      title: Gate CI repair
+    onEnter:
+      - kind: fixgha-pipeline
+        options:
+          operation: gate
+  - id: commit
+    display:
+      phase: commit
+      phaseTitle: Commit
+      title: Commit CI repair
+    onEnter:
+      - kind: fixgha-pipeline
+        options:
+          operation: commit
+  - id: push
+    display:
+      phase: push
+      phaseTitle: Push
+      title: Push CI repair
+    onEnter:
+      - kind: fixgha-pipeline
+        options:
+          operation: push
+  - id: observe
+    display:
+      phase: observe
+      phaseTitle: Observe
+      title: Observe CI repair
+    onEnter:
+      - kind: fixgha-pipeline
+        options:
+          operation: observe
+  - id: report
+    display:
+      phase: report
+      phaseTitle: Report
+      title: Report CI repair
+    onEnter:
+      - kind: fixgha-pipeline
+        options:
+          operation: report
+  - id: done
+  - id: failed
+  - id: blocked
+  - id: local-only
+transitions:
+  - from: discover
+    to: diagnose
+    guard: {kind: shell, options: {command: 'test "$fixghaRoute" = "diagnose"'}}
+  - from: discover
+    to: report
+    guard: {kind: shell, options: {command: 'test "$fixghaRoute" = "report"'}}
+  - from: diagnose
+    to: repair
+    guard: {kind: always}
+  - from: repair
+    to: gate
+    guard: {kind: shell, options: {command: 'test "$fixghaRoute" = "gate"'}}
+  - from: repair
+    to: observe
+    guard: {kind: shell, options: {command: 'test "$fixghaRoute" = "observe"'}}
+  - from: repair
+    to: report
+    guard: {kind: shell, options: {command: 'test "$fixghaRoute" = "report"'}}
+  - from: gate
+    to: commit
+    guard: {kind: shell, options: {command: 'test "$fixghaRoute" = "commit"'}}
+  - from: gate
+    to: diagnose
+    guard: {kind: shell, options: {command: 'test "$fixghaRoute" = "diagnose"'}}
+  - from: gate
+    to: report
+    guard: {kind: shell, options: {command: 'test "$fixghaRoute" = "report"'}}
+  - from: commit
+    to: push
+    guard: {kind: shell, options: {command: 'test "$fixghaRoute" = "push"'}}
+  - from: commit
+    to: report
+    guard: {kind: shell, options: {command: 'test "$fixghaRoute" = "report"'}}
+  - from: push
+    to: observe
+    guard: {kind: shell, options: {command: 'test "$fixghaRoute" = "observe"'}}
+  - from: push
+    to: report
+    guard: {kind: shell, options: {command: 'test "$fixghaRoute" = "report"'}}
+  - from: observe
+    to: diagnose
+    guard: {kind: shell, options: {command: 'test "$fixghaRoute" = "diagnose"'}}
+  - from: observe
+    to: report
+    guard: {kind: shell, options: {command: 'test "$fixghaRoute" = "report"'}}
+  - from: report
+    to: done
+    guard: {kind: shell, options: {command: 'test "$fixghaRoute" = "done"'}}
+  - from: report
+    to: failed
+    terminalReason: failed-check
+    guard: {kind: shell, options: {command: 'test "$fixghaRoute" = "failed"'}}
+  - from: report
+    to: blocked
+    terminalReason: interrupted
+    guard: {kind: shell, options: {command: 'test "$fixghaRoute" = "blocked"'}}
+  - from: report
+    to: local-only
+    guard: {kind: shell, options: {command: 'test "$fixghaRoute" = "local-only"'}}

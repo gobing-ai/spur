@@ -35,7 +35,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Workflow-owned standalone verification (D67, shipped) | [workflow-owned-verification](design/workflow-owned-verification.md) · baseline [d67-verification-baseline](reports/d67-verification-baseline.md) · adoption [d67-verification-adoption](reports/d67-verification-adoption.md) |
 | Workflow-owned standalone quality-gate remediation (D68; `fixall-pipeline` graph shipped, entry refinement in 1644, adopted in 1645) | [workflow-owned-fixall](design/workflow-owned-fixall.md) · baseline [workflow-owned-fixall-baseline](reports/workflow-owned-fixall-baseline.md) · adoption [workflow-owned-fixall-adoption](reports/workflow-owned-fixall-adoption.md) |
 | Dogfood execution and report publication (H41; 1639 landed the `dogfood-pipeline` composition) | [workflow-owned-dogfood](design/workflow-owned-dogfood.md) · baseline [workflow-owned-dogfood-baseline](reports/workflow-owned-dogfood-baseline.md) |
-| Proposed SHA-bound GitHub Actions repair (D69) | [workflow-owned-fixgha](design/workflow-owned-fixgha.md) |
+| SHA-bound GitHub Actions repair (D69) | [workflow-owned-fixgha](design/workflow-owned-fixgha.md) |
 | Workflow-owned preservation-safe refactoring (D97, shipped) | [workflow-owned-refactor](design/workflow-owned-refactor.md) · baseline [workflow-owned-refactor-baseline](reports/workflow-owned-refactor-baseline.md) · adoption [workflow-owned-refactor-adoption](reports/workflow-owned-refactor-adoption.md) |
 | Configuration and asset contracts | [configuration-contracts](design/configuration-contracts.md) |
 | Downstream Board modules — embedded config, native React contributions and iframe URLs | [downstream-board-modules](design/downstream-board-modules.md) |

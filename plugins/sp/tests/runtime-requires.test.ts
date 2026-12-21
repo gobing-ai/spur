@@ -180,9 +180,9 @@ function checkRequires(list: Entity[]): string[] {
 }
 
 describe('runtime-requires (task 1291 / feature I14 R1, R2)', () => {
-    test('88 sp entities are collected (44 skills, 40 commands, 4 agents)', () => {
-        expect(entities.length).toBe(88);
-        expect(byPath.size).toBe(88);
+    test('89 sp entities are collected (45 skills, 40 commands, 4 agents)', () => {
+        expect(entities.length).toBe(89);
+        expect(byPath.size).toBe(89);
     });
 
     test('R2a/AC1: every entity declares a valid, sorted, deduped requires list containing local-fs', () => {
@@ -224,9 +224,9 @@ describe('runtime-requires (task 1291 / feature I14 R1, R2)', () => {
         // D68 1644: dev-fixall now requires cli:spur,local-fs and quality-gate-remediation adds one.
         expect(groups).toEqual({
             'cli:spur,local-fs': 71,
-            'cli:gh,local-fs': 1,
-            'cli:gh,cli:spur,local-fs': 3,
-            'local-fs': 13,
+            // D69 1648: fixgha also dispatches spur; ci-repair is scratch-only.
+            'cli:gh,cli:spur,local-fs': 4,
+            'local-fs': 14,
         });
     });
 

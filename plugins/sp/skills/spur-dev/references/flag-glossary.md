@@ -596,8 +596,9 @@ require the same explicit acknowledgement.
 
 **Anchor:** `#flag-no-push`.
 
-Commit the fixes locally but do not `git push` or run the post-push `gh` verification
-(`dev-fixgha`). The report lists the unpushed commits.
+Commit verified fixes locally. For `dev-fixgha`, suppress every remote mutation including `git push`
+and `gh run rerun`, and skip post-push observation. The workflow reports `local-only`, with the local
+commit and any residual failure; discovery remains read-only.
 
 ### `--max-items <n>` — bound actionable items per sweep
 

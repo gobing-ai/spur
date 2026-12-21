@@ -54,7 +54,7 @@ interface ObservedRecord {
 const ROOT = join(import.meta.dir, '..', '..', '..');
 const FIXTURES_PATH = join(import.meta.dir, 'fixtures', 'd69-fixgha-fixtures.json');
 const FAKE_GH_PATH = join(import.meta.dir, 'fixtures', 'd69-fake-gh.ts');
-const LEGACY_DOC_PATH = join(ROOT, 'plugins', 'sp', 'commands', 'dev-fixgha.md');
+const LEGACY_DOC_PATH = join(import.meta.dir, 'fixtures', 'd69-legacy-dev-fixgha.txt');
 const BASELINE_DIR = getEnvVar('D69_BASELINE_DIR') ?? join(ROOT, '.spur', 'run', 'D69-baseline');
 
 const fixtures = (JSON.parse(readFileSync(FIXTURES_PATH, 'utf8')) as { fixtures: Fixture[] }).fixtures;
@@ -650,4 +650,23 @@ afterAll(() => {
         fixtures: results,
     };
     writeFileSync(join(BASELINE_DIR, 'deterministic-results.json'), `${JSON.stringify(payload, null, 2)}\n`);
+});
+
+describe('D69 active fixgha command and semantic skill (1648)', () => {
+    test('entry preserves frozen flags and defaults with host workflow and no-push authority', () => {
+        const active = readFileSync(join(ROOT, 'plugins', 'sp', 'commands', 'dev-fixgha.md'), 'utf8');
+        const hint = (text: string) => /^argument-hint: (.+)$/m.exec(text)?.[1];
+        expect(hint(active)).toBe(hint(legacyDoc));
+        expect(active).toContain('executor:"host"');
+        expect(active).toContain('fixgha-pipeline.yaml');
+        expect(active).toContain('remoteAuthorized');
+        expect(active).toContain('zero remote mutation, including transient reruns');
+        expect(active).toContain('spur workflow continue');
+        expect(active).toContain('sp:ci-repair');
+        const skill = readFileSync(join(ROOT, 'plugins', 'sp', 'skills', 'ci-repair', 'SKILL.md'), 'utf8');
+        expect(skill).toContain('scratch');
+        expect(skill).toContain('sp:quality-gate-remediation');
+        expect(skill).toContain('No live file writes');
+        expect(skill).toContain('Never fabricate a local gate PASS');
+    });
 });

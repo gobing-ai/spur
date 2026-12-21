@@ -4,7 +4,7 @@ name: Freeze CI repair scope, run identity and permission contracts
 status: done
 template: feature-impl
 created_at: 2026-12-20T18:16:34.908Z
-updated_at: "2026-12-20T20:31:31.146Z"
+updated_at: "2026-12-21T05:27:20.277Z"
 feature_id: D69
 priority: P2
 tags:
@@ -102,13 +102,13 @@ surface changed).
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | bun run test-pre-check (PASS), bunx biome check plugins/sp/tests/d69-fixgha-baseline.test.ts plugins/sp/tests/fixtures/d69-fake-gh.ts plugins/sp/tests/fixtures/d69-fixgha-fixtures.json (PASS) |
-| R2 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/d69-fixgha-baseline.test.ts (PASS) |
-| R3 | MET | docs/reports/workflow-owned-fixgha-baseline.md:165, packages/app/src/services/pr-review/index.ts:108, packages/app/src/workflow/actions/command-gate.ts:25, packages/app/src/workflow/commit-guard.ts:64, packages/app/src/workflow/actions/job-await.ts:79, docs/design/external-jobs.md:47, packages/app/tests/workflow/replay-matrix.test.ts:4 |
+| R1 | MET | docs/reports/workflow-owned-fixgha-baseline.md:37, docs/reports/workflow-owned-fixgha-baseline.md:126 |
+| R2 | MET | docs/reports/workflow-owned-fixgha-baseline.md:91, docs/reports/workflow-owned-fixgha-baseline.md:148, plugins/sp/tests/d69-fixgha-baseline.test.ts:181, docs/reports/workflow-owned-fixgha-baseline.md:230 |
+| R3 | MET | docs/reports/workflow-owned-fixgha-baseline.md:165, docs/reports/workflow-owned-fixgha-baseline.md:183, docs/reports/workflow-owned-fixgha-baseline.md:196 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/d69-fixgha-baseline.test.ts (PASS), bun run test-pre-check (PASS) |
+| AC1 | MET | test | D69 legacy dev-fixgha baseline (1646 R1/R2) > F01 green — latest run per workflow succeeded selects nothing (pass), D69 legacy dev-fixgha baseline (1646 R1/R2) > F02 pending — in-progress/queued runs read as green (pass), D69 legacy dev-fixgha baseline (1646 R1/R2) > F03 missing — an expected workflow with no run is never reported (pass), D69 legacy dev-fixgha baseline (1646 R1/R2) > F04 wrong SHA — commit-filtered list trusts gh and never checks headSha (pass), D69 legacy dev-fixgha baseline (1646 R1/R2) > F05 attempt — run view request omits the attempt field (pass), D69 legacy dev-fixgha baseline (1646 R1/R2) > F06 duplicate names — latest-per-workflowName drops the second workflow (pass), D69 legacy dev-fixgha baseline (1646 R1/R2) > F07 PR checks — no headSha on checks; fork and synthetic merge runs are ambiguous (pass), D69 legacy dev-fixgha baseline (1646 R1/R2) > F08 dirty tree — stage 1 stops on unrelated working-tree changes (pass), D69 legacy dev-fixgha baseline (1646 R1/R2) > F09 rejected push — non-fast-forward rejection is the legacy retry trigger (pass), D69 legacy dev-fixgha baseline (1646 R1/R2) > F10 transient under --no-push — stage 3 still issues a remote rerun (pass), D69 legacy dev-fixgha baseline (1646 R1/R2) > F11 external failure — failed log names a missing secret; no mutation issued (pass), D69 legacy dev-fixgha baseline (1646 R1/R2) > F12 watch timeout — installed gh has no watch timeout flag (pass), D69 legacy dev-fixgha baseline (1646 R1/R2) > F13 crash state — legacy command persists no run state (pass), D69 legacy dev-fixgha baseline (1646 R1/R2) > F14 no-push — local commit advances, bare remote head is unchanged (pass), D69 legacy dev-fixgha baseline (1646 R1/R2) > F15 rerun idempotency — installed gh rerun exposes no idempotency key (pass), D69 legacy dev-fixgha baseline (1646 R1/R2) > F16 green after fix — pushed SHA matches the commit-filtered run (pass) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

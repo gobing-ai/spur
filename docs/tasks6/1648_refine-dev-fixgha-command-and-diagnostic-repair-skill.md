@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Refine dev-fixgha command and diagnostic repair skill
-status: todo
+status: testing
 template: feature-impl
 created_at: 2026-12-20T18:16:34.917Z
-updated_at: "2026-12-20T19:15:39.042Z"
+updated_at: "2026-12-21T05:44:20.221Z"
 feature_id: D69
 priority: P2
 tags:
@@ -55,14 +55,29 @@ Verification: actual source and temporary installed adapter offline fixtures, co
 
 ### Plan
 
-1. Read landed 1647 graph and real D68/D67 contracts, freeze current flag/caller/authority fixture matrix (R1/R2).
-2. Route thin command, author focused semantic skill and exact typed outcome/permission contract (R1-R3).
-3. Reconcile command/ref docs and installed adapter packaging; run offline parity, verify no unauthorized side effects/recursion (R2/R3).
-4. Validate bundle/plugin/command and record source/adapter evidence to 1649 (R3).
+- [x] Read landed 1647 graph and real D68/D67 contracts, freeze current flag/caller/authority fixture matrix (R1/R2).
+- [x] Route thin command, author focused semantic skill and exact typed outcome/permission contract (R1-R3).
+- [x] Reconcile command/ref docs and installed adapter packaging; run offline parity, verify no unauthorized side effects/recursion (R2/R3).
+- [x] Validate bundle/plugin/command and record source/adapter evidence to 1649 (R3).
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+Goal: activate the persisted CI repair workflow behind the existing command and focused semantic skill. Covers R1–R3 and AC1. No public flag/verb additions or external GitHub mutation.
+
+| File | Change |
+| --- | --- |
+| `plugins/sp/commands/dev-fixgha.md:11` | Thin workflow wrapper, existing flags/defaults, host work item receipt and explicit no-push/remote authority. |
+| `plugins/sp/skills/ci-repair/SKILL.md:13` | Focused typed scratch-only proposal, root-cause and repair-only D68 method, no independent gate or Git mutation. |
+| `plugins/sp/skills/spur-dev/references/flag-glossary.md:600` | No-push suppresses all remote writes and observation. |
+| `plugins/sp/skills/spur-dev/references/daily-delivery.md:83` | Parent caller consumes truthful terminal result. |
+| `plugins/sp/README.md:148` | Active command and skill index. |
+| `plugins/sp/tests/fixtures/d69-legacy-dev-fixgha.txt:1` | Preserved legacy command bytes and original SHA-256 for baseline replay. |
+| `plugins/sp/tests/d69-fixgha-baseline.test.ts:57` | Pinned baseline fixture and active flag/authority/skill contract test. |
+| `docs/design/workflow-owned-fixgha.md:60` | Active lifecycle and host mutation/receipt contract. |
+| `docs/03_ARCHITECTURE.md:259` and `docs/04_DESIGN.md:38` | Reconciled current mechanism and design index. |
+| `docs/reports/workflow-owned-fixgha-baseline.md:92` | Durable pointer to frozen legacy command fixture. |
+
+**Actual evidence:** 239 scoped plugin tests passed before adding the new active contract test; the baseline and new contract then passed 17/17. Script command and flag parity 113/113, validate-commands 40 wrappers PASS, plugin smoke PASS, pre-check 49 rules PASS. Temporary Codex adapter installed with `superskill install sp --marketplace <repo> --targets codex --no-global`; source `e4a68b4f…`, adapter `16f3aa2e…`, skill `c4a2dc81…`. Three source healthy, three adapter healthy, and adapter local-only actual source CLI host graph fixtures passed. All use real isolated Git/fake gh and zero production calls. Raw parity records in `.spur/run/D69-reverify/1648-adapter-parity.json` and `live-parity-results.json`. The standalone Superskill command validator flags the required sibling plugin links as escaping its command-directory root (same behavior on existing dev-refactor); repository plugin-aware command/link validators pass. The skill's standalone structural validation passed with only host CLI availability advisory. Final adoption and empirical gate evidence are owned by 1649.
 
 ### Testing
 
@@ -77,3 +92,7 @@ Verification: actual source and temporary installed adapter offline fixtures, co
 - Feature: D69
 
 ### History
+
+- 2026-12-21T05:42:41.227Z todo → wip (system)
+- 2026-12-21T05:44:20.221Z wip → testing (system)
+

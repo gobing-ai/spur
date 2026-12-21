@@ -81,7 +81,8 @@ from that file. Reconcile any recorded in-flight run before starting another wri
    `spur self exec check` action in projects without that script. For a nonzero result dispatch
    `/sp:dev-fixall "<same gate command>"` on standard, or `/sp:dev-unit <source-path>` for measured
    coverage gaps. Route observed GitHub Actions failures to `/sp:dev-fixgha` with the failed
-   run and error, preserving approval requirements for external changes. After repairs,
+   run and error, preserving approval requirements for external changes. Read the fixgha workflow
+   summary; `local-only`, `blocked` and unknown outcomes do not establish remote green. After repairs,
    verify changed scope and rerun the gate on the final integrated contents. Stop on a repeated
    failure without progress. Record final commit, per-task PASS, feature evidence where
    applicable and gate exit in the handoff. Before declaring completion, commit scoped delivery changes
