@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { verifySpurPack } from '@gobing-ai/spur-app/builder';
 import { resolveBundledConfigRoot } from '@gobing-ai/spur-config/bundled-config';
 import { BOARD_FACADE_SPECIFIERS } from '@gobing-ai/spur-contracts';
-import { runMain } from '../../helpers';
+import { runCli, runMain } from '../../helpers';
 
 /**
  * `spur builder bundle-config|bundle-web|verify-pack` (A93 1355 R1-R4).
@@ -286,10 +286,15 @@ describe('spur builder verify-pack', () => {
         const fx = await fixture();
         try {
             const tarball = await archive(fx.root, entries('1.0.0'));
-            const before = (await readdir(tmpdir())).filter((name) => name.startsWith('spur-verify-')).length;
-            await runArtifacts(['builder', 'verify-pack', tarball, '--json'], fx.cwd, fx.env);
-            const after = (await readdir(tmpdir())).filter((name) => name.startsWith('spur-verify-')).length;
-            expect(after).toBe(before);
+            const temp = join(fx.root, 'extraction-temp');
+            await mkdir(temp);
+            // A private process temp root excludes concurrent verifiers and workflow fixtures.
+            const result = await runCli(['builder', 'verify-pack', tarball, '--json'], fx.cwd, {
+                ...fx.env,
+                TMPDIR: temp,
+            });
+            expect(result.code, result.stderr).toBe(0);
+            expect((await readdir(temp)).filter((name) => name.startsWith('spur-verify-'))).toEqual([]);
         } finally {
             await fx.cleanup();
         }

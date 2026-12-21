@@ -1,3 +1,4 @@
+import { Database } from 'bun:sqlite';
 import { afterAll, expect, setDefaultTimeout, test } from 'bun:test';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -394,6 +395,21 @@ test('active tasks are linked and an interrupted application claim is never stol
     );
     const wbs = JSON.parse(created.stdout).wbs;
     const first = await start(dir);
+    const proposalId = 'evp_1663_link';
+    const db = new Database(join(dir, '.spur', 'spur.db'));
+    try {
+        const now = new Date().toISOString();
+        db.run(
+            `INSERT INTO evolution_proposals
+             (id, source, finding_key, target_surface, target_path, autonomy_tier, hypothesis,
+              expected_delta_json, status, created_at, updated_at)
+             VALUES (?, 'custom-audit', 'quality:label:typo', 'code', 'src/label.ts', 3,
+                     'Correct displayed typo', '{}', 'queued', ?, ?)`,
+            [proposalId, now, now],
+        );
+    } finally {
+        db.close();
+    }
     const frozen = await review(dir);
     const action = (frozen.actions as Array<Record<string, unknown>>)[0];
     if (!action) throw new Error('Expected a frozen action');
@@ -409,6 +425,34 @@ test('active tasks are linked and an interrupted application claim is never stol
     expect(linked[0]?.disposition).toBe('linked');
     expect(linked[0]?.taskWbs).toBe(wbs);
     expect(JSON.parse((await runCli(['task', 'list', '--json'], dir)).stdout)).toHaveLength(1);
+    const retry = await runCli(
+        [
+            'workflow',
+            'run',
+            'improvement-review.yaml',
+            '--vars',
+            JSON.stringify({ reportPath: 'report.md', source: 'custom-audit', sidecarPath: 'proposals.json' }),
+            '--json',
+        ],
+        dir,
+    );
+    expect(JSON.parse(retry.stdout).status).toBe('done');
+    expect(JSON.parse((await runCli(['task', 'list', '--json'], dir)).stdout)).toHaveLength(1);
+    const verifiedDb = new Database(join(dir, '.spur', 'spur.db'), { readonly: true });
+    try {
+        const trials = verifiedDb
+            .query('SELECT id, outcome, measured_delta_json FROM evolution_trials WHERE proposal_id = ?')
+            .all(proposalId) as Array<{ id: string; outcome: string; measured_delta_json: string }>;
+        expect(trials).toHaveLength(1);
+        expect(trials[0]?.outcome).toBe('evaluating');
+        const effect = JSON.parse(trials[0]?.measured_delta_json ?? '{}');
+        expect(effect).toMatchObject({ kind: 'review-effect-v1', disposition: 'linked', taskWbs: wbs });
+        const proposal = verifiedDb.query('SELECT status FROM evolution_proposals WHERE id = ?').get(proposalId);
+        expect(proposal).toEqual({ status: 'evaluating' });
+        proofs.push({ kind: 'sim-outcome', directory: dir, proposalId, trials, proposal });
+    } finally {
+        verifiedDb.close();
+    }
     const other = await seed();
     const pending = await start(other);
     const receipt = await review(other);
