@@ -9,7 +9,7 @@
 
 Anything remained in current task? if any, you should get all of them done and all PASS and shippable before we commit all the changes in next step
 
-Anything remained in these tasks for feature D67? if any, you should get all of them done and all PASS and shippable before we commit all the changes in next step
+Anything remained in these tasks for feature A3? if any, you should get all of them done and all PASS and shippable before we commit all the changes in next step
 
 ====================================
 

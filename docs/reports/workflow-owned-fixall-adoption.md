@@ -132,3 +132,53 @@ bun run validate-commands && bun run plugin-smoke && bun run --filter @gobing-ai
 | Validation receipts | `.spur/run/D68-adoption/receipts.log` | scratch |
 | Baseline report / fixtures | `docs/reports/workflow-owned-fixall-baseline.md`, `packages/app/tests/services/quality-gate-fixall-fixtures.json` | yes (tracked) |
 | Adoption report | `docs/reports/workflow-owned-fixall-adoption.md` | yes (tracked) |
+
+## 6. Forced re-audit on the merged tree (2026-12-20)
+
+The first merged-tree replay uncovered two false PASS paths: a repair overwriting an existing
+out-of-scope dirty file, and an exit-zero gate modifying the tree it tested. Both now block. The
+recheck compares the previous gate's Git tree with the current tree, binds prior progress to the
+command and scope, and requires an attempt-bound repair summary. The action also confines required
+proof paths and rejects parent traversal in scope. A third engine regression reproduced a false
+BLOCKED on an unrelated staged rename; the initial snapshot and live status now use the same
+path normalization. The engine regressions failed before the repair and passed afterward. Focused
+coverage: 23 tests passed; the standalone gate service measured 96.15% functions and 96.11%
+lines, and the action measured 100% for both.
+
+Actual isolated Git fixture runs used the source-local CLI and the same `fixall-pipeline.yaml`
+definition digest as §0. Each healthy run used `test "$(cat src/a.txt)" = fixed` and captured a
+terminal summary and trace. All nine healthy runs had one gate visit, zero repairs and PASS.
+
+| Live surface | Samples (ms) | p50 (ms) | Result |
+| --- | --- | --- | --- |
+| Host inline | 694, 663, 619 | 663 | 3 PASS |
+| Pi-selected graph, healthy | 765, 654, 792 | 765 | 3 PASS, no agent dispatch |
+| Project-local Codex adapter, host graph | 657, 626, 639 | 639 | 3 PASS |
+| Host repair and resume | gate 1 exit 1; gate 2 exit 0 | — | PASS, one host work item, two gates |
+| Attested Pi subprocess repair | actual model stage 26,643 ms | — | PASS, one subprocess dispatch, two gates (64/58 ms) |
+| Installed adapter repair-only leaf | targeted probes 13 ms | — | both probes exit 0, zero leaf gates or workflow starts |
+| Coverage-only red (real Bun 1.3.14 test) | one passed test, 50% functions, 100% lines | — | FAIL, exit 1, coverage shortfall extracted, zero repairs at cap 0 |
+| Stale repair attempt proof | repair summary names attempt 0 instead of 1 | — | BLOCKED before recheck command, raw exit null |
+
+The bare Pi selector was refused on the red fixture because its write/spawn capabilities were
+unattested. An isolated fixture executor declared available write/spawn capabilities and the
+actual repair subprocess subsequently completed, returning a valid attempt summary. No global
+adapter or executor configuration was changed.
+
+A separate matched healthy replay used `bun run check` against an identical fixture with real
+format, lint and test commands. The frozen legacy adapter was installed project-locally from
+`917cbbd7dd9fdb78f07261cac0c3461718809002`. The host executed its documented formatter, lint,
+test, formatter and confirming-gate sequence. Legacy command-sequence elapsed times were
+310/302/311 ms (p50 310 ms); candidate workflow wall times were 770/742/724 ms (p50 742 ms).
+Each legacy sequence ran one confirming gate, one separate test invocation, two formatter
+invocations and one separate lint invocation. Each candidate ran one gate and zero repair
+queries. The tiny fixture exposes workflow startup overhead; these observations cannot establish
+production-scale latency or model-cost improvements. Historical legacy model-query counts and
+provider telemetry remain unavailable, as recorded in the baseline.
+
+Replay evidence is under `.spur/run/D68-reverify/`: `healthy-live.json`, `paired-live.json`,
+`host-repair-summary.json`, `host-repair-trace.json`, `pi-repair-attested-summary.json`,
+`pi-repair-attested-trace.json`, `installed-leaf-repair.json`, and `focused-coverage.log`.
+Coverage and stale-proof artifacts are `d68-coverage-red-*` and `d68-stale-proof-*`;
+`result-manifest.json` records artifact SHA-256 digests. The `live.py` and `paired.py` scratch drivers reproduce the healthy cohorts and retain individual
+traces, summaries, install logs, fixture roots and command outputs.

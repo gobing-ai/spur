@@ -87,7 +87,11 @@ export class StandaloneGateActionRunner implements ActionRunner {
                 if (typeof entry !== 'string' || entry.trim() === '') {
                     throw new Error('fixall.gate: requireFiles entries must be non-empty strings');
                 }
-                requireFiles.push(entry);
+                try {
+                    requireFiles.push(await resolveRunArtifactPath(this.fileSystem, workdir, entry));
+                } catch (error) {
+                    throw new Error(`requireFiles ${(error as Error).message}`);
+                }
             }
             paths = {
                 statusFile: await confined('statusFile', true),

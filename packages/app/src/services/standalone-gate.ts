@@ -114,6 +114,7 @@ export function normalizeStandaloneScope(
     if (isAbsolute(input) || input.startsWith('~') || /^[A-Za-z]:[\\/]/.test(input)) {
         return { ok: false, reason: `scope-escape:absolute ${input}` };
     }
+    if (input.split(/[\\/]/).includes('..')) return { ok: false, reason: `scope-escape:${input}` };
     let root: string;
     try {
         root = realpathSync(cwd);
@@ -163,6 +164,7 @@ function readLines(path: string): string[] {
 }
 
 interface ProgressState {
+    tree: string;
     digest: string;
     status: StandaloneGateStatus;
     attempt: number;
@@ -173,8 +175,9 @@ function readProgress(path: string): ProgressState | null {
     if (!existsSync(path)) return null;
     try {
         const raw = JSON.parse(readFileSync(path, 'utf8')) as Partial<ProgressState>;
-        if (typeof raw.digest !== 'string' || raw.status === undefined) return null;
+        if (typeof raw.digest !== 'string' || typeof raw.tree !== 'string' || raw.status === undefined) return null;
         return {
+            tree: raw.tree,
             digest: raw.digest,
             status: raw.status,
             attempt: typeof raw.attempt === 'number' ? raw.attempt : 0,
@@ -295,7 +298,19 @@ export async function runStandaloneGate(options: StandaloneGateRunOptions): Prom
         const target = abs(file);
         if (!existsSync(target)) return true;
         // A silent command legitimately leaves an empty log; a required JSON proof must carry data.
-        return file.endsWith('.json') && readFileSync(target, 'utf8').trim() === '';
+        if (file.endsWith('.status')) return readFileSync(target, 'utf8').trim() !== 'FAIL';
+        if (!file.endsWith('.json')) return false;
+        try {
+            const proof = JSON.parse(readFileSync(target, 'utf8'));
+            return (
+                proof?.attempt !== options.attempt - 1 ||
+                !Array.isArray(proof.changedPaths) ||
+                !Array.isArray(proof.probes) ||
+                !Array.isArray(proof.residuals)
+            );
+        } catch {
+            return true;
+        }
     });
     if (missingProof.length > 0) return blocked(`missing-proof:${missingProof.join(',')}`);
 
@@ -305,9 +320,37 @@ export async function runStandaloneGate(options: StandaloneGateRunOptions): Prom
     } catch {
         return blocked('proof-unavailable:git-tree');
     }
-    const digest = createHash('sha256').update(`${tree}|${command}|${scope}`, 'utf8').digest('hex');
+    const fingerprint = (inputTree: string) =>
+        createHash('sha256').update(`${inputTree}|${command}|${scope}`, 'utf8').digest('hex');
+    const digest = fingerprint(tree);
+    const scopeChanges = async (before: string, after: string): Promise<string[]> => {
+        const diff = await options.processExecutor.run({
+            command: 'git',
+            args: ['diff-tree', '-r', '--no-commit-id', '--name-only', '-z', '--no-renames', before, after],
+            cwd: options.cwd,
+            forceBuffered: true,
+            rejectOnError: false,
+        });
+        if (diff.exitCode !== 0) throw new Error('git diff-tree failed');
+        return diff.stdout.split('\0').filter((path) => path !== '' && !pathInStandaloneScope(path, scope));
+    };
 
     const progress = readProgress(abs(options.progressFile));
+    if (options.attempt > 1) {
+        if (
+            progress === null ||
+            progress.attempt !== options.attempt - 1 ||
+            progress.status !== 'FAIL' ||
+            progress.digest !== fingerprint(progress.tree)
+        )
+            return blocked('missing-proof:prior-progress');
+        try {
+            const offending = await scopeChanges(progress.tree, tree);
+            if (offending.length > 0) return blocked(`scope-escape:${offending.join(',')}`);
+        } catch {
+            return blocked('proof-unavailable:scope-diff');
+        }
+    }
     if (progress !== null && progress.digest === digest && progress.status === 'FAIL') {
         const log = `fixall gate: no-progress — inputs unchanged since attempt ${progress.attempt}; validation command not re-run\n`;
         const durationMs = Date.now() - startedAt;
@@ -353,7 +396,15 @@ export async function runStandaloneGate(options: StandaloneGateRunOptions): Prom
     } catch {
         return blocked('proof-unavailable:git-status');
     }
-    const preexisting = new Set(options.preexistingFile === undefined ? [] : readLines(abs(options.preexistingFile)));
+    const preexisting = new Set(
+        options.preexistingFile === undefined
+            ? []
+            : parsePorcelainPaths(
+                  readLines(abs(options.preexistingFile))
+                      .map((path) => `?? ${path}`)
+                      .join('\n'),
+              ),
+    );
     const offending = changed.filter((path) => !preexisting.has(path) && !pathInStandaloneScope(path, scope));
     if (offending.length > 0) return blocked(`scope-escape:${offending.join(',')}`);
 
@@ -383,7 +434,21 @@ export async function runStandaloneGate(options: StandaloneGateRunOptions): Prom
         safeRelease(lock);
     }
 
-    const classified = classifyStandaloneGate(result.exitCode, result.outcome);
+    let classified = classifyStandaloneGate(result.exitCode, result.outcome);
+    if (classified.status !== 'BLOCKED') {
+        let reason: string | null = null;
+        try {
+            const after = await createGitAlternateTree(options.cwd, [], options.processExecutor);
+            if (after !== tree) {
+                const offending = await scopeChanges(tree, after);
+                if (offending.length > 0) reason = `scope-escape:${offending.join(',')}`;
+                else if (classified.status === 'PASS') reason = 'gate-input-changed';
+            }
+        } catch {
+            reason = 'proof-unavailable:post-gate-tree';
+        }
+        if (reason !== null) classified = { status: 'BLOCKED', timedOut: false, blockedReason: reason };
+    }
     const logText = `${result.stdout}${result.stderr}`;
     const findings = scanFindings(options.cwd, logText);
     const durationMs = Date.now() - startedAt;
@@ -401,6 +466,7 @@ export async function runStandaloneGate(options: StandaloneGateRunOptions): Prom
         durationMs,
     });
     const nextProgress: ProgressState = {
+        tree,
         digest,
         status: classified.status,
         attempt: options.attempt,

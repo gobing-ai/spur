@@ -200,3 +200,13 @@ bunx biome check packages/app/src/services/quality-gate.ts
 | Baseline report | `docs/reports/workflow-owned-fixall-baseline.md` | yes (tracked) |
 | Deterministic probe results | `.spur/run/D68-baseline/deterministic-results.json` | scratch; values transcribed in §2.1 |
 | Healthy observations | `.spur/run/D68-baseline/observations.json` | scratch; values transcribed in §2.2 |
+
+## Follow-up replay on 2026-12-20
+
+The frozen adapter was recovered with `git archive` at the baseline SHA and installed into three
+isolated project directories. Its documented healthy host command sequence was executed on a
+controlled fixture (`bun run check`, with real lint and test scripts). The three observed sequences
+completed successfully in 310, 302 and 311 ms; each ran two scoped formatter commands, a separate
+lint and test command, and one full confirming command. The results are a retrospective replay of
+the pinned procedure; historical semantic model calls and original full-project gate timing remain
+unavailable. Matched candidate results and limitations are in [the adoption report](workflow-owned-fixall-adoption.md#6-forced-re-audit-on-the-merged-tree-2026-12-20), with raw command observations in `.spur/run/D68-reverify/paired-live.json`.

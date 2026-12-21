@@ -4,7 +4,7 @@ name: Freeze fixall baseline and D67 shared remediation contract
 status: done
 template: feature-impl
 created_at: 2026-12-20T18:16:00.223Z
-updated_at: "2026-12-20T20:29:13.338Z"
+updated_at: "2026-12-21T00:27:49.224Z"
 feature_id: D68
 priority: P2
 tags:
@@ -94,13 +94,13 @@ Verification: pinned baseline fixture JSON, actual command output and metrics, s
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | docs/reports/workflow-owned-fixall-baseline.md:38, plugins/sp/commands/dev-fixall.md:31 |
-| R2 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-fixall-baseline.test.ts (PASS), bun run test-pre-check (PASS) |
-| R3 | MET | docs/reports/workflow-owned-fixall-baseline.md:125 |
+| R1 | MET | docs/reports/workflow-owned-fixall-baseline.md:44, packages/app/tests/services/quality-gate-fixall-fixtures.json:1 |
+| R2 | MET | docs/reports/workflow-owned-fixall-baseline.md:65, docs/reports/workflow-owned-fixall-baseline.md:204, packages/app/tests/services/quality-gate-fixall-baseline.test.ts:72 |
+| R3 | MET | docs/reports/workflow-owned-fixall-baseline.md:131, docs/reports/workflow-owned-fixall-baseline.md:156 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-fixall-baseline.test.ts (PASS) |
+| AC1 | MET | test | every frozen fixture anchor still exists at the baseline commit (pass), P03 coverage-only red anchors the under-threshold row (pass), P04 command.gate exit taxonomy: 0 PASS, 1 FAIL, other BLOCKED (pass), P12 findings-only anchors are unique, sorted and capped (pass), P08 qualityGateMain requires a WBS (standalone has no task identity) (pass), P10 captureGateGitTree ignores corpus edits and reacts to code edits (pass) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

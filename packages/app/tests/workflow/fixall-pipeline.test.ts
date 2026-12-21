@@ -362,6 +362,49 @@ describe('fixall-pipeline engine fixtures (D68 1643 R1–R3)', () => {
         }
     });
 
+    test('preserves a pre-existing staged rename outside the repair scope', async () => {
+        const dir = fixtureRepo({ 'src/a.ts': 'healthy\n', 'other/b.ts': 'original\n' });
+        try {
+            git(dir, ['mv', 'other/b.ts', 'other/renamed.ts']);
+            const outcome = await runFixall(dir, { command: 'exit 0', scope: 'src' });
+            expect(outcome.finalState).toBe('done');
+            expect(outcome.commandRuns).toBe(1);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('repair cannot overwrite an unrelated pre-existing dirty file', async () => {
+        const dir = fixtureRepo({ 'src/a.ts': 'broken\n', 'other/b.ts': 'original\n' });
+        try {
+            writeFileSync(join(dir, 'other/b.ts'), 'operator edit\n');
+            const outcome = await runFixall(dir, {
+                command: 'test -f src/fixed.txt',
+                scope: 'src',
+                onRepair: ({ dir }) => {
+                    writeFileSync(join(dir, 'src/fixed.txt'), 'fixed\n');
+                    writeFileSync(join(dir, 'other/b.ts'), 'overwritten\n');
+                },
+            });
+            expect(outcome.finalState).toBe('blocked');
+            expect(outcome.commandRuns).toBe(1);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a successful gate that changes its inputs cannot certify PASS', async () => {
+        const dir = fixtureRepo({ 'src/a.ts': 'original\n' });
+        try {
+            const outcome = await runFixall(dir, { command: 'echo changed > src/a.ts; exit 0' });
+            expect(outcome.finalState).toBe('blocked');
+            expect(outcome.commandRuns).toBe(1);
+            expect(outcome.summary?.exitCode).toBe(0);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     test('a timed-out validation command is BLOCKED without repair dispatch', async () => {
         const dir = fixtureRepo({ 'src/a.ts': 'v0\n' });
         try {

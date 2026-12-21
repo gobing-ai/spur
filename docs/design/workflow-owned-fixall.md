@@ -80,18 +80,20 @@ over `packages/app/src/services/standalone-gate.ts`. Options: `command`, `scope`
 
 1. scope normalized (`normalizeStandaloneScope`): absolute/`..`/missing/symlink-escape is
    `BLOCKED` (`scope-escape`/`scope-missing`) without running the command;
-2. `requireFiles` missing/empty JSON is `BLOCKED` (`missing-proof`);
+2. missing, malformed or stale required repair evidence is `BLOCKED` (`missing-proof`);
+   rechecks require the prior FAIL status, attempt-bound repair summary and matching progress digest;
 3. tree proof digest = sha256 of the alternate git tree INCLUDING corpus (`createGitAlternateTree`
    with `excludeGlobs: []`), the trusted command and the normalized scope; an identical digest
    against a prior `FAIL` stops as `route: no-progress` (status `FAIL`) WITHOUT re-running the
    command or updating the progress key;
-4. scope drift: any path changed since `preexistingFile` outside the scope is `BLOCKED`
-   (`scope-escape:<paths>`) before the command runs; pre-existing dirty paths are preserved and
-   never reverted;
+4. scope drift: the first gate checks `preexistingFile`; rechecks compare the previous gate tree
+   with the current tree. Changes outside scope, including changes to pre-existing dirty files,
+   return `BLOCKED` (`scope-escape:<paths>`) before the command runs;
 5. command runs under the host gate lock (`acquireGateLock`, `lock-timeout` → `BLOCKED`) through
    the bounded `ProcessExecutor` (`timeoutMs`, process group); outcome `exit` + exit 0 → `PASS`,
    outcome `exit` + any other exit (including a completed custom exit 2) → `FAIL` with the raw exit
-   preserved in `exitFile`, timeout/signal/cancel/launch error → `BLOCKED`;
+   preserved in `exitFile`, timeout/signal/cancel/launch error → `BLOCKED`. A post-command tree
+   capture rejects scope drift and blocks exit-zero proof when the gate changed its inputs;
 6. artifacts: `<runId>-fixall-<attempt>-gate.log` (complete output), `-gate.status` (`PASS|FAIL|BLOCKED`),
    `-exit.json` (`exitCode`, `timedOut`, `ran`, `status`, `route`, `blockedReason`, `durationMs`),
    `-findings.json` (`anchors` from `extractFindings`, `coverageShortfalls` from

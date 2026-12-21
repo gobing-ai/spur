@@ -79,6 +79,12 @@ describe('StandaloneGateActionRunner option validation', () => {
                 expect(result.ok).toBe(false);
                 expect(result.error).toContain(key);
             }
+            const required = await new StandaloneGateActionRunner(executor, createNodeFileSystem()).execute(
+                { ...base, requireFiles: ['../outside.json'] },
+                context(dir),
+            );
+            expect(required.ok).toBe(false);
+            expect(required.error).toContain('requireFiles');
             expect(run).not.toHaveBeenCalled();
         } finally {
             run.mockRestore();

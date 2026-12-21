@@ -4,7 +4,7 @@ name: Certify fixall behavior and gate economics
 status: done
 template: feature-impl
 created_at: 2026-12-20T18:16:00.227Z
-updated_at: "2026-12-20T21:57:28.126Z"
+updated_at: "2026-12-21T00:39:11.612Z"
 feature_id: D68
 priority: P2
 tags:
@@ -96,13 +96,13 @@ Verification: paired machine-readable result manifest, actual E2E logs/receipt/c
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | docs/reports/workflow-owned-fixall-adoption.md:33 |
-| R2 | MET | docs/reports/workflow-owned-fixall-adoption.md:57, packages/app/tests/services/standalone-gate.test.ts:101 |
-| R3 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-fixall-baseline.test.ts tests/services/standalone-gate.test.ts tests/workflow/actions/standalone-gate.test.ts tests/workflow/builtins.test.ts tests/workflow/fixall-pipeline.test.ts tests/workflow/replay-matrix.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS), bun run test-pre-check (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS) |
+| R1 | MET | docs/reports/workflow-owned-fixall-adoption.md:33, docs/reports/workflow-owned-fixall-adoption.md:136 |
+| R2 | MET | docs/reports/workflow-owned-fixall-adoption.md:57, docs/reports/workflow-owned-fixall-adoption.md:154, packages/app/tests/workflow/fixall-pipeline.test.ts:365 |
+| R3 | MET | docs/reports/workflow-owned-fixall-adoption.md:136, docs/reports/workflow-owned-fixall-adoption.md:154, docs/reports/workflow-owned-fixall-adoption.md:111 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-fixall-baseline.test.ts tests/services/standalone-gate.test.ts tests/workflow/actions/standalone-gate.test.ts tests/workflow/builtins.test.ts tests/workflow/fixall-pipeline.test.ts tests/workflow/replay-matrix.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

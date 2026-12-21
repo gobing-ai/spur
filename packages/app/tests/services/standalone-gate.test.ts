@@ -45,6 +45,7 @@ describe('normalizeStandaloneScope (D68 1643 R2)', () => {
             expect(normalizeStandaloneScope(root, 'src')).toEqual({ ok: true, scope: 'src' });
             expect(normalizeStandaloneScope(root, 'src/deep')).toEqual({ ok: true, scope: 'src/deep' });
             expect(normalizeStandaloneScope(root, '../escape').ok).toBe(false);
+            expect(normalizeStandaloneScope(root, 'src/..').ok).toBe(false);
             expect(normalizeStandaloneScope(root, '/etc').ok).toBe(false);
             expect(normalizeStandaloneScope(root, 'missing-dir').ok).toBe(false);
             expect(normalizeStandaloneScope(root, 'link').ok).toBe(false);

@@ -4,7 +4,7 @@ name: Compose standalone fixall workflow and bounded targeted recovery
 status: done
 template: feature-impl
 created_at: 2026-12-20T18:16:00.226Z
-updated_at: "2026-12-20T20:50:07.154Z"
+updated_at: "2026-12-21T00:31:29.993Z"
 feature_id: D68
 priority: P2
 tags:
@@ -108,14 +108,14 @@ Verification: real graph engine fixtures, actual gate exit/log, scope proof and 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | docs/design/workflow-owned-fixall.md:60, config/workflows/fixall-pipeline.yaml:1 |
-| R2 | MET | packages/app/src/services/standalone-gate.ts:211, packages/app/src/workflow/actions/standalone-gate.ts:32 |
-| R3 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-fixall-baseline.test.ts tests/services/standalone-gate.test.ts tests/workflow/actions/standalone-gate.test.ts tests/workflow/builtins.test.ts tests/workflow/fixall-pipeline.test.ts tests/workflow/replay-matrix.test.ts (PASS), bun run test-pre-check (PASS) |
+| R1 | MET | config/workflows/fixall-pipeline.yaml:1, packages/app/tests/workflow/fixall-pipeline.test.ts:44 |
+| R2 | MET | packages/app/src/services/standalone-gate.ts:298, packages/app/tests/workflow/fixall-pipeline.test.ts:377, packages/app/tests/workflow/fixall-pipeline.test.ts:396, docs/design/workflow-owned-fixall.md:74 |
+| R3 | MET | packages/app/tests/workflow/fixall-pipeline.test.ts:308, packages/app/tests/workflow/fixall-pipeline.test.ts:323, docs/reports/workflow-owned-fixall-adoption.md:154 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-fixall-baseline.test.ts tests/services/standalone-gate.test.ts tests/workflow/actions/standalone-gate.test.ts tests/workflow/builtins.test.ts tests/workflow/fixall-pipeline.test.ts tests/workflow/replay-matrix.test.ts (PASS) |
-| AC2 | MET | command | bun run test-pre-check (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

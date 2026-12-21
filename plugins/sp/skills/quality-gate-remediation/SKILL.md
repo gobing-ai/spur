@@ -34,6 +34,7 @@ A declared-but-missing or unreadable log **blocks**: report the missing log and 
 Write the attempt summary to the caller-named JSON path
 (`.spur/run/<runId>-fixall-<attempt>-repair.json` for the standalone graph) and report it:
 
+- `attempt` — the current standalone graph repair attempt number, when supplied by the caller;
 - `changedPaths` — repo-relative files actually changed in this attempt (all inside scope);
 - `probes` — each targeted command actually run with its real exit code (`cmd`, `exit`);
 - `residuals` — unresolved findings, **always truthful**;

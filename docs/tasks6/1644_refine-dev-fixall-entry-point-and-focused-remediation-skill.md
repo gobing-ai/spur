@@ -4,7 +4,7 @@ name: Refine dev-fixall entry point and focused remediation skill
 status: done
 template: feature-impl
 created_at: 2026-12-20T18:16:00.226Z
-updated_at: "2026-12-20T21:50:52.483Z"
+updated_at: "2026-12-21T00:35:16.115Z"
 feature_id: D68
 priority: P2
 tags:
@@ -103,14 +103,14 @@ Verification: actual source/installed adapter parity and gate counts, parent gat
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | plugins/sp/commands/dev-fixall.md:1 |
-| R2 | MET | plugins/sp/commands/dev-fixall.md:34, plugins/sp/skills/spur-dev/references/dev-operations.md:741 |
-| R3 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/command-flag-parity.test.ts tests/skill-structure.test.ts (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS) |
+| R1 | MET | plugins/sp/commands/dev-fixall.md:15, scripts/commands/command-contract.test.ts:1319 |
+| R2 | MET | plugins/sp/commands/dev-fixall.md:34, config/workflows/task-pipeline.yaml:590, docs/reports/workflow-owned-fixall-adoption.md:159 |
+| R3 | MET | plugins/sp/skills/quality-gate-remediation/SKILL.md:33, plugins/sp/tests/skill-structure.test.ts:2767, docs/reports/workflow-owned-fixall-adoption.md:154 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-fixall-baseline.test.ts tests/services/standalone-gate.test.ts tests/workflow/actions/standalone-gate.test.ts tests/workflow/builtins.test.ts tests/workflow/fixall-pipeline.test.ts tests/workflow/replay-matrix.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
-| AC2 | MET | command | cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
