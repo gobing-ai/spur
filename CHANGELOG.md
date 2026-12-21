@@ -8,6 +8,93 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.73] - 2026-12-20
+
+### Added
+- land the persisted CI repair workflow and thin dev-fixgha command (23e6120dad)
+  <!-- src: config/workflows/fixgha-pipeline.yaml:25, packages/app/src/services/fixgha-run.ts:108, plugins/sp/commands/dev-fixgha.md:29, plugins/sp/skills/ci-repair/SKILL.md:15 · confidence: HIGH -->
+- add workflow-owned preservation-safe refactoring with verified apply and rollback (cdbfe56035)
+  <!-- src: packages/app/src/services/refactor-run.ts:408, packages/app/src/services/refactor-findings.ts:1099, plugins/sp/commands/dev-refactor.md:34 · confidence: HIGH -->
+- land the H41 workflow-owned dogfood pipeline, baseline and adoption (0a1f79cbd2)
+  <!-- src: config/workflows/dogfood-pipeline.yaml:46, packages/app/src/services/dogfood/workflow.ts:181, plugins/sp/commands/dev-dogfood.md:45 · confidence: HIGH -->
+- land the D68 standalone fixall workflow, gate and adoption evidence (57c2c463ea)
+  <!-- src: config/workflows/fixall-pipeline.yaml:44, packages/app/src/services/standalone-gate.ts:219, plugins/sp/commands/dev-fixall.md:45 · confidence: HIGH -->
+- apply the D68 fixall batch writes on the worktree branch (1875a64796)
+  <!-- src: config/workflows/fixall-pipeline.yaml:44, packages/app/src/services/standalone-gate.ts:219, plugins/sp/commands/dev-fixall.md:45 · confidence: HIGH -->
+- freeze the D69 fixgha scope, run identity and permission baseline (1646) (d05494b95a)
+  <!-- src: plugins/sp/tests/d69-fixgha-baseline.test.ts:180, plugins/sp/tests/fixtures/d69-fake-gh.ts:2, docs/reports/workflow-owned-fixgha-baseline.md:19 · confidence: HIGH -->
+- add workflow-owned standalone verification and bounded remediation (D67) (9420a75993)
+  <!-- src: config/workflows/verify-pipeline.yaml:118, packages/app/src/services/task-verdict.ts:438, packages/app/src/services/task-review-evidence.ts:50 · confidence: HIGH -->
+- add a per-job enabled flag to bootstrap scheduler jobs (def7333e1b)
+  <!-- src: apps/server/src/serve.ts:334, apps/server/src/serve.ts:467, apps/cli/schemas/spur-config.schema.json:127 · confidence: HIGH -->
+
+### Fixed
+- bind refactor proof to the full workspace tree and sealed plan (bbcaf48f06)
+  <!-- src: packages/app/src/services/refactor-run.ts:408, packages/app/tests/services/refactor-run-branches.test.ts:944 · confidence: HIGH -->
+- claim dogfood attempts exclusively and bind publication proof (d1c8193711)
+  <!-- src: packages/app/src/services/dogfood/workflow.ts:652, packages/app/src/services/dogfood/workflow.ts:30, packages/app/tests/services/dogfood/workflow.test.ts:419 · confidence: HIGH -->
+- block fixall false PASS on scope escape and tree drift (de411d77ba)
+  <!-- src: packages/app/src/services/standalone-gate.ts:383, packages/app/src/services/standalone-gate.ts:117, packages/app/tests/workflow/fixall-pipeline.test.ts:343 · confidence: HIGH -->
+- enforce the standalone verification evidence proof boundary (9db3be7818)
+  <!-- src: packages/app/src/services/standalone-gate.ts:315, apps/cli/tests/commands/task/verdict.test.ts:486 · confidence: HIGH -->
+- enforce standalone verification evidence and closure guards (0f47b4cc72)
+  <!-- src: apps/cli/src/commands/task/verdict.ts:120, config/workflows/verify-pipeline.yaml:292, apps/cli/tests/commands/task/verdict.test.ts:486 · confidence: HIGH -->
+- escape mermaid backticks and reset block error state (872cf3d90b)
+  <!-- src: packages/app/src/workflow/mermaid-render.ts:32, apps/web/src/modules/task-kanban/MarkdownBody.tsx:101, packages/app/tests/workflow/mermaid-render.test.ts:200 · confidence: HIGH -->
+- require a retry policy for mutating dogfood testees (b0200bc886)
+  <!-- src: packages/app/src/services/dogfood/pipeline-detect.ts:36, packages/app/tests/services/dogfood/pipeline-detect.test.ts:401 · confidence: HIGH -->
+- resolve integrated 1632 verification failures (94db345855)
+  <!-- src: apps/server/src/serve.ts:1018, scripts/commands/fleet-e2e.ts:725, apps/cli/tests/commands/noun-status.test.ts:260 · confidence: HIGH -->
+- align decision status with live env and active routing (a3b90f7aed)
+  <!-- src: packages/app/src/settings/noun-status.ts:260, apps/cli/src/status-runner.ts:208, apps/web/src/modules/settings/StatusView.tsx:134 · confidence: HIGH -->
+
+### Changed
+- normalize feature scenario fences and the task table (7923f787f5)
+- fix report links, design status and 1652 change-map anchors (31ce4b06fa)
+- qualify throwaway probe artifact citations (fdc94ae6a5)
+- land the D97 worktree close-out writes (1b9170d2d1)
+- align plugin tsBuildInfoFile and drop stale cache (49bd59b905)
+- rebaseline task-pipeline and wrapup wall-clock budgets (1654) (2c8b92476e)
+  <!-- src: config/pipeline-budgets.json:8, config/pipeline-budgets.json:30 · confidence: HIGH -->
+- refresh the agent reference inventory for base drift (338037851e)
+- add new tasks (2fb159cc71)
+- register the D69 fixgha baseline test in the test-lane manifest (7e360c341c)
+  <!-- src: config/test-lanes.json:614 · confidence: HIGH -->
+- update tasks after verification (92e6983ea7)
+- cover malformed gateway health and an empty history ledger (b1602d659a)
+  <!-- src: packages/app/tests/settings/noun-status.test.ts:315, packages/app/tests/settings/noun-status.test.ts:364 · confidence: HIGH -->
+- align plugin tsBuildInfoFile and drop stale cache (81efd9a60a)
+- remove the TypeScript incremental-compile cache (cc0c284991)
+- update tasks after verification (121881391f)
+- repoint 1639 solution anchors to renamed workflow tests (9b16ef433b)
+- refresh the agent reference inventory for dogfood-run (c1f6ac00f3)
+- refresh plugins/sp typecheck build info (343b5ca7e4)
+- declare cli:spur for dev-fixall and align runtime counts (68cb2831ad)
+  <!-- src: plugins/sp/commands/dev-fixall.md:3 · confidence: HIGH -->
+- land the D68 close-out writes (d25937a375)
+- refresh plugins/sp typecheck build info after D67 sources (95df637a55)
+- refresh the agent reference inventory for dogfood-gate (a5ec3a99b8)
+- simplify verify-pipeline graph routing fixtures (5172f7d5ea)
+  <!-- src: packages/app/tests/workflow/verify-pipeline.test.ts:113 · confidence: HIGH -->
+- decouple refine from dependency readiness (d42d879404)
+  <!-- src: plugins/sp/skills/spur-dev/references/dev-operations.md:359 · confidence: HIGH -->
+- plan workflow-owned repair and dogfood features (e19f9b1c73)
+- plan workflow-owned standalone verification (D67) (ef0e76e85d)
+- refresh verification evidence and annotate the Kev fixture (d26e709c02)
+- require a verify fix pass before the final verdict (8031da852f)
+  <!-- src: plugins/sp/commands/dev-verify.md:56, plugins/sp/skills/code-verification/references/verify-remediation.md:12 · confidence: HIGH -->
+- sync the scheduler switch contract after wrap (2de2e3aad6)
+  <!-- src: docs/design/server-contracts.md:71 · confidence: HIGH -->
+- record task pipeline completion (f62e144fe9)
+
+### Other
+- merge the D97 worktree batch (06e5a447ed)
+- merge the D69 worktree batch (ee8e435b1d)
+- merge the D67 worktree batch (917cbbd7dd)
+- drop obsolete ts-ai dependency patches (a0979170e3)
+- upgrade project dependencies (9fd8db4ab3)
+- upgrade @gobing-ai/ts-* to 0.9.6 and superskill to 0.4.8 (2856336c1e)
+
 ## [0.4.72] - 2026-12-19
 
 ### Added
