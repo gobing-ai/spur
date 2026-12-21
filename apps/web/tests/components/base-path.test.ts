@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, it } from 'bun:test';
+import { afterAll, afterEach, describe, expect, it } from 'bun:test';
 import { basePath, resetBasePathForTesting, resolveApiUrl, scopedKey, withBase } from '../../src/components/base-path';
-import { registerHappyDom } from '../happy-dom';
+import { registerHappyDom, teardownHappyDom } from '../happy-dom';
 
 // The helpers read `document`, so the DOM must exist before the first assertion.
 registerHappyDom();
+afterAll(teardownHappyDom);
 
 /** Install (or remove) the gateway's `<meta name="spur-base">` for one assertion. */
 function setBaseMeta(content: string | null): void {

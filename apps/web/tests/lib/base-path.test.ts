@@ -1,8 +1,9 @@
-import { describe, expect, it } from 'bun:test';
+import { afterAll, describe, expect, it } from 'bun:test';
 import * as lib from '../../src/lib/base-path';
-import { registerHappyDom } from '../happy-dom';
+import { registerHappyDom, teardownHappyDom } from '../happy-dom';
 
 registerHappyDom();
+afterAll(teardownHappyDom);
 
 /**
  * `src/lib/base-path.ts` is the application-side entry to the base-path contract; the implementation
