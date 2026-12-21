@@ -3,8 +3,8 @@ kind: design
 title: "Workflows reading surface"
 status: implemented
 created_at: 2026-09-22
-updated_at: 2026-09-22
-related: []
+updated_at: 2026-12-21
+related: [A862]
 tags: [contract, server, web]
 doc: design/workflows-reading-surface
 area: project workflows reading surface — server workflows endpoint and the web settings workflows tab
@@ -21,11 +21,11 @@ what `workflowService` already resolves.
 
 ## 1. HTTP read contract
 
-Both routes live in `apps/server/src/modules/health/index.ts` (server module placement is
-historical; the handler only reads through `workflowService`):
+A862 binds the canonical Settings read route using `implement(contract)`. The legacy Hono alias
+shares the application reader `collectProjectWorkflows` in `packages/app/src/services/workflow-service.ts`.
 
-- `GET /api/workflows`
-- `GET /api/project/workflows` (alias)
+- `GET /api/project/workflows` (canonical oRPC procedure, generated OpenAPI)
+- `GET /api/workflows` (compatibility alias)
 
 Response: `{ workflows: WorkflowEntry[], total: number }` where each entry carries:
 
@@ -33,7 +33,7 @@ Response: `{ workflows: WorkflowEntry[], total: number }` where each entry carri
 | --- | --- |
 | `name` / `kind` / `version` / `description` | workflow identity from the listing (`version`/`description` null when absent) |
 | `path` | cwd-relative file path; falls back to the entry path when outside cwd |
-| `source` | layer id (ephemeral / project / bundled), resolved against `listResult.layers` |
+| `source` | layer id (project / registered / shared), resolved against `listResult.layers` |
 | `valid` / `error` | entry validity; read or resolve failures degrade the entry instead of failing the request |
 | `rawYaml` | raw file text read via the context filesystem (empty string on read failure) |
 | `mermaidDiagram` | fenced mermaid render of the fully resolved definition, only for valid entries |
@@ -47,7 +47,7 @@ returns the empty shape `{ workflows: [], total: 0 }` — it never throws.
 
 ## 2. Web surface (settings Workflows tab)
 
-`apps/web/src/modules/settings/WorkflowsView.tsx` consumes the endpoint and renders:
+`apps/web/src/modules/settings/WorkflowsView.tsx` consumes `api.settings.workflows()` and renders:
 
 - YAML viewer (raw `rawYaml`) in a streamlined drawer.
 - Direct diagram view of the fenced mermaid payload, with orientation toggle and markdown viewer

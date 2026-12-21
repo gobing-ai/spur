@@ -1,8 +1,10 @@
 import {
+    collectConfigFiles,
     collectDecisionCatalog,
     collectEffectiveConfig,
     collectGeneralInfo,
     collectNounStatuses,
+    collectProjectWorkflows,
     configSecretValues,
     decisionReliability,
     gitContext,
@@ -19,7 +21,7 @@ import { type DbAdapter, readMemberSessions } from '@gobing-ai/spur-domain';
 import { implement } from '@orpc/server';
 import { version } from '../../../package.json';
 import type { ServerContext } from '../../context';
-import { redactSettingsPayload, settingsSecrets } from './redact';
+import { inlineSecretValues, redactSettingsPayload, settingsSecrets } from './redact';
 
 const os = implement(contract).settings;
 
@@ -36,6 +38,7 @@ type SettingsContext = Pick<ServerContext, 'cwd'> &
             | 'fs'
             | 'getDb'
             | 'supervisor'
+            | 'workflowService'
         >
     >;
 
@@ -55,6 +58,8 @@ const cachedProbe: ToolVersionProbe = async (tools, opts) => {
 /** Bind the read-only Settings procedures to this server's project directory. */
 export function createSettingsHandlers(ctx?: SettingsContext) {
     return {
+        configs: os.configs.handler(() => readSettingsConfigFiles(ctx)),
+        workflows: os.workflows.handler(() => collectProjectWorkflows(ctx)),
         general: os.general.handler(async () => {
             if (!ctx?.cwd) return { runtime: [], dependencies: [], envVars: [] };
             const env = getEnvVars();
@@ -198,4 +203,14 @@ export function createSettingsHandlers(ctx?: SettingsContext) {
             return redactSettingsPayload(result, settingsSecrets(env, inline));
         }),
     };
+}
+
+/** The canonical route and legacy alias share this redaction boundary. */
+export async function readSettingsConfigFiles(ctx?: Pick<ServerContext, 'cwd'> & Partial<Pick<ServerContext, 'fs'>>) {
+    const payload = await collectConfigFiles(ctx);
+    const secrets = settingsSecrets(
+        getEnvVars(),
+        inlineSecretValues([payload.global.content, payload.project.content]),
+    );
+    return redactSettingsPayload(payload, secrets);
 }

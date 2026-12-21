@@ -1,6 +1,7 @@
-import { homedir, tmpdir } from 'node:os';
-import { basename, join, relative, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { basename } from 'node:path';
 import {
+    collectProjectWorkflows,
     createPsProcessIdentityReader,
     FleetService,
     isPortLive,
@@ -10,10 +11,7 @@ import {
     PlanningDocumentService,
     ProjectRegistry,
     type ResolvedFleetMember,
-    registeredWorkflowPaths,
-    renderWorkflowMermaid,
     resolveAgentRoles,
-    resolveWorkflowDefinition,
     type StrategyName,
     StrategyRuntime,
     startRegisteredProject,
@@ -33,11 +31,10 @@ import {
     setExecutorAvailability,
 } from '@gobing-ai/spur-config/loader';
 import { REGISTERED_CANONICAL_STAGES, TIER_RANK } from '@gobing-ai/spur-domain';
-import { createNodeFileSystem, parseYamlObject } from '@gobing-ai/ts-runtime';
 import type { Hono } from 'hono';
 import { version } from '../../../package.json';
 import type { ServerContext } from '../../context';
-import { inlineSecretValues, redactSettingsPayload, settingsSecrets } from '../settings/redact';
+import { readSettingsConfigFiles } from '../settings';
 import type { ServerModule } from '../types';
 
 /** Server start timestamp for uptime calculation. */
@@ -632,153 +629,9 @@ export const healthModule: ServerModule = {
             }
         });
 
-        // ── Project and global configuration files ──
-        const readConfigLayer = async (path: string, displayPath: string) => {
-            let exists = false;
-            let content = '';
-            let sizeBytes = 0;
-            let updatedAt: string | null = null;
-            try {
-                if (ctx?.fs && (await ctx.fs.exists(path))) {
-                    exists = true;
-                    content = await ctx.fs.readFile(path);
-                    const stat = await ctx.fs.stat(path);
-                    if (stat) {
-                        sizeBytes = stat.size;
-                        updatedAt = stat.mtimeMs ? new Date(stat.mtimeMs).toISOString() : null;
-                    }
-                }
-            } catch {
-                // file read error
-            }
-            return { path, displayPath, exists, content, sizeBytes, updatedAt };
-        };
-
-        const configsHandler = async (c: { json: (data: unknown) => Response }) => {
-            const env = getEnvVars();
-            if (!ctx) {
-                return c.json(
-                    redactSettingsPayload(
-                        {
-                            global: {
-                                path: '~/.config/spur/config.yaml',
-                                displayPath: '~/.config/spur/config.yaml',
-                                exists: false,
-                                content: '',
-                                sizeBytes: 0,
-                                updatedAt: null,
-                            },
-                            project: {
-                                path: '.spur/config.yaml',
-                                displayPath: '.spur/config.yaml',
-                                exists: false,
-                                content: '',
-                                sizeBytes: 0,
-                                updatedAt: null,
-                            },
-                        },
-                        settingsSecrets(env),
-                    ),
-                );
-            }
-            const [globalLayer, projectLayer] = await Promise.all([
-                readConfigLayer(join(homedir(), '.config', 'spur', 'config.yaml'), '~/.config/spur/config.yaml'),
-                readConfigLayer(join(ctx.cwd, '.spur', 'config.yaml'), '.spur/config.yaml'),
-            ]);
-            const secrets = settingsSecrets(env, inlineSecretValues([globalLayer.content, projectLayer.content]));
-            return c.json(redactSettingsPayload({ global: globalLayer, project: projectLayer }, secrets));
-        };
-
-        app.get('/api/project/configs', configsHandler);
-        app.get('/api/configs', configsHandler);
-
-        /**
-         * Does this raw definition declare MCP exposure? The same strict predicate
-         * `mcp-workflow-tools.ts` applies: a boolean `true`, never the string `'true'` (1441 R2).
-         * A definition that does not parse, or that has no such metadata, declares nothing.
-         */
-        const declaresMcpExposure = (rawYaml: string): boolean => {
-            try {
-                const parsed = parseYamlObject(rawYaml);
-                if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return false;
-                const metadata = (parsed as Record<string, unknown>).metadata;
-                if (typeof metadata !== 'object' || metadata === null || Array.isArray(metadata)) return false;
-                const mcp = (metadata as Record<string, unknown>).mcp;
-                if (typeof mcp !== 'object' || mcp === null || Array.isArray(mcp)) return false;
-                return (mcp as Record<string, unknown>).expose === true;
-            } catch {
-                return false;
-            }
-        };
-
-        const workflowsHandler = async (c: { json: (data: unknown) => Response }) => {
-            if (!ctx) {
-                return c.json({ workflows: [], total: 0 });
-            }
-
-            try {
-                const paths = registeredWorkflowPaths(ctx.spurConfig ?? null);
-                const wfSvc = ctx.workflowService();
-                const listResult = await wfSvc.list(paths);
-                const workflows = [];
-                const fs = ctx.fs ?? createNodeFileSystem(ctx.cwd);
-
-                for (const entry of listResult.entries) {
-                    const layer = listResult.layers.find((l) => l.id === entry.source);
-                    const fullPath = layer ? resolve(layer.path, entry.path) : entry.path;
-                    let rawYaml = '';
-                    let mermaidDiagram = '';
-                    let isValid = entry.valid;
-                    let error = entry.error;
-
-                    try {
-                        if (await fs.exists(fullPath)) {
-                            rawYaml = await fs.readFile(fullPath);
-                        }
-                    } catch (readErr) {
-                        error = readErr instanceof Error ? readErr.message : String(readErr);
-                        isValid = false;
-                    }
-
-                    if (isValid) {
-                        try {
-                            const resolved = await resolveWorkflowDefinition(ctx.cwd, fullPath, {
-                                registered: paths,
-                            });
-                            mermaidDiagram = renderWorkflowMermaid(resolved.workflow, { fenced: true });
-                        } catch (mermaidErr) {
-                            error = mermaidErr instanceof Error ? mermaidErr.message : String(mermaidErr);
-                            isValid = false;
-                        }
-                    }
-
-                    const relPath = fullPath.startsWith(ctx.cwd) ? relative(ctx.cwd, fullPath) : entry.path;
-
-                    workflows.push({
-                        name: entry.name,
-                        kind: entry.kind,
-                        version: entry.version ?? null,
-                        description: entry.description ?? null,
-                        path: relPath,
-                        source: entry.source,
-                        valid: isValid,
-                        error,
-                        rawYaml,
-                        mermaidDiagram,
-                        // Omitted unless the VALID definition declares exposure: the UI reads an
-                        // omitted flag as "absent", so a malformed file never shows the badge.
-                        ...(isValid && declaresMcpExposure(rawYaml) ? { mcpExposureDeclared: true } : {}),
-                    });
-                }
-
-                return c.json({ workflows, total: workflows.length });
-            } catch {
-                return c.json({ workflows: [], total: 0 });
-            }
-        };
-
-        app.get('/api/project/workflows', workflowsHandler);
-        app.get('/api/workflows', workflowsHandler);
+        // Legacy aliases share the canonical Settings readers.
+        app.get('/api/configs', async (c) => c.json(await readSettingsConfigFiles(ctx)));
+        app.get('/api/workflows', async (c) => c.json(await collectProjectWorkflows(ctx)));
 
         // Constructed from ctx.fs/cwd rather than a new ServerContext method: every existing
         // test stub and Worker context already carries those two fields.

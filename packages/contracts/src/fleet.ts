@@ -230,7 +230,7 @@ export const configFilesResponseSchema = z.object({
 /** Configuration files response DTO inferred from the public schema. */
 export type ConfigFilesResponse = z.infer<typeof configFilesResponseSchema>;
 
-/** Configuration files read contract — served by Hono health module. */
+/** Configuration files read contract — served by Settings. */
 export const configsContract = {
     get: oc
         .route({
@@ -273,7 +273,7 @@ export const projectWorkflowsResponseSchema = z.object({
 /** Workflows list response DTO inferred from the public schema. */
 export type ProjectWorkflowsResponse = z.infer<typeof projectWorkflowsResponseSchema>;
 
-/** Workflows read contract — served by Hono health module. */
+/** Workflows read contract — served by Settings. */
 export const workflowsContract = {
     list: oc
         .route({

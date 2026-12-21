@@ -2,6 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import { generateOpenApiSpec } from '../src/openapi';
 
 describe('openapi', () => {
+    test('documents the canonical Settings config and workflow read routes', async () => {
+        const spec = await generateOpenApiSpec();
+        expect(spec.paths?.['/project/configs']?.get).toBeDefined();
+        expect(spec.paths?.['/project/workflows']?.get).toBeDefined();
+    });
     test('generates OpenAPI spec document', async () => {
         const spec = await generateOpenApiSpec();
         expect(spec.openapi).toBeTruthy();

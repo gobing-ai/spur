@@ -2,10 +2,8 @@ import type { ConfigFile, ConfigFilesResponse } from '@gobing-ai/spur-contracts'
 import { RotateCw } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@/ui';
-import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
+import { api } from '../../lib/rpc-client';
 import YamlViewer from './YamlViewer';
-
-const configsUrl = () => `${resolveApiUrl()}/project/configs`;
 
 function formatBytes(bytes: number): string {
     if (bytes === 0) return '0 B';
@@ -33,11 +31,7 @@ export default function ConfigView() {
         setLoading(true);
         setError(null);
         try {
-            const res = await fetchWithTimeout(new Request(configsUrl()));
-            if (!res.ok) {
-                throw new Error(`Failed to load configuration files (${res.status})`);
-            }
-            const data = (await res.json()) as ConfigFilesResponse;
+            const data = await api.settings.configs();
             setConfigs(data);
         } catch (err) {
             setError(err instanceof Error ? err.message : String(err));

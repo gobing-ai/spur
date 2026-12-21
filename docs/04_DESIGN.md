@@ -499,7 +499,7 @@ See [retirement note](design/project-switcher.md#request-envelope-0841).
 
 ## Project workflows reading surface (server + web, 2026-09-22)
 
-`GET /api/workflows` (alias `/api/project/workflows`) returns `{ workflows, total }`; each entry
+`GET /api/project/workflows` (typed oRPC; alias `/api/workflows`) returns `{ workflows, total }`; each entry
 carries `name, kind, version, description, path, source, valid, error, rawYaml, mermaidDiagram`,
 resolved via `registeredWorkflowPaths` + `workflowService().list` with mermaid rendered only for
 valid entries. Unreadable or unresolvable entries degrade to `valid: false`; the endpoint never

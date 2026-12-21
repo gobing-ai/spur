@@ -14,6 +14,7 @@ import { loadSpurConfig } from '@gobing-ai/spur-config/loader';
 import { createMigratedDb, ProjectStrategyDao } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { Hono } from 'hono';
+import { createApp } from '../../src/bootstrap';
 import type { ServerContext } from '../../src/context';
 import { healthModule } from '../../src/modules/health';
 
@@ -817,10 +818,12 @@ describe('healthModule', () => {
         }
     });
 
-    test('/api/project/configs returns empty data without ServerContext', async () => {
-        const app = new Hono();
-        healthModule.mount(app, undefined);
+    test('/api/configs returns empty data without ServerContext', async () => {
+        const app = createApp();
         const res = await app.request('/api/project/configs');
+        const alias = await app.request('/api/configs');
+        expect(alias.status).toBe(200);
+        expect(await alias.json()).toEqual(await res.clone().json());
         expect(res.status).toBe(200);
         const body = (await res.json()) as {
             global: { exists: boolean; content: string };
@@ -832,18 +835,20 @@ describe('healthModule', () => {
         expect(body.project.content).toBe('');
     });
 
-    test('/api/project/configs returns project and global config with content and metadata', async () => {
+    test('/api/configs returns project and global config with content and metadata', async () => {
         const { writeFileSync, mkdirSync } = await import('node:fs');
         mkdirSync(join(tempDir, '.spur'), { recursive: true });
         writeFileSync(join(tempDir, '.spur', 'config.yaml'), 'name: test-proj\nversion: "1.2"\nagent:\n  fleet: []\n');
 
         const { ctx, close } = await fullCtx(join(tempDir, '.spur', 'spur.db'));
-        const app = new Hono();
-        healthModule.mount(app, ctx);
+        const app = createApp(undefined, { ctx });
 
         try {
             const res = await app.request('/api/project/configs');
             expect(res.status).toBe(200);
+            const alias = await app.request('/api/configs');
+            expect(alias.status).toBe(200);
+            expect(await alias.json()).toEqual(await res.clone().json());
             const body = (await res.json()) as {
                 global: { path: string; displayPath: string; exists: boolean };
                 project: { path: string; displayPath: string; exists: boolean; content: string; sizeBytes: number };
@@ -858,17 +863,19 @@ describe('healthModule', () => {
         }
     });
 
-    test('/api/project/workflows returns empty data without ServerContext', async () => {
-        const app = new Hono();
-        healthModule.mount(app, undefined);
+    test('/api/workflows returns empty data without ServerContext', async () => {
+        const app = createApp();
         const res = await app.request('/api/project/workflows');
+        const alias = await app.request('/api/workflows');
+        expect(alias.status).toBe(200);
+        expect(await alias.json()).toEqual(await res.clone().json());
         expect(res.status).toBe(200);
         const body = (await res.json()) as { workflows: unknown[]; total: number };
         expect(body.workflows).toEqual([]);
         expect(body.total).toBe(0);
     });
 
-    test('/api/project/workflows returns workflows with rawYaml and mermaidDiagram', async () => {
+    test('/api/workflows returns workflows with rawYaml and mermaidDiagram', async () => {
         const { writeFileSync, mkdirSync } = await import('node:fs');
         const wfDir = join(tempDir, '.spur', 'workflows');
         mkdirSync(wfDir, { recursive: true });
@@ -890,12 +897,14 @@ describe('healthModule', () => {
         writeFileSync(join(wfDir, 'sample-flow.yaml'), sampleYaml);
 
         const { ctx, close } = await fullCtx(join(tempDir, '.spur', 'spur.db'));
-        const app = new Hono();
-        healthModule.mount(app, ctx);
+        const app = createApp(undefined, { ctx });
 
         try {
             const res = await app.request('/api/project/workflows');
             expect(res.status).toBe(200);
+            const alias = await app.request('/api/workflows');
+            expect(alias.status).toBe(200);
+            expect(await alias.json()).toEqual(await res.clone().json());
             const body = (await res.json()) as {
                 workflows: Array<{
                     name: string;
@@ -1030,7 +1039,7 @@ describe('healthModule', () => {
         }
     });
 
-    test('/api/project/configs returns global config with size and updatedAt when file exists', async () => {
+    test('/api/configs returns global config with size and updatedAt when file exists', async () => {
         const { writeFileSync, mkdirSync } = await import('node:fs');
         // Write project config
         mkdirSync(join(tempDir, '.spur'), { recursive: true });
@@ -1081,7 +1090,7 @@ describe('healthModule', () => {
         const app = new Hono();
         healthModule.mount(app, ctx);
         try {
-            const res = await app.request('/api/project/configs');
+            const res = await app.request('/api/configs');
             expect(res.status).toBe(200);
             const body = (await res.json()) as {
                 global: { exists: boolean; content: string; sizeBytes: number; updatedAt: string | null };
@@ -1101,7 +1110,7 @@ describe('healthModule', () => {
         }
     });
 
-    test('/api/project/workflows degrades when a workflow file cannot be read', async () => {
+    test('/api/workflows degrades when a workflow file cannot be read', async () => {
         const { writeFileSync, mkdirSync } = await import('node:fs');
         const wfDir = join(tempDir, '.spur', 'workflows');
         mkdirSync(wfDir, { recursive: true });
@@ -1163,7 +1172,7 @@ describe('healthModule', () => {
         const app = new Hono();
         healthModule.mount(app, ctx);
         try {
-            const res = await app.request('/api/project/workflows');
+            const res = await app.request('/api/workflows');
             expect(res.status).toBe(200);
             const body = (await res.json()) as {
                 workflows: Array<{ name: string; valid: boolean; error: string | null; rawYaml: string }>;
@@ -1182,7 +1191,7 @@ describe('healthModule', () => {
         }
     });
 
-    test('/api/project/workflows degrades when mermaid render fails on invalid workflow', async () => {
+    test('/api/workflows degrades when mermaid render fails on invalid workflow', async () => {
         const { writeFileSync, mkdirSync } = await import('node:fs');
         const wfDir = join(tempDir, '.spur', 'workflows');
         mkdirSync(wfDir, { recursive: true });
@@ -1211,7 +1220,7 @@ describe('healthModule', () => {
         const app = new Hono();
         healthModule.mount(app, ctx);
         try {
-            const res = await app.request('/api/project/workflows');
+            const res = await app.request('/api/workflows');
             expect(res.status).toBe(200);
             const body = (await res.json()) as {
                 workflows: Array<{ name: string; valid: boolean; error: string | null; mermaidDiagram: string }>;
@@ -1396,7 +1405,7 @@ describe('1441 — workflow MCP exposure declaration', () => {
         const app = new Hono();
         healthModule.mount(app, ctx);
         try {
-            const body = (await (await app.request('/api/project/workflows')).json()) as {
+            const body = (await (await app.request('/api/workflows')).json()) as {
                 workflows: Array<{ name: string; valid: boolean; mcpExposureDeclared?: boolean }>;
             };
             const byName = new Map(body.workflows.map((entry) => [entry.name, entry]));

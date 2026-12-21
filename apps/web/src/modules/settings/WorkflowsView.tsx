@@ -1,13 +1,12 @@
-import type { ProjectWorkflowsResponse, WorkflowDefinitionDto } from '@gobing-ai/spur-contracts';
+import type { WorkflowDefinitionDto } from '@gobing-ai/spur-contracts';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Button } from '@/ui';
 import { scopedKey } from '../../components/base-path';
 import ResizeHandle from '../../components/ResizeHandle';
-import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
+import { api } from '../../lib/rpc-client';
 import MarkdownBody from '../task-kanban/MarkdownBody';
 import YamlViewer from './YamlViewer';
 
-const workflowsUrl = () => `${resolveApiUrl()}/project/workflows`;
 /** localStorage key for the user's last-set detail-panel width (matching task details). */
 const DETAIL_WIDTH_KEY = 'spur:detail-width';
 
@@ -76,11 +75,7 @@ export default function WorkflowsView() {
         setLoading(true);
         setError(null);
         try {
-            const res = await fetchWithTimeout(new Request(workflowsUrl()));
-            if (!res.ok) {
-                throw new Error(`Failed to load workflows (${res.status})`);
-            }
-            const data = (await res.json()) as ProjectWorkflowsResponse;
+            const data = await api.settings.workflows();
             const list = data.workflows ?? [];
             setWorkflows(list);
             if (list.length > 0) {

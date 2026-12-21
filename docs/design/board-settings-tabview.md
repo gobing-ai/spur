@@ -3,8 +3,8 @@ kind: design
 title: "Board Settings tabview — General, Status, Config, Decisions over shared readiness collectors"
 status: implemented
 created_at: 2026-12-18
-updated_at: 2026-12-19
-related: [A86, A93, A8, concrete-spur-self, workflows-reading-surface]
+updated_at: 2026-12-21
+related: [A86, A861, A862, A93, A8, concrete-spur-self, workflows-reading-surface]
 tags: [contract, server, web, settings]
 doc: design/board-settings-tabview
 area: Board Settings module — tab registry, readiness/environment/config/decision read endpoints and their shared collectors
@@ -28,9 +28,9 @@ built from `docs/prototypes/settings-refactor/src/`. **Workflows keeps its produ
 (Mermaid diagram + syntax-highlighted YAML, `workflows-reading-surface.md`); the prototype's
 Workflows retains its production view. First-round operator feedback (task 1630) restores the Config viewer, revises General and Decisions, and places Agent Fleet immediately after Agent Roles.
 
-Delivered by feature **A861** (task 1631): the seven remaining public noun `status` verbs and the ten dedicated Status cards; moving the existing
-health-module `/project/configs` and `/project/workflows` handlers onto `implement(contract)`
-(follow-up feature **A862**); any Board mutation of config, catalogs or env.
+Delivered by feature **A861** (task 1631): the seven remaining public noun `status` verbs and the ten dedicated Status cards. Feature **A862** migrates the existing
+`/project/configs` and `/project/workflows` reads to `implement(contract)`, with legacy aliases
+sharing the same readers. Board mutation of config, catalogs or env stays outside this scope.
 
 ## 2. Context and constraints
 
@@ -44,7 +44,7 @@ health-module `/project/configs` and `/project/workflows` handlers onto `impleme
 | Dependencies are resolved on PATH without executing them (no versions today) | `self-status.ts:110-127` |
 | Decision readiness and catalog resolution are pure app readers | `packages/app/src/decision/decision-status-readiness.ts:213`, `decision-catalog-resolver.ts:125` |
 | Env var names, categories, purposes and secret flags live in `SPUR_ENV_REGISTRY` | `packages/config/src/env-registry.ts` |
-| `/project/configs` serves raw YAML from a Hono health handler, redacted through the settings redactor | `apps/server/src/modules/health/index.ts`, `apps/server/src/modules/settings/redact.ts` |
+| `/project/configs` serves redacted raw YAML through the typed Settings handler; the legacy `/configs` alias shares the server reader | `apps/server/src/modules/settings/index.ts`, `packages/app/src/settings/effective-config.ts` |
 | Secret detection + redaction helpers exist | `packages/app/src/observability/agent-execution.ts:433,449` |
 | New routes use `implement(contract)` and mount in `createRouter` | `apps/server/src/router.ts:15,33` |
 | Typed web client is `api` from `lib/rpc-client.ts` | `apps/web/src/lib/rpc-client.ts:67` |
@@ -62,11 +62,11 @@ no new dependencies; secrets never leave the server.
 | id | label | view | data |
 | --- | --- | --- | --- |
 | `general` | General | `GeneralView` | `api.settings.general`, `api.integrations.status` |
-| `config` | Config | `ConfigView` (v0.4.70 YAML viewer) | `/project/configs` |
+| `config` | Config | `ConfigView` (v0.4.70 YAML viewer) | `api.settings.configs` |
 | `status` | Status | `StatusView` | `api.settings.status` |
 | `decisions` | Decisions | `DecisionsView` (new) | `api.settings.decisions` |
 | `agents` | Agents | `AgentsView` (roles, fleet, stages, executors) | unchanged |
-| `workflows` | Workflows | `WorkflowsView` (unchanged) | unchanged |
+| `workflows` | Workflows | `WorkflowsView` (unchanged) | `api.settings.workflows` |
 
 `DEFAULT_SETTINGS_TAB` stays `general`. While the Status probe reports cards in state
 `degraded | missing | error | unavailable`, `SettingsShell` appends ` · <count>` to the Status tab label

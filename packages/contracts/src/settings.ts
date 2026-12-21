@@ -1,5 +1,6 @@
 import { oc } from '@orpc/contract';
 import { z } from 'zod';
+import { configsContract, workflowsContract } from './fleet';
 
 /** One effective config value with the layer that wins for it (default < global < project < env). */
 export const effectiveRowSchema = z.object({
@@ -426,6 +427,8 @@ export type DecisionReliabilityResponse = z.infer<typeof decisionReliabilityResp
 
 /** Read-only Board Settings procedures (A86). */
 export const settingsContract = {
+    configs: configsContract.get,
+    workflows: workflowsContract.list,
     general: oc
         .route({
             method: 'GET',

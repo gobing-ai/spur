@@ -1,7 +1,9 @@
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { configSchema, SPUR_ENV_VARS } from '@gobing-ai/spur-config';
 import { mergeSpurConfigLayers, parseConfigYaml, resolveConfigLayers } from '@gobing-ai/spur-config/loader';
-import type { EffectiveRow } from '@gobing-ai/spur-contracts';
-import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import type { ConfigFile, ConfigFilesResponse, EffectiveRow } from '@gobing-ai/spur-contracts';
+import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 
 type RawConfig = Record<string, unknown>;
 
@@ -103,4 +105,44 @@ export async function collectEffectiveConfig(
         rows.push({ key, value: mergedLeaves.get(key) as string, layer });
     }
     return { rows };
+}
+
+interface ConfigReadContext {
+    cwd: string;
+    fs?: FileSystem;
+}
+async function readConfigLayer(fs: FileSystem | undefined, path: string, displayPath: string): Promise<ConfigFile> {
+    let exists = false;
+    let content = '';
+    let sizeBytes = 0;
+    let updatedAt: string | null = null;
+    try {
+        if (fs && (await fs.exists(path))) {
+            exists = true;
+            content = await fs.readFile(path);
+            const stat = await fs.stat(path);
+            if (stat) {
+                sizeBytes = stat.size;
+                updatedAt = stat.mtimeMs ? new Date(stat.mtimeMs).toISOString() : null;
+            }
+        }
+    } catch {
+        // file read error
+    }
+    return { path, displayPath, exists, content, sizeBytes, updatedAt };
+}
+
+/** Read both configuration files and their metadata through the supplied filesystem. */
+export async function collectConfigFiles(ctx?: ConfigReadContext): Promise<ConfigFilesResponse> {
+    const globalDisplay = '~/.config/spur/config.yaml';
+    const projectDisplay = '.spur/config.yaml';
+    const [global, project] = await Promise.all([
+        readConfigLayer(
+            ctx?.fs,
+            ctx ? join(homedir(), '.config', 'spur', 'config.yaml') : globalDisplay,
+            globalDisplay,
+        ),
+        readConfigLayer(ctx?.fs, ctx ? join(ctx.cwd, '.spur', 'config.yaml') : projectDisplay, projectDisplay),
+    ]);
+    return { global, project };
 }

@@ -54,6 +54,11 @@ test.skipIf(availableBrowserBinary() === undefined)(
                     '',
                 ].join('\n'),
             );
+            await mkdir(join(root, '.spur', 'workflows'), { recursive: true });
+            await writeFile(
+                join(root, '.spur', 'workflows', 'settings-e2e-flow.yaml'),
+                'name: settings-e2e-flow\nkind: state-machine\ninitialState: start\nterminalStates: [done]\nstates:\n  - id: start\n  - id: done\ntransitions:\n  - from: start\n    to: done\n    trigger: proceed\n',
+            );
             // Stand-in gateway health endpoint for the served-gateway branch of General.
             gateway = Bun.serve({
                 hostname: '127.0.0.1',
@@ -481,7 +486,16 @@ test.skipIf(availableBrowserBinary() === undefined)(
 
             // ── Workflows ──
             await click('#settings-tab-workflows');
-            await wait('[data-workflows-view]');
+            await wait('#workflow-select option[value="settings-e2e-flow"]');
+            await evaluate(`(() => {
+                const select = document.querySelector('#workflow-select');
+                select.value = 'settings-e2e-flow';
+                select.dispatchEvent(new Event('change', { bubbles: true }));
+            })()`);
+            await wait('[data-testid="workflow-diagram-view"]');
+            expect(await evaluate<string>("document.querySelector('#workflow-select').value")).toBe(
+                'settings-e2e-flow',
+            );
             tabsVisited.push('workflows');
             await screenshot('settings-workflows.png');
 
@@ -493,6 +507,9 @@ test.skipIf(availableBrowserBinary() === undefined)(
                     '/api/project/settings/config/effective',
                     '/api/project/settings/decisions',
                     '/api/project/configs',
+                    '/api/configs',
+                    '/api/project/workflows',
+                    '/api/workflows',
                 ];
                 const out = [];
                 for (const url of urls) {
@@ -502,6 +519,11 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 return out;
             })()`);
             expect(apiCaptures.every((capture) => capture.status === 200)).toBe(true);
+            for (const noun of ['configs', 'workflows']) {
+                const canonical = apiCaptures.find((capture) => capture.url === `/api/project/${noun}`);
+                const alias = apiCaptures.find((capture) => capture.url === `/api/${noun}`);
+                expect(JSON.parse(canonical?.body ?? 'null')).toEqual(JSON.parse(alias?.body ?? 'null'));
+            }
             const html = await evaluate<string>(`document.documentElement.outerHTML`);
             const leaks = [
                 ...apiCaptures

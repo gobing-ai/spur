@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
+import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { createApp } from '../../../src/bootstrap';
 import type { ServerContext } from '../../../src/context';
 import { inlineSecretValues, redactSettingsPayload, settingsSecrets } from '../../../src/modules/settings/redact';
@@ -38,7 +39,7 @@ describe('settings redaction at the server boundary', () => {
     test('general, effective config and /project/configs never carry a secret value', async () => {
         setEnvVar('SPUR_MCP_TOKEN', ENV_SECRET);
         setEnvVar('SPUR_SKIP_GLOBAL_CONFIG', 'true');
-        const app = createApp(undefined, { ctx: { cwd } as ServerContext });
+        const app = createApp(undefined, { ctx: { cwd, fs: createNodeFileSystem(cwd) } as ServerContext });
 
         const generalRes = await app.request('/api/project/settings/general');
         expect(generalRes.status).toBe(200);
@@ -68,7 +69,9 @@ describe('settings redaction at the server boundary', () => {
         const configsRes = await app.request('/api/project/configs');
         expect(configsRes.status).toBe(200);
         const configsBody = await configsRes.text();
+        expect(configsBody).toContain('[REDACTED]');
         expect(configsBody).not.toContain(INLINE_SECRET);
+        expect(await (await app.request('/api/configs')).json()).toEqual(JSON.parse(configsBody));
         expect(configsBody).not.toContain(ENV_SECRET);
     });
 

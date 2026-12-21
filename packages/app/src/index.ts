@@ -479,6 +479,7 @@ export type {
     WorkflowTraceTimeline,
 } from './services/workflow-service';
 export {
+    collectProjectWorkflows,
     InvalidWorkflowRunIdError,
     type ResolvedWorkflowDefinition,
     registeredWorkflowPaths,
@@ -500,7 +501,7 @@ export {
     collectDecisionCatalog,
     reduceDecisionReliability,
 } from './settings/decision-catalog';
-export { collectEffectiveConfig } from './settings/effective-config';
+export { collectConfigFiles, collectEffectiveConfig } from './settings/effective-config';
 export {
     collectEnvVars,
     collectGeneralInfo,
