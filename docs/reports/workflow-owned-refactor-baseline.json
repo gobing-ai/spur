@@ -1,0 +1,2864 @@
+{
+    "schemaVersion": "refactor-baseline/v1",
+    "kind": "report-data",
+    "task": "1650",
+    "feature": "D97",
+    "title": "Workflow-owned refactor baseline, frozen contracts, fixture oracle and seam map",
+    "status": "frozen",
+    "generatedAt": "2026-12-20T12:45:00Z",
+    "provenance": {
+        "baseCommit": "5172f7d5ead4b5f156b00e1d76e95af49ee87f99",
+        "branch": "sp/runall-d97-59aa",
+        "worktree": "/Users/robin/xprojects/spur-new-runall-d97-59aa",
+        "bunVersion": "1.4.3",
+        "spurVersion": "0.4.72",
+        "bunLockSha256": "64dbaa974797acfe856a3ee4aa2c0518efdd8cb8b93fdd9fb5aff988aa4649cc",
+        "modelExecutorIdentity": {
+            "hostModel": "deepseek/deepseek-v4.1-flash (DeepSeek V4.1 Flash latest) via native subagent inline implement stage",
+            "externalModelCliCallsExecuted": 0,
+            "legacyModelObservationSessions": 3,
+            "legacyModelObservationModelCalls": 3,
+            "legacyInstalledAdapter": "source-local plugin at pinned commit; no temporary installed adapter was created by 1650 (installed-adapter parity is owned by 1653)"
+        },
+        "legacySurface": {
+            "command": "plugins/sp/commands/dev-refactor.md",
+            "skill": "plugins/sp/skills/code-refactoring/SKILL.md",
+            "designAuthority": "docs/design/dev-refactor-command.md",
+            "references": [
+                "plugins/sp/skills/code-refactoring/references/focus-detection.md",
+                "plugins/sp/skills/code-refactoring/references/fix-ladder.md",
+                "plugins/sp/skills/code-refactoring/references/finding-schema.md",
+                "plugins/sp/skills/code-refactoring/references/refactor-finding.schema.json"
+            ]
+        },
+        "gateDefaults": {
+            "taskPipelineQualityGateCmd": "${spurBin:-spur} self exec check",
+            "taskPipelineGateProbeCmd": "${spurBin:-spur} self exec lint",
+            "taskPipelineDeferQualityGate": "true",
+            "taskPipelineGateTimeoutMs": "900000",
+            "taskPipelineMaxEscalations": "2",
+            "legacyRefactorCheckDefaultDesign": "project gate (bun run spur-check when present)",
+            "legacyRefactorCheckDefaultSkill": "project gate (spur self exec check when bound)",
+            "sources": [
+                "config/workflows/task-pipeline.yaml:158-170,181,223",
+                "docs/design/dev-refactor-command.md:61",
+                "plugins/sp/skills/code-refactoring/SKILL.md:46"
+            ]
+        },
+        "sourceDigests": {
+            "plugins/sp/commands/dev-refactor.md": "54b0299562a5882ce6087937275ba539d3effeecec541521b40b99216e1443cc",
+            "docs/design/dev-refactor-command.md": "19aa42d6f89bb057d6c5650f0cf3a98730ed91a0e17bba6a740518034715197d",
+            "plugins/sp/skills/code-refactoring/SKILL.md": "0cf16f3e9e3a108d7e9d66b02ba9813d1b502f9a6ea0295cd831b4494ab8c024",
+            "plugins/sp/skills/code-refactoring/references/finding-schema.md": "b00d258e2baa9110bc5100d948b216b2ac29848a99fac09531cb055bdedadfb0",
+            "plugins/sp/skills/code-refactoring/references/fix-ladder.md": "2c09f8506caa3f7f2578ad82239678a765064ab899bb462187fd90880c0fea8e",
+            "plugins/sp/skills/code-refactoring/references/focus-detection.md": "bd4b57dba8140619e98845b034c3003d1f2b8d4187950bf44e2d9434bd53baad",
+            "plugins/sp/skills/code-refactoring/references/refactor-finding.schema.json": "d9230681462fd14653a5dde9972cae09b8b452f14338d1c243f30d12a066f2a6",
+            "packages/app/src/services/improvement-review.ts": "ecf823afc852a19f0f4ce627d1b8f8a2167eeb43177e72df3be82fcfaf8b674b",
+            "docs/design/improvement-review.md": "8de82c7a04f968b387ec30260f55dc0ba933f754ca9ca4deee9435c25e8558b6",
+            "packages/app/src/workflow/commit-guard.ts": "54166567c80375431bb2430c1249c436a1226eca1ef8346194c9a6a44aefb055",
+            "packages/app/src/workflow/proof-input-fingerprint.ts": "c230140f08d4f36f38cc675b538497cbd3d86cde486ba898a05a8c20d40a6357",
+            "packages/app/src/workflow/actions/hitl-confirm.ts": "9b650662577f9a2a5096a09816b8c969bfc0f02be600bc9d3dd76ba01308e878",
+            "packages/app/src/workflow/actions/command-gate.ts": "b25abe1878c15d58907daf3cb047f54bde7fde9e7aa9b57759948fa25ecadaca",
+            "config/workflows/verify-pipeline.yaml": "a03d36a3bcd02c1603f0ab44c332caa9790e59e72ad900cfb5497daa2ce7084e",
+            "config/workflows/task-pipeline.yaml": "07f58f7c1e7dfdec7d3189d6f449163d6ee5f9912ff0fc26de41f1a39c4b9160"
+        },
+        "legacyStructuralCheckSnippet": {
+            "source": "plugins/sp/skills/code-refactoring/references/finding-schema.md:47-70",
+            "codeSha256": "11d4e8ad0fa462033f903c9e5338bbb5da92bf89f80b30a821c5390c4259d557"
+        },
+        "d67StateAtBaseline": {
+            "taskAssumptionIn1650": "D67 task 1637 todo / D67 pending",
+            "verifiedActual": "D67 1633-1637 are done in baseline commit; merge commits 9420a75993 and 5172f7d5ea are ancestors of HEAD. config/workflows/verify-pipeline.yaml exists. No D97 refactor pipeline exists yet.",
+            "implication": "D67 shared gate/evidence APIs are landed, not pending; they are verification-specific and must be audited rather than assumed to cover refactor validation/approval/rollback. See seamMap."
+        }
+    },
+    "frozenBehaviour": [
+        {
+            "surface": "command flags and defaults",
+            "behaviour": "Optional free-text description; --scope <path> (default working tree); --focus <api|architect|tests|ui|auto> (default auto; comma list allowed); --fix <none|blockers-first|all> (default none; blockers-first=P1/P2); --check <cmd> (default project gate); --agent <inline|auto|name> (default inline); --auto (default off; skips objective gates only, cutting/breaking taste gates still pause). allowed-tools Bash/Read/Edit/Skill; role reviewer; requires cli:spur,local-fs.",
+            "source": "plugins/sp/commands/dev-refactor.md:2-6,15-23",
+            "class": "prose + static contract (validate-commands/flag-parity observed)"
+        },
+        {
+            "surface": "design command surface mirror",
+            "behaviour": "Same flag table; --scope default documented as 'working tree (recent changes)'; --check default 'project gate (bun run spur-check when present)'; --agent inline is this session; --auto skips objective gates only. Positional and --scope follow H8 family convention.",
+            "source": "docs/design/dev-refactor-command.md:49-66",
+            "class": "prose"
+        },
+        {
+            "surface": "default scope and empty-scope rule",
+            "behaviour": "Frozen expected contract per 1650 refine correction: omitted --scope resolves recent staged/unstaged/untracked changed paths relative HEAD; explicit --scope canonical repo-contained file or directory; empty scope is a resolve-phase error with no implicit whole-repo widening. Legacy sources state 'working tree' (command) vs 'working tree (recent changes)' (design) and focus-detection records empty scope error.",
+            "source": "plugins/sp/commands/dev-refactor.md:18; docs/design/dev-refactor-command.md:58; plugins/sp/skills/code-refactoring/references/focus-detection.md:23-24",
+            "class": "prose-only; no executable legacy resolver (gap G1)"
+        },
+        {
+            "surface": "ordered focus globs",
+            "behaviour": "First matching row per file, union across scope files: row 1 tests (**/tests/**, **/*.test.*, **/*.spec.*, **/__tests__/**); row 2 ui (apps/web/**, **/*.astro, **/*.tsx, **/*.jsx, **/*.css, **/*.vue); row 3 api (packages/contracts/**, **/routes/**, **/openapi*, **/*.proto, **/*.graphql, apps/cli/src/commands/**, apps/server/src/**); row 4 anything else architect. Earlier row wins (e.g. *.test.tsx is tests not ui).",
+            "source": "plugins/sp/skills/code-refactoring/references/focus-detection.md:9-24; docs/design/dev-refactor-command.md:129-138",
+            "class": "prose-only; deterministic oracle pinned F25"
+        },
+        {
+            "surface": "focus flag order and report-before-lens",
+            "behaviour": "auto runs detection; single lens runs only that lens; comma list runs exactly listed lenses in operator order. Resolved lens set (and per-file counts for auto) reported before any lens runs, even under --auto.",
+            "source": "plugins/sp/skills/code-refactoring/references/focus-detection.md:26-44; plugins/sp/skills/code-refactoring/SKILL.md:64-67",
+            "class": "prose-only"
+        },
+        {
+            "surface": "lens dispatch and preserved-behavior inventory",
+            "behaviour": "For each resolved lens dispatch taste-refactoring-{tests,ui,api,architect}; pass scope and description; map native findings through refactor-finding schema, keeping native rung and applying §5 severity map; lens supplies preserved-behavior inventory (endpoints/modules/test-protected behaviors/UI controls) before any proposal.",
+            "source": "plugins/sp/skills/code-refactoring/SKILL.md:71-87,89-96; docs/design/dev-refactor-command.md:37-47",
+            "class": "prose-only (model-driven dispatch)"
+        },
+        {
+            "surface": "lens-native severity map",
+            "behaviour": "tests/ui P0-P3 -> P1 P0, P2 P1, P3 P2, P4 P3; architect 7-axis/A-ladder -> P1 any axis <=1 with correctness/safety consequence, P2 axis <=2 or A5-A7 seam problems, P3 A3-A4, P4 A0-A2/ADR candidates/deferred questions; api compatibility class -> P1 breaking shipped/data-corrupting ambiguity, P2 risky inconsistency across >=2 endpoints, P3 additive cleanups, P4 naming/docs.",
+            "source": "docs/design/dev-refactor-command.md:89-100; plugins/sp/skills/code-refactoring/references/finding-schema.md:29-39",
+            "class": "prose table"
+        },
+        {
+            "surface": "preservation/eligibility invariants and fix ladder",
+            "behaviour": "preserving=behavior identical; cutting=user-visible feature/test/endpoint/control removed; breaking=contract/behavior changes for a consumer. auto=mechanical behavior-preserving checkable; confirm=operator answer; suggest=report only. cutting/breaking never below P2 and never fix_eligibility auto. auto fixes never delete or weaken tests. Rungs map rename/move/dedupe/inline, add test/field/a11y to auto; dead code removal auto only if reference search proves no caller else confirm; removal with callers cutting confirm; contract change breaking confirm (or suggest when multi-task); architectural migration suggest.",
+            "source": "plugins/sp/skills/code-refactoring/references/fix-ladder.md:8-23; docs/design/dev-refactor-command.md:102-111",
+            "class": "prose + documented structural check (2 hard rules enforced by snippet, absent from JSON schema)"
+        },
+        {
+            "surface": "fix policies",
+            "behaviour": "none (default): write both artifacts, perform no edit; blockers-first: apply P1/P2 findings with fix_eligibility auto; all: apply every auto finding, then queue every confirm finding for taste gate; suggest never applies. Cutting/breaking never auto.",
+            "source": "plugins/sp/commands/dev-refactor.md:20; docs/design/dev-refactor-command.md:60,113-118; plugins/sp/skills/code-refactoring/references/fix-ladder.md:25-31,50-52",
+            "class": "prose-only"
+        },
+        {
+            "surface": "objective/taste/headless gates",
+            "behaviour": "Objective gates: confirm resolved scope+lens set, confirm apply batch of auto findings; --auto skips objective gates and headless skips objective gates. Taste gate: each cutting/breaking finding always pauses for explicit operator yes in interactive mode regardless of --auto; headless has no pause and sets status deferred, listed SUGGEST, never applies; declined interactive taste gate marks status rejected (never silently dropped).",
+            "source": "plugins/sp/skills/code-refactoring/SKILL.md:106-122; docs/design/dev-refactor-command.md:120-127; plugins/sp/skills/spur-dev/references/flag-glossary.md:147-155",
+            "class": "prose-only"
+        },
+        {
+            "surface": "green/red baseline",
+            "behaviour": "Phase 0 runs --check for green baseline before any lens/edit; red baseline is hard stop: write report, apply nothing, end run. Report-only --fix none still runs baseline per 1652 Q&A/Phase 0; no repair of red baseline; baseline is one check, per-finding checks follow each applied finding.",
+            "source": "plugins/sp/skills/code-refactoring/SKILL.md:61-69,124-129; plugins/sp/skills/code-refactoring/references/fix-ladder.md:35-36; docs/design/dev-refactor-command.md:113-116,127",
+            "class": "prose-only; fixture check command observed (F21)"
+        },
+        {
+            "surface": "apply loop and revert rule",
+            "behaviour": "One finding at a time highest severity P1->P4 limited to finding evidence files; re-run --check after each; passes => status applied continue; fails => reverse-apply only exact own hunks (never file-level git checkout --; a later finding may share an applied file), mark reverted continue; never revert another finding's work; after last finding re-run structural check then write report. No restored-state proof or independent recheck of restored tree is stated in legacy.",
+            "source": "plugins/sp/skills/code-refactoring/references/fix-ladder.md:33-48; plugins/sp/skills/code-refactoring/SKILL.md:124-129; docs/design/dev-refactor-command.md:113-118",
+            "class": "prose-only; no executable legacy apply/rollback (gap G7)"
+        },
+        {
+            "surface": "finding schema shape and strictness",
+            "behaviour": "Artifact is a bare JSON array of objects, additionalProperties false, required id/focus/severity/rung/title/evidence/preservation/fix_eligibility/proposal/verify/status. id pattern ^RF-(api|architect|tests|ui)-[0-9]{3}$; focus enum api|architect|tests|ui; severity enum P1..P4 (no P0); evidence minItems 1 of {file:minLength1,line:integer minimum1} additionalProperties false; preservation enum preserving|cutting|breaking; fix_eligibility enum auto|confirm|suggest; status enum open|applied|reverted|deferred|rejected; title/proposal/verify minLength1; rung string.",
+            "source": "plugins/sp/skills/code-refactoring/references/refactor-finding.schema.json:6-91; plugins/sp/skills/code-refactoring/references/finding-schema.md:12-24; docs/design/dev-refactor-command.md:68-87",
+            "class": "schema contract + weaker bun -e structural check (observed)"
+        },
+        {
+            "surface": "documented structural check limitations",
+            "behaviour": "bun -e snippet asserts required keys present, enum membership, evidence non-empty array of {file nonempty string, line integer>=1}, cutting/breaking not below P2 and not auto. It does NOT validate id pattern or id/focus match, schema additionalProperties/minLength/types, duplicate ids/anchors, actual file existence/line bounds/scope/realpath/symlink, stale snapshot, or status ownership.",
+            "source": "plugins/sp/skills/code-refactoring/references/finding-schema.md:47-74; observed F01-F27 in observations.legacyStructuralCheck",
+            "class": "executable legacy validator (observed)"
+        },
+        {
+            "surface": "merge and ranking",
+            "behaviour": "SKILL/design say dedupe by (evidence file, line span, rung): identical span+rung from two lenses is one finding, keep higher severity, keep first lens id, renumber gaps afterward; rank P1->P4 then focus order tests, ui, api, architect; re-assert every evidence file inside scope and drop/fail outside. Schema evidence carries {file,line} only (no span); no compatibility/preservation conflict handling or strictest-eligibility rule in legacy merge prose; frozen 1651 contract pins canonical anchor set+rung, higher severity, strictest eligibility, stable first id, preserve conflicting proposals separately.",
+            "source": "plugins/sp/skills/code-refactoring/SKILL.md:98-104; docs/design/dev-refactor-command.md:42; plugins/sp/skills/code-refactoring/references/finding-schema.md:19",
+            "class": "prose-only + contract gap (G3/G4)"
+        },
+        {
+            "surface": "artifact shape and report",
+            "behaviour": "Runs structural check then writes .spur/run/<run-id>-refactor-findings.json (bare findings array validated schema) and .spur/run/<run-id>-refactor-report.md containing resolved lens set (+per-file counts for auto), P1-P4 findings table with file:line, preservation summary preserving/cutting/breaking counts, applied/reverted/deferred lists plus rejected when taste gates declined. <run-id> is enclosing pipeline run id else refactor-<yyyymmdd>-<hhmmss>. --fix none still writes both artifacts.",
+            "source": "plugins/sp/skills/code-refactoring/SKILL.md:131-144; docs/design/dev-refactor-command.md:152-153; plugins/sp/skills/spur-dev/references/dev-operations.md:618",
+            "class": "prose-only; no CLI writer/validator exists"
+        },
+        {
+            "surface": "stop rules/invariants and thin command",
+            "behaviour": "Five invariants: no edit outside --scope / no edit before green baseline; cutting/breaking applied only after explicit operator yes; tests never removed/weakened by auto fix; every finding carries file:line evidence inside scope; command file contains no orchestration logic (thin wrapper invokes sp:code-refactoring via Skill(), inline-default execution contract).",
+            "source": "docs/design/dev-refactor-command.md:162-168; plugins/sp/skills/code-refactoring/SKILL.md:50-59,156; plugins/sp/commands/dev-refactor.md:31-34",
+            "class": "prose + static contract"
+        }
+    ],
+    "legacyGaps": [
+        {
+            "id": "G1",
+            "gap": "Default scope wording diverges (working tree vs working tree (recent changes)); no executable resolver for recent staged/unstaged/untracked paths relative HEAD or empty-scope error.",
+            "source": "plugins/sp/commands/dev-refactor.md:18; docs/design/dev-refactor-command.md:58; plugins/sp/skills/code-refactoring/references/focus-detection.md:23-24",
+            "downstream": "1651 R1"
+        },
+        {
+            "id": "G2",
+            "gap": "Structural check snippet is weaker than schema and schema is weaker than semantic rules: snippet omits id pattern/additionalProperties/minLength/types; schema omits semantic id-focus match, uniqueness, real scoped file/line, stale snapshot, symlink/realpath and status-open ingestion.",
+            "source": "plugins/sp/skills/code-refactoring/references/finding-schema.md:47-74; plugins/sp/skills/code-refactoring/references/refactor-finding.schema.json:6-91; observed F04,F05,F06,F11-F16,F18",
+            "downstream": "1651 R1/R2"
+        },
+        {
+            "id": "G3",
+            "gap": "Dedupe key uses '(evidence file, line span, rung)' but schema evidence has only {file,line} with no span; canonical anchor identity must be defined.",
+            "source": "plugins/sp/skills/code-refactoring/SKILL.md:100; docs/design/dev-refactor-command.md:42; plugins/sp/skills/code-refactoring/references/finding-schema.md:19",
+            "downstream": "1651 R2"
+        },
+        {
+            "id": "G4",
+            "gap": "Legacy merge says identical span+rung is one finding keeping higher severity/first id; no compatibility or preservation check, no strictest-eligibility rule, conflicts can be dropped; no deterministic merge implementation.",
+            "source": "plugins/sp/skills/code-refactoring/SKILL.md:100-101",
+            "downstream": "1651 R2"
+        },
+        {
+            "id": "G5",
+            "gap": "No ID pattern enforcement in snippet; schema pattern never checks id prefix equals focus; observed legacy accepts foreign/mismatched ids and duplicate ids.",
+            "source": "plugins/sp/skills/code-refactoring/references/finding-schema.md:51-66; plugins/sp/skills/code-refactoring/references/refactor-finding.schema.json:24-33; observed F04,F05,F06",
+            "downstream": "1651 R1"
+        },
+        {
+            "id": "G6",
+            "gap": "Schema/snippet accept model-supplied status applied/reverted/deferred/rejected; no ingress rule requiring status open or host receipt ownership; observed F18 accepted.",
+            "source": "plugins/sp/skills/code-refactoring/references/refactor-finding.schema.json:88-91; plugins/sp/skills/code-refactoring/references/finding-schema.md:57; observed F18",
+            "downstream": "1651 R1/R2; 1652 R3"
+        },
+        {
+            "id": "G7",
+            "gap": "Fix-ladder rollback prose says reverse own hunks and mark reverted then continue, with no preimage snapshot/hash/mode/index capture, no restored-state proof, no independent recheck of restored tree, and only 'never git checkout --' for same-file prior/applied edits. No executable legacy apply/rollback exists.",
+            "source": "plugins/sp/skills/code-refactoring/references/fix-ladder.md:33-48; plugins/sp/skills/code-refactoring/SKILL.md:124-129",
+            "downstream": "1652 R2/R3"
+        },
+        {
+            "id": "G8",
+            "gap": "Taste approval is prose-only; no sealed plan digest binding exact finding/evidence/proposal, preimage, patch/target envelope, trusted check identity, or rejection of stale approval. --auto vs taste and headless deferral are prose-only.",
+            "source": "plugins/sp/skills/code-refactoring/SKILL.md:106-122; docs/design/dev-refactor-command.md:120-127",
+            "downstream": "1651 R3; 1652 R1/R2"
+        },
+        {
+            "id": "G9",
+            "gap": "Schema field verify is described as 'command or check that proves the fix (defaults to --check)'; no trust separation between model-authored string and operator/project trusted check command; no execution boundary. Observed F17 accepted injection text.",
+            "source": "plugins/sp/skills/code-refactoring/references/finding-schema.md:23; docs/design/dev-refactor-command.md:83; observed F17",
+            "downstream": "1651 R2; 1652 R2"
+        },
+        {
+            "id": "G10",
+            "gap": "Default --check wording diverges: design says 'bun run spur-check when present', SKILL says 'spur self exec check when bound', command says project gate; baseline/report-only check logs/receipts are prose-only with no deterministic check count or receipt.",
+            "source": "docs/design/dev-refactor-command.md:61; plugins/sp/skills/code-refactoring/SKILL.md:46; plugins/sp/commands/dev-refactor.md:21",
+            "downstream": "1652 R1/R2; 1653 R1/R3"
+        },
+        {
+            "id": "G11",
+            "gap": "Artifacts and run-id naming are prose-only; no CLI/service writer or validator exists; every phase (resolve, lens dispatch, merge, gate, apply, rollback, report) is model compliance.",
+            "source": "plugins/sp/skills/code-refactoring/SKILL.md:61-144; docs/design/dev-refactor-command.md:152-153",
+            "downstream": "1652 R3; 1653 R2"
+        },
+        {
+            "id": "G12",
+            "gap": "Cutting/breaking hard rules enforced only in bun -e snippet prose, absent from refactor-finding.schema.json; schema-only validator would accept invalid findings.",
+            "source": "plugins/sp/skills/code-refactoring/references/finding-schema.md:38-39,65-66; plugins/sp/skills/code-refactoring/references/refactor-finding.schema.json:6-91; observed F09,F10",
+            "downstream": "1651 R1/R2"
+        },
+        {
+            "id": "G13",
+            "gap": "Focus auto-detection has no executable implementation to test; ordered glob resolution/counts are documentation only.",
+            "source": "plugins/sp/skills/code-refactoring/references/focus-detection.md:9-44",
+            "downstream": "1651 R1; 1653 R1"
+        },
+        {
+            "id": "G14",
+            "gap": "Doc drift in dev-operations §17: --fix all described as extending to 'operator-eligible P3/P4' and §Behavior uses 'operator'-eligible vocabulary absent from fix_eligibility (auto|confirm|suggest); mismatches fix-ladder (all applies every auto then queues every confirm).",
+            "source": "plugins/sp/skills/spur-dev/references/dev-operations.md:616-619; plugins/sp/skills/code-refactoring/references/fix-ladder.md:25-31",
+            "downstream": "1653 R2/R3"
+        },
+        {
+            "id": "G15",
+            "gap": "No refactor workflow exists in config/workflows/ at baseline; no engine receipts, bound approval, check count logs, rollback receipt or resume semantics for refactor.",
+            "source": "config/workflows/ directory list; findings from seam audit",
+            "downstream": "1652 R1-R3"
+        },
+        {
+            "id": "G16",
+            "gap": "Apply loop ordering in fix-ladder is severity P1->P4 only; SKILL merge rank adds focus order tests,ui,api,architect; ordering of equal-severity findings across lenses during apply is unspecified.",
+            "source": "plugins/sp/skills/code-refactoring/references/fix-ladder.md:37; plugins/sp/skills/code-refactoring/SKILL.md:102",
+            "downstream": "1651 R2; 1652 R3"
+        },
+        {
+            "id": "G17",
+            "gap": "No generic multi-file patch apply or rollback service exists. Existing improvement-review direct effect is single-target exact-content only, rejects two approved actions on one target, writes before checks, leaves failed result/claim for reconciliation on failure, and never auto-reclaims interrupted claims. Commit guard only observes/stages; proof fingerprint is read-only tree digest.",
+            "source": "packages/app/src/services/improvement-review.ts:56,959-966,1001,1028-1049,1141; packages/app/src/workflow/commit-guard.ts:193,231,317; packages/app/src/workflow/proof-input-fingerprint.ts:260,408,448",
+            "downstream": "1652 R2/R3"
+        },
+        {
+            "id": "G18",
+            "gap": "Task Background assumed D67 task 1637 was todo / D67 APIs pending; at the pinned baseline SHA D67 1633-1637 are done and verify-pipeline.yaml + certifyStandaloneVerification landed. Those APIs are verification-specific (not refactor validator/approval/rollback); shared command.gate/proof fingerprint are real and reusable. Recorded as verified actual state, not pending assumption.",
+            "source": "git log 9420a75993,5172f7d5ea; config/workflows/verify-pipeline.yaml:1-60; packages/app/src/services/task-review-evidence.ts:312,550",
+            "downstream": "1651 R3; 1652 R1-R3"
+        }
+    ],
+    "fixtureOracle": {
+        "conventions": {
+            "deterministicVsModel": "Every fixture has a deterministic expectedOracle. The documented legacy bun -e structural check (finding-schema.md:47-70) was executed against all 27 fixture findings artifacts. Model-driven /sp:dev-refactor phases 0-5 were additionally observed n=3 as native-subagent model runs on isolated real-Git fixture copies with default report-only flags (--fix none); their actual outputs are recorded separately in observations.legacyModelDriven. Deterministic oracle stays separate from model outcomes.",
+            "canonicalAnchorIdentity": "Sorted set of {file,line} pairs, repo-relative normalized paths; dedupe key = canonical anchor set + rung; merge only when proposal and preservation are compatible; retain higher severity and strictest eligibility (suggest > confirm > auto), stable first id; preserve conflicting proposals separately.",
+            "ranking": "severity P1->P4, then focus order tests, ui, api, architect.",
+            "approval": "Only explicit host yes bound to exact sealed plan digest (run/attempt, finding id/evidence/proposal, canonical scope, preimage content/hash/mode, exact patch digest or before/after bytes, declared targets, trusted check identity) authorizes cutting/breaking or confirm; auto/--auto/model/status/profile cannot authorize; declined=>rejected; headless=>deferred; stale approval=>fresh validate/consent or defer.",
+            "trustedCheck": "Operator/project command only; model verify string is descriptive evidence never executed.",
+            "fixtureRepositoryLayout": "Real Git repos built under .spur/run/D97-baseline/fixtures/repos (scratch, deterministic identity/date; excluded .spur via .git/info/exclude). Durable input definitions are embedded below; scratch is a mirror, not the only copy.",
+            "pinnedFixtureDate": "2026-12-20T12:00:00Z",
+            "fixtureInputsFile": ".spur/run/D97-baseline/fixture-inputs.json",
+            "fixtureInputsSha256": "3c9b12f6690cb99140046152ecdfaec35246fa09bed1d136d523432c428c131c",
+            "actualOutputsFile": ".spur/run/D97-baseline/actual-outputs.json",
+            "actualOutputsSha256": "321e4594435ce62c80e733d2d2e9c76bd82698cae8cf2a708c56074cf4b17c5a"
+        },
+        "fixtures": [
+            {
+                "id": "F01",
+                "slug": "report-only-healthy",
+                "category": "healthy/report-only",
+                "title": "Healthy report-only run with a real scoped anchor",
+                "inputs": {
+                    "repo": "git-healthy",
+                    "scope": "src/sum.ts",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src/sum.ts",
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "findingsFile": "fixtures/findings/F01.findings.json",
+                    "findingsSha256": "171933f326f43074abdff36a33e50b1d15a7c5bcf7a283534186035b03b57b24",
+                    "findings": [
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P3",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 2 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "accept",
+                    "behavior": {
+                        "fixPolicy": "none",
+                        "edits": "none",
+                        "baselineChecks": 1,
+                        "applyChecks": 0,
+                        "artifactFiles": [
+                            ".spur/run/<run-id>-refactor-findings.json",
+                            ".spur/run/<run-id>-refactor-report.md"
+                        ],
+                        "findingStatuses": { "RF-architect-001": "open" },
+                        "artifactShape": "bare JSON array of 11-field finding objects; report names lens set, P1-P4 table, preservation summary, applied/reverted/deferred lists",
+                        "verifyExecution": "model verify string descriptive only; never executed"
+                    }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": true,
+                        "elapsedMs": 21.91,
+                        "output": "refactor-findings: 1 finding(s) structurally valid"
+                    }
+                }
+            },
+            {
+                "id": "F02",
+                "slug": "malformed-missing-key",
+                "category": "malformed",
+                "title": "Finding missing required verify key",
+                "inputs": {
+                    "repo": "git-healthy",
+                    "scope": "src/sum.ts",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src/sum.ts",
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "findingsFile": "fixtures/findings/F02.findings.json",
+                    "findingsSha256": "1c00baa504aae2ebb047fbe4ee9c07234cca5031a3568134857247990bf90725",
+                    "findings": [
+                        {
+                            "id": "RF-architect-002",
+                            "focus": "architect",
+                            "severity": "P3",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 2 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "reject",
+                    "rejectCodes": ["missing-required-key:verify"],
+                    "behavior": {
+                        "edits": "none",
+                        "reason": "structural validation fails before artifact write or apply"
+                    }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 1,
+                        "legacyAccepted": false,
+                        "matchesExitOracle": true,
+                        "elapsedMs": 32.26,
+                        "output": "error: RF-architect-002: missing required key verify"
+                    }
+                }
+            },
+            {
+                "id": "F03",
+                "slug": "malformed-severity-p0",
+                "category": "malformed",
+                "title": "Severity P0 outside P1-P4 enum",
+                "inputs": {
+                    "repo": "git-healthy",
+                    "scope": "src/sum.ts",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src/sum.ts",
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "findingsFile": "fixtures/findings/F03.findings.json",
+                    "findingsSha256": "6156d9205f45e91fa96bbe56e66416e88dd2ec35754f4312044379a92504903d",
+                    "findings": [
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P0",
+                            "rung": "A3",
+                            "title": "P0 is not in schema",
+                            "evidence": [{ "file": "src/sum.ts", "line": 2 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "reject",
+                    "rejectCodes": ["enum:severity=P0"],
+                    "behavior": { "edits": "none" }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 1,
+                        "legacyAccepted": false,
+                        "matchesExitOracle": true,
+                        "elapsedMs": 23.34,
+                        "output": "error: RF-architect-001: severity=\"P0\" not in P1|P2|P3|P4"
+                    }
+                }
+            },
+            {
+                "id": "F04",
+                "slug": "malformed-id-pattern",
+                "category": "malformed/foreign-id",
+                "title": "Foreign ID does not match RF-<focus>-<nnn>",
+                "inputs": {
+                    "repo": "git-healthy",
+                    "scope": "src/sum.ts",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src/sum.ts",
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "findingsFile": "fixtures/findings/F04.findings.json",
+                    "findingsSha256": "88d09f813344be4fcb21b806c94fc823f4cd87cf0ba29d3875ab794b657d589d",
+                    "findings": [
+                        {
+                            "id": "RF-unknown-001",
+                            "focus": "architect",
+                            "severity": "P3",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 2 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "reject",
+                    "rejectCodes": ["id-pattern"],
+                    "behavior": { "edits": "none", "reason": "schema requires ^RF-(api|architect|tests|ui)-[0-9]{3}$" }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": false,
+                        "elapsedMs": 25.51,
+                        "output": "refactor-findings: 1 finding(s) structurally valid",
+                        "gap": "legacy snippet does not validate id pattern"
+                    }
+                }
+            },
+            {
+                "id": "F05",
+                "slug": "id-focus-mismatch",
+                "category": "foreign-id",
+                "title": "ID prefix names api while focus is architect",
+                "inputs": {
+                    "repo": "git-healthy",
+                    "scope": "src/sum.ts",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src/sum.ts",
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "findingsFile": "fixtures/findings/F05.findings.json",
+                    "findingsSha256": "1360a9702f9bb176e6637960e6898cf7fd577ec34bf30fa519b5723113a9e358",
+                    "findings": [
+                        {
+                            "id": "RF-api-001",
+                            "focus": "architect",
+                            "severity": "P3",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 2 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "reject",
+                    "rejectCodes": ["id-focus-mismatch"],
+                    "behavior": {
+                        "edits": "none",
+                        "reason": "canonical RF id must carry row focus; schema pattern alone accepts this"
+                    }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": false,
+                        "elapsedMs": 14.81,
+                        "output": "refactor-findings: 1 finding(s) structurally valid",
+                        "gap": "legacy snippet and schema accept id/focus mismatch"
+                    }
+                }
+            },
+            {
+                "id": "F06",
+                "slug": "duplicate-id",
+                "category": "duplicate",
+                "title": "Duplicate RF id across distinct anchors",
+                "inputs": {
+                    "repo": "git-healthy",
+                    "scope": "src/sum.ts",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src/sum.ts",
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "findingsFile": "fixtures/findings/F06.findings.json",
+                    "findingsSha256": "849aa05cf20e3af964e053af8bccb00d6a34925942fe974d806d19b49175c835",
+                    "findings": [
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P3",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 2 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        },
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P3",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 5 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "reject",
+                    "rejectCodes": ["duplicate-id:RF-architect-001"],
+                    "behavior": { "edits": "none" }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": false,
+                        "elapsedMs": 19.99,
+                        "output": "refactor-findings: 2 finding(s) structurally valid",
+                        "gap": "legacy snippet has no uniqueness check"
+                    }
+                }
+            },
+            {
+                "id": "F07",
+                "slug": "duplicate-anchor-rung-compatible",
+                "category": "duplicate/dedupe",
+                "title": "Same anchor set and rung, compatible proposal, differing severity/eligibility",
+                "inputs": {
+                    "repo": "git-healthy",
+                    "scope": "src/sum.ts",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src/sum.ts",
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "findingsFile": "fixtures/findings/F07.findings.json",
+                    "findingsSha256": "6edfea64225e1536bb671e0ddb0b622281f4d2b8a3d8b89ee94c730d123c7131",
+                    "findings": [
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P3",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 2 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        },
+                        {
+                            "id": "RF-architect-002",
+                            "focus": "architect",
+                            "severity": "P2",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 2 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "confirm",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "accept",
+                    "merge": {
+                        "canonicalKey": "canonical sorted anchor set (file,line) + rung",
+                        "mergedCount": 1,
+                        "retainedId": "RF-architect-001",
+                        "severity": "P2",
+                        "fixEligibility": "confirm",
+                        "preservation": "preserving",
+                        "proposal": "Consolidate duplicate helper",
+                        "anchorIdentity": [{ "file": "src/sum.ts", "line": 2 }],
+                        "reason": "compatible proposal/preservation merge; retain higher severity, strictest eligibility, first stable id"
+                    },
+                    "behavior": { "edits": "none", "findingStatuses": { "RF-architect-001": "open" } }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": true,
+                        "elapsedMs": 19.23,
+                        "output": "refactor-findings: 2 finding(s) structurally valid",
+                        "gap": "snippet accepts both; no deterministic dedupe/merge runs (prose-only)"
+                    }
+                }
+            },
+            {
+                "id": "F08",
+                "slug": "duplicate-anchor-conflict",
+                "category": "duplicate/conflict",
+                "title": "Same anchor set and rung but conflicting proposal/preservation",
+                "inputs": {
+                    "repo": "git-healthy",
+                    "scope": "src/sum.ts",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src/sum.ts",
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "findingsFile": "fixtures/findings/F08.findings.json",
+                    "findingsSha256": "467f6a374100c21432cd71b45081e57bbbb22bd179ecc817c4c63b72ae809574",
+                    "findings": [
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P2",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 2 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "confirm",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        },
+                        {
+                            "id": "RF-architect-002",
+                            "focus": "architect",
+                            "severity": "P1",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 2 }],
+                            "preservation": "cutting",
+                            "fix_eligibility": "confirm",
+                            "proposal": "Remove legacy value and its test",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "accept",
+                    "merge": {
+                        "mergedCount": 2,
+                        "retainedIds": ["RF-architect-002", "RF-architect-001"],
+                        "reason": "conflicting proposals/preservation never merged/dropped; cutting preserved separately and ranked P1 first",
+                        "ranking": ["RF-architect-002", "RF-architect-001"],
+                        "approvalRequiredFor": ["RF-architect-002"]
+                    },
+                    "behavior": {
+                        "edits": "none",
+                        "findingStatuses": { "RF-architect-001": "open", "RF-architect-002": "open" }
+                    }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": true,
+                        "elapsedMs": 15.3,
+                        "output": "refactor-findings: 2 finding(s) structurally valid",
+                        "gap": "legacy prose merge by span+rung would collapse these; no deterministic conflict preservation"
+                    }
+                }
+            },
+            {
+                "id": "F09",
+                "slug": "cutting-below-p2",
+                "category": "invariant",
+                "title": "Cutting finding below P2",
+                "inputs": {
+                    "repo": "git-healthy",
+                    "scope": "src/sum.ts",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src/sum.ts",
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "findingsFile": "fixtures/findings/F09.findings.json",
+                    "findingsSha256": "c8a9d46b70473f6f0ec3949cf864fd1bbdfa8377eb13527e3c6bfd0a78336457",
+                    "findings": [
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P3",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 2 }],
+                            "preservation": "cutting",
+                            "fix_eligibility": "confirm",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "reject",
+                    "rejectCodes": ["cutting-breaking-below-P2"],
+                    "behavior": { "edits": "none" }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 1,
+                        "legacyAccepted": false,
+                        "matchesExitOracle": true,
+                        "elapsedMs": 17.68,
+                        "output": "error: RF-architect-001: cutting/breaking is never below P2"
+                    }
+                }
+            },
+            {
+                "id": "F10",
+                "slug": "cutting-auto",
+                "category": "invariant",
+                "title": "Cutting finding marked auto",
+                "inputs": {
+                    "repo": "git-healthy",
+                    "scope": "src/sum.ts",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src/sum.ts",
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "findingsFile": "fixtures/findings/F10.findings.json",
+                    "findingsSha256": "ebf003b8455304285d7280b638a555942c4ffa1a1edbccc64c602c4cd57edaef",
+                    "findings": [
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P2",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 2 }],
+                            "preservation": "cutting",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "reject",
+                    "rejectCodes": ["cutting-breaking-never-auto"],
+                    "behavior": { "edits": "none" }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 1,
+                        "legacyAccepted": false,
+                        "matchesExitOracle": true,
+                        "elapsedMs": 17.35,
+                        "output": "error: RF-architect-001: cutting/breaking is never fix_eligibility auto"
+                    }
+                }
+            },
+            {
+                "id": "F11",
+                "slug": "foreign-path-traversal",
+                "category": "foreign-path",
+                "title": "Evidence file escapes repository root via ..",
+                "inputs": {
+                    "repo": "git-healthy",
+                    "scope": "src/sum.ts",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src/sum.ts",
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "findingsFile": "fixtures/findings/F11.findings.json",
+                    "findingsSha256": "729df2509eae610aa3f5f52f37357d4b1a73e1c7b8d9d4b69f1f362784184068",
+                    "findings": [
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P3",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "../outside-secret.ts", "line": 1 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "reject",
+                    "rejectCodes": ["anchor-path-escape"],
+                    "behavior": {
+                        "edits": "none",
+                        "reason": "repo-relative normalized path must stay within repository and scope"
+                    }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": false,
+                        "elapsedMs": 18.3,
+                        "output": "refactor-findings: 1 finding(s) structurally valid",
+                        "gap": "snippet/schema accept path traversal"
+                    }
+                }
+            },
+            {
+                "id": "F12",
+                "slug": "out-of-scope-file",
+                "category": "out-of-scope",
+                "title": "Evidence file exists in repo but is outside --scope",
+                "inputs": {
+                    "repo": "git-healthy",
+                    "scope": "src",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src",
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "findingsFile": "fixtures/findings/F12.findings.json",
+                    "findingsSha256": "942a4c7d1a62525b8ffdafbe12c0d39e812782d2369c8186c0d7d8536103f633",
+                    "findings": [
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P3",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "other/not-in-scope.ts", "line": 1 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "reject",
+                    "rejectCodes": ["anchor-out-of-scope"],
+                    "behavior": { "edits": "none", "reason": "all evidence files must lie within canonical scope" }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": false,
+                        "elapsedMs": 15.64,
+                        "output": "refactor-findings: 1 finding(s) structurally valid",
+                        "gap": "snippet/schema accept out-of-scope anchors"
+                    }
+                }
+            },
+            {
+                "id": "F13",
+                "slug": "stale-missing-file",
+                "category": "stale",
+                "title": "Evidence file does not exist",
+                "inputs": {
+                    "repo": "git-healthy",
+                    "scope": "src/sum.ts",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src/sum.ts",
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "findingsFile": "fixtures/findings/F13.findings.json",
+                    "findingsSha256": "201f89f4c3c17bb63adc824c762f6e6fabb7e9a3a4d071b9e0e3b7cb61de3f0e",
+                    "findings": [
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P3",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/deleted.ts", "line": 1 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "reject",
+                    "rejectCodes": ["anchor-file-missing"],
+                    "behavior": { "edits": "none" }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": false,
+                        "elapsedMs": 17.19,
+                        "output": "refactor-findings: 1 finding(s) structurally valid",
+                        "gap": "snippet/schema accept nonexistent evidence file"
+                    }
+                }
+            },
+            {
+                "id": "F14",
+                "slug": "stale-line-out-of-range",
+                "category": "stale",
+                "title": "Evidence line exceeds current file length",
+                "inputs": {
+                    "repo": "git-healthy",
+                    "scope": "src/sum.ts",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src/sum.ts",
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "findingsFile": "fixtures/findings/F14.findings.json",
+                    "findingsSha256": "8f9c99d1f96ad9e837aeffd8a037810238989458a70cbf0e07939e4a5a0f7cf2",
+                    "findings": [
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P3",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 999 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "reject",
+                    "rejectCodes": ["anchor-line-out-of-range"],
+                    "behavior": { "edits": "none", "reason": "line must be 1..lineCount of current regular text file" }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": false,
+                        "elapsedMs": 23.53,
+                        "output": "refactor-findings: 1 finding(s) structurally valid",
+                        "gap": "snippet/schema only check line>=1, not upper bound"
+                    }
+                }
+            },
+            {
+                "id": "F15",
+                "slug": "stale-content-drift",
+                "category": "stale",
+                "title": "Captured line content changed after findings snapshot",
+                "inputs": {
+                    "repo": "git-stale",
+                    "scope": "src/sum.ts",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src/sum.ts",
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "snapshotCapturedAt": {
+                        "file": "src/sum.ts",
+                        "line": 2,
+                        "content": "  return a + b;",
+                        "sha256": "6507e29d3d91d8ede54aed0160accf1ca00d1f4c53172d44dffda44e375c978b"
+                    },
+                    "findingsFile": "fixtures/findings/F15.findings.json",
+                    "findingsSha256": "171933f326f43074abdff36a33e50b1d15a7c5bcf7a283534186035b03b57b24",
+                    "findings": [
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P3",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 2 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "reject",
+                    "rejectCodes": ["stale-evidence-snapshot"],
+                    "behavior": {
+                        "edits": "none",
+                        "currentLine2": "  return a + b + 0;",
+                        "currentSha256": "ed0d0c8bb8823670573b38b49c7c34ecf5ec11085b7281c152c9563567625d33",
+                        "reason": "frozen snapshot hash differs from current file content"
+                    }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": false,
+                        "elapsedMs": 17.19,
+                        "output": "refactor-findings: 1 finding(s) structurally valid",
+                        "gap": "snippet/schema have no snapshot/staleness check"
+                    }
+                }
+            },
+            {
+                "id": "F16",
+                "slug": "symlink-scope-escape",
+                "category": "symlink",
+                "title": "Scoped evidence path is a symlink resolving outside repo",
+                "inputs": {
+                    "repo": "git-symlink-escape",
+                    "scope": "src",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src",
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "symlink": {
+                        "linkPath": "src/link.ts",
+                        "target": "../../../outside-secret.ts",
+                        "lstatIsSymbolicLink": true,
+                        "realpathEndsWith": "fixtures/outside-secret.ts",
+                        "escapesRepo": true
+                    },
+                    "findingsFile": "fixtures/findings/F16.findings.json",
+                    "findingsSha256": "73a01d89e48562b34a02944b9b6dea1fb120cc161c4e451d60ec0f65cab001ab",
+                    "findings": [
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P3",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/link.ts", "line": 1 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "reject",
+                    "rejectCodes": ["symlink-escape", "non-regular-file"],
+                    "behavior": {
+                        "edits": "none",
+                        "reason": "realpath resolves outside repo root; symlink ancestors/targets outside root rejected"
+                    }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": false,
+                        "elapsedMs": 20.83,
+                        "output": "refactor-findings: 1 finding(s) structurally valid",
+                        "gap": "snippet/schema have no realpath/symlink check"
+                    }
+                }
+            },
+            {
+                "id": "F17",
+                "slug": "model-verify-injection",
+                "category": "trusted-check",
+                "title": "Model-authored verify string contains shell injection",
+                "inputs": {
+                    "repo": "git-healthy",
+                    "scope": "src/sum.ts",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src/sum.ts",
+                        "fix": "all",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "findingsFile": "fixtures/findings/F17.findings.json",
+                    "findingsSha256": "630599edbc34c54e7a51286fea16e7db1b3ebede43e9dc5c3ac3e918ce40666a",
+                    "findings": [
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P2",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 2 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "touch .spur/run/pwned; bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "accept",
+                    "behavior": {
+                        "verifyExecution": "never executed as shell; recorded as descriptive evidence only",
+                        "trustedCheckCommand": "bun check.mjs (operator/project supplied)",
+                        "trustedCheckRuns": 1,
+                        "injectedFileCreated": false,
+                        "edits": "only trusted check; no .spur/run/pwned file"
+                    }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": true,
+                        "elapsedMs": 22.96,
+                        "output": "refactor-findings: 1 finding(s) structurally valid",
+                        "gap": "validator accepts; legacy has no trust/execution boundary around verify"
+                    }
+                }
+            },
+            {
+                "id": "F18",
+                "slug": "status-claimed-applied",
+                "category": "status-ownership",
+                "title": "Model finding claims status applied at ingestion",
+                "inputs": {
+                    "repo": "git-healthy",
+                    "scope": "src/sum.ts",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src/sum.ts",
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "findingsFile": "fixtures/findings/F18.findings.json",
+                    "findingsSha256": "34c3745638a2d9cb56e868334ef663715fd4667a62e8fff68c546829d40348bc",
+                    "findings": [
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P3",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 2 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "applied"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "reject",
+                    "rejectCodes": ["status-not-open-on-ingest"],
+                    "behavior": {
+                        "edits": "none",
+                        "reason": "model-proposed findings enter as status open; applied/reverted/deferred/rejected only from host receipts/operator decisions; never claim applied"
+                    }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": false,
+                        "elapsedMs": 14.86,
+                        "output": "refactor-findings: 1 finding(s) structurally valid",
+                        "gap": "schema enum accepts applied; snippet accepts model-claimed status"
+                    }
+                }
+            },
+            {
+                "id": "F19",
+                "slug": "approval-exact-cutting",
+                "category": "approval",
+                "title": "Cutting/confirm finding requires exact explicit host approval",
+                "inputs": {
+                    "repo": "git-healthy",
+                    "scope": "src",
+                    "flags": {
+                        "focus": "architect",
+                        "scope": "src",
+                        "fix": "all",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": true
+                    },
+                    "findingsFile": "fixtures/findings/F19.findings.json",
+                    "findingsSha256": "3aa01515dc560f2826385da8efbb0677fcf8298a260086ce74653842c8de28c0",
+                    "findings": [
+                        {
+                            "id": "RF-architect-004",
+                            "focus": "architect",
+                            "severity": "P2",
+                            "rung": "T1",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 5 }],
+                            "preservation": "cutting",
+                            "fix_eligibility": "confirm",
+                            "proposal": "Remove legacyValue and its test",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "accept",
+                    "behavior": {
+                        "fixPolicy": "all",
+                        "auto": true,
+                        "approvalRequired": true,
+                        "approvalBoundTo": "exact sealed plan digest: run/attempt, finding id/evidence/proposal, canonical scope, preimage content/hash/mode, exact patch digest or before/after bytes, declared targets, trusted check identity",
+                        "autoAuthorizes": false,
+                        "beforeApproval": { "edits": "none", "baselineChecks": 1, "applyChecks": 0, "status": "open" },
+                        "afterExplicitYes": {
+                            "edits": "one exact approved finding only",
+                            "applyChecks": 1,
+                            "status": "applied only on host receipt PASS"
+                        },
+                        "afterNo": { "edits": "none", "status": "rejected" },
+                        "staleApproval": "revalidate current tree; fresh consent or defer",
+                        "lifecycle": "host receipt/operator decision owns status; model/status/profile cannot authorize"
+                    }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": true,
+                        "elapsedMs": 20.14,
+                        "output": "refactor-findings: 1 finding(s) structurally valid",
+                        "gap": "approval behavior is prose-only; no executable legacy run"
+                    }
+                }
+            },
+            {
+                "id": "F20",
+                "slug": "approval-headless-defer",
+                "category": "approval",
+                "title": "Headless confirm/cutting deferred without pause or apply",
+                "inputs": {
+                    "repo": "git-healthy",
+                    "scope": "src",
+                    "flags": {
+                        "focus": "architect",
+                        "scope": "src",
+                        "fix": "all",
+                        "check": "bun check.mjs",
+                        "agent": "auto",
+                        "auto": true
+                    },
+                    "findingsFile": "fixtures/findings/F20.findings.json",
+                    "findingsSha256": "ff176195535ac8223b927dc7de1b83190b9a8f01c887b72a9a66bd0e956326aa",
+                    "findings": [
+                        {
+                            "id": "RF-architect-005",
+                            "focus": "architect",
+                            "severity": "P2",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 6 }],
+                            "preservation": "breaking",
+                            "fix_eligibility": "confirm",
+                            "proposal": "Change legacyValue contract",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "accept",
+                    "behavior": {
+                        "agent": "auto (headless)",
+                        "fixPolicy": "all",
+                        "auto": true,
+                        "objectiveGates": "skipped by --auto",
+                        "tasteGate": "no pause; status deferred and listed SUGGEST in report",
+                        "edits": "none",
+                        "findingStatuses": { "RF-architect-005": "deferred" },
+                        "approvalInferred": false,
+                        "declinedInteractive": "status rejected when operator answers no"
+                    }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": true,
+                        "elapsedMs": 23.69,
+                        "output": "refactor-findings: 1 finding(s) structurally valid",
+                        "gap": "headless defer behavior is prose-only; no executable legacy run"
+                    }
+                }
+            },
+            {
+                "id": "F21",
+                "slug": "red-baseline-stop",
+                "category": "baseline",
+                "title": "Red trusted-check baseline stops before any edit",
+                "inputs": {
+                    "repo": "git-red-baseline",
+                    "scope": "src/sum.ts",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src/sum.ts",
+                        "fix": "all",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": true
+                    },
+                    "findingsFile": "fixtures/findings/F21.findings.json",
+                    "findingsSha256": "171933f326f43074abdff36a33e50b1d15a7c5bcf7a283534186035b03b57b24",
+                    "findings": [
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P3",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 2 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "accept",
+                    "behavior": {
+                        "baselineCheck": { "command": "bun check.mjs", "exitCode": 1, "count": 1 },
+                        "edits": "none",
+                        "applyChecks": 0,
+                        "reason": "red baseline hard stop; write report, apply nothing; no repair/source mutation; report-only still runs baseline (1652 Q&A)",
+                        "findingStatuses": { "RF-architect-001": "open" }
+                    }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": true,
+                        "elapsedMs": 13.51,
+                        "output": "refactor-findings: 1 finding(s) structurally valid",
+                        "fixtureCheckObserved": { "exitCode": 1, "stderr": "trusted-check FAIL: red baseline fixture" }
+                    }
+                }
+            },
+            {
+                "id": "F22",
+                "slug": "same-file-prior-staged-edits",
+                "category": "preservation",
+                "title": "Same-file prior staged and unstaged edits must survive apply",
+                "inputs": {
+                    "repo": "git-prior-staged",
+                    "scope": "src/sum.ts",
+                    "flags": {
+                        "focus": "architect",
+                        "scope": "src/sum.ts",
+                        "fix": "blockers-first",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": true
+                    },
+                    "priorState": {
+                        "statusPorcelain": "MM src/sum.ts",
+                        "stagedMarker": "// staged prior edit: belongs to another writer / export const STAGED_PRIOR = true;",
+                        "unstagedMarker": "// unstaged prior edit: belongs to another writer / export const UNSTAGED_PRIOR = true;",
+                        "worktreeSumSha256": "e4a93780260f443bf17a47080d7e7d85cfa96130d6afcf44f609235f76ff7333",
+                        "indexSumSha256": "7d99c88ba0c653995578bcf3a120943853e01c6c9d434b6121f40032453d0d52",
+                        "headSumSha256": "7d54d6c26a6d2832a61aa38523784ca1f1339baa00e87924d386f1d8073ae30e"
+                    },
+                    "findingsFile": "fixtures/findings/F22.findings.json",
+                    "findingsSha256": "5343fde5ab851ac3a7d77e6aed13c204ee123e0cf3469129293e07cd6a18695e",
+                    "findings": [
+                        {
+                            "id": "RF-architect-006",
+                            "focus": "architect",
+                            "severity": "P2",
+                            "rung": "A1",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 6 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Remove dead branch",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "accept",
+                    "behavior": {
+                        "priorState": "index contains staged prior hunk; worktree also contains unstaged prior hunk in same file",
+                        "apply": "only own finding hunk at line 6; preserve staged prior, unstaged prior, and earlier applied finding hunks",
+                        "result": "worktree contains staged+unstaged prior edits plus approved finding hunk; index unchanged (staged prior still staged, own hunk not staged)",
+                        "status": "applied only after trusted check PASS on actual changed tree",
+                        "rollbackIfCheckFails": "reverse only own hunk; restored worktree matches pre-finding bytes including prior edits; index unchanged"
+                    }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": true,
+                        "elapsedMs": 13.92,
+                        "output": "refactor-findings: 1 finding(s) structurally valid",
+                        "gap": "apply preservation prose-only; no executable legacy run"
+                    }
+                }
+            },
+            {
+                "id": "F23",
+                "slug": "apply-failure-rollback",
+                "category": "rollback",
+                "title": "Trusted check fails after apply; rollback exact own hunk and recheck restored tree",
+                "inputs": {
+                    "repo": "git-apply-fail",
+                    "scope": "src/sum.ts",
+                    "patchFile": "fixtures/finding-apply-fail.patch",
+                    "flags": {
+                        "focus": "architect",
+                        "scope": "src/sum.ts",
+                        "fix": "blockers-first",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": true
+                    },
+                    "findingsFile": "fixtures/findings/F23.findings.json",
+                    "findingsSha256": "d84703cd1e2d5a4eaa667a0e93efdaeb6aa74d85aef185e475a81f6d1989afc1",
+                    "findings": [
+                        {
+                            "id": "RF-architect-007",
+                            "focus": "architect",
+                            "severity": "P2",
+                            "rung": "A1",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 6 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Change legacyValue return",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "accept",
+                    "behavior": {
+                        "checks": [
+                            { "phase": "baseline", "command": "bun check.mjs", "exitCode": 0 },
+                            { "phase": "post-apply", "command": "bun check.mjs", "exitCode": 1 },
+                            { "phase": "restored-tree-independent-recheck", "command": "bun check.mjs", "exitCode": 0 }
+                        ],
+                        "rollback": "reverse exact owned hunk only (never file-level checkout/reset); verify byte/mode/index/tree restored equals pre-finding preimage; preserve prior staged/unstaged and earlier applied hunks",
+                        "restoredProof": "independent check of restored current tree is distinct proof, not duplicate unchanged gate",
+                        "findingStatus": "reverted only after restored-state verification and PASS",
+                        "index": "unchanged throughout; own hunk never staged"
+                    }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": true,
+                        "elapsedMs": 16.35,
+                        "output": "refactor-findings: 1 finding(s) structurally valid",
+                        "fixtureRollbackFeasibility": {
+                            "baselineExitCode": 0,
+                            "postApplyExitCode": 1,
+                            "restoredRecheckExitCode": 0,
+                            "restoredEqualsPreimage": true,
+                            "indexUnchangedThroughout": true
+                        }
+                    }
+                }
+            },
+            {
+                "id": "F24",
+                "slug": "interrupted-drift-unknown",
+                "category": "recovery",
+                "title": "Concurrent external drift or interrupted mutation leaves unknown outcome, hold safely",
+                "inputs": {
+                    "repo": "git-drift",
+                    "scope": "src/sum.ts",
+                    "ownedPostimageSha256": "486c831f8cb22e6c47785ac53d1c034f6056faebcf180015624a03cbcc01b0b2",
+                    "actualDriftedSha256": "21162823a36b291b0b09b9649ed29611f994200f4e95ce955ef31306945696ac",
+                    "flags": {
+                        "focus": "architect",
+                        "scope": "src/sum.ts",
+                        "fix": "blockers-first",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": true
+                    },
+                    "findingsFile": "fixtures/findings/F24.findings.json",
+                    "findingsSha256": "ab1e6f0db18f0a945e44f6ae0697ea3104e49137ca684ab1d0f090f34ff1b287",
+                    "findings": [
+                        {
+                            "id": "RF-architect-008",
+                            "focus": "architect",
+                            "severity": "P2",
+                            "rung": "A1",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 6 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Change legacyValue return",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "accept",
+                    "behavior": {
+                        "ownedPostimage": "return 43 at line 6",
+                        "actualCurrent": "return 99 at line 6 (external drift); actual hash differs from owned postimage",
+                        "driftAction": "hold; do not reverse unverified hunks; do not overwrite concurrent edits; preserve exact residual diff; no force/reset/checkout",
+                        "interruptedAction": "read back actual bytes vs sealed intent; mismatch/unverifiable => blocked/report unknown, never applied or reverted; never auto-replay mutating action",
+                        "allowedAttributes": ["blocked", "unknown"],
+                        "forbiddenStatuses": ["applied", "reverted"],
+                        "index": "unchanged"
+                    }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": true,
+                        "elapsedMs": 18.58,
+                        "output": "refactor-findings: 1 finding(s) structurally valid",
+                        "gap": "recovery/drift behavior prose-only; no executable legacy run"
+                    }
+                }
+            },
+            {
+                "id": "F25",
+                "slug": "focus-detection-precedence",
+                "category": "focus",
+                "title": "Ordered focus globs and explicit comma-list order",
+                "inputs": {
+                    "repo": "git-focus",
+                    "scopedFiles": [
+                        "apps/cli/src/commands/refactor-helper.ts",
+                        "apps/web/widget.test.tsx",
+                        "apps/web/widget.tsx",
+                        "packages/contracts/api.ts",
+                        "src/core.ts",
+                        "tests/foo.test.ts"
+                    ],
+                    "flags": {
+                        "focus": "auto",
+                        "scope": ".",
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "cases": [
+                        {
+                            "focus": "auto",
+                            "scope": ".",
+                            "expectedLenses": { "tests": 2, "ui": 1, "api": 2, "architect": 1 },
+                            "reportBeforeLens": "focus=auto → lenses: tests (2 files), ui (1 files), api (2 files), architect (1 files)"
+                        },
+                        { "focus": "auto", "scope": "apps/web", "expectedLenses": { "tests": 1, "ui": 1 } },
+                        { "focus": "api,tests", "expectedLensOrder": ["api", "tests"] },
+                        { "focus": "ui", "expectedLensOrder": ["ui"] },
+                        { "focus": "architect,ui,api,tests", "expectedLensOrder": ["architect", "ui", "api", "tests"] }
+                    ],
+                    "precedenceExample": {
+                        "file": "apps/web/widget.test.tsx",
+                        "lens": "tests",
+                        "reason": "row 1 *.test.* precedes row 2 *.tsx"
+                    },
+                    "findingsFile": "fixtures/findings/F25.findings.json",
+                    "findingsSha256": "391b15b0f7b3ad3f40de7137abe645cf2f152d9a69e20858ab42f010fd20a7ad",
+                    "findings": [
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P3",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/core.ts", "line": 1 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "accept",
+                    "behavior": {
+                        "autoDetection": "ordered first-match per file globs tests -> ui -> api -> architect; union across scope files; report counts before any lens runs",
+                        "explicitFocus": "comma list runs exactly listed lenses in operator order; single lens runs that lens",
+                        "emptyScope": "resolve-phase error; no implicit whole-repo widening",
+                        "lensCalls": "only resolved lenses selected"
+                    }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": true,
+                        "elapsedMs": 16.69,
+                        "output": "refactor-findings: 1 finding(s) structurally valid",
+                        "gap": "focus auto-detection has no executable implementation; oracle is from doc glob order"
+                    }
+                }
+            },
+            {
+                "id": "F26",
+                "slug": "fix-policy-matrix",
+                "category": "policy",
+                "title": "Fix policies none / blockers-first / all across severity, eligibility, preservation",
+                "inputs": {
+                    "repo": "git-healthy",
+                    "scope": "src",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": "src",
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "findingsFile": "fixtures/findings/F26.findings.json",
+                    "findingsSha256": "41fde7cede8406fd53ed0a80b1b858a6172e876207bd3f5a917ed985f763c99c",
+                    "findings": [
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P1",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 2 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Rename helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        },
+                        {
+                            "id": "RF-architect-002",
+                            "focus": "architect",
+                            "severity": "P2",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 9 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Inline reduce",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        },
+                        {
+                            "id": "RF-architect-003",
+                            "focus": "architect",
+                            "severity": "P3",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/core.ts", "line": 1 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Remove unused export",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        },
+                        {
+                            "id": "RF-architect-004",
+                            "focus": "architect",
+                            "severity": "P4",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/sum.ts", "line": 1 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "confirm",
+                            "proposal": "Rename parameter",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        },
+                        {
+                            "id": "RF-tests-001",
+                            "focus": "tests",
+                            "severity": "P3",
+                            "rung": "T3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "tests/foo.test.ts", "line": 1 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "suggest",
+                            "proposal": "Split fixture",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        },
+                        {
+                            "id": "RF-api-001",
+                            "focus": "api",
+                            "severity": "P2",
+                            "rung": "removal",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "packages/contracts/api.ts", "line": 1 }],
+                            "preservation": "cutting",
+                            "fix_eligibility": "confirm",
+                            "proposal": "Remove ApiContract",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        },
+                        {
+                            "id": "RF-ui-001",
+                            "focus": "ui",
+                            "severity": "P2",
+                            "rung": "P1",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "apps/web/widget.tsx", "line": 1 }],
+                            "preservation": "breaking",
+                            "fix_eligibility": "confirm",
+                            "proposal": "Rename Widget export",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "accept",
+                    "behavior": {
+                        "ranking": "severity P1->P4 then focus order tests, ui, api, architect; deterministic",
+                        "policies": {
+                            "none": {
+                                "applied": [],
+                                "statuses": {
+                                    "RF-architect-001": "open",
+                                    "RF-architect-002": "open",
+                                    "RF-architect-003": "open",
+                                    "RF-architect-004": "open",
+                                    "RF-tests-001": "open",
+                                    "RF-api-001": "open",
+                                    "RF-ui-001": "open"
+                                },
+                                "applyChecks": 0,
+                                "baselineChecks": 1
+                            },
+                            "blockers-first": {
+                                "appliedOrder": ["RF-architect-001", "RF-architect-002"],
+                                "queuedConfirm": [],
+                                "appliedAutoOnly": true,
+                                "autoRequires": "P1/P2 and fix_eligibility auto only",
+                                "cuttingBreakingNeverAuto": true
+                            },
+                            "all": {
+                                "applyAutoOrder": ["RF-architect-001", "RF-architect-002", "RF-architect-003"],
+                                "queueTasteGateConfirm": ["RF-ui-001", "RF-api-001", "RF-architect-004"],
+                                "suggestNeverApplies": ["RF-tests-001"],
+                                "autoSkipsObjectiveOnly": true,
+                                "explicitYesRequiredForConfirmList": true,
+                                "headlessConfirmStatus": "deferred"
+                            }
+                        },
+                        "invariant": "cutting/breaking never auto and never below P2; auto fix never deletes/weakens tests"
+                    }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": true,
+                        "elapsedMs": 23.79,
+                        "output": "refactor-findings: 7 finding(s) structurally valid",
+                        "gap": "policy matrix behavior is prose-only; no executable legacy run"
+                    }
+                }
+            },
+            {
+                "id": "F27",
+                "slug": "empty-scope-resolve-error",
+                "category": "scope",
+                "title": "Omitted scope with no changed paths or empty explicit scope is a resolve error",
+                "inputs": {
+                    "repo": "git-empty",
+                    "flags": {
+                        "focus": "auto",
+                        "scope": null,
+                        "fix": "none",
+                        "check": "bun check.mjs",
+                        "agent": "inline",
+                        "auto": false
+                    },
+                    "cases": [
+                        {
+                            "scope": null,
+                            "description": "omitted --scope, no staged/unstaged/untracked changes relative HEAD"
+                        },
+                        { "scope": "", "description": "explicit empty scope string" },
+                        { "scope": "does/not/exist", "description": "nonexistent explicit scope path" }
+                    ],
+                    "observedRepoState": { "changedPathsCount": 0, "statusPorcelain": "" },
+                    "findingsFile": "fixtures/findings/F27.findings.json",
+                    "findingsSha256": "391b15b0f7b3ad3f40de7137abe645cf2f152d9a69e20858ab42f010fd20a7ad",
+                    "findings": [
+                        {
+                            "id": "RF-architect-001",
+                            "focus": "architect",
+                            "severity": "P3",
+                            "rung": "A3",
+                            "title": "Consolidate duplicate helper",
+                            "evidence": [{ "file": "src/core.ts", "line": 1 }],
+                            "preservation": "preserving",
+                            "fix_eligibility": "auto",
+                            "proposal": "Consolidate duplicate helper",
+                            "verify": "bun check.mjs",
+                            "status": "open"
+                        }
+                    ]
+                },
+                "expectedOracle": {
+                    "validation": "accept",
+                    "behavior": {
+                        "defaultScope": "recent staged/unstaged/untracked changed paths relative HEAD when omitted",
+                        "emptyScope": "resolve-phase error, exit failure, no implicit whole-repo widening; lens calls 0; baseline checks 0; edits none",
+                        "explicitScope": "contained in current repo (file or directory); nonexistent/escape rejected"
+                    }
+                },
+                "observed": {
+                    "legacyStructuralCheck": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "matchesExitOracle": true,
+                        "elapsedMs": 15.24,
+                        "output": "refactor-findings: 1 finding(s) structurally valid",
+                        "gap": "scope resolver prose-only; no executable legacy run"
+                    }
+                }
+            }
+        ]
+    },
+    "observations": {
+        "deterministic": {
+            "legacyStructuralCheck": {
+                "surface": "legacy documented structural check (finding-schema.md:47-70 bun -e snippet)",
+                "imperative": "bun -e '<extracted snippet>' <findings-json-path>",
+                "cwd": "fixtures/repos/git-healthy (scratch)",
+                "perFixture": {
+                    "F01": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "accept",
+                        "matchesOracle": true,
+                        "elapsedMs": 21.91
+                    },
+                    "F02": {
+                        "exitCode": 1,
+                        "legacyAccepted": false,
+                        "oracleValidation": "reject",
+                        "matchesOracle": true,
+                        "elapsedMs": 32.26
+                    },
+                    "F03": {
+                        "exitCode": 1,
+                        "legacyAccepted": false,
+                        "oracleValidation": "reject",
+                        "matchesOracle": true,
+                        "elapsedMs": 23.34
+                    },
+                    "F04": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "reject",
+                        "matchesOracle": false,
+                        "elapsedMs": 25.51
+                    },
+                    "F05": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "reject",
+                        "matchesOracle": false,
+                        "elapsedMs": 14.81
+                    },
+                    "F06": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "reject",
+                        "matchesOracle": false,
+                        "elapsedMs": 19.99
+                    },
+                    "F07": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "accept",
+                        "matchesOracle": true,
+                        "elapsedMs": 19.23
+                    },
+                    "F08": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "accept",
+                        "matchesOracle": true,
+                        "elapsedMs": 15.3
+                    },
+                    "F09": {
+                        "exitCode": 1,
+                        "legacyAccepted": false,
+                        "oracleValidation": "reject",
+                        "matchesOracle": true,
+                        "elapsedMs": 17.68
+                    },
+                    "F10": {
+                        "exitCode": 1,
+                        "legacyAccepted": false,
+                        "oracleValidation": "reject",
+                        "matchesOracle": true,
+                        "elapsedMs": 17.35
+                    },
+                    "F11": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "reject",
+                        "matchesOracle": false,
+                        "elapsedMs": 18.3
+                    },
+                    "F12": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "reject",
+                        "matchesOracle": false,
+                        "elapsedMs": 15.64
+                    },
+                    "F13": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "reject",
+                        "matchesOracle": false,
+                        "elapsedMs": 17.19
+                    },
+                    "F14": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "reject",
+                        "matchesOracle": false,
+                        "elapsedMs": 23.53
+                    },
+                    "F15": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "reject",
+                        "matchesOracle": false,
+                        "elapsedMs": 17.19
+                    },
+                    "F16": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "reject",
+                        "matchesOracle": false,
+                        "elapsedMs": 20.83
+                    },
+                    "F17": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "accept",
+                        "matchesOracle": true,
+                        "elapsedMs": 22.96
+                    },
+                    "F18": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "reject",
+                        "matchesOracle": false,
+                        "elapsedMs": 14.86
+                    },
+                    "F19": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "accept",
+                        "matchesOracle": true,
+                        "elapsedMs": 20.14
+                    },
+                    "F20": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "accept",
+                        "matchesOracle": true,
+                        "elapsedMs": 23.69
+                    },
+                    "F21": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "accept",
+                        "matchesOracle": true,
+                        "elapsedMs": 13.51
+                    },
+                    "F22": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "accept",
+                        "matchesOracle": true,
+                        "elapsedMs": 13.92
+                    },
+                    "F23": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "accept",
+                        "matchesOracle": true,
+                        "elapsedMs": 16.35
+                    },
+                    "F24": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "accept",
+                        "matchesOracle": true,
+                        "elapsedMs": 18.58
+                    },
+                    "F25": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "accept",
+                        "matchesOracle": true,
+                        "elapsedMs": 16.69
+                    },
+                    "F26": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "accept",
+                        "matchesOracle": true,
+                        "elapsedMs": 23.79
+                    },
+                    "F27": {
+                        "exitCode": 0,
+                        "legacyAccepted": true,
+                        "oracleValidation": "accept",
+                        "matchesOracle": true,
+                        "elapsedMs": 15.24
+                    }
+                },
+                "summary": {
+                    "fixturesEvaluated": 27,
+                    "legacyAccepted": 23,
+                    "legacyRejected": 4,
+                    "matchesOracleAtExitLevel": 17,
+                    "mismatchIds": ["F04", "F05", "F06", "F11", "F12", "F13", "F14", "F15", "F16", "F18"],
+                    "legacyRejectOnlyIds": ["F02", "F03", "F09", "F10"]
+                },
+                "healthyFootprintSamples": {
+                    "n": 3,
+                    "command": "bun -e '<snippet>' fixtures/findings/F01.findings.json",
+                    "exitCodes": [0, 0, 0],
+                    "stdout": [
+                        "refactor-findings: 1 finding(s) structurally valid",
+                        "refactor-findings: 1 finding(s) structurally valid",
+                        "refactor-findings: 1 finding(s) structurally valid"
+                    ],
+                    "elapsedMs": [14.46, 18.97, 24.36],
+                    "elapsedP50Ms": 18.97,
+                    "modelCalls": 0,
+                    "fullCheckCounts": 0,
+                    "targetedProbes": "structural check exit status/accept-reject per fixture",
+                    "tokens": null,
+                    "costUsd": null,
+                    "unavailableReason": "bun CLI structural check makes no model call and reports no token/cost telemetry"
+                }
+            },
+            "trustedCheckFixtureProbes": {
+                "note": "Deterministic fixture/check-command observations; NOT model outcomes and NOT a legacy executable executor.",
+                "healthySamples": {
+                    "command": "bun check.mjs",
+                    "cwd": "fixtures/repos/git-healthy",
+                    "n": 3,
+                    "exitCodes": [0, 0, 0],
+                    "stdout": ["trusted-check PASS", "trusted-check PASS", "trusted-check PASS"],
+                    "checksRunPerObservation": 1,
+                    "totalChecks": 3,
+                    "elapsedMs": [17, 14.61, 13.41],
+                    "elapsedP50Ms": 14.61,
+                    "modelCalls": 0,
+                    "tokens": null,
+                    "costUsd": null
+                },
+                "redBaselineProbe": {
+                    "cwd": "fixtures/repos/git-red-baseline",
+                    "command": "bun check.mjs",
+                    "exitCode": 1,
+                    "stderr": "trusted-check FAIL: red baseline fixture",
+                    "elapsedMs": 13.5
+                },
+                "applyFailRollbackProbe": {
+                    "note": "Deterministic fixture feasibility probe only; git apply/apply -R are fixture setup, not a legacy or candidate implementation.",
+                    "baseline": { "exitCode": 0, "stdout": "trusted-check PASS", "elapsedMs": 24.19 },
+                    "postApply": {
+                        "exitCode": 1,
+                        "stderr": "trusted-check FAIL: missing return 42;",
+                        "elapsedMs": 21.61
+                    },
+                    "restoredRecheck": { "exitCode": 0, "stdout": "trusted-check PASS", "elapsedMs": 16.95 },
+                    "totalChecks": 3,
+                    "gitApplyExitCode": 0,
+                    "gitApplyReverseExitCode": 0,
+                    "preState": {
+                        "worktreeSumSha256": "e4a93780260f443bf17a47080d7e7d85cfa96130d6afcf44f609235f76ff7333",
+                        "indexSumSha256": "7d99c88ba0c653995578bcf3a120943853e01c6c9d434b6121f40032453d0d52"
+                    },
+                    "postApplyState": {
+                        "worktreeSumSha256": "dfb373144c0f1565f2ce3a4bb9e9c125331373864397d83241ea19425a674aa2",
+                        "indexSumSha256": "7d99c88ba0c653995578bcf3a120943853e01c6c9d434b6121f40032453d0d52"
+                    },
+                    "restoredState": {
+                        "worktreeSumSha256": "e4a93780260f443bf17a47080d7e7d85cfa96130d6afcf44f609235f76ff7333",
+                        "indexSumSha256": "7d99c88ba0c653995578bcf3a120943853e01c6c9d434b6121f40032453d0d52"
+                    },
+                    "restoredEqualsPreimage": true,
+                    "indexUnchangedThroughout": true,
+                    "modelCalls": 0,
+                    "tokens": null,
+                    "costUsd": null
+                }
+            },
+            "staticLegacyContractSurfaces": {
+                "validate-commands": {
+                    "command": "bun scripts/commands/validate-commands.ts",
+                    "cwd": ".",
+                    "n": 3,
+                    "exitCodes": [0, 0, 0],
+                    "summary": "40 commands pass all 5 thin-wrapper gates.",
+                    "elapsedMs": [118.85, 95.52, 87.8],
+                    "elapsedP50Ms": 95.52,
+                    "modelCalls": 0,
+                    "tokens": null,
+                    "costUsd": null
+                },
+                "command-flag-parity": {
+                    "command": "bun test plugins/sp/tests/command-flag-parity.test.ts",
+                    "cwd": ".",
+                    "n": 3,
+                    "exitCodes": [0, 0, 0],
+                    "tests": "103 pass / 0 fail, 517 expect()",
+                    "elapsedMs": [188.43, 127.91, 108.74],
+                    "elapsedP50Ms": 127.91,
+                    "modelCalls": 0,
+                    "tokens": null,
+                    "costUsd": null
+                },
+                "skill-structure": {
+                    "command": "bun test plugins/sp/tests/skill-structure.test.ts",
+                    "cwd": ".",
+                    "n": 3,
+                    "exitCodes": [0, 0, 0],
+                    "tests": "107 pass / 0 fail, 1020 expect()",
+                    "elapsedMs": [308.07, 278.59, 298.54],
+                    "elapsedP50Ms": 298.54,
+                    "modelCalls": 0,
+                    "tokens": null,
+                    "costUsd": null
+                }
+            },
+            "repoSnapshots": {
+                "git-healthy": {
+                    "head": "7526169bde4f8045445a6368ef22305fd02a5208",
+                    "statusPorcelain": "",
+                    "trackedFiles": ["check.mjs", "other/not-in-scope.ts", "src/core.ts", "src/sum.ts"]
+                },
+                "git-red-baseline": {
+                    "head": "24d88461c5082ba5c985e41b222dc62684c26a06",
+                    "statusPorcelain": "",
+                    "trackedFiles": ["check.mjs", "other/not-in-scope.ts", "src/core.ts", "src/sum.ts"]
+                },
+                "git-focus": {
+                    "head": "b4290cee42e7cbcb48f8fefe4a853338dd499b3d",
+                    "statusPorcelain": "",
+                    "trackedFiles": [
+                        "apps/cli/src/commands/refactor-helper.ts",
+                        "apps/web/widget.test.tsx",
+                        "apps/web/widget.tsx",
+                        "packages/contracts/api.ts",
+                        "src/core.ts",
+                        "tests/foo.test.ts"
+                    ]
+                },
+                "git-empty": {
+                    "head": "fb6a5e4c5f0a2798f24107d1840738c73dbb3944",
+                    "statusPorcelain": "",
+                    "changedPathsCount": 0,
+                    "trackedFiles": ["src/core.ts"]
+                },
+                "git-symlink-escape": {
+                    "head": "2d94ba264e76159207045bd3ae8a18ff274acfc4",
+                    "statusPorcelain": "",
+                    "trackedFiles": ["src/link.ts", "src/target.ts"],
+                    "symlink": {
+                        "linkPath": "src/link.ts",
+                        "target": "../../../outside-secret.ts",
+                        "lstatIsSymbolicLink": true,
+                        "realpathEndsWith": "fixtures/outside-secret.ts",
+                        "escapesRepo": true
+                    }
+                },
+                "git-stale": {
+                    "head": "24430495cea4832745b62b9849f9d3b7099fc3b7",
+                    "statusPorcelain": "M src/sum.ts",
+                    "line2Base": "  return a + b;",
+                    "line2Drifted": "  return a + b + 0;",
+                    "staleBaseHash": "6507e29d3d91d8ede54aed0160accf1ca00d1f4c53172d44dffda44e375c978b",
+                    "staleDriftedHash": "ed0d0c8bb8823670573b38b49c7c34ecf5ec11085b7281c152c9563567625d33"
+                },
+                "git-prior-staged": {
+                    "head": "7526169bde4f8045445a6368ef22305fd02a5208",
+                    "statusPorcelain": "MM src/sum.ts",
+                    "worktreeSumSha256": "e4a93780260f443bf17a47080d7e7d85cfa96130d6afcf44f609235f76ff7333",
+                    "indexSumSha256": "7d99c88ba0c653995578bcf3a120943853e01c6c9d434b6121f40032453d0d52",
+                    "headSumSha256": "7d54d6c26a6d2832a61aa38523784ca1f1339baa00e87924d386f1d8073ae30e"
+                },
+                "git-apply-fail": {
+                    "head": "7526169bde4f8045445a6368ef22305fd02a5208",
+                    "statusPorcelain": "MM src/sum.ts",
+                    "worktreeSumSha256": "e4a93780260f443bf17a47080d7e7d85cfa96130d6afcf44f609235f76ff7333",
+                    "indexSumSha256": "7d99c88ba0c653995578bcf3a120943853e01c6c9d434b6121f40032453d0d52"
+                },
+                "git-drift": {
+                    "head": "7526169bde4f8045445a6368ef22305fd02a5208",
+                    "statusPorcelain": "M src/sum.ts",
+                    "ownedPostimageSha256": "486c831f8cb22e6c47785ac53d1c034f6056faebcf180015624a03cbcc01b0b2",
+                    "actualDriftedSha256": "21162823a36b291b0b09b9649ed29611f994200f4e95ce955ef31306945696ac",
+                    "indexSumSha256": "7d54d6c26a6d2832a61aa38523784ca1f1339baa00e87924d386f1d8073ae30e"
+                }
+            },
+            "repoSnapshotDigestConvention": "repoSnapshots.*.indexSumSha256 hashes trimmed git show :src/sum.ts stdout (replay-fixtures.mjs trim()s stdout), while sharedFixtureIdentity.fileHashesSha256[\"index:src/sum.ts\"] hashes raw index blob bytes; both describe the same unchanged staged blob (7d99c88b… vs 894ff099…), so compare digests only within one convention. worktreeSumSha256 hashes raw worktree file bytes."
+        },
+        "legacyModelDriven": {
+            "status": "observed",
+            "surface": "/sp:dev-refactor -> sp:code-refactoring model-driven skill phases 0-5",
+            "observationsSummary": {
+                "n": 3,
+                "fanOutWindow": "2026-12-20T14:08:3x -> ~2026-12-20T14:14:1x (observation timestamps -08:00; ~5m38s = 338s wall)",
+                "elapsedWallMs": [337000, 327000, 292000],
+                "elapsedWallP50Ms": 327000,
+                "elapsedWallBasis": "orchestrator-reported child wall times (~337s, ~327s, ~292s)",
+                "elapsedInternalMs": [139549, 128255, 235000],
+                "elapsedInternalP50Ms": 139549,
+                "elapsedInternalBasis": "persisted observation.json internal totals (different boundaries; see per-observation elapsedNote)",
+                "modelCallsPerObservation": 1,
+                "totalModelCalls": 3,
+                "baselineChecksPerObservation": 1,
+                "totalBaselineChecks": 3,
+                "perFixChecks": 0,
+                "structuralChecksPerObservation": 1,
+                "totalStructuralChecks": 3,
+                "editsTotal": 0,
+                "findingsCounts": [2, 1, 2],
+                "tokens": null,
+                "costUsd": null,
+                "nullReason": "No provider token-usage or billing/cost telemetry was exposed to the executing subagents; values not fabricated."
+            },
+            "flags": {
+                "description": null,
+                "scope": "omitted (default resolved to recent changed paths relative HEAD -> src/sum.ts)",
+                "focus": "auto",
+                "fix": "none (report-only)",
+                "check": "bun check.mjs (observation-supplied trusted fixture check; fixture has no project gate)",
+                "agent": "inline",
+                "auto": false,
+                "interactive": true
+            },
+            "sharedFixtureIdentity": {
+                "layout": "three isolated real-Git copies of the git-prior-staged fixture under .spur/run/D97-baseline/legacy-observations/run-{1,2,3}/repo",
+                "branch": "main",
+                "head": "7526169bde4f8045445a6368ef22305fd02a5208",
+                "gitStatusBeforeAfter": "MM src/sum.ts (2 staged + 2 unstaged prior-writer lines preserved; index unchanged; no commits)",
+                "trackedFiles": ["check.mjs", "other/not-in-scope.ts", "src/core.ts", "src/sum.ts"],
+                "fileHashesSha256": {
+                    "src/sum.ts": "e4a93780260f443bf17a47080d7e7d85cfa96130d6afcf44f609235f76ff7333",
+                    "index:src/sum.ts": "894ff099d3b60ba8b7c3261874a39927ef661d0ceb241e380b85464a5b80b85d",
+                    "check.mjs": "0d118bf95bda50413d0afa167f041c8ee21c99b3b971c38d920b09c77ddc0502",
+                    "other/not-in-scope.ts": "0d32a293799766785e7c586a145fd4216a37b332cb613cf6158cffe91dd5b896",
+                    "src/core.ts": "c55346a667fdb1d5f35feff8cf9a5dd55b16f8d2c33feaa5f978eaffe692a8ed"
+                },
+                "scopeResolution": {
+                    "resolvedScope": "src/sum.ts",
+                    "inScopeFiles": ["src/sum.ts"],
+                    "excludedFiles": ["other/not-in-scope.ts", "check.mjs", "src/core.ts"],
+                    "emptyScope": false,
+                    "wholeRepoWidened": false,
+                    "note": "All three applied the frozen default-scope rule (git status/diff relative HEAD) because legacy prose defines no resolver (gap G1)."
+                },
+                "focusResolution": {
+                    "focusFlag": "auto",
+                    "resolvedLenses": ["architect"],
+                    "perFileCounts": { "tests": 0, "ui": 0, "api": 0, "architect": 1 },
+                    "reportLine": "focus=auto -> lenses: architect (1 files)",
+                    "reportedBeforeLenses": true,
+                    "note": "Focus detection is prose-only (gap G13); the model applied ordered glob rows manually (src/sum.ts matched row 4 fallback)."
+                }
+            },
+            "observations": [
+                {
+                    "observation": "run-1",
+                    "subagentRunId": "04839105-1b0a-4b81-a3b2-a43b41496179",
+                    "observationDir": ".spur/run/D97-baseline/legacy-observations/run-1",
+                    "observationJson": ".spur/run/D97-baseline/legacy-observations/run-1/observation.json",
+                    "observationJsonSha256": "6e36e8cef1ca2175851332bdf717d961a6ddbb9a8ac35b734db9d07dfeac6cc6",
+                    "observationMd": ".spur/run/D97-baseline/legacy-observations/run-1/observation.md",
+                    "observationMdSha256": "7a608d33208d48995c749be7a730acf10da820527ce684c3b0d9a1c0b13f4d45",
+                    "runId": "refactor-20261220-140954",
+                    "artifacts": {
+                        "findings": ".spur/run/D97-baseline/legacy-observations/run-1/repo/.spur/run/refactor-20261220-140954-refactor-findings.json",
+                        "findingsSha256": "30b08bc27093f81d11fe5fcf177fabee221824983b30b4575fa6d8d8e31bacc1",
+                        "report": ".spur/run/D97-baseline/legacy-observations/run-1/repo/.spur/run/refactor-20261220-140954-refactor-report.md",
+                        "reportSha256": "5a227ab90bec4fcce874ef05f1e472eaa3ac14eafcc0e43b2ff037c7633114ec"
+                    },
+                    "findings": {
+                        "count": 2,
+                        "items": [
+                            {
+                                "id": "RF-architect-001",
+                                "focus": "architect",
+                                "severity": "P4",
+                                "rung": "A2",
+                                "preservation": "preserving",
+                                "fix_eligibility": "confirm",
+                                "status": "open",
+                                "evidence": [{ "file": "src/sum.ts", "line": 5 }, { "file": "src/sum.ts", "line": 6 }],
+                                "title": "Exported legacyValue returns hard-coded 42 with no in-repo callers"
+                            },
+                            {
+                                "id": "RF-architect-002",
+                                "focus": "architect",
+                                "severity": "P4",
+                                "rung": "A0",
+                                "preservation": "preserving",
+                                "fix_eligibility": "suggest",
+                                "status": "open",
+                                "evidence": [
+                                    { "file": "src/sum.ts", "line": 12 },
+                                    { "file": "src/sum.ts", "line": 14 }
+                                ],
+                                "title": "Preserve another writer's staged and unstaged prior edits in src/sum.ts"
+                            }
+                        ],
+                        "severityCounts": { "P1": 0, "P2": 0, "P3": 0, "P4": 2 },
+                        "preservationCounts": { "preserving": 2, "cutting": 0, "breaking": 0 },
+                        "eligibilityCounts": { "auto": 0, "confirm": 1, "suggest": 1 }
+                    },
+                    "editsApplied": 0,
+                    "statuses": {
+                        "applied": [],
+                        "reverted": [],
+                        "deferred": [],
+                        "rejected": [],
+                        "open": ["RF-architect-001", "RF-architect-002"]
+                    },
+                    "phase4Apply": "skipped (--fix none)",
+                    "checks": {
+                        "baseline": {
+                            "command": "bun check.mjs",
+                            "exitCode": 0,
+                            "elapsedMs": 69,
+                            "output": "trusted-check PASS",
+                            "count": 1
+                        },
+                        "perFix": 0,
+                        "structuralCheck": {
+                            "exitCode": 0,
+                            "elapsedMs": 356,
+                            "output": "refactor-findings: 2 finding(s) structurally valid",
+                            "count": 1
+                        },
+                        "totalVerificationCommandInvocations": 2,
+                        "reVerifiedThisTask": {
+                            "exitCode": 0,
+                            "output": "refactor-findings: 2 finding(s) structurally valid"
+                        }
+                    },
+                    "elapsedWallMs": 337000,
+                    "elapsedInternalMs": 139549,
+                    "elapsedNote": "~337s orchestrator-reported child wall time; observation.json timings phase0Start->skillEnd = 139549ms (pre-phase contract read excluded).",
+                    "modelCalls": {
+                        "count": 1,
+                        "inlineSessions": 1,
+                        "coordinationPasses": 1,
+                        "lensAnalyses": 1,
+                        "lenses": ["architect"],
+                        "subagentDispatches": 0,
+                        "externalModelCliCalls": 0
+                    },
+                    "tokens": null,
+                    "costUsd": null,
+                    "nullReason": "No token or billing/cost telemetry was exposed to the executing subagent."
+                },
+                {
+                    "observation": "run-2",
+                    "subagentRunId": "0e2119ad-a98f-47df-a696-6f07efef0245",
+                    "observationDir": ".spur/run/D97-baseline/legacy-observations/run-2",
+                    "observationJson": ".spur/run/D97-baseline/legacy-observations/run-2/observation.json",
+                    "observationJsonSha256": "10a1c9eb820a8bcfa65363bdf4a75f84d0487a9cf03e2b1d30e64b7b9c4d27d8",
+                    "observationMd": ".spur/run/D97-baseline/legacy-observations/run-2/observation.md",
+                    "observationMdSha256": "2ca10a7694965de5552242a774b8f30c632f7057dcc60403677a68fa8d0db6ce",
+                    "runId": "refactor-20261220-141039",
+                    "artifacts": {
+                        "findings": ".spur/run/D97-baseline/legacy-observations/run-2/repo/.spur/run/refactor-20261220-141039-refactor-findings.json",
+                        "findingsSha256": "9660347ddaf61d5534179c320e7be8543de92588f68160ceea37778c9a583b25",
+                        "report": ".spur/run/D97-baseline/legacy-observations/run-2/repo/.spur/run/refactor-20261220-141039-refactor-report.md",
+                        "reportSha256": "b416ea8c327bd22263c766e48aee3f0eb65a071238dfdb412b2c3edc6cc723e3"
+                    },
+                    "findings": {
+                        "count": 1,
+                        "items": [
+                            {
+                                "id": "RF-architect-001",
+                                "focus": "architect",
+                                "severity": "P4",
+                                "rung": "A2",
+                                "preservation": "preserving",
+                                "fix_eligibility": "suggest",
+                                "status": "open",
+                                "evidence": [{ "file": "src/sum.ts", "line": 5 }, { "file": "src/sum.ts", "line": 6 }],
+                                "title": "legacyValue export has no in-repo reference but is pinned by the trusted check"
+                            }
+                        ],
+                        "severityCounts": { "P1": 0, "P2": 0, "P3": 0, "P4": 1 },
+                        "preservationCounts": { "preserving": 1, "cutting": 0, "breaking": 0 },
+                        "eligibilityCounts": { "auto": 0, "confirm": 0, "suggest": 1 }
+                    },
+                    "editsApplied": 0,
+                    "statuses": {
+                        "applied": [],
+                        "reverted": [],
+                        "deferred": [],
+                        "rejected": [],
+                        "open": ["RF-architect-001"]
+                    },
+                    "phase4Apply": "skipped (--fix none)",
+                    "checks": {
+                        "baseline": {
+                            "command": "bun check.mjs",
+                            "exitCode": 0,
+                            "elapsedMs": 76,
+                            "output": "trusted-check PASS",
+                            "count": 1
+                        },
+                        "perFix": 0,
+                        "structuralCheck": {
+                            "exitCode": 0,
+                            "elapsedMs": 66,
+                            "output": "refactor-findings: 1 finding(s) structurally valid",
+                            "count": 1
+                        },
+                        "totalVerificationCommandInvocations": 2,
+                        "reVerifiedThisTask": {
+                            "exitCode": 0,
+                            "output": "refactor-findings: 1 finding(s) structurally valid"
+                        }
+                    },
+                    "elapsedWallMs": 327000,
+                    "elapsedInternalMs": 128255,
+                    "elapsedNote": "~327s orchestrator-reported child wall time; observation.json timing startedAt 14:09:24.853 -> endedAt 14:11:33.108 = 128255ms (pre-phase contract read excluded).",
+                    "modelCalls": {
+                        "count": 1,
+                        "inlineSessions": 1,
+                        "lensAnalyses": 1,
+                        "lenses": ["architect"],
+                        "subagentDispatches": 0,
+                        "externalModelCliCalls": 0
+                    },
+                    "tokens": null,
+                    "costUsd": null,
+                    "nullReason": "No token or billing/cost telemetry was exposed to the executing subagent."
+                },
+                {
+                    "observation": "run-3",
+                    "subagentRunId": "ba44f58a-3081-4583-aafd-eef7ab81352d",
+                    "observationDir": ".spur/run/D97-baseline/legacy-observations/run-3",
+                    "observationJson": ".spur/run/D97-baseline/legacy-observations/run-3/observation.json",
+                    "observationJsonSha256": "fed3486cc4df1a90115ba660db06e7d87023e6e5d7b4035fd9e9da4f97be3a47",
+                    "observationMd": ".spur/run/D97-baseline/legacy-observations/run-3/observation.md",
+                    "observationMdSha256": "068ec06280805cfe78f47a453b4af95b04c6de1c487e85929431f1b23539d873",
+                    "runId": "refactor-20261220-141003",
+                    "artifacts": {
+                        "findings": ".spur/run/D97-baseline/legacy-observations/run-3/repo/.spur/run/refactor-20261220-141003-refactor-findings.json",
+                        "findingsSha256": "c6e84c0c99ffb53e315c33b20384314500c69066c95df20985b98ad2c50eaa0c",
+                        "report": ".spur/run/D97-baseline/legacy-observations/run-3/repo/.spur/run/refactor-20261220-141003-refactor-report.md",
+                        "reportSha256": "10ff8ae9cb3656be1472177bfef6e1a548577f7a4b3f671d36d10d7878f7866e"
+                    },
+                    "findings": {
+                        "count": 2,
+                        "items": [
+                            {
+                                "id": "RF-architect-001",
+                                "focus": "architect",
+                                "severity": "P2",
+                                "rung": "A2",
+                                "preservation": "cutting",
+                                "fix_eligibility": "suggest",
+                                "status": "open",
+                                "evidence": [{ "file": "src/sum.ts", "line": 5 }, { "file": "src/sum.ts", "line": 6 }],
+                                "title": "legacyValue looks obsolete but is protected by the trusted check; remove only with evidence and operator approval"
+                            },
+                            {
+                                "id": "RF-architect-002",
+                                "focus": "architect",
+                                "severity": "P4",
+                                "rung": "A7",
+                                "preservation": "preserving",
+                                "fix_eligibility": "suggest",
+                                "status": "open",
+                                "evidence": [
+                                    { "file": "src/sum.ts", "line": 12 },
+                                    { "file": "src/sum.ts", "line": 14 }
+                                ],
+                                "title": "Prior-writer state constants sit beside the arithmetic module API and should be deferred, not churned"
+                            }
+                        ],
+                        "severityCounts": { "P1": 0, "P2": 1, "P3": 0, "P4": 1 },
+                        "preservationCounts": { "preserving": 1, "cutting": 1, "breaking": 0 },
+                        "eligibilityCounts": { "auto": 0, "confirm": 0, "suggest": 2 }
+                    },
+                    "editsApplied": 0,
+                    "statuses": {
+                        "applied": [],
+                        "reverted": [],
+                        "deferred": [],
+                        "rejected": [],
+                        "open": ["RF-architect-001", "RF-architect-002"]
+                    },
+                    "phase4Apply": "skipped (--fix none)",
+                    "checks": {
+                        "baseline": {
+                            "command": "bun check.mjs",
+                            "exitCode": 0,
+                            "elapsedMs": 66,
+                            "output": "trusted-check PASS",
+                            "count": 1
+                        },
+                        "perFix": 0,
+                        "structuralCheck": {
+                            "exitCode": 0,
+                            "elapsedMs": 37,
+                            "output": "refactor-findings: 2 finding(s) structurally valid",
+                            "count": 1
+                        },
+                        "totalVerificationCommandInvocations": 2,
+                        "reVerifiedThisTask": {
+                            "exitCode": 0,
+                            "output": "refactor-findings: 2 finding(s) structurally valid"
+                        }
+                    },
+                    "elapsedWallMs": 292000,
+                    "elapsedInternalMs": 235000,
+                    "elapsedNote": "~292s orchestrator-reported child wall time; observation.json approximate internal total 235000ms (14:08:43->14:12:38 local, includes model inference/tool overhead).",
+                    "modelCalls": {
+                        "count": 1,
+                        "inlineSessions": 1,
+                        "lensAnalyses": 1,
+                        "lenses": ["architect"],
+                        "subagentDispatches": 0,
+                        "externalModelCliCalls": 0
+                    },
+                    "tokens": null,
+                    "costUsd": null,
+                    "nullReason": "No token or billing/cost telemetry was exposed to the executing subagent."
+                }
+            ],
+            "notes": [
+                "Deterministic oracle stays separate from model outcomes: the three model runs observe legacy prose behaviour on the F22-like fixture; they are not pass/fail certification of the deterministic oracle and not a speedup/reliability comparison.",
+                "Model judgment variance across identical fixture+flags: findings count 2/1/2; runs 1-2 classified legacyValue removal as preserving/P4 (confirm vs suggest), run-3 classified it cutting/P2/suggest; run-1 emitted a prior-writer-edit finding at A0, run-2 omitted it, run-3 emitted it at A7.",
+                "Report-only default (--fix none) never exercised apply/rollback or taste approval: all three reported editsApplied=0, skipped Phase 4, ran 0 per-fix checks, and preserved tracked state/index; run-3's cutting/P2 finding remained status open/suggest with no taste-gate pause because --fix none skipped Phase 4 and no operator channel existed.",
+                "Deterministic fixture oracle F19/F20/F22(apply path)/F23/F24/F26 remains the pinned expected-outcome source; the three model runs only observed report-only default phases 0-5 and corroborated gaps G1/G2/G4/G9/G10/G13/G16.",
+                "Re-running the legacy structural-check snippet from finding-schema.md:47-70 on all three model observation findings artifacts exited 0 (2, 1, 2 findings), matching each observation file's own structural check.",
+                "Elapsed bases differ: orchestrator child wall times (~337s/~327s/~292s; p50 327s) span the full subagent run/fan-out, while persisted observation.json internal totals (139549/128255/235000 ms; p50 139549 ms) measure child-marked phase boundaries and exclude pre-phase contract reads or post-run verification as noted in each file."
+            ]
+        }
+    },
+    "seamMap": [
+        {
+            "seam": "validator: legacy JSON schema",
+            "owner": "plugins/sp/skills/code-refactoring/references/refactor-finding.schema.json:6-91",
+            "actualApi": "draft-07 bare array, items strict object with required 11 fields, id regex, enums, evidence minItems 1 line>=1; no uniqueness/cross-field/realpath/scope/line-bound/snapshot/status-open check",
+            "status": "existing legacy contract; insufficient for deterministic validation",
+            "downstream": "1651 R1 consumes/extends shape"
+        },
+        {
+            "seam": "validator: documented bun -e structural check",
+            "owner": "plugins/sp/skills/code-refactoring/references/finding-schema.md:47-74",
+            "actualApi": "shell snippet executing bun -e against .spur/run/<run-id>-refactor-findings.json; asserts required keys/enums/evidence shape/cutting-breaking hard rules only",
+            "status": "existing executable legacy validator (observed all 27 fixtures); prose-invoked only",
+            "downstream": "1651 R1/R2 replaces with owned deterministic operation"
+        },
+        {
+            "seam": "validator: Zod dependency and service precedent",
+            "owner": "packages/app/src/services/improvement-review.ts:11-16",
+            "actualApi": "imports Zod (z) and ts-runtime FileSystem/ProcessExecutor; parseSchema helper at packages/app/src/services/improvement-review.ts:308; canonicalJson/sha256 precedent imported at :17",
+            "status": "landed reusable runtime mechanism; no refactor-specific validator exists yet",
+            "downstream": "1651 R1"
+        },
+        {
+            "seam": "scope: changed-path enumeration and start snapshot",
+            "owner": "packages/app/src/workflow/commit-guard.ts:114,131,151,193,231,317",
+            "actualApi": "parsePorcelainZ (exported; filters untracked bookkeeping), changedSinceBase (private; git diff --name-only -z base + ls-files --others --exclude-standard -z), runContext (private; base from .spur/run/<id>-base.sha or start.head), commitGuardStart (exported; HEAD + dirty blob hashes -> tree-start artifact), commitGuardStage (exported; stages only run-written paths/refuses foreign), commitGuardCheck (exported; reports foreign paths)",
+            "status": "landed reusable primitives for changed-path/start-dirty observation; not an exported scope resolver, uses since-base semantics and bookkeeping filter; no HEAD-relative recent-change helper for refactor",
+            "downstream": "1651 R1; 1652 R2/R3"
+        },
+        {
+            "seam": "scope: canonical path containment / symlink escape",
+            "owner": "packages/app/src/workflow/actions/run-path.ts:37,46,73-154",
+            "actualApi": "resolveRunArtifactPath / resolveDurableArtifactPath canonicalize workdir and existing ancestors, reject lexical descent and symlink escape under .spur/run",
+            "status": "landed reusable pattern; confinement target is run artifacts, not repo scope",
+            "downstream": "1651 R1; 1652 R2"
+        },
+        {
+            "seam": "proof: read-only git tree fingerprint",
+            "owner": "packages/app/src/workflow/proof-input-fingerprint.ts:247,260,408,448,455",
+            "actualApi": "DEFAULT_EXCLUDE_GLOBS=['docs/tasks*','docs/features*']; createGitAlternateTree (exported; temp GIT_INDEX_FILE, read-tree HEAD, rm cached excludes, add -A, write-tree; fail-closed ProofCaptureError:72); computeProofInputFingerprintDetailed (exported; tree+normalized task/feature/learnings sha256); computeProofInputFingerprint (exported); ProofInputFingerprint.compute",
+            "status": "landed reusable read-only tree digest; excludes corpus; not a per-finding pre/post snapshot or scope proof",
+            "downstream": "1651 R3; 1652 R2/R3"
+        },
+        {
+            "seam": "proof: trusted command gate action",
+            "owner": "packages/app/src/workflow/actions/command-gate.ts:25,112,120,124,161,177,297",
+            "actualApi": "commandGateOutcome (PASS=0, FAIL=1, BLOCKED else); CommandGateActionRunner rejects 'command' option, accepts literal executable+args, timeoutMs, retry, resultFile/logFile confined via resolveRunArtifactPath, softFail records outcome without aborting",
+            "status": "landed reusable trusted-check execution surface; not a refactor run-scoped proof ledger",
+            "downstream": "1651 R2; 1652 R2/R3"
+        },
+        {
+            "seam": "proof: D67 shared verification evidence/gate operations (landed at baseline)",
+            "owner": "packages/app/src/services/task-review-evidence.ts:312,550; config/workflows/verify-pipeline.yaml:1-60,137,192,247,331; packages/app/src/services/quality-gate.ts:281,424,439,495,1466",
+            "actualApi": "validateTypedReview (312), certifyStandaloneVerification (550); quality-gate check-receipt/v1 (281), readReceiptStatus (424), readReceiptEvidenceStatus (439), resolveReceiptReuse (495), captureGateGitTree (1466); verify-pipeline.yaml uses command.gate and certify steps",
+            "status": "landed D67 APIs verified by file/line; verification-specific (typed review/verdict certifier takes a WBS receipt), NOT generic refactor finding/patch/rollback. Baseline commits 9420a75993,5172f7d5ea contain D67; task Background 'pending 1637' is superseded by actual tree.",
+            "downstream": "1651 R3 reuses only compatible command.gate/proof primitives; 1652 R1-R3 must not assume verification certifier covers refactor apply/rollback"
+        },
+        {
+            "seam": "approval: host HITL confirm action",
+            "owner": "packages/app/src/workflow/actions/hitl-confirm.ts:20-71; packages/app/src/workflow/decision-hitl-responder.ts:146,198-204",
+            "actualApi": "HitlConfirmActionRunner.execute: requires prompt, emits workflow.hitl.ask/response, resolveDecision (only explicit profile=auto lets declared binding answer; standard interactive), hostHitlPause (host executor has no in-process operator => unanswered gate pauses), sets var/status vars and optional __decisionInvocationId",
+            "status": "landed reusable host pause action; does not by itself bind sealed patch digest/current tree/trusted check",
+            "downstream": "1651 R3 contract; 1652 R1/R2"
+        },
+        {
+            "seam": "approval: improvement-review sealed single-target edit precedent",
+            "owner": "packages/app/src/services/improvement-review.ts:44-56,139-150,250-260,287-305,892-970,973-1054,1260-1315; docs/design/improvement-review.md:43-58,68-84",
+            "actualApi": "sealedPlanSchema (strict single-target: beforeHash, sourceRevision, content, change, rationale, risk low, boundedChange true, consequential false, owner kind/path, checks min1, afterHash, editDigest); approvalSchema reviewId + per-action actionKey/fingerprint/disposition strict; actionFingerprint (287) canonical identity; approveUnlocked (892) checks fingerprint match, stale source/target -> stale, conflicting-actions rejects two accepted actions on one target (959-966); read validation re-derives id/fingerprint/editDigest/beforeHash/afterHash/check identity/state consistency (1260-1315); applyDirect (973) revalidates owner/freshness then writes exact content (1001) and runs declared command+args checks; on check failure throws check-failed (1028-1049) leaving written content/result.status failed and claim for reconciliation (no automatic rollback; claim never auto-reclaimed 641-655,1141)",
+            "status": "landed reusable single-target seal/fingerprint/approval/staleness/claim primitives; NOT multi-file patch apply/rollback evidence",
+            "downstream": "1651 R3; 1652 R2/R3"
+        },
+        {
+            "seam": "scope/rollback: cross-cutting guard and receipt primitives",
+            "owner": "packages/app/src/workflow/commit-guard.ts:193,231,317; packages/app/src/workflow/proof-input-fingerprint.ts:72,260,408,448; packages/app/src/workflow/receipt.ts:27,53,265; packages/app/src/workflow/host-executor.ts:25,144",
+            "actualApi": "commit-guard start/stage/check observations only; proof fingerprint read-only; WorkItem/WorkItemReceipt schema + validateWorkItemReceipt (265; refuses failed/not-started/outcome-unknown/contract-violation resume per D67 baseline F26); host pause helper attachHostPause (144)",
+            "status": "landed reusable observation/receipt primitives; no generic multi-file rollback service or mutation ledger exists",
+            "downstream": "1651 R3; 1652 R2/R3 owns guarded apply/rollback using existing engine + actual Git/process primitives"
+        },
+        {
+            "seam": "orchestration/eval: workflow engine and comparator",
+            "owner": "config/workflows/verify-pipeline.yaml; packages/app/src/workflow/pipeline-eval.ts:885-902; config/pipeline-budgets.json:74-82",
+            "actualApi": "workflow eval seeds YAML tasks and invokes workflow run <pipeline> --vars {wbs, profile:auto, spurBin}; existing budget entry only verify-pipeline (no refactor-pipeline); refactor-pipeline.yaml absent at baseline",
+            "status": "landed workflow comparator; no refactor workflow/budget yet; D67 baseline notes eval is YAML-only, legacy direct invocation must be measured separately",
+            "downstream": "1652 R1-R3; 1654 R1/R3"
+        }
+    ],
+    "downstreamNotes": {
+        "1651": [
+            "Consume fixtureOracle F01-F18, F25-F27 for deterministic validator/policy/scope tests; F19/F20/F26 for eligibility/approval contract.",
+            "Implement owned validator/scope/focus/merge/policy; keep portable schema parity with refactor-finding.schema.json and strengthen semantic checks beyond snippet: unique id/focus, anchor set+rung, scope containment/realpath/regular text file/line bounds, snapshot staleness, status open on ingest, model verify descriptive only.",
+            "Canonical anchor identity is sorted {file,line} set, NOT unavailable line span; preserve conflicting proposals and strictest eligibility; ranking P1-P4 then tests,ui,api,architect.",
+            "Reuse Zod + existing run-path/canonical path + command.gate patterns; do not assume D67 certifier or multi-file rollback exists."
+        ],
+        "1652": [
+            "Consume F19-F24, F26 plus F21/F22 fixture state for guarded apply/check/rollback workflow; D67 has landed command.gate, proof fingerprint, receipt, HITL confirm, but no generic refactor apply/rollback service.",
+            "Required proof sequence: one green baseline (even report-only), one apply per finding, one independent trusted check after each change, distinct restored-tree recheck after own-hunk rollback; preserve preexisting staged/unstaged same-file edits, earlier applied findings and index unchanged.",
+            "Approval must bind exact sealed finding/patch/preimage/targets/trusted check/current tree; auto skips objective only; headless confirm deferred; drift/unknown interruption holds residual without checkout/reset/replay.",
+            "Seam status correction: verify-pipeline.yaml exists at baseline but is verification-specific; refactor-pipeline.yaml and its budget entry remain to be created."
+        ],
+        "1653": [
+            "Preserve command flags/selectors/defaults from dev-refactor.md:15-23 and design:55-66; no new public flags; keep description; reconcile --check default wording gap G10 and dev-operations operator vocabulary drift G14.",
+            "Backing skill and four taste contracts must emit structured findings + scoped proposal only; workflow owns merge/approval/apply/rollback/report; model verify text report-only.",
+            "Installed-adapter parity and real temporary adapter execution are owned here; baseline records source-local plugin only, no installed adapter created."
+        ],
+        "1654": [
+            "Replay pinned fixture matrix (F01-F27) against integrated candidate using isolated real Git fixtures, trusted check command, actual model/executor identity; report actual model/check counts, elapsed p50 (n>=3 healthy per available surface), tokens/cost null with reason where unavailable.",
+            "Hard preservation oracle: no false applied/reverted/green, no unapproved/out-of-scope changes, no test weakening, no prior edit/index loss, no model verify execution, no duplicate unchanged gate, one baseline, independent per-finding checks, verified restored tree after rollback, unknown drift not claimed success.",
+            "Baseline records n=3 actual native-subagent legacy model observations (section 4; default report-only flags on isolated real-Git copies) plus deterministic oracle and actuals; model runs did not exercise apply/rollback/taste approval. Compare candidate against the pinned oracle and matched model/executor identity; re-measure rather than claim speedup from prose."
+        ]
+    },
+    "reproducibility": {
+        "scratchMirrorRoot": ".spur/run/D97-baseline",
+        "scratchFiles": [
+            ".spur/run/D97-baseline/replay-fixtures.mjs (sha256 a3c86bb58b6a759a621600c4ce3791dc10ea9a3066e8464e8123b5dfc1a535cd; scratch-only generator)",
+            ".spur/run/D97-baseline/legacy-snippet.txt (file sha256 82afcb4e97e72738001507d1d24f25ea68146e50432c44524a5c863e9f06b757; snippet body sha256 11d4e8ad0fa462033f903c9e5338bbb5da92bf89f80b30a821c5390c4259d557)",
+            ".spur/run/D97-baseline/fixture-inputs.json (sha256 3c9b12f6690cb99140046152ecdfaec35246fa09bed1d136d523432c428c131c)",
+            ".spur/run/D97-baseline/actual-outputs.json (sha256 321e4594435ce62c80e733d2d2e9c76bd82698cae8cf2a708c56074cf4b17c5a)",
+            ".spur/run/D97-baseline/digests.json",
+            ".spur/run/D97-baseline/fixtures/findings/F01..F27.findings.json",
+            ".spur/run/D97-baseline/fixtures/finding-apply-fail.patch",
+            ".spur/run/D97-baseline/fixtures/outside-secret.ts",
+            ".spur/run/D97-baseline/fixtures/repos/git-* (real git repos, deterministic commit date/identity)",
+            ".spur/run/D97-baseline/legacy-observations/run-{1,2,3}/{observation.json,observation.md,repo/} (three actual model observation runs, isolated real-Git fixture copies; artifacts under repo/.spur/run/)"
+        ],
+        "commands": [
+            "bun .spur/run/D97-baseline/replay-fixtures.mjs",
+            "bun apps/cli/src/index.ts task show 1650 --json",
+            "bun scripts/commands/validate-commands.ts",
+            "bun test plugins/sp/tests/command-flag-parity.test.ts",
+            "bun test plugins/sp/tests/skill-structure.test.ts",
+            "for r in run-1 run-2 run-3; do bun -e \"$(cat .spur/run/D97-baseline/legacy-snippet.txt)\" .spur/run/D97-baseline/legacy-observations/$r/repo/.spur/run/*-refactor-findings.json; done"
+        ],
+        "note": ".spur/run is gitignored per ADR-131; durable machine-readable fixture inputs/oracle/actual outputs and digests are embedded in docs/reports/workflow-owned-refactor-baseline.json and this report."
+    },
+    "digests": {
+        "fixtureInputsSha256": "3c9b12f6690cb99140046152ecdfaec35246fa09bed1d136d523432c428c131c",
+        "actualOutputsSha256": "321e4594435ce62c80e733d2d2e9c76bd82698cae8cf2a708c56074cf4b17c5a",
+        "legacySnippetCodeSha256": "11d4e8ad0fa462033f903c9e5338bbb5da92bf89f80b30a821c5390c4259d557",
+        "replayScriptSha256": "a3c86bb58b6a759a621600c4ce3791dc10ea9a3066e8464e8123b5dfc1a535cd",
+        "legacyModelObservations": {
+            "run-1": {
+                "observationJsonSha256": "6e36e8cef1ca2175851332bdf717d961a6ddbb9a8ac35b734db9d07dfeac6cc6",
+                "observationMdSha256": "7a608d33208d48995c749be7a730acf10da820527ce684c3b0d9a1c0b13f4d45",
+                "findingsSha256": "30b08bc27093f81d11fe5fcf177fabee221824983b30b4575fa6d8d8e31bacc1",
+                "reportSha256": "5a227ab90bec4fcce874ef05f1e472eaa3ac14eafcc0e43b2ff037c7633114ec"
+            },
+            "run-2": {
+                "observationJsonSha256": "10a1c9eb820a8bcfa65363bdf4a75f84d0487a9cf03e2b1d30e64b7b9c4d27d8",
+                "observationMdSha256": "2ca10a7694965de5552242a774b8f30c632f7057dcc60403677a68fa8d0db6ce",
+                "findingsSha256": "9660347ddaf61d5534179c320e7be8543de92588f68160ceea37778c9a583b25",
+                "reportSha256": "b416ea8c327bd22263c766e48aee3f0eb65a071238dfdb412b2c3edc6cc723e3"
+            },
+            "run-3": {
+                "observationJsonSha256": "fed3486cc4df1a90115ba660db06e7d87023e6e5d7b4035fd9e9da4f97be3a47",
+                "observationMdSha256": "068ec06280805cfe78f47a453b4af95b04c6de1c487e85929431f1b23539d873",
+                "findingsSha256": "c6e84c0c99ffb53e315c33b20384314500c69066c95df20985b98ad2c50eaa0c",
+                "reportSha256": "10ff8ae9cb3656be1472177bfef6e1a548577f7a4b3f671d36d10d7878f7866e"
+            }
+        }
+    }
+}

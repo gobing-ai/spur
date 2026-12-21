@@ -2,7 +2,7 @@
 doc: 04_DESIGN
 owns: SURFACE — index of non-UI CLI, API, config, schema and boundary contracts
 authority: derived
-version: 1.117.0
+version: 1.118.0
 derived_from: [03_ARCHITECTURE, codebase]
 owner: Robin Min
 updated_at: 2026-12-20
@@ -36,7 +36,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Workflow-owned standalone quality-gate remediation (D68; `fixall-pipeline` graph shipped, entry refinement in 1644, adopted in 1645) | [workflow-owned-fixall](design/workflow-owned-fixall.md) · baseline [workflow-owned-fixall-baseline](../reports/workflow-owned-fixall-baseline.md) · adoption [workflow-owned-fixall-adoption](../reports/workflow-owned-fixall-adoption.md) |
 | Dogfood execution and report publication (H41; 1639 landed the `dogfood-pipeline` composition) | [workflow-owned-dogfood](design/workflow-owned-dogfood.md) · baseline [workflow-owned-dogfood-baseline](../reports/workflow-owned-dogfood-baseline.md) |
 | Proposed SHA-bound GitHub Actions repair (D69) | [workflow-owned-fixgha](design/workflow-owned-fixgha.md) |
-| Proposed preservation-safe workflow refactoring (D97) | [workflow-owned-refactor](design/workflow-owned-refactor.md) |
+| Workflow-owned preservation-safe refactoring (D97, shipped) | [workflow-owned-refactor](design/workflow-owned-refactor.md) · baseline [workflow-owned-refactor-baseline](reports/workflow-owned-refactor-baseline.md) · adoption [workflow-owned-refactor-adoption](reports/workflow-owned-refactor-adoption.md) |
 | Configuration and asset contracts | [configuration-contracts](design/configuration-contracts.md) |
 | Downstream Board modules — embedded config, native React contributions and iframe URLs | [downstream-board-modules](design/downstream-board-modules.md) |
 | Board module UI kit — shared shell primitives specifier, installed-package types and the starter template | [board-module-ui-kit](design/board-module-ui-kit.md) |
@@ -289,9 +289,9 @@ See [contract detail](design/planning-command-contracts.md#131-spdev-find-confli
 
 See [contract detail](design/planning-command-contracts.md#132-spdev-find-next--feature-frontier-prioritizer-feature-h12-tasks-0497-0498).
 
-#### 1.3.3 `/sp:dev-refactor` — lens-routed refactoring with a preservation contract (feature H13, tasks 0883–0886)
+#### 1.3.3 `/sp:dev-refactor` — lens-routed refactoring with a preservation contract (feature H13, tasks 0883–0886; workflow-owned D97 1653)
 
-See [contract detail](design/dev-refactor-command.md).
+See [surface contract detail](design/dev-refactor-command.md) and [workflow-owned refactoring](design/workflow-owned-refactor.md).
 
 ## 2. Configuration
 

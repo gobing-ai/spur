@@ -348,18 +348,18 @@ A “better” API is not the one with the prettiest route names. It is the one 
 
 ## Spur contract
 
-Machine-facing adapter for `sp:code-refactoring` dispatch (feature H13). Everything above is the
-lens's native output and is unchanged; this section only maps it to the shared finding schema.
+Machine-facing adapter for `sp:code-refactoring` and `refactor-pipeline.yaml` (H13; D97). Everything
+above stays native output and rubric; this section maps it to the shared finding schema.
 
-**Inputs received:** a scope path, an optional change description, and the `api` focus. Read
-first: the classification and protocol section above (plus [references/protocol-modes.md](references/protocol-modes.md)),
+**Inputs received:** frozen scope path/set, optional description, `api` focus. Read first: the
+classification and protocol section above (plus [references/protocol-modes.md](references/protocol-modes.md)),
 then `../code-refactoring/references/finding-schema.md` for shared field semantics.
 
 **Native finding → schema mapping:** each “Highest-impact refactor” item → `id` as
 `RF-api-<nnn>`; the item's compatibility label → `rung` verbatim (`additive` | `risky` |
 `breaking`); consumer impact → `title` and `proposal` (imperative); cited routes/lines →
-`evidence` as `{file, line}` entries inside scope; `Verification` items → `verify`; the
-“Proposed contract” snippets stay in `proposal`; new findings start at `status: open`.
+`evidence` as `{file, line}` entries inside scope; `Verification` items → `verify` (descriptive
+only); the “Proposed contract” snippets stay in `proposal`; new findings start at `status: open`.
 
 **Severity mapping (design §5):** a `breaking` change already shipped, or contract ambiguity that
 corrupts data → `P1`; a `risky` inconsistency across ≥2 endpoints → `P2`; `additive` cleanups →
@@ -373,6 +373,12 @@ clients that must remain compatible, and the compatibility promise — before th
 and `breaking` → `breaking`; removal of an endpoint, field, or code path with callers →
 `cutting` even when the change reads additive to remaining consumers.
 
-**Stop rules:** an established style guide or public compatibility promise is a constraint, not
-suggestion; `cutting`/`breaking` is never below `P2` and never `fix_eligibility: auto`; risky and
-breaking changes carry a migration strategy; anything outside the scope path is not a finding.
+**Workflow boundary (D97):** semantic review + scoped proposal only: emit native findings,
+preserved behavior, and exact scratch `{findingId, edits:[{path, afterContent}]}` with declared
+scope/preimage/evidence. Never edit the live tree, execute `verify`, merge/gate/apply/rollback,
+duplicate the gate, recurse or claim receipts; the workflow owns validation, approval,
+apply/check/rollback and report.
+
+**Stop rules:** an established style guide or public compatibility promise is a constraint, not a
+suggestion; `cutting`/`breaking` is never below `P2` or `fix_eligibility: auto`; risky/breaking
+changes carry a migration strategy; anything outside scope is not a finding.

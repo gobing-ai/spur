@@ -41,6 +41,7 @@ import { ImprovementReviewActionRunner } from './actions/improvement-review';
 import { JobAwaitActionRunner } from './actions/job-await';
 import { MeasuredImprovementActionRunner } from './actions/measured-improvement';
 import { ProofFingerprintActionRunner } from './actions/proof-fingerprint';
+import { RefactorPipelineActionRunner } from './actions/refactor-pipeline';
 import { RuleCheckActionRunner } from './actions/rule-check';
 import { RunArtifactActionRunner } from './actions/run-artifact';
 import { StreamingShellActionRunner } from './actions/shell';
@@ -206,6 +207,15 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
                 ? {}
                 : { evolution: openEvolutionService, getDb: options.evolution.getDb },
         ),
+        'builtin',
+    );
+    // D97 (1652): host-owned guarded refactor operations (plan seal, exact apply, trusted check,
+    // verified own-hunk rollback, interruption readback) driven by the refactor-pipeline workflow.
+    host.registerAction(
+        new RefactorPipelineActionRunner({
+            ...(options.processExecutor !== undefined ? { processExecutor: options.processExecutor } : {}),
+            ...(options.fileSystem !== undefined ? { fileSystem: options.fileSystem } : {}),
+        }),
         'builtin',
     );
     host.registerAction(new RuleCheckActionRunner(options.ruleService), 'builtin');

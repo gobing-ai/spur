@@ -1,8 +1,10 @@
 # Focus auto-detection
 
-Authority: `docs/design/dev-refactor-command.md` §8. Lens selection is **deterministic globs, not
-model judgment**, so a misroute is auditable: re-running detection on the same tree yields the same
-set.
+Authority: `docs/design/dev-refactor-command.md` §8 and
+`docs/design/workflow-owned-refactor.md` §3. Lens selection is **deterministic globs, not model
+judgment**, so a misroute is auditable: re-running detection on the same tree yields the same set.
+The workflow's resolve state applies this table and freezes the lens set/order before any lens
+work item runs.
 
 ## Classification
 
@@ -40,5 +42,7 @@ lenses and, for `auto`, the per-file counts that selected them, e.g.:
 focus=auto → lenses: tests (14 files), api (3 files)
 ```
 
-Under `--auto` this line is still written (to the report and the session output); what `--auto`
-skips is only the *interactive* confirmation of scope and lens set, never the report.
+Under `--auto` this line is still written (to the host ledger/report and the session output) before
+the lens work item is dispatched; what `--auto` skips is only the *interactive* confirmation of
+scope and lens set, never the report. The frozen focus list is the only lens set the model work
+item may analyze — it must not add/remove lenses or reclassify files.

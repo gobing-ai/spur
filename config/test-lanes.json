@@ -383,6 +383,10 @@
                 "reason": "direct"
             },
             {
+                "path": "packages/app/tests/services/refactor-run-branches.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "packages/app/tests/services/remote-writer-receipt.test.ts",
                 "reason": "direct"
             },
@@ -520,6 +524,10 @@
             },
             {
                 "path": "packages/app/tests/workflow/proportional-routing-pilots.test.ts",
+                "reason": "direct"
+            },
+            {
+                "path": "packages/app/tests/workflow/refactor-pipeline.test.ts",
                 "reason": "direct"
             },
             {

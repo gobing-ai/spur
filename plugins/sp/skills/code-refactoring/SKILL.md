@@ -23,134 +23,139 @@ see_also:
   - sp:code-review
 ---
 
-# code-refactoring — the lens-routed refactoring coordinator
+# code-refactoring — the workflow-backed lens-routed refactoring coordinator
 
-Own everything a cheaper executor must get right **mechanically**: routing, finding schema,
-severity normalization, preservation classification, gate policy, apply loop, artifacts. The four
-taste lenses keep their principles and judgments; this skill turns their prose into gated,
-checkable, reversible work.
+Backs `/sp:dev-refactor`. Authority: [dev-refactor-command.md](../../../../docs/design/dev-refactor-command.md)
+(surface, flags, artifacts) and
+[workflow-owned-refactor.md](../../../../docs/design/workflow-owned-refactor.md) (workflow, lens and
+proposal ownership).
 
-The product is **analysis first, edits second**: with the default `--fix none` the run writes two
-artifacts and performs no edit at all.
+The command is a thin wrapper (ADR-032) that routes its existing flags through
+`refactor-pipeline.yaml`. The workflow owns deterministic control flow and host receipts: frozen
+scope/focus, trusted baseline check, finding validation/merge/ranking, objective and taste gates,
+sealed approval, guarded apply, independent trusted check, verified own-hunk rollback and the final
+report. This skill owns only the two semantic model work items the workflow dispatches: the
+consolidated lens review (`analyze`) and the scoped patch proposal (`prepare-patch`).
 
-Backs `/sp:dev-refactor`. Authority: `docs/design/dev-refactor-command.md` (§2 phases, §4–§8
-contracts, §11 invariants).
+The product is **analysis first, edits second**: with the default `--fix none` a green run writes both
+artifacts and performs no edit; one trusted baseline check still runs (a red baseline writes the
+report only).
 
 ## Inputs
 
 | Input | Meaning | Default |
 | --- | --- | --- |
-| `--scope <path>` | Path bound; no edit may land outside it. | working tree (recent changes) |
-| `--focus <api\|architect\|tests\|ui\|auto>` | Lens set; comma list allowed. | `auto` |
+| `--scope <path>` | Path bound; no edit may land outside it. Empty = recent changed paths relative HEAD. | working tree (recent changes) |
+| `--focus <api\|architect\|tests\|ui\|auto>` | Lens set; comma list allowed in operator order. | `auto` |
 | `--fix <none\|blockers-first\|all>` | Apply policy. | `none` |
-| `--check <cmd>` | Baseline and per-fix verification command. | project gate (`spur self exec check` when bound) |
+| `--check <cmd>` | Trusted baseline and per-finding verification command (literal argv). | configured project gate (wrapper-bound literal, e.g. `spur self exec check`; unbound stops `trusted-check-missing`) |
 | `--auto` | Skips **objective** gates only. | off |
 | free-text description | Steering for the lenses (e.g. "pagination consistency"). | — |
 
-## Stop rules (design §11 — verbatim, non-negotiable)
+## Workflow loop (execution surface)
+
+- Apply the [inline-default execution-surface contract](../spur-dev/references/cross-cutting.md#inline-default-execution-surface).
+- Resolve workflow vars from the flags: `description`, `scope`, `focus`, `fixPolicy`, `checkCommand`
+  (omitted = wrapper passes the bound project-gate literal; unbound stops `trusted-check-missing`, no
+  guessed command), `auto`, `mode`, `executor`, `agent`.
+- Omitted/`--agent inline` (default) runs the graph on the host executor:
+  `spur workflow run refactor-pipeline.yaml --vars '{"executor":"host",...}' --json`. Perform the
+  returned host work item, write its JSON receipt `.spur/run/<runId>/receipts/<state>.json`, and
+  advance with `spur workflow continue <run-id> --answer-text <receipt-path> --json` until terminal.
+- `--agent auto` or a named executor launches the same definition as a subprocess (omit `executor`,
+  pass `agent`; headless mode). No silent fallback, no recursive dispatch, no separate gate owner.
+- Never re-implement the workflow's deterministic steps (scope/focus resolution, validation/merge/
+  rank, gates, apply/check/rollback/report) in prose. Report host outcomes truthfully.
+- Human confirmations are the workflow's own `hitl.confirm` pauses: answer with
+  `spur workflow continue <run-id> --answer yes|no`. `--auto` skips objective gates only; headless
+  defers taste findings; cutting/breaking/confirm need an explicit host yes bound to the sealed plan
+  digest.
+
+## Work item 1 — `analyze` (consolidated semantic review)
+
+The workflow's `agent.run` analyze work item names the frozen scope, resolved lens set, operator
+description, backing skill/schema pointer (`sp:code-refactoring` `references/finding-schema.md`) and
+declared `expectFile` (`.spur/run/<runId>-refactor-findings.candidate.json`). Perform it:
+
+1. For each resolved lens, apply its native skill (`sp:taste-refactoring-api|architect|tests|ui`) and
+   read its `## Spur contract` section. Keep the lens principles, rubric, pass order and native
+   output unchanged.
+2. Emit each lens's **preserved-behavior inventory** (endpoints / modules / test-protected
+   behaviors / UI controls in scope) before its proposals, then map native findings into the shared
+   schema ([finding-schema.md](./references/finding-schema.md)).
+3. Write the bare findings array to the declared `expectFile`. Findings enter with `status: open`;
+   `evidence` is `{file,line}` inside the frozen scope; `verify` is descriptive metadata only —
+   never execute it. `cutting`/`breaking` is never below P2 and never `fix_eligibility: auto`.
+4. Never edit the live tree, never merge/rank/validate/gate/apply on model authority, never dispatch
+   another workflow or lens recursively, and never claim host receipts or statuses. The host
+   validator is the only authority for schema/anchor/scope/staleness/merge/eligibility and owns all
+   statuses.
+
+## Work item 2 — `prepare-patch` (scoped proposal only)
+
+The workflow's `agent.run` prepare-patch work item names the frozen finding, attempt, scope, operator
+description, validated findings artifact (`.spur/run/<runId>-refactor-findings.json`), backing
+skill/reference pointer and declared `expectFile`. Perform it:
+
+1. Read the finding's actual evidence in the current tree and write the exact scoped proposal
+   `{"findingId":"<id>","edits":[{"path":"<repo-relative>","afterContent":"<complete file bytes>"}]}`
+   to the declared `expectFile` (run scratch only); the host seals preimage/evidence and validates
+   the plan, so emit only the exact proposal.
+2. Target only existing evidence files inside the declared scope/preimage. Never change file modes,
+   introduce symlinks or binary content, stage or commit, or edit live source files from this stage.
+3. The host re-validates and seals the plan digest, takes exact approval, applies guarded postimage
+   bytes, runs the independent trusted check and rolls back only its own verified edit on red (see
+   [fix-ladder.md](./references/fix-ladder.md)). If no safe patch exists, fail truthfully and let
+   the host defer.
+
+## Workflow-enforced policy (model must not override)
+
+- `--fix none` (default): report only — zero edits and one trusted baseline check; on a green
+  baseline both artifacts are written.
+- `--fix blockers-first`: P1/P2 `fix_eligibility: auto` only. `--fix all`: every `auto`, then queues
+  every `confirm` for explicit host approval. `suggest` never applies.
+- Red baseline is a hard stop: the report is written only (findings artifact absent); no repair, no
+  edit.
+- `--auto` skips objective gates only; taste approval always requires an explicit host yes for
+  cutting/breaking/confirm; headless defers; declined findings are `rejected`, never silently
+  dropped.
+
+## Stop rules (design §11 — non-negotiable)
 
 1. **No edit outside `--scope`; no edit before a green baseline.**
-2. **`cutting` / `breaking` findings are applied only after an explicit operator `yes`.**
+2. **`cutting` / `breaking` / `confirm` findings are applied only after an explicit operator `yes`
+   bound to the sealed plan.**
 3. **Tests are never removed or weakened by an `auto` fix.**
 4. **Every finding carries `file:line` evidence inside scope.**
-5. **The command file contains no orchestration logic** — this skill owns the orchestration, the
-   command stays a thin wrapper.
+5. **The command file contains no orchestration logic** — the workflow owns deterministic
+   gates/apply/rollback/report; the skill supplies only the semantic work items.
 
 Violating any stop rule ends the run as a failure; do not "finish" a partial apply.
 
-## Phase 0 — Resolve
+## Artifacts and report
 
-1. Resolve `--scope` to a concrete path; list the in-scope files.
-2. Resolve the lens set: if `--focus auto`, classify per
-   [focus-detection.md](./references/focus-detection.md) (ordered globs, first match per file,
-   union across files); otherwise use the given lens list.
-3. **Report the lens set before any lens runs** (one line, per focus-detection.md).
-4. Run the `--check` command for a **green baseline**. Red baseline = hard stop: write the report,
-   apply nothing, end the run.
+The host writes, keyed by the enclosing workflow `<runId>` (never a model-chosen id):
 
-## Phase 1 — Analyze (dispatch lenses)
+1. `.spur/run/<runId>-refactor-findings.json` — the bare findings array (validated schema, host-owned
+   statuses).
+2. `.spur/run/<runId>-refactor-report.md` — resolved **lens set** (and per-file counts for `auto`), a
+   **P1–P4 findings table** with `file:line`, a **preservation summary** (preserving / cutting /
+   breaking counts), and **applied / reverted / deferred / rejected / blocked** lists.
+3. Run ledger and per-attempt evidence: `-refactor-run.json`, `-refactor-plan.json`,
+   `-refactor-objective.json`, `-attempt-N-*` sealed plan/approval/check/rollback receipts.
 
-For each lens in the resolved set, dispatch the taste skill and collect native findings:
-
-```text
-Skill(sp:taste-refactoring-tests)      # if tests in lens set
-Skill(sp:taste-refactoring-ui)         # if ui in lens set
-Skill(sp:taste-refactoring-api)        # if api in lens set
-Skill(sp:taste-refactoring-architect)  # if architect in lens set
-```
-
-Pass each lens the scope path and the free-text description. Read the lens's `## Spur contract`
-section, then map its native findings into the shared schema
-([finding-schema.md](./references/finding-schema.md)): lens-native rung is kept in `rung`,
-severity is translated through the §5 map, and every finding carries a **preserved-behavior
-inventory** input from the lens (endpoints / modules / test-protected behaviors / UI controls in
-scope) before any proposal.
-
-Classification rules when mapping (enforced by the structural check):
-
-- `preservation`: does the proposal remove a user-visible feature/test/endpoint/control
-  (`cutting`), change a contract or observable behavior for a consumer (`breaking`), or keep
-  behavior identical (`preserving`)?
-- `fix_eligibility`: `auto` only for mechanical, behavior-preserving, checkable changes;
-  `confirm` when an operator answer is needed; `suggest` for report-only plans.
-- A `cutting`/`breaking` finding is never below P2 and never `auto`.
-
-## Phase 2 — Merge
-
-1. Dedupe by `(evidence file, line span, rung)`: identical span + rung from two lenses is one
-   finding — keep the higher severity, keep the first lens's `id` (renumber gaps afterward).
-2. Rank P1 → P4 (then focus order tests, ui, api, architect).
-3. Re-assert scope: every `evidence[].file` is inside `--scope`; drop or fail findings that are
-   not (stop rule 4).
-
-## Phase 3 — Gate
-
-| Gate | Class | `--auto` | Headless (`--agent auto\|name`) |
-| --- | --- | --- | --- |
-| Confirm resolved scope + lens set | objective | skipped | skipped |
-| Confirm apply batch of `auto` findings | objective | skipped | skipped |
-| Each `cutting` / `breaking` finding | **taste** | **pauses** | no pause: `status: deferred`, listed as SUGGEST in the report |
-| Baseline check red | hard stop | stop, report | stop, report |
-
-- **Objective gates** ask yes/no about facts (scope, lens set, batch contents); `--auto` answers
-  them from the resolved state.
-- **Taste gates** — every `cutting` or `breaking` finding — **always pause for an explicit
-  operator answer** in an interactive session, regardless of `--auto`. Under a headless executor
-  there is no operator to ask: set `status: deferred` and list the finding as SUGGEST in the
-  report. A headless run never applies a cutting/breaking finding.
-- A declined taste gate marks the finding `status: rejected` (operator "no") — never silently
-  dropped.
-
-## Phase 4 — Apply (fix ladder)
-
-Execute `--fix` per [fix-ladder.md](./references/fix-ladder.md): green baseline first, one finding
-at a time, re-run `--check` after each, revert only the failed finding's own edits (reverse-apply
-its hunks — never a file-level checkout; see fix-ladder.md) and mark
-`reverted`. `none` skips this phase entirely (both artifacts still written).
-
-## Phase 5 — Report
-
-Run the structural check from [finding-schema.md](./references/finding-schema.md), then write both
-artifacts:
-
-1. `.spur/run/<run-id>-refactor-findings.json` — the bare findings array (validated schema).
-2. `.spur/run/<run-id>-refactor-report.md` — containing:
-   - the resolved **lens set** (and per-file counts for `auto`),
-   - a **P1–P4 findings table** with `file:line`,
-   - a **preservation summary** (preserving / cutting / breaking counts),
-   - **applied / reverted / deferred** lists (plus rejected when taste gates declined findings).
-
-`<run-id>` is the enclosing pipeline run id when invoked inside one, otherwise
-`refactor-<yyyymmdd>-<hhmmss>`. `--fix none` still writes both artifacts.
+A green `--fix none` run writes both primary artifacts; a red baseline writes the report only
+(findings artifact absent). `<runId>` is the enclosing workflow run id.
 
 ## Cheaper executor — minimum reading
 
 A reduced-context executor may run this skill with exactly these files:
 
-1. this `SKILL.md` (phases, gates, stop rules),
-2. `references/finding-schema.md` (fields, severity map, structural check),
-3. `references/fix-ladder.md` (apply loop, revert rule),
-4. `references/focus-detection.md` (globs, report-before-run),
+1. this `SKILL.md` (workflow loop, work items, stop rules),
+2. [finding-schema.md](./references/finding-schema.md) (fields, severity map, validator boundary),
+3. [fix-ladder.md](./references/fix-ladder.md) (policy, sealed apply/check/rollback boundary),
+4. [focus-detection.md](./references/focus-detection.md) (globs, order, report-before-run),
 5. each selected lens's `## Spur contract` section only.
 
-Do not skip the structural check or the stop rules; everything else is compressible.
+Do not skip the host boundary or the stop rules; the workflow enforces them and no model step may
+replace them.

@@ -5,13 +5,13 @@
     "budgets": {
         "task-pipeline": {
             "modelQueries": 3,
-            "wallClockMs": 4424400,
+            "wallClockMs": 6538800,
             "tokenCostUsd": null,
-            "source": "Full-depth runs 2026-08-08..20: 1459s-2719s; authoritative 2053s/2023s/1985s (n=3, 2026-08-19/20, per ADR-076 retirement \u2014 538s unusable). 2026-11-14 recount: 4 -> 3 model queries (implement, remediate, review) after the slim-harness refactor. 2026-11-29 (1488): wallClockMs refreshed to the nearest-rank p50 of real terminal runs \u00d7 1.2 headroom \u2014 main-tree p50 1,104,000 ms over 511 runs, plus the two host-driven batch runs in the isolated worktree (p50 2,920,000 ms; an inline host run waits on the operator, so it is not comparable to a subprocess run). tokenCostUsd stays null: 4 cost-mapped runs is below the 5-run enforcement floor (R6), so the ceiling would be unenforced anyway. 2026-12-05 (I64): four host-inline terminal runs measured p50 3,687,000 ms; ceiling refreshed to 4,424,400 ms (p50 \u00d7 1.2).",
+            "source": "Full-depth runs 2026-08-08..20: 1459s-2719s; authoritative 2053s/2023s/1985s (n=3, 2026-08-19/20, per ADR-076 retirement \u2014 538s unusable). 2026-11-14 recount: 4 -> 3 model queries (implement, remediate, review) after the slim-harness refactor. 2026-11-29 (1488): wallClockMs refreshed to the nearest-rank p50 of real terminal runs \u00d7 1.2 headroom \u2014 main-tree p50 1,104,000 ms over 511 runs, plus the two host-driven batch runs in the isolated worktree (p50 2,920,000 ms; an inline host run waits on the operator, so it is not comparable to a subprocess run). tokenCostUsd stays null: 4 cost-mapped runs is below the 5-run enforcement floor (R6), so the ceiling would be unenforced anyway. 2026-12-05 (I64): four host-inline terminal runs measured p50 3,687,000 ms; ceiling refreshed to 4,424,400 ms (p50 \u00d7 1.2). 2026-12-21 (D97 1654): the five host-inline terminal runs of the D97 adoption batch measured p50 5,449,000 ms; ceiling refreshed to 6,538,800 ms (p50 \u00d7 1.2, same nearest-rank rule).",
             "decision": {
-                "date": "2026-12-05",
-                "wbs": "1534",
-                "note": "Raise the task-pipeline wall-clock ceiling 3,504,000 -> 4,424,400 ms using the same nearest-rank p50 \u00d7 1.2 rule as 1488. The I64 host-inline batch's four terminal runs measured p50 3,687,000 ms; host-driven runs include operator/review wait and are not subprocess-comparable. This remains a gross-regression ceiling on the median, not an SLA, and no run history was removed or edited."
+                "date": "2026-12-21",
+                "wbs": "1654",
+                "note": "Raise the task-pipeline wall-clock ceiling 4,424,400 -> 6,538,800 ms using the same nearest-rank p50 \u00d7 1.2 rule as 1488/1534. The D97 adoption batch's five host-inline terminal runs measured p50 5,449,000 ms; host-driven runs include subagent/operator wait and are not subprocess-comparable. This remains a gross-regression ceiling on the median, not an SLA, and no run history was removed or edited."
             }
         },
         "idea-pipeline": {
@@ -27,10 +27,14 @@
         },
         "wrapup-pipeline": {
             "modelQueries": 1,
-            "wallClockMs": 212400,
+            "wallClockMs": 303600,
             "tokenCostUsd": 0.2846,
-            "source": "Post-merge count (0607 R2: doc-sync + learning-capture consolidated, 2 -> 1). 2026-11-29 (1488) recount: p50 177,000 ms and per-run median cost USD 0.237092 over 55 cost-mapped terminal runs (196 terminal runs), so the ceilings are p50 \u00d7 1.2. Per-run median, not the cumulative sum: the sum (USD 12.09) exceeds any per-run ceiling by construction.",
-            "decision": null
+            "source": "Post-merge count (0607 R2: doc-sync + learning-capture consolidated, 2 -> 1). 2026-11-29 (1488) recount: p50 177,000 ms and per-run median cost USD 0.237092 over 55 cost-mapped terminal runs (196 terminal runs), so the ceilings are p50 \u00d7 1.2. Per-run median, not the cumulative sum: the sum (USD 12.09) exceeds any per-run ceiling by construction. 2026-12-21 (D97 1654): two host-inline batch wrap runs measured p50 253,000 ms; ceiling refreshed to 303,600 ms (p50 \u00d7 1.2).",
+            "decision": {
+                "date": "2026-12-21",
+                "wbs": "1654",
+                "note": "Raise the wrapup-pipeline wall-clock ceiling 212,400 -> 303,600 ms using the nearest-rank p50 \u00d7 1.2 rule; the D97 batch wrap runs measured p50 253,000 ms (one failed at doc-tripwire before the test-lanes regeneration). Model-query and tokenCostUsd ceilings are unchanged."
+            }
         },
         "history-anatomy": {
             "modelQueries": 3,
@@ -103,6 +107,13 @@
                 "wbs": "1641",
                 "note": "H41 adoption measurement (docs/reports/workflow-owned-dogfood-adoption.md): modelQueries stays 2 host work items (execute, repair); deterministic fixture matrix records elapsed p50 with n=3 per surface, model calls are 0 in the controlled shell-testee fixtures (the real model run is owned by the command wrapper), and unmeasured wall-clock/cost ceilings remain null."
             }
+        },
+        "refactor-pipeline": {
+            "modelQueries": 2,
+            "wallClockMs": null,
+            "tokenCostUsd": null,
+            "source": "New workflow-owned refactor pipeline (D97 1652): modelQueries counts the two agent.run states (analyze consolidated lens, prepare-patch scratch author) extracted from config/workflows/refactor-pipeline.yaml by extractResolvedWorkflowFacts; prepare-patch dispatches once per actionable frozen finding, bounded by the finite cursor and the definition iterationBound. wallClockMs and tokenCostUsd are null (unmeasured) until real terminal runs anchor them \u2014 null is unenforced, never zero.",
+            "decision": null
         }
     }
 }

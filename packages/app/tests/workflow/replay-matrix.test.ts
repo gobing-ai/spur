@@ -79,6 +79,11 @@ const MATRIX: Record<string, StateMatrixRow> = {
     // H41 1639/1640: preflight admission and the frozen plan are deterministic; no state declares
     // rerun-enter or an in-graph pause (host work items are the engine's executor pause transform).
     'dogfood-pipeline': { resumeRerunStates: [], pauseGates: [], entryClass: 'repeatable' },
+    // D97 1652/1654: resolve freezes scope/focus/trusted check into a fresh run ledger; mid-run
+    // guarded mutations reconcile from apply/rollback intent readback and cached receipts (never
+    // replay), so interrupted entry must not replay over a partial ledger. No state declares
+    // resumeRerun or pause.
+    'refactor-pipeline': { resumeRerunStates: [], pauseGates: [], entryClass: 'reconciliation-required' },
 };
 
 interface CanonicalDoc {

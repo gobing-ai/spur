@@ -304,18 +304,17 @@ For deeper reasoning and daily use, read:
 
 ## Spur contract
 
-Machine-facing adapter for `sp:code-refactoring` dispatch (feature H13). Everything above is the
-lens's native output and is unchanged; this section only maps it to the shared finding schema.
+Machine-facing adapter for `sp:code-refactoring` and `refactor-pipeline.yaml` (H13; D97). Everything
+above stays the lens's native output and rubric; this section maps it to the shared finding schema.
 
-**Inputs received:** a scope path, an optional change description, and the `ui` focus. Read
-first: the refactoring protocol and output contract above, then
+**Inputs received:** frozen scope path/set, optional description, `ui` focus. Read first the
+refactoring protocol and output contract above, then
 `../code-refactoring/references/finding-schema.md` for shared field semantics.
 
 **Native finding → schema mapping:** each issue → `id` as `RF-ui-<nnn>`; the pass that owns it
-(hierarchy, spacing, typography, color, states) → `rung`; `Observation` + `Refactor` → `title`
-and `proposal` (imperative); the cited component/file and line → `evidence` as `{file, line}`
-entries inside scope; the `System rule` → folded into `proposal`; new findings start at
-`status: open`.
+(hierarchy, spacing, typography, color, states) → `rung`; `Observation` + `Refactor` → `title` and
+`proposal` (imperative); the cited component/file and line → `evidence` as `{file, line}` entries
+inside scope; the `System rule` → folded into `proposal`; new findings start `status: open`.
 
 **Severity mapping (design §5):** native P0 (task failure) → `P1`; P1 (hierarchy/structure) →
 `P2`; P2 (system inconsistency) → `P3`; P3 (polish) → `P4`.
@@ -329,6 +328,12 @@ function → `preserving`; adding a missing state or a11y attribute → `preserv
 merging a control or interaction → `cutting`; changes to user-visible flows or behavior →
 `breaking`.
 
+**Workflow boundary (D97):** semantic review + scoped proposal only — emit native findings and
+preserved behavior, plus exact `{findingId, edits:[{path, afterContent}]}` in scratch with declared
+scope/preimage/evidence. Never edit the live tree, run `verify` (descriptive), merge/gate/apply/
+rollback, duplicate the gate, recurse or claim receipts; the workflow owns validation, approval,
+apply/check/rollback and report.
+
 **Stop rules:** meaning is never carried by color alone; preserve component semantics and
-accessibility; a `cutting`/`breaking` finding is never `fix_eligibility: auto` and never below
-`P2`; anything outside the scope path is not a finding.
+accessibility; `cutting`/`breaking` is never `fix_eligibility: auto` or below `P2`; anything
+outside scope is not a finding.

@@ -1,0 +1,567 @@
+# Workflow-owned preservation-safe refactoring pipeline (feature D97, task 1652).
+#
+# Shape: resolve -> baseline -> analyze -> validate -> confirm-scope -> confirm-batch -> select ->
+#        prepare-patch -> seal -> approve | defer -> apply -> check -> rollback | record -> next ->
+#        select -> report -> done | failed | blocked.
+#
+# Host-owned guarded operations live in packages/app/src/services/refactor-run.ts and are driven
+# through the `refactor-pipeline` builtin action; the deterministic validator/policy/sealed-plan
+# contract is 1651 (`services/refactor-findings`). This YAML composes the existing dual-workflow
+# engine plus `agent.run` (semantic lens + untrusted scratch patch author) and `hitl.confirm` (the
+# explicit host objective gates and the taste gate bound to the exact sealed plan digest). No
+# engine code is added.
+#
+# Guarantees enforced by the host operations, not prose:
+# - one trusted baseline check even for report-only (`--fix none`); red baseline is a hard stop
+#   with no repair and no mutation; unchanged inputs reuse the recorded receipt (no extra dispatch);
+# - the lens author and scratch patch author are untrusted: any source/tree mutation before the
+#   host native validator seals the plan stops as blocked; targets are restricted to existing
+#   evidence files in scope (1651 seal rejects unsafe paths, symlink/binary/mode change);
+# - `--auto` skips objective gates only (scope/focus + apply-batch confirmation) and still pauses
+#   for an explicit host yes on confirm/cutting/breaking taste findings; headless skips objective
+#   gates and defers taste; `hitl.confirm` has no automatic decision binding for either class;
+# - apply revalidates the sealed plan against the actual current tree/scope/trusted check/approval
+#   and the latest PASS input proof, writes exact postimage bytes without staging/committing,
+#   verifies the full postimage and requires the git index to stay byte-identical;
+# - one independent trusted check runs per finding; a red check reverses ONLY the exact owned edit
+#   after a verified owned postimage, verifies restored bytes/mode/index/tree equal the sealed
+#   preimage, then re-runs the trusted check on the restored pre-finding tree; still red or unknown
+#   stops the run; external drift/unknown outcome or an interrupted mutation is held as blocked
+#   with the residual preserved and never replayed or fabricated as applied/reverted;
+# - artifacts: `.spur/run/<runId>-refactor-findings.json` (bare array), `-refactor-report.md`,
+#   `-refactor-run.json` ledger, `-refactor-plan.json` frozen cursor, `-refactor-objective.json`
+#   objective-gate receipt, baseline gate receipt, and
+#   per-attempt sealed plan/approval/patch/pre+post snapshots/apply+rollback intents/gate logs/
+#   rollback receipt/outcome artifacts.
+#
+# Vars (via --vars JSON): description, scope (explicit repo-contained path; empty = canonical
+# recent changed set), focus (auto or comma list), fixPolicy (none|blockers-first|all), mode
+# (interactive|headless; empty derives from executor), auto ("true" skips objective gates only),
+# executor (host pauses for operator gates), checkCommand (operator-trusted literal argv; required),
+# agent. At most `iterationBound` states run: 5 overhead + 9 states per actionable finding; the
+# frozen cursor is finite (each finding visited once), so no infinite replan is possible.
+
+"$schema": "@gobing-ai/spur/schemas/state-machine-workflow.schema.json"
+kind: state-machine
+name: refactor-pipeline
+version: "1"
+description: "Workflow-owned preservation-safe refactor: frozen scope/focus, deterministic validation, sealed per-finding plans, explicit host approval, guarded apply, independent trusted check and verified own-hunk rollback"
+iterationBound: 96
+initialState: resolve
+terminalStates: [done, failed, blocked]
+failureStates: [failed, blocked]
+vars:
+  description: ""
+  scope: ""
+  focus: "auto"
+  fixPolicy: "none"
+  mode: ""
+  auto: "false"
+  executor: ""
+  agent: "auto"
+  # TRUSTED CONFIG ONLY — the operator-supplied literal check argv; a finding's verify is
+  # descriptive metadata and can never become the trusted check.
+  checkCommand: ""
+  spurBin: "spur"
+  __runId: ""
+  # Runtime-written routing/state tokens (re-read at each state boundary).
+  refactorRoute: ""
+  runMode: ""
+  runAuto: ""
+  scopeLabel: ""
+  scopeKind: ""
+  scopeFileCount: ""
+  focusReport: ""
+  checkIdentity: ""
+  frozenInputDigest: ""
+  currentProofDigest: ""
+  baselineStatus: ""
+  findingsCount: ""
+  actionableCount: ""
+  batchReport: ""
+  validated: ""
+  currentFindingId: ""
+  currentAttempt: ""
+  currentSeverity: ""
+  currentPreservation: ""
+  currentEligibility: ""
+  sealedPlanDigest: ""
+  patchDigest: ""
+  approvalAnswer: ""
+  objectiveScopeAnswer: ""
+  objectiveBatchAnswer: ""
+  approvalDecision: ""
+  postApplyDigest: ""
+  gateStatus: ""
+  restoredGateStatus: ""
+  attemptOutcome: ""
+  residualPath: ""
+states:
+  - id: resolve
+    display:
+      phase: prepare
+      phaseTitle: Prepare
+      title: Resolve frozen scope, focus and trusted check
+    description: >
+      Freeze the canonical scope (explicit repo-contained path or recent changed set relative
+      HEAD), the focus set/order, description, fixPolicy, trusted check command, run mode,
+      auto objective-only flag, executor, runId and the input proof (scoped tree + index + check
+      identity). Empty/escaping scope or a missing trusted check is a resolve error with zero
+      lens work, zero checks and zero edits.
+    onEnter:
+      - kind: refactor-pipeline
+        options:
+          operation: resolve
+
+  - id: baseline
+    display:
+      phase: gate
+      phaseTitle: Baseline
+      title: One green baseline trusted check
+    description: >
+      Run the operator-trusted check once on the frozen tree through the shared command.gate
+      primitive, including for report-only (`--fix none`). A red or blocked baseline is a hard
+      stop: write the report, apply nothing, repair nothing. Unchanged inputs reuse the recorded
+      baseline receipt instead of dispatching another gate; a check side-effect that mutates a
+      scoped file or the index stops the run as baseline scope drift.
+    onEnter:
+      - kind: refactor-pipeline
+        options:
+          operation: baseline
+
+  - id: analyze
+    display:
+      phase: analyze
+      phaseTitle: Analyze
+      title: Consolidated semantic lens work item
+    description: >
+      One consolidated semantic lens work item over the frozen scope/focus set (all resolved
+      lenses in one author query; native lens rubric preserved; the deterministic validator is
+      the independent certifier and no extra model gate is dispatched). Findings must enter with
+      status open; `verify` is descriptive only. Any source mutation by this untrusted author is
+      detected by the host and stops as blocked before validation.
+    onEnter:
+      - kind: agent.run
+        options:
+          agent: "${vars.agent}"
+          role: planner
+          input: >-
+            Refactor lens work item (D97 refactor-lens): analyze the frozen scope ${vars.scopeKind}
+            "${vars.scopeLabel}" (${vars.scopeFileCount} files) with ${vars.focusReport}. Operator
+            description (authoritative steering when non-empty): ${vars.description}. Backing skill
+            sp:code-refactoring with references/finding-schema.md supplies the shared schema and
+            preserved-behavior inventory rules. Keep each focus lens rubric native and independent
+            of the deterministic certifier. Propose only scoped findings that enter with status
+            open; `verify` is descriptive. Write the bare findings array to the expectFile path.
+          expectFile: .spur/run/${vars.__runId}-refactor-findings.candidate.json
+          timeoutMs: "1800000"
+
+  - id: validate
+    display:
+      phase: validate
+      phaseTitle: Validate
+      title: Deterministic validation, merge, rank and frozen cursor
+    description: >
+      Validate the model-proposed bare array against the frozen scope snapshot and resolved lens
+      set (1651 native validator), merge compatible duplicates, rank deterministically and freeze
+      the finite findings cursor and fix-policy decision. Rejects before any mutation; unchanged
+      inputs reuse the validated artifact. No source write is possible here.
+    onEnter:
+      - kind: refactor-pipeline
+        options:
+          operation: validate
+
+  - id: confirm-scope
+    display:
+      phase: approve
+      phaseTitle: Approve
+      title: Objective confirmation of frozen scope and lens set
+    description: >
+      Objective operator gate for interactive non-`--auto` runs: confirm the frozen scope and
+      resolved lens set after validation and before any apply-batch confirmation. `--auto`
+      answers this objective gate from the resolved state and headless skips it; taste findings
+      are never authorized here. A declined or deferred scope stops the run with no edits.
+    onEnter:
+      - kind: hitl.confirm
+        options:
+          var: objectiveScopeAnswer
+          decision: {mode: never}
+          prompt: >-
+            Confirm refactor scope ${vars.scopeKind} "${vars.scopeLabel}"
+            (${vars.scopeFileCount} files) with resolved lens set ${vars.focusReport} and
+            ${vars.findingsCount} findings (${vars.actionableCount} actionable). This objective
+            confirmation covers only scope and lens set, never cutting/breaking taste.
+      - kind: refactor-pipeline
+        options:
+          operation: confirm-scope
+
+  - id: confirm-batch
+    display:
+      phase: approve
+      phaseTitle: Approve
+      title: Objective confirmation of the auto-eligible apply batch
+    description: >
+      Objective operator gate confirming the frozen policy apply batch of auto-eligible
+      preserving findings (${vars.batchReport}) before any patch preparation or apply. `--auto`
+      skips/satisfies only this objective gate; headless skips it; every cutting/breaking or
+      confirm taste finding still routes to its separate explicit host approval gate. A
+      declined or deferred batch defers those auto-eligible findings without edits.
+    onEnter:
+      - kind: hitl.confirm
+        options:
+          var: objectiveBatchAnswer
+          decision: {mode: never}
+          prompt: >-
+            Confirm the refactor apply batch of auto-eligible findings (${vars.batchReport})
+            within frozen scope "${vars.scopeLabel}" and lens set ${vars.focusReport}. This
+            objective confirmation never authorizes cutting/breaking or confirm taste findings.
+      - kind: refactor-pipeline
+        options:
+          operation: confirm-batch
+
+  - id: select
+    display:
+      phase: select
+      phaseTitle: Select
+      title: Select next frozen finding or settle policy deferral
+    description: >
+      Read the finite frozen cursor in deterministic rank order. A confirm/cutting/breaking
+      finding under headless mode is deferred here by the host without preparing a patch or
+      asking an operator; an interactive `--auto` run still pauses at the host taste gate.
+      Otherwise freeze the attempt base snapshot/proof before any untrusted patch authoring.
+      Cursor exhaustion routes straight to the report.
+    onEnter:
+      - kind: refactor-pipeline
+        options:
+          operation: select
+
+  - id: prepare-patch
+    display:
+      phase: prepare
+      phaseTitle: Prepare
+      title: Untrusted scratch patch authoring
+    description: >
+      The untrusted author prepares an attempt-scoped exact patch/content plan (paths + after
+      content) in run scratch only. No source file is mutated before the host gate: the next
+      state's native validator checks paths/realpath/target envelope/preimage bytes/hash/mode and
+      rejects symlink/binary/mode-change unless unsupported, sealing the digest that binds the
+      current tree. Any source write here is detected as scope drift and stops as blocked.
+    onEnter:
+      - kind: agent.run
+        options:
+          agent: "${vars.agent}"
+          role: planner
+          input: >-
+            Refactor prepare-patch work item (D97 refactor-patch): prepare an exact patch/content
+            plan for finding ${vars.currentFindingId} (attempt ${vars.currentAttempt}) inside the
+            frozen scope "${vars.scopeLabel}". Operator description (authoritative steering when
+            non-empty): ${vars.description}. Validated findings artifact:
+            .spur/run/${vars.__runId}-refactor-findings.json (backing skill sp:code-refactoring +
+            references/fix-ladder.md). Write strict JSON {findingId, edits:[{path, afterContent}]}
+            to the expectFile path. Target only existing evidence files inside scope; do not edit
+            source files, do not change modes, do not introduce symlinks or binary content. The
+            host validates and seals the exact plan before approval or apply.
+          expectFile: .spur/run/${vars.__runId}-refactor-attempt-${vars.currentAttempt}-patch.candidate.json
+          inputs:
+            - path: .spur/run/${vars.__runId}-refactor-findings.json
+              kind: artifact
+          timeoutMs: "1800000"
+
+  - id: seal
+    display:
+      phase: prepare
+      phaseTitle: Prepare
+      title: Native validation and sealed plan digest
+    description: >
+      Re-resolve the current scope, verify the untrusted author changed nothing in the frozen
+      tree, re-validate the current finding against the actual tree (stale findings rejected),
+      then seal the exact plan digest from 1651 (target envelope, preimage/after bytes+hash+mode,
+      evidence snapshot, scope, trusted check, patch digest). Rejections stop as blocked with no
+      approval and no apply. Auto-eligible preserving findings route to apply after the
+      objective scope/focus and apply-batch gate (skipped by `--auto`/headless);
+      confirm/cutting/breaking findings route to the explicit host approval state.
+    onEnter:
+      - kind: refactor-pipeline
+        options:
+          operation: seal
+
+  - id: approve
+    display:
+      phase: approve
+      phaseTitle: Approve
+      title: Explicit host HITL yes bound to the exact sealed plan
+    description: >
+      Interactive host taste gate. `hitl.confirm` carries the finding, attempt, sealed plan
+      digest, patch digest, scope, trusted check identity and current tree proof in its prompt
+      and has no automatic evidence decision for taste. `--auto` skips only the objective gates,
+      so interactive `--auto` still reaches this state and requires an explicit host yes; headless
+      never reaches it and defers instead. The host records the explicit answer (yes/no/defer)
+      bound to the exact plan digest and a declined or deferred answer is recorded truthfully.
+    onEnter:
+      - kind: hitl.confirm
+        options:
+          var: approvalAnswer
+          # Taste is never auto-resolved by a profile binding: always ask the operator.
+          decision: {mode: never}
+          prompt: >-
+            Approve exact refactor finding ${vars.currentFindingId} (attempt ${vars.currentAttempt}):
+            sealed plan ${vars.sealedPlanDigest}, patch ${vars.patchDigest}, scope
+            "${vars.scopeLabel}", trusted check ${vars.checkIdentity}, tree proof
+            ${vars.currentProofDigest}. This answer binds only that exact sealed plan and tree.
+      - kind: refactor-pipeline
+        options:
+          operation: approve
+
+  - id: defer
+    display:
+      phase: approve
+      phaseTitle: Approve
+      title: Host-recorded deferral (headless taste finding)
+    description: >
+      Record the host deferral for a confirm/cutting/breaking finding under headless mode: no
+      operator question, no patch preparation, no apply, status deferred from the host receipt.
+    onEnter:
+      - kind: refactor-pipeline
+        options:
+          operation: defer
+
+  - id: apply
+    display:
+      phase: apply
+      phaseTitle: Apply
+      title: Guarded exact apply without staging
+    description: >
+      Revalidate the sealed plan against the actual current tree, scope, trusted check identity,
+      bound host approval (when required) and the latest PASS input proof. Reconcile an existing
+      apply intent by readback (never replay a completed write). Snapshot the exact pre-attempt
+      bytes/mode/index, write the sealed exact postimage bytes only (no stage, no commit, index
+      byte-unchanged including pre-staged hunks), then verify the full postimage and preserve
+      prior staged/unstaged same-file edits and earlier applied findings. Drift, interruption or
+      postimage mismatch holds safely as blocked with the residual preserved.
+    onEnter:
+      - kind: refactor-pipeline
+        options:
+          operation: apply
+
+  - id: check
+    display:
+      phase: check
+      phaseTitle: Check
+      title: One independent trusted check per finding
+    description: >
+      Run the resolved operator-trusted check once for the applied finding (literal argv, never a
+      model verify string or a shell built from findings). PASS records applied from the host
+      receipt; FAIL routes to verified own-hunk rollback; BLOCKED is unknown and holds blocked.
+      A check side-effect that mutates scoped files or the index is scope drift and holds blocked.
+    onEnter:
+      - kind: refactor-pipeline
+        options:
+          operation: check
+
+  - id: rollback
+    display:
+      phase: rollback
+      phaseTitle: Rollback
+      title: Verified reverse of the exact owned edit and restored-tree recheck
+    description: >
+      Only a red per-finding check reaches here. Reverse ONLY this finding's exact owned edit,
+      and only while the owned postimage and the rest of the scope/index are intact (no external
+      drift, no blind reverse, never `git checkout --`/reset/`--hard`). Restore the exact sealed
+      preimage bytes, verify byte/mode/index/tree equal the pre-attempt snapshot, write the
+      rollback receipt, then independently re-run the trusted check on the restored pre-finding
+      tree. Restored PASS records reverted; still red stops as failed; unknown stops as blocked.
+      An interrupted rollback is reconciled by readback without replaying the write.
+    onEnter:
+      - kind: refactor-pipeline
+        options:
+          operation: rollback
+
+  - id: record
+    display:
+      phase: record
+      phaseTitle: Record
+      title: Record host outcome into findings artifact and ledger
+    description: >
+      The single host writer of finding statuses: applied/reverted/deferred/rejected come only
+      from host receipts; a blocked/unknown outcome keeps status open and records a blocked
+      ledger outcome, never a fabricated applied/reverted. Writes the per-attempt outcome
+      artifact and stops the run on a blocked outcome; otherwise advances the cursor.
+    onEnter:
+      - kind: refactor-pipeline
+        options:
+          operation: record
+
+  - id: next
+    display:
+      phase: record
+      phaseTitle: Record
+      title: Advance the finite findings cursor
+    description: >
+      Advance the frozen cursor by one finding after a recorded outcome; completed findings are
+      never replayed. A stopped run routes directly to the report.
+    onEnter:
+      - kind: refactor-pipeline
+        options:
+          operation: next
+
+  - id: report
+    display:
+      phase: report
+      phaseTitle: Report
+      title: Publish validated report and verify final tree
+    description: >
+      Write `.spur/run/<runId>-refactor-report.md` from validated host statuses and the ledger:
+      baseline receipt, lens set/counts before lens work, P1-P4 findings table with file:line,
+      preservation summary, applied/reverted/deferred/rejected/blocked lists and per-attempt
+      evidence. On a normal run verify the final tree against the latest PASS proof before
+      routing to done; a red baseline routes failed and any blocked hold routes blocked.
+    onEnter:
+      - kind: refactor-pipeline
+        options:
+          operation: report
+
+  - id: done
+    description: >
+      Terminal success: every actioned finding reached a host-recorded outcome and the final
+      tree matches the latest PASS proof (or the run was report-only with a green baseline).
+
+  - id: failed
+    description: >
+      Terminal failure (display: report/failed-check): the report names the stop reason; nothing
+      was repaired or fabricated.
+
+  - id: blocked
+    description: >
+      Terminal hold (display: report/interrupted): exact residual state is preserved
+      (snapshot/diff evidence), completed mutations are never replayed, statuses stay truthful
+      (never fabricated applied/reverted) and an operator resolves the drift before a fresh run.
+
+transitions:
+  - from: resolve
+    to: baseline
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "baseline"'}}
+  - from: resolve
+    to: report
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "report"'}}
+  - from: baseline
+    to: analyze
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "analyze"'}}
+  - from: baseline
+    to: report
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "report"'}}
+  - from: analyze
+    to: validate
+    guard: {kind: always}
+  - from: validate
+    to: confirm-scope
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "confirm-scope"'}}
+  - from: validate
+    to: select
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "select"'}}
+  - from: validate
+    to: report
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "report"'}}
+  - from: confirm-scope
+    to: confirm-batch
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "confirm-batch"'}}
+  - from: confirm-scope
+    to: select
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "select"'}}
+  - from: confirm-scope
+    to: report
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "report"'}}
+  - from: confirm-batch
+    to: select
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "select"'}}
+  - from: confirm-batch
+    to: report
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "report"'}}
+  - from: select
+    to: prepare-patch
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "prepare"'}}
+  - from: select
+    to: defer
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "defer"'}}
+  - from: select
+    to: report
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "report"'}}
+  - from: prepare-patch
+    to: seal
+    guard: {kind: always}
+  - from: seal
+    to: approve
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "approve"'}}
+  - from: seal
+    to: apply
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "apply"'}}
+  - from: seal
+    to: record
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "record"'}}
+  - from: seal
+    to: report
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "report"'}}
+  - from: approve
+    to: apply
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "apply"'}}
+  - from: approve
+    to: record
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "record"'}}
+  - from: approve
+    to: report
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "report"'}}
+  - from: defer
+    to: record
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "record"'}}
+  - from: defer
+    to: report
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "report"'}}
+  - from: apply
+    to: check
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "check"'}}
+  - from: apply
+    to: rollback
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "rollback"'}}
+  - from: apply
+    to: record
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "record"'}}
+  - from: apply
+    to: report
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "report"'}}
+  - from: check
+    to: record
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "record"'}}
+  - from: check
+    to: rollback
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "rollback"'}}
+  - from: check
+    to: report
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "report"'}}
+  - from: rollback
+    to: record
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "record"'}}
+  - from: rollback
+    to: report
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "report"'}}
+  - from: record
+    to: next
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "next"'}}
+  - from: record
+    to: report
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "report"'}}
+  - from: next
+    to: select
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "select"'}}
+  - from: next
+    to: report
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "report"'}}
+  - from: report
+    to: done
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "done"'}}
+  - from: report
+    to: failed
+    terminalReason: failed-check
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "failed"'}}
+  - from: report
+    to: blocked
+    terminalReason: interrupted
+    guard: {kind: shell, options: {command: 'test "$refactorRoute" = "blocked"'}}
