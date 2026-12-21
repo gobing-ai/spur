@@ -38,3 +38,18 @@ cd "<worktree>" && bun apps/cli/src/index.ts task check <wbs> --json
 ```
 
 Confirm isolation by making a distinctive change in the worktree and checking that the command reflects it.
+
+## Verification-only checkouts and cleanup
+
+When a stable detached snapshot is needed for an evidence-only pass, place its temporary worktree
+beside the primary checkout. A checkout below the parent's ignored `.spur/run/` path can be
+invisible to Git-aware linters (Biome may process zero files). Run the checkout's source-local CLI
+and preserve its exact commit provenance.
+
+Before removing a verification or repair checkout, confirm its HEAD is an ancestor of the target
+branch or integrate its unique commits. Compare any dirty tracked and untracked source files
+against the target's committed bytes; an ancestor HEAD alone does not prove the local patch landed.
+Generated caches intentionally untracked on the target are disposable. Archive feature verification
+receipts from `.spur/memory/evidence/` and relevant logs/proofs from `.spur/run/` before removing
+the checkout, retaining their original workdir/commit binding. Archived receipts describe the
+verified snapshot; the active checkout's own completion gate evaluates its current inputs.

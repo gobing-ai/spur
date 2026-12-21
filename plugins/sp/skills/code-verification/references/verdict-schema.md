@@ -40,6 +40,38 @@ interface VerifyVerdict {
 }
 ```
 
+## Typed reviewer submission (attempt-bound)
+
+The schema above is the derived verdict written by `spur task verdict`. For the pipeline's
+review work item, the reviewer supplies `.spur/run/<attemptId>-review-cert.json` using
+`TypedReviewCert` in `packages/app/src/services/task-review-evidence.ts`. The submission uses
+`id`, `status`, `evidenceType` and `evidenceRefs` for every row, including semantic checks.
+Use the attempt ID and the exact captured test or gate IDs from
+`<attemptId>-review-evidence.json`. For a semantic finding, use existing repo-root path:line
+anchors with `static-ref` and include its severity. For example:
+
+```json
+{
+  "schemaVersion": 1,
+  "wbs": "0001",
+  "runId": "verify-0001-r1",
+  "requirements": [
+    {"id": "R1", "status": "MET", "evidenceType": "command", "evidenceRefs": ["gate:test"]}
+  ],
+  "acceptanceCriteria": [
+    {"id": "AC1", "status": "PARTIAL", "evidenceType": "command", "evidenceRefs": ["gate:test"]}
+  ],
+  "checks": [
+    {"id": "missing-regression", "status": "fail", "severity": "major", "evidenceType": "static-ref", "evidenceRefs": ["src/example.ts:42"]}
+  ]
+}
+```
+
+Replace the illustrative IDs and anchors with actual evidence, cover every declared criterion
+exactly once, and write `checks: []` when no finding remains. The derived verdict's
+`name` and prose `evidence` fields belong to the output artifact. Using them in the typed
+submission causes schema rejection before semantic certification.
+
 ## Compatibility alias: `scenario` row key
 
 Task 0410 hardened the verdict reader. Producers SHOULD use the canonical `id` field for every
