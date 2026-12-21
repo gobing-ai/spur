@@ -123,6 +123,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Design Satellite: History Board Tool Using Tab | [history-board-tool-using-tab.md](design/history-board-tool-using-tab.md) |
 | Observability Board module — Frontend Enhancement & Tab Consolidation | [observability-frontend-enhancement.md](design/observability-frontend-enhancement.md) |
 | Observability Board Module Refactor: Summary Tab, 4h Default, Truthful Jobs Table, and Schedule Tracing | [observability-module-refactor.md](design/observability-module-refactor.md) |
+| MCP, A2A and workflow operational execution observability (J95, proposed) | [operational-execution-observability.md](design/operational-execution-observability.md) |
 | Harness surface governance | [harness-surface-governance.md](design/harness-surface-governance.md) |
 | Stack-neutral SDLC actions — `builder.actions`, `spur self exec`, script-structure layers (A92; implemented) | [sdlc-actions.md](design/sdlc-actions.md) |
 | Features Board layout design | [features-board-layout-refactor.md](design/features-board-layout-refactor.md) |
