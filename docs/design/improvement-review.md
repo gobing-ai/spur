@@ -51,6 +51,14 @@ low semantic impact, owner kind/path and check argv. Native seal derives afterHa
 binds that digest into the fingerprint presented for approval. New actions use `fingerprintVersion: 2`, binding the target surface, autonomy tier, proposal source, expected delta and verified failing run IDs into the approval fingerprint. Existing receipts retain their original fingerprint format. Host planning bounds existing UTF-8
 text and proposed content to 131072 characters. A plan performs no edit or check execution.
 
+Task 1663 adds an additive optional `action.reconciliation` text (outside the approval fingerprint
+identity): prepare records actionable reconciliation when the frozen target is missing, the evidence
+reference file is missing, or the evidence path escapes the repository. A missing target stays a
+`task`-route proposal (never blanket-rejected, so legitimate new-file proposals survive); existing
+direct-plan validation, stale-target detection, SIM suppression and the report empty-sidecar guard
+remain unchanged. The history-anatomy report contract requires an explicit existing-vs-new target
+intent for keyed remediation options so the deterministic boundary can verify an existing target.
+
 Approval JSON contains only reviewId and one actionKey/fingerprint/disposition per action. Dispositions
 are approved, rejected or deferred. A host-authored lifecycle string, afterHash, passing file or
 unsealed edit override supplies no certification. Profiles, DecisionMaker, report publication and
