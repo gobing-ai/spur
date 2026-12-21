@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A341"
 name: "Search as a Files-module modal with rich context results and scheduled zg index refresh"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-21T22:46:38.974Z"
-updated_at: "2026-12-21T23:37:00.677Z"
+updated_at: "2026-12-21T23:52:54.123Z"
 ---
 
 # A341: Search as a Files-module modal with rich context results and scheduled zg index refresh
@@ -135,4 +135,5 @@ Feature: Search as a Files-module modal with rich context results and scheduled 
 
 - 2026-12-21T23:19:01.729Z backlog → active (system)
 - 2026-12-21T23:37:00.677Z active → verifying (system)
+- 2026-12-21T23:52:54.123Z verifying → done (system)
 
