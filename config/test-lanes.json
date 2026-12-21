@@ -595,6 +595,10 @@
                 "reason": "direct"
             },
             {
+                "path": "plugins/sp/tests/d69-fixgha-baseline.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "plugins/sp/tests/dispatch-handoff-contract.test.ts",
                 "reason": "direct"
             },
