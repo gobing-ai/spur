@@ -1397,8 +1397,9 @@ describe('host guarded apply/rollback operations (1652 R2/R3)', () => {
                 edits: ownHunkPatch('RF-architect-001', fixture.dir, SUM_BASE),
             });
             const target = firstTarget(prep.plan);
-            // Simulate a crash after the exact write and before the intent flipped to complete.
-            fixture.write('src/sum.ts', target.after.content);
+            // Use the real apply to retain the preimage, then simulate interruption before postimage persistence.
+            expect((await applyRefactorFinding(fixture.dir, 'ops-interrupted-apply', prep.vars)).route).toBe('check');
+            rmSync(join(fixture.dir, '.spur', 'run', 'ops-interrupted-apply-refactor-attempt-1-post.json'));
             const intentPath = join(
                 fixture.dir,
                 '.spur',

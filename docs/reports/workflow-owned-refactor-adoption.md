@@ -300,3 +300,7 @@ bunx biome check --write docs/reports/workflow-owned-refactor-adoption.json
   `packages/app/src/services/refactor-run.ts` (comments only).
 - Final task-local gate: `bun run spur-check` **exit 0**; `bun run build` **exit 0**. Feature-wide
   verification (`spur feature check D97 --verify`) remains batch-owned after task close.
+
+## 10. D97 follow-up verification
+
+The follow-up audit reproduced false success when a concurrent edit arrived between apply and check, when a trusted check changed an out-of-scope file, and when a valid sealed plan was substituted from another run. The remedy binds proof to the complete non-ignored Git workspace and recorded applied postimage, verifies plan/intent identity and prevents cache publication by mutating checks. Real Git fixtures in `packages/app/tests/services/refactor-run-branches.test.ts` and `packages/app/tests/workflow/refactor-pipeline.test.ts` exercise these cases and interrupted readback. The original replay counts and timing measurements above describe the original adoption run; the additional full-tree proof has no new comparative timing measurement.

@@ -4,7 +4,7 @@ name: Certify preservation guarantees and refactor workflow performance
 status: done
 template: feature-impl
 created_at: 2026-12-20T18:17:08.375Z
-updated_at: "2026-12-21T03:40:42.056Z"
+updated_at: "2026-12-21T05:06:53.239Z"
 feature_id: D97
 priority: P2
 tags:
@@ -100,13 +100,13 @@ ACs addressed: AC1 — Refactoring reliability and cost are proven against match
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | docs/reports/workflow-owned-refactor-adoption.json:55, docs/reports/workflow-owned-refactor-adoption.json:123, docs/reports/workflow-owned-refactor-adoption.json:165, docs/reports/workflow-owned-refactor-adoption.json:4560, docs/reports/workflow-owned-refactor-adoption.json:5342, docs/reports/workflow-owned-refactor-adoption.md:65, docs/reports/workflow-owned-refactor-adoption.md:96, docs/reports/workflow-owned-refactor-adoption.md:101, docs/reports/workflow-owned-refactor-adoption.md:109, docs/reports/workflow-owned-refactor-adoption.md:110, packages/app/tests/services/refactor-adoption-report.test.ts:130, packages/app/tests/services/refactor-adoption-report.test.ts:153, packages/app/tests/services/refactor-adoption-report.test.ts:161, packages/app/tests/services/refactor-adoption-report.test.ts:181 |
-| R2 | MET | docs/reports/workflow-owned-refactor-adoption.md:163, docs/reports/workflow-owned-refactor-adoption.md:167, docs/reports/workflow-owned-refactor-adoption.json:6326, docs/reports/workflow-owned-refactor-adoption.json:6418, packages/app/src/services/refactor-run.ts:2278, packages/app/tests/workflow/replay-matrix.test.ts:80, packages/app/tests/workflow/migrated-gates.test.ts:73, packages/app/tests/workflow/migrated-gates.test.ts:79, packages/app/tests/services/refactor-run-branches.test.ts:217 |
-| R3 | MET | docs/reports/workflow-owned-refactor-adoption.md:183, docs/reports/workflow-owned-refactor-adoption.md:197, docs/reports/workflow-owned-refactor-adoption.md:237, docs/reports/workflow-owned-refactor-adoption.json:6457, docs/reports/workflow-owned-refactor-adoption.json:6459, docs/reports/workflow-owned-refactor-adoption.json:6495, packages/app/tests/services/refactor-adoption-report.test.ts:1 |
+| R1 | MET | docs/reports/workflow-owned-refactor-adoption.md:53, docs/reports/workflow-owned-refactor-adoption.md:112 |
+| R2 | MET | docs/reports/workflow-owned-refactor-adoption.md:147, docs/reports/workflow-owned-refactor-adoption.md:163, docs/reports/workflow-owned-refactor-adoption.md:306 |
+| R3 | MET | docs/reports/workflow-owned-refactor-adoption.md:237, docs/reports/workflow-owned-refactor-adoption.md:259, packages/app/tests/services/refactor-adoption-report.test.ts:129 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/refactor-adoption-report.test.ts tests/services/refactor-findings.test.ts tests/services/refactor-run-branches.test.ts tests/services/refactor-run.test.ts tests/workflow/actions/refactor-pipeline.test.ts tests/workflow/builtins.test.ts tests/workflow/migrated-gates.test.ts tests/workflow/refactor-pipeline.test.ts tests/workflow/replay-matrix.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS), cd packages/app && bun run typecheck (PASS), cd apps/cli && bun run typecheck (PASS), cd apps/server && bun run typecheck (PASS), bunx biome check config/pipeline-budgets.json config/workflows/refactor-pipeline.yaml docs/reports/workflow-owned-refactor-adoption.json docs/reports/workflow-owned-refactor-baseline.json packages/app/src/services/refactor-findings.ts packages/app/src/services/refactor-run.ts packages/app/src/workflow/actions/refactor-pipeline.ts packages/app/src/workflow/builtins.ts packages/app/tests/services/refactor-adoption-report.test.ts packages/app/tests/services/refactor-findings.test.ts packages/app/tests/services/refactor-run-branches.test.ts packages/app/tests/services/refactor-run.test.ts packages/app/tests/workflow/actions/refactor-pipeline.test.ts packages/app/tests/workflow/migrated-gates.test.ts packages/app/tests/workflow/refactor-pipeline.test.ts packages/app/tests/workflow/replay-matrix.test.ts plugins/sp/.spur/typecheck.tsbuildinfo (PASS), bun run test-pre-check (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

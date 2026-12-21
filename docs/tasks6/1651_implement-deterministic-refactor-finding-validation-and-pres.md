@@ -4,7 +4,7 @@ name: Implement deterministic refactor finding validation and preservation guard
 status: done
 template: feature-impl
 created_at: 2026-12-20T18:17:08.373Z
-updated_at: "2026-12-20T23:28:32.497Z"
+updated_at: "2026-12-21T04:56:29.164Z"
 feature_id: D97
 priority: P2
 tags:
@@ -107,13 +107,13 @@ D67 re-audit: 1633–1637 are already landed on this branch; their shared APIs a
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/refactor-findings.ts:170, packages/app/src/services/refactor-findings.ts:222, packages/app/src/services/refactor-findings.ts:355, packages/app/src/services/refactor-findings.ts:381, packages/app/src/services/refactor-findings.ts:419, packages/app/src/services/refactor-findings.ts:478, packages/app/src/services/refactor-findings.ts:693, packages/app/src/services/refactor-findings.ts:722, packages/app/tests/services/refactor-findings.test.ts:174, packages/app/tests/services/refactor-findings.test.ts:217, packages/app/tests/services/refactor-findings.test.ts:259, packages/app/tests/services/refactor-findings.test.ts:305 |
-| R2 | MET | packages/app/src/services/refactor-findings.ts:854, packages/app/src/services/refactor-findings.ts:879, packages/app/src/services/refactor-findings.ts:915, packages/app/src/services/refactor-findings.ts:1016, packages/app/tests/services/refactor-findings.test.ts:478, packages/app/tests/services/refactor-findings.test.ts:507, packages/app/tests/services/refactor-findings.test.ts:561, packages/app/tests/services/refactor-findings.test.ts:693 |
-| R3 | MET | packages/app/src/services/refactor-findings.ts:1185, packages/app/src/services/refactor-findings.ts:1299, packages/app/src/services/refactor-findings.ts:1337, packages/app/src/services/refactor-findings.ts:1389, packages/app/src/services/refactor-findings.ts:1441, packages/app/src/services/refactor-findings.ts:1539, packages/app/tests/services/refactor-findings.test.ts:730, packages/app/tests/services/refactor-findings.test.ts:760, packages/app/tests/services/refactor-findings.test.ts:806, packages/app/tests/services/refactor-findings.test.ts:865, packages/app/tests/services/refactor-findings.test.ts:962 |
+| R1 | MET | packages/app/src/services/refactor-findings.ts:250, packages/app/src/services/refactor-findings.ts:383, packages/app/src/services/refactor-findings.ts:750 |
+| R2 | MET | packages/app/src/services/refactor-findings.ts:882, packages/app/src/services/refactor-findings.ts:945, packages/app/src/services/refactor-findings.ts:1049 |
+| R3 | MET | packages/app/src/services/refactor-findings.ts:1223, packages/app/src/services/refactor-findings.ts:1427, packages/app/src/services/refactor-findings.ts:1480 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/refactor-findings.test.ts (PASS), cd packages/app && bun run typecheck (PASS), cd apps/cli && bun run typecheck (PASS), cd apps/server && bun run typecheck (PASS), bunx biome check docs/reports/workflow-owned-refactor-baseline.json packages/app/src/services/refactor-findings.ts packages/app/tests/services/refactor-findings.test.ts (PASS), bun run test-pre-check (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -861,7 +861,7 @@ describe('refactor-run branch coverage (1654)', () => {
             repoApproval.dispose();
         }
 
-        // Successful apply, then repeated applies exercise cached gate PASS/FAIL/BLOCKED readback,
+        // Successful apply, then repeated applies exercise cached PASS and inconsistent status readback,
         // collateral drift and missing pre-snapshot branches.
         const repo = makeRepo();
         try {
@@ -907,7 +907,8 @@ describe('refactor-run branch coverage (1654)', () => {
             const gateStatus = join(repo.dir, '.spur', 'run', 'ap-cached-refactor-attempt-1-gate.status');
             writeFileSync(gateStatus, 'FAIL\n');
             const cachedFail = await applyRefactorFinding(repo.dir, 'ap-cached', { ...vars, ...first.vars });
-            expect(cachedFail.route).toBe('rollback');
+            expect(cachedFail.route).toBe('record');
+            expect(cachedFail.errors?.some((error) => error.code === 'check-blocked')).toBe(true);
             writeFileSync(gateStatus, 'BLOCKED\n');
             const cachedBlocked = await applyRefactorFinding(repo.dir, 'ap-cached', { ...vars, ...first.vars });
             expect(cachedBlocked.route).toBe('record');
@@ -918,6 +919,73 @@ describe('refactor-run branch coverage (1654)', () => {
             const collateral = await applyRefactorFinding(repo.dir, 'ap-cached', { ...vars, ...first.vars });
             expect(collateral.route).toBe('record');
             expect(collateral.errors?.some((e) => e.code === 'postimage-collateral')).toBe(true);
+        } finally {
+            repo.dispose();
+        }
+    });
+
+    test('a valid sealed plan from a different run cannot authorize apply', async () => {
+        const repo = makeRepo();
+        try {
+            const vars = await prepareSealed(repo, 'plan-owner');
+            await prepareSealed(repo, 'other-owner');
+            repo.writeRunJson(
+                'plan-owner-refactor-attempt-1-plan.json',
+                repo.runJson('other-owner-refactor-attempt-1-plan.json'),
+            );
+            const result = await applyRefactorFinding(repo.dir, 'plan-owner', vars);
+            expect(result.errors?.some((error) => error.code === 'plan-identity-mismatch')).toBe(true);
+            expect(repo.read('src/sum.ts')).toBe(SUM);
+        } finally {
+            repo.dispose();
+        }
+    });
+
+    test('post-apply external edits cannot be certified as an applied finding', async () => {
+        const repo = makeRepo();
+        try {
+            const id = 'external-before-check';
+            const vars = await prepareSealed(repo, id);
+            const applied = await applyRefactorFinding(repo.dir, id, vars);
+            expect(applied.route).toBe('check');
+            const external = `${repo.read('src/sum.ts')}// external edit\n`;
+            repo.write('src/sum.ts', external);
+            const checked = await checkRefactorFinding(repo.dir, id, { ...vars, ...applied.vars });
+            expect(checked.errors?.some((error) => error.code === 'check-postimage-drift')).toBe(true);
+            expect(repo.read('src/sum.ts')).toBe(external);
+            expect(repo.run('check-runs.log').trim().split('\n')).toHaveLength(1);
+        } finally {
+            repo.dispose();
+        }
+    });
+
+    test('a trusted check cannot certify an out-of-scope mutation', async () => {
+        const repo = makeRepo(
+            "if (sum.includes('OWN_HUNK')) writeFileSync('outside.txt', 'changed'); process.exit(0);",
+        );
+        try {
+            const id = 'outside-check';
+            const vars = await prepareSealed(repo, id);
+            const applied = await applyRefactorFinding(repo.dir, id, vars);
+            expect(applied.route).toBe('check');
+            const checked = await checkRefactorFinding(repo.dir, id, { ...vars, ...applied.vars });
+            expect(checked.errors?.some((error) => error.code === 'check-scope-drift')).toBe(true);
+            expect(repo.read('outside.txt')).toBe('changed');
+            expect(repo.exists(`${id}-refactor-attempt-1-gate.meta.json`)).toBe(false);
+        } finally {
+            repo.dispose();
+        }
+    });
+
+    test('a mutating baseline cannot publish reusable green proof', async () => {
+        const repo = makeRepo("writeFileSync('outside.txt', 'changed'); process.exit(0);");
+        try {
+            const id = 'outside-baseline';
+            const vars = await startRun(repo, id);
+            expect(vars.baselineStatus).toBe('BLOCKED');
+            expect(repo.ledger<{ baseline: { status: string } }>(id).baseline.status).toBe('BLOCKED');
+            expect(repo.read('outside.txt')).toBe('changed');
+            expect(repo.exists(`${id}-refactor-findings.candidate.json`)).toBe(false);
         } finally {
             repo.dispose();
         }
@@ -978,6 +1046,9 @@ describe('refactor-run branch coverage (1654)', () => {
             );
             const cached = await checkRefactorFinding(repoFail.dir, 'c-fail', { ...vars, ...apply.vars });
             expect(cached.route).toBe('rollback');
+            writeFileSync(join(repoFail.dir, '.spur', 'run', 'c-fail-refactor-attempt-1-gate.status'), 'PASS\n');
+            const forged = await checkRefactorFinding(repoFail.dir, 'c-fail', { ...vars, ...apply.vars });
+            expect(forged.errors?.some((error) => error.code === 'check-blocked')).toBe(true);
         } finally {
             repoFail.dispose();
         }

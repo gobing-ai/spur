@@ -4,7 +4,7 @@ name: Freeze refactor baseline, lens and preservation contracts
 status: done
 template: feature-impl
 created_at: 2026-12-20T18:17:08.368Z
-updated_at: "2026-12-20T22:54:11.428Z"
+updated_at: "2026-12-21T04:53:13.381Z"
 feature_id: D97
 priority: P2
 tags:
@@ -92,13 +92,13 @@ Verification: actual legacy fixture observations and pinned inputs/expected outc
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | docs/reports/workflow-owned-refactor-baseline.md:24, docs/reports/workflow-owned-refactor-baseline.md:40, docs/reports/workflow-owned-refactor-baseline.md:65, docs/reports/workflow-owned-refactor-baseline.json:9, docs/reports/workflow-owned-refactor-baseline.json:75, docs/reports/workflow-owned-refactor-baseline.json:179, docs/reports/workflow-owned-refactor-baseline.json:231 |
-| R2 | MET | docs/reports/workflow-owned-refactor-baseline.md:83, docs/reports/workflow-owned-refactor-baseline.md:92, docs/reports/workflow-owned-refactor-baseline.md:118, docs/reports/workflow-owned-refactor-baseline.md:120, docs/reports/workflow-owned-refactor-baseline.md:143, docs/reports/workflow-owned-refactor-baseline.json:289, docs/reports/workflow-owned-refactor-baseline.json:1973 |
-| R3 | MET | docs/reports/workflow-owned-refactor-baseline.md:209, docs/reports/workflow-owned-refactor-baseline.md:225, docs/reports/workflow-owned-refactor-baseline.md:234, docs/reports/workflow-owned-refactor-baseline.json:2704, docs/reports/workflow-owned-refactor-baseline.json:2777, docs/reports/workflow-owned-refactor-baseline.json:2790 |
+| R1 | MET | docs/reports/workflow-owned-refactor-baseline.md:40, docs/reports/workflow-owned-refactor-baseline.md:65 |
+| R2 | MET | docs/reports/workflow-owned-refactor-baseline.md:83, docs/reports/workflow-owned-refactor-baseline.md:143 |
+| R3 | MET | docs/reports/workflow-owned-refactor-baseline.md:209, docs/reports/workflow-owned-refactor-baseline.md:234 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bunx biome check docs/reports/workflow-owned-refactor-baseline.json (PASS), bun run test-pre-check (PASS) |
+| AC1 | MET | command | spur self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

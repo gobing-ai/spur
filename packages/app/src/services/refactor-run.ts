@@ -30,6 +30,7 @@ import { z } from 'zod';
 import { CommandGateActionRunner, type CommandGateOutcome } from '../workflow/actions/command-gate';
 import { resolveRunArtifactPath } from '../workflow/actions/run-path';
 import { canonicalJson, sha256 } from '../workflow/improvement/contract';
+import { createGitAlternateTree } from '../workflow/proof-input-fingerprint';
 import {
     decideRefactorFixPolicy,
     mergeRefactorFindings,
@@ -86,6 +87,7 @@ export interface RefactorSnapshot {
     indexDigest: string;
     targetIndex: Record<string, RefactorIndexEntry | null>;
     treeDigest: string;
+    workspaceTree: string;
 }
 /** Persisted host approval artifact header. */
 export interface RefactorApprovalFile {
@@ -397,14 +399,43 @@ async function captureSnapshot(
     const fs = createNodeFileSystem(scope.root);
     const files: Record<string, RefactorFileState> = {};
     for (const path of scope.files) files[path] = await inspectScopedFile(scope.root, path, fs);
-    const treeDigest = `sha256:${sha256(canonicalJson({ files, indexDigest: index.digest }))}`;
+    let workspaceTree: string;
+    try {
+        workspaceTree = await createGitAlternateTree(workdir, []);
+    } catch {
+        return null;
+    }
+    const treeDigest = `sha256:${sha256(canonicalJson({ files, indexDigest: index.digest, workspaceTree }))}`;
     return {
         schema: 'spur.refactor-snapshot/v1',
         files,
         indexDigest: index.digest,
         targetIndex: index.entries,
         treeDigest,
+        workspaceTree,
     };
+}
+
+/** Verify a full working-tree transition changed only the sealed target paths. */
+function outsideTargets(
+    deps: RefactorHostDeps,
+    workdir: string,
+    before: RefactorSnapshot,
+    after: RefactorSnapshot,
+    targets: readonly string[],
+): boolean {
+    if (!before.workspaceTree || !after.workspaceTree) return true;
+    const diff = runGit(deps, workdir, [
+        'diff-tree',
+        '-r',
+        '--no-commit-id',
+        '--name-only',
+        '-z',
+        '--no-renames',
+        before.workspaceTree,
+        after.workspaceTree,
+    ]);
+    return diff.status !== 0 || diff.stdout.split('\0').some((path) => path !== '' && !targets.includes(path));
 }
 
 function snapshotsEqual(left: RefactorSnapshot | null, right: RefactorSnapshot | null): boolean {
@@ -780,6 +811,7 @@ export async function runRefactorBaseline(
     const afterScope = await currentScopeOf(workdir, ledger);
     const afterSnapshot = afterScope.ok ? await captureSnapshot(deps, workdir, afterScope.scope, []) : null;
     if (!afterScope.ok || afterSnapshot === null || !snapshotsEqual(afterSnapshot, snapshot)) {
+        ledger.baseline = { status: 'BLOCKED', exitCode: run.exitCode, inputDigest };
         ledger.stop = { outcome: 'failed', reason: 'baseline-scope-drift' };
         await writeLedger(workdir, ledger);
         return { route: 'report', vars: { refactorRoute: 'report', baselineStatus: 'BLOCKED' } };
@@ -806,7 +838,14 @@ async function gateArtifactCacheHit(
     if (statusFile === null) return null;
     const meta = await readArtifactJson<{ inputDigest?: string; exitCode?: number }>(workdir, `${label}.meta.json`);
     if (meta === null || meta.inputDigest !== expectedInputDigest) return null;
-    return { status: statusFile.status, exitCode: typeof meta.exitCode === 'number' ? meta.exitCode : -1 };
+    const exitCode = typeof meta.exitCode === 'number' ? meta.exitCode : -1;
+    if (
+        (statusFile.status === 'PASS' && exitCode !== 0) ||
+        (statusFile.status === 'FAIL' && exitCode !== 1) ||
+        (await readArtifactText(workdir, `${label}.log`)) === null
+    )
+        return { status: 'BLOCKED', exitCode: -1 };
+    return { status: statusFile.status, exitCode };
 }
 
 /** Validate the model-proposed findings against the frozen scope and freeze the finite cursor. */
@@ -1380,6 +1419,15 @@ export async function recordRefactorFindingApproval(
         return block('approval:plan-missing', [{ code: 'plan-missing', message: 'sealed plan is missing' }]);
     const checkedPlan = validateSealedRefactorPlan(planRaw);
     if (!checkedPlan.ok) return block(`approval:${errorCodes(checkedPlan.errors)}`, checkedPlan.errors);
+    if (
+        checkedPlan.plan.runId !== runId ||
+        checkedPlan.plan.finding.id !== findingId ||
+        checkedPlan.plan.attempt !== attempt ||
+        checkedPlan.plan.planDigest !== record.planDigest
+    )
+        return block('approval:plan-identity-mismatch', [
+            { code: 'plan-identity-mismatch', message: 'sealed plan differs from the recorded attempt' },
+        ]);
     const answerRaw = cleanText(contextVars.approvalAnswer, '').trim().toLowerCase();
     const answer =
         answerRaw === 'yes' || answerRaw === 'no' || answerRaw === 'defer'
@@ -1525,7 +1573,12 @@ export async function applyRefactorFinding(
             { code: 'approval-not-authorized', message: 'headless runs cannot authorize a taste finding' },
         ]);
     }
-    if (plan.finding.id !== findingId || plan.attempt !== attempt) {
+    if (
+        plan.runId !== runId ||
+        plan.finding.id !== findingId ||
+        plan.attempt !== attempt ||
+        plan.planDigest !== record.planDigest
+    ) {
         return fail('apply:plan-identity-mismatch', [
             { code: 'plan-identity-mismatch', message: 'sealed plan identity differs' },
         ]);
@@ -1573,13 +1626,25 @@ export async function applyRefactorFinding(
     const intentName = `${attemptPrefix(runId, attempt)}-apply-intent.json`;
     const existingIntent = await readArtifactJson<ApplyIntent>(workdir, intentName);
     if (existingIntent !== null) {
+        if (
+            existingIntent.kind !== 'apply' ||
+            existingIntent.planDigest !== plan.planDigest ||
+            canonicalJson(existingIntent.targets) !== canonicalJson(expectedTargets)
+        )
+            return fail('apply:intent-mismatch', [
+                { code: 'intent-mismatch', message: 'apply intent differs from sealed plan' },
+            ]);
         // Interrupted apply readback: reconcile intent against actual data; never replay a write.
         const states = expectedTargets.map((target) => intendedStateOf(currentSnapshotBase, target));
         const allAfter = states.every((state) => state === 'after');
         const allBefore = states.every((state) => state === 'before');
         if (allAfter) {
             const preSnapshot = await readArtifactJson<RefactorSnapshot>(workdir, preName);
-            if (preSnapshot !== null) {
+            if (preSnapshot === null)
+                return fail('apply:preimage-missing', [
+                    { code: 'preimage-missing', message: 'interrupted apply has no preimage snapshot' },
+                ]);
+            {
                 const collateral: RefactorFindingsError[] = [];
                 if (currentSnapshotBase.indexDigest !== preSnapshot.indexDigest) {
                     collateral.push({
@@ -1602,6 +1667,11 @@ export async function applyRefactorFinding(
                         });
                     }
                 }
+                if (outsideTargets(deps, workdir, preSnapshot, currentSnapshotBase, targets))
+                    collateral.push({
+                        code: 'postimage-collateral',
+                        message: 'working tree changed outside sealed targets',
+                    });
                 if (collateral.length > 0) {
                     const residual = await writeResidualDiff(
                         deps,
@@ -1745,6 +1815,11 @@ export async function applyRefactorFinding(
     for (const target of plan.targets) {
         const abs = join(scopeCurrent.scope.root, ...target.path.split('/'));
         await fs.ensureDir(dirname(abs));
+        const current = await inspectScopedFile(scopeCurrent.scope.root, target.path, fs);
+        if (current.sha256 !== target.preimage.sha256 || current.mode !== target.preimage.mode)
+            return fail('apply:preimage-drift', [
+                { code: 'preimage-drift', message: `target changed before write: ${target.path}` },
+            ]);
         await fs.writeFile(abs, target.after.content);
     }
     const postSnapshot = await captureSnapshot(deps, workdir, scopeCurrent.scope, targets);
@@ -1792,6 +1867,8 @@ export async function applyRefactorFinding(
     if (canonicalJson(postSnapshot.targetIndex) !== canonicalJson(currentSnapshotBase.targetIndex)) {
         mismatches.push({ code: 'index-changed', message: 'a target index entry changed during apply' });
     }
+    if (outsideTargets(deps, workdir, currentSnapshotBase, postSnapshot, targets))
+        mismatches.push({ code: 'postimage-collateral', message: 'working tree changed outside sealed targets' });
     if (mismatches.length > 0) {
         const residual = await writeResidualDiff(deps, workdir, ledger, attemptPrefix(runId, attempt), postSnapshot);
         return fail(`apply:${errorCodes(mismatches)}`, mismatches, residual);
@@ -1886,11 +1963,19 @@ export async function checkRefactorFinding(
         return { route: 'report', vars: varsBase('report') };
     }
     const inputDigest = proofDigestOf(check, scopeCurrent.scope, before);
+    if (
+        proofDigestOf(check, scopeCurrent.scope, postSnapshot) !== inputDigest ||
+        record.apply.postDigest !== inputDigest
+    )
+        return fail(
+            'check-postimage-drift',
+            [{ code: 'check-postimage-drift', message: 'working tree differs from the verified applied postimage' }],
+            before,
+        );
     const label = `${attemptPrefix(runId, attempt)}-gate`;
     let gate = await gateArtifactCacheHit(workdir, label, inputDigest);
     if (gate === null) {
         const run = await runTrustedCheck(deps, workdir, runId, check, label, contextVars);
-        await writeJsonArtifact(workdir, `${label}.meta.json`, { inputDigest, exitCode: run.exitCode });
         gate = run;
     }
     const afterSnapshot = await captureSnapshot(deps, workdir, scopeCurrent.scope, []);
@@ -1908,6 +1993,7 @@ export async function checkRefactorFinding(
             afterSnapshot,
         );
     }
+    await writeJsonArtifact(workdir, `${label}.meta.json`, { inputDigest, exitCode: gate.exitCode });
     if (gate.status === 'PASS') {
         record.outcome = 'applied';
         ledger.currentProof = { status: 'PASS', inputDigest, source: 'finding', findingId };
@@ -2025,6 +2111,18 @@ export async function rollbackRefactorFinding(
     if (!planChecked.ok)
         return hold(`rollback:${errorCodes(planChecked.errors)}`, planChecked.errors, null, 'reconciled');
     const plan = planChecked.plan;
+    if (
+        plan.runId !== runId ||
+        plan.finding.id !== findingId ||
+        plan.attempt !== attempt ||
+        plan.planDigest !== record.planDigest
+    )
+        return hold(
+            'rollback:plan-identity-mismatch',
+            [{ code: 'plan-identity-mismatch', message: 'sealed plan differs from recorded attempt' }],
+            null,
+            'reconciled',
+        );
     const scopeCurrent = await currentScopeOf(workdir, ledger);
     if (!scopeCurrent.ok)
         return hold(`rollback:${errorCodes(scopeCurrent.errors)}`, scopeCurrent.errors, null, 'reconciled');
@@ -2047,6 +2145,17 @@ export async function rollbackRefactorFinding(
     let restoredSnapshot: RefactorSnapshot;
     let reconciledRollback = false;
     if (existingIntent !== null) {
+        if (
+            existingIntent.kind !== 'rollback' ||
+            existingIntent.planDigest !== plan.planDigest ||
+            canonicalJson(existingIntent.targets) !== canonicalJson(expectedTargets)
+        )
+            return hold(
+                'rollback:intent-mismatch',
+                [{ code: 'intent-mismatch', message: 'rollback intent differs from sealed plan' }],
+                current,
+                'reconciled',
+            );
         // Interrupted rollback readback: never replay a write; reconcile the exact owned edit.
         const allBefore = states.every((state) => state === 'before');
         const allAfter = states.every((state) => state === 'after');
@@ -2101,6 +2210,14 @@ export async function rollbackRefactorFinding(
         } satisfies ApplyIntent);
         for (const target of plan.targets) {
             const abs = join(scopeCurrent.scope.root, ...target.path.split('/'));
+            const beforeWrite = await inspectScopedFile(scopeCurrent.scope.root, target.path, fs);
+            if (beforeWrite.sha256 !== target.after.sha256 || beforeWrite.mode !== target.after.mode)
+                return hold(
+                    'rollback:drift-detected',
+                    [{ code: 'rollback-drift', message: `target changed before reverse: ${target.path}` }],
+                    current,
+                    'held-drift',
+                );
             await fs.writeFile(abs, target.preimage.content);
         }
         const captured = await captureSnapshot(deps, workdir, scopeCurrent.scope, targets);
@@ -2200,10 +2317,6 @@ export async function rollbackRefactorFinding(
     let restoredGate = await gateArtifactCacheHit(workdir, restoredLabel, restoredDigest);
     if (restoredGate === null) {
         const run = await runTrustedCheck(deps, workdir, runId, check, restoredLabel, contextVars);
-        await writeJsonArtifact(workdir, `${restoredLabel}.meta.json`, {
-            inputDigest: restoredDigest,
-            exitCode: run.exitCode,
-        });
         restoredGate = run;
     }
     const afterRestored = await captureSnapshot(deps, workdir, scopeCurrent.scope, targets);
@@ -2236,6 +2349,10 @@ export async function rollbackRefactorFinding(
             errors: record.errors,
         };
     }
+    await writeJsonArtifact(workdir, `${restoredLabel}.meta.json`, {
+        inputDigest: restoredDigest,
+        exitCode: restoredGate.exitCode,
+    });
     record.rollback = { outcome: reconciledRollback ? 'reconciled' : 'restored-verified', restoredDigest };
     record.restoredGate = { status: restoredGate.status, exitCode: restoredGate.exitCode, inputDigest: restoredDigest };
     if (restoredGate.status === 'PASS') {

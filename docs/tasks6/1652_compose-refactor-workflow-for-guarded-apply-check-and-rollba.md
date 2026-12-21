@@ -4,7 +4,7 @@ name: Compose refactor workflow for guarded apply, check and rollback
 status: done
 template: feature-impl
 created_at: 2026-12-20T18:17:08.373Z
-updated_at: "2026-12-21T04:42:06.087Z"
+updated_at: "2026-12-21T04:59:47.000Z"
 feature_id: D97
 priority: P2
 tags:
@@ -127,14 +127,14 @@ Generated (gitignored) bundle: `bun run bundle:config` refreshed the CLI config 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | config/workflows/refactor-pipeline.yaml:132, config/workflows/refactor-pipeline.yaml:172, config/workflows/refactor-pipeline.yaml:196, config/workflows/refactor-pipeline.yaml:279, config/workflows/refactor-pipeline.yaml:183, config/workflows/refactor-pipeline.yaml:208, config/workflows/refactor-pipeline.yaml:291, packages/app/src/services/refactor-run.ts:620, packages/app/src/services/refactor-run.ts:800, packages/app/src/services/refactor-run.ts:964, packages/app/src/services/refactor-run.ts:1012, packages/app/src/services/refactor-run.ts:1231, packages/app/src/services/refactor-run.ts:1527, packages/app/src/services/refactor-findings.ts:972, packages/app/tests/workflow/refactor-pipeline.test.ts:371, packages/app/tests/workflow/refactor-pipeline.test.ts:522, packages/app/tests/workflow/refactor-pipeline.test.ts:594, packages/app/tests/workflow/refactor-pipeline.test.ts:681, packages/app/tests/workflow/refactor-pipeline.test.ts:721 |
-| R2 | MET | packages/app/src/services/refactor-run.ts:1171, packages/app/src/services/refactor-run.ts:1451, packages/app/src/services/refactor-run.ts:1500, packages/app/src/services/refactor-run.ts:1507, packages/app/src/services/refactor-run.ts:1674, packages/app/src/services/refactor-run.ts:1807, packages/app/src/services/refactor-findings.ts:1016, packages/app/tests/workflow/refactor-pipeline.test.ts:439, packages/app/tests/workflow/refactor-pipeline.test.ts:478, packages/app/tests/workflow/refactor-pipeline.test.ts:805, packages/app/tests/workflow/refactor-pipeline.test.ts:852, packages/app/tests/workflow/refactor-pipeline.test.ts:884, packages/app/tests/workflow/refactor-pipeline.test.ts:906, packages/app/tests/workflow/refactor-pipeline.test.ts:1118, packages/app/tests/workflow/refactor-pipeline.test.ts:1165, packages/app/tests/workflow/refactor-pipeline.test.ts:1244, packages/app/tests/workflow/refactor-pipeline.test.ts:1273, packages/app/tests/workflow/refactor-pipeline.test.ts:1340 |
-| R3 | MET | packages/app/src/services/refactor-run.ts:1931, packages/app/src/services/refactor-run.ts:2053, packages/app/src/services/refactor-run.ts:2089, packages/app/src/services/refactor-run.ts:2120, packages/app/src/services/refactor-run.ts:2195, packages/app/src/services/refactor-run.ts:2263, packages/app/src/services/refactor-run.ts:2342, packages/app/src/services/refactor-run.ts:2358, packages/app/tests/workflow/refactor-pipeline.test.ts:966, packages/app/tests/workflow/refactor-pipeline.test.ts:1390, packages/app/tests/workflow/refactor-pipeline.test.ts:1429, packages/app/tests/workflow/refactor-pipeline.test.ts:1486, packages/app/tests/workflow/refactor-pipeline.test.ts:1550, packages/app/tests/workflow/refactor-pipeline.test.ts:1605, packages/app/tests/workflow/refactor-pipeline.test.ts:1632 |
+| R1 | MET | config/workflows/refactor-pipeline.yaml:1, packages/app/tests/workflow/refactor-pipeline.test.ts:376, packages/app/tests/workflow/refactor-pipeline.test.ts:569 |
+| R2 | MET | packages/app/src/services/refactor-run.ts:1514, packages/app/src/services/refactor-run.ts:1899, packages/app/tests/workflow/refactor-pipeline.test.ts:444, packages/app/tests/services/refactor-run-branches.test.ts:944 |
+| R3 | MET | packages/app/src/services/refactor-run.ts:2032, packages/app/tests/workflow/refactor-pipeline.test.ts:1011, packages/app/tests/workflow/refactor-pipeline.test.ts:1392, packages/app/tests/workflow/refactor-pipeline.test.ts:1510 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/refactor-findings.test.ts tests/services/refactor-run.test.ts tests/workflow/actions/refactor-pipeline.test.ts tests/workflow/builtins.test.ts tests/workflow/refactor-pipeline.test.ts (PASS), cd packages/app && bun run typecheck (PASS) |
-| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/refactor-findings.test.ts tests/services/refactor-run.test.ts tests/workflow/actions/refactor-pipeline.test.ts tests/workflow/builtins.test.ts tests/workflow/refactor-pipeline.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

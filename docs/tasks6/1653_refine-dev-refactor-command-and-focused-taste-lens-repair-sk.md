@@ -4,7 +4,7 @@ name: Refine dev-refactor command and focused taste-lens/repair skills
 status: done
 template: feature-impl
 created_at: 2026-12-20T18:17:08.374Z
-updated_at: "2026-12-21T04:36:41.279Z"
+updated_at: "2026-12-21T05:03:25.791Z"
 feature_id: D97
 priority: P2
 tags:
@@ -121,13 +121,13 @@ Remediation checks: `(cd packages/app && bun test tests/workflow/refactor-pipeli
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/refactor-findings.test.ts tests/services/refactor-run.test.ts tests/workflow/actions/refactor-pipeline.test.ts tests/workflow/builtins.test.ts tests/workflow/refactor-pipeline.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS) |
-| R2 | MET | plugins/sp/skills/code-refactoring/SKILL.md:74, plugins/sp/skills/code-refactoring/SKILL.md:94, plugins/sp/skills/taste-refactoring-api/SKILL.md:376, plugins/sp/skills/taste-refactoring-architect/SKILL.md:509, plugins/sp/skills/taste-refactoring-tests/SKILL.md:520, plugins/sp/skills/taste-refactoring-ui/SKILL.md:331, packages/app/src/services/refactor-findings.ts:1013, packages/app/src/services/refactor-run.ts:1135 |
-| R3 | MET | bunx biome check config/pipeline-budgets.json config/workflows/refactor-pipeline.yaml docs/reports/workflow-owned-refactor-baseline.json packages/app/src/services/refactor-findings.ts packages/app/src/services/refactor-run.ts packages/app/src/workflow/actions/refactor-pipeline.ts packages/app/src/workflow/builtins.ts packages/app/tests/services/refactor-findings.test.ts packages/app/tests/services/refactor-run.test.ts packages/app/tests/workflow/actions/refactor-pipeline.test.ts packages/app/tests/workflow/refactor-pipeline.test.ts (PASS), bun run test-pre-check (PASS), cd apps/cli && bun run typecheck (PASS), cd apps/server && bun run typecheck (PASS), cd packages/app && bun run typecheck (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS) |
+| R1 | MET | plugins/sp/commands/dev-refactor.md:29, plugins/sp/commands/dev-refactor.md:34 |
+| R2 | MET | plugins/sp/skills/code-refactoring/SKILL.md:77, plugins/sp/skills/code-refactoring/SKILL.md:97, plugins/sp/skills/taste-refactoring-api/SKILL.md:349, plugins/sp/skills/taste-refactoring-architect/SKILL.md:486, plugins/sp/skills/taste-refactoring-tests/SKILL.md:497, plugins/sp/skills/taste-refactoring-ui/SKILL.md:305 |
+| R3 | MET | docs/design/dev-refactor-command.md:54, docs/reports/workflow-owned-refactor-adoption.md:32, docs/reports/workflow-owned-refactor-adoption.md:114 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/refactor-findings.test.ts tests/services/refactor-run.test.ts tests/workflow/actions/refactor-pipeline.test.ts tests/workflow/builtins.test.ts tests/workflow/refactor-pipeline.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS), bunx biome check config/pipeline-budgets.json config/workflows/refactor-pipeline.yaml docs/reports/workflow-owned-refactor-baseline.json packages/app/src/services/refactor-findings.ts packages/app/src/services/refactor-run.ts packages/app/src/workflow/actions/refactor-pipeline.ts packages/app/src/workflow/builtins.ts packages/app/tests/services/refactor-findings.test.ts packages/app/tests/services/refactor-run.test.ts packages/app/tests/workflow/actions/refactor-pipeline.test.ts packages/app/tests/workflow/refactor-pipeline.test.ts (PASS), bun run test-pre-check (PASS), cd apps/cli && bun run typecheck (PASS), cd apps/server && bun run typecheck (PASS), cd packages/app && bun run typecheck (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
