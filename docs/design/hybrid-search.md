@@ -3,8 +3,8 @@ kind: design
 title: Local-first hybrid search — exact (rg) and semantic (zg) over docs and code
 status: proposed
 created_at: 2026-11-03
-updated_at: 2026-11-05
-related: [docs/features/A34_local-first-hybrid-search-exact-rg-and-semantic-zg-over-docs-and-code.md, docs/00_ADR.md#adr-147]
+updated_at: 2026-12-21
+related: [docs/features/A34_local-first-hybrid-search-exact-rg-and-semantic-zg-over-docs-and-code.md, docs/00_ADR.md#adr-147, feature A341]
 tags: [search, external-dependency, zg, rg, board, cli]
 ---
 
@@ -170,6 +170,10 @@ export const searchHitSchema = z.object({
     matchedBy: z.array(z.enum(['exact', 'fuzzy'])).min(1),
     heading: z.string().optional(),
     symbol: z.string().optional(),
+    // A341: optional numbered context window, up to CONTEXT_LINES (3) before/after the match
+    // range, clamped to file bounds. Absent when the file cannot be read; additive, so older
+    // clients and `spur self search` text output are unaffected.
+    lines: z.array(z.object({ n: z.number().int().min(1), text: z.string(), match: z.boolean() })).optional(),
 });
 export const searchStatusSchema = z.object({
     rg: z.object({ available: z.boolean(), version: z.string().optional() }),
@@ -227,18 +231,28 @@ spur self search <query> [--mode exact|fuzzy|auto] [--scope docs|code|all]
 - The Worker entry (`worker-app.ts`) mounts no oRPC router, so the route is local-only without
   extra code. `apps/server/tests/openapi.test.ts` must still pass with the new tag.
 
-**Board:**
+**Board** (feature A341 — supersedes the A34 standalone module):
 
-- The module lives in `apps/web/src/modules/search/index.tsx` with
-  `module: WebModule { id: 'search', route: 'search', order: 15 }`.
-- It contains:
-  - a query input (Enter submits)
-  - a mode segmented control (Auto / Exact / Fuzzy)
-  - a scope select
-  - a grouped result list (path:line range, snippet, matchedBy badge)
-  - a status strip with the same hints, from `api.search.status`
-- The skipped reasons render inline, not as an error state. Imports go through the UI seam per
-  root `DESIGN.md`, and the `ui-import-seam-only` and `no-daisyui-class-leak` rules apply.
+- There is no standalone Search module or sidebar entry. Search is a modal dialog
+  (`apps/web/src/modules/files/SearchDialog.tsx`, built on the UI-seam `Modal`) owned by the Files
+  module.
+- Entry point: a magnifier icon button in the Files left-panel ("Project root") header, styled like
+  the Features tree filter button (ghost `xs` `Button`, icon only, `aria-label`, `title`,
+  `aria-haspopup="dialog"`, `aria-expanded`). Opening focuses the query input; Escape/close
+  returns focus to the button.
+- The dialog keeps the query input, mode and scope selects, grouped exact/fuzzy results and the
+  inline skipped reason + hint (never an error state), from `api.search.query` / `api.search.status`.
+- Each hit renders as a code block: language from the file extension through the Files viewer's
+  existing MDEditor/rehype highlighter (no new dependency), a gutter of real file line numbers from
+  `hit.lines`, and the `match` lines emphasized. A hit without `lines` falls back to its snippet,
+  numbered from `startLine`.
+- Activating a hit closes the dialog and selects the file in the Files tree/preview.
+- **Context lines** are built server-side in `packages/app/src/services/search.ts` after route
+  validation: exact hits use rg's own `context` events (`rg --json -C 3`); fuzzy hits read the
+  hit's `[startLine-3, endLine+3]` window from the file under the project root (path-contained,
+  size-capped). An unreadable/missing file drops `lines` for that hit only; the query never fails.
+- Imports go through the UI seam per root `DESIGN.md`; `ui-import-seam-only` and
+  `no-daisyui-class-leak` apply.
 
 **Init** (R12):
 
@@ -274,7 +288,12 @@ spur self search <query> [--mode exact|fuzzy|auto] [--scope docs|code|all]
   overrides.
 - **No score fusion:** zg already ranks. Mixing rg line hits with zg chunk ranks would invent a
   scoring model Spur does not want to own, so grouped results keep each route's own rank.
-- **Index freshness** is surfaced from `zg --status` as `index: 'stale'`. Spur does not refresh;
-  `zg --index` stays the operator's choice.
+- **Index freshness** is surfaced from `zg --status` as `index: 'stale'`. The search service does
+  not refresh. Feature A341 ships an operator-declared `zg-index-refresh` entry in the config
+  example's `bootstrap.scheduler.jobs` (hourly cron, explicit `timeoutMs`); it runs through
+  `scheduler.custom` with its single-flight, timeout and misfire policy, so it is config, not a
+  built-in. The command is guarded — `command -v zg >/dev/null 2>&1 && [ -d .zvec-grep ] || exit 0;
+  zg --index` — so it only refreshes an index the operator built (keeping its saved embedding
+  model) and exits 0 when zg or the index is absent; search keeps its install/index hints.
 - **Deferred:** `spur self status` does not print `SearchStatus`; `spur self search --status`
   owns it. Revisit if operators ask for it.

@@ -2774,6 +2774,10 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
   npm is the zg fallback, and the official a2a installer is the a2a fallback. Missing managers or
   failed installs warn with the manual command and never abort the verified Spur installation;
   `SPUR_INSTALL_ZG=0` and `SPUR_INSTALL_A2A=0` disable each optional step.
+- **Amendment (feature A341):** an operator-declared `bootstrap.scheduler.jobs` entry may run
+  `zg --index` on a schedule through the existing `scheduler.custom` path; the shipped config
+  example carries it as `zg-index-refresh`. The search service, adapter and `spur self init` still
+  never index, and Spur ships no built-in zg job: the operator owns the entry, its cadence and cost.
 - **Detail:** [hybrid search](design/hybrid-search.md).
 
 ## ADR-148: A2A Is a Hidden Member Transport Under the Inbox
