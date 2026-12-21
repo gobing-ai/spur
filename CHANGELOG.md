@@ -1500,7 +1500,7 @@
 - make the real-agent perf lane reachable and record the baseline blocker (acccdeed7)
   <!-- src: scripts/commands/fleet-e2e.ts:813 · confidence: HIGH -->
 - add mode and scope filters to the Board search module (a4e0d730b)
-  <!-- src: apps/web/src/modules/search/index.tsx:144 · confidence: HIGH -->
+  <!-- src: apps/web/src/modules/files/SearchDialog.tsx:282 · confidence: HIGH -->
 - dispatch to a named fleet member with no daemon running (fae9cc924)
   <!-- src: packages/app/src/services/member-dispatch.ts:87 · confidence: HIGH -->
 - serve fleet members as A2A agents from `spur serve` (a678f20ac)
@@ -1906,7 +1906,7 @@ filings) and assert no code, API or version fact._
 - report zg readiness in `spur init` and gitignore the `.zvec-grep/` index directory (1289) (3f6a00b0d)
   <!-- src: apps/cli/src/commands/self/init.ts:401, apps/cli/src/commands/self/init.ts:507 · confidence: HIGH -->
 - mount the search contract on the local server and add the Board search module with auto/exact/fuzzy mode tabs (1287) (730dcd2d4)
-  <!-- src: packages/contracts/src/index.ts:39, apps/server/src/router.ts:47, apps/web/src/modules/search/index.tsx:88 · confidence: HIGH -->
+  <!-- src: packages/contracts/src/index.ts:39, apps/server/src/router.ts:47, apps/web/src/modules/files/SearchDialog.tsx:143 · confidence: HIGH -->
 - add the hybrid search core service (exact ripgrep + fuzzy zg), the zg output adapter, and the `spur self search` verb (1285, 1286) (4f9ba1aad)
   <!-- src: packages/app/src/services/search.ts:216, packages/app/src/services/search-zg.ts:50, apps/cli/src/commands/self/search.ts:15 · confidence: HIGH -->
 
