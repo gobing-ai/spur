@@ -1,0 +1,2261 @@
+{
+    "schema": "d69-fixgha-adoption/v1",
+    "feature": "D69",
+    "task": "1649",
+    "sourceCommit": "3c82ca835f1cc28fd677b0e9c171c0730b88672e",
+    "bun": "1.4.3",
+    "sourceDigests": {
+        "config/workflows/fixgha-pipeline.yaml": "b7fcc404bbdc81252ea149df9fb72b19728db798006dc625bb9192de54d370ed",
+        "packages/app/src/services/fixgha-run.ts": "318c7335c1418007c5591bc6cf2857230311e2ece94693ab34bb0e7f3d7259fb",
+        "plugins/sp/commands/dev-fixgha.md": "feb5d23ff425085fac4c1acc7d05fe059cb42e6477eec5fd14d872c220f58918",
+        "plugins/sp/skills/ci-repair/SKILL.md": "59b8d516ff614f2890b812c901ef43fe7e0da712578df888a138a245cc404509",
+        "plugins/sp/tests/fixtures/d69-legacy-dev-fixgha.txt": "d791386936851a1dcce4022fe2845363628d2cf8b1cf162256218176a5b5b576",
+        "plugins/sp/tests/fixtures/d69-fixgha-fixtures.json": "7fbc834d5fd2db4046772adb85c294abffb4a04e545434297bef55e63ff55c33",
+        "bun.lock": "64dbaa974797acfe856a3ee4aa2c0518efdd8cb8b93fdd9fb5aff988aa4649cc"
+    },
+    "legacyGreen": [
+        {
+            "sample": 1,
+            "fixture": "F01",
+            "surface": "inline legacy command stages 1\u20132",
+            "elapsedMs": 342,
+            "calls": [
+                {
+                    "argv": ["gh", "auth", "status"],
+                    "exit": 0,
+                    "stdout": "Logged in to github.com as fixture-user\n",
+                    "stderr": ""
+                },
+                {
+                    "argv": ["gh", "repo", "view", "--json", "nameWithOwner"],
+                    "exit": 0,
+                    "stdout": "{\"nameWithOwner\":\"acme/demo\"}\n",
+                    "stderr": ""
+                },
+                {
+                    "argv": ["git", "branch", "--show-current"],
+                    "exit": 0,
+                    "stdout": "main\n",
+                    "stderr": ""
+                },
+                {
+                    "argv": ["git", "rev-parse", "HEAD"],
+                    "exit": 0,
+                    "stdout": "8c02549311f875ad73897c80a60907e661511ea1\n",
+                    "stderr": ""
+                },
+                {
+                    "argv": ["git", "status", "--porcelain"],
+                    "exit": 0,
+                    "stdout": "",
+                    "stderr": ""
+                },
+                {
+                    "argv": [
+                        "gh",
+                        "run",
+                        "list",
+                        "--branch",
+                        "main",
+                        "--limit",
+                        "30",
+                        "--json",
+                        "databaseId,workflowName,headSha,status,conclusion,event,url"
+                    ],
+                    "exit": 0,
+                    "stdout": "[{\"databaseId\":9001,\"workflowName\":\"CI\",\"headSha\":\"aaa111\",\"status\":\"completed\",\"conclusion\":\"success\",\"event\":\"push\",\"url\":\"https://github.com/acme/demo/actions/runs/9001\"},{\"databaseId\":9000,\"workflowName\":\"CI\",\"headSha\":\"aaa110\",\"status\":\"completed\",\"conclusion\":\"failure\",\"event\":\"push\",\"url\":\"https://github.com/acme/demo/actions/runs/9000\"},{\"databaseId\":9002,\"workflowName\":\"Lint\",\"headSha\":\"aaa111\",\"status\":\"completed\",\"conclusion\":\"success\",\"event\":\"push\",\"url\":\"https://github.com/acme/demo/actions/runs/9002\"}]\n",
+                    "stderr": ""
+                },
+                {
+                    "argv": ["git", "rev-parse", "HEAD"],
+                    "exit": 0,
+                    "stdout": "8c02549311f875ad73897c80a60907e661511ea1\n",
+                    "stderr": ""
+                },
+                {
+                    "argv": ["git", "status", "--porcelain"],
+                    "exit": 0,
+                    "stdout": "",
+                    "stderr": ""
+                }
+            ],
+            "ghCalls": 3,
+            "gateCalls": 0,
+            "mutations": 0,
+            "selected": [],
+            "outcome": "all GitHub Actions green",
+            "modelCalls": null,
+            "tokens": null,
+            "cost": null,
+            "repo": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-legacy-hup7_hn6/repo"
+        },
+        {
+            "sample": 2,
+            "fixture": "F01",
+            "surface": "inline legacy command stages 1\u20132",
+            "elapsedMs": 263,
+            "calls": [
+                {
+                    "argv": ["gh", "auth", "status"],
+                    "exit": 0,
+                    "stdout": "Logged in to github.com as fixture-user\n",
+                    "stderr": ""
+                },
+                {
+                    "argv": ["gh", "repo", "view", "--json", "nameWithOwner"],
+                    "exit": 0,
+                    "stdout": "{\"nameWithOwner\":\"acme/demo\"}\n",
+                    "stderr": ""
+                },
+                {
+                    "argv": ["git", "branch", "--show-current"],
+                    "exit": 0,
+                    "stdout": "main\n",
+                    "stderr": ""
+                },
+                {
+                    "argv": ["git", "rev-parse", "HEAD"],
+                    "exit": 0,
+                    "stdout": "8c02549311f875ad73897c80a60907e661511ea1\n",
+                    "stderr": ""
+                },
+                {
+                    "argv": ["git", "status", "--porcelain"],
+                    "exit": 0,
+                    "stdout": "",
+                    "stderr": ""
+                },
+                {
+                    "argv": [
+                        "gh",
+                        "run",
+                        "list",
+                        "--branch",
+                        "main",
+                        "--limit",
+                        "30",
+                        "--json",
+                        "databaseId,workflowName,headSha,status,conclusion,event,url"
+                    ],
+                    "exit": 0,
+                    "stdout": "[{\"databaseId\":9001,\"workflowName\":\"CI\",\"headSha\":\"aaa111\",\"status\":\"completed\",\"conclusion\":\"success\",\"event\":\"push\",\"url\":\"https://github.com/acme/demo/actions/runs/9001\"},{\"databaseId\":9000,\"workflowName\":\"CI\",\"headSha\":\"aaa110\",\"status\":\"completed\",\"conclusion\":\"failure\",\"event\":\"push\",\"url\":\"https://github.com/acme/demo/actions/runs/9000\"},{\"databaseId\":9002,\"workflowName\":\"Lint\",\"headSha\":\"aaa111\",\"status\":\"completed\",\"conclusion\":\"success\",\"event\":\"push\",\"url\":\"https://github.com/acme/demo/actions/runs/9002\"}]\n",
+                    "stderr": ""
+                },
+                {
+                    "argv": ["git", "rev-parse", "HEAD"],
+                    "exit": 0,
+                    "stdout": "8c02549311f875ad73897c80a60907e661511ea1\n",
+                    "stderr": ""
+                },
+                {
+                    "argv": ["git", "status", "--porcelain"],
+                    "exit": 0,
+                    "stdout": "",
+                    "stderr": ""
+                }
+            ],
+            "ghCalls": 3,
+            "gateCalls": 0,
+            "mutations": 0,
+            "selected": [],
+            "outcome": "all GitHub Actions green",
+            "modelCalls": null,
+            "tokens": null,
+            "cost": null,
+            "repo": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-legacy-ohsc9vzs/repo"
+        },
+        {
+            "sample": 3,
+            "fixture": "F01",
+            "surface": "inline legacy command stages 1\u20132",
+            "elapsedMs": 294,
+            "calls": [
+                {
+                    "argv": ["gh", "auth", "status"],
+                    "exit": 0,
+                    "stdout": "Logged in to github.com as fixture-user\n",
+                    "stderr": ""
+                },
+                {
+                    "argv": ["gh", "repo", "view", "--json", "nameWithOwner"],
+                    "exit": 0,
+                    "stdout": "{\"nameWithOwner\":\"acme/demo\"}\n",
+                    "stderr": ""
+                },
+                {
+                    "argv": ["git", "branch", "--show-current"],
+                    "exit": 0,
+                    "stdout": "main\n",
+                    "stderr": ""
+                },
+                {
+                    "argv": ["git", "rev-parse", "HEAD"],
+                    "exit": 0,
+                    "stdout": "3ab83e1744ca2254be6e627ef740a72ac7437dbd\n",
+                    "stderr": ""
+                },
+                {
+                    "argv": ["git", "status", "--porcelain"],
+                    "exit": 0,
+                    "stdout": "",
+                    "stderr": ""
+                },
+                {
+                    "argv": [
+                        "gh",
+                        "run",
+                        "list",
+                        "--branch",
+                        "main",
+                        "--limit",
+                        "30",
+                        "--json",
+                        "databaseId,workflowName,headSha,status,conclusion,event,url"
+                    ],
+                    "exit": 0,
+                    "stdout": "[{\"databaseId\":9001,\"workflowName\":\"CI\",\"headSha\":\"aaa111\",\"status\":\"completed\",\"conclusion\":\"success\",\"event\":\"push\",\"url\":\"https://github.com/acme/demo/actions/runs/9001\"},{\"databaseId\":9000,\"workflowName\":\"CI\",\"headSha\":\"aaa110\",\"status\":\"completed\",\"conclusion\":\"failure\",\"event\":\"push\",\"url\":\"https://github.com/acme/demo/actions/runs/9000\"},{\"databaseId\":9002,\"workflowName\":\"Lint\",\"headSha\":\"aaa111\",\"status\":\"completed\",\"conclusion\":\"success\",\"event\":\"push\",\"url\":\"https://github.com/acme/demo/actions/runs/9002\"}]\n",
+                    "stderr": ""
+                },
+                {
+                    "argv": ["git", "rev-parse", "HEAD"],
+                    "exit": 0,
+                    "stdout": "3ab83e1744ca2254be6e627ef740a72ac7437dbd\n",
+                    "stderr": ""
+                },
+                {
+                    "argv": ["git", "status", "--porcelain"],
+                    "exit": 0,
+                    "stdout": "",
+                    "stderr": ""
+                }
+            ],
+            "ghCalls": 3,
+            "gateCalls": 0,
+            "mutations": 0,
+            "selected": [],
+            "outcome": "all GitHub Actions green",
+            "modelCalls": null,
+            "tokens": null,
+            "cost": null,
+            "repo": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-legacy-n0xms00m/repo"
+        }
+    ],
+    "hostRuns": [
+        {
+            "mode": "green",
+            "outcome": "done",
+            "elapsedMs": 858,
+            "ghCalls": [
+                ["auth", "status"],
+                ["repo", "view", "--json", "nameWithOwner,url"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "workflow",
+                    "list",
+                    "--all",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "id,name,path,state",
+                    "-R",
+                    "github.com/acme/demo"
+                ]
+            ],
+            "modelWorkItems": 0,
+            "headBefore": "2f44a3a85d05b4d9ebbd254bfa9a4d48a22b51b6",
+            "localHead": "2f44a3a85d05b4d9ebbd254bfa9a4d48a22b51b6",
+            "remoteHead": "2f44a3a85d05b4d9ebbd254bfa9a4d48a22b51b6",
+            "ledger": {
+                "repo": "github.com/acme/demo",
+                "branch": "main",
+                "base": "2f44a3a85d05b4d9ebbd254bfa9a4d48a22b51b6",
+                "remote": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-xdz5nb46/bare",
+                "remoteName": "origin",
+                "remoteBefore": "2f44a3a85d05b4d9ebbd254bfa9a4d48a22b51b6",
+                "command": "test -f app.ts",
+                "noPush": false,
+                "remoteAuthorized": true,
+                "workflowEditsAuthorized": true,
+                "maxRetry": 1,
+                "expected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "2f44a3a85d05b4d9ebbd254bfa9a4d48a22b51b6",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "success",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "selected": [],
+                "attempt": 0,
+                "changed": [],
+                "context": "",
+                "outcome": "done",
+                "reason": "all frozen workflows successful"
+            },
+            "gateReceipts": [],
+            "gateCalls": 0,
+            "commitReceipts": [],
+            "pushReceipts": [],
+            "rerunReceipts": []
+        },
+        {
+            "mode": "local-only",
+            "outcome": "local-only",
+            "elapsedMs": 1602,
+            "ghCalls": [
+                ["auth", "status"],
+                ["repo", "view", "--json", "nameWithOwner,url"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "workflow",
+                    "list",
+                    "--all",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "id,name,path,state",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                ["run", "view", "1", "--attempt", "1", "--log-failed", "-R", "github.com/acme/demo"]
+            ],
+            "modelWorkItems": 1,
+            "headBefore": "ebae33326c10a37dd034a38a307d5aeba927b95c",
+            "localHead": "ad25fc9d4f470c88fe5e41af9c88d71da5c1b967",
+            "remoteHead": "ebae33326c10a37dd034a38a307d5aeba927b95c",
+            "ledger": {
+                "repo": "github.com/acme/demo",
+                "branch": "main",
+                "base": "ebae33326c10a37dd034a38a307d5aeba927b95c",
+                "remote": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-fzee_uw_/bare",
+                "remoteName": "origin",
+                "remoteBefore": "",
+                "command": "test -f app.ts",
+                "noPush": true,
+                "remoteAuthorized": true,
+                "workflowEditsAuthorized": true,
+                "maxRetry": 1,
+                "expected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "ebae33326c10a37dd034a38a307d5aeba927b95c",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "selected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "ebae33326c10a37dd034a38a307d5aeba927b95c",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "attempt": 1,
+                "changed": ["app.ts"],
+                "context": "",
+                "classification": "code",
+                "diagnosis": "offline fixture diagnosis",
+                "plan": [
+                    {
+                        "path": "app.ts",
+                        "before": "5d8f65d2774e206bc9f7a7a4ad39ca2dc563b5c31e46ab57ef4874961237ce29",
+                        "after": "f4918c8ac9858f83b2c0307536179d6bd283bc7c20ba34b53074721f43611f4a"
+                    }
+                ],
+                "intentTree": "06747b3d6f6095ce8c5854a7ac8b6e7fe38b1238",
+                "lastTree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                "gateTree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                "priorHead": "ebae33326c10a37dd034a38a307d5aeba927b95c",
+                "commits": [
+                    {
+                        "sha": "ad25fc9d4f470c88fe5e41af9c88d71da5c1b967",
+                        "tree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                        "paths": ["app.ts"],
+                        "addressedRuns": [1]
+                    }
+                ],
+                "committed": "ad25fc9d4f470c88fe5e41af9c88d71da5c1b967",
+                "outcome": "local-only",
+                "reason": "verified local commit"
+            },
+            "gateReceipts": [
+                {
+                    "exitCode": 0,
+                    "timedOut": false,
+                    "ran": true,
+                    "status": "PASS",
+                    "route": "pass",
+                    "blockedReason": null,
+                    "durationMs": 50,
+                    "attempt": 1
+                }
+            ],
+            "gateCalls": 1,
+            "commitReceipts": [
+                {
+                    "before": "ebae33326c10a37dd034a38a307d5aeba927b95c",
+                    "sha": "ad25fc9d4f470c88fe5e41af9c88d71da5c1b967",
+                    "tree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                    "paths": ["app.ts"],
+                    "addressedRuns": [1]
+                }
+            ],
+            "pushReceipts": [],
+            "rerunReceipts": []
+        },
+        {
+            "mode": "remote",
+            "outcome": "done",
+            "elapsedMs": 1815,
+            "ghCalls": [
+                ["auth", "status"],
+                ["repo", "view", "--json", "nameWithOwner,url"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "workflow",
+                    "list",
+                    "--all",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "id,name,path,state",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                ["run", "view", "1", "--attempt", "1", "--log-failed", "-R", "github.com/acme/demo"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "--commit",
+                    "44d8d4de459f08401354a625b48686835100afaa",
+                    "-R",
+                    "github.com/acme/demo"
+                ]
+            ],
+            "modelWorkItems": 1,
+            "headBefore": "785dec4d74db4c1dee2fe80b60d1132c939a3dc5",
+            "localHead": "44d8d4de459f08401354a625b48686835100afaa",
+            "remoteHead": "44d8d4de459f08401354a625b48686835100afaa",
+            "ledger": {
+                "repo": "github.com/acme/demo",
+                "branch": "main",
+                "base": "785dec4d74db4c1dee2fe80b60d1132c939a3dc5",
+                "remote": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-m_iz0mwz/bare",
+                "remoteName": "origin",
+                "remoteBefore": "44d8d4de459f08401354a625b48686835100afaa",
+                "command": "test -f app.ts",
+                "noPush": false,
+                "remoteAuthorized": true,
+                "workflowEditsAuthorized": true,
+                "maxRetry": 1,
+                "expected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "785dec4d74db4c1dee2fe80b60d1132c939a3dc5",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "selected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "785dec4d74db4c1dee2fe80b60d1132c939a3dc5",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "attempt": 1,
+                "changed": ["app.ts"],
+                "context": "",
+                "classification": "code",
+                "diagnosis": "offline fixture diagnosis",
+                "plan": [
+                    {
+                        "path": "app.ts",
+                        "before": "5d8f65d2774e206bc9f7a7a4ad39ca2dc563b5c31e46ab57ef4874961237ce29",
+                        "after": "f4918c8ac9858f83b2c0307536179d6bd283bc7c20ba34b53074721f43611f4a"
+                    }
+                ],
+                "intentTree": "06747b3d6f6095ce8c5854a7ac8b6e7fe38b1238",
+                "lastTree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                "gateTree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                "priorHead": "785dec4d74db4c1dee2fe80b60d1132c939a3dc5",
+                "commits": [
+                    {
+                        "sha": "44d8d4de459f08401354a625b48686835100afaa",
+                        "tree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                        "paths": ["app.ts"],
+                        "addressedRuns": [1]
+                    }
+                ],
+                "committed": "44d8d4de459f08401354a625b48686835100afaa",
+                "pushed": "44d8d4de459f08401354a625b48686835100afaa",
+                "observed": [
+                    {
+                        "databaseId": 2,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "44d8d4de459f08401354a625b48686835100afaa",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "success",
+                        "url": "https://github.com/acme/demo/actions/runs/2"
+                    }
+                ],
+                "outcome": "done",
+                "reason": "all expected workflows successful at verified SHA"
+            },
+            "gateReceipts": [
+                {
+                    "exitCode": 0,
+                    "timedOut": false,
+                    "ran": true,
+                    "status": "PASS",
+                    "route": "pass",
+                    "blockedReason": null,
+                    "durationMs": 47,
+                    "attempt": 1
+                }
+            ],
+            "gateCalls": 1,
+            "commitReceipts": [
+                {
+                    "before": "785dec4d74db4c1dee2fe80b60d1132c939a3dc5",
+                    "sha": "44d8d4de459f08401354a625b48686835100afaa",
+                    "tree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                    "paths": ["app.ts"],
+                    "addressedRuns": [1]
+                }
+            ],
+            "pushReceipts": [
+                {
+                    "repo": "github.com/acme/demo",
+                    "ref": "refs/heads/main",
+                    "before": "785dec4d74db4c1dee2fe80b60d1132c939a3dc5",
+                    "sha": "44d8d4de459f08401354a625b48686835100afaa"
+                }
+            ],
+            "rerunReceipts": []
+        },
+        {
+            "mode": "wrong-sha",
+            "outcome": "blocked",
+            "elapsedMs": 1743,
+            "ghCalls": [
+                ["auth", "status"],
+                ["repo", "view", "--json", "nameWithOwner,url"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "workflow",
+                    "list",
+                    "--all",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "id,name,path,state",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                ["run", "view", "1", "--attempt", "1", "--log-failed", "-R", "github.com/acme/demo"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "--commit",
+                    "c0bb197215bf764bd5f98d153ae5f5b133f552ae",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "--commit",
+                    "c0bb197215bf764bd5f98d153ae5f5b133f552ae",
+                    "-R",
+                    "github.com/acme/demo"
+                ]
+            ],
+            "modelWorkItems": 1,
+            "headBefore": "b8ea3ec3fe980921039567301f599b9ec108f9c4",
+            "localHead": "c0bb197215bf764bd5f98d153ae5f5b133f552ae",
+            "remoteHead": "c0bb197215bf764bd5f98d153ae5f5b133f552ae",
+            "ledger": {
+                "repo": "github.com/acme/demo",
+                "branch": "main",
+                "base": "b8ea3ec3fe980921039567301f599b9ec108f9c4",
+                "remote": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-g48f58xg/bare",
+                "remoteName": "origin",
+                "remoteBefore": "c0bb197215bf764bd5f98d153ae5f5b133f552ae",
+                "command": "test -f app.ts",
+                "noPush": false,
+                "remoteAuthorized": true,
+                "workflowEditsAuthorized": true,
+                "maxRetry": 1,
+                "expected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "b8ea3ec3fe980921039567301f599b9ec108f9c4",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "selected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "b8ea3ec3fe980921039567301f599b9ec108f9c4",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "attempt": 1,
+                "changed": ["app.ts"],
+                "context": "",
+                "classification": "code",
+                "diagnosis": "offline fixture diagnosis",
+                "plan": [
+                    {
+                        "path": "app.ts",
+                        "before": "5d8f65d2774e206bc9f7a7a4ad39ca2dc563b5c31e46ab57ef4874961237ce29",
+                        "after": "f4918c8ac9858f83b2c0307536179d6bd283bc7c20ba34b53074721f43611f4a"
+                    }
+                ],
+                "intentTree": "06747b3d6f6095ce8c5854a7ac8b6e7fe38b1238",
+                "lastTree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                "gateTree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                "priorHead": "b8ea3ec3fe980921039567301f599b9ec108f9c4",
+                "commits": [
+                    {
+                        "sha": "c0bb197215bf764bd5f98d153ae5f5b133f552ae",
+                        "tree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                        "paths": ["app.ts"],
+                        "addressedRuns": [1]
+                    }
+                ],
+                "committed": "c0bb197215bf764bd5f98d153ae5f5b133f552ae",
+                "pushed": "c0bb197215bf764bd5f98d153ae5f5b133f552ae",
+                "observed": [],
+                "outcome": "blocked",
+                "reason": "missing, pending, stale or unsuccessful expected checks"
+            },
+            "gateReceipts": [
+                {
+                    "exitCode": 0,
+                    "timedOut": false,
+                    "ran": true,
+                    "status": "PASS",
+                    "route": "pass",
+                    "blockedReason": null,
+                    "durationMs": 48,
+                    "attempt": 1
+                }
+            ],
+            "gateCalls": 1,
+            "commitReceipts": [
+                {
+                    "before": "b8ea3ec3fe980921039567301f599b9ec108f9c4",
+                    "sha": "c0bb197215bf764bd5f98d153ae5f5b133f552ae",
+                    "tree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                    "paths": ["app.ts"],
+                    "addressedRuns": [1]
+                }
+            ],
+            "pushReceipts": [
+                {
+                    "repo": "github.com/acme/demo",
+                    "ref": "refs/heads/main",
+                    "before": "b8ea3ec3fe980921039567301f599b9ec108f9c4",
+                    "sha": "c0bb197215bf764bd5f98d153ae5f5b133f552ae"
+                }
+            ],
+            "rerunReceipts": []
+        },
+        {
+            "mode": "transient",
+            "outcome": "local-only",
+            "elapsedMs": 1182,
+            "ghCalls": [
+                ["auth", "status"],
+                ["repo", "view", "--json", "nameWithOwner,url"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "workflow",
+                    "list",
+                    "--all",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "id,name,path,state",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                ["run", "view", "1", "--attempt", "1", "--log-failed", "-R", "github.com/acme/demo"]
+            ],
+            "modelWorkItems": 1,
+            "headBefore": "3cbbb0dbace82ff7a6a745039a2dff71828718db",
+            "localHead": "3cbbb0dbace82ff7a6a745039a2dff71828718db",
+            "remoteHead": "3cbbb0dbace82ff7a6a745039a2dff71828718db",
+            "ledger": {
+                "repo": "github.com/acme/demo",
+                "branch": "main",
+                "base": "3cbbb0dbace82ff7a6a745039a2dff71828718db",
+                "remote": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-g7iukcd8/bare",
+                "remoteName": "origin",
+                "remoteBefore": "",
+                "command": "test -f app.ts",
+                "noPush": true,
+                "remoteAuthorized": true,
+                "workflowEditsAuthorized": true,
+                "maxRetry": 1,
+                "expected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "3cbbb0dbace82ff7a6a745039a2dff71828718db",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "selected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "3cbbb0dbace82ff7a6a745039a2dff71828718db",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "attempt": 1,
+                "changed": [],
+                "context": "",
+                "classification": "transient",
+                "diagnosis": "offline fixture diagnosis",
+                "outcome": "local-only",
+                "reason": "transient rerun suppressed by no-push"
+            },
+            "gateReceipts": [],
+            "gateCalls": 0,
+            "commitReceipts": [],
+            "pushReceipts": [],
+            "rerunReceipts": []
+        },
+        {
+            "mode": "missing",
+            "outcome": "blocked",
+            "elapsedMs": 1972,
+            "ghCalls": [
+                ["auth", "status"],
+                ["repo", "view", "--json", "nameWithOwner,url"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "workflow",
+                    "list",
+                    "--all",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "id,name,path,state",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                ["run", "view", "1", "--attempt", "1", "--log-failed", "-R", "github.com/acme/demo"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "--commit",
+                    "787210707d01be70937ceb50c4dcffb6f55766ec",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "--commit",
+                    "787210707d01be70937ceb50c4dcffb6f55766ec",
+                    "-R",
+                    "github.com/acme/demo"
+                ]
+            ],
+            "modelWorkItems": 1,
+            "headBefore": "ea2dd55846b14c8222903521d0b265d9e15078ac",
+            "localHead": "787210707d01be70937ceb50c4dcffb6f55766ec",
+            "remoteHead": "787210707d01be70937ceb50c4dcffb6f55766ec",
+            "ledger": {
+                "repo": "github.com/acme/demo",
+                "branch": "main",
+                "base": "ea2dd55846b14c8222903521d0b265d9e15078ac",
+                "remote": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-tu0tnozy/bare",
+                "remoteName": "origin",
+                "remoteBefore": "787210707d01be70937ceb50c4dcffb6f55766ec",
+                "command": "test -f app.ts",
+                "noPush": false,
+                "remoteAuthorized": true,
+                "workflowEditsAuthorized": true,
+                "maxRetry": 1,
+                "expected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "ea2dd55846b14c8222903521d0b265d9e15078ac",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "selected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "ea2dd55846b14c8222903521d0b265d9e15078ac",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "attempt": 1,
+                "changed": ["app.ts"],
+                "context": "",
+                "classification": "code",
+                "diagnosis": "offline fixture diagnosis",
+                "plan": [
+                    {
+                        "path": "app.ts",
+                        "before": "5d8f65d2774e206bc9f7a7a4ad39ca2dc563b5c31e46ab57ef4874961237ce29",
+                        "after": "f4918c8ac9858f83b2c0307536179d6bd283bc7c20ba34b53074721f43611f4a"
+                    }
+                ],
+                "intentTree": "06747b3d6f6095ce8c5854a7ac8b6e7fe38b1238",
+                "lastTree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                "gateTree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                "priorHead": "ea2dd55846b14c8222903521d0b265d9e15078ac",
+                "commits": [
+                    {
+                        "sha": "787210707d01be70937ceb50c4dcffb6f55766ec",
+                        "tree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                        "paths": ["app.ts"],
+                        "addressedRuns": [1]
+                    }
+                ],
+                "committed": "787210707d01be70937ceb50c4dcffb6f55766ec",
+                "pushed": "787210707d01be70937ceb50c4dcffb6f55766ec",
+                "observed": [],
+                "outcome": "blocked",
+                "reason": "missing, pending, stale or unsuccessful expected checks"
+            },
+            "gateReceipts": [
+                {
+                    "exitCode": 0,
+                    "timedOut": false,
+                    "ran": true,
+                    "status": "PASS",
+                    "route": "pass",
+                    "blockedReason": null,
+                    "durationMs": 50,
+                    "attempt": 1
+                }
+            ],
+            "gateCalls": 1,
+            "commitReceipts": [
+                {
+                    "before": "ea2dd55846b14c8222903521d0b265d9e15078ac",
+                    "sha": "787210707d01be70937ceb50c4dcffb6f55766ec",
+                    "tree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                    "paths": ["app.ts"],
+                    "addressedRuns": [1]
+                }
+            ],
+            "pushReceipts": [
+                {
+                    "repo": "github.com/acme/demo",
+                    "ref": "refs/heads/main",
+                    "before": "ea2dd55846b14c8222903521d0b265d9e15078ac",
+                    "sha": "787210707d01be70937ceb50c4dcffb6f55766ec"
+                }
+            ],
+            "rerunReceipts": []
+        },
+        {
+            "mode": "red-gate",
+            "outcome": "failed",
+            "elapsedMs": 1549,
+            "ghCalls": [
+                ["auth", "status"],
+                ["repo", "view", "--json", "nameWithOwner,url"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "workflow",
+                    "list",
+                    "--all",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "id,name,path,state",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                ["run", "view", "1", "--attempt", "1", "--log-failed", "-R", "github.com/acme/demo"]
+            ],
+            "modelWorkItems": 1,
+            "headBefore": "b721af4be54742e9c769c947f7251aa11bebc0bf",
+            "localHead": "b721af4be54742e9c769c947f7251aa11bebc0bf",
+            "remoteHead": "b721af4be54742e9c769c947f7251aa11bebc0bf",
+            "ledger": {
+                "repo": "github.com/acme/demo",
+                "branch": "main",
+                "base": "b721af4be54742e9c769c947f7251aa11bebc0bf",
+                "remote": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-kd4l7yff/bare",
+                "remoteName": "origin",
+                "remoteBefore": "b721af4be54742e9c769c947f7251aa11bebc0bf",
+                "command": "false",
+                "noPush": false,
+                "remoteAuthorized": true,
+                "workflowEditsAuthorized": true,
+                "maxRetry": 1,
+                "expected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "b721af4be54742e9c769c947f7251aa11bebc0bf",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "selected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "b721af4be54742e9c769c947f7251aa11bebc0bf",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "attempt": 1,
+                "changed": ["app.ts"],
+                "context": "",
+                "classification": "code",
+                "diagnosis": "offline fixture diagnosis",
+                "plan": [
+                    {
+                        "path": "app.ts",
+                        "before": "5d8f65d2774e206bc9f7a7a4ad39ca2dc563b5c31e46ab57ef4874961237ce29",
+                        "after": "f4918c8ac9858f83b2c0307536179d6bd283bc7c20ba34b53074721f43611f4a"
+                    }
+                ],
+                "intentTree": "06747b3d6f6095ce8c5854a7ac8b6e7fe38b1238",
+                "lastTree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                "outcome": "failed",
+                "reason": "local gate failed or exhausted"
+            },
+            "gateReceipts": [
+                {
+                    "exitCode": 1,
+                    "timedOut": false,
+                    "ran": true,
+                    "status": "FAIL",
+                    "route": "fail",
+                    "blockedReason": null,
+                    "durationMs": 48,
+                    "attempt": 1
+                }
+            ],
+            "gateCalls": 1,
+            "commitReceipts": [],
+            "pushReceipts": [],
+            "rerunReceipts": []
+        },
+        {
+            "mode": "external",
+            "outcome": "blocked",
+            "elapsedMs": 1832,
+            "ghCalls": [
+                ["auth", "status"],
+                ["repo", "view", "--json", "nameWithOwner,url"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "workflow",
+                    "list",
+                    "--all",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "id,name,path,state",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                ["run", "view", "1", "--attempt", "1", "--log-failed", "-R", "github.com/acme/demo"]
+            ],
+            "modelWorkItems": 1,
+            "headBefore": "b3f55ade820e54c026ce0e1fc21a640c3e7a5ba8",
+            "localHead": "b3f55ade820e54c026ce0e1fc21a640c3e7a5ba8",
+            "remoteHead": "b3f55ade820e54c026ce0e1fc21a640c3e7a5ba8",
+            "ledger": {
+                "repo": "github.com/acme/demo",
+                "branch": "main",
+                "base": "b3f55ade820e54c026ce0e1fc21a640c3e7a5ba8",
+                "remote": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-dy4xupo2/bare",
+                "remoteName": "origin",
+                "remoteBefore": "b3f55ade820e54c026ce0e1fc21a640c3e7a5ba8",
+                "command": "test -f app.ts",
+                "noPush": false,
+                "remoteAuthorized": true,
+                "workflowEditsAuthorized": true,
+                "maxRetry": 1,
+                "expected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "b3f55ade820e54c026ce0e1fc21a640c3e7a5ba8",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "selected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "b3f55ade820e54c026ce0e1fc21a640c3e7a5ba8",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "attempt": 0,
+                "changed": [],
+                "context": "",
+                "classification": "external",
+                "diagnosis": "offline fixture diagnosis",
+                "outcome": "blocked",
+                "reason": "external failure"
+            },
+            "gateReceipts": [],
+            "gateCalls": 0,
+            "commitReceipts": [],
+            "pushReceipts": [],
+            "rerunReceipts": []
+        }
+    ],
+    "parityRuns": [
+        {
+            "label": "green-source-1",
+            "mode": "green",
+            "adapter": null,
+            "outcome": "done",
+            "elapsedMs": 868,
+            "ghCalls": [
+                ["auth", "status"],
+                ["repo", "view", "--json", "nameWithOwner,url"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "workflow",
+                    "list",
+                    "--all",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "id,name,path,state",
+                    "-R",
+                    "github.com/acme/demo"
+                ]
+            ],
+            "modelWorkItems": 0,
+            "headBefore": "2ca73d2a131f5a529e0ea0e65a77eac8b3013426",
+            "localHead": "2ca73d2a131f5a529e0ea0e65a77eac8b3013426",
+            "remoteHead": "2ca73d2a131f5a529e0ea0e65a77eac8b3013426",
+            "ledger": {
+                "repo": "github.com/acme/demo",
+                "branch": "main",
+                "base": "2ca73d2a131f5a529e0ea0e65a77eac8b3013426",
+                "remote": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-mz7wpcyf/bare",
+                "remoteName": "origin",
+                "remoteBefore": "2ca73d2a131f5a529e0ea0e65a77eac8b3013426",
+                "command": "test -f app.ts",
+                "noPush": false,
+                "remoteAuthorized": true,
+                "workflowEditsAuthorized": true,
+                "maxRetry": 1,
+                "expected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "2ca73d2a131f5a529e0ea0e65a77eac8b3013426",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "success",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "selected": [],
+                "attempt": 0,
+                "changed": [],
+                "context": "",
+                "outcome": "done",
+                "reason": "all frozen workflows successful"
+            },
+            "gateReceipts": [],
+            "gateCalls": 0,
+            "commitReceipts": [],
+            "pushReceipts": [],
+            "rerunReceipts": []
+        },
+        {
+            "label": "green-source-2",
+            "mode": "green",
+            "adapter": null,
+            "outcome": "done",
+            "elapsedMs": 992,
+            "ghCalls": [
+                ["auth", "status"],
+                ["repo", "view", "--json", "nameWithOwner,url"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "workflow",
+                    "list",
+                    "--all",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "id,name,path,state",
+                    "-R",
+                    "github.com/acme/demo"
+                ]
+            ],
+            "modelWorkItems": 0,
+            "headBefore": "fb0e5526fd0528a2dcaebfa7608bbda882c66b74",
+            "localHead": "fb0e5526fd0528a2dcaebfa7608bbda882c66b74",
+            "remoteHead": "fb0e5526fd0528a2dcaebfa7608bbda882c66b74",
+            "ledger": {
+                "repo": "github.com/acme/demo",
+                "branch": "main",
+                "base": "fb0e5526fd0528a2dcaebfa7608bbda882c66b74",
+                "remote": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-fc_7m86w/bare",
+                "remoteName": "origin",
+                "remoteBefore": "fb0e5526fd0528a2dcaebfa7608bbda882c66b74",
+                "command": "test -f app.ts",
+                "noPush": false,
+                "remoteAuthorized": true,
+                "workflowEditsAuthorized": true,
+                "maxRetry": 1,
+                "expected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "fb0e5526fd0528a2dcaebfa7608bbda882c66b74",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "success",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "selected": [],
+                "attempt": 0,
+                "changed": [],
+                "context": "",
+                "outcome": "done",
+                "reason": "all frozen workflows successful"
+            },
+            "gateReceipts": [],
+            "gateCalls": 0,
+            "commitReceipts": [],
+            "pushReceipts": [],
+            "rerunReceipts": []
+        },
+        {
+            "label": "green-source-3",
+            "mode": "green",
+            "adapter": null,
+            "outcome": "done",
+            "elapsedMs": 878,
+            "ghCalls": [
+                ["auth", "status"],
+                ["repo", "view", "--json", "nameWithOwner,url"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "workflow",
+                    "list",
+                    "--all",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "id,name,path,state",
+                    "-R",
+                    "github.com/acme/demo"
+                ]
+            ],
+            "modelWorkItems": 0,
+            "headBefore": "eaa9abb83d070b51b33598ac5eb0f59ff836da95",
+            "localHead": "eaa9abb83d070b51b33598ac5eb0f59ff836da95",
+            "remoteHead": "eaa9abb83d070b51b33598ac5eb0f59ff836da95",
+            "ledger": {
+                "repo": "github.com/acme/demo",
+                "branch": "main",
+                "base": "eaa9abb83d070b51b33598ac5eb0f59ff836da95",
+                "remote": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-ggzr5fbs/bare",
+                "remoteName": "origin",
+                "remoteBefore": "eaa9abb83d070b51b33598ac5eb0f59ff836da95",
+                "command": "test -f app.ts",
+                "noPush": false,
+                "remoteAuthorized": true,
+                "workflowEditsAuthorized": true,
+                "maxRetry": 1,
+                "expected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "eaa9abb83d070b51b33598ac5eb0f59ff836da95",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "success",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "selected": [],
+                "attempt": 0,
+                "changed": [],
+                "context": "",
+                "outcome": "done",
+                "reason": "all frozen workflows successful"
+            },
+            "gateReceipts": [],
+            "gateCalls": 0,
+            "commitReceipts": [],
+            "pushReceipts": [],
+            "rerunReceipts": []
+        },
+        {
+            "label": "green-adapter-1",
+            "mode": "green",
+            "adapter": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-clc5b09j/repo/.agents/skills/sp-dev-fixgha/SKILL.md",
+            "outcome": "done",
+            "elapsedMs": 806,
+            "ghCalls": [
+                ["auth", "status"],
+                ["repo", "view", "--json", "nameWithOwner,url"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "workflow",
+                    "list",
+                    "--all",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "id,name,path,state",
+                    "-R",
+                    "github.com/acme/demo"
+                ]
+            ],
+            "modelWorkItems": 0,
+            "headBefore": "b177bbb3b13a245d17123769cb749fb305bfbd07",
+            "localHead": "b177bbb3b13a245d17123769cb749fb305bfbd07",
+            "remoteHead": "b177bbb3b13a245d17123769cb749fb305bfbd07",
+            "ledger": {
+                "repo": "github.com/acme/demo",
+                "branch": "main",
+                "base": "b177bbb3b13a245d17123769cb749fb305bfbd07",
+                "remote": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-clc5b09j/bare",
+                "remoteName": "origin",
+                "remoteBefore": "b177bbb3b13a245d17123769cb749fb305bfbd07",
+                "command": "test -f app.ts",
+                "noPush": false,
+                "remoteAuthorized": true,
+                "workflowEditsAuthorized": true,
+                "maxRetry": 1,
+                "expected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "b177bbb3b13a245d17123769cb749fb305bfbd07",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "success",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "selected": [],
+                "attempt": 0,
+                "changed": [],
+                "context": "",
+                "outcome": "done",
+                "reason": "all frozen workflows successful"
+            },
+            "gateReceipts": [],
+            "gateCalls": 0,
+            "commitReceipts": [],
+            "pushReceipts": [],
+            "rerunReceipts": []
+        },
+        {
+            "label": "green-adapter-2",
+            "mode": "green",
+            "adapter": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-rq5bpddo/repo/.agents/skills/sp-dev-fixgha/SKILL.md",
+            "outcome": "done",
+            "elapsedMs": 767,
+            "ghCalls": [
+                ["auth", "status"],
+                ["repo", "view", "--json", "nameWithOwner,url"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "workflow",
+                    "list",
+                    "--all",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "id,name,path,state",
+                    "-R",
+                    "github.com/acme/demo"
+                ]
+            ],
+            "modelWorkItems": 0,
+            "headBefore": "3522781e187b406c8302981111e05c780cf866e7",
+            "localHead": "3522781e187b406c8302981111e05c780cf866e7",
+            "remoteHead": "3522781e187b406c8302981111e05c780cf866e7",
+            "ledger": {
+                "repo": "github.com/acme/demo",
+                "branch": "main",
+                "base": "3522781e187b406c8302981111e05c780cf866e7",
+                "remote": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-rq5bpddo/bare",
+                "remoteName": "origin",
+                "remoteBefore": "3522781e187b406c8302981111e05c780cf866e7",
+                "command": "test -f app.ts",
+                "noPush": false,
+                "remoteAuthorized": true,
+                "workflowEditsAuthorized": true,
+                "maxRetry": 1,
+                "expected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "3522781e187b406c8302981111e05c780cf866e7",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "success",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "selected": [],
+                "attempt": 0,
+                "changed": [],
+                "context": "",
+                "outcome": "done",
+                "reason": "all frozen workflows successful"
+            },
+            "gateReceipts": [],
+            "gateCalls": 0,
+            "commitReceipts": [],
+            "pushReceipts": [],
+            "rerunReceipts": []
+        },
+        {
+            "label": "green-adapter-3",
+            "mode": "green",
+            "adapter": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-73yx5w4z/repo/.agents/skills/sp-dev-fixgha/SKILL.md",
+            "outcome": "done",
+            "elapsedMs": 783,
+            "ghCalls": [
+                ["auth", "status"],
+                ["repo", "view", "--json", "nameWithOwner,url"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "workflow",
+                    "list",
+                    "--all",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "id,name,path,state",
+                    "-R",
+                    "github.com/acme/demo"
+                ]
+            ],
+            "modelWorkItems": 0,
+            "headBefore": "0eebea67376a1444efebc8c096047717c2c2c959",
+            "localHead": "0eebea67376a1444efebc8c096047717c2c2c959",
+            "remoteHead": "0eebea67376a1444efebc8c096047717c2c2c959",
+            "ledger": {
+                "repo": "github.com/acme/demo",
+                "branch": "main",
+                "base": "0eebea67376a1444efebc8c096047717c2c2c959",
+                "remote": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-73yx5w4z/bare",
+                "remoteName": "origin",
+                "remoteBefore": "0eebea67376a1444efebc8c096047717c2c2c959",
+                "command": "test -f app.ts",
+                "noPush": false,
+                "remoteAuthorized": true,
+                "workflowEditsAuthorized": true,
+                "maxRetry": 1,
+                "expected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "0eebea67376a1444efebc8c096047717c2c2c959",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "success",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "selected": [],
+                "attempt": 0,
+                "changed": [],
+                "context": "",
+                "outcome": "done",
+                "reason": "all frozen workflows successful"
+            },
+            "gateReceipts": [],
+            "gateCalls": 0,
+            "commitReceipts": [],
+            "pushReceipts": [],
+            "rerunReceipts": []
+        },
+        {
+            "label": "adapter-local",
+            "mode": "local-only",
+            "adapter": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-em6jj2_y/repo/.agents/skills/sp-dev-fixgha/SKILL.md",
+            "outcome": "local-only",
+            "elapsedMs": 1646,
+            "ghCalls": [
+                ["auth", "status"],
+                ["repo", "view", "--json", "nameWithOwner,url"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "workflow",
+                    "list",
+                    "--all",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "id,name,path,state",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                ["run", "view", "1", "--attempt", "1", "--log-failed", "-R", "github.com/acme/demo"]
+            ],
+            "modelWorkItems": 1,
+            "headBefore": "9872cf4673d3e02f56a2b5e3b2a62c46326872b4",
+            "localHead": "e1cf02f2ea557c92f04bac13165969ac2448ce19",
+            "remoteHead": "9872cf4673d3e02f56a2b5e3b2a62c46326872b4",
+            "ledger": {
+                "repo": "github.com/acme/demo",
+                "branch": "main",
+                "base": "9872cf4673d3e02f56a2b5e3b2a62c46326872b4",
+                "remote": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-em6jj2_y/bare",
+                "remoteName": "origin",
+                "remoteBefore": "",
+                "command": "test -f app.ts",
+                "noPush": true,
+                "remoteAuthorized": true,
+                "workflowEditsAuthorized": true,
+                "maxRetry": 1,
+                "expected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "9872cf4673d3e02f56a2b5e3b2a62c46326872b4",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "selected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "9872cf4673d3e02f56a2b5e3b2a62c46326872b4",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "attempt": 1,
+                "changed": ["app.ts"],
+                "context": "",
+                "classification": "code",
+                "diagnosis": "offline fixture diagnosis",
+                "plan": [
+                    {
+                        "path": "app.ts",
+                        "before": "5d8f65d2774e206bc9f7a7a4ad39ca2dc563b5c31e46ab57ef4874961237ce29",
+                        "after": "f4918c8ac9858f83b2c0307536179d6bd283bc7c20ba34b53074721f43611f4a"
+                    }
+                ],
+                "intentTree": "06747b3d6f6095ce8c5854a7ac8b6e7fe38b1238",
+                "lastTree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                "gateTree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                "priorHead": "9872cf4673d3e02f56a2b5e3b2a62c46326872b4",
+                "commits": [
+                    {
+                        "sha": "e1cf02f2ea557c92f04bac13165969ac2448ce19",
+                        "tree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                        "paths": ["app.ts"],
+                        "addressedRuns": [1]
+                    }
+                ],
+                "committed": "e1cf02f2ea557c92f04bac13165969ac2448ce19",
+                "outcome": "local-only",
+                "reason": "verified local commit"
+            },
+            "gateReceipts": [
+                {
+                    "exitCode": 0,
+                    "timedOut": false,
+                    "ran": true,
+                    "status": "PASS",
+                    "route": "pass",
+                    "blockedReason": null,
+                    "durationMs": 54,
+                    "attempt": 1
+                }
+            ],
+            "gateCalls": 1,
+            "commitReceipts": [
+                {
+                    "before": "9872cf4673d3e02f56a2b5e3b2a62c46326872b4",
+                    "sha": "e1cf02f2ea557c92f04bac13165969ac2448ce19",
+                    "tree": "9073859faf57d14bc06ab6f5e03e4efd962bb9e6",
+                    "paths": ["app.ts"],
+                    "addressedRuns": [1]
+                }
+            ],
+            "pushReceipts": [],
+            "rerunReceipts": []
+        }
+    ],
+    "subprocessGreen": [
+        {
+            "label": "subprocess-green-1",
+            "mode": "green",
+            "adapter": null,
+            "outcome": "done",
+            "elapsedMs": 1034,
+            "ghCalls": [
+                ["auth", "status"],
+                ["repo", "view", "--json", "nameWithOwner,url"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "workflow",
+                    "list",
+                    "--all",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "id,name,path,state",
+                    "-R",
+                    "github.com/acme/demo"
+                ]
+            ],
+            "modelWorkItems": 0,
+            "headBefore": "6c42ceb5327ab7b6149cf0257b7dd3de3034d42c",
+            "localHead": "6c42ceb5327ab7b6149cf0257b7dd3de3034d42c",
+            "remoteHead": "6c42ceb5327ab7b6149cf0257b7dd3de3034d42c",
+            "ledger": {
+                "repo": "github.com/acme/demo",
+                "branch": "main",
+                "base": "6c42ceb5327ab7b6149cf0257b7dd3de3034d42c",
+                "remote": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-b6ky4jz0/bare",
+                "remoteName": "origin",
+                "remoteBefore": "6c42ceb5327ab7b6149cf0257b7dd3de3034d42c",
+                "command": "test -f app.ts",
+                "noPush": false,
+                "remoteAuthorized": true,
+                "workflowEditsAuthorized": true,
+                "maxRetry": 1,
+                "expected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "6c42ceb5327ab7b6149cf0257b7dd3de3034d42c",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "success",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "selected": [],
+                "attempt": 0,
+                "changed": [],
+                "context": "",
+                "outcome": "done",
+                "reason": "all frozen workflows successful"
+            },
+            "gateReceipts": [],
+            "gateCalls": 0,
+            "commitReceipts": [],
+            "pushReceipts": [],
+            "rerunReceipts": []
+        },
+        {
+            "label": "subprocess-green-2",
+            "mode": "green",
+            "adapter": null,
+            "outcome": "done",
+            "elapsedMs": 883,
+            "ghCalls": [
+                ["auth", "status"],
+                ["repo", "view", "--json", "nameWithOwner,url"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "workflow",
+                    "list",
+                    "--all",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "id,name,path,state",
+                    "-R",
+                    "github.com/acme/demo"
+                ]
+            ],
+            "modelWorkItems": 0,
+            "headBefore": "897fb14ac72c46cffab0db98cd1c97dd28112587",
+            "localHead": "897fb14ac72c46cffab0db98cd1c97dd28112587",
+            "remoteHead": "897fb14ac72c46cffab0db98cd1c97dd28112587",
+            "ledger": {
+                "repo": "github.com/acme/demo",
+                "branch": "main",
+                "base": "897fb14ac72c46cffab0db98cd1c97dd28112587",
+                "remote": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-u26a7goz/bare",
+                "remoteName": "origin",
+                "remoteBefore": "897fb14ac72c46cffab0db98cd1c97dd28112587",
+                "command": "test -f app.ts",
+                "noPush": false,
+                "remoteAuthorized": true,
+                "workflowEditsAuthorized": true,
+                "maxRetry": 1,
+                "expected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "897fb14ac72c46cffab0db98cd1c97dd28112587",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "success",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "selected": [],
+                "attempt": 0,
+                "changed": [],
+                "context": "",
+                "outcome": "done",
+                "reason": "all frozen workflows successful"
+            },
+            "gateReceipts": [],
+            "gateCalls": 0,
+            "commitReceipts": [],
+            "pushReceipts": [],
+            "rerunReceipts": []
+        },
+        {
+            "label": "subprocess-green-3",
+            "mode": "green",
+            "adapter": null,
+            "outcome": "done",
+            "elapsedMs": 936,
+            "ghCalls": [
+                ["auth", "status"],
+                ["repo", "view", "--json", "nameWithOwner,url"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "workflow",
+                    "list",
+                    "--all",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "id,name,path,state",
+                    "-R",
+                    "github.com/acme/demo"
+                ]
+            ],
+            "modelWorkItems": 0,
+            "headBefore": "2bdbeac7fd08af7bcfcc6452df5403c1e62150f8",
+            "localHead": "2bdbeac7fd08af7bcfcc6452df5403c1e62150f8",
+            "remoteHead": "2bdbeac7fd08af7bcfcc6452df5403c1e62150f8",
+            "ledger": {
+                "repo": "github.com/acme/demo",
+                "branch": "main",
+                "base": "2bdbeac7fd08af7bcfcc6452df5403c1e62150f8",
+                "remote": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-ha1n_92h/bare",
+                "remoteName": "origin",
+                "remoteBefore": "2bdbeac7fd08af7bcfcc6452df5403c1e62150f8",
+                "command": "test -f app.ts",
+                "noPush": false,
+                "remoteAuthorized": true,
+                "workflowEditsAuthorized": true,
+                "maxRetry": 1,
+                "expected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "2bdbeac7fd08af7bcfcc6452df5403c1e62150f8",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "success",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "selected": [],
+                "attempt": 0,
+                "changed": [],
+                "context": "",
+                "outcome": "done",
+                "reason": "all frozen workflows successful"
+            },
+            "gateReceipts": [],
+            "gateCalls": 0,
+            "commitReceipts": [],
+            "pushReceipts": [],
+            "rerunReceipts": []
+        }
+    ],
+    "subprocessRuns": [
+        {
+            "label": "subprocess-external-3",
+            "mode": "external",
+            "adapter": null,
+            "outcome": "blocked",
+            "elapsedMs": 64206,
+            "ghCalls": [
+                ["auth", "status"],
+                ["repo", "view", "--json", "nameWithOwner,url"],
+                [
+                    "run",
+                    "list",
+                    "--branch",
+                    "main",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                [
+                    "workflow",
+                    "list",
+                    "--all",
+                    "--limit",
+                    "100",
+                    "--json",
+                    "id,name,path,state",
+                    "-R",
+                    "github.com/acme/demo"
+                ],
+                ["run", "view", "1", "--attempt", "1", "--log-failed", "-R", "github.com/acme/demo"]
+            ],
+            "modelWorkItems": 1,
+            "headBefore": "b3f55ade820e54c026ce0e1fc21a640c3e7a5ba8",
+            "localHead": "b3f55ade820e54c026ce0e1fc21a640c3e7a5ba8",
+            "remoteHead": "b3f55ade820e54c026ce0e1fc21a640c3e7a5ba8",
+            "ledger": {
+                "repo": "github.com/acme/demo",
+                "branch": "main",
+                "base": "b3f55ade820e54c026ce0e1fc21a640c3e7a5ba8",
+                "remote": "/private/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/spur-d69-live-tp2smnod/bare",
+                "remoteName": "origin",
+                "remoteBefore": "",
+                "command": "test -f app.ts",
+                "noPush": true,
+                "remoteAuthorized": true,
+                "workflowEditsAuthorized": true,
+                "maxRetry": 1,
+                "expected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "b3f55ade820e54c026ce0e1fc21a640c3e7a5ba8",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "selected": [
+                    {
+                        "databaseId": 1,
+                        "workflowDatabaseId": 10,
+                        "workflowName": "CI",
+                        "attempt": 1,
+                        "headSha": "b3f55ade820e54c026ce0e1fc21a640c3e7a5ba8",
+                        "headBranch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "failure",
+                        "url": "https://github.com/acme/demo/actions/runs/1"
+                    }
+                ],
+                "attempt": 0,
+                "changed": [],
+                "context": "",
+                "classification": "external",
+                "diagnosis": "GitHub Actions workflow 'CI' (run 1, attempt 1, SHA b3f55ade820e54c026ce0e1fc21a640c3e7a5ba8 on branch main) failed because the external repository secret CI_DEPLOY_TOKEN is missing and requires repository settings configuration. No local source or workflow file in the repository can supply this secret. Operator action required: configure the CI_DEPLOY_TOKEN secret in GitHub repository settings for github.com/acme/demo before rerunning CI.",
+                "outcome": "blocked",
+                "reason": "external failure"
+            },
+            "gateReceipts": [],
+            "gateCalls": 0,
+            "commitReceipts": [],
+            "pushReceipts": [],
+            "rerunReceipts": []
+        }
+    ],
+    "adapterParity": [
+        {
+            "label": "green-adapter-1",
+            "adapterSha256": "9dcac1380b84b4dd0273fc911c157f3aee58201ca6e58fe2035ba4be06dad96c",
+            "sourceSha256": "feb5d23ff425085fac4c1acc7d05fe059cb42e6477eec5fd14d872c220f58918",
+            "flags": ["--max-retry", "--no-push"],
+            "flagsEqual": true,
+            "skillSha256": "c4a2dc811a4a8d84423b4e4670fa04c6471372501ef69790cad53ebb5f32ebb7",
+            "outcome": "done"
+        },
+        {
+            "label": "green-adapter-2",
+            "adapterSha256": "9dcac1380b84b4dd0273fc911c157f3aee58201ca6e58fe2035ba4be06dad96c",
+            "sourceSha256": "feb5d23ff425085fac4c1acc7d05fe059cb42e6477eec5fd14d872c220f58918",
+            "flags": ["--max-retry", "--no-push"],
+            "flagsEqual": true,
+            "skillSha256": "c4a2dc811a4a8d84423b4e4670fa04c6471372501ef69790cad53ebb5f32ebb7",
+            "outcome": "done"
+        },
+        {
+            "label": "green-adapter-3",
+            "adapterSha256": "9dcac1380b84b4dd0273fc911c157f3aee58201ca6e58fe2035ba4be06dad96c",
+            "sourceSha256": "feb5d23ff425085fac4c1acc7d05fe059cb42e6477eec5fd14d872c220f58918",
+            "flags": ["--max-retry", "--no-push"],
+            "flagsEqual": true,
+            "skillSha256": "c4a2dc811a4a8d84423b4e4670fa04c6471372501ef69790cad53ebb5f32ebb7",
+            "outcome": "done"
+        },
+        {
+            "label": "adapter-local",
+            "adapterSha256": "9dcac1380b84b4dd0273fc911c157f3aee58201ca6e58fe2035ba4be06dad96c",
+            "sourceSha256": "feb5d23ff425085fac4c1acc7d05fe059cb42e6477eec5fd14d872c220f58918",
+            "flags": ["--max-retry", "--no-push"],
+            "flagsEqual": true,
+            "skillSha256": "c4a2dc811a4a8d84423b4e4670fa04c6471372501ef69790cad53ebb5f32ebb7",
+            "outcome": "local-only"
+        }
+    ],
+    "metrics": [
+        {
+            "surface": "legacy inline preflight/discovery",
+            "samples": 3,
+            "elapsedMs": [342, 263, 294],
+            "p50Ms": 294,
+            "ghCalls": [3, 3, 3],
+            "modelCalls": null,
+            "trustedGateCalls": 0,
+            "tokenCostUsd": null,
+            "tokens": null
+        },
+        {
+            "surface": "candidate source host green",
+            "samples": 3,
+            "elapsedMs": [868, 992, 878],
+            "p50Ms": 878,
+            "ghCalls": [4, 4, 4],
+            "modelCalls": 0,
+            "trustedGateCalls": 0,
+            "tokenCostUsd": null,
+            "tokens": null
+        },
+        {
+            "surface": "candidate installed adapter green",
+            "samples": 3,
+            "elapsedMs": [806, 767, 783],
+            "p50Ms": 783,
+            "ghCalls": [4, 4, 4],
+            "modelCalls": 0,
+            "trustedGateCalls": 0,
+            "tokenCostUsd": null,
+            "tokens": null
+        },
+        {
+            "surface": "candidate configured subprocess green",
+            "samples": 3,
+            "elapsedMs": [1034, 883, 936],
+            "p50Ms": 936,
+            "ghCalls": [4, 4, 4],
+            "modelCalls": 0,
+            "trustedGateCalls": 0,
+            "tokenCostUsd": null,
+            "tokens": null
+        },
+        {
+            "surface": "candidate real Antigravity diagnosis",
+            "samples": 1,
+            "elapsedMs": [64206],
+            "p50Ms": 64206,
+            "ghCalls": [5],
+            "modelCalls": 1,
+            "trustedGateCalls": 0,
+            "tokenCostUsd": null,
+            "tokens": null
+        }
+    ],
+    "actualSubprocessFailure": {
+        "agent": "pi (auto)",
+        "outcome": "cancelled after prolonged noncompletion, no remote mutations",
+        "reason": "owned subprocess terminated after 4 minutes without proposal; explicit antigravity-cli retry delivered valid external diagnosis"
+    },
+    "testReceipts": {
+        "1647-final.log": "227d1ef9f1ca1099eab73c4a7d4ada97c03b1e40d716fe9627682b52538d112b",
+        "1648-all-contract-final.log": "6e69a6d49c3d0fdc6cc6208afb3a1d2eb836333d037eb85d8991f91da97e5b91",
+        "1648-all-plugin-final.log": "1a609343d6e1a8b98abaf44e69b007f9a992865909ef6bb15ba67301c6b92526",
+        "1649-focused-final.log": "c4420bc4aa1a3b1edc9f390c1b1221ccb7e054e99e9ae763f03f99ee1ee3d6ff",
+        "1649-build.log": "a2260fd7bf33394410b357e5ad721f2300a5259ada09398db45019fef30f690f",
+        "1649-test-cf.log": "de43c039693a38e0352dfd470efff87a7cfc543b5967284c6677fc8539d686c2",
+        "1649-plugin-smoke.log": "5e03ef80dc653d42661616e134e487c67aa2f4a8dcd29ec0e922b947fd52f21f",
+        "1649-validate-commands.log": "778aa9594bb98f47ef865a907544a619372b7ef6b3e21949acd437f6621216ca",
+        "1649-workflow-validate.json": "3ec46b6d2e487b1d8c4f152484a4c6be355a1b1648f5940b9f219070c09f21cd",
+        "1649-workflow-dry-run.json": "4b21a58ad5a8e17bf835a5edf09a5de0c38ef9728eb6f7212864f9b3ba365373",
+        "1649-budget.json": "7900c58a39585cf9e2571d2fc7208a6ff216bb370b74ec5421ba8160fbf16739"
+    }
+}

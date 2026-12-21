@@ -120,7 +120,11 @@
             "wallClockMs": null,
             "tokenCostUsd": null,
             "source": "D69 1647: one bounded semantic diagnosis/repair work item; persisted host owns local and remote proof.",
-            "decision": null
+            "decision": {
+                "date": "2026-12-20",
+                "wbs": "1649",
+                "note": "D69 adoption (docs/reports/workflow-owned-fixgha-adoption.md): retain one model work-item definition. Matched legacy, source host, installed adapter and configured subprocess healthy observations record actual command counts and elapsed p50; the named subprocess diagnosis is also measured. Wall-clock and cost ceilings remain null pending comparable metered cohorts."
+            }
         }
     }
 }

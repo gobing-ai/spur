@@ -58,6 +58,7 @@ interface Ledger {
     branch: string;
     base: string;
     remote: string;
+    remoteName?: string;
     remoteBefore: string;
     command: string;
     noPush: boolean;
@@ -76,7 +77,9 @@ interface Ledger {
     outcome?: Outcome;
     reason?: string;
     observed?: RunRow[];
+    classification?: z.infer<typeof candidateSchema>['classification'];
     diagnosis?: string;
+    commits?: { sha: string; tree: string; paths: string[]; addressedRuns: number[] }[];
     lastTree?: string;
     checks?: Record<string, string[]>;
     context?: string;
@@ -178,7 +181,10 @@ export class FixghaRun {
     }
     private async identity(): Promise<void> {
         requireProof((await this.git('branch', '--show-current')) === this.ledger.branch, 'branch drift');
-        requireProof((await this.git('remote', 'get-url', '--push', 'origin')) === this.ledger.remote, 'remote drift');
+        requireProof(
+            (await this.git('remote', 'get-url', '--push', this.ledger.remoteName ?? 'origin')) === this.ledger.remote,
+            'remote drift',
+        );
     }
     private async remoteHead(): Promise<string> {
         const out = await this.git('ls-remote', '--exit-code', this.ledger.remote, `refs/heads/${this.ledger.branch}`);
@@ -291,7 +297,7 @@ export class FixghaRun {
             'run from repository root',
         );
         const maxRetry = Number(this.vars.maxRetry ?? '3');
-        requireProof(Number.isSafeInteger(maxRetry) && maxRetry >= 0 && maxRetry <= 100, 'invalid maxRetry');
+        requireProof(Number.isSafeInteger(maxRetry) && maxRetry >= 0, 'invalid maxRetry');
         await this.call('gh', ['auth', 'status']);
         const repo = z
             .object({ nameWithOwner: z.string().regex(/^[\w.-]+\/[\w.-]+$/), url: z.string().url() })
@@ -301,7 +307,20 @@ export class FixghaRun {
             url.protocol === 'https:' && url.pathname === `/${repo.nameWithOwner}` && !url.username && !url.password,
             'invalid repository identity',
         );
-        const remote = await this.git('remote', 'get-url', '--push', 'origin');
+        const noPush = this.vars.noPush === 'true';
+        let remoteName = await this.call('git', ['config', '--get', `branch.${branch}.remote`], 30000, [0, 1]);
+        if (!remoteName && noPush) {
+            const remotes = (await this.git('remote')).split('\n').filter(Boolean);
+            requireProof(remotes.length === 1, 'ambiguous repository remote');
+            remoteName = remotes[0] ?? '';
+        }
+        requireProof(
+            remoteName &&
+                !remoteName.startsWith('-') &&
+                (noPush || (await this.git('config', '--get', `branch.${branch}.merge`)) === `refs/heads/${branch}`),
+            'unresolved or mismatched upstream ref',
+        );
+        const remote = await this.git('remote', 'get-url', '--push', remoteName);
         requireProof(
             isAbsolute(remote) ||
                 [
@@ -312,12 +331,12 @@ export class FixghaRun {
                 ].includes(remote),
             'push remote does not match selected repository',
         );
-        const noPush = this.vars.noPush === 'true';
         this.ledger = {
             repo: `${url.host}/${repo.nameWithOwner}`,
             branch,
             base,
             remote,
+            remoteName,
             remoteBefore: '',
             command: this.vars.validationCommand ?? '',
             noPush,
@@ -494,6 +513,7 @@ export class FixghaRun {
         requireProof(!this.ledger.intent, 'unreconciled mutation');
         const candidate = candidateSchema.parse(await this.read('candidate.json'));
         await this.fs.deleteFile(await this.path('candidate.json'));
+        this.ledger.classification = candidate.classification;
         this.ledger.diagnosis = redactAndBound(candidate.reason, configuredSecretValues(this.env), 2000);
         if (candidate.classification === 'external') return this.finish('blocked', 'external failure');
         requireProof(this.ledger.attempt < this.ledger.maxRetry, 'retry cap exhausted');
@@ -531,6 +551,12 @@ export class FixghaRun {
             this.ledger.pushed = row.headSha;
             await this.save();
             await this.gh('run', 'rerun', String(row.databaseId), '--failed');
+            await this.write(`attempt-${this.ledger.attempt}-rerun-receipt.json`, {
+                runId: row.databaseId,
+                beforeAttempt: row.attempt,
+                sha: row.headSha,
+                status: 'submitted',
+            });
             this.ledger.intent = undefined;
             await this.save();
             return 'observe';
@@ -608,6 +634,12 @@ export class FixghaRun {
                 );
             }
             requireProof(
+                !configuredSecretValues(this.env).some(
+                    (secret) => secret.length >= 8 && edit.afterContent.includes(secret),
+                ),
+                'proposed content contains a configured secret',
+            );
+            requireProof(
                 !/continue-on-error:\s*true|if:\s*false|--no-verify|--force-push|\.skip\s*\(/i.test(edit.afterContent),
                 'unsafe repair content',
             );
@@ -636,6 +668,12 @@ export class FixghaRun {
             .split('\0')
             .filter(Boolean);
         requireProof(after !== before && changed.every((p) => paths.includes(p)), 'no progress or collateral edit');
+        await this.write(`attempt-${this.ledger.attempt}-apply-receipt.json`, {
+            preTree: before,
+            postTree: after,
+            targets: this.ledger.plan,
+            changed,
+        });
         this.ledger.changed = [...new Set([...this.ledger.changed, ...changed])];
         this.ledger.lastTree = after;
         this.ledger.intent = undefined;
@@ -726,6 +764,14 @@ export class FixghaRun {
                 (await this.clean()),
             'commit readback mismatch',
         );
+        const committed = {
+            sha: head,
+            tree: this.ledger.gateTree ?? '',
+            paths: actual,
+            addressedRuns: this.ledger.selected.map((r) => r.databaseId),
+        };
+        await this.write(`attempt-${this.ledger.attempt}-commit-receipt.json`, { before, ...committed });
+        this.ledger.commits = [...(this.ledger.commits ?? []), committed];
         this.ledger.committed = head;
         this.ledger.intent = undefined;
         await this.save();
@@ -749,6 +795,12 @@ export class FixghaRun {
         await this.save();
         await this.git('push', '--porcelain', this.ledger.remote, `${sha}:refs/heads/${this.ledger.branch}`);
         requireProof((await this.remoteHead()) === sha, 'push readback mismatch');
+        await this.write(`attempt-${this.ledger.attempt}-push-receipt.json`, {
+            repo: this.ledger.repo,
+            ref: `refs/heads/${this.ledger.branch}`,
+            before: this.ledger.remoteBefore,
+            sha,
+        });
         this.ledger.pushed = sha;
         this.ledger.remoteBefore = sha;
         this.ledger.intent = undefined;
@@ -835,7 +887,7 @@ export class FixghaRun {
                 await this.write('summary.json', this.ledger);
                 await this.write(
                     'report.md',
-                    `# CI repair ${this.runId}\n\nOutcome: ${this.ledger.outcome ?? 'blocked'}\n\nReason: ${this.ledger.reason ?? 'unresolved'}\n\nRepository: ${this.ledger.repo}\n\nCommit: ${this.ledger.committed ?? 'none'}\n\nPushed SHA: ${this.ledger.pushed ?? 'none'}\n\nExpected: ${this.ledger.expected.length}; observed: ${this.ledger.observed?.length ?? 0}\n\n| Workflow | Run | Attempt | SHA | Result |\n| --- | --- | --- | --- | --- |\n${this.ledger.expected
+                    `# CI repair ${this.runId}\n\nOutcome: ${this.ledger.outcome ?? 'blocked'}\n\nReason: ${this.ledger.reason ?? 'unresolved'}\n\nRepository: ${this.ledger.repo}\n\nClassification: ${this.ledger.classification ?? 'none'}\n\nRoot cause: ${this.ledger.diagnosis ?? 'none'}\n\nFix paths: ${this.ledger.changed.join(', ') || 'none'}\n\nCommit: ${this.ledger.committed ?? 'none'}\n\nVerified commits: ${this.ledger.commits?.map((c) => c.sha).join(', ') || 'none'}\n\nPushed SHA: ${this.ledger.pushed ?? 'none'}\n\nExpected: ${this.ledger.expected.length}; observed: ${this.ledger.observed?.length ?? 0}\n\n| Workflow | Run | Attempt | SHA | Result |\n| --- | --- | --- | --- | --- |\n${this.ledger.expected
                         .map((expected) => {
                             const actual = this.ledger.observed?.find((r) => key(r) === key(expected));
                             return `| ${expected.workflowName.replaceAll('|', '\\|')} | ${actual?.databaseId ?? expected.databaseId} | ${actual?.attempt ?? expected.attempt} | ${actual?.headSha ?? expected.headSha} | ${actual?.conclusion ?? 'unverified'} |`;

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Refine dev-fixgha command and diagnostic repair skill
-status: testing
+status: done
 template: feature-impl
 created_at: 2026-12-20T18:16:34.917Z
-updated_at: "2026-12-21T05:54:19.878Z"
+updated_at: "2026-12-21T06:11:54.375Z"
 feature_id: D69
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 4
 
 dependencies: ["1647"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1648. Refine dev-fixgha command and diagnostic repair skill
@@ -28,13 +30,13 @@ Feature D69 R4; depends on 1647 graph and transitive D67/D68. Existing command p
 
 ### Requirements
 
-- [ ] R1. Route existing dev-fixgha command into fixgha-pipeline.yaml with context, --max-retry=3, --no-push, existing host default and current caller/report contracts; preserve installed aliases, local Git workflow policy and no new public flags/verbs.
-- [ ] R2. Create focused semantic CI diagnosis/repair skill using existing sys-debugging and D68 repair-only seam (after 1645); accept bounded redacted log, verified identifiers, actual gate evidence, authorized scope and residual budget; output typed diagnostic class, evidence, scoped changes and targeted checks. No independent commit/push/rerun or model-declared gate PASS.
-- [ ] R3. Document exact local-only/remote authority, no-push guard, context ambiguity, recheck after changed tree, explicit blocked/unknown outcomes, and recovery/receipt contract. Prove source/actual temporary installed adapter and parent caller parity without real remote write.
+- [x] R1. Route existing dev-fixgha command into fixgha-pipeline.yaml with context, --max-retry=3, --no-push, existing host default and current caller/report contracts; preserve installed aliases, local Git workflow policy and no new public flags/verbs.
+- [x] R2. Create focused semantic CI diagnosis/repair skill using existing sys-debugging and D68 repair-only seam (after 1645); accept bounded redacted log, verified identifiers, actual gate evidence, authorized scope and residual budget; output typed diagnostic class, evidence, scoped changes and targeted checks. No independent commit/push/rerun or model-declared gate PASS.
+- [x] R3. Document exact local-only/remote authority, no-push guard, context ambiguity, recheck after changed tree, explicit blocked/unknown outcomes, and recovery/receipt contract. Prove source/actual temporary installed adapter and parent caller parity without real remote write.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Fixgha command and skill preserve safe flexible modes (req: R1, R2, R3)
+- [x] AC1 — Fixgha command and skill preserve safe flexible modes (req: R1, R2, R3)
 
 Verification: actual source and temporary installed adapter offline fixtures, context/flags, no-push, authority, receipt/resume and report behavior.
 
@@ -83,11 +85,30 @@ Goal: activate the persisted CI repair workflow behind the existing command and 
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | plugins/sp/commands/dev-fixgha.md:15, plugins/sp/commands/dev-fixgha.md:28, plugins/sp/tests/d69-fixgha-baseline.test.ts:665 |
+| R2 | MET | plugins/sp/skills/ci-repair/SKILL.md:13, plugins/sp/skills/ci-repair/SKILL.md:25, plugins/sp/skills/ci-repair/SKILL.md:32 |
+| R3 | MET | docs/design/workflow-owned-fixgha.md:60, plugins/sp/skills/spur-dev/references/flag-glossary.md:600, plugins/sp/skills/spur-dev/references/daily-delivery.md:83 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -97,4 +118,5 @@ Goal: activate the persisted CI repair workflow behind the existing command and 
 
 - 2026-12-21T05:42:41.227Z todo → wip (system)
 - 2026-12-21T05:44:20.221Z wip → testing (system)
+- 2026-12-21T06:11:54.161Z testing → done (system)
 

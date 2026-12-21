@@ -419,6 +419,176 @@ test('actual source CLI host workflow continues from scratch proposal to local-o
     );
     const done = invoke('workflow', 'continue', 'fixture', '--yes', '--answer-text', path);
     expect(done.finalState).toBe('local-only');
+    const report = readFileSync(join(f.cwd, '.spur/run/fixture-fixgha-report.md'), 'utf8');
+    expect(report).toContain('Classification: code');
+    expect(report).toContain('offline correction');
+    expect(report).toContain('app.ts');
+    expect(report).toContain(git(f.cwd, 'rev-parse', 'HEAD'));
     expect(f.scope().outcome).toBe('local-only');
     expect(git(f.remote, 'rev-parse', 'refs/heads/main')).toBe(f.head);
+});
+
+describe('D69 adoption preservation replay', () => {
+    test('duplicate workflow display names keep separate expected identities', async () => {
+        const f = fixture();
+        const meta = JSON.parse(readFileSync(f.meta, 'utf8'));
+        meta.workflows.push({ id: 11, name: 'CI', path: '.github/workflows/other.yml', state: 'active' });
+        writeFileSync(f.meta, JSON.stringify(meta));
+        const second = {
+            ...f.run,
+            databaseId: 2,
+            workflowDatabaseId: 11,
+            url: 'https://github.com/acme/demo/actions/runs/2',
+        };
+        writeFileSync(f.rows, JSON.stringify([f.run, second]));
+        expect(await f.op('discover')).toBe('diagnose');
+        expect(f.scope().expected.map((r: { workflowDatabaseId: number }) => r.workflowDatabaseId)).toEqual([10, 11]);
+        f.candidate({
+            classification: 'code',
+            reason: 'repair',
+            edits: [{ path: 'app.ts', afterContent: 'export const value = 2;\n' }],
+        });
+        expect(await f.op('repair')).toBe('gate');
+        expect(await f.op('gate')).toBe('commit');
+        expect(await f.op('commit')).toBe('push');
+        expect(await f.op('push')).toBe('observe');
+        const sha = git(f.cwd, 'rev-parse', 'HEAD');
+        writeFileSync(
+            f.rows,
+            JSON.stringify([
+                {
+                    ...f.run,
+                    databaseId: 3,
+                    url: 'https://github.com/acme/demo/actions/runs/3',
+                    headSha: sha,
+                    conclusion: 'success',
+                },
+            ]),
+        );
+        expect(await f.op('observe')).toBe('report');
+        expect(await f.op('report')).toBe('blocked');
+    });
+    test.each(['skipped', 'neutral', 'cancelled', 'pending', 'foreign-ref', 'foreign-repo'] as const)(
+        'non-success remote identity %s cannot pass',
+        async (mode) => {
+            const f = fixture();
+            expect(await f.op('discover')).toBe('diagnose');
+            f.candidate({
+                classification: 'code',
+                reason: 'repair',
+                edits: [{ path: 'app.ts', afterContent: 'export const value = 2;\n' }],
+            });
+            expect(await f.op('repair')).toBe('gate');
+            expect(await f.op('gate')).toBe('commit');
+            expect(await f.op('commit')).toBe('push');
+            expect(await f.op('push')).toBe('observe');
+            const sha = git(f.cwd, 'rev-parse', 'HEAD');
+            const row = {
+                ...f.run,
+                databaseId: 2,
+                url: 'https://github.com/acme/demo/actions/runs/2',
+                headSha: sha,
+                conclusion: String(mode),
+                status: 'completed',
+            };
+            if (mode === 'pending') {
+                row.status = 'queued';
+                row.conclusion = '';
+            }
+            if (mode === 'foreign-ref') row.headBranch = 'other';
+            if (mode === 'foreign-repo') row.url = 'https://github.com/foreign/demo/actions/runs/2';
+            writeFileSync(f.rows, JSON.stringify([row]));
+            expect(await f.op('observe')).toBe('report');
+            expect(await f.op('report')).toBe('blocked');
+        },
+    );
+    test('rejected push records intent and readback and is never replayed', async () => {
+        const f = fixture();
+        expect(await f.op('discover')).toBe('diagnose');
+        f.candidate({
+            classification: 'code',
+            reason: 'repair',
+            edits: [{ path: 'app.ts', afterContent: 'export const value = 2;\n' }],
+        });
+        expect(await f.op('repair')).toBe('gate');
+        expect(await f.op('gate')).toBe('commit');
+        expect(await f.op('commit')).toBe('push');
+        const hook = join(f.remote, 'hooks/pre-receive');
+        const calls = join(f.remote, 'push-attempts');
+        writeFileSync(hook, `#!/bin/sh\nprintf 'attempt\\n' >> '${calls}'\nexit 1\n`, { mode: 0o755 });
+        expect(await f.op('push')).toBe('report');
+        expect(f.scope().reconciliation.intent).toBe('push');
+        expect(f.scope().reconciliation.remote).toBe(f.head);
+        expect(await f.op('push')).toBe('report');
+        expect(await f.op('report')).toBe('blocked');
+        expect(readFileSync(calls, 'utf8')).toBe('attempt\n');
+        expect(git(f.remote, 'rev-parse', 'refs/heads/main')).toBe(f.head);
+    });
+    test('workflow scope authorization and step preservation are checked before mutation', async () => {
+        for (const mode of ['unauthorized', 'weakened', 'valid'] as const) {
+            const f = fixture(true);
+            mkdirSync(join(f.cwd, '.github/workflows'), { recursive: true });
+            const path = '.github/workflows/ci.yml';
+            const original =
+                'name: CI\njobs:\n  build:\n    runs-on: ubuntu-latest\n    steps:\n      - name: Test\n        run: bun test\n';
+            writeFileSync(join(f.cwd, path), original);
+            git(f.cwd, 'add', path);
+            git(f.cwd, 'commit', '-qm', 'add ci');
+            git(f.cwd, 'push', '-q', 'origin', 'main');
+            const head = git(f.cwd, 'rev-parse', 'HEAD');
+            writeFileSync(f.rows, JSON.stringify([{ ...f.run, headSha: head }]));
+            if (mode === 'unauthorized') f.setVars({ workflowEditsAuthorized: 'false' });
+            expect(await f.op('discover')).toBe('diagnose');
+            f.candidate({
+                classification: 'workflow',
+                reason: 'runner mismatch',
+                edits: [
+                    {
+                        path,
+                        afterContent:
+                            mode === 'weakened'
+                                ? 'name: CI\njobs: {}\n'
+                                : original.replace('ubuntu-latest', 'ubuntu-24.04'),
+                    },
+                ],
+            });
+            expect(await f.op('repair')).toBe(mode === 'valid' ? 'gate' : 'report');
+            if (mode === 'valid') {
+                expect(await f.op('gate')).toBe('commit');
+                expect(await f.op('commit')).toBe('report');
+                expect(await f.op('report')).toBe('local-only');
+            } else {
+                expect(readFileSync(join(f.cwd, path), 'utf8')).toBe(original);
+                expect(await f.op('report')).toBe('blocked');
+            }
+        }
+    });
+});
+
+test('configured upstream alias is frozen and a proposed configured secret is refused', async () => {
+    const f = fixture();
+    git(f.cwd, 'remote', 'rename', 'origin', 'ci-upstream');
+    expect(await f.op('discover')).toBe('diagnose');
+    expect(f.scope().remoteName).toBe('ci-upstream');
+    f.candidate({
+        classification: 'code',
+        reason: 'repair',
+        edits: [{ path: 'app.ts', afterContent: 'export const value = 2;\n' }],
+    });
+    expect(await f.op('repair')).toBe('gate');
+    expect(await f.op('gate')).toBe('commit');
+    expect(await f.op('commit')).toBe('push');
+    expect(await f.op('push')).toBe('observe');
+    expect(git(f.remote, 'rev-parse', 'refs/heads/main')).toBe(git(f.cwd, 'rev-parse', 'HEAD'));
+    const g = fixture();
+    g.setVars({ FIXTURE_API_KEY: 'synthetic-secret-not-real' });
+    expect(await g.op('discover')).toBe('diagnose');
+    g.candidate({
+        classification: 'code',
+        reason: 'unsafe',
+        edits: [{ path: 'app.ts', afterContent: 'export const value = "synthetic-secret-not-real";\n' }],
+    });
+    expect(await g.op('repair')).toBe('report');
+    expect(await g.op('report')).toBe('blocked');
+    expect(readFileSync(join(g.cwd, 'app.ts'), 'utf8')).toContain('value = 1');
 });
