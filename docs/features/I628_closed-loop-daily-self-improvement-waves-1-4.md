@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I628"
 name: "Closed-Loop Daily Self-Improvement (Waves 1-4)"
-status: done
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-18T21:22:47.316Z"
-updated_at: "2026-12-19T00:41:36.309Z"
+updated_at: "2026-12-21T20:00:18.453Z"
 ---
 
 # I628: Closed-Loop Daily Self-Improvement (Waves 1-4)
@@ -29,6 +29,8 @@ Transform Spur's daily self-improvement pipeline from a write-only telemetry bac
 - Reviving the retired unattended `rsi-loop.yaml` / `gepa-skill-optimizer` / `ratchet-runner` mutation daemon (I626).
 - Unattended auto-apply or auto-merge onto `main` or branches (Option B).
 - New top-level public `spur` CLI nouns (ADR-130) or external SaaS observability backends.
+
+**Daily improvement-review follow-up (2026-12-21, task 1663).** Enforce contract-aware interpretation of UTC bucket labels, count and telemetry semantics, verify existing-target ownership without discarding legitimate new-file proposals, and reconcile recurring findings against the filed tasks and native review/SIM receipts. Preserve exact operator decisions and Option A. Evidence: review `ir-d02fcae29e8856123a9f5cbf7` and the earlier December 19–20 pending review receipts.
 
 ## Acceptance Criteria
 
@@ -113,6 +115,15 @@ Feature: Closed-Loop Daily Self-Improvement (Waves 1-4)
     When improvement-review finalizes or history analyze runs the failure-clustering fold
     Then improvement-review completes without error while skipping unmatched proposal updates
     And the failure-clustering fold emits an empty clusters array without crashing or scanning unbounded history
+
+  @core
+  Scenario: R11 — Daily review reconciles contract-aware findings with existing task lineage
+    Given a closed local-day artifact with intentional UTC buckets explicit accounting and bounded telemetry gaps
+    And prior review receipts containing repeated findings and stale or unresolved proposal targets
+    When history anatomy validates the report and the existing improvement review workflow prepares task routes
+    Then the report respects the owning history contracts and exposes unresolved evidence or target ownership
+    And matching active tasks retain stable finding and target traceability without duplicate filings
+    And native approval and SIM outcome handling preserve explicit fingerprint decisions freshness and pending states
 ```
 
 ## Tasks
@@ -121,6 +132,7 @@ Feature: Closed-Loop Daily Self-Improvement (Waves 1-4)
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 1622 | Wave 3: Add multi-producer verifier-grounded signal funnel and SQL failure-clustering fold | done |
+| 1663 | Make daily improvement review contract-aware and close recurring findings through task lineage | todo |
 | 1620 | Wave 1: Stabilize history-anatomy arithmetic gate, active key reuse, and Phase 1 Option A E2E | done |
 | 1621 | Wave 2: Close SIM feedback loop from improvement-review and 7-day recurrence attribution | done |
 | 1623 | Wave 4: Attach /sp:dev-improve replay-eval contract skeleton to accepted Tier-2 tasks | done |
@@ -133,4 +145,5 @@ Feature: Closed-Loop Daily Self-Improvement (Waves 1-4)
 - 2026-12-18T23:31:41.014Z backlog → active (system)
 - 2026-12-19T00:29:06.252Z active → verifying (system)
 - 2026-12-19T00:41:36.309Z verifying → done (system)
+- 2026-12-21T20:00:16.242Z done → active (system)
 
