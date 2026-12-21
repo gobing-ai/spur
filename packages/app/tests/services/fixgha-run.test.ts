@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { getEnvVar } from '@gobing-ai/spur-config';
+import { getEnvVar, getEnvVars } from '@gobing-ai/spur-config';
 import { FixghaPipelineActionRunner } from '../../src/workflow/actions/fixgha-pipeline';
 
 const roots: string[] = [];
@@ -381,6 +381,11 @@ test('actual source CLI host workflow continues from scratch proposal to local-o
     const invoke = (...args: string[]) => {
         const p = Bun.spawnSync(['bun', join(root, 'apps/cli/src/index.ts'), ...args, '--json'], {
             cwd: f.cwd,
+            env: {
+                ...getEnvVars(),
+                SPUR_GATE_LOCK_DIR: join(f.cwd, '.spur/gate.lock'),
+                SPUR_GATE_LOCK_TIMEOUT_MS: '5000',
+            },
             stdout: 'pipe',
             stderr: 'pipe',
         });
