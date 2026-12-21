@@ -1343,7 +1343,6 @@ export async function historyBoardKpiTrendFromRollup(
     sel: ArtifactSelector,
 ): Promise<HistoryBoardKpiTrendRow[]> {
     const table = filteredTokenTable(sel);
-    const hasToolOrSkillFilter = (sel.tools?.length ?? 0) > 0 || (sel.skills?.length ?? 0) > 0;
     const tokens = buildRollupWhere(sel, 'r', {
         timestamp: 'bucket_start',
         toolFields: table === 'history_board_tool_5m',
@@ -1356,37 +1355,16 @@ export async function historyBoardKpiTrendFromRollup(
         : `SUM(r.fresh_input_tokens) AS freshInputTokens,
            SUM(r.cache_read_tokens) AS cacheReadTokens,
            SUM(r.output_tokens) AS outputTokens`;
-    const hasSourceFilter = (sel.sources?.length ?? 0) > 0;
-    const hasModelFilter = (sel.models?.length ?? 0) > 0;
-    const useTool5mForCalls = hasToolOrSkillFilter || (hasSourceFilter && hasModelFilter);
-    const callQuery = useTool5mForCalls
-        ? (() => {
-              const calls = buildRollupWhere(sel, 't', { timestamp: 'bucket_start', toolFields: true });
-              return db.queryAll<{ day: string; toolCalls: number }>(
-                  `SELECT SUBSTR(t.bucket_start, 1, 10) AS day, SUM(t.calls) AS toolCalls
-                   FROM history_board_tool_5m t ${calls.where}
-                   GROUP BY day ORDER BY day ASC`,
-                  ...calls.params,
-              );
-          })()
-        : (() => {
-              const martDim = hasSourceFilter ? 'source' : 'model';
-              const dimKeys = hasSourceFilter ? (sel.sources ?? []) : (sel.models ?? []);
-              const timeSpec = buildTimeRangeClauses(sel, { column: 'd.day', grain: 'day' });
-              const clauses = ['d.dimension = ?', ...timeSpec.clauses];
-              const params: unknown[] = [martDim, ...timeSpec.params];
-              if (dimKeys.length > 0) {
-                  clauses.push(`d.dimension_key IN (${dimKeys.map(() => '?').join(', ')})`);
-                  params.push(...dimKeys);
-              }
-              return db.queryAll<{ day: string; toolCalls: number }>(
-                  `SELECT d.day AS day, SUM(d.tool_calls) AS toolCalls
-                   FROM history_board_dimension_daily d
-                   WHERE ${clauses.join(' AND ')}
-                   GROUP BY d.day ORDER BY d.day ASC`,
-                  ...params,
-              );
-          })();
+    // toolCalls always come from the five-minute tool rollup: the daily dimension mart derives its
+    // model keys from message rows, so a tool-only day (calls with no message) is absent there and
+    // the mart path silently dropped it (main regression 1d2aa890d1; property BC-09 caught it).
+    const calls = buildRollupWhere(sel, 't', { timestamp: 'bucket_start', toolFields: true });
+    const callQuery = db.queryAll<{ day: string; toolCalls: number }>(
+        `SELECT SUBSTR(t.bucket_start, 1, 10) AS day, SUM(t.calls) AS toolCalls
+         FROM history_board_tool_5m t ${calls.where}
+         GROUP BY day ORDER BY day ASC`,
+        ...calls.params,
+    );
     const [tokenRows, callRows] = await Promise.all([
         db.queryAll<{
             day: string;
