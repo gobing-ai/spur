@@ -5,8 +5,7 @@
 # structure, boundary, surface, ui, strict (ui since bc267cc8, strict since
 # 79186391), and docs (sourced-api-claims, 2026-10-07; pulled 2026-10-08 for
 # finding noise — a 2026-10-14 restore was reverted; keep it out for now, see
-# the marker line below). TSDoc exports run in post-check alongside
-# coverage-gate.
+# the marker line below). TSDoc exports are static and run before tests.
 #
 # `docs/sourced-api-claims.yaml` (citation/level checks) stays OUT of this gate:
 # severity info would not redden it, but the findings belong to the SECUA review
@@ -22,4 +21,5 @@ extends:
   - surface
   - ui
   - strict
+  - quality/tsdoc-exports
   # - docs  ## DO NOT ENABLE THIS LINE

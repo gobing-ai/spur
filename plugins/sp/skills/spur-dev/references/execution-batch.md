@@ -595,9 +595,10 @@ Before launching a full `spur-check:full`:
    formatting miss in a touched test file, or a generated declaration surface that no longer lists a
    new export. Measured 2026-10-12: two consecutive `spur-check` launches died here and each spent
    its whole wall time before reaching the suite.
-2. **Then the two rule gates** — `spur self exec rules-pre` (43 rules: `no-console-output`,
-   `no-direct-process-spawn`, `cli-*`, `require-corresponding-test`) and `spur self exec rules-post`
-   (`every-export-has-tsdoc`, `coverage-gate`). They catch boundary/TSDoc violations in seconds.
+2. **Then the static rule gate** — `spur self exec rules-pre` (`no-console-output`,
+   `no-direct-process-spawn`, `cli-*`, `require-corresponding-test`, `every-export-has-tsdoc`).
+   It catches boundary and TSDoc violations before tests. Run `spur self exec rules-post`
+   (`coverage-cert`, `coverage-gate`) after the canonical test suite.
    Two `coverage-gate` facts change how you call post-check: it **fails closed when
    `.coverage/lcov.info` is absent**, which is the normal state of a fresh worktree, so run it after
    the suite has written coverage or expect that one error instead of reading it as a finding; and a

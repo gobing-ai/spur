@@ -1,6 +1,6 @@
 {
   "preset": "recommended-pre-check",
-  "ruleCount": 48,
+  "ruleCount": 49,
   "findings": [],
   "fixes": []
 }

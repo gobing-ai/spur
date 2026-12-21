@@ -1,9 +1,9 @@
-# TSDoc-on-exports — enforced by Spur's post-check gate.
+# TSDoc-on-exports — enforced by Spur's pre-check gate.
 # Absorbed from ts-libs/.spur/rules/quality/tsdoc-exports.yaml.
 #
 # Rationale: exported symbols in production source (apps/**/src, packages/**/src)
-# are public integration points that warrant doc comments. The post-check gate
-# keeps those boundaries documented.
+# are public integration points that warrant doc comments. Check them before
+# tests because this evaluator only reads source files.
 #
 # Scope tightened from the evaluator's default (**/*.ts) to production source
 # only (src-scoped includes make tests unreachable). Excluded: schema/,

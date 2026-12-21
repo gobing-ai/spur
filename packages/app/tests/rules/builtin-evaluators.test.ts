@@ -200,7 +200,9 @@ describe('RuleService engine wiring (R1/R2/R3)', () => {
         expect(cert.rules[0]?.evaluator.config?.skipIfMissing).toBe(true);
         const shims = await loadRuleFile(join(REPO_RULES_DIR, 'boundary', 'transition-shims.yaml'));
         expect(shims.rules[0]?.evaluator.type).toBe('transition-shims');
+        const preCheck = await loadPresetRules('recommended-pre-check', { roots: [REPO_RULES_DIR] });
+        expect(preCheck.filter((rule) => rule.id === 'every-export-has-tsdoc')).toHaveLength(1);
         const postCheck = await loadPresetRules('recommended-post-check', { roots: [REPO_RULES_DIR] });
-        expect(postCheck.map((rule) => rule.id)).toEqual(['coverage-cert', 'coverage-gate', 'every-export-has-tsdoc']);
+        expect(postCheck.map((rule) => rule.id)).toEqual(['coverage-cert', 'coverage-gate']);
     });
 });

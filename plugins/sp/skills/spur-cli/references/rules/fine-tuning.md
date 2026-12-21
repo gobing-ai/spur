@@ -110,8 +110,8 @@ overrides:              # re-tune an inherited rule without forking it
 
 | Preset | Stage | Why it exists |
 | ------ | ----- | ------------- |
-| `recommended-pre-check` | inner loop, before tests | Fast: style, boundaries, structure. No coverage (no lcov yet). |
-| `recommended-post-check` | after tests | Adds `coverage-gate` (needs `.coverage/lcov.info`) + export docs + CLI surface. |
+| `recommended-pre-check` | inner loop, before tests | Static style, boundaries, structure, CLI surface and export docs. |
+| `recommended-post-check` | after tests | Coverage certification and `coverage-gate` (needs `.coverage/lcov.info`). |
 | `strict-check` | optional deep audit | Hardened runtime/HTTP boundaries. |
 | `rg-migration` | on-demand, transitional | Meta-rule guarding `rg` patterns against ripgrep-incompatible constructs. |
 
