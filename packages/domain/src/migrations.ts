@@ -2041,6 +2041,12 @@ export const CLI_MIGRATIONS: CliMigration[] = [
         id: '0070_spur_cli_worker_pull_claims',
         sql: WORKER_PULL_CLAIMS_SCHEMA_SQL,
     },
+    {
+        // 1656 R2: persist verified ingress identity before a deferred member starts.
+        id: '0071_spur_cli_inbox_verified_caller',
+        sql: 'ALTER TABLE inbox_messages ADD COLUMN caller_id TEXT;',
+        addColumnIfMissing: { table: 'inbox_messages', column: 'caller_id' },
+    },
 ];
 
 /** Migration precondition table: a migration executes only when all declared prerequisites hold. */

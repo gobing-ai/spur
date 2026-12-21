@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createMigratedDb, RunDao } from '@gobing-ai/spur-domain';
+import { createMigratedDb, RunDao, TaskClaimDao } from '@gobing-ai/spur-domain';
 import type { AgentService } from '../../src/services/agent-service';
 import type { RuleService } from '../../src/services/rule-service';
 import { WorkflowEngineFactory } from '../../src/services/workflow-engine-factory';
@@ -61,6 +61,31 @@ afterEach(() => {
 });
 
 describe('WorkflowRunOps', () => {
+    test('a managed live corpus claim prevents an ordinary task pipeline launch', async () => {
+        const now = Date.now();
+        await new TaskClaimDao(await ctx.getDb()).put({
+            projectPath: ctx.cwd,
+            wbs: '1234',
+            ownerCallerId: 'worker',
+            attemptToken: 'fence',
+            generation: 1,
+            state: 'active',
+            priorStatus: 'todo',
+            expiresAt: now + 60000,
+            createdAt: now,
+            updatedAt: now,
+        });
+        writeFileSync(
+            wfPath,
+            LINEAR.replace('name: linear', 'name: task-pipeline').replace(
+                'initialState:',
+                'vars:\n  wbs: "1234"\ninitialState:',
+            ),
+        );
+        await expect(ops.run(wfPath, { runId: 'claimed-run', vars: { wbs: '1234' } })).rejects.toThrow('claimed');
+        expect(await new RunDao(await ctx.getDb()).traceRowById('claimed-run')).toBeUndefined();
+    });
+
     test('run drives a workflow to its terminal state and records the run row', async () => {
         const result = await ops.run(wfPath, { runId: 'ro-1' });
         expect(result.status).toBe('done');

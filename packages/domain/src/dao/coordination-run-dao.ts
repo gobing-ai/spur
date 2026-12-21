@@ -1,4 +1,5 @@
 import type { DbAdapter } from '@gobing-ai/ts-db';
+import { InboxDao } from './inbox-dao';
 
 // ── Types (feature G4 / ADR-057 wave 1) ──
 
@@ -52,6 +53,8 @@ export interface CoordinationRunRow {
     /** A2A remote identity (1334): present only for A2A-driven runs; null for local runs. */
     remote_task_id?: string | null;
     remote_context_id?: string | null;
+    caller_id?: string | null;
+    worker_caller_id?: string | null;
 }
 
 /**
@@ -106,8 +109,8 @@ export class CoordinationRunDao {
     async insertStart(input: StartCoordinationRunInput): Promise<void> {
         await this.db.run(
             `INSERT INTO coordination_runs
-                (spec_id, agent_kind, process_id, run_id, generation, status, started_at, completed_at, artifact_refs_json, message_ids_json, task_id, parent_run_id, remote_task_id, remote_context_id)
-             VALUES (?, ?, ?, ?, ?, 'running', ?, NULL, '[]', ?, ?, ?, ?, ?)`,
+                (spec_id, agent_kind, process_id, run_id, generation, status, started_at, completed_at, artifact_refs_json, message_ids_json, task_id, parent_run_id, remote_task_id, remote_context_id, caller_id)
+             VALUES (?, ?, ?, ?, ?, 'running', ?, NULL, '[]', ?, ?, ?, ?, ?, ?)`,
             input.specId,
             input.agentKind,
             input.processId,
@@ -119,6 +122,7 @@ export class CoordinationRunDao {
             input.parentRunId ?? null,
             input.remoteTaskId ?? null,
             input.remoteContextId ?? null,
+            await new InboxDao(this.db).verifiedCallerForMessages(input.messageIds ?? []),
         );
     }
 
@@ -182,7 +186,7 @@ export class CoordinationRunDao {
     async listByMessageId(messageId: string): Promise<CoordinationRunRow[]> {
         return (
             (await this.db.queryAll<CoordinationRunRow>(
-                `SELECT spec_id, agent_kind, process_id, run_id, generation, status, started_at, completed_at, artifact_refs_json, message_ids_json, task_id, outcome, parent_run_id, remote_task_id, remote_context_id
+                `SELECT spec_id, agent_kind, process_id, run_id, generation, status, started_at, completed_at, artifact_refs_json, message_ids_json, task_id, outcome, parent_run_id, remote_task_id, remote_context_id, caller_id, worker_caller_id
                  FROM coordination_runs r, json_each(r.message_ids_json)
                  WHERE json_each.value = ?
                  ORDER BY r.started_at DESC`,
@@ -195,7 +199,7 @@ export class CoordinationRunDao {
     async listByTaskId(taskId: string): Promise<CoordinationRunRow[]> {
         return (
             (await this.db.queryAll<CoordinationRunRow>(
-                `SELECT spec_id, agent_kind, process_id, run_id, generation, status, started_at, completed_at, artifact_refs_json, message_ids_json, task_id, outcome, parent_run_id, remote_task_id, remote_context_id
+                `SELECT spec_id, agent_kind, process_id, run_id, generation, status, started_at, completed_at, artifact_refs_json, message_ids_json, task_id, outcome, parent_run_id, remote_task_id, remote_context_id, caller_id, worker_caller_id
                  FROM coordination_runs
                  WHERE task_id = ?
                  ORDER BY started_at DESC`,
@@ -212,7 +216,7 @@ export class CoordinationRunDao {
         try {
             return (
                 (await this.db.queryAll<CoordinationRunRow>(
-                    `SELECT spec_id, agent_kind, process_id, run_id, generation, status, started_at, completed_at, artifact_refs_json, message_ids_json, task_id, outcome, parent_run_id, remote_task_id, remote_context_id
+                    `SELECT spec_id, agent_kind, process_id, run_id, generation, status, started_at, completed_at, artifact_refs_json, message_ids_json, task_id, outcome, parent_run_id, remote_task_id, remote_context_id, caller_id, worker_caller_id
                      FROM coordination_runs
                      WHERE parent_run_id = ?
                      ORDER BY started_at ASC`,
@@ -232,7 +236,7 @@ export class CoordinationRunDao {
         try {
             return (
                 (await this.db.queryFirst<CoordinationRunRow>(
-                    `SELECT spec_id, agent_kind, process_id, run_id, generation, status, started_at, completed_at, artifact_refs_json, message_ids_json, task_id, outcome, parent_run_id, remote_task_id, remote_context_id
+                    `SELECT spec_id, agent_kind, process_id, run_id, generation, status, started_at, completed_at, artifact_refs_json, message_ids_json, task_id, outcome, parent_run_id, remote_task_id, remote_context_id, caller_id, worker_caller_id
                      FROM coordination_runs WHERE run_id = ?`,
                     runId,
                 )) ?? null
@@ -272,7 +276,7 @@ export class CoordinationRunDao {
         try {
             const rows =
                 (await this.db.queryAll<CoordinationRunRow>(
-                    `SELECT spec_id, agent_kind, process_id, run_id, generation, status, started_at, completed_at, artifact_refs_json, message_ids_json, task_id, outcome, parent_run_id, remote_task_id, remote_context_id
+                    `SELECT spec_id, agent_kind, process_id, run_id, generation, status, started_at, completed_at, artifact_refs_json, message_ids_json, task_id, outcome, parent_run_id, remote_task_id, remote_context_id, caller_id, worker_caller_id
                      FROM coordination_runs
                      WHERE spec_id = ? AND status = 'running' AND remote_task_id IS NULL AND outcome <> 'input-required'`,
                     specId,
@@ -303,7 +307,7 @@ export class CoordinationRunDao {
         try {
             return (
                 (await this.db.queryFirst<CoordinationRunRow>(
-                    `SELECT spec_id, agent_kind, process_id, run_id, generation, status, started_at, completed_at, artifact_refs_json, message_ids_json, task_id, outcome, parent_run_id, remote_task_id, remote_context_id
+                    `SELECT spec_id, agent_kind, process_id, run_id, generation, status, started_at, completed_at, artifact_refs_json, message_ids_json, task_id, outcome, parent_run_id, remote_task_id, remote_context_id, caller_id, worker_caller_id
                      FROM coordination_runs
                      WHERE spec_id = ?
                      ORDER BY generation DESC, started_at DESC

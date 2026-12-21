@@ -26,8 +26,8 @@ cards and **exactly one** credential source; the worker loop is the same for eve
 ## Worker loop (pull-lane member)
 
 1. `claim` — `spur worker_claim` (`sp_worker_claim`) with the `member` the credential is bound to;
-   the response is `null` when nothing is eligible or `{taskId, attemptToken, expiresAt, message}`.
-2. `heartbeat` every ~40s while working (`sp_worker_heartbeat` / `POST /a2a/members/<id>/worker/heartbeat`).
+   the response is `null` when nothing is eligible or `{taskId, runId, attemptToken, expiresAt, message}`.
+2. `heartbeat` every ~40s while working (`sp_worker_heartbeat` / `POST /a2a/members/<id>/worker/heartbeat`). A response with `cancelRequested: true` requests a stop; acknowledge stopped work with `outcome: failed`. A completed result after cancellation is refused.
 3. Work the claimed request.
 4. `complete` with `outcome: completed | failed` and artifacts (`sp_worker_complete` /
    `POST /a2a/members/<id>/worker/complete`), or `spur task release` for a corpus claim.
@@ -35,7 +35,7 @@ cards and **exactly one** credential source; the worker loop is the same for eve
 A lease is one active claim per member (120s server-clock TTL). Expiry after claim finalizes
 `outcome-unknown`: the request fails in the inbox and is never resent. An exact duplicate completion is
 idempotent; a conflicting payload is refused; a stale token never completes. Worker identity is
-derived from the verified bearer and its exact project/member binding, never from the request body.
+derived from the verified bearer and its exact project/member binding, never from the request body. The inbox claim and running coordination receipt commit together; the sender and worker identity are recorded separately.
 
 ## Worker-only corpus claim
 

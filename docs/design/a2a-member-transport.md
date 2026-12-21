@@ -401,4 +401,4 @@ active lease per member (120s TTL); heartbeat renews it every ~40s; complete set
 receipt with the outcome and artifacts. Expiry after claim settles `outcome-unknown` and never resends;
 exact duplicate completion is idempotent and a conflicting payload is refused. Lease expiry keeps the
 existing `send`/`get`/`cancel` projection, ledger and gates. The worker claim journal is
-`worker_pull_claims` (migration 0070).
+`worker_pull_claims` (migration 0070). The inbox claim, worker journal and running coordination receipt commit in one transaction. Verified ingress identity is retained in the inbox (migration 0071) and carried into the receipt, separately from the worker identity. Post-claim cancel signals the owner through heartbeat; only acknowledgement or expiry settles the request, and stale/foreign attempts cannot complete.

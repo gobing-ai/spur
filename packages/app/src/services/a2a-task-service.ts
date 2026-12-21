@@ -6,6 +6,7 @@ import {
     type InboxMessage,
     type InboxMessageKind,
     RunDao,
+    WorkerPullClaimDao,
 } from '@gobing-ai/spur-domain';
 import { type FileSystem, NodeProcessExecutor, type ProcessExecutor } from '@gobing-ai/ts-runtime';
 import { ValidationError } from '@gobing-ai/ts-utils';
@@ -37,6 +38,7 @@ import {
     type SpurOpDoneDeps,
     validateSpurOp,
 } from './spur-op';
+import { createWorkerPullService } from './worker-pull-service';
 
 /**
  * The one A2A task service (feature G81 R1/R2, task 1510).
@@ -117,6 +119,8 @@ export interface A2aSendMessage {
 
 /** Per-send options. `admit` is the only hook that may refuse a request before it is written. */
 export interface A2aSendOptions {
+    /** Authenticated transport metadata, not supplied by the request body. */
+    verifiedCallerId?: string;
     /** Existing work declarations, so a write-shaped request is refused before enqueue. */
     work?: A2aWorkShape;
     /** Request key; defaults to `a2a:<member>:<messageId>`. Never regenerated on replay. */
@@ -302,6 +306,12 @@ export class A2aTaskService {
         if (op !== null && row !== undefined && !acceptsRow(member.accepts, row)) {
             return notStarted(`op.not-accepted: member "${member.instanceId}" does not accept ${op.type}.${op.action}`);
         }
+        if (
+            member.remote === 'pull' &&
+            (op?.payload?.vars?.gtdWriterBase !== undefined || a2aMutationReason(options.work) !== null)
+        ) {
+            return notStarted('pull member requires an explicitly fenced write lane');
+        }
         const body = op === null ? message.body : renderSpurOp(op);
         const refusal = await options.admit?.(member, message, options.work);
         if (refusal != null && refusal !== '') return notStarted(refusal);
@@ -314,6 +324,7 @@ export class A2aTaskService {
         try {
             const sent = await inbox.send({
                 from: message.from,
+                ...(options.verifiedCallerId === undefined ? {} : { verifiedCallerId: options.verifiedCallerId }),
                 to: member.instanceId,
                 body,
                 kind: message.kind ?? 'request',
@@ -428,6 +439,7 @@ export class A2aTaskService {
             replayed === null
                 ? await inbox.send({
                       from: message.from,
+                      ...(options.verifiedCallerId === undefined ? {} : { verifiedCallerId: options.verifiedCallerId }),
                       to: member.instanceId,
                       body: message.body,
                       kind: message.kind ?? 'request',
@@ -484,8 +496,21 @@ export class A2aTaskService {
 
     /** Read one member's task. A task addressed to another member is not found (scoped lookup). */
     async get(member: A2aMember, taskId: string): Promise<A2aTaskOutcome | null> {
-        const message = await this.message(taskId);
+        let message = await this.message(taskId);
         if (message === null || message.toId !== member.instanceId) return null;
+        if (member.remote === 'pull') {
+            const pull = await new WorkerPullClaimDao(await this.deps.getDb()).getByTask(this.deps.cwd, taskId);
+            if (pull?.state === 'active' && pull.expiresAt <= this.now()) {
+                const inbox = new InboxService({ getDb: this.deps.getDb });
+                await createWorkerPullService({
+                    getDb: this.deps.getDb,
+                    projectPath: this.deps.cwd,
+                    inbox,
+                    now: this.now,
+                }).sweep();
+                message = (await this.message(taskId)) ?? message;
+            }
+        }
         return await this.task(member, message);
     }
 
@@ -498,15 +523,19 @@ export class A2aTaskService {
         const selected = await this.runForTask(message.id, member.instanceId, message.contextId ?? message.threadId);
         const run = selected?.run ?? null;
         const inputRequired = selected?.handle ?? null;
+        const pull =
+            member.remote === 'pull'
+                ? await new WorkerPullClaimDao(await this.deps.getDb()).getByTask(this.deps.cwd, message.id)
+                : undefined;
         let state = projectTaskState({
-            canceled: await this.readCanceled(message.id),
+            canceled: pull?.outcome === 'canceled' || (await this.readCanceled(message.id)),
             runStatus: (run?.status as 'running' | 'exited' | 'errored' | undefined) ?? null,
             messageStatus: message.status,
             inputRequired: inputRequired !== null,
         });
         if (
             state === 'TASK_STATE_COMPLETED' &&
-            message.fromId === A2A_SENDER &&
+            (message.fromId === A2A_SENDER || message.verifiedCallerId !== undefined) &&
             parseStoredSpurOp(message.op)?.payload?.vars?.gtdWriterBase !== undefined &&
             !(await this.deps.fs.exists(
                 join(this.deps.runDir, run?.run_id ?? '', 'artifacts', `${REMOTE_WRITER_ARTIFACT}.json`),
@@ -514,7 +543,23 @@ export class A2aTaskService {
         ) {
             state = message.status === 'delivered' ? 'TASK_STATE_FAILED' : 'TASK_STATE_WORKING';
         }
-        const task = await this.projectTask(inbox, message, run, state, inputRequired);
+        let task = await this.projectTask(inbox, message, run, state, inputRequired);
+        if (pull?.artifactsJson != null && state === 'TASK_STATE_COMPLETED') {
+            const paths: unknown = JSON.parse(pull.artifactsJson);
+            if (Array.isArray(paths))
+                task = {
+                    ...task,
+                    artifacts: [
+                        ...(task.artifacts ?? []),
+                        ...paths
+                            .filter((path): path is string => typeof path === 'string')
+                            .map((path, index) => ({
+                                artifactId: `${message.id}-pull-${index}`,
+                                parts: [{ data: { path } }],
+                            })),
+                    ],
+                };
+        }
         const exitMeta = run === null ? null : await this.readExitMeta(run.run_id);
         const metadata: A2aTaskMetadata = {
             ...(run === null ? {} : { runId: run.run_id }),
@@ -539,6 +584,8 @@ export class A2aTaskService {
             ...(exitMeta?.exitCode === undefined ? {} : { exitCode: exitMeta.exitCode }),
             ...(exitMeta?.reason === undefined ? {} : { reason: exitMeta.reason }),
         };
+        if (pull?.outcome === 'outcome-unknown')
+            return { ...outcomeUnknown(state, { ...metadata, reason: 'worker lease expired' }), task };
         return taskOutcome(state, metadata, task);
     }
 
@@ -631,6 +678,14 @@ export class A2aTaskService {
         }
         const latest = await this.task(member, (await this.message(taskId)) ?? message);
         const latestRun = await this.latestRun(taskId);
+        if (member.remote === 'pull' && latest.state === 'TASK_STATE_WORKING') {
+            const inbox = new InboxService({ getDb: this.deps.getDb });
+            const workers = createWorkerPullService({ getDb: this.deps.getDb, projectPath: this.deps.cwd, inbox });
+            if (await workers.requestCancel(member.instanceId, taskId)) {
+                return { ok: true, outcome: { ...latest, metadata: { ...latest.metadata, runStopped: false } } };
+            }
+            return { ok: false, refusal: { taskId, state: (await this.get(member, taskId))?.state ?? latest.state } };
+        }
         // A local member's input-required row owns a real nested workflow run. Treating it as
         // merely "not cancelable" leaves that child resumable after the outer task is abandoned,
         // especially when the outer lane is released and later reused. Cancel through the public
@@ -854,9 +909,9 @@ export class A2aTaskService {
         return artifacts;
     }
 
-    private async answerText(inbox: InboxService, messageId: string): Promise<string | null> {
+    private async answerText(inbox: InboxService, messageId: string, memberId: string): Promise<string | null> {
         const thread = await inbox.thread(messageId);
-        const reply = thread.filter((row) => row.inReplyTo === messageId && row.fromId !== A2A_SENDER).at(-1);
+        const reply = thread.filter((row) => row.inReplyTo === messageId && row.fromId === memberId).at(-1);
         return reply === undefined ? null : reply.body;
     }
 
@@ -1114,7 +1169,7 @@ export class A2aTaskService {
             const timestamp = run?.completed_at;
             if (typeof timestamp === 'string') status.timestamp = timestamp;
         }
-        const answer = state === 'TASK_STATE_COMPLETED' ? await this.answerText(inbox, message.id) : null;
+        const answer = state === 'TASK_STATE_COMPLETED' ? await this.answerText(inbox, message.id, message.toId) : null;
         const branch = state === 'TASK_STATE_COMPLETED' ? await this.remoteBranch(run?.run_id) : null;
         // G82 1547: a completed run's typed artifacts ride the task as A2A data parts, so a caller
         // reads `spur.delegation-result/v1` (and any other structured result) instead of scraping

@@ -22,6 +22,8 @@ export interface InboxClaim {
 export interface InboxMessage {
     id: string;
     fromId: string;
+    /** Verified ingress identity; absent on historical or ordinary inbox messages. */
+    verifiedCallerId?: string;
     toId: string;
     body: string;
     kind: InboxMessageKind;
@@ -75,6 +77,8 @@ export interface InboxTimelineFilter {
 export interface NewInboxMessage {
     id: string;
     fromId: string;
+    /** Verified ingress identity; absent on historical or ordinary inbox messages. */
+    verifiedCallerId?: string;
     toId: string;
     body: string;
     kind: InboxMessageKind;
@@ -120,6 +124,7 @@ export type InboxEventFactory = (row: InboxMessage) => CreateSystemEventInput;
 interface InboxRow {
     id: string;
     from_id: string;
+    caller_id?: string | null;
     to_id: string;
     body: string;
     kind: string;
@@ -151,12 +156,13 @@ interface InboxRequestDbRow extends InboxRow {
 }
 
 const COLUMNS = `id, from_id, to_id, body, kind, status, claimed_at, attempts, error, delivered_at,
-                 read_at, in_reply_to, thread_id, request_key, context_id, op, task_id, parent_run_id, created_at, updated_at`;
+                 read_at, in_reply_to, thread_id, request_key, context_id, op, task_id, parent_run_id, created_at, updated_at, caller_id`;
 
 function toMessage(row: InboxRow): InboxMessage {
     return {
         id: row.id,
         fromId: row.from_id,
+        ...(row.caller_id == null ? {} : { verifiedCallerId: row.caller_id }),
         toId: row.to_id,
         body: row.body,
         kind: row.kind === 'request' ? 'request' : 'chat',
@@ -283,7 +289,7 @@ export class InboxDao extends BaseDao {
         return this.withTransaction((tx) => {
             const [row] = tx.queryAll<InboxRow>(
                 `INSERT INTO inbox_messages (${COLUMNS})
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, 0, NULL, NULL, NULL, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, 0, NULL, NULL, NULL, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
                  RETURNING ${COLUMNS}`,
                 input.id,
                 input.fromId,
@@ -300,6 +306,7 @@ export class InboxDao extends BaseDao {
                 input.parentRunId,
                 input.createdAt,
                 input.updatedAt,
+                input.verifiedCallerId ?? null,
             );
             if (row === undefined) throw new Error(`inbox insert returned no row for ${input.id}`);
             const message = toMessage(row);
@@ -317,6 +324,28 @@ export class InboxDao extends BaseDao {
         return row === undefined ? null : toMessage(row);
     }
 
+    /** All origins must agree on a verified caller; unknown or mixed batches stay unattributed. */
+    async verifiedCallerForMessages(messageIds: readonly string[]): Promise<string | null> {
+        if (messageIds.length === 0) return null;
+        const row = await this.adapter.queryFirst<{ callerId: string | null }>(
+            `SELECT CASE WHEN COUNT(*) = json_array_length(?) AND COUNT(*) = COUNT(caller_id)
+                         AND COUNT(DISTINCT caller_id) = 1 THEN MAX(caller_id) ELSE NULL END AS callerId
+             FROM inbox_messages WHERE id IN (SELECT value FROM json_each(?))`,
+            JSON.stringify(messageIds),
+            JSON.stringify(messageIds),
+        );
+        return row?.callerId ?? null;
+    }
+
+    /** Older pull claims may lack a coordination receipt but still prohibit re-delivery. */
+    async hasPullClaim(id: string): Promise<boolean> {
+        const row = await this.adapter.queryFirst<{ task_id: string }>(
+            'SELECT task_id FROM worker_pull_claims WHERE task_id = ? LIMIT 1',
+            id,
+        );
+        return row !== undefined;
+    }
+
     /** One message by id, or null. */
     async get(id: string): Promise<InboxMessage | null> {
         const [row] = await this.adapter.queryAll<InboxRow>(`SELECT ${COLUMNS} FROM inbox_messages WHERE id = ?1`, id);
@@ -328,7 +357,13 @@ export class InboxDao extends BaseDao {
      * incremented and the lease stamped on the claimed rows. Guarded on `status = 'queued'`,
      * so a second claim returns only what is still unclaimed.
      */
-    async claim(member: string, limit: number, now: number, toEvent: InboxEventFactory): Promise<InboxMessage[]> {
+    async claim(
+        member: string,
+        limit: number,
+        now: number,
+        toEvent: InboxEventFactory,
+        pull?: { projectPath: string; callerId: string; attemptToken: string; expiresAt: number },
+    ): Promise<InboxMessage[]> {
         return this.withTransaction((tx) => {
             const rows = tx.queryAll<InboxRow & { claim_order: number }>(
                 `UPDATE inbox_messages
@@ -336,6 +371,7 @@ export class InboxDao extends BaseDao {
                  WHERE id IN (
                      SELECT id FROM inbox_messages
                      WHERE to_id = ?1 AND status = 'queued'
+                       ${pull === undefined ? '' : "AND kind = 'request' AND request_key IS NOT NULL"}
                      ORDER BY created_at ASC, rowid ASC
                      LIMIT ?3
                  )
@@ -348,6 +384,47 @@ export class InboxDao extends BaseDao {
                 .sort((a, b) => a.created_at - b.created_at || a.claim_order - b.claim_order)
                 .map(toMessage);
             this.writeEvents(tx, toEvent, changed);
+            if (pull !== undefined) {
+                for (const message of changed) {
+                    const runId = `pull-${message.id}`;
+                    tx.run(
+                        `INSERT INTO worker_pull_claims
+                         (project_path, task_id, member_id, owner_caller_id, attempt_token, attempts, state, outcome,
+                          artifacts_json, message_json, expires_at, created_at, updated_at)
+                         VALUES (?, ?, ?, ?, ?, ?, 'active', NULL, NULL, ?, ?, ?, ?)`,
+                        pull.projectPath,
+                        message.id,
+                        member,
+                        pull.callerId,
+                        pull.attemptToken,
+                        message.attempts,
+                        JSON.stringify({
+                            id: message.id,
+                            fromId: message.fromId,
+                            body: message.body,
+                            kind: message.kind,
+                        }),
+                        pull.expiresAt,
+                        now,
+                        now,
+                    );
+                    tx.run(
+                        `INSERT INTO coordination_runs
+                         (spec_id, agent_kind, process_id, run_id, generation, status, started_at, artifact_refs_json,
+                          message_ids_json, task_id, parent_run_id, worker_caller_id, caller_id)
+                         VALUES (?, 'pull', NULL, ?, ?, 'running', ?, '[]', ?, ?, ?, ?, ?)`,
+                        member,
+                        runId,
+                        message.attempts,
+                        new Date(now).toISOString(),
+                        JSON.stringify([message.id]),
+                        message.taskId,
+                        message.parentRunId,
+                        pull.callerId,
+                        message.verifiedCallerId ?? null,
+                    );
+                }
+            }
             return changed;
         });
     }
@@ -382,6 +459,12 @@ export class InboxDao extends BaseDao {
         now: number,
         toEvent: InboxEventFactory,
         error: string | null = null,
+        pull?: {
+            projectPath: string;
+            state: 'completed' | 'failed' | 'expired';
+            outcome: string;
+            artifactsJson: string | null;
+        },
     ): Promise<InboxMessage[]> {
         if (claims.length === 0) return [];
         return this.withTransaction((tx) => {
@@ -399,6 +482,32 @@ export class InboxDao extends BaseDao {
             );
             const changed = rows.map(toMessage);
             this.writeEvents(tx, toEvent, changed);
+            if (pull !== undefined) {
+                if (changed.length !== claims.length)
+                    throw new Error('worker pull claim no longer owns inbox delivery');
+                for (const message of changed) {
+                    tx.run(
+                        `UPDATE worker_pull_claims SET state = ?, outcome = ?, artifacts_json = ?, updated_at = ?
+                         WHERE project_path = ? AND task_id = ? AND state = 'active' AND attempts = ?`,
+                        pull.state,
+                        pull.outcome,
+                        pull.artifactsJson,
+                        now,
+                        pull.projectPath,
+                        message.id,
+                        message.attempts,
+                    );
+                    tx.run(
+                        `UPDATE coordination_runs SET status = ?, outcome = ?, artifact_refs_json = ?, completed_at = ?
+                         WHERE run_id = ? AND status = 'running'`,
+                        to === 'delivered' ? 'exited' : 'errored',
+                        to === 'delivered' ? 'run-exit-only' : 'errored',
+                        pull.artifactsJson ?? '[]',
+                        new Date(now).toISOString(),
+                        `pull-${message.id}`,
+                    );
+                }
+            }
             return changed;
         });
     }

@@ -33,6 +33,7 @@ import { type InboxMessage, InboxService } from './inbox-service';
 import { normalizeProjectPath } from './project-registry';
 import { readWriterGit, remoteWriterBinding, remoteWriterReceiptOf } from './remote-writer-receipt';
 import { acceptsRow, findSpurOpRow, parseStoredSpurOp, renderSpurOp, SPUR_OP_SCHEMA_ID, type SpurOp } from './spur-op';
+import { assertTaskDispatchUnclaimed } from './task-claim-service';
 import type { TaskService, TaskSummary } from './task-service';
 import { isProjectLane, type LaneAttemptState, WorktreeLaneService } from './worktree-lane-service';
 import { type DispatchDecision, WRITE_SLOT_TTL_MS, WriteSlotService } from './write-slot-service';
@@ -774,6 +775,7 @@ export class StrategyRuntime {
                 continue;
             }
             try {
+                await assertTaskDispatchUnclaimed(await this.ctx.openDb(normalized), normalized, wbs);
                 const requestKey = `${fleetTaskKeyPrefix(wbs)}${attempt}`;
                 // 1583 R1: GTD dispatches a typed `task.run` instead of a prose body. G71 R1: a wip
                 // task, or one that already has a keyed attempt, resumes with `--continue`; a lane
@@ -1155,6 +1157,7 @@ export class StrategyRuntime {
                     state.attempt < MAX_DISPATCH_ATTEMPTS &&
                     parseStoredSpurOp(latest?.row.op ?? null)?.payload?.vars?.gtdWriterBase === undefined);
             try {
+                await assertTaskDispatchUnclaimed(db, normalized, candidate.wbs);
                 const isReady = this.ctx.ready === undefined ? true : (await this.ctx.ready(candidate)) === true;
                 const eligible = retryable && isReady;
                 ready.set(candidate.wbs, eligible);

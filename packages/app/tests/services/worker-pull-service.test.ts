@@ -13,7 +13,7 @@ async function harness(ttlMs = 120_000) {
     let now = 1_800_000_000_000;
     const clock = () => now;
     const inbox = new InboxService({ getDb: async () => db, now: clock });
-    const sendRequest = async (body: string) =>
+    const sendRequest = async (body: string, verifiedCallerId?: string) =>
         (
             await inbox.send({
                 from: SENDER,
@@ -21,6 +21,7 @@ async function harness(ttlMs = 120_000) {
                 body,
                 kind: 'request',
                 requestKey: `req:${body}`,
+                ...(verifiedCallerId === undefined ? {} : { verifiedCallerId }),
             })
         ).message;
     const service = new WorkerPullService({
@@ -117,6 +118,42 @@ describe('WorkerPullService (1656 R3)', () => {
         expect(row?.outcome).toBe('outcome-unknown');
         // No automatic resend: the member has nothing claimable.
         expect(await h.service.claim(MEMBER, 'worker-2')).toBeNull();
+    });
+
+    test('pull claim records its running coordination receipt atomically and cancellation is fenced', async () => {
+        const h = await harness(1000);
+        const message = await h.sendRequest('cancel after claim', 'verified-sender');
+        const lease = await h.service.claim(MEMBER, 'worker-1');
+        if (lease === null) throw new Error('expected lease');
+        const run = await h.db.queryFirst<{ status: string; worker_caller_id: string; caller_id: string }>(
+            'SELECT status, worker_caller_id, caller_id FROM coordination_runs WHERE run_id = ?',
+            lease.runId,
+        );
+        expect(run).toEqual({ status: 'running', worker_caller_id: 'worker-1', caller_id: 'verified-sender' });
+        await expect(h.service.heartbeat(message.id, lease.attemptToken, 'worker-2')).rejects.toMatchObject({
+            code: 'binding-mismatch',
+        });
+        expect(await h.service.requestCancel(MEMBER, message.id)).toBe(true);
+        expect((await h.service.heartbeat(message.id, lease.attemptToken, 'worker-1')).cancelRequested).toBe(true);
+        await expect(
+            h.service.complete({
+                taskId: message.id,
+                attemptToken: lease.attemptToken,
+                outcome: 'completed',
+                ownerCallerId: 'worker-1',
+            }),
+        ).rejects.toMatchObject({ code: 'stale-claim' });
+        await h.service.complete({
+            taskId: message.id,
+            attemptToken: lease.attemptToken,
+            outcome: 'failed',
+            ownerCallerId: 'worker-1',
+        });
+        expect((await new WorkerPullClaimDao(h.db).getByTask('/tmp/pull-project', message.id))?.outcome).toBe(
+            'canceled',
+        );
+        expect((await h.inbox.get(message.id))?.status).toBe('failed');
+        expect(await h.service.claim(MEMBER, 'worker-1')).toBeNull();
     });
 
     test('sweep expires overdue claims; failed completion settles the inbox as failed', async () => {

@@ -79,6 +79,8 @@ export type InboxSettleOutcome = 'accepted' | 'not-started';
 /** Send input. `kind` defaults to `chat`; `request` rows are the ones reconciliation reads. */
 export interface InboxSendInput {
     from: string;
+    /** Internal authenticated ingress metadata, never derived from an arbitrary from address. */
+    verifiedCallerId?: string;
     to: string;
     body: string;
     kind?: InboxMessageKind;
@@ -120,6 +122,7 @@ export interface InboxMarkReadResult {
 function assertSameRequest(existing: InboxMessage, input: InboxSendInput): InboxMessage {
     const sameRequest =
         existing.fromId === input.from &&
+        existing.verifiedCallerId === input.verifiedCallerId &&
         existing.toId === input.to &&
         existing.body === input.body &&
         existing.kind === (input.kind ?? 'chat') &&
@@ -313,6 +316,7 @@ export class InboxService {
                 {
                     id,
                     fromId: input.from,
+                    ...(input.verifiedCallerId === undefined ? {} : { verifiedCallerId: input.verifiedCallerId }),
                     toId: input.to,
                     body: input.body,
                     kind: input.kind ?? 'chat',
@@ -425,9 +429,19 @@ export class InboxService {
     }
 
     /** Claim up to `limit` queued messages for one member address (oldest first). */
-    async claim(member: string, limit: number): Promise<InboxMessage[]> {
+    async claim(
+        member: string,
+        limit: number,
+        pull?: { projectPath: string; callerId: string; attemptToken: string; expiresAt: number },
+    ): Promise<InboxMessage[]> {
         const db = await this.deps.getDb();
-        const claimed = await new InboxDao(db).claim(member, limit, this.clock(), this.eventFactory('message.claimed'));
+        const claimed = await new InboxDao(db).claim(
+            member,
+            limit,
+            this.clock(),
+            this.eventFactory('message.claimed'),
+            pull,
+        );
         await this.pruneEvents(db);
         return claimed;
     }
@@ -441,7 +455,17 @@ export class InboxService {
     }
 
     /** Settle claimed messages: `accepted` → delivered, `not-started` → failed. */
-    async settle(claims: readonly InboxClaim[], outcome: InboxSettleOutcome, error?: string): Promise<InboxMessage[]> {
+    async settle(
+        claims: readonly InboxClaim[],
+        outcome: InboxSettleOutcome,
+        error?: string,
+        pull?: {
+            projectPath: string;
+            state: 'completed' | 'failed' | 'expired';
+            outcome: string;
+            artifactsJson: string | null;
+        },
+    ): Promise<InboxMessage[]> {
         if (claims.length === 0) return [];
         const db = await this.deps.getDb();
         const settled = await new InboxDao(db).settle(
@@ -450,6 +474,7 @@ export class InboxService {
             this.clock(),
             this.eventFactory(outcome === 'accepted' ? 'message.delivered' : 'message.failed'),
             outcome === 'accepted' ? null : (error ?? 'delivery did not start'),
+            pull,
         );
         await this.pruneEvents(db);
         return settled;
@@ -494,6 +519,9 @@ export class InboxService {
                 for (const row of settled) result.settled.push(row.id);
                 continue;
             }
+            // Legacy pull journal entries may lack a coordination receipt; never resend their
+            // already accepted payload. The pull lease getter/heartbeat/claim handles expiry.
+            if (await dao.hasPullClaim(message.id)) continue;
             if (message.attempts >= MAX_DELIVERY_ATTEMPTS) {
                 const failed = await dao.settle(
                     [message],

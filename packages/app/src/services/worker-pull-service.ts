@@ -42,6 +42,7 @@ export class WorkerPullError extends Error {
 /** The lease handed to the winning worker. */
 export interface WorkerPullLease {
     taskId: string;
+    runId: string;
     attemptToken: string;
     expiresAt: number;
     message: { id: string; fromId: string; body: string; kind: string; attempts: number };
@@ -107,20 +108,15 @@ export class WorkerPullService {
     }
 
     /** Expire one claim: finalize outcome-unknown in the inbox (no requeue, no resend). */
-    private async expire(dao: WorkerPullClaimDao, row: WorkerPullClaimRow): Promise<WorkerPullClaimRow> {
+    private async expire(row: WorkerPullClaimRow): Promise<WorkerPullClaimRow> {
         const now = this.now();
-        try {
-            await this.deps.inbox.settle(
-                [{ id: row.taskId, attempts: row.attempts }],
-                'not-started',
-                'worker claim expired: outcome unknown — never resent',
-            );
-        } catch {
-            // The inbox row may already be settled; the claim journal still records the expiry.
-        }
-        const expired: WorkerPullClaimRow = { ...row, state: 'expired', outcome: 'outcome-unknown', updatedAt: now };
-        await dao.put(expired);
-        return expired;
+        await this.deps.inbox.settle(
+            [{ id: row.taskId, attempts: row.attempts }],
+            'not-started',
+            'worker claim expired: outcome unknown — never resent',
+            { projectPath: this.deps.projectPath, state: 'expired', outcome: 'outcome-unknown', artifactsJson: null },
+        );
+        return { ...row, state: 'expired', outcome: 'outcome-unknown', updatedAt: now };
     }
 
     private async reconcileMember(dao: WorkerPullClaimDao, memberId: string): Promise<WorkerPullClaimRow[]> {
@@ -128,7 +124,7 @@ export class WorkerPullService {
         const now = this.now();
         const live: WorkerPullClaimRow[] = [];
         for (const row of active) {
-            if (row.expiresAt <= now) await this.expire(dao, row);
+            if (row.expiresAt <= now) await this.expire(row);
             else live.push(row);
         }
         return live;
@@ -140,34 +136,21 @@ export class WorkerPullService {
             const dao = await this.dao();
             const live = await this.reconcileMember(dao, memberId);
             if (live.length > 0) return null;
-            const [message] = await this.deps.inbox.claim(memberId, 1);
-            if (message === undefined) return null;
             const now = this.now();
-            const row: WorkerPullClaimRow = {
+            const attemptToken = randomBytes(16).toString('hex');
+            const expiresAt = now + this.ttlMs;
+            const [message] = await this.deps.inbox.claim(memberId, 1, {
                 projectPath: this.deps.projectPath,
-                taskId: message.id,
-                memberId,
-                ownerCallerId,
-                attemptToken: randomBytes(16).toString('hex'),
-                attempts: message.attempts,
-                state: 'active',
-                outcome: null,
-                artifactsJson: null,
-                messageJson: JSON.stringify({
-                    id: message.id,
-                    fromId: message.fromId,
-                    body: message.body,
-                    kind: message.kind,
-                }),
-                expiresAt: now + this.ttlMs,
-                createdAt: now,
-                updatedAt: now,
-            };
-            await dao.put(row);
+                callerId: ownerCallerId,
+                attemptToken,
+                expiresAt,
+            });
+            if (message === undefined) return null;
             return {
-                taskId: row.taskId,
-                attemptToken: row.attemptToken,
-                expiresAt: row.expiresAt,
+                taskId: message.id,
+                runId: `pull-${message.id}`,
+                attemptToken,
+                expiresAt,
                 message: {
                     id: message.id,
                     fromId: message.fromId,
@@ -180,7 +163,12 @@ export class WorkerPullService {
     }
 
     /** Renew the exact current owner+attempt while unexpired. */
-    async heartbeat(taskId: string, attemptToken: string): Promise<{ expiresAt: number }> {
+    async heartbeat(
+        taskId: string,
+        attemptToken: string,
+        ownerCallerId?: string,
+        memberId?: string,
+    ): Promise<{ expiresAt: number; cancelRequested?: true }> {
         const dao = await this.dao();
         const row = await dao.getByTask(this.deps.projectPath, taskId);
         if (row === undefined) throw new WorkerPullError('unknown-claim', `worker claim ${taskId} does not exist`);
@@ -188,9 +176,10 @@ export class WorkerPullService {
             const fresh = await dao.getByTask(this.deps.projectPath, taskId);
             if (fresh === undefined)
                 throw new WorkerPullError('unknown-claim', `worker claim ${taskId} does not exist`);
+            this.assertBinding(fresh, ownerCallerId, memberId);
             const now = this.now();
             if (fresh.state !== 'active' || fresh.expiresAt <= now) {
-                if (fresh.state === 'active') await this.expire(dao, fresh);
+                if (fresh.state === 'active') await this.expire(fresh);
                 throw new WorkerPullError(
                     'stale-claim',
                     `worker claim ${taskId} is ${fresh.state === 'active' ? 'expired' : fresh.state} — heartbeat refused`,
@@ -204,7 +193,7 @@ export class WorkerPullService {
             }
             const expiresAt = now + this.ttlMs;
             await dao.put({ ...fresh, expiresAt, updatedAt: now });
-            return { expiresAt };
+            return { expiresAt, ...(fresh.outcome === 'cancel-requested' ? { cancelRequested: true as const } : {}) };
         });
     }
 
@@ -214,6 +203,8 @@ export class WorkerPullService {
         attemptToken: string;
         outcome: 'completed' | 'failed';
         artifacts?: readonly string[];
+        ownerCallerId?: string;
+        memberId?: string;
     }): Promise<{ taskId: string; outcome: string; duplicate: boolean }> {
         const dao = await this.dao();
         const row = await dao.getByTask(this.deps.projectPath, input.taskId);
@@ -223,6 +214,7 @@ export class WorkerPullService {
             const fresh = await dao.getByTask(this.deps.projectPath, input.taskId);
             if (fresh === undefined)
                 throw new WorkerPullError('unknown-claim', `worker claim ${input.taskId} does not exist`);
+            this.assertBinding(fresh, input.ownerCallerId, input.memberId);
             const artifactsJson = JSON.stringify(input.artifacts ?? []);
             const terminal = fresh.state === 'completed' || fresh.state === 'failed';
             if (terminal) {
@@ -241,7 +233,7 @@ export class WorkerPullService {
             }
             const now = this.now();
             if (fresh.state !== 'active' || fresh.expiresAt <= now) {
-                if (fresh.state === 'active') await this.expire(dao, fresh);
+                if (fresh.state === 'active') await this.expire(fresh);
                 throw new WorkerPullError(
                     'stale-claim',
                     `worker claim ${input.taskId} is expired — completion refused`,
@@ -253,24 +245,47 @@ export class WorkerPullService {
                     `worker claim ${input.taskId} attempt token is stale — completion refused`,
                 );
             }
-            const claim: InboxClaim = { id: fresh.taskId, attempts: fresh.attempts };
-            try {
-                await this.deps.inbox.settle(
-                    [claim],
-                    input.outcome === 'completed' ? 'accepted' : 'not-started',
-                    input.outcome === 'completed' ? undefined : 'worker reported failed',
-                );
-            } catch (error) {
-                if (input.outcome === 'completed') throw error;
+            if (fresh.outcome === 'cancel-requested' && input.outcome === 'completed') {
+                throw new WorkerPullError('stale-claim', 'worker cancellation requested — acknowledge stopped work');
             }
-            await dao.put({
-                ...fresh,
-                state: input.outcome === 'completed' ? 'completed' : 'failed',
-                outcome: input.outcome,
-                artifactsJson,
-                updatedAt: now,
-            });
+            const claim: InboxClaim = { id: fresh.taskId, attempts: fresh.attempts };
+            const canceled = fresh.outcome === 'cancel-requested';
+            await this.deps.inbox.settle(
+                [claim],
+                input.outcome === 'completed' ? 'accepted' : 'not-started',
+                input.outcome === 'completed' ? undefined : canceled ? 'worker canceled' : 'worker reported failed',
+                {
+                    projectPath: this.deps.projectPath,
+                    state: input.outcome,
+                    outcome: canceled ? 'canceled' : input.outcome,
+                    artifactsJson,
+                },
+            );
             return { taskId: fresh.taskId, outcome: input.outcome, duplicate: false };
+        });
+    }
+
+    private assertBinding(row: WorkerPullClaimRow, ownerCallerId?: string, memberId?: string): void {
+        if (
+            (ownerCallerId !== undefined && row.ownerCallerId !== ownerCallerId) ||
+            (memberId !== undefined && row.memberId !== memberId)
+        ) {
+            throw new WorkerPullError('binding-mismatch', 'worker claim belongs to another member or caller');
+        }
+    }
+
+    /** Signal a running worker; only acknowledged cancellation or expiry settles it. */
+    async requestCancel(memberId: string, taskId: string): Promise<boolean> {
+        return this.withMemberLock(memberId, async () => {
+            const dao = await this.dao();
+            const row = await dao.getByTask(this.deps.projectPath, taskId);
+            if (row === undefined || row.memberId !== memberId || row.state !== 'active') return false;
+            if (row.expiresAt <= this.now()) {
+                await this.expire(row);
+                return false;
+            }
+            await dao.put({ ...row, outcome: 'cancel-requested', updatedAt: this.now() });
+            return true;
         });
     }
 
@@ -285,7 +300,7 @@ export class WorkerPullService {
             await this.withMemberLock(row.memberId, async () => {
                 const fresh = await dao.getByTask(this.deps.projectPath, row.taskId);
                 if (fresh !== undefined && fresh.state === 'active' && fresh.expiresAt <= now) {
-                    await this.expire(dao, fresh);
+                    await this.expire(fresh);
                     expired++;
                 }
             });

@@ -271,14 +271,21 @@ export class TaskClaimService {
     }
 
     /** Release the claim without demoting the task; a released wip task is claimable again. */
-    async release(wbs: string, attemptToken: string): Promise<void> {
+    async release(wbs: string, attemptToken: string, ownerCallerId?: string): Promise<void> {
         await this.withLock(wbs, async () => {
             const dao = await this.dao();
             const row = await dao.get(this.deps.projectPath, wbs);
             if (row === undefined) throw new TaskClaimError('unknown-claim', `task ${wbs} has no claim to release`);
             // A released/expired/completed claim is stale: releasing it again is refused.
-            if (row.state !== 'active') {
-                throw new TaskClaimError('stale-claim', `task ${wbs} claim is ${row.state} — release refused`);
+            if (
+                row.state !== 'active' ||
+                row.expiresAt <= this.now() ||
+                (ownerCallerId !== undefined && ownerCallerId !== row.ownerCallerId)
+            ) {
+                throw new TaskClaimError(
+                    'stale-claim',
+                    `task ${wbs} claim is inactive or belongs to another owner — release refused`,
+                );
             }
             if (!sameToken(row.attemptToken, attemptToken)) {
                 throw new TaskClaimError('stale-claim', `task ${wbs} claim attempt token is stale — release refused`);
@@ -313,7 +320,11 @@ export class TaskClaimService {
     async assertWritable(wbs: string, attemptToken?: string, requester?: string): Promise<void> {
         return this.withLock(wbs, async () => {
             const row = await this.reconcile(wbs, await (await this.dao()).get(this.deps.projectPath, wbs));
-            if (!this.liveActive(row, this.now())) return;
+            if (!this.liveActive(row, this.now())) {
+                if (attemptToken !== undefined)
+                    throw new TaskClaimError('stale-claim', `task ${wbs} has no live claim for this attempt`);
+                return;
+            }
             const active = row as TaskClaimRow;
             if (attemptToken === undefined || attemptToken === '') {
                 throw new TaskClaimError(
@@ -331,6 +342,17 @@ export class TaskClaimService {
                 );
             }
         });
+    }
+}
+
+/** Dispatch admission must not start an ordinary task runner over a reserved corpus task. */
+export async function assertTaskDispatchUnclaimed(db: DbAdapter, projectPath: string, wbs: string): Promise<void> {
+    const row = await new TaskClaimDao(db).get(projectPath, wbs);
+    if (row !== undefined && (row.state === 'pending' || row.state === 'active') && row.expiresAt > Date.now()) {
+        throw new TaskClaimError(
+            'already-claimed',
+            `task ${wbs} is claimed by ${row.ownerCallerId} — dispatch refused`,
+        );
     }
 }
 

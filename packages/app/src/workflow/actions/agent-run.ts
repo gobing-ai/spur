@@ -39,6 +39,7 @@ import {
     requiresDistinctExecutor,
 } from '../../services/review-independence';
 import { ensureDurablePlaneIgnored, runArtifactsDir, runSessionsDir } from '../../services/run-storage';
+import { assertTaskDispatchUnclaimed } from '../../services/task-claim-service';
 import { TaskLocator } from '../../services/task-locator';
 import { dispatchToFleet, type FleetDispatchDeps, fleetUnavailableOutcome } from '../fleet-dispatch';
 import { type FleetDeliveryIdentity, readFleetWorkItemResult, writeFleetWorkItem } from '../fleet-work-item';
@@ -962,6 +963,10 @@ export class AgentRunActionRunner implements ActionRunner {
         execution?: { flags: Record<string, string | boolean>; deps?: AgentRunDeps },
     ): Promise<ActionResult> {
         const startedAt = new Date().toISOString();
+        const wbs = String(context.vars.wbs ?? '');
+        if (this.getDb !== undefined && wbs !== '' && context.workdir !== undefined) {
+            await assertTaskDispatchUnclaimed(await this.getDb(), context.workdir, wbs);
+        }
         const invocation = normalizeAgentInvocation(options, context, execution?.flags);
         const fallbackState: { reason?: string } = {};
         const dispatched = await this.dispatch(options, context, execution, invocation, fallbackState);

@@ -72,7 +72,7 @@ export interface McpRequestMeta {
     method: string;
     /** Delivering hop from `X-Spur-Mcp-Via`; absent or invalid is `direct`. */
     via: 'direct' | 'gateway' | 'stdio';
-    /** Sanitized `X-Spur-Actor`, or `null` — the raw header value is never carried. */
+    /** Verified scoped caller ID, or sanitized legacy `X-Spur-Actor`, or null. */
     actor: string | null;
     /** 1656 R2: the verified principal from the mount's bearer guard (never a request header). */
     principal?: McpRequestPrincipal | null;
@@ -108,7 +108,9 @@ const ACTOR_SHAPE = /^[A-Za-z0-9._:@-]{1,64}$/;
 
 function requestMeta(req: Request, method: string, options: McpHandlerOptions = {}): McpRequestMeta {
     const via = req.headers.get('X-Spur-Mcp-Via')?.trim() ?? '';
-    const actor = req.headers.get('X-Spur-Actor')?.trim() ?? '';
+    const principal = options.principal;
+    const scoped = principal != null && principal.legacyOperator !== true && principal.anonymous !== true;
+    const actor = scoped ? principal.callerId : (req.headers.get('X-Spur-Actor')?.trim() ?? '');
     return {
         method,
         via: via === 'gateway' || via === 'stdio' ? via : 'direct',

@@ -1,14 +1,16 @@
 ---
 schema_version: 1
 name: "Universal agent hub: per-caller auth, pull lane and task claim for any local or remote agent"
-status: wip
+status: done
 template: standard
 created_at: 2026-12-21T01:58:28.953Z
-updated_at: "2026-12-21T20:12:33.530Z"
+updated_at: "2026-12-21T22:08:51.615Z"
 
 priority: P1
 estimate_hours: 56
 feature_id: G92
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1656. Universal agent hub: per-caller auth, pull lane and task claim for any local or remote agent
@@ -33,31 +35,31 @@ Follow-up audit of the pinned upstream v0.5.0 tag confirms singular task command
 
 ### Requirements
 
-- [ ] R1. Refuse external project or gateway listener startup when an enabled exposed MCP/A2A surface has an unset/empty operator token or allowUnauthenticated=true; refuse unsafe project protocol forwarding through the gateway on exposure, including lazily started projects. Error names surface/config remedy. Keep direct loopback behavior and public A2A card discovery.
-- [ ] R2. Issue, rotate and revoke machine-local per-caller bearer credentials with callerId, tokenHash, scopes (mcp:read, mcp:write, a2a:send, worker) and optional project-qualified boundMember. Resolve and authorize on every request including gateway forwarding; attribute coordination runs, remote writer receipts and auth events to verified identity; legacy authEnv token remains operator. Reject spoofed identity, expired/revoked credentials and insufficient scope without logging tokens.
-- [ ] R3. Support remote: pull members without executor/a2a/project/a2aEnv; a bound worker claims keyed inbox requests via MCP or an advertised Spur A2A extension, renews lease and posts an A2aTaskOutcome with artifacts. Lease expiry after claim yields outcome-unknown, never automatic resend. Reuse existing send/get/cancel, ledger, gates and trace.
-- [ ] R4. Provide owner-bound corpus claim, heartbeat and release through CLI and MCP. Exactly one of concurrent eligible claims wins; others receive already-claimed. Fresh claims transition todo to wip via existing guards; expired/released managed wip tasks can be claimed again with a new fence and evidence intact. Reject stale operations and bypasses via ordinary remote task writes/transitions; preserve existing lifecycle gates.
-- [ ] R5. Prove upstream a2a-cli v0.5.0 against a real Spur member with card discovery, bearer credential helper, send, task get and cancel, streaming/push disabled, with repeatable redacted artifact. Refresh the read-only local vendor mirror only with separate operator authorization.
-- [ ] R6. Document versioned hub client profile and worker loop for all agents; extend agent doctor with opt-in, read-only remote reachability, host policy, authentication and scope checks that report statuses only.
-- [ ] R7. Obtain ADR-051 consent for the concrete proposed public CLI/MCP/extension contracts before implementation; record ADR extending ADR-116/148/143 and update owning design satellites, generated surfaces and config example with implementation.
+- [x] R1. Refuse external project or gateway listener startup when an enabled exposed MCP/A2A surface has an unset/empty operator token or allowUnauthenticated=true; refuse unsafe project protocol forwarding through the gateway on exposure, including lazily started projects. Error names surface/config remedy. Keep direct loopback behavior and public A2A card discovery.
+- [x] R2. Issue, rotate and revoke machine-local per-caller bearer credentials with callerId, tokenHash, scopes (mcp:read, mcp:write, a2a:send, worker) and optional project-qualified boundMember. Resolve and authorize on every request including gateway forwarding; attribute coordination runs, remote writer receipts and auth events to verified identity; legacy authEnv token remains operator. Reject spoofed identity, expired/revoked credentials and insufficient scope without logging tokens.
+- [x] R3. Support remote: pull members without executor/a2a/project/a2aEnv; a bound worker claims keyed inbox requests via MCP or an advertised Spur A2A extension, renews lease and posts an A2aTaskOutcome with artifacts. Lease expiry after claim yields outcome-unknown, never automatic resend. Reuse existing send/get/cancel, ledger, gates and trace.
+- [x] R4. Provide owner-bound corpus claim, heartbeat and release through CLI and MCP. Exactly one of concurrent eligible claims wins; others receive already-claimed. Fresh claims transition todo to wip via existing guards; expired/released managed wip tasks can be claimed again with a new fence and evidence intact. Reject stale operations and bypasses via ordinary remote task writes/transitions; preserve existing lifecycle gates.
+- [x] R5. Prove upstream a2a-cli v0.5.0 against a real Spur member with card discovery, bearer credential helper, send, task get and cancel, streaming/push disabled, with repeatable redacted artifact. Refresh the read-only local vendor mirror only with separate operator authorization.
+- [x] R6. Document versioned hub client profile and worker loop for all agents; extend agent doctor with opt-in, read-only remote reachability, host policy, authentication and scope checks that report statuses only.
+- [x] R7. Obtain ADR-051 consent for the concrete proposed public CLI/MCP/extension contracts before implementation; record ADR extending ADR-116/148/143 and update owning design satellites, generated surfaces and config example with implementation.
 
 Out of scope: push notifications, remote SSE streaming, cloud-specific tunnels, hosted worker runtime/launchd configuration, new transport stack, multi-tenant isolation and automatic remote git-write authorization. Existing remote-writer fencing remains required for write-shaped work; unsupported pull write modes refuse before enqueue.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — External listeners and forwarding fail closed (req: R1)
+- [x] AC1 — External listeners and forwarding fail closed (req: R1)
   Given enabled MCP/A2A with absent token or unauthenticated mode, when binding external or forwarding via gateway, then refuse before protocol execution with surface-specific remedy; valid configuration and direct loopback regressions pass.
-- [ ] AC2 — Scoped caller identity survives forwarding (req: R2)
+- [x] AC2 — Scoped caller identity survives forwarding (req: R2)
   Given two caller credentials, when issuing read/write/send through root and prefixed gateway and direct project routes, then only authorized actions pass, actor spoof fails, rotation/revocation takes effect immediately, distinct caller IDs appear in receipt and events, secrets never appear, and legacy operator works.
-- [ ] AC3 — Pull member completes through outbound-only worker (req: R3)
+- [x] AC3 — Pull member completes through outbound-only worker (req: R3)
   Given pull-only member and keyed sends, when two workers race, then only bound member/caller claims once, heartbeats renew, completion projects existing outcome/artifacts and replay is idempotent; after claim expiry or cancellation race the stale token cannot complete and no resend occurs.
-- [ ] AC4 — Corpus task claim fences competing workers (req: R4)
+- [x] AC4 — Corpus task claim fences competing workers (req: R4)
   Given eligible todo and concurrent CLI/MCP claims, when they race, then one succeeds and others receive already-claimed; claim recovers after injected crash and expiry, wip/evidence preserved, old owner/fence rejected on write/heartbeat/release and ordinary transition cannot bypass lease; done still requires PASS.
-- [ ] AC5 — Pinned upstream CLI interop (req: R5)
+- [x] AC5 — Pinned upstream CLI interop (req: R5)
   Given a fresh local test hub and v0.5.0 with credential helper, when card get/send/task get/cancel execute, then authenticated responses and expected states match the real ledger; card advertises no push/stream and artifact records reproducible redacted proof and vendor disposition.
-- [ ] AC6 — Portable profile and status-only diagnosis (req: R6)
+- [x] AC6 — Portable profile and status-only diagnosis (req: R6)
   Given one documented profile, when CLI doctor probes healthy, bad host, missing credential, wrong scope and unreachable hub, then it reports distinct statuses without mutation or secret disclosure; worker loop interoperates with AC3/AC4.
-- [ ] AC7 — Approved and documented surface (req: R7)
+- [x] AC7 — Approved and documented surface (req: R7)
   Given consent recorded before implementation, when the final diff is reviewed, then approved verbs/tools/routes match generated contracts and ADR/design/config docs; normal gates pass.
 
 ### Q&A
@@ -127,20 +129,47 @@ Implemented R1–R7 for task 1656 (ADR-051 operator consent recorded in `.spur/r
 
 Tests: `packages/app/tests/services/{exposure-guard,caller-registry,task-claim-service,worker-pull-service,hub-profile-doctor,project-gateway-exposure}.test.ts`, `packages/domain/tests/{local-files.test.ts,dao/{task-claim-dao,worker-pull-claim-dao}.test.ts}`, `apps/server/tests/{exposure-policy.test.ts,serve.test.ts,modules/mcp/tools-pull-claim.test.ts,modules/mcp-module.test.ts}`, `apps/cli/tests/commands/{agent/caller,task/claim}.test.ts`; full suite green (15196 pass before docs fixes; re-verified in gate).
 
+**Verification repair (2026-12-21).** Addressed prior review gaps in isolated worktree (then applied the exact patch to current main, preserving concurrent history-board edits). `packages/domain/src/dao/inbox-dao.ts` and migration `drizzle/0071_spur_cli_inbox_verified_caller.sql` retain authenticated ingress identity and atomically insert worker pull journal + running coordination receipt with inbox claim; settlement atomically updates the receipt and inbox. `packages/domain/src/dao/coordination-run-dao.ts` derives sender identity from persisted verified caller evidence and leaves ambiguous/historical origins unknown. `packages/app/src/services/worker-pull-service.ts` rejects foreign caller/member or stale attempts, records post-claim cancellation intent, signals it through heartbeat, settles only on acknowledgement or expiry and prohibits re-delivery. A2A/MCP route handlers enforce owner and member, and `a2a-task-service.ts` projects pull artifacts, run identity and cancellation/expiry. `task-claim-service.ts`, `strategy-runtime.ts`, `workflow-run-ops.ts` and `workflow/actions/agent-run.ts` refuse ordinary dispatch over live claims and prevent mutations with expired tokens. Added regression tests in worker-pull-service, task-claim-service, workflow-run-ops, strategy-runtime and worker-routes tests; updated migration version-count test and owning transport/profile docs. Targeted app suite 125 pass, server worker/MCP suites 12 pass, new HTTP cancellation suite 7 pass, GTD claim test 1 pass, domain migration/coordination 86 pass, app/domain/server typechecks passed in isolated worktree. Full gate and fresh semantic certification remain owned by the running standalone verifier.
+
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R2 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R3 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R4 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R5 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R6 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R7 | MET | ${spurBin:-spur} self exec check (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC5 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC6 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC7 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-| Severity | File | Finding | Recommendation |
-| --- | --- | --- | --- |
-| P1 | packages/domain/src/migrations.ts:1508 | R2 attribution gap: `coordination_runs.caller_id` / `worker_caller_id` columns exist but no write path stamps them; attribution today is the verified A2A/inbox sender id and auth events only. | Stamp the verified callerId when a coordination run is created from an inbox message (and worker_caller_id on pull completion). |
-| P1 | packages/app/src/services/worker-pull-service.ts:230 | R3 gap: cancel-after-claim intent is not implemented — cancellation works only before claim (existing CAS); a claimed pull request cannot be signalled via heartbeat. | Persist cancellation intent, deliver on heartbeat, settle terminal only on acknowledged stop or expiry unknown. |
-| P1 | apps/server/src/context.ts:638 | R4 gap: claim fencing covers CLI/MCP/HTTP task transitions, section writes and record; GTD queue admission and workflow dispatch still bypass the claim guard. | Route GTD admission and workflow task dispatch through `TaskClaimService.assertWritable`. |
-| P3 | packages/app/src/services/project-gateway.ts:1300 | Scoped-caller bearer forwarding in the gateway is covered by unit seams only; no live gateway-route E2E. | Add a gateway live-forwarding case to the hub E2E. |
+Final verification run: verifyall-20261221-1656 (2026-12-21).
 
-Verdict: PARTIAL — R1/R5/R6/R7 and AC1/AC5/AC6/AC7 are MET with the deferred light gate PASS (83 changed files, 15 checks) and the pinned a2a-cli v0.5.0 interop artifact; R2/R3/R4 carry the named gaps.
+| Prior finding | Resolution and evidence |
+| --- | --- |
+| P1 — verified caller/worker attribution | Inbox-owned verified identity and transactional pull journal/coordination receipt; migration 0071; actual scoped gateway/direct MCP regression rejects spoofed attribution and verifies immediate revocation. |
+| P1 — cancel after claim | Persisted cancellation intent, heartbeat notification, acknowledgment-only terminal settlement and outcome-unknown on expiry. Worker and A2A regression tests pass. |
+| P1 — dispatch bypass of corpus claim | Expired/stale fences are rejected; GTD admission and workflow/agent dispatch reject live external claims before execution. |
+| P3 — no live scoped gateway regression | Real HTTP gateway and embedded project MCP covers root, prefixed and direct routes, two scoped credentials, scope denial, revocation, legacy operator and redacted events. |
+
+Full canonical gate: 15,267 tests passed, zero failures; 108 focused gateway/MCP tests passed. Pinned v0.5.0 A2A client interop receipt retained. All R1–R7 and AC1–AC7 independently certified MET; final workflow and canonical verdict PASS.
 
 ### References
 
@@ -153,4 +182,6 @@ Verdict: PARTIAL — R1/R5/R6/R7 and AC1/AC5/AC6/AC7 are MET with the deferred l
 
 - 2026-12-21T03:22:00.119Z backlog → todo (system)
 - 2026-12-21T18:30:22.770Z todo → wip (system)
+- 2026-12-21T22:08:31.981Z wip → testing (system)
+- 2026-12-21T22:08:33.925Z testing → done (system)
 

@@ -10,6 +10,7 @@ import { assertStartStateStartable, readContinuedFrom, StartStateRefusedError } 
 import { registeredWorkflowPaths, resolveWorkflowDefinition, resolveWorkflowFile } from '../workflow/workflow-resolver';
 import { bridgeEventBus, dropRetiredActionBoundaryAliases, withWorkflowIdentity } from './event-bridge';
 import { runStoragePaths } from './run-storage';
+import { assertTaskDispatchUnclaimed } from './task-claim-service';
 import type { WorkflowEngineFactory } from './workflow-engine-factory';
 import { signalSubprocess, workflowVersionLiteral } from './workflow-run-recording';
 import {
@@ -79,6 +80,10 @@ export class WorkflowRunOps {
             continuedFrom === undefined ? undefined : await readContinuedFrom(await this.ctx.getDb(), continuedFrom);
         const runId = opts.runId ?? crypto.randomUUID();
         const isDry = opts.dryRun === true;
+        const claimedWbs = String(opts.vars?.wbs ?? continued?.vars?.wbs ?? workflow.vars?.wbs ?? '');
+        if (!isDry && workflow.name === TASK_PIPELINE_WORKFLOW && claimedWbs !== '') {
+            await assertTaskDispatchUnclaimed(await this.ctx.getDb(), this.ctx.cwd, claimedWbs);
+        }
         const svc = await this.engine.createEngineService({
             recordSelfPid: opts.recordSelfPid === true,
             events: eventsBus,

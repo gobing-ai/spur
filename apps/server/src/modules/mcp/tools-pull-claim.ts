@@ -166,7 +166,7 @@ export const dispatch: Record<string, ToolHandler> = {
             throw forbiddenScopeError('anonymous loopback callers cannot release a claim');
         }
         const wbs = requiredString(args, 'wbs');
-        await claimsFor(ctx).release(wbs, requiredString(args, 'attemptToken'));
+        await claimsFor(ctx).release(wbs, requiredString(args, 'attemptToken'), principal?.callerId ?? 'operator');
         return { wbs, released: true };
     },
     sp_worker_claim: async (ctx, args, principal) => {
@@ -182,16 +182,21 @@ export const dispatch: Record<string, ToolHandler> = {
         if (principal?.anonymous === true) {
             throw forbiddenScopeError('anonymous loopback callers cannot heartbeat worker work');
         }
-        boundMemberFor(ctx, principal, undefined);
+        const bound = boundMemberFor(ctx, principal, undefined);
         const taskId = requiredString(args, 'taskId');
-        const result = await workerFor(ctx).heartbeat(taskId, requiredString(args, 'attemptToken'));
+        const result = await workerFor(ctx).heartbeat(
+            taskId,
+            requiredString(args, 'attemptToken'),
+            principal?.callerId ?? 'operator',
+            bound.member,
+        );
         return { taskId, ...result };
     },
     sp_worker_complete: async (ctx, args, principal) => {
         if (principal?.anonymous === true) {
             throw forbiddenScopeError('anonymous loopback callers cannot complete worker work');
         }
-        boundMemberFor(ctx, principal, undefined);
+        const bound = boundMemberFor(ctx, principal, undefined);
         const outcome = requiredString(args, 'outcome');
         if (outcome !== 'completed' && outcome !== 'failed') {
             throw new InvalidArgumentsError('sp_worker_complete outcome must be "completed" or "failed"');
@@ -202,6 +207,8 @@ export const dispatch: Record<string, ToolHandler> = {
                 attemptToken: requiredString(args, 'attemptToken'),
                 outcome,
                 artifacts: stringArray(args, 'artifacts') ?? [],
+                ownerCallerId: principal?.callerId ?? 'operator',
+                memberId: bound.member,
             });
         } catch (error) {
             if (error instanceof WorkerPullError) throw new Error(`[${error.code}] ${error.message}`);

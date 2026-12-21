@@ -10,6 +10,7 @@ import {
     ProjectClaimDao,
     ProjectStrategyDao,
     SystemEventDao,
+    TaskClaimDao,
 } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { parse as yamlParse } from 'yaml';
@@ -1303,6 +1304,31 @@ describe('managed GTD dispatch and reconciliation (G62)', () => {
             const completed = await rig.runtime.selectNext(rig.project);
             expect(completed.decisions.some((d) => d.taskId === '0843')).toBe(false);
             expect(completed.holds).toContainEqual({ wbs: '0843', reason: 'not-ready' });
+        } finally {
+            await rig.cleanup();
+        }
+    });
+
+    test('GTD excludes tasks with live external corpus claims', async () => {
+        const rig = await makeRig({ strategy: 'gtd' });
+        try {
+            await rig.claims.claim(rig.project, 'orchestrator', 'proj-orch', 30000);
+            const now = Date.now();
+            await new TaskClaimDao(rig.db).put({
+                projectPath: normalizeProjectPath(rig.project),
+                wbs: '0841',
+                ownerCallerId: 'worker',
+                attemptToken: 'fence',
+                generation: 1,
+                state: 'active',
+                priorStatus: 'todo',
+                expiresAt: now + 60000,
+                createdAt: now,
+                updatedAt: now,
+            });
+            const result = await rig.runtime.selectNext(rig.project);
+            expect(result.decisions.some((decision) => decision.taskId === '0841')).toBe(false);
+            expect(result.holds).toContainEqual({ wbs: '0841', reason: 'not-ready' });
         } finally {
             await rig.cleanup();
         }

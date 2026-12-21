@@ -520,6 +520,7 @@ export const a2aModule: ServerModule = {
                         ...(message?.contextId === undefined ? {} : { contextId: message.contextId as string }),
                     },
                     {
+                        ...(sender === null || sender.anonymous === true ? {} : { verifiedCallerId: sender.callerId }),
                         requestKey: segment === undefined ? `a2a::${messageId}` : tasks.requestKey(member, messageId),
                     },
                 );
@@ -678,7 +679,12 @@ export const a2aModule: ServerModule = {
                 return c.json(a2aError(400, 'INVALID_ARGUMENT', 'taskId and attemptToken are required'), 400);
             }
             try {
-                const result = await workerPull().heartbeat(taskId, attemptToken);
+                const result = await workerPull().heartbeat(
+                    taskId,
+                    attemptToken,
+                    gate.principal.callerId,
+                    gate.member.instanceId,
+                );
                 return c.json({ taskId, ...result });
             } catch (error) {
                 if (error instanceof WorkerPullError) {
@@ -715,7 +721,16 @@ export const a2aModule: ServerModule = {
                 ? body.artifacts.filter((item): item is string => typeof item === 'string')
                 : [];
             try {
-                return c.json(await workerPull().complete({ taskId, attemptToken, outcome, artifacts }));
+                return c.json(
+                    await workerPull().complete({
+                        taskId,
+                        attemptToken,
+                        outcome,
+                        artifacts,
+                        ownerCallerId: gate.principal.callerId,
+                        memberId: gate.member.instanceId,
+                    }),
+                );
             } catch (error) {
                 if (error instanceof WorkerPullError) {
                     return c.json(a2aError(409, 'FAILED_PRECONDITION', error.message), 409);

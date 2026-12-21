@@ -2,7 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { issueCaller, revokeCaller } from '@gobing-ai/spur-app';
+import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
+import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import { Hono } from 'hono';
+import type { ServerContext } from '../src/context';
 import { startGateway } from '../src/gateway';
+import { mcpModule } from '../src/modules/mcp';
 import { MIN_MCP_PROTOCOL_VERSION } from '../src/modules/mcp/protocol';
 
 /**
@@ -257,4 +263,79 @@ describe('gateway MCP routing (task 1383)', () => {
             }
         }
     });
+});
+
+test('1656 AC2: scoped callers are revalidated through root, prefixed and direct MCP routes', async () => {
+    const alpha = project('scoped');
+    const registryPath = join(alpha, 'callers.json');
+    const previous = getEnvVar('SPUR_CALLERS_FILE');
+    setEnvVar('SPUR_CALLERS_FILE', registryPath);
+    const events: Array<{ name: string; payload: Record<string, unknown> }> = [];
+    const app = new Hono();
+    mcpModule.mount(app, {
+        cwd: alpha,
+        fs: createNodeFileSystem(),
+        env: { [TOKEN_VAR]: TOKEN },
+        bootConfig: () => ({ mcp: { enabled: true, authEnv: TOKEN_VAR } }),
+        eventBus: () => ({ emit: (name: string, payload: Record<string, unknown>) => events.push({ name, payload }) }),
+        logger: { warn: () => {} },
+    } as unknown as ServerContext);
+    const upstream = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
+    const gateway = startGateway({
+        host: '127.0.0.1',
+        port: 0,
+        mcp: { enabled: true, authEnv: TOKEN_VAR, env: { [TOKEN_VAR]: TOKEN } },
+        deps: {
+            port: 0,
+            listProjects: async () => [{ name: 'alpha', path: alpha, prefix: '/alpha' }] as never,
+            ensureUpstream: async () => upstream.port ?? 0,
+        },
+    });
+    try {
+        const reader = issueCaller({ callerId: 'reader', scopes: ['mcp:read'], registryPath }).token;
+        const sender = issueCaller({ callerId: 'sender', scopes: ['a2a:send'], registryPath }).token;
+        const call = (url: string, token: string, name = 'sp_hub_status') =>
+            fetch(url, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Mcp-Protocol-Version': MIN_MCP_PROTOCOL_VERSION,
+                    Authorization: `Bearer ${token}`,
+                    'X-Spur-Actor': 'spoofed',
+                },
+                body: JSON.stringify({
+                    jsonrpc: '2.0',
+                    id: 1,
+                    method: 'tools/call',
+                    params: { name, arguments: { ...(url === `${gateway.url}/mcp` ? { project: 'alpha' } : {}) } },
+                }),
+            });
+        const urls = [`${gateway.url}/mcp`, `${gateway.url}/alpha/mcp`, `http://127.0.0.1:${upstream.port}/mcp`];
+        for (const url of urls) {
+            for (const [token, callerId, scopes] of [
+                [reader, 'reader', ['mcp:read']],
+                [sender, 'sender', ['a2a:send']],
+            ] as const) {
+                const res = await call(url, token);
+                expect(res.status).toBe(200);
+                expect((await res.json()) as unknown).toMatchObject({ result: { callerId, scopes } });
+                const event = events.filter((e) => e.name === 'mcp.tool.called').at(-1);
+                expect(event?.payload.actor).toBe(callerId);
+            }
+            const denied = await call(url, reader, 'sp_task_update');
+            expect(await denied.text()).toContain('mcp:write');
+        }
+        revokeCaller('reader', registryPath);
+        for (const url of urls) expect((await call(url, reader)).status).toBe(401);
+        const operator = await call(`${gateway.url}/mcp`, TOKEN);
+        expect(await operator.json()).toMatchObject({ result: { callerId: 'operator' } });
+        expect(JSON.stringify(events)).not.toContain(reader);
+        expect(JSON.stringify(events)).not.toContain(sender);
+    } finally {
+        gateway.stop();
+        upstream.stop(true);
+        if (previous === undefined) removeEnvVar('SPUR_CALLERS_FILE');
+        else setEnvVar('SPUR_CALLERS_FILE', previous);
+        rmSync(alpha, { recursive: true, force: true });
+    }
 });

@@ -158,6 +158,36 @@ describe('A2A caller scopes and verified sender attribution (1656 R2)', () => {
 });
 
 describe('A2A worker extension routes (1656 R3)', () => {
+    test('cancel after pull claim signals the bound worker and settles only on acknowledgement', async () => {
+        const sender = issueSender();
+        const worker = issueWorker(tempDir, MEMBER);
+        const post = (path: string, token: string, body: unknown) =>
+            harness.app.request(
+                memberUrl(path),
+                bearer(token, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body),
+                }),
+            );
+        expect(
+            (await post('message:send', sender, { message: { messageId: 'cancel-pull', parts: [{ text: 'work' }] } }))
+                .status,
+        ).toBe(200);
+        const { lease } = (await (await post('worker/claim', worker, {})).json()) as {
+            lease: { taskId: string; attemptToken: string; runId: string };
+        };
+        expect(lease.runId).toBeTruthy();
+        const canceled = await post(`tasks/${lease.taskId}:cancel`, sender, {});
+        expect(canceled.status).toBe(200);
+        const heartbeat = await post('worker/heartbeat', worker, lease);
+        expect(((await heartbeat.json()) as { cancelRequested?: boolean }).cancelRequested).toBe(true);
+        expect((await post('worker/complete', worker, { ...lease, outcome: 'completed' })).status).toBe(409);
+        expect((await post('worker/complete', worker, { ...lease, outcome: 'failed' })).status).toBe(200);
+        const got = await harness.app.request(memberUrl(`tasks/${lease.taskId}`), bearer(sender));
+        expect(((await got.json()) as { status: { state: string } }).status.state).toBe('TASK_STATE_CANCELED');
+    });
+
     test('card advertises urn:spur:worker-pull:v1 only on pull members', async () => {
         const pullCard = await harness.app.request(memberUrl('.well-known/agent-card.json', MEMBER));
         const pullBody = (await pullCard.json()) as { capabilities: { extensions: Array<{ uri: string }> } };

@@ -55,6 +55,17 @@ function makeHarness(options: { status?: string; callTransition?: boolean; ttlMs
 }
 
 describe('TaskClaimService (1656 R4)', () => {
+    test('released or expired attempt tokens never authorize a mutation', async () => {
+        const h = makeHarness({ ttlMs: 1000 });
+        const service = await h.service();
+        const lease = await service.claim('1011', 'worker');
+        h.advance(2000);
+        await expect(service.assertWritable('1011', lease.attemptToken, 'worker')).rejects.toMatchObject({
+            code: 'stale-claim',
+        });
+        await service.assertWritable('1011');
+    });
+
     test('claims a todo task through the guarded transition and refuses a second live claim', async () => {
         const h = makeHarness({ callTransition: true });
         const service = await h.service();
