@@ -4,7 +4,7 @@ name: Investigate prompt-cache misses and repeated polling in long agent session
 status: done
 template: standard
 created_at: 2026-12-21T19:43:14.447Z
-updated_at: "2026-12-21T20:45:02.324Z"
+updated_at: "2026-12-21T22:31:26.857Z"
 priority: P2
 tags:
   - improvement-review
@@ -93,18 +93,18 @@ No cache TTL/prefix/compaction, provider, prompt-assembly or polling code was ch
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
-| R2 | MET | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
-| R3 | MET | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
-| R4 | MET | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
+| R1 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R2 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R3 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R4 | MET | ${spurBin:-spur} self exec check (PASS) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
-| AC2 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
-| AC3 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
-| AC4 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
-| AC5 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC5 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

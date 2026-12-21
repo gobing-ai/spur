@@ -4,7 +4,7 @@ name: Make daily improvement review contract-aware and close recurring findings 
 status: done
 template: standard
 created_at: 2026-12-21T19:43:14.447Z
-updated_at: "2026-12-21T20:52:44.768Z"
+updated_at: "2026-12-21T22:42:03.228Z"
 priority: P2
 tags:
   - improvement-review
@@ -88,6 +88,8 @@ Feature acceptance trace: I628 R11 — Daily review reconciles contract-aware fi
 
 R3 live reconciliation remains read-only/pending: exact review IDs `ir-d02fcae29e8856123a9f5cbf7` (run `6b912ec5-d123-46dd-bf2b-9a00791cb606`, work-item approval), `ir-a15e3f4b1f642dccc278f2252` (run `ba7b8116-26e8-4dfa-a1fb-60513b5cbc7c`, planning), `ir-64074181e84ce810ad590b18d` (run `30036f48-7680-47bf-ba01-1a700358ffa8`, planning) are mapped marker-by-marker to tasks 1659–1663 in `.spur/run/1663-review-reconciliation.json`; no live receipt mutated, no paused review relaunched, no duplicate task created, explicit per-fingerprint approvals remain pending.
 
+Verification repair (2026-12-21): the existing heavy CLI host-approval/link/retry case now seeds a matching SIM proposal in its isolated project's native database, verifies exactly one durable trial with `outcome=evaluating`, `disposition=linked`, and the linked WBS, verifies the proposal's evaluating status, and persists the proof in `.spur/run/improvement-review-cli-e2e-receipt.json`. The retry also reasserts that no duplicate task or SIM trial is created. No live review approval or workflow policy was changed.
+
 ### Testing
 
 **Pipeline verify results**
@@ -96,18 +98,18 @@ R3 live reconciliation remains read-only/pending: exact review IDs `ir-d02fcae29
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-anatomy-cli.test.ts tests/services/history-anatomy-final-provenance.test.ts tests/services/history-anatomy.test.ts tests/services/history-service.test.ts tests/services/improvement-review-contract-handoff.test.ts tests/services/improvement-review-effects.heavy.test.ts tests/services/improvement-review-effects.test.ts tests/services/improvement-review.test.ts tests/workflow/idea-pipeline-routing.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/improvement-review-contract.test.ts tests/skill-structure.test.ts (PASS) |
-| R2 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-anatomy-cli.test.ts tests/services/history-anatomy-final-provenance.test.ts tests/services/history-anatomy.test.ts tests/services/history-service.test.ts tests/services/improvement-review-contract-handoff.test.ts tests/services/improvement-review-effects.heavy.test.ts tests/services/improvement-review-effects.test.ts tests/services/improvement-review.test.ts tests/workflow/idea-pipeline-routing.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts tests/workflow/improvement-review-cli-e2e.heavy.test.ts (PASS) |
-| R3 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-anatomy-cli.test.ts tests/services/history-anatomy-final-provenance.test.ts tests/services/history-anatomy.test.ts tests/services/history-service.test.ts tests/services/improvement-review-contract-handoff.test.ts tests/services/improvement-review-effects.heavy.test.ts tests/services/improvement-review-effects.test.ts tests/services/improvement-review.test.ts tests/workflow/idea-pipeline-routing.test.ts (PASS) |
-| R4 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts tests/workflow/improvement-review-cli-e2e.heavy.test.ts (PASS) |
+| R1 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R2 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R3 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R4 | MET | ${spurBin:-spur} self exec check (PASS) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-anatomy-cli.test.ts tests/services/history-anatomy-final-provenance.test.ts tests/services/history-anatomy.test.ts tests/services/history-service.test.ts tests/services/improvement-review-contract-handoff.test.ts tests/services/improvement-review-effects.heavy.test.ts tests/services/improvement-review-effects.test.ts tests/services/improvement-review.test.ts tests/workflow/idea-pipeline-routing.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/improvement-review-contract.test.ts tests/skill-structure.test.ts (PASS) |
-| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-anatomy-cli.test.ts tests/services/history-anatomy-final-provenance.test.ts tests/services/history-anatomy.test.ts tests/services/history-service.test.ts tests/services/improvement-review-contract-handoff.test.ts tests/services/improvement-review-effects.heavy.test.ts tests/services/improvement-review-effects.test.ts tests/services/improvement-review.test.ts tests/workflow/idea-pipeline-routing.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts tests/workflow/improvement-review-cli-e2e.heavy.test.ts (PASS) |
-| AC3 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-anatomy-cli.test.ts tests/services/history-anatomy-final-provenance.test.ts tests/services/history-anatomy.test.ts tests/services/history-service.test.ts tests/services/improvement-review-contract-handoff.test.ts tests/services/improvement-review-effects.heavy.test.ts tests/services/improvement-review-effects.test.ts tests/services/improvement-review.test.ts tests/workflow/idea-pipeline-routing.test.ts (PASS) |
-| AC4 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts tests/workflow/improvement-review-cli-e2e.heavy.test.ts (PASS) |
-| AC5 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-anatomy-cli.test.ts tests/services/history-anatomy-final-provenance.test.ts tests/services/history-anatomy.test.ts tests/services/history-service.test.ts tests/services/improvement-review-contract-handoff.test.ts tests/services/improvement-review-effects.heavy.test.ts tests/services/improvement-review-effects.test.ts tests/services/improvement-review.test.ts tests/workflow/idea-pipeline-routing.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts tests/workflow/improvement-review-cli-e2e.heavy.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/improvement-review-contract.test.ts tests/skill-structure.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC5 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

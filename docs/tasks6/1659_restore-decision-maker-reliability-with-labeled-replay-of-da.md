@@ -4,7 +4,7 @@ name: Restore decision-maker reliability with labeled replay of daily workflow f
 status: done
 template: standard
 created_at: 2026-12-21T19:43:14.443Z
-updated_at: "2026-12-21T20:24:01.150Z"
+updated_at: "2026-12-21T22:18:28.868Z"
 priority: P1
 tags:
   - improvement-review
@@ -92,18 +92,18 @@ No production code, catalog, workflow or policy files were changed. Measured evi
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts (PASS) |
-| R2 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts (PASS) |
-| R3 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/workflow/idea-pipeline-routing.test.ts (PASS) |
-| R4 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts (PASS) |
+| R1 | MET | decision reliability daily replay (task 1659) > AC1: the isolated case builder accounts for all 21 closed-day rows (pass) |
+| R2 | MET | decision reliability daily replay (task 1659) > AC2/AC4: deterministic and controlled replay score identical cases with separate denominators (pass) |
+| R3 | MET | decision reliability daily replay (task 1659) > AC3: deterministic idea precedence, fallbacks, operator gate and empty findings (pass) |
+| R4 | MET | decision reliability daily replay (task 1659) > AC2/AC4: deterministic and controlled replay score identical cases with separate denominators (pass) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts (PASS) |
-| AC2 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts (PASS) |
-| AC3 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/workflow/idea-pipeline-routing.test.ts (PASS) |
-| AC4 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts (PASS) |
-| AC5 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts (PASS) |
+| AC1 | MET | test | decision reliability daily replay (task 1659) > AC1: the isolated case builder accounts for all 21 closed-day rows (pass) |
+| AC2 | MET | test | decision reliability daily replay (task 1659) > AC2/AC4: deterministic and controlled replay score identical cases with separate denominators (pass) |
+| AC3 | MET | test | decision reliability daily replay (task 1659) > AC3: deterministic idea precedence, fallbacks, operator gate and empty findings (pass) |
+| AC4 | MET | test | decision reliability daily replay (task 1659) > AC2/AC4: deterministic and controlled replay score identical cases with separate denominators (pass) |
+| AC5 | MET | test | decision reliability daily replay (task 1659) > AC1: the isolated case builder accounts for all 21 closed-day rows (pass), decision reliability daily replay (task 1659) > AC2/AC4: deterministic and controlled replay score identical cases with separate denominators (pass), decision reliability daily replay (task 1659) > AC3: deterministic idea precedence, fallbacks, operator gate and empty findings (pass) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
