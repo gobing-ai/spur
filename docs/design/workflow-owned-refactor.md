@@ -1,7 +1,7 @@
 ---
 kind: design
 title: Workflow-owned preservation-safe refactoring, verified apply and rollback
-status: active
+status: implemented
 created_at: 2026-12-20
 updated_at: 2026-12-20
 related: [D97, D67, D65, D66, "1651", "1652", "1653", "1654"]
