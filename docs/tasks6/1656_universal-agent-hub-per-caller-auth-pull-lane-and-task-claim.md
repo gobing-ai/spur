@@ -4,7 +4,7 @@ name: "Universal agent hub: per-caller auth, pull lane and task claim for any lo
 status: wip
 template: standard
 created_at: 2026-12-21T01:58:28.953Z
-updated_at: "2026-12-21T19:48:36.661Z"
+updated_at: "2026-12-21T20:12:33.530Z"
 
 priority: P1
 estimate_hours: 56
@@ -135,11 +135,12 @@ Tests: `packages/app/tests/services/{exposure-guard,caller-registry,task-claim-s
 
 | Severity | File | Finding | Recommendation |
 | --- | --- | --- | --- |
-| P1 | docs/tasks6/1656_universal-agent-hub-per-caller-auth-pull-lane-and-task-claim.md | R2–R7 and AC2–AC7 are unimplemented: no caller registry/identity/scopes/attribution (R2), pull lane (R3), corpus claim fencing (R4), a2a-cli interop proof (R5), hub profile/doctor (R6), ADR/design-doc sync (R7). | Continue 1656 in a fresh run (split per requirement) — Q&A transcript .spur/run/1656-escalation.md records the operator's full-attempt decision. |
-| P3 | packages/app/src/services/project-gateway.ts:1160 | forwardingRefusal treats a project config load failure as null (env-only defaults); fail-open for a project whose config cannot be read but whose env enables the surface with no token is still caught, while an unreadable config with surface off is forwarded. | Consider refusing on a config load error (fail closed) when the route is a protocol route. |
-| P4 | packages/app/src/services/project-gateway.ts:1160 | loadProjectConfig runs per protocol request (no cache). | Acceptable: gateway keeps no cache by design; revisit only if config reads show in hot-path profiles. |
+| P1 | packages/domain/src/migrations.ts:1508 | R2 attribution gap: `coordination_runs.caller_id` / `worker_caller_id` columns exist but no write path stamps them; attribution today is the verified A2A/inbox sender id and auth events only. | Stamp the verified callerId when a coordination run is created from an inbox message (and worker_caller_id on pull completion). |
+| P1 | packages/app/src/services/worker-pull-service.ts:230 | R3 gap: cancel-after-claim intent is not implemented — cancellation works only before claim (existing CAS); a claimed pull request cannot be signalled via heartbeat. | Persist cancellation intent, deliver on heartbeat, settle terminal only on acknowledged stop or expiry unknown. |
+| P1 | apps/server/src/context.ts:638 | R4 gap: claim fencing covers CLI/MCP/HTTP task transitions, section writes and record; GTD queue admission and workflow dispatch still bypass the claim guard. | Route GTD admission and workflow task dispatch through `TaskClaimService.assertWritable`. |
+| P3 | packages/app/src/services/project-gateway.ts:1300 | Scoped-caller bearer forwarding in the gateway is covered by unit seams only; no live gateway-route E2E. | Add a gateway live-forwarding case to the hub E2E. |
 
-Reachability of R1: listener refusal (serve.ts, gateway.ts) and gateway forwarding refusal plus tests; the light gate (format-lint, rules:pre, 3 workspace typechecks, apps/server + packages/app related tests) is green and the review evidence manifest cites it.
+Verdict: PARTIAL — R1/R5/R6/R7 and AC1/AC5/AC6/AC7 are MET with the deferred light gate PASS (83 changed files, 15 checks) and the pinned a2a-cli v0.5.0 interop artifact; R2/R3/R4 carry the named gaps.
 
 ### References
 
