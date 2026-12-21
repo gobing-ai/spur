@@ -83,6 +83,8 @@ export function a2aMutationReason(work: A2aWorkShape | undefined, writeFenced = 
 export interface A2aMember {
     instanceId: string;
     localId?: string;
+    /** `true` for an A2A-addressed member; `'pull'` (1656 R3) advertises the worker-pull extension. */
+    remote?: true | 'pull';
     /** The member's declared card URL, when it is remote (a local member serves its own card). */
     a2a?: string;
     /** The local project and its member id, when the target is project-addressed (1395). */
@@ -234,6 +236,9 @@ export const A2A_PROTOCOL_BINDING = 'HTTP+JSON';
 
 /** A Spur member that fences its own working tree may accept write-shaped work (1337 R3). */
 export const A2A_WRITE_FENCING_EXTENSION = 'urn:spur:write-fencing:v1';
+
+/** 1656 R3: the Spur A2A extension advertised on pull-lane member cards (claim/heartbeat/complete). */
+export const A2A_WORKER_PULL_EXTENSION = 'urn:spur:worker-pull:v1';
 
 /** The one A2A task service over the inbox and `coordination_runs` (design: WHAT/WHERE). */
 export class A2aTaskService {
@@ -723,12 +728,26 @@ export class A2aTaskService {
             capabilities: {
                 streaming: false,
                 pushNotifications: false,
-                extensions: writeFenced
-                    ? [
-                          { uri: A2A_WRITE_FENCING_EXTENSION, description: 'The member fences its own working tree' },
-                          ...(authenticated ? [{ uri: REMOTE_WRITER_EXTENSION }] : []),
-                      ]
-                    : [],
+                extensions: [
+                    ...(member.remote === 'pull'
+                        ? [
+                              {
+                                  uri: A2A_WORKER_PULL_EXTENSION,
+                                  description:
+                                      'Spur pull lane: worker claim/heartbeat/complete over the member extension routes',
+                              },
+                          ]
+                        : []),
+                    ...(writeFenced
+                        ? [
+                              {
+                                  uri: A2A_WRITE_FENCING_EXTENSION,
+                                  description: 'The member fences its own working tree',
+                              },
+                              ...(authenticated ? [{ uri: REMOTE_WRITER_EXTENSION }] : []),
+                          ]
+                        : []),
+                ],
             },
             defaultInputModes: ['text/plain'],
             defaultOutputModes: ['text/plain'],

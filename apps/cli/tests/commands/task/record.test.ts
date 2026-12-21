@@ -7,7 +7,7 @@
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { rmSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TaskService } from '@gobing-ai/spur-app';
 import { MarkdownDocument } from '@gobing-ai/spur-domain';
@@ -204,5 +204,83 @@ describe('spur task record — text rendering of every result field', () => {
         } finally {
             record.mockRestore();
         }
+    });
+});
+
+describe('spur task record claim fence (1656 R4)', () => {
+    test('a claimed task refuses record without the attempt token and accepts it with the token', async () => {
+        const wbs = '2401';
+        await writeFile(
+            join(cwd, 'docs', 'tasks', `${wbs}_claimed-record.md`),
+            `---
+schema_version: 1
+name: "Claimed record"
+status: todo
+template: standard
+created_at: 2026-12-21T00:00:00.000Z
+updated_at: 2026-12-21T00:00:00.000Z
+priority: P2
+---
+
+## ${wbs}. Claimed record
+
+### Background
+A background paragraph for the record claim-fence test.
+
+### Requirements
+- [ ] R1. The record write respects a live claim.
+
+### Acceptance Criteria
+Scenario: AC1 — record is fenced (req: R1)
+  Given a claimed task
+  When record runs without the attempt token
+  Then the write is refused
+
+### Design
+Design text for the record claim-fence test.
+
+### Plan
+- [ ] Step 1: claim then record.
+`,
+        );
+        const claimOut = createCapturedOutput();
+        expect(await main(['task', 'claim', wbs, '--json'], { cwd, output: claimOut })).toBe(0);
+        const lease = JSON.parse(lastMessage(claimOut)) as { lease: { attemptToken: string } };
+        const verdictPath = join(cwd, '.spur', 'run', `${wbs}-verdict.json`);
+        await mkdir(join(cwd, '.spur', 'run'), { recursive: true });
+        await Bun.write(
+            verdictPath,
+            JSON.stringify({
+                wbs,
+                verdict: 'PASS',
+                requirements: [{ id: 'R1', status: 'MET', evidence: 'x' }],
+                acceptanceCriteria: [],
+                checks: [],
+            }),
+        );
+
+        const blocked = createCapturedOutput();
+        const blockedCode = await main(['task', 'record', wbs, '--verdict-file', verdictPath, '--json'], {
+            cwd,
+            output: blocked,
+        });
+        expect(blockedCode).toBe(1);
+        expect(blocked.errors.join('')).toContain('attempt token');
+
+        const allowed = createCapturedOutput();
+        await main(
+            [
+                'task',
+                'record',
+                wbs,
+                '--verdict-file',
+                verdictPath,
+                '--attempt-token',
+                lease.lease.attemptToken,
+                '--json',
+            ],
+            { cwd, output: allowed },
+        );
+        expect(allowed.errors.join('')).not.toContain('attempt token');
     });
 });

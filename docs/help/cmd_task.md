@@ -158,6 +158,7 @@ resolve to a spec under `.spur/agents/` — otherwise exit `2` naming the unknow
 | `--verdict-dir <path>` | Directory holding `<wbs>-verdict.json` artifacts |
 | `--folder <path>` | Custom tasks folder |
 | `--json` | Output machine-readable JSON |
+| `--attempt-token <token>` | Attempt token of a live task claim (required while another claim blocks the write; 1656 R4) |
 
 Sections replace, with one exception: `--section "Q&A"` **appends** a timestamped
 `#### Q&A entry — <ISO>` block instead of overwriting prior entries. Start the body with
@@ -371,6 +372,7 @@ spur task record [options] <wbs>
 | `--solution-from-diff` | Backfill `## Solution` from `git diff` when bare |
 | `--no-lifecycle` | Suppress lifecycle workflow run creation (used by `task-pipeline.yaml` to avoid orphaned lifecycle runs) |
 | `--transition <status>` | Optional lifecycle transition (e.g. `testing`) |
+| `--attempt-token <token>` | Attempt token of a live task claim (required while another claim blocks the write; 1656 R4) |
 | `--folder <path>` | Custom tasks folder |
 | `--json` | Output machine-readable JSON |
 
@@ -642,6 +644,57 @@ The default operation is read-only. Unavailable evidence is reported explicitly.
 |---|---|
 | `--json` | Emit the structured `nounStatus` report as JSON |
 | `--json-envelope` | Wrap JSON in the standard output envelope |
+
+## spur task claim
+
+```
+spur task claim [options] <wbs>
+```
+
+Owner-bound corpus claim (1656 R4): claims a `todo` task (or an expired/released managed `wip`
+task) and transitions a fresh claim to `wip` through the guarded gate. Exactly one concurrent
+claim wins; the others receive the typed `already-claimed` refusal. The lease carries an opaque
+`attemptToken` that claimed mutations (`task update --attempt-token`, `task record --attempt-token`,
+`task heartbeat`, `task release`) must present.
+
+| Argument | Description |
+|---|---|
+| `wbs` | Task WBS number |
+
+| Flag | Description |
+|---|---|
+| `--folder <path>` | Custom tasks folder |
+| `--json` | Output machine-readable JSON |
+
+## spur task heartbeat
+
+```
+spur task heartbeat [options] <wbs> --attempt-token <token>
+```
+
+Renew the exact current owner+attempt of a claim while unexpired; a stale or foreign token is
+refused with `stale-claim`.
+
+| Flag | Description |
+|---|---|
+| `--attempt-token <token>` | Attempt token issued by `task claim` |
+| `--folder <path>` | Custom tasks folder |
+| `--json` | Output machine-readable JSON |
+
+## spur task release
+
+```
+spur task release [options] <wbs> --attempt-token <token>
+```
+
+Release a claim without demoting the task: a released `wip` task is claimable again with a new
+fence and its evidence intact.
+
+| Flag | Description |
+|---|---|
+| `--attempt-token <token>` | Attempt token issued by `task claim` |
+| `--folder <path>` | Custom tasks folder |
+| `--json` | Output machine-readable JSON |
 
 ## See Also
 

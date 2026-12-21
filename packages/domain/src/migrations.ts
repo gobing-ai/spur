@@ -1499,6 +1499,66 @@ CREATE INDEX IF NOT EXISTS \`evolution_trials_outcome_idx\` ON \`evolution_trial
 `;
 
 /**
+ * 1656 R2: nullable verified-caller attribution on coordination runs and inbox receipts
+ * (`caller_id` = sender/principal, `worker_caller_id` = the pull worker that completed it).
+ * Historical rows stay NULL (unknown identity). Mirrored in
+ * `drizzle/0068_spur_cli_caller_attribution.sql`.
+ */
+export const CALLER_ATTRIBUTION_SCHEMA_SQL = `
+ALTER TABLE coordination_runs ADD COLUMN caller_id TEXT;
+ALTER TABLE coordination_runs ADD COLUMN worker_caller_id TEXT;
+`;
+
+/**
+ * 1656 R4: owner-bound corpus task claim (durable lease journal keyed by canonical project path +
+ * WBS). `state` is pending | active | released | expired; `attempt_token` is the opaque fence every
+ * claimed mutation carries; `prior_status` records the status the claim transitioned from.
+ * Mirrored in `drizzle/0069_spur_cli_task_claims.sql`.
+ */
+export const TASK_CLAIMS_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS \`task_claims\` (
+	\`project_path\` TEXT NOT NULL,
+	\`wbs\` TEXT NOT NULL,
+	\`owner_caller_id\` TEXT NOT NULL,
+	\`attempt_token\` TEXT NOT NULL,
+	\`generation\` INTEGER NOT NULL DEFAULT 1,
+	\`state\` TEXT NOT NULL,
+	\`prior_status\` TEXT,
+	\`expires_at\` INTEGER NOT NULL,
+	\`created_at\` INTEGER NOT NULL,
+	\`updated_at\` INTEGER NOT NULL,
+	PRIMARY KEY(\`project_path\`, \`wbs\`)
+);
+CREATE INDEX IF NOT EXISTS \`task_claims_owner_state_idx\` ON \`task_claims\` (\`owner_caller_id\`, \`state\`, \`expires_at\`);
+`;
+
+/**
+ * 1656 R3: pull-lane worker claim journal. One row per claimed keyed inbox request; an active row
+ * pins the member's single claim, `attempt_token` fences heartbeat/complete, and `state` repeats the
+ * settled/expired outcome (expiry finalizes outcome-unknown, never a resend). Mirrored in
+ * `drizzle/0070_spur_cli_worker_pull_claims.sql`.
+ */
+export const WORKER_PULL_CLAIMS_SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS \`worker_pull_claims\` (
+	\`project_path\` TEXT NOT NULL,
+	\`task_id\` TEXT NOT NULL,
+	\`member_id\` TEXT NOT NULL,
+	\`owner_caller_id\` TEXT NOT NULL,
+	\`attempt_token\` TEXT NOT NULL,
+	\`attempts\` INTEGER NOT NULL,
+	\`state\` TEXT NOT NULL,
+	\`outcome\` TEXT,
+	\`artifacts_json\` TEXT,
+	\`message_json\` TEXT NOT NULL,
+	\`expires_at\` INTEGER NOT NULL,
+	\`created_at\` INTEGER NOT NULL,
+	\`updated_at\` INTEGER NOT NULL,
+	PRIMARY KEY(\`project_path\`, \`task_id\`)
+);
+CREATE INDEX IF NOT EXISTS \`worker_pull_claims_member_state_idx\` ON \`worker_pull_claims\` (\`project_path\`, \`member_id\`, \`state\`, \`expires_at\`);
+`;
+
+/**
  * DDL for improvement-campaign lifetime + aggregate admission (I67 R2/R3, task 1539; ADR-158).
  *
  * Byte-identical to `drizzle/0060_spur_cli_improvement_campaigns.sql` (the folder-load path reads
@@ -1964,6 +2024,22 @@ export const CLI_MIGRATIONS: CliMigration[] = [
         // 1621 R3: the prospective daily observation ledger the recurrence attribution reads.
         id: '0067_spur_cli_evolution_daily_observations',
         sql: EVOLUTION_DAILY_OBSERVATIONS_SCHEMA_SQL,
+    },
+    {
+        // 1656 R2: verified caller attribution (sender vs pull worker) on coordination runs.
+        id: '0068_spur_cli_caller_attribution',
+        sql: CALLER_ATTRIBUTION_SCHEMA_SQL,
+        addColumnIfMissing: { table: 'coordination_runs', column: 'caller_id' },
+    },
+    {
+        // 1656 R4: durable owner-bound corpus task claim table.
+        id: '0069_spur_cli_task_claims',
+        sql: TASK_CLAIMS_SCHEMA_SQL,
+    },
+    {
+        // 1656 R3: pull-lane worker claim journal.
+        id: '0070_spur_cli_worker_pull_claims',
+        sql: WORKER_PULL_CLAIMS_SCHEMA_SQL,
     },
 ];
 

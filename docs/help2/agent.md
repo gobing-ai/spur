@@ -13,7 +13,10 @@ model call in Spur (skills, workflow `agent.run` actions, team-mode runs) routes
 | `report` | Report a fleet member lifecycle state (`working`/`idle`/`blocked`) from a host hook |
 | `join` / `leave` | Join or leave the fleet as a guest occupant (a live session that pulls its own work) |
 | `doctor-hosts` | Probe each installed host's wake channel and version |
-| `doctor [agent]` | Check agent readiness |
+| `doctor [agent]` | Check agent readiness (opt-in `--hub-profile <path>` read-only hub probe) |
+| `caller-issue <callerId>` | Issue one machine-local caller credential (token shown once) |
+| `caller-rotate <callerId>` | Atomically replace one caller credential token |
+| `caller-revoke <callerId>` | Revoke one caller credential |
 | `dogfood-gate` / `dogfood-validate-report` | Dogfood-testing gates (pipeline-driving refusal, report validation) |
 | `status` | Show agent specs with live process status and member session (requires `spur self serve`) |
 | `usage` | Run-once provider usage capture that refreshes quota-owned executor availability |
@@ -151,6 +154,20 @@ spur agent doctor [agent] [--probe-health] [--force-refresh] [--json]
 
 Readiness check (installed, authenticated, usable). Detection results are cached —
 `--force-refresh` bypasses the cache and `--probe-health` opts into live model probing.
+`--hub-profile <path>` adds the opt-in, read-only hub probe (1656 R6): `healthy` | `unreachable` |
+`host-rejected` | `unauthenticated` | `insufficient-scopes`, statuses only, no mutation or secret.
+
+## spur agent caller-issue / caller-rotate / caller-revoke
+
+```bash
+spur agent caller-issue <callerId> --scope <scope>... [--project <id> --member <id>] [--json]
+spur agent caller-rotate <callerId> [--json]
+spur agent caller-revoke <callerId> [--json]
+```
+
+Machine-local per-caller credentials (1656 R2; ADR-162). The raw token prints once; only its
+SHA-256 digest is stored in `~/.config/spur/callers.json` (0600). Scopes: `mcp:read`, `mcp:write`,
+`a2a:send`, `worker`. No token is accepted as a command-line argument.
 
 ## spur agent trace
 

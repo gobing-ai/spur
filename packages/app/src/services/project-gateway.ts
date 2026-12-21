@@ -95,6 +95,10 @@ export interface GatewayMcpRequestMeta {
     via: 'direct' | 'gateway' | 'stdio';
     /** Already-sanitized `X-Spur-Actor`, or `null`. Re-checked before it becomes a header. */
     actor: string | null;
+    /** 1656 R2: the verified principal (never from a request header). */
+    principal?: { callerId: string; legacyOperator?: boolean; anonymous?: boolean } | null;
+    /** 1656 R2: the caller's own Authorization header, forwarded for upstream revalidation. */
+    authorization?: string | null;
 }
 
 /**
@@ -1251,8 +1255,24 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         if (exposure !== null)
             throw toolError(await exposure.text().then((text) => text.trim()), 'unsafe-exposure', route.prefix);
 
+        // Task 1656 R2: a scoped caller's own bearer travels to the upstream for revalidation;
+        // the legacy operator token rewrite applies only to the verified legacy operator and the
+        // anonymous/loopback default. Untrusted actor metadata never authorizes anything.
+        const scopedCaller =
+            meta?.principal != null && meta.principal.anonymous !== true && meta.principal.legacyOperator !== true;
+        const forwardedAuthorization =
+            scopedCaller && typeof meta?.authorization === 'string' && meta.authorization.startsWith('Bearer ')
+                ? meta.authorization
+                : undefined;
+        if (scopedCaller && forwardedAuthorization === undefined) {
+            throw toolError(
+                `cannot call project "${route.entry.name}" as caller "${meta?.principal?.callerId ?? ''}": the request carries no bearer to revalidate upstream`,
+                'missing-caller-credential',
+                route.prefix,
+            );
+        }
         const token = deps.projectMcpToken?.();
-        if (token === undefined) {
+        if (!scopedCaller && token === undefined) {
             throw toolError(
                 `cannot call project "${route.entry.name}": the gateway has no project MCP token; set the variable named by server.mcp.authEnv for this project`,
                 'missing-token',
@@ -1282,11 +1302,17 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                         'content-type': 'application/json',
                         // 1446 R3: the upstream ledger records `via: gateway` and the actor.
                         'x-spur-mcp-via': 'gateway',
-                        ...(meta?.actor != null && ACTOR_SHAPE.test(meta.actor) ? { 'x-spur-actor': meta.actor } : {}),
+                        ...(!scopedCaller && meta?.actor != null && ACTOR_SHAPE.test(meta.actor)
+                            ? { 'x-spur-actor': meta.actor }
+                            : {}),
                         ...(deps.mcpProtocolVersion !== undefined
                             ? { 'mcp-protocol-version': deps.mcpProtocolVersion }
                             : {}),
-                        ...(token !== '' ? { authorization: `Bearer ${token}` } : {}),
+                        ...(scopedCaller && forwardedAuthorization !== undefined
+                            ? { authorization: forwardedAuthorization }
+                            : token !== undefined && token !== ''
+                              ? { authorization: `Bearer ${token}` }
+                              : {}),
                     },
                     body: JSON.stringify({
                         jsonrpc: '2.0',
@@ -1321,7 +1347,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         if (typeof refusal === 'string') {
             throw toolError(
                 `project "${route.entry.name}" refused tool "${name}": ${
-                    token !== '' ? refusal.replaceAll(token, '[redacted]') : refusal
+                    token !== undefined && token !== '' ? refusal.replaceAll(token, '[redacted]') : refusal
                 }`,
                 'upstream-refused',
                 route.prefix,

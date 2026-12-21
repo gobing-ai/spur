@@ -51,7 +51,20 @@ Which agents expose these tools: [mcp-agent-adoption](../../../../../docs/design
 | `sp_self_status` | `spur self status [path]` | — |
 | `sp_self_search` | `spur self search [query]` | Search docs and code through the hybrid backend: ripgrep for exact matches, zg for indexed semantic matches. A missing or unindexed backend degrades to the exact route with a printed hint (never an install or index run). |
 | `sp_self_actions` | — | MCP-only (no CLI verb equivalent) |
+| `sp_task_claim` | `spur task claim <wbs>` | — |
+| `sp_task_heartbeat` | `spur task heartbeat <wbs>` | — |
+| `sp_task_release` | `spur task release <wbs>` | — |
+| `sp_worker_claim` | — | MCP-only (no CLI verb equivalent) |
+| `sp_worker_heartbeat` | — | MCP-only (no CLI verb equivalent) |
+| `sp_worker_complete` | — | MCP-only (no CLI verb equivalent) |
+| `sp_hub_status` | `spur agent doctor [agent]` | Check agent readiness. |
 <!-- /generated:inventory:mcp-tools -->
+
+## MCP-only (pull-lane worker tools)
+
+`sp_worker_claim`, `sp_worker_heartbeat` and `sp_worker_complete` (task 1656 R3) have no CLI verb
+equivalent: the pull-lane worker loop is exposed as MCP tools and the A2A member extension routes
+(`POST /a2a/members/<id>/worker/{claim,heartbeat,complete}`), both backed by one `WorkerPullService`.
 
 ## CLI-only
 

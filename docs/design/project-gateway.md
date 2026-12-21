@@ -476,3 +476,15 @@ message in that card's `role="status"` line.
 
 Buttons carry `aria-label="<Action> <name>"`, are disabled with a busy indicator while in flight,
 render the endpoint error inline on the card, and re-read state on success (no page reload).
+
+## Exposure and caller validation (task 1656 R1/R2)
+
+External exposure refuses closed: the gateway listener (`startGateway`) and the project listener
+(`startServer`) refuse an external bind when an enabled MCP or A2A surface has an unset/empty token
+variable or `allowUnauthenticated=true`; only parsed loopback (`localhost`, 127/8, ::1, IPv4-mapped)
+counts as loopback. The gateway validates the effective target project config before warming or
+forwarding any `/mcp` or `/a2a` protocol route (including built-in tool routing to a lazily started
+project) and answers 403 with the config remedy; public A2A card discovery (`GET …/.well-known/agent-card.json`)
+stays open. Root `/mcp` authenticates through the same per-caller credentials; for a scoped caller the
+gateway forwards the caller's own bearer and omits the actor header, while the legacy operator keeps
+the existing token rewrite. New event kind: `guard.exposure`.

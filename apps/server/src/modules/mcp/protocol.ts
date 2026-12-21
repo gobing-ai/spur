@@ -74,18 +74,47 @@ export interface McpRequestMeta {
     via: 'direct' | 'gateway' | 'stdio';
     /** Sanitized `X-Spur-Actor`, or `null` — the raw header value is never carried. */
     actor: string | null;
+    /** 1656 R2: the verified principal from the mount's bearer guard (never a request header). */
+    principal?: McpRequestPrincipal | null;
+    /** 1656 R2: the request's own Authorization header, carried for gateway forwarding revalidation. */
+    authorization?: string | null;
+}
+
+/**
+ * The verified principal a mount hands to the protocol adapter (task 1656 R2). Structural so the
+ * transport stays free of an app-layer import; `CallerPrincipal` satisfies it.
+ */
+export interface McpRequestPrincipal {
+    callerId: string;
+    scopes: readonly string[];
+    boundMember?: { project: string; member: string };
+    legacyOperator?: boolean;
+    anonymous?: boolean;
+}
+
+/** Per-request facts the mount authenticates before dispatching (task 1656 R2). */
+export interface McpHandlerOptions {
+    principal?: McpRequestPrincipal | null;
+    authorization?: string | null;
+}
+
+/** A 403 scope refusal the dispatcher throws before any mutation (task 1656 R2). */
+export function forbiddenScopeError(message: string): McpProtocolError {
+    return fail(403, 'FORBIDDEN', -32000, message);
 }
 
 /** Bound charset for `X-Spur-Actor`: it reaches a ledger row, so control characters never pass. */
 const ACTOR_SHAPE = /^[A-Za-z0-9._:@-]{1,64}$/;
 
-function requestMeta(req: Request, method: string): McpRequestMeta {
+function requestMeta(req: Request, method: string, options: McpHandlerOptions = {}): McpRequestMeta {
     const via = req.headers.get('X-Spur-Mcp-Via')?.trim() ?? '';
     const actor = req.headers.get('X-Spur-Actor')?.trim() ?? '';
     return {
         method,
         via: via === 'gateway' || via === 'stdio' ? via : 'direct',
         actor: ACTOR_SHAPE.test(actor) ? actor : null,
+        ...(options.principal !== undefined ? { principal: options.principal } : {}),
+        ...(options.authorization !== undefined ? { authorization: options.authorization } : {}),
     };
 }
 
@@ -113,7 +142,7 @@ export interface McpHandlerRegistry {
 }
 
 /** A protocol-level failure: the HTTP status for the response plus the JSON-RPC error code peers expect. */
-class McpProtocolError extends Error {
+export class McpProtocolError extends Error {
     constructor(
         readonly status: number,
         readonly code: string,
@@ -361,7 +390,11 @@ function sseResponse(payload: unknown): Response {
  * `registry`, and serializes the answer as JSON, or as one request-scoped SSE frame when the
  * request's `Accept` includes `text/event-stream`.
  */
-export async function handleMcpHttpRequest(req: Request, registry: McpHandlerRegistry): Promise<Response> {
+export async function handleMcpHttpRequest(
+    req: Request,
+    registry: McpHandlerRegistry,
+    options: McpHandlerOptions = {},
+): Promise<Response> {
     if (req.method !== 'POST') {
         return errorResponse(
             fail(
@@ -389,7 +422,7 @@ export async function handleMcpHttpRequest(req: Request, registry: McpHandlerReg
     try {
         const version = await validateVersion(req);
         call = await parseCall(req);
-        const payload = await dispatch(registry, call, req, version, requestMeta(req, call.method));
+        const payload = await dispatch(registry, call, req, version, requestMeta(req, call.method, options));
         // A JSON-RPC request gets the JSON-RPC result envelope; a header-form request gets the bare value.
         const body = call.envelope ? { jsonrpc: '2.0', id: call.id ?? null, result: payload } : payload;
         return wantsSse(req) ? sseResponse(body) : jsonResponse(body, 200);

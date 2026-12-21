@@ -111,6 +111,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Which agents can consume the embedded MCP server, over which transport, with sources and verdicts (B92, task 1393) | [mcp-agent-adoption](design/mcp-agent-adoption.md) |
 | Verified attached fleet occupants (G75, ADR-146; §3 guest renewal + §4 `join --member` implemented by 1279/1281, §5 attached stages + drain by 1282, probe report `docs/reports/fleet-host-capabilities.json` by 1280) | [fleet-attached-occupants.md](design/fleet-attached-occupants.md) |
 | SpurOp — registered typed fleet operations over A2A: `spur.op/v1` envelope, `(type, action)` → slash-command registry, corpus done, pinned `to`, receiver `accepts` (G84, ADR-161; implemented by 1580–1583) | [spur-op-dispatch.md](design/spur-op-dispatch.md) |
+| Hub client profile schemaVersion 1, pull-lane worker loop, caller scopes and status-only hub doctor probe (task 1656 R2/R3/R6; ADR-162) | [hub-client-profile.md](design/hub-client-profile.md) |
 | Parallel fleet orchestration — worktree lanes, lane admission and the gated merge queue (G76, ADR-149; implemented by 1341–1346 — `'integrate'` claim slot, `fleet.task.integrated` admission, lane `cwd` in the fleet work-item envelope, remote `sp/remote-*` landing, `--perf --modes batch`) | [fleet-orchestration-lanes.md](design/fleet-orchestration-lanes.md) |
 | Historical spine cost/drift measurement — analysis only | [dev-spine-cost-and-drift.md](design/dev-spine-cost-and-drift.md) |
 | Event tracking — System Event 5W1H SSOT | [event-tracking.md](design/event-tracking.md) |
@@ -188,9 +189,25 @@ See [contract detail](design/cli-contracts.md#spur-agent-list---json---specs---s
 
 See [contract detail](design/cli-contracts.md#spur-agent-status---server-url---json).
 
-#### `spur agent doctor [agent] [--json] [--probe-health] [--force-refresh]`
+#### `spur agent doctor [agent] [--json] [--probe-health] [--force-refresh] [--hub-profile <path>]`
 
 See [contract detail](design/cli-contracts.md#spur-agent-doctor-agent---json---probe-health---force-refresh).
+`--hub-profile <path>` adds the opt-in, read-only hub probe (task 1656 R6): `healthy` | `unreachable` |
+`host-rejected` | `unauthenticated` | `insufficient-scopes`, statuses only, no mutation or secret.
+
+#### `spur agent caller-issue <callerId> --scope <scope>... [--project <id> --member <id>] [--json]` · `spur agent caller-rotate <callerId> [--json]` · `spur agent caller-revoke <callerId> [--json]`
+
+Machine-local per-caller credentials (task 1656 R2; ADR-162). The raw token is printed once on
+stdout; `~/.config/spur/callers.json` (0600, `SPUR_CALLERS_FILE` override) stores only its SHA-256
+digest. Scopes: `mcp:read`, `mcp:write`, `a2a:send`, `worker`; an optional exact project/member binding
+supports pull-lane workers. No token is accepted as a command-line argument.
+
+#### `spur task claim <wbs> [--json]` · `spur task heartbeat <wbs> --attempt-token <token> [--json]` · `spur task release <wbs> --attempt-token <token> [--json]`
+
+Owner-bound corpus claim fencing (task 1656 R4; ADR-162): one `task_claims` lease per (project, WBS),
+`attemptToken` required on claimed mutations (`task update --attempt-token`, `task record --attempt-token`),
+typed `already-claimed`/`stale-claim` refusals; expired/released managed wip is re-claimable with
+evidence intact.
 
 #### `spur agent usage [--dry-run] [--source <name>] [--json] [--json-envelope]`
 

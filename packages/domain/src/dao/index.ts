@@ -180,6 +180,11 @@ export {
     type SystemEventRetentionQuotas,
     type SystemEventRow,
 } from './system-event-dao';
+export {
+    TaskClaimDao,
+    type TaskClaimRow,
+    type TaskClaimState,
+} from './task-claim-dao';
 export { type CreateTaskRunLinkInput, TaskRunLinkDao, type TaskRunLinkRow } from './task-run-link-dao';
 export {
     type InsertTaskSessionInput,
@@ -190,5 +195,10 @@ export {
     type TaskSessionRow,
 } from './task-session-dao';
 export { type CreateTransitionRunInput, TransitionRunDao, type TransitionRunRecord } from './transition-run-dao';
+export {
+    WorkerPullClaimDao,
+    type WorkerPullClaimRow,
+    type WorkerPullClaimState,
+} from './worker-pull-claim-dao';
 export { type CreateWorkflowStateInput, WorkflowStateDao, type WorkflowStateRecord } from './workflow-state-dao';
 export { type AddWorkspaceInput, WorkspaceDao, type WorkspaceRecord } from './workspace-dao';

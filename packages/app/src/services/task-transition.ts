@@ -70,6 +70,11 @@ export interface GuardedTransitionDeps {
     runDir: string;
     /** Structural gate for `testing`/`done`; omit only when a lifecycle FSM runs the check. */
     checkGate?: TransitionCheckGate;
+    /**
+     * 1656 R4: owner-bound corpus claim guard. Runs before any gate or write; a live claim held
+     * by another caller refuses the transition with a typed TaskClaimError.
+     */
+    claimGuard?: (wbs: string, attemptToken?: string, requester?: string) => Promise<void>;
 }
 
 /**
@@ -86,6 +91,8 @@ export interface GuardedTransitionInput {
     forceDone?: boolean;
     /** Rationale for a forced override (persisted as `done_reason`). */
     reason?: string;
+    /** 1656 R4: attempt token of the caller's live corpus claim (required while a claim is held). */
+    attemptToken?: string;
 }
 
 /**
@@ -210,6 +217,10 @@ export async function transitionTaskGuarded(
     input: GuardedTransitionInput,
 ): Promise<GuardedTransitionResult> {
     const { wbs } = input;
+    // 1656 R4: claim fencing runs FIRST — before the structural check gate or any status write.
+    if (deps.claimGuard !== undefined) {
+        await deps.claimGuard(wbs, input.attemptToken, undefined);
+    }
     // Alias-normalize BEFORE the `===` gate checks: the frontmatter schema
     // alias-normalizes legacy spellings (`Done`/`DONE` → `done`), so a
     // case/alias variant IS a `* → done` transition and must not slip past

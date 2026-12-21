@@ -4,6 +4,7 @@
  * Task 1445 R7 split: the descriptors and handlers that used to sit in `index.ts`, moved here
  * verbatim so each domain owns one file.
  */
+import { createTaskClaimService } from '@gobing-ai/spur-app';
 import { normalizeTaskStatus, TASK_STATUSES } from '@gobing-ai/spur-domain';
 import { InvalidArgumentsError, type McpToolDescriptor } from './protocol';
 import {
@@ -71,6 +72,11 @@ export const descriptors: McpToolDescriptor[] = [
                 append: {
                     type: 'boolean',
                     description: 'Append to the named section instead of replacing it (section+content only)',
+                },
+                attemptToken: {
+                    type: 'string',
+                    description:
+                        'Attempt token of your live task claim (required while a claim blocks the write; 1656 R4)',
                 },
             },
             required: ['wbs'],
@@ -170,6 +176,11 @@ export const descriptors: McpToolDescriptor[] = [
             properties: {
                 wbs: { type: 'string', description: 'Task WBS' },
                 to: { type: 'string', description: 'Target status (todo, wip, verifying, done, blocked, ...)' },
+                attemptToken: {
+                    type: 'string',
+                    description:
+                        'Attempt token of your live task claim (required while a claim blocks the transition; 1656 R4)',
+                },
             },
             required: ['wbs', 'to'],
             additionalProperties: false,
@@ -191,6 +202,15 @@ export const descriptors: McpToolDescriptor[] = [
         },
     },
 ];
+
+/**
+ * 1656 R4: the project-local claim service over the server context. A partial context slice with
+ * no database seam has no durable claim store to fence; the real server always provides `getDb`.
+ */
+function claimsFor(ctx: Parameters<ToolHandler>[0]) {
+    if (typeof (ctx as { getDb?: unknown }).getDb !== 'function') return null;
+    return createTaskClaimService({ getDb: () => ctx.getDb(), projectPath: ctx.cwd, tasks: ctx.taskService() });
+}
 
 /** One handler per descriptor name; the module entry's dispatcher delegates here. */
 export const dispatch: Record<string, ToolHandler> = {
@@ -222,8 +242,14 @@ export const dispatch: Record<string, ToolHandler> = {
             readiness: 'skipped',
         };
     },
-    sp_task_update: async (ctx, args) => {
+    sp_task_update: async (ctx, args, principal) => {
         const wbs = requiredString(args, 'wbs');
+        // 1656 R4: a live claim held by another caller blocks the write; claimed writes present its token.
+        await claimsFor(ctx)?.assertWritable(
+            wbs,
+            optionalString(args, 'attemptToken'),
+            principal?.callerId === 'anonymous' ? undefined : principal?.callerId,
+        );
         const section = optionalString(args, 'section');
         const field = optionalString(args, 'field');
         const addTags = stringArray(args, 'addTags');
@@ -264,7 +290,7 @@ export const dispatch: Record<string, ToolHandler> = {
         const tagged = await ctx.taskService().updateTags(wbs, addTags ?? [], removeTags ?? []);
         return { wbs, tags: tagged.tags, ...summarizeWrite(tagged) };
     },
-    sp_task_transition: async (ctx, args) => {
+    sp_task_transition: async (ctx, args, principal) => {
         const wbs = requiredString(args, 'wbs');
         const rawTarget = requiredString(args, 'to');
         let to: string;
@@ -273,6 +299,12 @@ export const dispatch: Record<string, ToolHandler> = {
         } catch (error) {
             throw new InvalidArgumentsError(error instanceof Error ? error.message : String(error));
         }
+        // 1656 R4: claim fencing runs after argument validation and before the guarded transition.
+        await claimsFor(ctx)?.assertWritable(
+            wbs,
+            optionalString(args, 'attemptToken'),
+            principal?.callerId === 'anonymous' ? undefined : principal?.callerId,
+        );
         try {
             const transitioned = await ctx.transitionTask({ wbs, toStatus: to });
             return { ...transitioned };

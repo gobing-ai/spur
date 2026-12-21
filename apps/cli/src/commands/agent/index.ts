@@ -1,6 +1,7 @@
 import type { Command } from '@commander-js/extra-typings';
 import type { AgentLoopRuntime, AgentRunDeps } from '@gobing-ai/spur-app';
 import type { CliContext } from '../../context';
+import { registerAgentCallerCommand } from './caller';
 import { registerAgentDoctorCommand } from './doctor';
 import { registerAgentDoctorHostsCommand } from './doctor-hosts';
 import { registerAgentDogfoodCommand } from './dogfood';
@@ -44,6 +45,7 @@ export function registerAgentCommand(program: Command, context: CliContext): voi
     registerAgentTraceCommand(agent, context);
     registerAgentStartCommand(agent, context);
     registerAgentStopCommand(agent, context);
+    registerAgentCallerCommand(agent, context);
 }
 
 export { startParentWatch } from './loop';

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+    createTaskClaimService,
     FEATURE_LIFECYCLE_PROFILE,
     FeatureService,
     loadSectionMatrix,
@@ -9,8 +10,10 @@ import {
     resolvePlanningFolders,
     TASK_LIFECYCLE_PROFILE,
     TaskCheckService,
+    type TaskClaimService,
     TaskLocator,
     TaskService,
+    transitionTaskGuarded,
 } from '@gobing-ai/spur-app';
 import { bundledConfigRoot } from '@gobing-ai/spur-config/loader';
 import { extractTemplateBodies, type TaskSection } from '@gobing-ai/spur-domain';
@@ -177,4 +180,38 @@ export async function makeCheckService(context: CliContext): Promise<TaskCheckSe
         await loadSectionMatrix(context.cwd, { embeddedSchemas: EMBEDDED_SPUR_SCHEMAS }),
         await makeTaskLocator(context),
     );
+}
+
+/**
+ * 1656 R4: the project-local claim service over the CLI's task service. The claim's own
+ * `todo → wip` transition goes through the same guarded transition (inline check gate) the
+ * `task update` command uses; the inner call omits the claim guard (the claim IS the owner).
+ */
+export async function makeClaimService(context: CliContext, tasks: TaskService): Promise<TaskClaimService> {
+    const planningFolders = await resolvePlanningFolders(context.fs);
+    return createTaskClaimService({
+        getDb: () => context.getDb(),
+        projectPath: context.cwd,
+        tasks,
+        transition: async (wbs: string, toStatus: string, actor: string) => {
+            await transitionTaskGuarded(
+                {
+                    tasks,
+                    fs: context.fs,
+                    runDir: join(context.cwd, '.spur', 'run'),
+                    checkGate: {
+                        service: new TaskCheckService(
+                            context.fs,
+                            await loadSectionMatrix(context.cwd, { embeddedSchemas: EMBEDDED_SPUR_SCHEMAS }),
+                            await makeTaskLocator(context),
+                        ),
+                        ...(planningFolders.severityOverrides !== undefined
+                            ? { severityOverrides: planningFolders.severityOverrides }
+                            : {}),
+                    },
+                },
+                { wbs, toStatus, actor },
+            );
+        },
+    });
 }

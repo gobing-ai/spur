@@ -3,13 +3,14 @@ import {
     loadSectionMatrix,
     resolvePlanningFolders,
     TaskCheckService,
+    TaskClaimError,
     type TransitionCheckGate,
 } from '@gobing-ai/spur-app';
 import { EMBEDDED_SPUR_SCHEMAS } from '../../config/embedded-schemas';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, writeJsonError } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
-import { makeService, makeTaskLocator } from './shared';
+import { makeClaimService, makeService, makeTaskLocator } from './shared';
 
 /** Register `spur task record`. */
 export function registerTaskRecordCommand(task: Command, context: CliContext): void {
@@ -21,6 +22,10 @@ export function registerTaskRecordCommand(task: Command, context: CliContext): v
         .option('--solution-from-diff', 'Backfill Solution from git diff when bare')
         .option('--transition <status>', 'Optional lifecycle transition (e.g. testing)')
         .option(
+            '--attempt-token <token>',
+            'Attempt token of your live task claim (required while a live claim blocks the write; 1656 R4)',
+        )
+        .option(
             '--no-lifecycle',
             'Suppress lifecycle workflow run creation (use during pipeline runs to avoid orphaned lifecycle runs; the target-aware check gate still runs for --transition)',
         )
@@ -29,7 +34,24 @@ export function registerTaskRecordCommand(task: Command, context: CliContext): v
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (wbs, options) => {
             const svc = await makeService(context, options.folder, options.lifecycle === false);
+            const claims = await makeClaimService(context, svc);
             try {
+                // 1656 R4: a live claim held by another caller blocks the record write.
+                try {
+                    await claims.assertWritable(wbs, options.attemptToken);
+                } catch (error) {
+                    if (error instanceof TaskClaimError) {
+                        writeJsonError(
+                            context.output,
+                            options,
+                            error.message,
+                            error.code === 'already-claimed' ? 'CONFLICT' : 'GUARD_DENIED',
+                        );
+                        context.setExitCode(1);
+                        return;
+                    }
+                    throw error;
+                }
                 // 0980: with `--no-lifecycle` no lifecycle FSM is built, so its target-aware
                 // `spur task check --as <target>` YAML guard would be silently lost. Supply
                 // the same inline structural gate the `update` command uses as its P3

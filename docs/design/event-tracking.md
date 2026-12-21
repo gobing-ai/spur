@@ -414,3 +414,10 @@ rules without adding events:
    and `routing.executor`.
 3. **Table projector** emits `correlators` / `actionLabel` / `agent`. Shapes:
    [`system-events-human-table.md`](system-events-human-table.md).
+
+## Caller attribution and auth events (task 1656 R2)
+
+`coordination_runs` gains nullable `caller_id` (the verified sender/principal) and `worker_caller_id`
+(the pull worker that completed it); historical rows stay NULL as unknown identity. `auth.denied`
+carries the surface, structural reason and path; `auth.granted` is emitted for a verified scoped caller
+with `callerId`, surface and path. Tokens and hashes never enter events, receipts or logs.

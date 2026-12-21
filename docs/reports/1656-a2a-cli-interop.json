@@ -1,0 +1,102 @@
+{
+    "artifact": "1656-a2a-cli-interop",
+    "task": "1656",
+    "requirement": "R5",
+    "generatedAt": "2026-12-21T19:09:46.862Z",
+    "upstreamTag": "v0.5.0",
+    "upstreamCommit": "f89a323cb5b0b933afc73e3f7c29d34c11ea5792",
+    "cliVersion": "a2a version 0.5.0",
+    "credentialMode": "bazel-credential-helper (synthetic env-held bearer; get appended, URI JSON on stdin, JSON headers response on stdout)",
+    "cardCapabilities": {
+        "streaming": false,
+        "pushNotifications": false
+    },
+    "vendorDisposition": "vendors/ read-only mirror untouched; pinned upstream release binary used from a temp dir; mirror refresh not authorized",
+    "steps": [
+        {
+            "step": "serve-ready",
+            "requirement": "R1",
+            "command": "spur self serve --port 63505",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "health ok"
+        },
+        {
+            "step": "card-get",
+            "requirement": "R2 / AC1",
+            "command": "a2a -a http://127.0.0.1:63505/a2a/members/spur-a2a-e2e-f3uAkt-coder/.well-known/agent-card.json card get",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "{\n  \"supportedInterfaces\": [\n    {\n      \"url\": \"http://localhost:63506/spur-a2a-e2e-f3uakt/a2a/members/spur-a2a-e2e-f3uAkt-coder\",\n      \"protocolBinding\": \"HTTP+JSON\",\n      \"protocolVersion\": \"1.0\"\n    }\n  ],\n  \"capabilities\": {\n    \"pushNotifications\": false,\n    \"streaming\": false\n  },\n  \"defaultInputModes\": [\n    \"text/plain\"\n  ],\n  \"defaultOutputModes\": [\n    \"text/plain\"\n  ],\n  \"description\": \"Spur fleet member spur-a2a-e2e-f3uAkt-coder (claude)\",\n  \"name\": \"spur-a2a-e2e-f3uAkt-coder\",\n  \"skills\": [\n    {\n      \"description\": \"Spur fleet member spur-a2a-e2e-f3uAkt-coder (claude)\",\n      \"id\": \"general\",\n      \"name\": \"general\",\n      \"tags\": [\n        \"general\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-run {id} --auto\",\n      \"id\": \"spur.op:task.run\",\n      \"name\": \"task.run\",\n      \"tags\": [\n        \"task\",\n        \"run\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-refine {id} --auto\",\n      \"id\": \"spur.op:task.refine\",\n      \"name\": \"task.refine\",\n      \"tags\": [\n        \"task\",\n        \"refine\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-verify {id}\",\n      \"id\": \"spur.op:task.verify\",\n      \"name\": \"task.verify\",\n      \"tags\": [\n        \"task\",\n        \"verify\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-review {id}\",\n      \"id\": \"spur.op:task.review\",\n      \"name\": \"task.review\",\n      \"tags\": [\n        \"task\",\n        \"review\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-refine --all --feature {id} --auto\",\n      \"id\": \"spur.op:feature.refine\",\n      \"name\": \"feature.refine\",\n      \"tags\": [\n        \"feature\",\n        \"refine\"\n      ]\n    }\n  ],\n  \"version\": \"1.0.0\"\n}"
+        },
+        {
+            "step": "send-async",
+            "requirement": "R3 / AC2",
+            "command": "a2a send --async",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "{\n  \"task\": {\n    \"id\": \"msg_66bfd9a2-2968-477f-b8a7-9d6235aba899\",\n    \"contextId\": \"msg_66bfd9a2-2968-477f-b8a7-9d6235aba899\",\n    \"history\": [\n      {\n        \"messageId\": \"a2a:spur-a2a-e2e-f3uAkt-coder:01a29a02-5e15-78b6-85c7-c95bfdf0d19f\",\n        \"parts\": [\n          {\n            \"text\": \"summarize the readme\"\n          }\n        ],\n        \"role\": \"ROLE_USER\"\n      }\n    ],\n    \"status\": {\n      \"state\": \"TASK_STATE_SUBMITTED\"\n    }\n  }\n}"
+        },
+        {
+            "step": "send-second-task",
+            "requirement": "R3",
+            "command": "a2a send --async",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "second task msg_68ff6bc5-5dda-45b7-882e-fe0604a1334b"
+        },
+        {
+            "step": "task-get-completed",
+            "requirement": "R4 / AC3",
+            "command": "a2a task get msg_66bfd9a2-2968-477f-b8a7-9d6235aba899",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "run e2e-msg_66bfd9a2-2968-477f-b8a7-9d6235aba899 → TASK_STATE_COMPLETED artifact=the readme documents the CLI surface"
+        },
+        {
+            "step": "task-get-failed",
+            "requirement": "R4 / AC3",
+            "command": "a2a task get msg_55eaf279-7060-49d8-a1d1-9e48e39cc8d6",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "e2e-fail-msg_55eaf279-7060-49d8-a1d1-9e48e39cc8d6 → TASK_STATE_FAILED"
+        },
+        {
+            "step": "task-cancel",
+            "requirement": "R5 / AC4",
+            "command": "a2a task cancel msg_68ff6bc5-5dda-45b7-882e-fe0604a1334b",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "cancel→TASK_STATE_CANCELED get→TASK_STATE_CANCELED"
+        },
+        {
+            "step": "unauthenticated-refused",
+            "requirement": "R6 / AC5",
+            "command": "GET http://127.0.0.1:63505/a2a/members/spur-a2a-e2e-f3uAkt-coder/tasks/no-such-task-id (no Authorization)",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "HTTP 401"
+        },
+        {
+            "step": "endpoint-off",
+            "requirement": "R1 / AC5",
+            "command": "spur self serve (SPUR_A2A_ENABLED=0) :63775",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "HTTP 404"
+        },
+        {
+            "step": "token-not-echoed",
+            "requirement": "R6",
+            "command": "receipt scan",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "no token in any captured output"
+        }
+    ],
+    "replay": {
+        "duplicateRequestKey": "see replay step evidence"
+    },
+    "passed": 10,
+    "failed": 0
+}

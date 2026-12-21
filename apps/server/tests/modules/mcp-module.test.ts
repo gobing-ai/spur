@@ -585,6 +585,14 @@ describe('AC2 — tools delegate to @gobing-ai/spur-app', () => {
                 'sp_self_status',
                 'sp_self_search',
                 'sp_self_actions',
+                // 1656: claim, pull-lane worker and hub-status tools.
+                'sp_task_claim',
+                'sp_task_heartbeat',
+                'sp_task_release',
+                'sp_worker_claim',
+                'sp_worker_heartbeat',
+                'sp_worker_complete',
+                'sp_hub_status',
             ].sort(),
         );
         expect(result.capabilities.resources.map((res) => res.uri)).toEqual([

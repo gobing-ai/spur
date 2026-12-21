@@ -3194,3 +3194,38 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
   `inbox_messages.op` column keeps the typed op beside the rendered body. Text-only inbound messages
   remain accepted for one release. Remote peers stay read-only for code until 1579.
 - **Detail:** [SpurOp dispatch](design/spur-op-dispatch.md) §§3–4.
+
+
+## ADR-162: Per-Caller Hub Credentials, Pull-Lane Workers and Owner-Bound Corpus Claims
+
+- **Status:** Accepted (implemented by task 1656; operator consent recorded 2026-12-21 in the task escalation transcript) · **Date:** 2026-12-21
+- **Context:** The project and gateway listeners accept configurable hosts while the bearer guard
+  resolved one shared `server.*.authEnv` token; the gateway rewrote its own token and forwarded an
+  actor header. Remote fleet members had only push dispatch; a pull-only member had no driver. Inbox
+  claims existed but task corpus transitions had no owner-bound lease, and Markdown stays the status
+  authority, so SQL alone cannot atomically update it.
+- **Decision:** (a) Fail closed on external exposure: an external MCP/A2A listener (project serve or
+  gateway) refuses startup with an unset/empty token variable or `allowUnauthenticated=true`, and the
+  gateway validates the effective target project config before warming/forwarding a protocol route
+  (public A2A card discovery stays open; loopback behavior unchanged). (b) Machine-local per-caller
+  credentials (`~/.config/spur/callers.json`, 0600, digest-only) with callerId, scopes
+  (`mcp:read`, `mcp:write`, `a2a:send`, `worker`) and an optional exact project/member binding;
+  resolved and revalidated on every request including gateway forwarding (the original scoped bearer
+  travels upstream; the legacy token maps to `operator`; actor headers never authorize). Auth
+  attribution adds nullable `caller_id`/`worker_caller_id`. (c) Pull lane is a Spur A2A extension
+  (`urn:spur:worker-pull:v1`) over the existing HTTP+JSON transport and MCP service: a `remote: 'pull'`
+  member is claimed by its bound worker (`claim → heartbeat → complete`), one active claim per member,
+  expiry finalizes outcome-unknown and never resends. (d) Corpus claims are a durable
+  `task_claims` journal in the project DB under a cross-process per-WBS lock: pending reservation
+  before the guarded `todo → wip` write, activation after commit, recovery reconciles pending against
+  the file, expired/released managed wip stays claimable with evidence intact, and stale tokens or
+  ordinary mutations are refused with typed `already-claimed`/`stale-claim`.
+- **Alternatives:** a second token per surface stays shared and unauditable; trusting an actor header
+  breaks attribution; SQL-only status ownership forks the Markdown authority; a new transport for pull
+  duplicates the A2A client and inbox ledger.
+- **Consequence:** additive CLI verbs under existing `agent`/`task` nouns, additive MCP tools, additive
+  A2A member routes, additive config (`remote: 'pull'`) and additive nullable columns; direct loopback
+  use and the legacy operator token keep working. Extends ADR-116, ADR-143, ADR-148, ADR-160.
+- **Detail:** [hub client profile](design/hub-client-profile.md), [a2a member transport](design/a2a-member-transport.md),
+  [unified MCP + A2A orchestration](design/unified-mcp-a2a-orchestration.md), [project gateway](design/project-gateway.md),
+  [event tracking](design/event-tracking.md).

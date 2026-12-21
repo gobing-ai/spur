@@ -191,6 +191,7 @@ spur agent doctor [options] [agent]
 | `agent` | Single agent to check (omit for all) |
 
 | Flag | Description |
+| `--hub-profile <path>` | Opt-in, read-only remote hub probe from a hub client profile (reachability, host policy, authentication, scopes; 1656 R6) |
 |---|---|
 | `--probe-health` | Opt into model health probing (liveness questions are never cached) |
 | `--force-refresh` | Bypass the detection cache, re-run, and rewrite it |
@@ -375,6 +376,48 @@ Guests (`join`/`leave`) are live sessions that occupy a role without being super
 - [Daily Development Guide](./how_to_use_spur_for_daily_software_development.md) — §5.2 Implementing
 the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
 - `docs/04_DESIGN.md` — §1.1 `spur agent` family (canonical surface)
+
+## spur agent caller-issue
+
+```
+spur agent caller-issue [options] <callerId>
+```
+
+Issue one machine-local caller credential (1656 R2; ADR-162). The raw token is printed once on
+stdout; `~/.config/spur/callers.json` (0600) stores only its SHA-256 digest. No token is accepted
+as a command-line argument.
+
+| Flag | Description |
+|---|---|
+| `--scope <scope>` | Scope to grant (repeatable): `mcp:read`, `mcp:write`, `a2a:send`, `worker` |
+| `--project <id>` | Project id the caller is bound to (requires `--member`) |
+| `--member <id>` | Member instance id the caller is bound to (requires `--project`) |
+| `--json` | Output machine-readable JSON (includes the one-time token) |
+
+## spur agent caller-rotate
+
+```
+spur agent caller-rotate [options] <callerId>
+```
+
+Atomically replace one caller's token digest; the new token is shown once and takes effect on the
+next request.
+
+| Flag | Description |
+|---|---|
+| `--json` | Output machine-readable JSON (includes the new one-time token) |
+
+## spur agent caller-revoke
+
+```
+spur agent caller-revoke [options] <callerId>
+```
+
+Revoke one caller credential (effective on the next request).
+
+| Flag | Description |
+|---|---|
+| `--json` | Output machine-readable JSON |
 
 ## spur agent doctor-hosts
 

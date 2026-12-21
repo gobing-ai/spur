@@ -1,9 +1,11 @@
 import { join } from 'node:path';
 import {
     buildManifestArgv,
+    type CallerPrincipal,
     childProcessEnv,
     type ExposedWorkflowTool,
     type FeatureShowResult,
+    hasCallerScope,
     MANIFEST_MAX_STDOUT_BYTES,
     MANIFEST_STDERR_TAIL_CHARS,
     ManifestInvalidArgumentsError,
@@ -12,6 +14,7 @@ import {
     type McpNamespaceSource,
     manifestToolDescriptor,
     type ResolvedProjectMcpTools,
+    resolveCallerToken,
     resolveMcpNamespace,
     resolveProjectMcpTools,
     type WorkflowRunResult,
@@ -23,10 +26,13 @@ import type { ServerContext } from '../../context';
 import { bearerEnv, bearerGuard } from '../../middleware/bearer-guard';
 import type { ServerModule } from '../types';
 import {
+    forbiddenScopeError,
     handleMcpHttpRequest,
     InvalidArgumentsError,
+    type McpHandlerOptions,
     type McpHandlerRegistry,
     type McpRequestMeta,
+    type McpRequestPrincipal,
     type McpResourceDescriptor,
     type McpToolDescriptor,
 } from './protocol';
@@ -34,6 +40,7 @@ import { dispatch as builderDispatch, descriptors as builderTools } from './tool
 import { dispatch as coordinationDispatch, descriptors as coordinationTools } from './tools-coordination';
 import { dispatch as decisionDispatch, descriptors as decisionTools } from './tools-decision';
 import { dispatch as featureDispatch, descriptors as featureTools } from './tools-feature';
+import { dispatch as pullClaimDispatch, descriptors as pullClaimTools } from './tools-pull-claim';
 import { dispatch as ruleDispatch, descriptors as ruleTools } from './tools-rule';
 import { dispatch as selfDispatch, descriptors as selfTools } from './tools-self';
 import { correlation, type ToolHandler, toolErrorCode, validateToolArguments } from './tools-shared';
@@ -59,6 +66,7 @@ export const TOOL_DESCRIPTORS: McpToolDescriptor[] = [
     ...coordinationTools,
     ...builderTools,
     ...selfTools,
+    ...pullClaimTools,
 ];
 
 /** One handler per descriptor name, composed from the same domain modules as `TOOL_DESCRIPTORS`. */
@@ -71,6 +79,7 @@ const TOOL_HANDLERS: Readonly<Record<string, ToolHandler>> = {
     ...coordinationDispatch,
     ...builderDispatch,
     ...selfDispatch,
+    ...pullClaimDispatch,
 };
 
 /** Old unprefixed names are refused with a rename hint — no alias period (task 1379 R2, breaking rename). */
@@ -100,6 +109,21 @@ export const RESOURCE_DESCRIPTORS: McpResourceDescriptor[] = [
  */
 type McpToolResult = unknown;
 
+/**
+ * 1656 R2: worker-only pull/claim tools require the `worker` scope and an exact member binding.
+ * Names are owned by WorkerPullService / TaskClaimService (added with R3/R4).
+ */
+const WORKER_ONLY_TOOLS: ReadonlySet<string> = new Set([
+    'sp_worker_claim',
+    'sp_worker_heartbeat',
+    'sp_worker_complete',
+]);
+
+/** True when the principal is a scoped caller credential (not the legacy operator, not anonymous). */
+function isScopedCaller(principal: McpRequestPrincipal | null | undefined): principal is McpRequestPrincipal {
+    return principal != null && principal.anonymous !== true && principal.legacyOperator !== true;
+}
+
 /** The narrow context slice the dispatcher reads; tests stub these accessors. */
 class McpDispatcher implements McpHandlerRegistry {
     private resolvedNamespace: string | null = null;
@@ -128,6 +152,9 @@ class McpDispatcher implements McpHandlerRegistry {
     }
 
     async listTools(meta?: McpRequestMeta): Promise<McpToolDescriptor[]> {
+        if (isScopedCaller(meta?.principal) && !hasCallerScope(meta.principal as CallerPrincipal, 'mcp:read')) {
+            throw forbiddenScopeError('caller has no mcp:read scope for tools/list');
+        }
         const startedAt = performance.now();
         await this.namespaceReady;
         const { workflowTools, manifestTools } = await this.exposedTools();
@@ -321,6 +348,9 @@ class McpDispatcher implements McpHandlerRegistry {
     }
 
     async listResources(meta?: McpRequestMeta): Promise<McpResourceDescriptor[]> {
+        if (isScopedCaller(meta?.principal) && !hasCallerScope(meta.principal as CallerPrincipal, 'mcp:read')) {
+            throw forbiddenScopeError('caller has no mcp:read scope for resources/list');
+        }
         const startedAt = performance.now();
         await this.namespaceReady;
         if (meta?.method === 'resources/list') {
@@ -374,6 +404,7 @@ class McpDispatcher implements McpHandlerRegistry {
         // `origin`/`access`/`via` describe the call itself; the actor is the only header value kept,
         // and it stays omitted while unknown so the ledger's own actor column stays null (R1).
         const { origin, access } = await this.toolIdentity(name);
+        this.authorizeCall(name, origin, access, meta?.principal);
         const identity = {
             origin,
             ...(access !== undefined ? { access } : {}),
@@ -381,7 +412,7 @@ class McpDispatcher implements McpHandlerRegistry {
             ...(meta?.actor != null ? { actor: meta.actor } : {}),
         };
         try {
-            const result = await this.dispatchTool(name, args);
+            const result = await this.dispatchTool(name, args, meta?.principal);
             await this.emitEvent('mcp.tool.called', {
                 tool: name,
                 argKeys,
@@ -409,6 +440,41 @@ class McpDispatcher implements McpHandlerRegistry {
     }
 
     /**
+     * 1656 R2 scope gate: runs before any dispatch, so a refusal never reaches a mutation.
+     * Legacy operator and loopback anonymous keep their existing surface; a scoped caller
+     * credential must hold the exact scope — `worker` for worker tools, `mcp:read` for read tools,
+     * `mcp:write` for write tools. Manifest CLI tools are refused for scoped callers: their
+     * arbitrary effects cannot be proven by a scope.
+     */
+    private authorizeCall(
+        name: string,
+        origin: 'built-in' | 'workflow' | 'manifest' | 'unknown',
+        access: 'read' | 'write' | undefined,
+        principal: McpRequestPrincipal | null | undefined,
+    ): void {
+        if (!isScopedCaller(principal)) return;
+        if (name === 'sp_hub_status') return; // any authenticated principal may read its own status
+        if (WORKER_ONLY_TOOLS.has(name)) {
+            if (!hasCallerScope(principal as CallerPrincipal, 'worker')) {
+                throw forbiddenScopeError(`tool "${name}" requires the worker scope`);
+            }
+            if (principal.boundMember === undefined) {
+                throw forbiddenScopeError(`tool "${name}" requires a caller credential bound to a member`);
+            }
+            return;
+        }
+        if (origin === 'manifest') {
+            throw forbiddenScopeError(
+                `tool "${name}" is a generic manifest tool: a scoped caller credential cannot prove its effects`,
+            );
+        }
+        const required = access === 'read' ? 'mcp:read' : 'mcp:write';
+        if (!hasCallerScope(principal as CallerPrincipal, required)) {
+            throw forbiddenScopeError(`tool "${name}" requires the ${required} scope`);
+        }
+    }
+
+    /**
      * Observability must never fail the call it describes: a bus handler that throws is logged,
      * not surfaced as a tool error (1376). Awaited so the ledger row exists before the response.
      * A partial context (test slice, older embedding) may carry no bus at all.
@@ -425,7 +491,11 @@ class McpDispatcher implements McpHandlerRegistry {
     }
 
     /** The tool dispatch itself; the wrapper above owns timing and the event (task 1376). */
-    private async dispatchTool(name: string, args: Record<string, unknown>): Promise<McpToolResult> {
+    private async dispatchTool(
+        name: string,
+        args: Record<string, unknown>,
+        principal?: McpRequestPrincipal | null,
+    ): Promise<McpToolResult> {
         // 1392 R2/R5: the advertised schema IS the contract, so an undeclared argument never
         // reaches a service (no status write, no rule file, no fix-applying mode). The throw
         // travels through the caller's catch, which records it as `invalid_arguments` (1376 R2).
@@ -433,7 +503,7 @@ class McpDispatcher implements McpHandlerRegistry {
         const violation = descriptor === undefined ? null : validateToolArguments(descriptor, args);
         if (violation !== null) throw new InvalidArgumentsError(violation);
         const handler = TOOL_HANDLERS[name];
-        if (handler !== undefined) return handler(this.ctx, args);
+        if (handler !== undefined) return handler(this.ctx, args, principal);
         const renamed = RENAMED_TOOLS[name];
         if (renamed !== undefined) {
             throw new Error(`tool "${name}" was renamed to "${renamed}"`);
@@ -448,6 +518,9 @@ class McpDispatcher implements McpHandlerRegistry {
 
     /** Read one `spur://` resource through its owning service; unknown schemes are refused. */
     async readResource(uri: string, _meta?: McpRequestMeta): Promise<unknown> {
+        if (isScopedCaller(_meta?.principal) && !hasCallerScope(_meta.principal as CallerPrincipal, 'mcp:read')) {
+            throw forbiddenScopeError('caller has no mcp:read scope for resources/read');
+        }
         const startedAt = performance.now();
         try {
             const result = await this.dispatchResource(uri);
@@ -516,9 +589,9 @@ export async function readMcpCatalog(ctx: ServerContext): Promise<{
 }
 
 /** Serve an embedded MCP handler over the injected dispatcher (`createMcpDispatcher`). */
-export function createMcpHandler(ctx: ServerContext): (req: Request) => Promise<Response> {
+export function createMcpHandler(ctx: ServerContext): (req: Request, options?: McpHandlerOptions) => Promise<Response> {
     const dispatcher = new McpDispatcher(ctx);
-    return (req: Request) => handleMcpHttpRequest(req, dispatcher);
+    return (req: Request, options?: McpHandlerOptions) => handleMcpHttpRequest(req, dispatcher, options);
 }
 
 /** The listener switch, token variable name (never the value), and optional configured namespace. */
@@ -568,6 +641,8 @@ export const mcpModule: ServerModule = {
                 // must never turn a 401 into a 500.
                 ctx.eventBus?.()?.emit('auth.denied', { surface: 'mcp', reason, path });
             },
+            // 1656 R2: machine-local per-caller credentials resolve on every request.
+            resolveCaller: (token) => resolveCallerToken(token),
         });
         // Enabled with an unreadable token variable is a misconfiguration; mounting a surface
         // that refuses everyone is still better than a 404 the operator cannot tell from "off".
@@ -576,13 +651,18 @@ export const mcpModule: ServerModule = {
                 variable: settings.authEnv ?? '(server.mcp.authEnv is not configured)',
             });
         }
-        const authorize = guard.authorize;
-
         const handleMcp = createMcpHandler(ctx);
         app.post('/mcp', async (c) => {
-            const denied = authorize(c);
-            if (denied !== null) return denied;
-            return handleMcp(c.req.raw);
+            const auth = guard.authenticate(c);
+            if (auth.denied !== null) return auth.denied;
+            if (auth.principal !== null && isScopedCaller(auth.principal)) {
+                await ctx.eventBus?.()?.emit('auth.granted', {
+                    surface: 'mcp',
+                    callerId: auth.principal.callerId,
+                    path: c.req.path,
+                });
+            }
+            return handleMcp(c.req.raw, { principal: auth.principal });
         });
     },
 };
