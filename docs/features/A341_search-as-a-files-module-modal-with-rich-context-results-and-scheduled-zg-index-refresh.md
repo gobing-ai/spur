@@ -6,7 +6,7 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-12-21T22:46:38.974Z"
-updated_at: "2026-12-21T22:47:08.679Z"
+updated_at: "2026-12-21T23:11:24.511Z"
 ---
 
 # A341: Search as a Files-module modal with rich context results and scheduled zg index refresh
@@ -23,7 +23,7 @@ Make repository search a lightweight, in-context tool instead of a standalone Bo
 - Result rendering: per-language syntax highlighting, real source line numbers, emphasized match lines, surrounding context lines.
 - Additive optional per-hit context-lines field in the search contract, populated by the app search service for both exact (rg) and fuzzy (zg) hits; CLI output stays compatible.
 - Choosing a hit opens the file in the Files preview.
-- Operator-declared scheduled zg index refresh via the existing `scheduler.custom` path (`bootstrap.scheduler.jobs` entry in the config example/init template) plus an ADR-147 amendment and hybrid-search design update.
+- Operator-declared scheduled zg index refresh via the existing `scheduler.custom` path (`bootstrap.scheduler.jobs` entry in `config/config.example.yaml`) plus an ADR-147 amendment and hybrid-search design update.
 
 **Out of scope**
 - Any change to search ranking, modes, scopes, or the rg/zg backends themselves.
@@ -99,7 +99,7 @@ Feature: Search as a Files-module modal with rich context results and scheduled 
     # covers: I7
     Given the project config declares the shipped "zg-index-refresh" entry under bootstrap.scheduler.jobs
     When the server scheduler ticks that job
-    Then it enqueues a scheduler.custom job that runs `zg --index` in the project root with single-flight and its configured timeout
+    Then it enqueues a scheduler.custom job that runs `zg --index` in the project root, when an index already exists, with single-flight and its configured timeout
     And the search service itself still never runs `zg --index`
     And ADR-147 and the hybrid-search design record the operator-declared refresh job as the permitted exception
 
@@ -108,7 +108,7 @@ Feature: Search as a Files-module modal with rich context results and scheduled 
     # covers: I7
     Given zg is not on PATH
     When the zg-index-refresh job runs
-    Then the job exits without modifying the tree and records a failed attempt naming the missing zg binary
+    Then the job's guard exits 0 without running zg or modifying the tree, so no failed attempt recurs every tick
     And search continues to report fuzzy as skipped with its install hint
 
   @edge
