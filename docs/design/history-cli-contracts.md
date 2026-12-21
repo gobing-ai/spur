@@ -318,6 +318,82 @@ three new forensic queries (`sessionSpans`, `sessionToolDurations`, `todoToolCal
 reading the 0012 `args_raw` column) alongside the existing SQL set; registry metrics never load the
 corpus into memory.
 
+**Time accounting residuals (task 1660, additive):** `TimeDecomposition` gains optional
+`excludedMeasuredMs` and `validSpanExcessMs` (zero on new artifacts, absent on old ones). Measured
+`llm+tool` duration on invalid/non-positive spans survives as `excludedMeasuredMs`; a valid span whose
+measured durations exceed it contributes `validSpanExcessMs` and keeps the legacy nonnegative
+remainder in `idleMs`/`unattributedMs`. Identity: `(llmMs??0)+(toolMs??0)+idleMs+unattributedMs =
+spanMs+excludedMeasuredMs+validSpanExcessMs`. These are accounting residuals (overlap, clipped
+boundary, or imperfect measurement are hypotheses — no exact physical-overlap attribution).
+`Bottleneck` adds optional `accountedShare = ms / sum(component durations)` (0 on an empty
+denominator) while legacy `share` (`ms / spanMs`, clamped) stays unchanged for old JSON consumers.
+The renderer labels wall span separately from accounted work; a legacy artifact whose components
+exceed its span labels the legacy share as nonexclusive.
+
+**Absent-argument loop sentinel (task 1660):** both loop query branches (session-scoped and
+selector/watermark) share one missing-identity predicate: null/empty `args_digest`, and the
+`SHA256("null")` sentinel (`74234e98…`) when `args_raw` is NULL or the serialized `null` literal, are
+absent arguments; real `{}` arguments keep their distinct digest. Importer 0.9.7 `dist/mappers.js`
+(around lines 940 and 1847) produces the sentinel for `null`/`undefined` args — the upstream mapper
+must normalize absent args before hashing in ts-libs (separately scoped release). The safe
+idempotent historical repair path is the existing `repairEmptyArgDigests`-style `UPDATE
+history_tool_call SET args_digest = NULL` for sentinel-digest rows with no real `args_raw` payload;
+it is not required before Spur's read-side loop interpretation is correct, and no destructive
+reimport is needed.
+
+**Message accounting (task 1660, additive):** `HistoryArtifact.messageAccounting` (absent on old
+artifacts) carries per-source `{ raw, watermarkExcluded, requestDedupExcluded, folded }` computed in
+one grouped query over the same selector and materialized watermark snapshot as the rollups.
+Precedence: outside the complete-turn watermark first, request-ID dedup second, retained last.
+Identity `raw = watermarkExcluded + requestDedupExcluded + folded` holds per source and in the table
+total (`folded` total equals `totals.messages`); `sourceSummary` and the raw import coverage stay
+import-faithful and unchanged. The forensics renderer adds a Message accounting table with explicit
+labels. For the 2026-12-20 window this accounts for agy's 13 watermark-excluded trailing partial-turn
+rows and Claude's 114 request-deduped rows (raw 36,377 → folded 36,250).
+
+**Per-step rank dedup identity (task 1662):** Q11/Q12/Q13 apply the same request-id
+`MESSAGE_DEDUP` predicate as the message rollups, so streamed same-step duplicate rows are excluded
+consistently while distinct equal-token/time events without a shared `request_id` stay separate.
+Rank-order expressions and top bounds remain unchanged; the index plan semantics remain
+(filtered/unfiltered). Low-reuse Q13 counts still report raw aggregate input, not measured wasted
+cost, and retain absent/unknown-predecessor cases; pi session/transcript alias pairs without shared
+record/call identity remain suspected (not dropped). Cache TTL/prefix/compaction attribution and
+external agent polling remain report-only deferred investigations (1662 receipt).
+
+**Unknown model composition (task 1661, additive):** `HistoryArtifact.unknownModelRecordsBySource`
+(absent on old artifacts) folds the same watermarked/deduplicated `messageRollup` rows where
+`model='unknown'` by source; its sum equals `byModel.unknown.records` (2026-12-20: 1857 total —
+agy 1826 plus DeepSeek 20, Claude 8, pi 3). The count reports composition, not a verified reason for
+model absence. `stepSupport.assistantSteps` is the raw watermarked assistant count while bySource
+duration/usage denominators use the request-deduped, poll-excluded rollup; the renderer labels both
+denominators explicitly.
+
+**Source timing capability matrix (task 1661, verified against pinned importer 0.9.7):**
+
+| Source | Assistant duration | Tool duration | Unavailable / start-only | Tested decoder path |
+| --- | --- | --- | --- | --- |
+| claude | gap-derived by Spur (`duration_source='derived'`, ceiling) | native `toolUseResult.durationMs` / `durationSeconds` correlated by `tool_use_id` → `call_id` | missing result block stays NULL (no timestamp fallback) | `mappers.js` `claudeSplit` + `claudeToolResultTiming`; `importer.js` claude result attach |
+| pi | native `message.duration` (provider), Spur derived gap only when absent | native `details.wallTimeMs` / `message.durationMs` / `details.toolMetadata.durationMs` via toolResult `toolCallId` | unmatched/absent toolResult stays NULL; no timestamp fallback without assistant bound | `mappers.js` `piSplit` + `ompToolResultTiming`; `importer.js` pi/omp attach |
+| codex | Spur derived gap (`agent_message` assistant rows) | none in 0.9.7 — call identity/status only (`function_call` + `function_call_output`) | tool duration NULL (start-only); upstream attach needed | `codexSplit`; `skillResultSignal` only pairs skills, no duration UPDATE |
+| agy | Spur derived gap | none — `PLANNER_RESPONSE.tool_calls[]` carries args/step only | tool duration NULL; upstream mapper timing needed | `agySplit` + `importer.js` claude/omp attach (no agy branch) |
+| deepseek (`dshSplit`) | Spur derived gap | none — `tool-call` blocks carry args/status only | tool duration NULL; upstream timing needed | `dshSplit` |
+
+Spur-owned enrichment remains `deriveMissingAssistantDurations` (`derived-assistant-duration.ts`, ceiling
+`DERIVED_DURATION_CEILING_MS`, idempotent NULL guard, `duration_source='derived'`); repeated pass is a
+no-op for native/derived rows. Upstream-only gaps (codex/agy/deepseek tool timing, native absent-arg
+normalization) are recorded with reproducers in `packages/domain/tests/analytics/source-timing-capability.test.ts`
+and need separately scoped ts-libs releases + operator authorization; no local fork, no live backfill.
+
+**Remaining gap audit (task 1661 R4, handed to 1663 for report interpretation):** usage absence
+(agy/DeepSeek) stays an explicit source-capability gap owned by importer/ETL; tool result bytes follow
+importer `result_bytes` where present and stay absent otherwise (claude native, codex/agy/deepseek
+NULL); protocol events are surfaced by the opt-in `protocolUsage` plane (empty window = not available,
+no zero claim); failure clusters are bounded/truncated by design; phase reconstruction is
+`phaseSupport: 'unsupported'` where no todo signal exists; invocation/executor provenance is covered
+by report headings/ladder snapshot with absent fields named `not available`. Legacy `verifiedOutcome`
+absence under ADR-140 and <30-day `surfaceUsage` zero-use non-comparability are documented limits,
+not defects.
+
 <a id="spur-history-reset---yes---json"></a>
 
 #### `spur self maintain --reset-history --yes [--json]` (hidden alias `spur history reset --yes [--json]` since A372 1594)

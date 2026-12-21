@@ -97,6 +97,64 @@ describe('semanticArtifactDigest CLI parity (0669 R2, spur history anatomy)', ()
             rmSync(dir, { recursive: true, force: true });
         }
     });
+
+    // Task 1663 R2/AC2: runCacheCli check passes its cwd as repoRoot for target reconciliation.
+    test('1663 AC2 — CLI check reconciles a missing existing target and accepts an existing one', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'ha-cli-target-'));
+        try {
+            const sections = [
+                'Scope and provenance',
+                'Executive summary',
+                'Baseline comparison',
+                'Findings',
+                'Recurrence ledger',
+                'Telemetry gaps',
+                'Remediation options',
+                'Performance analysis',
+                'Workflow and process improvements',
+                'Report-only advisories',
+                'Positive patterns',
+                'Evidence ledger',
+            ];
+            const finding = [
+                '- `key`: `workflow:agents-md:navigation`',
+                '- `category`: `workflow`',
+                '- `impact`: i',
+                '- `trend`: `new`',
+                '- `observation`: o',
+                '- `inference`: inf',
+                '- `contradictions`: none',
+                '- `evidenceAnchor`: `AGENTS.md:1`',
+                '- `severity`: `P2`',
+                '- `reproCommand`: `bun run x`',
+                '- `ownerSurface`: `AGENTS.md`',
+            ].join('\n');
+            const remediation = [
+                '- **finding key:** `workflow:agents-md:navigation`',
+                '  **target path:** `AGENTS.md`',
+                '  **target intent:** existing',
+                '  **hypothesis:** shorter navigation',
+                '  **owner surface:** `AGENTS.md`',
+            ].join('\n');
+            const report = sections
+                .map((section) => {
+                    if (section === 'Findings') return `## ${section}\n\n### f\n\n${finding}`;
+                    if (section === 'Remediation options') return `## ${section}\n\n${remediation}`;
+                    return `## ${section}\n\nbody`;
+                })
+                .join('\n\n');
+            const reportPath = join(dir, 'report.md');
+            writeFileSync(reportPath, report);
+            const missing = runCacheCli(['check', reportPath], { cwd: dir });
+            expect(missing.exitCode).toBe(1);
+            expect(missing.stdout).toContain('remediation-target-missing-reconciliation:workflow:agents-md:navigation');
+            writeFileSync(join(dir, 'AGENTS.md'), '# agents\n');
+            const valid = runCacheCli(['check', reportPath], { cwd: dir });
+            expect(valid.exitCode).toBe(0);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
 });
 describe('CLI entry (runCacheCli)', () => {
     test('digest command computes, check validates, publish is atomic, usage errors return 1', () => {
@@ -968,6 +1026,7 @@ describe('anatomy-check sidecar flags (1620 R3)', () => {
     const remediation = [
         `- **finding key:** \`${KEY}\``,
         '  **target path:** `AGENTS.md`',
+        '  **target intent:** new',
         '  **hypothesis:** Shorter navigation reduces file-hunt turns.',
         '  **owner surface:** `AGENTS.md` see_also.',
         '  **expected impact:** fewer file hunts.',

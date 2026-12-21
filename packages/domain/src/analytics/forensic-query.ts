@@ -744,6 +744,17 @@ function selectorIsUnfiltered(sel: ArtifactSelector): boolean {
 function rankOrderExpr(sel: ArtifactSelector, expr: string): string {
     return selectorIsUnfiltered(sel) ? expr : `+${expr}`;
 }
+/** SHA-256 of the canonical JSON string `null` — absent-argument sentinel from importer 0.9.7. */
+export const SHA256_NULL_ARGS_DIGEST = '74234e98afe7498fb5daf1f36ac2d78acc339464f950703b8c019892f982b90b';
+
+/**
+ * Missing-identity predicate shared by both loop query branches (task 1660 R3): null/empty
+ * digests and the `SHA256("null")` sentinel are absent arguments unless a real payload
+ * (`args_raw` non-null and not the serialized null literal) is present. `{}` arguments keep
+ * their distinct digest and survive.
+ */
+const LOOP_ARG_IDENTITY_PRESENT = `tc.args_digest IS NOT NULL AND tc.args_digest <> '' AND NOT (tc.args_digest = '${SHA256_NULL_ARGS_DIGEST}' AND (tc.args_raw IS NULL OR TRIM(tc.args_raw) = 'null'))`;
+
 /** Repeated-call loop findings (Q4): same args_digest repeated >= 3 times. */
 export async function loops(db: DbAdapter, sel: ArtifactSelector, opts?: LoopQueryOptions): Promise<LoopRow[]> {
     const sessionScope = opts?.sessionScope;
@@ -766,7 +777,7 @@ export async function loops(db: DbAdapter, sel: ArtifactSelector, opts?: LoopQue
              FROM history_tool_call tc
              JOIN history_message m ON m.record_hash = tc.message_hash
              WHERE tc.session_id IN (${placeholders})
-               AND tc.args_digest IS NOT NULL AND tc.args_digest <> ''
+               AND ${LOOP_ARG_IDENTITY_PRESENT}
                AND tc.session_id NOT IN ('', 'unknown', 'session')
                -- 1324 R3: tool calls hanging off a collapsed poll duplicate are loop noise.
                AND COALESCE(m.disposition, '') <> 'poll-duplicate'
@@ -796,7 +807,7 @@ export async function loops(db: DbAdapter, sel: ArtifactSelector, opts?: LoopQue
                 MAX(tc.seq) AS lastSeq
          FROM filtered_messages fm
          CROSS JOIN history_tool_call tc ON tc.message_hash = fm.record_hash
-         WHERE tc.args_digest IS NOT NULL AND tc.args_digest <> '' AND tc.session_id NOT IN ('', 'unknown', 'session')
+         WHERE ${LOOP_ARG_IDENTITY_PRESENT} AND tc.session_id NOT IN ('', 'unknown', 'session')
            AND COALESCE(fm.disposition, '') <> 'poll-duplicate' -- 1324 R3: collapsed poll noise
          GROUP BY fm.source, tc.session_id, tc.tool_name, tc.args_digest
          HAVING COUNT(*) >= 3
@@ -893,6 +904,44 @@ export async function drift(db: DbAdapter, sel: ArtifactSelector, opts?: Waterma
          ORDER BY n DESC`,
         ...params,
         ...wm.params,
+    );
+}
+
+/** Per-source raw-to-folded message reconciliation row (task 1660 R4). */
+export interface MessageAccountingRow {
+    source: string;
+    raw: number;
+    watermarkExcluded: number;
+    requestDedupExcluded: number;
+    folded: number;
+}
+
+/**
+ * Per-source message accounting over the same selector and watermark snapshot as the rollups
+ * (task 1660 R4). Exclusion precedence: outside the complete-turn watermark first, then
+ * request-ID dedup, then retained. One grouped query — no separate corpus scan.
+ */
+export async function messageAccounting(
+    db: DbAdapter,
+    sel: ArtifactSelector,
+    opts?: WatermarkQueryOptions,
+): Promise<MessageAccountingRow[]> {
+    const { where, params } = buildMessageWhere(sel);
+    const wmFilter = opts?.watermark;
+    const wmExcluded = wmFilter !== undefined && wmFilter.sql !== '' ? `NOT (${wmFilter.sql})` : '0';
+    // Reuse the shared dedup predicate: its negation is the request-ID exclusion class.
+    const dedupExcluded = `NOT (${MESSAGE_DEDUP})`;
+    return db.queryAll<MessageAccountingRow>(
+        `SELECT m.source AS source,
+                COUNT(*) AS raw,
+                SUM(CASE WHEN ${wmExcluded} THEN 1 ELSE 0 END) AS watermarkExcluded,
+                SUM(CASE WHEN NOT (${wmExcluded}) AND ${dedupExcluded} THEN 1 ELSE 0 END) AS requestDedupExcluded,
+                SUM(CASE WHEN NOT (${wmExcluded}) AND NOT ${dedupExcluded} THEN 1 ELSE 0 END) AS folded
+         FROM history_message m
+         ${where}
+         GROUP BY m.source`,
+        ...params,
+        ...(wmFilter?.params ?? []),
     );
 }
 
@@ -1042,7 +1091,12 @@ export async function topStepsByTokens(
     const wm = applyWatermarkToWhere(where, opts?.watermark);
     const tokensOrder = rankOrderExpr(sel, 'COALESCE(m.input_tokens, 0) + COALESCE(m.cache_read_tokens, 0)');
     const tokensGuard = rankOrderExpr(sel, '(m.input_tokens IS NOT NULL OR m.output_tokens IS NOT NULL)');
-    const tokensPredicate = withStepPredicates(wm.where, `m.role = 'assistant' AND ${tokensGuard}`);
+    // Task 1662: request-ID duplicates are the same streamed step — share the message rollup's
+    // dedup identity; distinct events (no shared request_id) stay separate rows.
+    const tokensPredicate = withStepPredicates(
+        wm.where,
+        `m.role = 'assistant' AND ${tokensGuard} AND ${MESSAGE_DEDUP}`,
+    );
     return db.queryAll<StepRow>(
         `SELECT m.session_id AS sessionId, m.source AS source, m.ts AS ts,
                 CASE
@@ -1077,7 +1131,10 @@ export async function topStepsByDuration(
     const { where, params } = buildMessageWhere(sel);
     const wm = applyWatermarkToWhere(where, opts?.watermark);
     const durationOrder = rankOrderExpr(sel, 'm.duration_ms');
-    const durationPredicate = withStepPredicates(wm.where, `m.role = 'assistant' AND ${durationOrder} IS NOT NULL`);
+    const durationPredicate = withStepPredicates(
+        wm.where,
+        `m.role = 'assistant' AND ${durationOrder} IS NOT NULL AND ${MESSAGE_DEDUP}`,
+    );
     return db.queryAll<StepRow>(
         `SELECT m.session_id AS sessionId, m.source AS source, m.ts AS ts,
                 CASE
@@ -1119,7 +1176,7 @@ export async function cacheWasteAggregate(
     const inputOrder = rankOrderExpr(sel, 'm.input_tokens');
     const wastePredicate = withStepPredicates(
         wm.where,
-        `m.role = 'assistant' AND ${inputOrder} > ? AND m.cache_read_tokens < m.input_tokens * ?`,
+        `m.role = 'assistant' AND ${inputOrder} > ? AND m.cache_read_tokens < m.input_tokens * ? AND ${MESSAGE_DEDUP}`,
     );
     return db.queryFirst<CacheWasteAggregateRow>(
         `SELECT COUNT(*) AS steps, SUM(m.input_tokens) AS inputTokens
@@ -1155,7 +1212,7 @@ export async function topCacheWasteSteps(
     const inputOrder = rankOrderExpr(sel, 'm.input_tokens');
     const wastePredicate2 = withStepPredicates(
         wm.where,
-        `m.role = 'assistant' AND ${inputOrder} > ? AND m.cache_read_tokens < m.input_tokens * ?`,
+        `m.role = 'assistant' AND ${inputOrder} > ? AND m.cache_read_tokens < m.input_tokens * ? AND ${MESSAGE_DEDUP}`,
     );
     return db.queryAll<StepRow>(
         `SELECT m.session_id AS sessionId, m.source AS source, m.ts AS ts,

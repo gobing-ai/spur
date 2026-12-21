@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Close source-specific history duration and model attribution telemetry gaps
-status: todo
+status: done
 template: standard
 created_at: 2026-12-21T19:43:14.446Z
-updated_at: "2026-12-21T20:00:43.492Z"
+updated_at: "2026-12-21T20:39:23.149Z"
 priority: P1
 tags:
   - improvement-review
@@ -14,6 +14,8 @@ estimate_hours: 12
 
 ac_altitude: task-local
 feature_id: E5
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1661. Close source-specific history duration and model attribution telemetry gaps
@@ -32,18 +34,18 @@ telemetry:tool-timings:unmeasured-durations → packages/domain/src/analytics/an
 
 ### Requirements
 
-- [ ] R1. Build a source capability matrix from pinned importer and redacted synthetic fixtures for agy, Claude, Codex, DeepSeek and pi, distinguishing native duration bounds/wall time, derived assistant gaps, start-only and unavailable duration; confirm supported model identity sources.
-- [ ] R2. Reuse supported importer timing attachment and existing derived-duration path; demonstrate correct correlated timing for cases that carry evidence, and record upstream fixes needed for uncovered sources. Leave absent/ambiguous data NULL; no unapproved importer release or live DB backfill.
-- [ ] R3. Expose per-source composition of unknown model records using the same selected, watermarked and deduplicated message rollup that produces byModel; clarify distinct raw stepSupport and folded assistant duration denominators and report support.
-- [ ] R4. Document remaining telemetry gaps and ownership with verified supported/unavailable/unknown status; hand diagnostic interpretation to 1663 and preserve ADR-140/30-day semantics. Do not implement unrelated protocol, phase or importer features.
+- [x] R1. Build a source capability matrix from pinned importer and redacted synthetic fixtures for agy, Claude, Codex, DeepSeek and pi, distinguishing native duration bounds/wall time, derived assistant gaps, start-only and unavailable duration; confirm supported model identity sources.
+- [x] R2. Reuse supported importer timing attachment and existing derived-duration path; demonstrate correct correlated timing for cases that carry evidence, and record upstream fixes needed for uncovered sources. Leave absent/ambiguous data NULL; no unapproved importer release or live DB backfill.
+- [x] R3. Expose per-source composition of unknown model records using the same selected, watermarked and deduplicated message rollup that produces byModel; clarify distinct raw stepSupport and folded assistant duration denominators and report support.
+- [x] R4. Document remaining telemetry gaps and ownership with verified supported/unavailable/unknown status; hand diagnostic interpretation to 1663 and preserve ADR-140/30-day semantics. Do not implement unrelated protocol, phase or importer features.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Given synthetic records for five sources, when pinned importer and Spur assistant enrichment run, then supported native and derived cases are distinguished with start-only/unknown rows left unavailable; matrix cites tested decoder paths. (req: R1)
-- [ ] AC2 — Given matching call IDs and ambiguous/missing results, when timing enrichment runs twice on isolated DB, then trustworthy timing is preserved, no fabricated durations appear, and unsupported source cases have an upstream reproducer or documented limitation. (req: R2)
-- [ ] AC3 — Given unknown models, duplicates, poll rows and watermark truncation, when history-service builds artifact, then unknownModelRecordsBySource sums exactly to byModel.unknown.records, measured/unmeasured denominator meanings are explicit, and legacy artifacts remain readable. Replay accounts for all 1857 unknown records on the date if input unchanged. (req: R3)
-- [ ] AC4 — Given retained report gap evidence, when matrix is reviewed, then usage/result bytes/protocol/failure clusters/phases/invocation provenance each has evidence, an owner or documented limit; legacy verifiedOutcome and short-window zero-use are not treated as defects. (req: R4)
-- [ ] AC5 — Source timing and unknown model coverage remain honest (req: R1, R2, R3, R4)
+- [x] AC1 — Given synthetic records for five sources, when pinned importer and Spur assistant enrichment run, then supported native and derived cases are distinguished with start-only/unknown rows left unavailable; matrix cites tested decoder paths. (req: R1)
+- [x] AC2 — Given matching call IDs and ambiguous/missing results, when timing enrichment runs twice on isolated DB, then trustworthy timing is preserved, no fabricated durations appear, and unsupported source cases have an upstream reproducer or documented limitation. (req: R2)
+- [x] AC3 — Given unknown models, duplicates, poll rows and watermark truncation, when history-service builds artifact, then unknownModelRecordsBySource sums exactly to byModel.unknown.records, measured/unmeasured denominator meanings are explicit, and legacy artifacts remain readable. Replay accounts for all 1857 unknown records on the date if input unchanged. (req: R3)
+- [x] AC4 — Given retained report gap evidence, when matrix is reviewed, then usage/result bytes/protocol/failure clusters/phases/invocation provenance each has evidence, an owner or documented limit; legacy verifiedOutcome and short-window zero-use are not treated as defects. (req: R4)
+- [x] AC5 — Source timing and unknown model coverage remain honest (req: R1, R2, R3, R4)
 
 Feature acceptance trace: E5 R9 — Source timing and unknown model coverage remain honest. AC5 rolls up the four task-local regression criteria above and passes only with their recorded evidence; it introduces no additional implementation scope. The detailed task criteria intentionally sit at task-local altitude.
 
@@ -63,25 +65,61 @@ Feature acceptance trace: E5 R9 — Source timing and unknown model coverage rem
 
 ### Plan
 
-1. [R1,R2] Verify importer 0.9.7/E21 behavior and native/derived/missing cases using redacted fixtures before coding. Record source-local provenance. Add focused fixture regression to importer-facing tests and identify upstream-only changes.
-2. [R2] Implement any supported bounded Spur-owned enrichment; otherwise document upstream precise repro, recommended tests and gated release/repair. Use isolated DB; no live reimport.
-3. [R3] Add history-service.test.ts and render-forensics.test.ts fixture for per-source unknown rollup and raw/folded support denominators; implement additive field and current doc contract. Coordinate with 1660 and 1663.
-4. [R4] Audit other gap dimensions against artifact and existing owners, record capability matrix and handoff. Run focused domain/app suites and task-local gate; retain exact-window safe replay or documented input gap.
+1. [x] [R1,R2] Verified pinned importer 0.9.7/E21 behavior with redacted synthetic fixtures for claude/pi/codex/agy/deepseek and Spur derived-assistant enrichment; recorded the tested decoder-path capability matrix and upstream-only gaps.
+2. [x] [R2] Reused supported importer timing attachment (claude native duration, pi/omp wall time) and existing derived-assistant path; unmatched/missing timing stays NULL and repeated enrichment is idempotent; no importer fork/release or live backfill.
+3. [x] [R3] Added `unknownModelRecordsBySource` folded from the same watermarked/deduped rollup with exact sum assertion, renderer table and explicit support denominator labels; Dec 20 replay accounts for 1857 unknown records (1826/8/20/3).
+4. [x] [R4] Recorded the remaining telemetry gap audit and ownership in the history contract (handoff to 1663, ADR-140/30-day limits preserved); ran focused domain/app suites and `spur task gate 1661 light` PASS.
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | What / Why |
+| --- | --- |
+| `packages/domain/src/analytics/artifact.ts:251` | Additive `unknownModelRecordsBySource?: Record<string, number>` on `HistoryArtifact`; old artifacts remain readable. |
+| `packages/app/src/services/history-service.ts:1034` | Folds `model='unknown'` rows from the same watermarked/deduplicated `messageRollup` by source and asserts the sum equals `byModel.unknown.records`. |
+| `packages/app/src/services/history-service.ts:1161` | Serializes the additive composition into newly generated artifacts. |
+| `packages/domain/src/analytics/render-forensics.ts:585` | Renders the Unknown model records by source table with explicit total/semantics note; stepSupport header/footnote distinguishes raw watermarked assistant counts from folded duration denominators. |
+| `docs/design/history-cli-contracts.md:354` | Documents unknown model composition, the five-source timing capability matrix with tested 0.9.7 decoder paths, upstream-only gaps and the R4 remaining-gap audit/ownership (handoff to 1663). |
+| `packages/domain/tests/analytics/source-timing-capability.test.ts:55` | AC1/AC2 capability matrix fixtures through pinned importer 0.9.7 + Spur assistant enrichment for claude/pi/codex/agy/deepseek: native vs derived vs start-only/unknown, unmatched results, twice-safe idempotence. |
+| `packages/domain/tests/analytics/render-forensics.test.ts:165` | Renderer test for unknown-model composition table/total and the raw-vs-folded denominator labels. |
+| `packages/app/tests/services/history-service.test.ts:723` | AC3 end-to-end artifact composition test: sum equals `byModel.unknown.records`, session-local model propagation, legacy absence compat. |
+
+Read-only Dec 20 replay retained at `.spur/run/1661-dec20-unknown-models.json`: `{agy:1826, claude:8, deepseek:20, pi:3}` total 1857, matching `byModel.unknown.records`. No importer release, fork, or live DB backfill was performed; upstream-only tool timing for codex/agy/deepseek remains a separately scoped ts-libs change.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
+| R2 | MET | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
+| R3 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-service.test.ts tests/workflow/idea-pipeline-routing.test.ts (PASS), cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
+| R4 | MET | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
+| AC2 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
+| AC3 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-service.test.ts tests/workflow/idea-pipeline-routing.test.ts (PASS), cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
+| AC4 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
+| AC5 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-service.test.ts tests/workflow/idea-pipeline-routing.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| P4 | packages/domain/tests/analytics/source-timing-capability.test.ts:189 | Importer 0.9.7 leaves codex/agy/deepseek tool-call durations start-only/unavailable. | Request the separately scoped ts-libs timing mapper change and version bump before historical repair; Spur read-side stays honest meanwhile. |
 
 ### References
 
 <!-- Links to design docs, ADRs, related tasks/features. -->
 
 ### History
+
+- 2026-12-21T20:38:37.205Z todo → wip (system)
+- 2026-12-21T20:39:22.243Z wip → testing (system)
+- 2026-12-21T20:39:23.145Z testing → done (system)
+

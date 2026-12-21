@@ -1415,10 +1415,13 @@ describe('checkReportStructure remediation-sidecar guard (1620 R3 / AC3)', () =>
         '- `reproCommand`: `bun run x`',
         '- `ownerSurface`: `AGENTS.md`',
     ].join('\n');
-    const option = (over: { key?: string; path?: string; hypothesis?: string; override?: boolean } = {}): string =>
+    const option = (
+        over: { key?: string; path?: string; hypothesis?: string; override?: boolean; intent?: string } = {},
+    ): string =>
         [
             `- **finding key:** \`${over.key ?? KEY}\``,
             `  **target path:** \`${over.path ?? TARGET}\``,
+            ...(over.intent === undefined ? [] : [`  **target intent:** ${over.intent}`]),
             `  **hypothesis:** ${over.hypothesis ?? HYPOTHESIS}`,
             ...(over.override === undefined ? [] : [`  **override hypothesis:** ${over.override}`]),
             '  **owner surface:** `AGENTS.md` see_also.',
@@ -1561,6 +1564,51 @@ describe('checkReportStructure remediation-sidecar guard (1620 R3 / AC3)', () =>
         for (const simMemory of [undefined, {} as never, { cooldowns: 'nope', negativeTrials: 3 } as never]) {
             const r = checkReportStructure(report(option()), { proposals: [], simMemory, now: NOW });
             expect(r.problems).toEqual([`remediation-sidecar-empty:${KEY}`]);
+        }
+    });
+
+    // Task 1663 R2/AC2: deterministic target intent reconciliation at the report boundary.
+    test('1663 AC2 — existing missing target reconciles; new-file route and valid target stay valid', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'ha-target-audit-'));
+        try {
+            writeFileSync(join(dir, 'AGENTS.md'), '# agents\n');
+            const existing = checkReportStructure(report(option({ intent: 'existing' })), {
+                proposals: [{}],
+                simMemory: memory({}),
+                now: NOW,
+                repoRoot: dir,
+            });
+            expect(existing.problems).toEqual([]);
+            const missing = checkReportStructure(
+                report(option({ path: 'packages/app/src/services/agent-runner.ts', intent: 'existing' })),
+                { proposals: [{}], simMemory: memory({}), now: NOW, repoRoot: dir },
+            );
+            expect(missing.ok).toBe(false);
+            expect(missing.problems).toContain(`remediation-target-missing-reconciliation:${KEY}`);
+            // A legitimate new-file proposal is not rejected for being absent.
+            const newFile = checkReportStructure(
+                report(option({ path: 'packages/app/src/services/new-helper.ts', intent: 'new' })),
+                { proposals: [{}], simMemory: memory({}), now: NOW, repoRoot: dir },
+            );
+            expect(newFile.problems).toEqual([]);
+            // No explicit intent on a missing target requires explicit reconciliation guidance.
+            const unintent = checkReportStructure(report(option({ path: 'packages/app/src/services/new-helper.ts' })), {
+                proposals: [{}],
+                simMemory: memory({}),
+                now: NOW,
+                repoRoot: dir,
+            });
+            expect(unintent.problems).toContain(`remediation-target-intent-missing:${KEY}`);
+            // Unconfined/glob targets are provably invalid.
+            const invalid = checkReportStructure(report(option({ path: '../escape.ts', intent: 'new' })), {
+                proposals: [{}],
+                simMemory: memory({}),
+                now: NOW,
+                repoRoot: dir,
+            });
+            expect(invalid.problems).toContain(`remediation-target-invalid:${KEY}`);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
         }
     });
 });

@@ -34,6 +34,22 @@ test('improvement review routes complex work once and preserves no-action outcom
     expect(skill).toContain('no-action receipt');
 });
 
+test('history anatomy contract carries task 1663 interpretation and target reconciliation', () => {
+    const reportContract = readFileSync(
+        join(root, 'skills', 'history-anatomy', 'references', 'report-contract.md'),
+        'utf8',
+    );
+    const operations = readFileSync(join(root, 'skills', 'history-anatomy', 'references', 'operations.md'), 'utf8');
+    expect(reportContract).toContain('UTC daily buckets vs local-day selection');
+    expect(reportContract).toContain('Raw import coverage vs analytics counts');
+    expect(reportContract).toContain('messageAccounting');
+    expect(reportContract).toContain('target intent');
+    expect(reportContract).toContain('never a blanket rejection of new files');
+    expect(reportContract).toContain('Evidence references are confined');
+    expect(operations).toContain('Existing-vs-new target intent');
+    expect(operations).toContain('no timezone-offset query remedy');
+});
+
 test('the command remains a thin reusable adapter', () => {
     expect(command).toContain('sp:improvement-review');
     expect(command).toContain('history-anatomy');

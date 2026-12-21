@@ -96,6 +96,12 @@ const actionSchema = z
         disposition: z.enum(['proposed', 'approved', 'rejected', 'deferred', 'applied', 'tasked', 'linked', 'stale']),
         approval: z.enum(['approved', 'rejected', 'deferred']).optional(),
         staleReason: textSchema.optional(),
+        /**
+         * Task 1663 R2: actionable reconciliation text when the frozen target is missing or the
+         * evidence reference is unconfined/missing. Additive; never blocks a legitimate new-file
+         * task-route proposal.
+         */
+        reconciliation: textSchema.optional(),
         taskWbs: z
             .string()
             .regex(/^\d{4}$/)
@@ -805,6 +811,28 @@ export class ImprovementReviewService {
             const evidenceRef = proposal.evidenceRef?.trim() || reportPath;
             const targetPath = relativePath(input.workdir, proposal.targetPath);
             const targetHash = await digestTarget(this.fs, input.workdir, targetPath);
+            // Task 1663 R2: record actionable reconciliation for a missing existing target, an
+            // unconfined evidence path, or a missing evidence file; preserve new-file task routes.
+            const reconciliationParts: string[] = [];
+            if (targetHash === 'missing') {
+                reconciliationParts.push(
+                    `target ${targetPath} is missing — reconcile existing-vs-new target intent before applying`,
+                );
+            }
+            const evidencePath = evidenceRef.split('#')[0] ?? '';
+            try {
+                const confinedEvidence = relativePath(input.workdir, evidencePath);
+                if (!(await this.fs.exists(absolutePath(input.workdir, confinedEvidence)))) {
+                    reconciliationParts.push(
+                        `evidence reference ${evidenceRef} is missing — attach or correct the evidence path before applying`,
+                    );
+                }
+            } catch {
+                reconciliationParts.push(
+                    `evidence reference ${evidenceRef} escapes the repository — confine it to a repo-root path before applying`,
+                );
+            }
+            const reconciliation = reconciliationParts.join('; ');
             const actionKey = `ir-action-${hash(canonical({ findingKey: proposal.findingKey, targetPath, evidenceRef, hypothesis: proposal.hypothesis })).slice('sha256:'.length, 24)}`;
             if (seenActionKeys.has(actionKey)) continue;
             seenActionKeys.add(actionKey);
@@ -841,6 +869,7 @@ export class ImprovementReviewService {
                 ...(proposal.expectedDelta !== undefined ? { expectedDelta: proposal.expectedDelta } : {}),
                 ...(curatedMeta ? { proposalSource: proposal.source } : {}),
                 ...(failingRunIds.length > 0 ? { failingRunIds } : {}),
+                ...(reconciliation === '' ? {} : { reconciliation }),
             };
             actions.push({ ...action, fingerprint: actionFingerprint(action) });
         }

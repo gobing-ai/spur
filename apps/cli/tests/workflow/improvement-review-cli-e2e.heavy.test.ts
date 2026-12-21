@@ -220,6 +220,60 @@ test('real workflow requires host approval, creates one nonempty meta task, and 
     );
 });
 
+test('1663 AC4 — missing existing target records reconciliation and keeps the new-file task route through approval/retry', async () => {
+    const dir = await seed();
+    await writeFile(
+        join(dir, 'proposals.json'),
+        JSON.stringify([
+            {
+                source: 'custom-audit',
+                findingKey: 'quality:label:new-helper',
+                targetSurface: 'code',
+                targetPath: 'src/new-helper.ts',
+                autonomyTier: 2,
+                hypothesis: 'Add a bounded helper',
+                expectedDelta: { clarity: 'better' },
+                evidenceRef: 'report.md',
+            },
+        ]),
+    );
+    const started = await start(dir);
+    expect(started.finalState).toBe('approval');
+    const frozen = await review(dir);
+    const actions = frozen.actions as Array<Record<string, unknown>>;
+    expect(actions).toHaveLength(1);
+    expect(actions[0]?.route).toBe('task');
+    expect(String(actions[0]?.reconciliation)).toContain('is missing');
+    await writeFile(
+        join(dir, '.spur/run', `${started.runId}-review-approval.json`),
+        JSON.stringify({
+            reviewId: frozen.reviewId,
+            actions: actions.map((action) => ({
+                actionKey: action.actionKey,
+                fingerprint: action.fingerprint,
+                disposition: 'approved',
+            })),
+        }),
+    );
+    const completed = await continueHost(dir, started, 'approval');
+    expect(completed.status).toBe('done');
+    const listed = JSON.parse((await runCli(['task', 'list', '--json'], dir)).stdout) as Array<{ wbs: string }>;
+    expect(listed).toHaveLength(1);
+    const retry = await runCli(
+        [
+            'workflow',
+            'run',
+            'improvement-review.yaml',
+            '--vars',
+            JSON.stringify({ reportPath: 'report.md', source: 'custom-audit', sidecarPath: 'proposals.json' }),
+            '--json',
+        ],
+        dir,
+    );
+    expect(JSON.parse(retry.stdout).status).toBe('done');
+    expect(JSON.parse((await runCli(['task', 'list', '--json'], dir)).stdout)).toHaveLength(1);
+});
+
 test('empty sidecar finishes without a task; missing sidecar pauses with retained report evidence', async () => {
     const empty = await seed();
     await writeFile(join(empty, 'proposals.json'), '[]');

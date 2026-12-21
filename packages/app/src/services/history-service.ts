@@ -46,9 +46,11 @@ import {
     type LadderEntry,
     listAttributionSessions,
     loops,
+    type MessageAccountingRow,
     type MessageRollupRow,
     maintainDatabase,
     materializeWatermarkExclude,
+    messageAccounting,
     messageRollup,
     narrowArtifact,
     openExistingDb,
@@ -971,6 +973,7 @@ export class HistoryService {
         let loopRows: Awaited<ReturnType<typeof loops>>;
         let driftRows: Awaited<ReturnType<typeof drift>>;
         let sourceRows: Awaited<ReturnType<typeof sourceSummary>>;
+        let accountingRows: MessageAccountingRow[];
         let spanRows: Awaited<ReturnType<typeof sessionSpans>>;
         let toolDurRows: Awaited<ReturnType<typeof sessionToolDurations>>;
         let todoRows: Awaited<ReturnType<typeof todoToolCalls>>;
@@ -992,6 +995,8 @@ export class HistoryService {
             driftRows = await drift(db, selector, queryOpts);
             // sourceSummary is import coverage - not watermarked, stays import-faithful.
             sourceRows = await sourceSummary(db, selector);
+            // Task 1660 R4: raw-to-folded reconciliation over the same selector + watermark snapshot.
+            accountingRows = await messageAccounting(db, selector, queryOpts);
             spanRows = await sessionSpans(db, selector, queryOpts);
             toolDurRows = await sessionToolDurations(db, selector, queryOpts);
             todoRows = await todoToolCalls(db, selector, undefined, queryOpts);
@@ -1024,6 +1029,27 @@ export class HistoryService {
         }
 
         const totals = foldTotals(mRows, tRows);
+        // Task 1661 R3: compose the byModel unknown bucket by source from the SAME watermarked /
+        // deduplicated message rollup (no second raw query, no subtraction assumption).
+        const unknownModelRecordsBySource: Record<string, number> = {};
+        for (const row of mRows) {
+            if (row.model === 'unknown') {
+                unknownModelRecordsBySource[row.source] = (unknownModelRecordsBySource[row.source] ?? 0) + row.messages;
+            }
+        }
+        const unknownByModelRecords =
+            foldGrouped(
+                mRows,
+                tRows,
+                (m) => m.model ?? 'unknown',
+                (t) => t.model ?? 'unknown',
+            ).unknown?.records ?? 0;
+        const unknownModelSum = Object.values(unknownModelRecordsBySource).reduce((sum, n) => sum + n, 0);
+        if (unknownModelSum !== unknownByModelRecords) {
+            throw new Error(
+                `unknown model composition failed: per-source sum ${unknownModelSum} != byModel.unknown.records ${unknownByModelRecords}`,
+            );
+        }
         const bySource = foldGrouped(
             mRows,
             tRows,
@@ -1083,6 +1109,28 @@ export class HistoryService {
                 );
             }
         }
+        const messageAccountingEntries = accountingRows.map((row) => ({
+            source: row.source,
+            raw: row.raw,
+            watermarkExcluded: row.watermarkExcluded,
+            requestDedupExcluded: row.requestDedupExcluded,
+            folded: row.folded,
+        }));
+        // Task 1660 R4: the per-source and table-total identity must hold before persisting.
+        for (const row of messageAccountingEntries) {
+            const sum = row.watermarkExcluded + row.requestDedupExcluded + row.folded;
+            if (row.raw !== sum) {
+                throw new Error(
+                    `message accounting identity failed for ${row.source}: raw ${row.raw} != watermark ${row.watermarkExcluded} + dedup ${row.requestDedupExcluded} + folded ${row.folded}`,
+                );
+            }
+        }
+        const foldedMessageTotal = messageAccountingEntries.reduce((sum, row) => sum + row.folded, 0);
+        if (messageAccountingEntries.length > 0 && foldedMessageTotal !== totals.messages) {
+            throw new Error(
+                `message accounting table total failed: folded ${foldedMessageTotal} != analytics messages ${totals.messages}`,
+            );
+        }
         const coverage = buildCoverage(sourceRows, tRows, driftRows, opts.coverageErrors, opts.importCoverage);
         const derived = computeDerived(spanRows, toolDurRows, todoRows);
         const warnings = [
@@ -1109,6 +1157,8 @@ export class HistoryService {
             spurVersion: opts.spurVersion ?? '',
             selector: { ...selector, sources: selector.sources ? [...selector.sources] : null },
             coverage,
+            messageAccounting: messageAccountingEntries,
+            unknownModelRecordsBySource,
             totals,
             bySource,
             byModel,

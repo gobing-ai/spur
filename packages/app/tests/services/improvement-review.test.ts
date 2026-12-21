@@ -71,6 +71,75 @@ describe('ImprovementReviewService', () => {
         expect(await createNodeFileSystem(f.root).exists(prepared.receiptPath)).toBe(true);
     });
 
+    // Task 1663 R2/AC2: missing target/evidence record actionable reconciliation without
+    // rejecting legitimate new-file task-route proposals.
+    test('1663 AC2 — missing existing target and evidence are reconciled; new-file task route preserved', async () => {
+        const f = fixture();
+        const fs = createNodeFileSystem(f.root);
+        await fs.writeFile(
+            join(f.root, f.sidecar),
+            JSON.stringify([
+                {
+                    source: 'history-anatomy',
+                    findingKey: 'workflow:example:wording',
+                    targetSurface: 'skill',
+                    targetPath: 'plugins/sp/skills/example/SKILL.md',
+                    autonomyTier: 3,
+                    hypothesis: 'Clarify wording',
+                    expectedDelta: { clarity: 'better' },
+                    evidenceRef: 'report.md',
+                },
+                {
+                    source: 'history-anatomy',
+                    findingKey: 'performance:cache-waste:new-helper',
+                    targetSurface: 'code',
+                    targetPath: 'src/new-file.ts',
+                    autonomyTier: 2,
+                    hypothesis: 'Add a new bounded helper',
+                    expectedDelta: { clarity: 'better' },
+                    evidenceRef: 'report.md',
+                },
+                {
+                    source: 'history-anatomy',
+                    findingKey: 'coverage:by-model:unknown',
+                    targetSurface: 'code',
+                    targetPath: 'src/new-file.ts',
+                    autonomyTier: 1,
+                    hypothesis: 'Missing evidence action',
+                    expectedDelta: { clarity: 'better' },
+                    evidenceRef: 'missing-evidence.md',
+                },
+                {
+                    source: 'history-anatomy',
+                    findingKey: 'workflow:example:escape',
+                    targetSurface: 'code',
+                    targetPath: 'src/new-file.ts',
+                    autonomyTier: 1,
+                    hypothesis: 'Escaping evidence action',
+                    expectedDelta: { clarity: 'better' },
+                    evidenceRef: '../escape.md',
+                },
+            ]),
+        );
+        const prepared = await f.service.prepare({
+            workdir: f.root,
+            reportPath: f.report,
+            source: 'history-anatomy',
+            sidecarPath: f.sidecar,
+            runId: 'run-reconcile',
+        });
+        const byFinding = new Map(prepared.actions.map((action) => [action.findingKey, action]));
+        const valid = byFinding.get('workflow:example:wording');
+        expect(valid?.reconciliation).toBeUndefined();
+        const missingTarget = byFinding.get('performance:cache-waste:new-helper');
+        expect(missingTarget).toMatchObject({ route: 'task', disposition: 'proposed' });
+        expect(missingTarget?.reconciliation).toContain('is missing');
+        const missingEvidence = byFinding.get('coverage:by-model:unknown');
+        expect(missingEvidence?.reconciliation).toContain('evidence reference missing-evidence.md is missing');
+        const escaping = byFinding.get('workflow:example:escape');
+        expect(escaping?.reconciliation).toContain('escapes the repository');
+    });
+
     test('keeps report findings visible when sidecar is absent or malformed', async () => {
         const f = fixture();
         const absent = await f.service.prepare({

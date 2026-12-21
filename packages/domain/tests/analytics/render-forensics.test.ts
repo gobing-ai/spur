@@ -120,6 +120,88 @@ describe('renderForensics — the 8 derivable sections (R2)', () => {
         expect(out).toContain('recon');
         expect(out).toContain('2.5m');
     });
+
+    // Task 1660 R2/AC2: new artifacts render accounted work shares summing to 1 with the wall
+    // span separately labeled; no exclusive elapsed-time claim is made from aggregate work.
+    test('1660 AC2 — new artifacts render accounted shares and separate wall span', () => {
+        const a = artifact();
+        const d = a.derived;
+        if (d === undefined) throw new Error('derived missing');
+        d.timeDecomposition.excludedMeasuredMs = 10_000;
+        d.timeDecomposition.validSpanExcessMs = 5_000;
+        d.timeDecomposition.spanMs = 300_000;
+        d.bottlenecks = [
+            { label: 'llm', ms: 120_000, share: 0.4, accountedShare: 120 / 390 },
+            { label: 'tool', ms: 180_000, share: 0.6, accountedShare: 180 / 390 },
+            { label: 'idle', ms: 60_000, share: 0.2, accountedShare: 60 / 390 },
+            { label: 'unattributed', ms: 30_000, share: 0.1, accountedShare: 30 / 390 },
+        ];
+        const rendered = renderForensics(a);
+        expect(rendered).toContain('Share of accounted work');
+        expect(rendered).toContain('Accounted work total');
+        expect(rendered).toContain('Wall span (separate)');
+        expect(rendered).toContain('accounting residuals');
+        expect(rendered).not.toContain('Legacy share of wall (nonexclusive) |\n');
+        const accountedShares = [120, 180, 60, 30].map((n) => Math.round((n / 390) * 100));
+        expect(accountedShares.reduce((sum, n) => sum + n, 0)).toBe(100);
+    });
+
+    // Legacy artifacts keep the old field shape and are labeled nonexclusive when components
+    // exceed the wall span.
+    test('1660 AC2 — legacy artifacts label nonexclusive wall shares when components exceed span', () => {
+        const legacy = artifact();
+        const d = legacy.derived;
+        if (d === undefined) throw new Error('derived missing');
+        d.timeDecomposition.spanMs = 10_000;
+        delete d.timeDecomposition.excludedMeasuredMs;
+        delete d.timeDecomposition.validSpanExcessMs;
+        const rendered = renderForensics(legacy);
+        expect(rendered).toContain('Legacy share of wall (nonexclusive)');
+        expect(rendered).toContain('Components exceed wall span');
+        expect(rendered).toContain('Wall clock (span, separate)');
+        expect(rendered).toContain('nonexclusive ratios, not elapsed-time attribution');
+    });
+
+    test('1661 AC3 — unknown model records by source and distinct support denominators render honestly', () => {
+        const a = artifact({
+            unknownModelRecordsBySource: { agy: 1826, claude: 8, deepseek: 20, pi: 3 },
+            stepSupport: [
+                {
+                    source: 'claude',
+                    assistantSteps: 226,
+                    stepsWithUsage: 226,
+                    stepsWithDuration: 112,
+                    stepsWithDerivedDuration: 0,
+                    stepsWithCacheRead: 226,
+                },
+            ],
+        });
+        const rendered = renderForensics(a);
+        expect(rendered).toContain('### Unknown model records by source');
+        expect(rendered).toContain('| agy | 1826 |');
+        expect(rendered).toContain('| deepseek | 20 |');
+        expect(rendered).toContain('| **Total** | **1857** |');
+        expect(rendered).toContain('total equals byModel.unknown.records');
+        expect(rendered).toContain('Assistant steps (raw watermarked)');
+        expect(rendered).toContain(
+            'raw watermarked counts; duration/usage denominators in bySource use the request-deduped',
+        );
+    });
+
+    test('1660 AC4 — message accounting table reconciles raw to folded per source and total', () => {
+        const a = artifact({
+            messageAccounting: [
+                { source: 'agy', raw: 1839, watermarkExcluded: 13, requestDedupExcluded: 0, folded: 1826 },
+                { source: 'claude', raw: 660, watermarkExcluded: 0, requestDedupExcluded: 114, folded: 546 },
+            ],
+        });
+        const rendered = renderForensics(a);
+        expect(rendered).toContain('### Message accounting');
+        expect(rendered).toContain('| agy | 1839 | 13 | 0 | 1826 |');
+        expect(rendered).toContain('| claude | 660 | 0 | 114 | 546 |');
+        expect(rendered).toContain('| **Total** | **2499** | **13** | **114** | **2372** |');
+        expect(rendered).toContain('raw = watermark-excluded + request-dedup-excluded + folded');
+    });
 });
 
 describe('renderForensics — honest unavailability (R5)', () => {

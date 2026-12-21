@@ -118,6 +118,7 @@ export function runCacheCli(argv: string[], deps: HistoryAnatomyCliDeps = {}): c
             const result = core.checkReportStructure(readFileSync(a, 'utf8'), {
                 proposals: readJsonOptional(f.proposals),
                 simMemory: readJsonOptional(f['sim-memory']) as core.SimMemorySnapshot | undefined,
+                repoRoot: deps.cwd ?? process.cwd(),
             });
             const stdout = `${result.ok ? 'PASS' : 'FAIL'}\n${result.problems.map((p) => `- ${p}\n`).join('')}`;
             return { exitCode: result.ok ? 0 : 1, stdout, stderr: '' };

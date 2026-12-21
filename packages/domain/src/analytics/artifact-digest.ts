@@ -50,8 +50,10 @@ export const ARTIFACT_ARRAY_CLASSIFICATION: Readonly<Record<ArtifactArrayKey, 'r
     topSteps: 'ranked',
     // DerivedVariables.bottlenecks — "by ms descending", derived.ts (0554).
     bottlenecks: 'ranked',
-    // Sets (12): order is incidental; sorted for digest stability.
+    // Sets (13): order is incidental; sorted for digest stability.
     coverage: 'set',
+    // MessageAccountingEntry[] per-source reconciliation (task 1660) — digest-stable set.
+    messageAccounting: 'set',
     daily: 'set',
     loops: 'set',
     warnings: 'set',
