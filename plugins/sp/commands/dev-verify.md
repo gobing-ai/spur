@@ -26,7 +26,7 @@ Wraps the **sp:code-verification** skill.
 | `--bdd` | Run BDD scenarios. | off |
 | `--auto` | Skip objective HITL gates. | off |
 | `--force` | Re-run even if already verified. | off |
-| `--next` | Hand off to the next-router on success. | off |
+| `--next` | Advance task and applicable feature lifecycle on final success. | off |
 | `--skip-shippable` | Compatibility alias for --skip-shipable; skip the shippable gate. | off |
 
 For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag-glossary.md).
@@ -39,6 +39,7 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
 
 **Shippable readiness** (feature-level): when `--fix all` and the task has a `feature_id`, the
 skill runs `spur feature check <id> --as done --strict` after the per-task verdict and emits `Shippable: PASS|FAIL|N/A`.
+With `--next`, a final strict PASS also advances the feature to done through the guarded CLI.
 Default **on** with `--fix all`. Opt out only with **`--skip-shippable`** (alias `--skip-shipable`).
 See `sp:code-verification` § Shippable readiness gate.
 
@@ -46,7 +47,14 @@ See `sp:code-verification` § Shippable readiness gate.
 
 - Apply the [inline-default execution-surface contract](../skills/spur-dev/references/cross-cutting.md#inline-default-execution-surface).
 - **Workflow-owned run (D67):** single-task verify and every frozen batch WBS drive `verify-pipeline.yaml` through `sp:spur-dev` (`verify` operation). Omitted/`--agent inline` runs the graph on the host executor (`spur workflow run verify-pipeline.yaml --vars '{"wbs":"<wbs>","executor":"host",…}'` → work item → `spur workflow continue <run-id> --answer-text <receipt>`); `--agent auto` or a named executor launches the same definition as a subprocess (no silent fallback, no recursive dispatch). Flag→var map: `--fix`→`fixPolicy` (`none|blockers-first|all`), `--focus`→`focus`, `--bdd`→`bdd:"true"`, `--force`→`force:"true"`, `--next`→`next:"true"`, `--auto`→`profile:"auto"`, `--skip-shippable`/`--skip-shipable`→`skipShippable:"true"`; selector precedence, scope, scope inventory, terminal/force no-op and JSON output stay with the caller.
-- **Batch (`--all`):** each frozen WBS runs `verify-pipeline.yaml` with `shipMode:"batch-deferred"` (the per-WBS graph never runs the feature check), then the batch coordinator runs **one** strict feature shippability pass after all legs (`spur feature check <id> --as done --strict`) and rolls the per-task rows up through `spur task verifyall-aggregate --from-file <batch-input.json> --json` — NOT-STARTED excluded from the rollup, all-NOT-STARTED → `UNKNOWN`, mixed feature context → `Shippable: N/A`, shippable FAIL forces at least `PARTIAL`.
+- **Batch (`--all`):** each frozen WBS runs `verify-pipeline.yaml` with `shipMode:"batch-deferred"` (the per-WBS graph never runs the feature check), then the batch coordinator runs **one** strict feature shippability pass after all legs (`spur feature check <id> --as done --strict`) and rolls the per-task rows up through `spur task verifyall-aggregate --from-file <batch-input.json> --json` — NOT-STARTED excluded from the ordinary verification rollup, all-NOT-STARTED → `UNKNOWN`, mixed feature context → `Shippable: N/A`, shippable FAIL forces at least `PARTIAL`.
+- **Completion mode:** the explicit combination `--force --focus all --fix all --next`
+  authorizes completing implement-ready selected tasks before verification. Follow
+  [Step 2](../skills/code-verification/SKILL.md#step-2--status-guard) and the
+  [batch procedure](../skills/spur-dev/references/dev-operations.md#3a-verifyall).
+  Consume the workflow's final result, including failed certification or ship outcomes
+  accompanying a canonical task PASS. Continue within the repair bounds until cleared or a
+  concrete blocker remains. Never stop at an intermediate PARTIAL/FAIL.
 - **Review mode stays independent:** `/sp:dev-review` (`sp:code-verification` review mode) and the `task-pipeline.yaml` reviewer path never launch `verify-pipeline.yaml`.
 - **Batch scope (`--all`, task 1390):** `--all` dispatches the former `dev-verify --all` operation —
   `Skill(skill="sp:spur-dev", args="verifyall $ARGUMENTS-without---all")`, whose inner per-task leg is
@@ -62,7 +70,7 @@ See `sp:code-verification` § Shippable readiness gate.
 **Flags:**
 
 `--next` advances only after the **final** per-task verdict and required gate evidence are green.
-The normal `testing → done` transition runs before applicable feature shippability checks; then
+The normal `testing → done` transition runs before applicable feature shippability checks; then advance the feature on strict PASS when applicable and
 hand off to `sp:next-router`. A final PARTIAL/FAIL or a genuine blocker halts progression after the
 selected fix policy has been applied. `--force` re-verifies terminal tasks without reopening them;
 `--auto` skips objective HITL prompts, subject to the existing permission boundaries.

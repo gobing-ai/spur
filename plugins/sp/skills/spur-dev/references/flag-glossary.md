@@ -125,7 +125,10 @@ On success, hand the task back to `sp:next-router`, which resolves the next disp
 with `--next` still set, until the work is done or a gate stops it. The flag is a **chain
 to completion**, not a single step, a mode selector, or a status transition. `/sp:dev-next` (the
 command) runs the next step **once**; `--next` (the flag) makes any command it is passed to **keep
-going**. Neither is renamed.
+going**. Neither is renamed. For dev-verify with `--fix all`, this includes guarded feature
+advancement after final strict shippability PASS (once per batch); `--skip-shippable` opts out.
+The explicit `--force --focus all --fix all --next` combination additionally completes selected
+implement-ready tasks through normal run admission before verifying.
 
 **Redefinition (breaking).** Before this entry (feature H8, task 0399, 2026-07-31) `--next` carried
 four incompatible meanings across seven commands: chain-ish (`dev-verify`, `dev-verify --all`), a
@@ -264,8 +267,8 @@ On `dev-run --all`, PR creation runs **once for the batch** over the `done` subs
 
 **Anchor:** `#flag-force`.
 
-Bypass a specific named guard that would otherwise stop the command (e.g. a shippable check on
-`dev-verify`/or the per-HEAD review dedupe on `dev-pr-review`). Named, not global:
+Bypass a specific named guard that would otherwise stop the command (e.g. the terminal-task re-audit guard on
+`dev-verify` or the per-HEAD review dedupe on `dev-pr-review`). Named, not global:
 the command documentation states which guard is forced. Never bypasses lifecycle status transitions
 or irreversible HITL gates.
 
@@ -275,9 +278,8 @@ or irreversible HITL gates.
 
 **Anchor:** `#flag-feature`.
 
-Scope the operation to all tasks under a feature id (`^[A-Z][1-9]*$`). On feature-advancing
-commands (`dev-wrap --all`) it also advances the feature through legal lifecycle edges with guards
-honored. On `dev-review`, `dev-find --lens conflict`, and `dev-gtd` it takes a comma list (`--feature <id>[,<id>]`) —
+Scope the operation to all tasks under a feature id (`^[A-Z][1-9]*$`). On `dev-verify --all --fix all --next`, the selected single feature advances through legal lifecycle
+edges after final strict PASS with guards honored. On `dev-review`, `dev-find --lens conflict`, and `dev-gtd` it takes a comma list (`--feature <id>[,<id>]`) —
 sugar for the union of the `feature:<id>` sets, resolved once and frozen.
 
 ### `--check <cmd>` — validation command for iterate-and-check loops

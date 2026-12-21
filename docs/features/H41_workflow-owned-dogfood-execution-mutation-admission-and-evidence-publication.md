@@ -2,11 +2,11 @@
 schema_version: 1
 id: "H41"
 name: "Workflow-owned dogfood execution, mutation admission and evidence publication"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-20T18:15:10.552Z"
-updated_at: "2026-12-20T20:43:03.978Z"
+updated_at: "2026-12-21T06:47:33.701Z"
 ---
 
 # H41: Workflow-owned dogfood execution, mutation admission and evidence publication
@@ -96,4 +96,6 @@ Feature: Workflow-owned dogfood execution, mutation admission and evidence publi
 ## History
 
 - 2026-12-20T20:43:03.978Z backlog → active (system)
+- 2026-12-21T06:47:31.487Z active → verifying (system)
+- 2026-12-21T06:47:33.701Z verifying → done (system)
 

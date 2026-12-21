@@ -79,11 +79,12 @@ do not re-derive them.
 | --- | --- | --- |
 | `none` (default) | never — the red gate or non-PASS certification is recorded truthfully | every outcome |
 | `blockers-first` | red gate, blocker rejection / FAIL certification, strict ship failure | PARTIAL (major finding only) |
-| `all` | every actionable FAIL/PARTIAL outcome and strict ship failures | none while progress remains |
+| `all` | every actionable FAIL/PARTIAL outcome, non-PASS minor finding, and in-scope strict ship failure | none while progress remains |
 
 Per-lane caps are `gateRepairCap`, `reviewRepairCap` and `featureRepairCap` (default 2 each,
 incremented on an actual repair entry, never on a receipt replay). A tree + finding/evidence
 fingerprint stops a repeated identical red gate or certification as no-progress instead of spending
 another dispatch; cap exhaustion and no-progress leave the residual in the recorded verdict. A
-certified PASS requires a full-tier PASS receipt for the current tree plus a PASS verdict — a
+canonical PASS with an unresolved minor finding under all retains the canonical verdict but
+blocks lifecycle and reports PARTIAL certification. A certified PASS requires a full-tier PASS receipt for the current tree plus a PASS verdict — a
 light/DEFERRED receipt is evidence only and cannot clear the standalone gate.

@@ -287,6 +287,10 @@ states:
       - kind: shell
         options:
           command: >-
+            R=".spur/run/$__runId-verify"; c=$(cat "$R-cert.status"); if [ "$fixPolicy" = all ] && [ "$c" = PASS ] && jq -e 'any(.checks[]?; .severity == "minor" and .status != "pass")' ".spur/run/$wbs-verdict.json" >/dev/null 2>&1; then printf "PARTIAL\n" > "$R-cert.status"; fi; printf "record\n" > "$R-cert-route.txt"
+      - kind: shell
+        options:
+          command: >-
             R=".spur/run/$__runId-verify"; c=$(cat "$R-cert.status"); r=record; [ "$c" != PASS ] && [ "$(cat "$R-cert-repairable.txt")" = yes ] && r=repair; [ "$r" != repair ] || printf "review\n" > "$R-repair-lane.txt"; printf "%s\n" "$r" > "$R-cert-route.txt"
 
   - id: repair
@@ -308,7 +312,7 @@ states:
       - kind: shell
         options:
           command: >-
-            R=".spur/run/$__runId-verify"; L=$(cat "$R-repair-lane.txt"); f="$R-$L-repair"; n=$(cat "$f" 2>/dev/null); [ -n "$n" ] || n=0; printf "%s" $((n + 1)) > "$f"
+            R=".spur/run/$__runId-verify"; L=$(cat "$R-repair-lane.txt"); [ "$L" != ship ] || L=feature; f="$R-$L-repair"; n=$(cat "$f" 2>/dev/null); [ -n "$n" ] || n=0; printf "%s" $((n + 1)) > "$f"
       - kind: shell
         options:
           command: >-
@@ -322,7 +326,14 @@ states:
           agent: ${vars.agent}
           role: coder
           session: reuse
-          input: /sp:dev-fixall "${vars.qualityGateCmd}" --gate-log .spur/run/${vars.__runId}-verify-repair.log
+          input: >-
+            /sp:dev-fixall "${vars.qualityGateCmd}" --gate-log .spur/run/${vars.__runId}-verify-repair.log
+            Read task ${vars.wbs} and the complete repair artifact. Address every actionable finding
+            selected by ${vars.fixPolicy}, including unmet requirements, AC and review findings even
+            if the quality gate is green. Implement missing in-scope behavior and run targeted checks.
+            Return unresolved findings and concrete blockers; the parent owns re-certification.
+            For ship failures, also inspect the latest run-scoped ship-verify JSON and its declared
+            logPath if present. Preserve task mutation policy, scope and permission guards.
           answerFile: .spur/run/${vars.__runId}-verify-repair-answer.txt
           expectFile: .spur/run/${vars.__runId}-verify-repair-answer.txt
           inputs:
@@ -367,7 +378,11 @@ states:
       - kind: shell
         options:
           command: >-
-            R=".spur/run/$__runId-verify"; r=report; [ "$fixPolicy" = all ] && [ -n "$featureId" ] && [ "$skipShippable" != true ] && [ "$shipMode" = single ] && r=ship; printf "%s\n" "$r" > "$R-record-route.txt"
+            R=".spur/run/$__runId-verify"; r=report; printf "SKIPPED\n" > "$R-ship.status"; [ "$fixPolicy" = all ] && [ -n "$featureId" ] && [ "$skipShippable" != true ] && [ "$shipMode" = single ] && r=ship; printf "%s\n" "$r" > "$R-record-route.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; [ "$(cat "$R-cert.status")" = PASS ] && [ "$(cat "$R-record.status")" = PASS ] && [ "$(cat "$R-done.status")" != FAIL ] || printf "report\n" > "$R-record-route.txt"
 
   - id: ship
     display:
@@ -377,10 +392,10 @@ states:
     description: >
       Evaluate strict feature readiness when `--fix all` runs with a feature context and the
       skip flag is not set (single mode only). A missing/stale feature-verification receipt
-      triggers `spur feature check <id> --verify` once, then the strict check repeats. A ship
+      triggers an independent `spur feature check <id> --verify` once, then the strict check repeats. A ship
       failure preserves the task verdict and blocks completion; in-scope `all` policy may
       repair it within the feature lane cap. `batch-deferred` skips this state — the batch
-      coordinator owns the once-after-all check.
+      coordinator owns the once-after-all check. With next, strict PASS advances the feature through the guarded CLI.
     onEnter:
       - kind: shell
         options:
@@ -393,7 +408,7 @@ states:
       - kind: shell
         options:
           command: >-
-            R=".spur/run/$__runId-verify"; [ "$(cat "$R-ship-applies.txt")" = yes ] || exit 0; grep -q "feature-receipt" "$R-ship.json" 2>/dev/null || exit 0; $spurBin feature check "$featureId" --verify --json > "$R-ship-verify.json" 2>/dev/null; $spurBin feature check "$featureId" --as done --strict --json > "$R-ship.json" 2>/dev/null; echo $? > "$R-ship-rc.txt"
+            R=".spur/run/$__runId-verify"; [ "$(cat "$R-ship-applies.txt")" = yes ] || exit 0; jq -e '([.[].findings[]?] | length > 0 and all(.[]; .code | startswith("L4.feature-receipt-")))' "$R-ship.json" >/dev/null 2>&1 || exit 0; env -u __runId $spurBin feature check "$featureId" --verify --json > "$R-ship-verify.json" 2>/dev/null; $spurBin feature check "$featureId" --as done --strict --json > "$R-ship.json" 2>/dev/null; echo $? > "$R-ship-rc.txt"
       - kind: shell
         options:
           command: >-
@@ -409,7 +424,16 @@ states:
       - kind: shell
         options:
           command: >-
+            R=".spur/run/$__runId-verify"; if jq -e 'any(.[].findings[]?; .code == "L4.verifying-incomplete-tasks")' "$R-ship.json" >/dev/null 2>&1; then printf "no\n" > "$R-ship-repairable.txt"; fi
+      - kind: shell
+        options:
+          command: >-
             R=".spur/run/$__runId-verify"; s=$(cat "$R-ship.status" 2>/dev/null); r=report; [ "$s" = FAIL ] && [ "$(cat "$R-ship-repairable.txt")" = yes ] && r=repair; [ "$r" != repair ] || printf "ship\n" > "$R-repair-lane.txt"; printf "%s\n" "$r" > "$R-ship-route.txt"
+
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; [ "$next" = true ] && [ "$(cat "$R-ship.status")" = PASS ] || exit 0; if $spurBin feature advance "$featureId" --to done --json > "$R-feature-advance.json" 2>&1 && jq -e '.status == "done"' "$R-feature-advance.json" >/dev/null 2>&1; then printf "done\n" > "$R-feature-status.txt"; else printf "FAIL\n" > "$R-ship.status"; printf "report\n" > "$R-ship-route.txt"; fi
 
   - id: report
     display:
@@ -433,7 +457,7 @@ states:
       - kind: shell
         options:
           command: >-
-            R=".spur/run/$__runId-verify"; v=$(jq -r '.verdict // "UNKNOWN"' ".spur/run/$wbs-verdict.json" 2>/dev/null); [ -n "$v" ] || v=UNKNOWN; printf '{"wbs":"%s","runId":"%s","status":"%s","verdict":"%s","ship":"%s"}\n' "$wbs" "$__runId" "$(cat "$R-final.status")" "$v" "$(cut -d: -f2 "$R-report-inputs.txt")" > "$R-result.json"; printf '# Verify report — %s\n- verdict: %s\n- certification: %s\n- ship: %s\n- fixPolicy: %s\n' "$wbs" "$v" "$(cat "$R-cert.status" 2>/dev/null)" "$(cat "$R-ship.status" 2>/dev/null)" "$fixPolicy" > "$R-report.md"
+            R=".spur/run/$__runId-verify"; v=$(jq -r '.verdict // "UNKNOWN"' ".spur/run/$wbs-verdict.json" 2>/dev/null); [ -n "$v" ] || v=UNKNOWN; printf '{"wbs":"%s","runId":"%s","status":"%s","verdict":"%s","ship":"%s","certification":"%s"}\n' "$wbs" "$__runId" "$(cat "$R-final.status")" "$v" "$(cut -d: -f2 "$R-report-inputs.txt")" "$(cat "$R-cert.status" 2>/dev/null)" > "$R-result.json"; printf '# Verify report — %s\n- verdict: %s\n- certification: %s\n- ship: %s\n- fixPolicy: %s\n' "$wbs" "$v" "$(cat "$R-cert.status" 2>/dev/null)" "$(cat "$R-ship.status" 2>/dev/null)" "$fixPolicy" > "$R-report.md"
 
   - id: done
     description: "Terminal — verification cleared and recorded (PASS, ship cleared or skipped)."

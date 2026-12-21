@@ -330,6 +330,7 @@ describe('verify-pipeline routing fixtures (D67 1635 R2)', () => {
             repairCount: string,
             progress: string,
             gate = 'PASS',
+            severity = '',
         ): string => {
             const f = fixture();
             try {
@@ -337,6 +338,11 @@ describe('verify-pipeline routing fixtures (D67 1635 R2)', () => {
                 writeToken(f.dir, `${RUN}-verify-gate.status`, `${gate}\n`);
                 writeToken(f.dir, `${RUN}-verify-review-repair`, repairCount);
                 writeToken(f.dir, `${RUN}-verify-review-progress.status`, `${progress}\n`);
+                writeToken(
+                    f.dir,
+                    `${WBS}-verdict.json`,
+                    JSON.stringify({ checks: severity ? [{ severity, status: 'warn' }] : [] }),
+                );
                 const env = { ...f.env, __runId: RUN, wbs: WBS, fixPolicy, reviewRepairCap: '2' };
                 for (const command of shellsFor('certify', 'cert-repairable')) runShell(f.dir, command, env);
                 for (const command of shellsFor('certify', 'cert-route')) runShell(f.dir, command, env);
@@ -346,6 +352,9 @@ describe('verify-pipeline routing fixtures (D67 1635 R2)', () => {
             }
         };
         expect(route('PASS', 'all', '', 'progress')).toBe('record');
+        expect(route('PASS', 'all', '', 'progress', 'PASS', 'minor')).toBe('repair');
+        expect(route('PASS', 'all', '', 'progress', 'PASS', 'advisory')).toBe('record');
+        expect(route('PASS', 'all', '2', 'progress', 'PASS', 'minor')).toBe('record');
         expect(route('FAIL', 'none', '', 'progress')).toBe('record');
         expect(route('FAIL', 'all', '', 'progress')).toBe('repair');
         expect(route('FAIL', 'all', '2', 'progress')).toBe('record');
@@ -355,8 +364,29 @@ describe('verify-pipeline routing fixtures (D67 1635 R2)', () => {
         expect(route('FAIL', 'all', '', 'progress', 'FAIL')).toBe('record');
     });
 
+    test('ship repair increments the same counter consulted by the cap', () => {
+        const f = fixture();
+        try {
+            writeToken(f.dir, `${RUN}-verify-repair-lane.txt`, 'ship');
+            writeToken(f.dir, `${RUN}-verify-feature-repair`, '1');
+            const env = { ...f.env, __runId: RUN, fixPolicy: 'all', featureRepairCap: '2' };
+            for (const command of shellsFor('repair', 'n=$(cat')) runShell(f.dir, command, env);
+            expect(readToken(f.dir, `${RUN}-verify-feature-repair`)).toBe('2');
+            writeToken(f.dir, `${RUN}-verify-ship-progress.status`, 'progress');
+            for (const command of shellsFor('ship', 'n=$(cat')) runShell(f.dir, command, env);
+            expect(readToken(f.dir, `${RUN}-verify-ship-repairable.txt`)).toBe('no');
+        } finally {
+            f.dispose();
+        }
+    });
+
     test('record route: strict ship applies only for fixPolicy=all + feature + single mode', () => {
-        const route = (vars: Record<string, string>): string => resolveRoute('record', vars, () => {});
+        const route = (vars: Record<string, string>): string =>
+            resolveRoute('record', vars, (dir) => {
+                writeToken(dir, `${RUN}-verify-cert.status`, 'PASS');
+                writeToken(dir, `${RUN}-verify-record.status`, 'PASS');
+                writeToken(dir, `${RUN}-verify-done.status`, 'PASS');
+            });
         expect(route({ fixPolicy: 'all', featureId: 'D67', skipShippable: '', shipMode: 'single' })).toBe('ship');
         expect(route({ fixPolicy: 'all', featureId: 'D67', skipShippable: 'true', shipMode: 'single' })).toBe('report');
         expect(route({ fixPolicy: 'all', featureId: 'D67', skipShippable: '', shipMode: 'batch-deferred' })).toBe(
@@ -364,6 +394,63 @@ describe('verify-pipeline routing fixtures (D67 1635 R2)', () => {
         );
         expect(route({ fixPolicy: 'none', featureId: 'D67', skipShippable: '', shipMode: 'single' })).toBe('report');
         expect(route({ fixPolicy: 'all', featureId: '', skipShippable: '', shipMode: 'single' })).toBe('report');
+    });
+
+    test('feature receipt refresh is independent and waits for non-receipt blockers', () => {
+        const f = fixture();
+        try {
+            const fake = join(f.dir, 'fake-spur');
+            writeFileSync(
+                fake,
+                `#!/bin/sh\nprintf '%s:%s\\n' "$*" "\${__runId:-independent}" >> calls\nprintf '[]\\n'\n`,
+                { mode: 0o755 },
+            );
+            const env = { ...f.env, __runId: RUN, spurBin: fake, featureId: 'D67' };
+            const command = shellsFor('ship', 'feature check "$featureId" --verify')[0];
+            if (!command) throw new Error('missing feature receipt refresh action');
+            writeToken(f.dir, `${RUN}-verify-ship-applies.txt`, 'yes');
+            const stale = { code: 'L4.feature-receipt-stale' };
+            writeToken(
+                f.dir,
+                `${RUN}-verify-ship.json`,
+                JSON.stringify([{ findings: [stale, { code: 'L4.verifying-incomplete-tasks' }] }]),
+            );
+            runShell(f.dir, command, env);
+            writeToken(f.dir, `${RUN}-verify-ship.json`, JSON.stringify([{ findings: [stale] }]));
+            runShell(f.dir, command, env);
+            expect(readFileSync(join(f.dir, 'calls'), 'utf8')).toContain(
+                'feature check D67 --verify --json:independent',
+            );
+        } finally {
+            f.dispose();
+        }
+    });
+
+    test('feature advancement requires next and strict ship PASS', () => {
+        const f = fixture();
+        try {
+            const fake = join(f.dir, 'fake-spur');
+            writeFileSync(fake, `#!/bin/sh\nprintf "%s\\n" "$*" >> calls\nprintf '{"status":"done"}\\n'\n`, {
+                mode: 0o755,
+            });
+            const env = { ...f.env, __runId: RUN, spurBin: fake, featureId: 'D67', next: 'true' };
+            const commands = shellsFor('ship', 'feature advance');
+            expect(commands).toHaveLength(1);
+            const command = commands[0];
+            if (!command) throw new Error('missing feature advance action');
+            writeToken(f.dir, `${RUN}-verify-ship.status`, 'FAIL');
+            runShell(f.dir, command, env);
+            writeToken(f.dir, `${RUN}-verify-ship.status`, 'PASS');
+            runShell(f.dir, command, { ...env, next: '' });
+            runShell(f.dir, command, env);
+            expect(readFileSync(join(f.dir, 'calls'), 'utf8').trim()).toBe('feature advance D67 --to done --json');
+            writeFileSync(fake, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+            runShell(f.dir, command, env);
+            expect(readToken(f.dir, `${RUN}-verify-ship.status`)).toBe('FAIL');
+            expect(readToken(f.dir, `${RUN}-verify-ship-route.txt`)).toBe('report');
+        } finally {
+            f.dispose();
+        }
     });
 
     test('report terminal: done only on certified PASS with ship PASS/SKIPPED', () => {

@@ -102,8 +102,18 @@ Flags: `--agent <inline|auto|name>` (execution surface — inline default, with 
 
 If the task status is terminal (`done`, `cancelled`) **and** `--force` is not set, log the skip and
 exit 0 (a deliberate non-error skip — re-verifying a `done` task without intent wastes tokens). With
-`--force`, proceed regardless. (Under the pipeline the task is at `wip`/`testing`, so the guard is a
+`--force`, terminal re-audits proceed without reopening. (Under the pipeline the task is at `wip`/`testing`, so the guard is a
 no-op there; `--force` matters for re-auditing completed tasks.)
+
+**Completion mode (explicit `--force --focus all --fix all --next`).** If a selected task is
+`todo`, run `spur task preflight <wbs> --operation run --json`. Only a runnable admission
+authorizes implementation. Use the existing guarded full task pipeline (`/sp:dev-run <wbs>`,
+preserving the requested execution surface and auto profile, without wrap/commit flags).
+Then re-read the task and run standalone verification with the original flags, including
+`--force`. If the implementation failed, apply the authorized repair policy to the actual
+implemented state; never attempt verify admission on an unstarted task. Backlog, dependency,
+permission, or structural blockers remain explicit residuals. Do not reopen terminal tasks,
+create new tasks, or expand the frozen scope. Ordinary verify retains its status guard.
 
 ### Step 3 — Establish the change scope
 
@@ -464,7 +474,12 @@ gate is **active**, evaluate feature AC satisfaction via the existing CLI.
      batch summaries. Single verify: keep the per-task `Verdict: PASS|…` line, but always print
      `Shippable: FAIL` — do not present the session as feature-ready; if `--next` is set, state that
      feature ship is still blocked.
-   - **PASS shippable:** print `Shippable: PASS`; per-task verdicts unchanged.
+   - **PASS shippable:** print `Shippable: PASS`; per-task verdicts unchanged. With `--next`,
+     after all selected task runs completed successfully and all linked tasks are done/cancelled,
+     execute `spur feature advance <featureId> --to done --json`. Require exit zero and returned
+     `status: done`; report the observed feature status and any guard refusal. For a single
+     workflow-owned run the ship state performs this hop; the batch coordinator performs it once.
+     No advance with mixed feature context, skipped shippability, or a residual task failure.
    - **N/A / skipped:** print `Shippable: N/A …` or `Shippable: SKIPPED (--skip-shippable)`.
 
 **`--fix all` repairs** actionable gate findings, verdict id mismatches and in-task Testing gaps
@@ -484,7 +499,10 @@ Show the per-task verdict, per-requirement table, gate outcome (cleared/blocked)
 verdict; for a direct `/sp:dev-verify` invocation the full report is the operator's summary.
 With `--next`, invoke the router only after the final verdict, required gates and applicable
 shippability have cleared; report an actual residual blocker after the authorized recovery, not
-the first preliminary failure.
+the first preliminary failure. Read the run-scoped result: `status: failed` is a residual
+even if the canonical task verdict is PASS (for example an unresolved minor finding under
+`--fix all` or feature advancement refusal). Include the certification and ship status in the
+summary and do not route onward.
 
 **`--next` on a terminal task (no-op surfacing).** The transition cannot fire; the verify report
 line MUST state the no-op itself (e.g. `--next: no-op - task already terminal (<status>)`). The CLI
