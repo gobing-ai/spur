@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A861"
 name: "Per-noun status verbs for remaining CLI nouns"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-19T00:58:38.685Z"
-updated_at: "2026-12-20T01:03:58.520Z"
+updated_at: "2026-12-21T18:40:57.737Z"
 ---
 
 # A861: Per-noun status verbs for remaining CLI nouns
@@ -67,4 +67,6 @@ Feature: Per-noun status verbs for remaining CLI nouns
 
 - 2026-12-20T00:19:30.250Z backlog → active (system)
 - 2026-12-20T01:03:58.520Z moved O → A861 (system)
+- 2026-12-21T18:40:56.332Z active → verifying (system)
+- 2026-12-21T18:40:57.737Z verifying → done (system)
 

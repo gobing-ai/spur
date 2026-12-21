@@ -4,7 +4,7 @@ name: Per-noun status collectors and dedicated Settings status cards
 status: done
 template: feature-impl
 created_at: 2026-12-19T07:41:03.914Z
-updated_at: "2026-12-20T01:42:21.141Z"
+updated_at: "2026-12-21T18:28:59.043Z"
 feature_id: A861
 
 priority: P2
@@ -182,7 +182,7 @@ Functional review: AC1–AC4 met for task scope. CLI and Board share one typed a
 
 ### References
 
-- Feature: O
+- Feature: A861 (formerly O)
 
 ### History
 

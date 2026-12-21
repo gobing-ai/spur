@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A86"
 name: "Board Settings tabview refactor: General, Status, Config, Decisions tabs over shared readiness collectors"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-19T00:58:31.490Z"
-updated_at: "2026-12-20T01:09:50.736Z"
+updated_at: "2026-12-21T18:41:02.167Z"
 ---
 
 # A86: Board Settings tabview refactor: General, Status, Config, Decisions tabs over shared readiness collectors
@@ -191,4 +191,6 @@ First-round operator feedback (2026-12-18) supersedes the original UI-specific e
 ## History
 
 - 2026-12-19T02:44:45.533Z backlog → active (system)
+- 2026-12-21T18:41:00.849Z active → verifying (system)
+- 2026-12-21T18:41:02.167Z verifying → done (system)
 

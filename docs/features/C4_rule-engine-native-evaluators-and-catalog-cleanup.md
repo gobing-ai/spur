@@ -2,11 +2,11 @@
 schema_version: 1
 id: "C4"
 name: "Rule engine native evaluators and catalog cleanup"
-status: verifying
+status: done
 priority: P1
 tags: []
 created_at: "2026-12-17T23:10:28.648Z"
-updated_at: "2026-12-18T00:23:02.874Z"
+updated_at: "2026-12-21T18:41:04.672Z"
 ---
 
 # C4: Rule engine native evaluators and catalog cleanup
@@ -79,8 +79,11 @@ Feature: Rule engine native evaluators and catalog cleanup
 
 ## Notes
 
+Completion scope decision (2026-12-21): task 1612 and the syntax-level AST/import migration scenario are cancelled. The original goal, scope and scenario remain as historical traceability. Tasks 1610 and 1611 own the delivered native evaluators, single coverage-certification pass and disabled-rule removal. The existing regex rules remain in service. Reconsider migration only when the upstream rule engine supports type-only import exemptions, richer AST constraints and TS/TSX matching, and Linux CI can reliably invoke ast-grep. The installed 0.9.7 evaluator still invokes single-language sg run --pattern; CI provisions ripgrep. See task 1612's refinement for the cancellation rationale.
+
 ## History
 
 - 2026-12-18T00:06:46.647Z backlog → active (system)
 - 2026-12-18T00:23:02.874Z active → verifying (system)
+- 2026-12-21T18:41:04.672Z verifying → done (system)
 
