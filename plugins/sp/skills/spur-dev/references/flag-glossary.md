@@ -287,7 +287,11 @@ sugar for the union of the `feature:<id>` sets, resolved once and frozen.
 **Anchor:** `#flag-check`.
 
 Verification command a command iterates against (`dev-simplify`, `dev-refactor`, `dev-gitmsg`). The command
-establishes a baseline with it before the first change and re-runs it after each change.
+establishes a baseline with it before the first change and re-runs it after each change. On the
+refactor workflow, one trusted baseline runs even for report-only and one independent trusted check
+runs per applied finding; a finding's descriptive `verify` text is never executed. When `--check` is
+omitted, the refactor wrapper passes the bound configured project-gate literal as `checkCommand`;
+an unbound gate stops at resolve with `trusted-check-missing` (never a guessed command).
 `dev-gitmsg` uses it as a one-shot opt-in pre-commit gate: run once, non-zero commits nothing, no
 fix loop. A command without `--check` in its contract runs no gate.
 
@@ -469,7 +473,12 @@ Remediation policy on verify-family commands (`dev-verify`), the refactor
 coordinator (`dev-refactor`) and the session review (`dev-review-session`):
 `none|blockers-first|all`. `none` reports findings without fixing; `blockers-first` fixes only P1/P2;
 `all` fixes actionable findings and required gate failures in the authorized scope before the final
-verdict. On `dev-review-session` the vocabulary is `none|auto|all`: `none`
+verdict. On the refactor workflow: a green `none` run writes both artifacts and applies nothing (one
+trusted baseline check still runs; a red baseline writes the report only); `blockers-first` applies
+P1/P2 `auto` findings; `all` applies every
+`auto` finding, then queues every `confirm` finding for an explicit host approval bound to the
+sealed plan; `cutting`/`breaking`/`confirm` never apply without that approval (headless defers) and
+`suggest` never applies. On `dev-review-session` the vocabulary is `none|auto|all`: `none`
 report-only, `auto` the `--triage` behavior (inline direct fixes, the rest filed as tasks), `all`
 fixes every actionable finding inline and files no task. Deprecated on `dev-review` (routes to
 `dev-verify --fix`).

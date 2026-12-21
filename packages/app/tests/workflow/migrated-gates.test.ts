@@ -71,14 +71,32 @@ describe('migrated operator gates (1241 R2)', () => {
     });
 
     test('no shipped workflow leaves an operator gate on mode: never', async () => {
+        // D97 1652/1654: refactor-pipeline is the documented exception (workflow-owned-refactor.md
+        // §3; dev-refactor-command.md §7): its objective scope/batch gates and its taste approval
+        // gate deliberately declare decision: {mode: never} so no profile binding can auto-answer
+        // or auto-authorize a refactoring apply. Every other shipped workflow keeps the 1241 R2
+        // invariant; the exception itself is asserted below (unpaused gates, mode never).
+        const EXPLICIT_NEVER = new Set(['refactor-pipeline.yaml']);
         const offenders: string[] = [];
         for (const file of readdirSync(WORKFLOWS_DIR).filter((entry) => entry.endsWith('.yaml'))) {
+            if (EXPLICIT_NEVER.has(file)) continue;
             for (const site of gateSites(await load(file))) {
                 const parsed = parseDecisionConfig(site.options, '__hitlAnswer', 'confirm');
                 if (parsed.ok && parsed.config.mode === 'never') offenders.push(`${file}:${site.stateId}`);
             }
         }
         expect(offenders).toEqual([]);
+        const refactorSites = gateSites(await load('refactor-pipeline.yaml'));
+        expect(refactorSites.map((site) => site.stateId)).toEqual(['confirm-scope', 'confirm-batch', 'approve']);
+        for (const site of refactorSites) {
+            const parsed = parseDecisionConfig(site.options, '__hitlAnswer', 'confirm');
+            expect({
+                state: site.stateId,
+                ok: parsed.ok,
+                mode: parsed.ok ? parsed.config.mode : null,
+                paused: site.paused,
+            }).toEqual({ state: site.stateId, ok: true, mode: 'never', paused: false });
+        }
     });
 
     // Today's headless responder answered every confirm with `no`; the gates keep that routing

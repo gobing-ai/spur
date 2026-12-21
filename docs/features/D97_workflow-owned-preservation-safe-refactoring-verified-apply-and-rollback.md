@@ -2,11 +2,11 @@
 schema_version: 1
 id: "D97"
 name: "Workflow-owned preservation-safe refactoring, verified apply and rollback"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-20T18:16:55.766Z"
-updated_at: "2026-12-20T19:22:13.400Z"
+updated_at: "2026-12-20T22:54:10.588Z"
 ---
 
 # D97: Workflow-owned preservation-safe refactoring, verified apply and rollback
@@ -79,10 +79,13 @@ Feature: Workflow-owned preservation-safe refactoring, verified apply and rollba
 | 1654 | Certify preservation guarantees and refactor workflow performance | todo |
 | 1652 | Compose refactor workflow for guarded apply, check and rollback | todo |
 | 1653 | Refine dev-refactor command and focused taste-lens/repair skills | todo |
-| 1650 | Freeze refactor baseline, lens and preservation contracts | todo |
+| 1650 | Freeze refactor baseline, lens and preservation contracts | testing |
 | 1651 | Implement deterministic refactor finding validation and preservation guards | todo |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-20T22:54:10.588Z backlog → active (system)
+

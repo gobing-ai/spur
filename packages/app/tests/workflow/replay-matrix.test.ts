@@ -73,6 +73,11 @@ const MATRIX: Record<string, StateMatrixRow> = {
     // D67 1635: preflight re-derives the deterministic admission and re-initialises the run-scoped
     // counters/fingerprints (never the corpus); no state declares rerun-enter or an in-graph pause.
     'verify-pipeline': { resumeRerunStates: [], pauseGates: [], entryClass: 'repeatable' },
+    // D97 1652/1654: resolve freezes scope/focus/trusted check into a fresh run ledger; mid-run
+    // guarded mutations reconcile from apply/rollback intent readback and cached receipts (never
+    // replay), so interrupted entry must not replay over a partial ledger. No state declares
+    // resumeRerun or pause.
+    'refactor-pipeline': { resumeRerunStates: [], pauseGates: [], entryClass: 'reconciliation-required' },
 };
 
 interface CanonicalDoc {

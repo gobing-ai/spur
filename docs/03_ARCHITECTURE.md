@@ -2,7 +2,7 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.100.0
+version: 1.101.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
 updated_at: 2026-12-20
@@ -248,9 +248,11 @@ configuration — adding one edits YAML, not code. Flags and surface: `04 §1.1`
 
 ## 6. Workflows (`ts-dual-workflow-engine`, `spur workflow`)
 
-**Standalone verification workflow (D67, shipped).** `verify-pipeline.yaml` drives standalone verification through the existing host/subprocess interpreter (`preflight → gate → review → certify → repair → record → ship → report → done|failed`), sharing evidence certification and quality gate operations with the task pipeline; `/sp:dev-verify` and each verifyall leg route through it, the batch coordinator owns the once-after-all strict feature check. See [workflow-owned verification](design/workflow-owned-verification.md) and [adoption evidence](../reports/d67-verification-adoption.md).
+**Standalone verification workflow (D67, shipped).** `verify-pipeline.yaml` drives standalone verification through the existing host/subprocess interpreter (`preflight → gate → review → certify → repair → record → ship → report → done|failed`), sharing evidence certification and quality gate operations with the task pipeline; `/sp:dev-verify` and each verifyall leg route through it, the batch coordinator owns the once-after-all strict feature check. See [workflow-owned verification](design/workflow-owned-verification.md) and [adoption evidence](reports/d67-verification-adoption.md).
 
-**Planned follow-on workflows.** Apply the same interpreter and shared gate/evidence mechanisms to [standalone remediation (D68)](design/workflow-owned-fixall.md), [dogfood execution (H41)](design/workflow-owned-dogfood.md), [CI repair (D69)](design/workflow-owned-fixgha.md) and [preservation-safe refactoring (D97)](design/workflow-owned-refactor.md). Each freezes a legacy baseline before migration; semantic skills own diagnosis and scoped changes, while workflows own gate decisions, retries, receipts and recovery.
+**Workflow-owned preservation-safe refactoring (D97, shipped 1651–1653).** `refactor-pipeline.yaml` drives `/sp:dev-refactor` through the host/subprocess interpreter (`resolve → baseline → analyze → validate → confirm-scope/confirm-batch → select → prepare-patch → seal → approve/defer → apply → check → rollback → record → next → report → done|failed|blocked`), with host guards in `packages/app/src/services/refactor-run.ts` over the deterministic validator/policy/sealed-plan contract in `services/refactor-findings.ts`; the command supplies semantic `analyze` and `prepare-patch` work items, model `verify` text is never executed, and apply/check/rollback own exact sealed edits and receipts. See [workflow-owned refactoring](design/workflow-owned-refactor.md), [baseline](reports/workflow-owned-refactor-baseline.md) and [adoption evidence](reports/workflow-owned-refactor-adoption.md).
+
+**Planned follow-on workflows.** Apply the same interpreter and shared gate/evidence mechanisms to [standalone remediation (D68)](design/workflow-owned-fixall.md), [dogfood execution (H41)](design/workflow-owned-dogfood.md) and [CI repair (D69)](design/workflow-owned-fixgha.md). Each freezes a legacy baseline before migration; semantic skills own diagnosis and scoped changes, while workflows own gate decisions, retries, receipts and recovery.
 
 **Planned external workflow measurements (I68 / ADR-159; not implemented).** The measured loop
 will pause on an immutable request; an explicit top-level comparator will publish a bound receipt.

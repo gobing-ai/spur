@@ -3,8 +3,8 @@ kind: design
 title: "Design — `/sp:dev-refactor` lens-routed refactoring with a preservation contract"
 status: implemented
 created_at: 2026-09-17
-updated_at: 2026-09-26
-related: [H13, "0883", "0884", "0885", "0886"]
+updated_at: 2026-12-20
+related: [H13, D97, D67, D65, D66, "0883", "0884", "0885", "0886", "1653"]
 tags: [contract, H13, plugin]
 ---
 
@@ -15,7 +15,10 @@ Decision: no new ADR — composes ADR-028 (spine dispatches competencies), ADR-0
 wrappers), ADR-054 (spine vs facade ownership).  
 Working evidence: [`2026-09-17-dev-refactor-brainstorm.md`](../plans/2026-09-17-dev-refactor-brainstorm.md)
 (skill review G1–G9, approach comparison).  
-Status: built — command, coordinator skill, taste-lens contracts, and surface bookkeeping landed in H13 (tasks 0883–0885).
+Status: built — command, coordinator skill, taste-lens contracts, and surface bookkeeping landed in H13 (tasks 0883–0885). Workflow-owned activation landed in D97 (task 1653): the thin command routes
+through `refactor-pipeline.yaml`; the coordinator skill supplies the semantic `analyze` and
+`prepare-patch` work items; the workflow owns deterministic validation, gates, approval, guarded
+apply/check/rollback and the report. Workflow contract: [workflow-owned-refactor.md](workflow-owned-refactor.md).
 
 ## 1. Problem
 
@@ -28,23 +31,25 @@ generic. There is no safe "refactor this path and keep every feature" entry poin
 
 ## 2. Chosen approach
 
-**Thin command → new coordinator skill `sp:code-refactoring` → four lens skills.** The coordinator
-owns everything a cheaper model must get right mechanically (routing, schema, severity, preservation,
-apply loop, HITL); the lenses keep their principles and gain a short `## Spur contract`. Rejected:
-logic in the command body (breaks ADR-032 / `validate-commands.ts`), extending `sp:code-improvement`
-(review-only inside `dev-review`; `super-reviewer` never edits).
+**Thin command → `refactor-pipeline.yaml` → semantic work items supplied by `sp:code-refactoring` and the four lens skills (D97).** The workflow owns everything deterministic (frozen scope/focus, one trusted baseline check, finding validation/merge/ranking, objective and taste gates, sealed approval, guarded apply, independent trusted check, verified own-hunk rollback and report). The coordinator supplies only the semantic `analyze` and `prepare-patch` work items, and each lens keeps its principles and native output with a short `## Spur contract`. Rejected: logic in the command body (breaks ADR-032 / `validate-commands.ts`); prose-only gating (D97 pre-migration baseline); extending `sp:code-improvement` (review-only inside `dev-review`; `super-reviewer` never edits).
 
 ```text
 /sp:dev-refactor [<description>] [--scope <path>] [--focus …] [--fix …] [--check <cmd>] [--agent …] [--auto]
-  └─ Skill(sp:code-refactoring)
-       ├─ 0 resolve   scope path, focus set (auto → focus-detection), baseline check
-       ├─ 1 analyze   dispatch each lens skill → native findings → map to refactor-finding schema
-       ├─ 2 merge     dedupe by (file, span, rung); rank P1→P4; classify preservation
-       ├─ 3 gate      objective: confirm scope/focus, confirm apply batch   (--auto skips)
-       │              taste:     every cutting/breaking finding              (never skipped)
-       ├─ 4 apply     --fix policy → one finding at a time → --check → revert on regression
-       └─ 5 report    .spur/run/<run-id>-refactor-findings.json + -refactor-report.md
+  └─ refactor-pipeline.yaml (host executor by default; --agent auto|name is the subprocess runner)
+       ├─ resolve     frozen scope, focus set/order, trusted check identity, run vars
+       ├─ baseline    one trusted check even for report-only; red = hard stop, no repair
+       ├─ analyze     host work item: lenses → native findings + preserved-behavior inventory → schema array
+       ├─ validate    deterministic schema/anchor/scope/staleness validation, merge, rank, frozen cursor
+       ├─ confirm-scope/confirm-batch   objective host gates (skipped by --auto or headless)
+       ├─ select/seal   one finding at a time; prepare-patch scratch proposal → sealed plan digest
+       ├─ approve|defer  explicit host taste yes bound to the sealed plan; headless defers
+       ├─ apply/check/rollback/record/next   guarded exact apply; one independent check; verified own-hunk rollback + restored recheck
+       └─ report      .spur/run/<run-id>-refactor-findings.json + -refactor-report.md + ledger/receipts
 ```
+
+The workflow's deterministic host service is `packages/app/src/services/refactor-run.ts`; the
+validator/policy/sealed-plan contract is `packages/app/src/services/refactor-findings.ts` (tasks
+1651–1652).
 
 ## 3. Command surface
 
@@ -58,12 +63,26 @@ product; applies are mechanical and run in the same session), `allowed-tools: ["
 | `--scope <path>` | Path bound; no edit may land outside it. Glossary `#flag-scope`. | working tree (recent changes) |
 | `--focus <api\|architect\|tests\|ui\|auto>` | Lens set; comma list allowed (`api,tests`). Glossary `#flag-focus`. | `auto` |
 | `--fix <none\|blockers-first\|all>` | Apply policy; `blockers-first` = P1/P2. Glossary `#flag-fix`. | `none` |
-| `--check <cmd>` | Verification command for baseline and per-fix checks. | project gate (`bun run spur-check` when present) |
+| `--check <cmd>` | Trusted verification command for the baseline and per-finding checks. | configured project gate (wrapper passes its bound literal; unbound stops `trusted-check-missing`) |
 | `--agent <inline\|auto\|name>` | Execution surface; inline is this session. Glossary `#flag-agent`. | `inline` |
 | `--auto` | Skip objective gates only. Glossary `#flag-auto`. | off |
 
 Positional and `--scope` follow the family convention (H8 flag normalization); operator-approved
-2026-09-17 over `[<scope>] --target <path>`.
+2026-09-17 over `[<scope>] --target <path>`. No new public flag or verb (D97).
+
+**Execution surface and vars (D97).** Omitted/`--agent inline` runs `refactor-pipeline.yaml` on the
+host executor (`executor: host`, interactive work items performed by the invoking session through
+`spur workflow run` → work item → `spur workflow continue --answer-text <receipt>`); `--agent auto`
+or a named executor runs the same definition as a subprocess (no `executor` var, headless mode). Flag
+→ var map: positional description → `description`; `--scope` → `scope` (empty = canonical recent
+changed paths relative HEAD; empty resolved scope errors without widening); `--focus` → `focus`
+(`auto`, single lens, comma list in operator order); `--fix` → `fixPolicy`; `--check` →
+`checkCommand` (trusted literal argv; explicit command verbatim, omitted = the wrapper passes the
+bound project-gate literal — configured `qualityGateCmd`, or source-local `spur self exec check` when
+that gate is bound; an unbound gate passes nothing and resolve stops `trusted-check-missing`, never a
+guessed command or a model `verify`); `--auto` → `auto: "true"` (skips objective gates only; taste
+still pauses interactively and defers headless); `--agent` selects host interactive vs subprocess
+headless. `<run-id>` is the enclosing workflow run id.
 
 ## 4. Shared finding schema (`references/refactor-finding.schema.json`)
 
@@ -80,11 +99,13 @@ One JSON object per finding; the findings artifact is a bare array.
 | `preservation` | enum | `preserving` (behavior identical) · `cutting` (a user-visible feature/test/endpoint/control is removed) · `breaking` (contract or behavior changes for a consumer) |
 | `fix_eligibility` | enum | `auto` (mechanical, behavior-preserving, checkable) · `confirm` (needs an operator answer) · `suggest` (report only) |
 | `proposal` | string | what to change, imperative |
-| `verify` | string | command or check that proves the fix (defaults to `--check`) |
-| `status` | enum | `open` `applied` `reverted` `deferred` `rejected` |
+| `verify` | string | descriptive check text only; never executed and never the trusted check (the trusted check is operator/project `--check`) |
+| `status` | enum | `open` `applied` `reverted` `deferred` `rejected` — model proposals enter `open`; host receipts own the rest |
 
-Structural check (no new dependency): a documented `bun -e` snippet in `finding-schema.md` asserts
-required keys and enum membership; the coordinator runs it before writing the report.
+Structural check: the host deterministic validator (`packages/app/src/services/refactor-findings.ts`)
+is authoritative for schema, IDs, anchors/scope/staleness, merge, ranking and eligibility before any
+mutation. The documented `bun -e` snippet in `finding-schema.md` is legacy diagnostic reference
+only; a failed validation is a hard stop that reports the failure and applies nothing.
 
 ## 5. Severity map (lens-native → P1–P4)
 
@@ -110,12 +131,16 @@ Rule: a `cutting` or `breaking` finding is never below P2 and never `fix_eligibi
 | Change a contract or observable behavior | api breaking, A5–A7 seam moves | breaking | `confirm` (or `suggest` when multi-task) |
 | Architectural migration plan | A6–A7, ADR candidates | — | `suggest` |
 
-Apply loop (mirrors `dev-simplify`): baseline `--check` must be green before any edit; apply one
-finding; run `--check`; on failure revert that finding by reverse-applying its own hunks (never a
-file-level `git checkout --` — a later finding may share the file with an earlier applied finding),
-mark `reverted`, continue. Tests are never deleted or weakened by an
-`auto` fix. `--fix blockers-first` applies P1/P2 with `auto`; `--fix all` applies every `auto`
-finding and queues every `confirm` finding for the taste gate.
+Workflow-owned apply loop (D97): one trusted baseline `--check` must be green before any edit
+(including report-only); the host applies one validated finding at a time from its sealed exact plan,
+runs one independent trusted `--check` after it, and on failure reverses only that finding's exact
+owned edit back to the sealed preimage, verifies restored bytes/mode/index/tree and re-runs the
+trusted check on the restored tree before marking `reverted` (never a file-level `git checkout --`,
+reset or `--hard`; never reverts another finding's work; pre-existing staged/unstaged edits are
+preserved and the index stays byte-identical). Unknown drift or an interrupted mutation holds as
+`blocked` with residual kept and status truthful. Tests are never deleted or weakened by an `auto`
+fix. `--fix blockers-first` applies P1/P2 with `auto`; `--fix all` applies every `auto` finding and
+queues every `confirm` finding for the host taste gate; `suggest` never applies.
 
 ## 7. HITL matrix
 
@@ -123,12 +148,20 @@ finding and queues every `confirm` finding for the taste gate.
 | --- | --- | --- | --- |
 | Confirm resolved scope + lens set | objective | skipped | skipped |
 | Confirm apply batch of `auto` findings | objective | skipped | skipped |
-| Each `cutting` / `breaking` finding | taste | **pauses** | deferred: `status: deferred`, listed as SUGGEST in the report |
+| Each `cutting` / `breaking` / `confirm` finding | taste | **pauses** | deferred: `status: deferred`, listed as SUGGEST in the report |
 | Baseline check red | hard stop | stop, report | stop, report |
+
+Every gate is a host `hitl.confirm` with `decision: {mode: never}` (no profile binding auto-resolves
+taste); the taste prompt/answer binds the exact sealed plan digest, patch digest, scope, trusted
+check identity and current tree proof. `--auto` skips the two objective gates only, so an interactive
+`--auto` run still reaches the taste gate and requires an explicit host yes; a declined interactive
+answer marks the finding `rejected`; a deferred headless taste finding is never applied and appears
+as SUGGEST in the report.
 
 ## 8. Focus auto-detection (`references/focus-detection.md`)
 
-Deterministic, first match per file, union across files; report the set before running lenses.
+Deterministic, first match per file, union across files; the workflow's resolve state applies this
+table and reports/freezes the lens set before the analyze work item runs.
 
 | Order | Glob | Lens |
 | --- | --- | --- |
@@ -139,33 +172,50 @@ Deterministic, first match per file, union across files; report the set before r
 
 ## 9. Lens refinements (additive, per taste skill)
 
-- `## Spur contract` section (≤40 lines) in each `SKILL.md`: inputs (scope, description), what to
-  read, native output → schema mapping (§4/§5), preserved-behavior inventory requirement, stop rules.
+- `## Spur contract` section (≤40 lines) in each `SKILL.md`: inputs (frozen scope/description),
+  what to read, native output → schema mapping (§4/§5), preserved-behavior inventory requirement,
+  stop rules, and the D97 workflow boundary (semantic review + scoped proposal only; `verify` text
+  descriptive only; no live tree writes, merge/gate/apply/rollback, recursive dispatch, duplicate
+  gate owner or receipt claims — the prepare-patch proposal is exact `{findingId, edits:[{path,
+  afterContent}]}` in run scratch with declared scope/preimage/evidence).
 - Frontmatter: `license: Apache-2.0` + `metadata` (author, version, platforms, category, interactions)
   matching sibling skills; README version column filled.
 - `taste-refactoring-api/references/protocol-modes.md`: new `## CLI mode` (nouns/verbs, flag
   vocabulary, exit codes, `--json` envelope, help text parity) — Spur itself is the first consumer.
-- No change to principles, pass orders, or native output sections.
+- No change to principles, pass orders, or native output sections; other direct taste-lens callers
+  (review/simplify/audit sessions) keep their native behavior unchanged.
 
 ## 10. Artifacts and bookkeeping
 
-- `.spur/run/<run-id>-refactor-findings.json` (schema §4) and `-refactor-report.md` (lens set,
-  P1–P4 table, preservation summary, applied / reverted / deferred lists).
-- `flag-glossary.md`: add `dev-refactor` to the `--auto`, `--focus`, `--fix`, `--scope`, `--agent`
-  declaring lists; add `--check` entry if it becomes shared (`dev-simplify`, `dev-refactor`).
+- `.spur/run/<run-id>-refactor-findings.json` (bare validated array, schema §4, host-owned statuses)
+  and `-refactor-report.md` (lens set, P1–P4 table, preservation summary, applied / reverted /
+  deferred / rejected / blocked lists). `<run-id>` is the enclosing workflow run id.
+- Host run evidence: `-refactor-run.json` ledger, `-refactor-plan.json` frozen cursor,
+  `-refactor-objective.json` objective-gate receipt, baseline gate receipt, and per-attempt
+  `-refactor-attempt-N-*` sealed plan/approval/patch/snapshots/check/rollback/outcome artifacts.
+  A green `--fix none` run writes both primary artifacts with zero edits and one baseline check; a red
+  baseline writes the report only (findings artifact absent).
+- `flag-glossary.md`: `dev-refactor` stays declared for `--auto`, `--focus`, `--fix`, `--scope`,
+  `--agent`, `--check`; refactor-specific `--check`/`--fix` semantics are reconciled with the workflow.
 - `plugins/sp/references/roles.md`: `dev-refactor → reviewer`.
 - `plugins/sp/README.md`: command row + `code-refactoring` skill rows.
-- `spur-dev/references/dev-operations.md`: `### 17. refactor` dispatch row.
-- Validators: `validate-commands.ts` (a–e), `validate-flag-contracts.ts` (C1/C2), `roles.test.ts`,
-  plugin structure tests.
+- `spur-dev/references/dev-operations.md`: `### 17. refactor` dispatch row/backing.
+- Validators/evidence: `validate-commands.ts` (a–e), `validate-flag-contracts.ts` (C1/C2),
+  `roles.test.ts`, plugin structure/parity/budget tests, workflow validate/bundle, plugin smoke and a
+  temporary Codex adapter via `superskill install --no-global` (never global, never hand-edited).
 
 ## 11. Invariants
 
 1. No edit outside `--scope`; no edit before a green baseline.
-2. `cutting` / `breaking` findings are applied only after an explicit operator `yes`.
+2. `cutting` / `breaking` / `confirm` findings are applied only after an explicit operator `yes`
+   bound to the sealed plan (headless defers, declined marks `rejected`).
 3. Tests are never removed or weakened by an `auto` fix.
 4. Every finding carries `file:line` evidence inside scope.
 5. The command file contains no orchestration logic (ADR-032).
+6. The workflow owns deterministic validation/merge/ranking, gates, approval, guarded apply,
+   independent trusted check, verified rollback and report; host receipts alone write statuses.
+7. Model work items never edit the live tree from the proposal stage, never execute a finding's
+   descriptive `verify` text, never recurse or duplicate the gate owner.
 
 ## 12. Deferred
 

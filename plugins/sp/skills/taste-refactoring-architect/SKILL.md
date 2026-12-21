@@ -485,31 +485,32 @@ Use A7 DEFER/OBSERVE when evidence is too weak for a structural change.
 
 ## Spur contract
 
-Machine-facing adapter for `sp:code-refactoring` dispatch (feature H13). Everything above is the
-lens's native output and is unchanged; this section only maps it to the shared finding schema.
+Machine-facing adapter for `sp:code-refactoring` and `refactor-pipeline.yaml` (H13; D97); everything
+above stays native output/rubric, this section maps it to the finding schema.
 
-**Inputs received:** a scope path, an optional change description, and the `architect` focus.
-Read first: the intervention ladder and workflow above, then
-`../code-refactoring/references/finding-schema.md` for shared field semantics.
+**Inputs received:** frozen scope path/set, optional description, `architect` focus; read the
+intervention ladder above and `../code-refactoring/references/finding-schema.md`.
 
-**Native finding → schema mapping:** `ID` → `id` as `RF-architect-<nnn>`; `Action` (A0–A7) →
-`rung` verbatim; `Observation`/`Why it matters` → `title` plus `proposal` (imperative); `Evidence`
-→ `evidence` as `{file, line}` entries inside scope; `Fitness functions` → `verify`; new findings
-start at `status: open`. ADR candidates and migration plans stay prose findings with
-`fix_eligibility: suggest`.
+**Native finding → schema mapping:** `ID` → `RF-architect-<nnn>`; `Action` (A0–A7) → `rung`;
+`Observation`/`Why it matters` → `title` + imperative `proposal`; `Evidence` → `{file, line}` in
+scope; `Fitness functions` → descriptive `verify`; new findings start `open`; ADR
+candidates/migration plans stay prose `suggest`.
 
-**Severity mapping (design §5):** any axis ≤1 with a correctness/safety consequence → `P1`; axis
+**Severity mapping (design §5):** any axis ≤1 with correctness/safety consequence → `P1`; axis
 ≤2 or A5–A7 seam problems → `P2`; A3–A4 → `P3`; A0–A2, ADR candidates, deferred questions → `P4`.
 
 **Preserved-behavior inventory (required before proposals):** emit the Preservation Contract
-table — capabilities, quality attributes, data invariants, and their thresholds — for everything
-in scope before the first finding.
+table (capabilities, quality attributes, invariants, thresholds) before findings.
 
-**Preservation class:** A0/A3/A4 mechanical consolidations with identical behavior →
-`preserving`; A1/A2 removal of a live service, endpoint, queue, or code path with callers →
-`cutting`; A5–A7 seam or behavior changes → `breaking`; migration plans and ADR candidates →
-`preserving` prose with `fix_eligibility: suggest`.
+**Preservation class:** A0/A3/A4 identical-behavior → `preserving`; A1/A2 live
+service/endpoint/queue/path removal with callers → `cutting`; A5–A7 seam/behavior change →
+`breaking`; migration/ADR → `preserving` `suggest`.
 
-**Stop rules:** no removal without dependency/traffic/contract evidence; `cutting`/`breaking` is
-never below `P2` and never `fix_eligibility: auto`; multi-task migrations are `suggest`, applied
-only after an explicit operator answer; anything outside the scope path is not a finding.
+**Workflow boundary (D97):** review + scoped proposal only: emit native findings and exact scratch
+`{findingId, edits:[{path, afterContent}]}` with scope/preimage/evidence. Never edit the live tree,
+run `verify`, merge/gate/apply/rollback, duplicate the gate, recurse or claim receipts; the workflow
+owns validation, approval, apply/check/rollback, report.
+
+**Stop rules:** no removal without dependency/traffic/contract evidence; `cutting`/`breaking`
+never below `P2`/`auto`; multi-task migrations are `suggest` after explicit operator answer;
+anything outside scope is not a finding.

@@ -496,30 +496,32 @@ The goal is **earned confidence**: green means something because the suite has d
 
 ## Spur contract
 
-Machine-facing adapter for `sp:code-refactoring` dispatch (feature H13). Everything above is the
-lens's native output and is unchanged; this section only maps it to the shared finding schema.
+Machine-facing adapter for `sp:code-refactoring` and `refactor-pipeline.yaml` (H13; D97); everything
+above stays native output/rubric, this section maps it to the finding schema.
 
-**Inputs received:** a scope path, an optional change description, and the `tests` focus. Read
-first: the intervention ladder, Confidence Contract, and review severity above, then
-`../code-refactoring/references/finding-schema.md` for shared field semantics.
+**Inputs received:** frozen scope path/set, optional description, `tests` focus; read the
+intervention ladder, Confidence Contract and review severity above and
+`../code-refactoring/references/finding-schema.md`.
 
-**Native finding → schema mapping:** `ID` → `id` as `RF-tests-<nnn>`; `Action` (T0–T7) → `rung`
-verbatim; `Severity` → `severity` via the map below; `Evidence` → `evidence` as `{file, line}`
-entries inside scope; `Why it matters` → `title`; `Proposed change` → `proposal` (imperative);
-`Expected regression-detection improvement` → folded into `proposal`; new findings start at
-`status: open`.
+**Native finding → schema mapping:** `ID` → `RF-tests-<nnn>`; `Action` (T0–T7) → `rung`;
+`Severity` → `severity` below; `Evidence` → `{file, line}` in scope; `Why it matters` → `title`;
+`Proposed change` → imperative `proposal`; expected regression-detection improvement folds into
+`proposal`; start `open`.
 
 **Severity mapping (design §5):** native P0 → `P1`; P1 → `P2`; P2 → `P3`; P3 → `P4`.
 
-**Preserved-behavior inventory (required before proposals):** emit the Confidence Contract —
-critical business rules, compatibility contracts, authorization/security decisions, data
-integrity invariants, error semantics, and incident regressions the suite must keep protecting —
-before the first finding.
+**Preserved-behavior inventory (required before proposals):** emit the Confidence Contract
+(critical business rules, compatibility contracts, auth/security decisions, data invariants,
+incident regressions) before findings.
 
-**Preservation class:** T0 and rungs that keep or add protection (fixture cleanup, adding a
-missing test) → `preserving`; removing a test or test file (T1) → `cutting`; weakening or
-semantically changing existing assertions → `breaking`.
+**Preservation class:** T0 and keeping/adding protection → `preserving`; removing test/file (T1)
+→ `cutting`; weakened/changed assertions → `breaking`.
 
-**Stop rules:** unknown protection is a risk, never permission to delete; a `cutting`/`breaking`
-finding is never `fix_eligibility: auto` and never below `P2`; tests are never removed or
-weakened by an `auto` fix; anything outside the scope path is not a finding.
+**Workflow boundary (D97):** review + scoped proposal only: emit native findings and exact scratch
+`{findingId, edits:[{path, afterContent}]}` with scope/preimage/evidence. Never edit the live tree,
+run `verify`, merge/gate/apply/rollback, duplicate the gate, recurse or claim receipts; the workflow
+owns validation, approval, apply/check/rollback, report.
+
+**Stop rules:** unknown protection is risk, never permission to delete; `cutting`/`breaking`
+never below `P2`/`auto`; tests are never removed/weakened by an `auto` fix; outside scope is not a
+finding.

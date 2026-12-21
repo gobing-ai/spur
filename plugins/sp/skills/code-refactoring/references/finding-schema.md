@@ -1,11 +1,15 @@
 # Refactor finding schema
 
-Every finding produced by a taste lens is normalized into one shared object before the coordinator
+Every finding produced by a taste lens is normalized into one shared object before the workflow
 merges, gates, or applies anything. The findings artifact is a **bare JSON array** of these objects
 at `.spur/run/<run-id>-refactor-findings.json`, machine-checked by
 [`refactor-finding.schema.json`](./refactor-finding.schema.json) (JSON Schema draft-07).
 
-Authority: `docs/design/dev-refactor-command.md` §4 (fields) and §5 (severity map).
+Authority: `docs/design/dev-refactor-command.md` §4 (fields) and §5 (severity map),
+`docs/design/workflow-owned-refactor.md` §3–§4 (validation/merge/ownership). The host deterministic
+validator (`packages/app/src/services/refactor-findings.ts`) is authoritative for schema, IDs,
+anchor/scope/staleness, merge, ranking and eligibility; a model work item only proposes candidate
+findings to its declared `expectFile`.
 
 ## Fields
 
@@ -20,8 +24,8 @@ Authority: `docs/design/dev-refactor-command.md` §4 (fields) and §5 (severity 
 | `preservation` | enum | `preserving` (behavior identical) · `cutting` (a user-visible feature/test/endpoint/control is removed) · `breaking` (contract or behavior changes for a consumer) |
 | `fix_eligibility` | enum | `auto` (mechanical, behavior-preserving, checkable) · `confirm` (needs an operator answer) · `suggest` (report only) |
 | `proposal` | string | what to change, imperative |
-| `verify` | string | command or check that proves the fix (defaults to the `--check` command) |
-| `status` | enum | `open` `applied` `reverted` `deferred` `rejected` |
+| `verify` | string | descriptive check text only — never executed and never the trusted check; the trusted check is the operator/project `checkCommand` (`--check`); `docs/design/workflow-owned-refactor.md` §3 |
+| `status` | enum | `open` `applied` `reverted` `deferred` `rejected` — model proposals enter `open`; only host receipts write the others |
 
 Severity authority: `plugins/sp/agents/super-reviewer.md` (P1 blocker · P2 major · P3 minor ·
 P4 advisory). The map below is the only place lens-native severities are translated.
@@ -38,11 +42,23 @@ P4 advisory). The map below is the only place lens-native severities are transla
 Rule (structural, enforced by the check below): a `cutting` or `breaking` finding is **never below
 P2** and **never `fix_eligibility: auto`**.
 
-## Structural check (no new dependency)
+## Host validation and merge boundary (D97)
 
-Run this documented `bun -e` snippet before writing the report — it asserts required keys and enum
-membership and fails loudly on the two hard rules above (it must reject `severity: P0` and any
-`cutting`/`breaking` finding marked `fix_eligibility: auto`):
+Model work items write candidate findings to the declared scratch path; they do not merge, rank or
+change statuses. The host validator owns:
+
+- strict schema and required fields, unique `RF-<focus>-<nnn>` IDs matching `focus`, and `status:
+  open` on ingest;
+- `{file,line}` evidence: repository-relative, normalized, inside `--scope`, real regular text file,
+  line within bounds, and matching the snapshot at validation time (stale evidence is rejected);
+- compatible duplicate merge keyed by canonical anchor set (`sorted {file,line}` set) + `rung`,
+  keeping differing proposals separate and the strictest `fix_eligibility`; ranking P1→P4 then
+  `tests`, `ui`, `api`, `architect`;
+- `cutting`/`breaking` never below P2 and never `fix_eligibility: auto`.
+
+The `bun -e` snippet below is **legacy reference only** — it is not a coordination gate, cannot
+certify provenance, and is never a substitute for the host validator. Do not mutate the findings
+artifact or certification statuses from model-written code.
 
 ```bash
 bun -e '
@@ -69,6 +85,5 @@ console.log(`refactor-findings: ${FINDINGS.length} finding(s) structurally valid
 ' .spur/run/<run-id>-refactor-findings.json
 ```
 
-The coordinator runs this check after mapping and again after every status change, before the
-report is written. A failed check is a hard stop — the artifact is not written and the run reports
-the failure instead of applying anything.
+A failed host validation is a hard stop: the candidate is rejected before any mutation, the report
+names the failure, and nothing is applied.
