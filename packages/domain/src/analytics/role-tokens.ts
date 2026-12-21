@@ -203,7 +203,7 @@ interface RoleTokenFoldRow {
 async function loadFolds(db: DbAdapter, window: RoutingSummaryWindow): Promise<RoleTokenFoldRow[]> {
     try {
         return await db.queryAll<RoleTokenFoldRow>(
-            `WITH routed AS (
+            `WITH routed AS MATERIALIZED (
                  SELECT id, run_id,
                         json_extract(payload_json, '$.data.routing.role') AS role
                  FROM system_events
@@ -212,7 +212,7 @@ async function loadFolds(db: DbAdapter, window: RoutingSummaryWindow): Promise<R
                    AND json_valid(payload_json) = 1
                    AND json_extract(payload_json, '$.data.routing.executor') IS NOT NULL
              ),
-             mapped AS (
+             mapped AS MATERIALIZED (
                  SELECT r.role AS role, m.run_id AS run_id,
                         m.source AS source, m.session_id AS session_id,
                         m.exactness AS exactness
@@ -220,31 +220,49 @@ async function loadFolds(db: DbAdapter, window: RoutingSummaryWindow): Promise<R
                  JOIN history_run_session m ON m.run_id = r.run_id
                  WHERE m.session_id IS NOT NULL
              ),
+             distinct_sessions AS MATERIALIZED (
+                 SELECT DISTINCT source, session_id FROM mapped
+             ),
+             -- Aggregate history_message once per distinct mapped session instead
+             -- of scanning large shared sessions twice (coverage + fold).
+             session_stats AS MATERIALIZED (
+                 SELECT ds.source, ds.session_id,
+                        COUNT(h.record_hash) AS records,
+                        COALESCE(SUM(CASE WHEN h.input_tokens IS NOT NULL OR h.output_tokens IS NOT NULL
+                                          THEN 1 ELSE 0 END), 0) AS recordsWithUsage,
+                        COALESCE(SUM(h.input_tokens), 0) + COALESCE(SUM(h.cache_read_tokens), 0)
+                            + COALESCE(SUM(h.cache_write_tokens), 0) AS inputTokens,
+                        COALESCE(SUM(h.output_tokens), 0) AS outputTokens,
+                        COALESCE(SUM(h.cache_read_tokens), 0) AS cacheReadTokens,
+                        COALESCE(SUM(h.cache_write_tokens), 0) AS cacheWriteTokens
+                 FROM distinct_sessions ds
+                 JOIN history_message h
+                   ON h.source = ds.source AND h.session_id = ds.session_id
+                 GROUP BY ds.source, ds.session_id
+             ),
              -- Coverage numerator (R5): DISTINCT runs per role that matched ≥1
              -- history row. Computed over the mapping join alone (not per
              -- exactness class) so a run with mappings in BOTH classes counts
              -- once, never twice.
-             matched_runs AS (
+             matched_runs AS MATERIALIZED (
                  SELECT m.role AS role, COUNT(DISTINCT m.run_id) AS matchedRuns
                  FROM mapped m
-                 JOIN history_message h
-                   ON h.source = m.source AND h.session_id = m.session_id
+                 JOIN session_stats ss
+                   ON ss.source = m.source AND ss.session_id = m.session_id
                  GROUP BY m.role
              )
              SELECT m.role AS role, m.exactness AS exactness,
                     COALESCE(mr.matchedRuns, 0) AS matchedRuns,
-                    COUNT(h.record_hash) AS records,
-                    COALESCE(SUM(CASE WHEN h.input_tokens IS NOT NULL OR h.output_tokens IS NOT NULL
-                                      THEN 1 ELSE 0 END), 0) AS recordsWithUsage,
-                    COALESCE(SUM(h.input_tokens), 0) + COALESCE(SUM(h.cache_read_tokens), 0)
-                        + COALESCE(SUM(h.cache_write_tokens), 0) AS inputTokens,
-                    COALESCE(SUM(h.output_tokens), 0) AS outputTokens,
-                    COALESCE(SUM(h.cache_read_tokens), 0) AS cacheReadTokens,
-                    COALESCE(SUM(h.cache_write_tokens), 0) AS cacheWriteTokens
+                    COALESCE(SUM(ss.records), 0) AS records,
+                    COALESCE(SUM(ss.recordsWithUsage), 0) AS recordsWithUsage,
+                    COALESCE(SUM(ss.inputTokens), 0) AS inputTokens,
+                    COALESCE(SUM(ss.outputTokens), 0) AS outputTokens,
+                    COALESCE(SUM(ss.cacheReadTokens), 0) AS cacheReadTokens,
+                    COALESCE(SUM(ss.cacheWriteTokens), 0) AS cacheWriteTokens
              FROM mapped m
              LEFT JOIN matched_runs mr ON mr.role IS m.role
-             LEFT JOIN history_message h
-               ON h.source = m.source AND h.session_id = m.session_id
+             LEFT JOIN session_stats ss
+               ON ss.source = m.source AND ss.session_id = m.session_id
              GROUP BY m.role, m.exactness`,
             window.since,
             window.until,

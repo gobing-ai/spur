@@ -1,5 +1,5 @@
 import { type WorkflowProgressProjectionDto, workflowProgressProjectionSchema } from '@gobing-ai/spur-contracts';
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Badge, Button, Card, CardBody, CopyValueButton, Loading } from '@/ui';
 import { formatDuration, formatLocalTime, statusBadgeVariant } from '../../lib/format';
@@ -410,6 +410,17 @@ export default function TraceTab({ timeRange, onNavigate }: ObservabilityTabProp
     const listAbortRef = useRef<AbortController | null>(null);
     const listGenRef = useRef(0);
     const loadMoreAbortRef = useRef<AbortController | null>(null);
+    const detailAbortMapRef = useRef<Map<string, AbortController>>(new Map());
+
+    useEffect(
+        () => () => {
+            for (const controller of detailAbortMapRef.current.values()) {
+                controller.abort();
+            }
+            detailAbortMapRef.current.clear();
+        },
+        [],
+    );
 
     const since = useMemo(() => timeRangeSince(timeRange), [timeRange]);
     const queryFilters = useMemo(
@@ -574,8 +585,13 @@ export default function TraceTab({ timeRange, onNavigate }: ObservabilityTabProp
                 return next;
             });
 
+            const controller = new AbortController();
+            detailAbortMapRef.current.get(runId)?.abort();
+            detailAbortMapRef.current.set(runId, controller);
+
             void (async () => {
                 const store = (state: RunDetailState) => {
+                    if (controller.signal.aborted) return;
                     setDetailCache((prev) => {
                         const next = new Map(prev);
                         next.set(runId, state);
@@ -587,10 +603,13 @@ export default function TraceTab({ timeRange, onNavigate }: ObservabilityTabProp
                     // Progress, detail, and the run record are read together so expired
                     // scratch is visible on expand. None of these routes mutate.
                     const [progressRes, detailRes, recordRes] = await Promise.all([
-                        fetchWithTimeout(new Request(`${base}/runs/${runId}/progress`)),
-                        fetchWithTimeout(new Request(`${base}/runs/${runId}`)),
-                        fetchWithTimeout(new Request(`${base}/observability/run-record/${runId}`)),
+                        fetchWithTimeout(new Request(`${base}/runs/${runId}/progress`, { signal: controller.signal })),
+                        fetchWithTimeout(new Request(`${base}/runs/${runId}`, { signal: controller.signal })),
+                        fetchWithTimeout(
+                            new Request(`${base}/observability/run-record/${runId}`, { signal: controller.signal }),
+                        ),
                     ]);
+                    if (controller.signal.aborted) return;
                     let projection: WorkflowProgressProjectionDto | null = null;
                     let error: string | null = null;
                     if (progressRes.status === 404) error = 'Run not found';
@@ -633,6 +652,7 @@ export default function TraceTab({ timeRange, onNavigate }: ObservabilityTabProp
                         loading: false,
                     });
                 } catch (err) {
+                    if (controller.signal.aborted) return;
                     store({
                         projection: null,
                         actions: [],
@@ -641,6 +661,10 @@ export default function TraceTab({ timeRange, onNavigate }: ObservabilityTabProp
                         error: err instanceof Error ? err.message : String(err),
                         loading: false,
                     });
+                } finally {
+                    if (detailAbortMapRef.current.get(runId) === controller) {
+                        detailAbortMapRef.current.delete(runId);
+                    }
                 }
             })();
         },
@@ -668,7 +692,6 @@ export default function TraceTab({ timeRange, onNavigate }: ObservabilityTabProp
         });
     }, [runs, linkedWbs, statusFilter, workflowFilter]);
 
-    const expandedRun = visibleRuns.find((run) => run.id === expandedRunId) ?? null;
     const detailState = expandedRunId === null ? undefined : detailCache.get(expandedRunId);
     const slowestIds = useMemo(
         () => (detailState?.projection ? slowestAttemptIds(detailState.projection) : new Set<string>()),
@@ -769,69 +792,17 @@ export default function TraceTab({ timeRange, onNavigate }: ObservabilityTabProp
                     {visibleRuns.map((run) => {
                         const expanded = run.id === expandedRunId;
                         return (
-                            <li key={run.id}>
-                                <Card variant="compact" className="bg-base-200 border border-base-content/10">
-                                    <CardBody className="p-2 gap-1">
-                                        <RunExpandButton expanded={expanded} runId={run.id} onToggle={toggleRun}>
-                                            <span aria-hidden="true">{expanded ? '▼' : '▶'}</span>
-                                            <span className="text-xs font-mono font-semibold">
-                                                {run.workflowName ?? 'unknown'}
-                                            </span>
-                                            <Badge variant={statusBadgeVariant(run.status)} size="xs">
-                                                {run.status}
-                                            </Badge>
-                                            <span className="text-[10px] text-spur-text-muted font-mono">
-                                                {formatLocalTime(run.startedAt)}
-                                            </span>
-                                            <span className="text-[10px] text-spur-text-muted font-mono">
-                                                {runDuration(run)}
-                                            </span>
-                                            {run.agent !== null && (
-                                                <span className="text-[10px] text-spur-text-muted ml-auto">
-                                                    {run.agent}
-                                                </span>
-                                            )}
-                                        </RunExpandButton>
-
-                                        {expanded && detailState !== undefined && (
-                                            <div className="mt-2 pl-4 border-l-2 border-base-content/10">
-                                                {detailState.loading && (
-                                                    <div className="flex items-center gap-2 text-xs text-spur-text-muted py-2">
-                                                        <Loading size="xs" /> Loading run detail…
-                                                    </div>
-                                                )}
-                                                {detailState.error !== null && (
-                                                    <div
-                                                        className="text-xs text-error py-2"
-                                                        role="alert"
-                                                        data-run-detail-error
-                                                    >
-                                                        {detailState.error}
-                                                    </div>
-                                                )}
-                                                {detailState.projection !== null && expandedRun !== null && (
-                                                    <RunDetailPanel
-                                                        run={expandedRun}
-                                                        projection={detailState.projection}
-                                                        slowestIds={slowestIds}
-                                                        onNavigate={onNavigate}
-                                                        recordOutcome={detailState.recordOutcome}
-                                                        recordFailed={detailState.recordStatus === 'unread'}
-                                                    />
-                                                )}
-                                                {!detailState.loading && (
-                                                    <RecoveryPanel
-                                                        run={run}
-                                                        detail={detailState}
-                                                        wbs={linkedWbs}
-                                                        taskStatus={taskStatus}
-                                                    />
-                                                )}
-                                            </div>
-                                        )}
-                                    </CardBody>
-                                </Card>
-                            </li>
+                            <TraceRunRow
+                                key={run.id}
+                                run={run}
+                                expanded={expanded}
+                                detailState={expanded ? detailState : undefined}
+                                slowestIds={expanded ? slowestIds : EMPTY_SLOWEST_IDS}
+                                linkedWbs={linkedWbs}
+                                taskStatus={taskStatus}
+                                onToggle={toggleRun}
+                                onNavigate={onNavigate}
+                            />
                         );
                     })}
                 </ul>
@@ -847,6 +818,79 @@ export default function TraceTab({ timeRange, onNavigate }: ObservabilityTabProp
         </div>
     );
 }
+
+const EMPTY_SLOWEST_IDS = new Set<string>();
+
+const TraceRunRow = memo(function TraceRunRow({
+    run,
+    expanded,
+    detailState,
+    slowestIds,
+    linkedWbs,
+    taskStatus,
+    onToggle,
+    onNavigate,
+}: {
+    run: TraceRunEntry;
+    expanded: boolean;
+    detailState: RunDetailState | undefined;
+    slowestIds: Set<string>;
+    linkedWbs: string | null;
+    taskStatus: string | null;
+    onToggle: (runId: string) => void;
+    onNavigate?: (intent: ObservabilityNavIntent) => void;
+}) {
+    return (
+        <li>
+            <Card variant="compact" className="bg-base-200 border border-base-content/10">
+                <CardBody className="p-2 gap-1">
+                    <RunExpandButton expanded={expanded} runId={run.id} onToggle={onToggle}>
+                        <span aria-hidden="true">{expanded ? '▼' : '▶'}</span>
+                        <span className="text-xs font-mono font-semibold">{run.workflowName ?? 'unknown'}</span>
+                        <Badge variant={statusBadgeVariant(run.status)} size="xs">
+                            {run.status}
+                        </Badge>
+                        <span className="text-[10px] text-spur-text-muted font-mono">
+                            {formatLocalTime(run.startedAt)}
+                        </span>
+                        <span className="text-[10px] text-spur-text-muted font-mono">{runDuration(run)}</span>
+                        {run.agent !== null && (
+                            <span className="text-[10px] text-spur-text-muted ml-auto">{run.agent}</span>
+                        )}
+                    </RunExpandButton>
+
+                    {expanded && detailState !== undefined && (
+                        <div className="mt-2 pl-4 border-l-2 border-base-content/10">
+                            {detailState.loading && (
+                                <div className="flex items-center gap-2 text-xs text-spur-text-muted py-2">
+                                    <Loading size="xs" /> Loading run detail…
+                                </div>
+                            )}
+                            {detailState.error !== null && (
+                                <div className="text-xs text-error py-2" role="alert" data-run-detail-error>
+                                    {detailState.error}
+                                </div>
+                            )}
+                            {detailState.projection !== null && (
+                                <RunDetailPanel
+                                    run={run}
+                                    projection={detailState.projection}
+                                    slowestIds={slowestIds}
+                                    onNavigate={onNavigate}
+                                    recordOutcome={detailState.recordOutcome}
+                                    recordFailed={detailState.recordStatus === 'unread'}
+                                />
+                            )}
+                            {!detailState.loading && (
+                                <RecoveryPanel run={run} detail={detailState} wbs={linkedWbs} taskStatus={taskStatus} />
+                            )}
+                        </div>
+                    )}
+                </CardBody>
+            </Card>
+        </li>
+    );
+});
 
 /** Row activator. Enter and Space toggle once; a following click is ignored. */
 function RunExpandButton({

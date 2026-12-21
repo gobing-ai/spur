@@ -653,7 +653,13 @@ export interface QueueJobKpisResult {
 /**
  * Aggregate queue job KPIs and recent failed jobs across a time window.
  */
-export async function queueJobKpis(db: DbAdapter, sinceMs: number, untilMs: number): Promise<QueueJobKpisResult> {
+export async function queueJobKpis(
+    db: DbAdapter,
+    sinceMs: number,
+    untilMs: number,
+    opts?: { includeRecentErrors?: boolean },
+): Promise<QueueJobKpisResult> {
+    const includeRecentErrors = opts?.includeRecentErrors !== false;
     try {
         const countsRows = await db.queryAll<{ status: string; cnt: number }>(
             `SELECT status, COUNT(*) AS cnt
@@ -680,27 +686,30 @@ export async function queueJobKpis(db: DbAdapter, sinceMs: number, untilMs: numb
         const totalTerminal = completed + failed;
         const successRatePct = totalTerminal > 0 ? Math.round((completed / totalTerminal) * 100) : 0;
 
-        const errorRows = await db.queryAll<{
-            id: string;
-            type: string;
-            updated_at: number;
-            last_error: string | null;
-        }>(
-            `SELECT id, type, updated_at, last_error
-             FROM queue_jobs
-             WHERE status = 'failed' AND created_at >= ?1 AND created_at < ?2
-             ORDER BY updated_at DESC, id DESC
-             LIMIT 10`,
-            sinceMs,
-            untilMs,
-        );
+        let recentJobErrors: QueueJobKpisResult['recentJobErrors'] = [];
+        if (includeRecentErrors) {
+            const errorRows = await db.queryAll<{
+                id: string;
+                type: string;
+                updated_at: number;
+                last_error: string | null;
+            }>(
+                `SELECT id, type, updated_at, last_error
+                 FROM queue_jobs
+                 WHERE status = 'failed' AND created_at >= ?1 AND created_at < ?2
+                 ORDER BY updated_at DESC, id DESC
+                 LIMIT 10`,
+                sinceMs,
+                untilMs,
+            );
 
-        const recentJobErrors = errorRows.map((r) => ({
-            id: r.id,
-            name: r.type,
-            occurredAt: new Date(r.updated_at).toISOString(),
-            message: r.last_error ?? 'Job failed with no error message',
-        }));
+            recentJobErrors = errorRows.map((r) => ({
+                id: r.id,
+                name: r.type,
+                occurredAt: new Date(r.updated_at).toISOString(),
+                message: r.last_error ?? 'Job failed with no error message',
+            }));
+        }
 
         return {
             activeJobs,

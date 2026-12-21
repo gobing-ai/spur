@@ -76,53 +76,108 @@ interface WorkflowRunRawRow {
 export async function readWorkflowRuns(
     db: DbAdapter,
     workflows: string[],
-    opts: { sinceMs?: number } = {},
+    opts: { sinceMs?: number; untilMs?: number } = {},
 ): Promise<WorkflowRunRow[]> {
-    const sql = `SELECT r.id AS runId,
-                    r.status AS status,
-                    json_extract(r.metadata_json, '$.dryRun') AS dryRunFlag,
-                    r.started_at AS startedAt,
-                    (unixepoch(r.completed_at) - unixepoch(r.started_at)) * 1000 AS wallClockMs,
-                    (SELECT SUM(m.cost_usd)
-                       FROM history_run_session s
-                       JOIN history_message m ON m.source = s.source AND m.session_id = s.session_id
-                      WHERE s.run_id = r.id AND s.session_id IS NOT NULL AND s.exactness = 'exact')
-                        AS tokenCostUsd,
-                    (SELECT SUM(m.input_tokens + m.output_tokens)
-                       FROM history_run_session s
-                       JOIN history_message m ON m.source = s.source AND m.session_id = s.session_id
-                      WHERE s.run_id = r.id AND s.session_id IS NOT NULL AND s.exactness = 'exact')
-                        AS tokens,
-                    (SELECT COUNT(*)
-                       FROM history_run_session s
-                       JOIN history_message m ON m.source = s.source AND m.session_id = s.session_id
-                      WHERE s.run_id = r.id AND s.session_id IS NOT NULL AND s.exactness = 'exact')
-                        AS historyRows,
-                    (SELECT COUNT(*)
-                       FROM history_run_session s
-                       JOIN history_message m ON m.source = s.source AND m.session_id = s.session_id
-                      WHERE s.run_id = r.id AND s.session_id IS NOT NULL AND s.exactness = 'exact'
-                        AND m.cost_usd IS NOT NULL)
-                        AS usdRows,
-                    (SELECT COUNT(*) FROM transition_runs t WHERE t.run_id = r.id) AS transitionHops,
-                    (SELECT MIN(t.created_at) FROM transition_runs t WHERE t.run_id = r.id) AS firstTransitionMs,
-                    (SELECT MAX(t.created_at) FROM transition_runs t WHERE t.run_id = r.id) AS lastTransitionMs,
-                    r.terminal_reason AS terminalReason,
-                    (SELECT COUNT(*) FROM action_runs a WHERE a.run_id = r.id AND a.kind = 'agent.run') AS agentRunCount
-               FROM runs r
-              WHERE r.workflow_name = ?
-                AND r.started_at IS NOT NULL AND r.completed_at IS NOT NULL
-                AND r.completed_at >= r.started_at${opts.sinceMs !== undefined ? ' AND r.created_at >= ?' : ''}`;
+    const uniqueWorkflows = Array.from(new Set(workflows));
+    if (uniqueWorkflows.length === 0) return [];
+
+    const hasSince = opts.sinceMs !== undefined;
+    const untilIso =
+        opts.untilMs !== undefined && Number.isFinite(opts.untilMs) ? new Date(opts.untilMs).toISOString() : undefined;
+    const CHUNK_SIZE = 200;
     const rows: WorkflowRunRow[] = [];
-    for (const workflow of workflows) {
-        const found = await db.queryAll<WorkflowRunRawRow>(
-            sql,
-            workflow,
-            ...(opts.sinceMs !== undefined ? [opts.sinceMs] : []),
-        );
+
+    for (let i = 0; i < uniqueWorkflows.length; i += CHUNK_SIZE) {
+        const chunk = uniqueWorkflows.slice(i, i + CHUNK_SIZE);
+        const placeholders = chunk.map(() => '?').join(', ');
+        const params: unknown[] = [...chunk];
+        let extraPredicates = '';
+        if (hasSince) {
+            extraPredicates += ' AND r.created_at >= ?';
+            params.push(opts.sinceMs);
+        }
+        if (untilIso !== undefined) {
+            extraPredicates += ' AND julianday(r.started_at) <= julianday(?)';
+            params.push(untilIso);
+        }
+
+        const sql = `WITH target_runs AS MATERIALIZED (
+                SELECT r.id, r.workflow_name, r.status, r.metadata_json,
+                       r.started_at, r.completed_at, r.terminal_reason
+                  FROM runs r
+                 WHERE r.workflow_name IN (${placeholders})
+                   AND r.started_at IS NOT NULL AND r.completed_at IS NOT NULL
+                   AND r.completed_at >= r.started_at${extraPredicates}
+            ),
+            run_sessions AS MATERIALIZED (
+                SELECT s.run_id, s.source, s.session_id
+                  FROM history_run_session s
+                  JOIN target_runs tr ON tr.id = s.run_id
+                 WHERE s.session_id IS NOT NULL AND s.exactness = 'exact'
+            ),
+            distinct_sessions AS MATERIALIZED (
+                SELECT DISTINCT source, session_id FROM run_sessions
+            ),
+            session_stats AS MATERIALIZED (
+                SELECT ds.source, ds.session_id,
+                       SUM(m.cost_usd) AS cost_usd,
+                       SUM(m.input_tokens + m.output_tokens) AS tokens,
+                       COUNT(*) AS history_rows,
+                       SUM(CASE WHEN m.cost_usd IS NOT NULL THEN 1 ELSE 0 END) AS usd_rows
+                  FROM distinct_sessions ds
+                  JOIN history_message m ON m.source = ds.source AND m.session_id = ds.session_id
+                 GROUP BY ds.source, ds.session_id
+            ),
+            run_msg_stats AS MATERIALIZED (
+                SELECT rs.run_id,
+                       SUM(ss.cost_usd) AS tokenCostUsd,
+                       SUM(ss.tokens) AS tokens,
+                       SUM(ss.history_rows) AS historyRows,
+                       SUM(ss.usd_rows) AS usdRows
+                  FROM run_sessions rs
+                  JOIN session_stats ss ON ss.source = rs.source AND ss.session_id = rs.session_id
+                 GROUP BY rs.run_id
+            ),
+            run_tr_stats AS MATERIALIZED (
+                SELECT t.run_id,
+                       COUNT(*) AS transitionHops,
+                       MIN(t.created_at) AS firstTransitionMs,
+                       MAX(t.created_at) AS lastTransitionMs
+                  FROM transition_runs t
+                  JOIN target_runs tr ON tr.id = t.run_id
+                 GROUP BY t.run_id
+            ),
+            run_act_stats AS MATERIALIZED (
+                SELECT a.run_id, COUNT(*) AS agentRunCount
+                  FROM action_runs a
+                  JOIN target_runs tr ON tr.id = a.run_id
+                 WHERE a.kind = 'agent.run'
+                 GROUP BY a.run_id
+            )
+            SELECT tr.workflow_name AS workflow,
+                   tr.id AS runId,
+                   tr.status AS status,
+                   json_extract(tr.metadata_json, '$.dryRun') AS dryRunFlag,
+                   tr.started_at AS startedAt,
+                   (unixepoch(tr.completed_at) - unixepoch(tr.started_at)) * 1000 AS wallClockMs,
+                   ms.tokenCostUsd AS tokenCostUsd,
+                   ms.tokens AS tokens,
+                   COALESCE(ms.historyRows, 0) AS historyRows,
+                   COALESCE(ms.usdRows, 0) AS usdRows,
+                   COALESCE(ts.transitionHops, 0) AS transitionHops,
+                   ts.firstTransitionMs AS firstTransitionMs,
+                   ts.lastTransitionMs AS lastTransitionMs,
+                   tr.terminal_reason AS terminalReason,
+                   COALESCE(acts.agentRunCount, 0) AS agentRunCount
+              FROM target_runs tr
+              LEFT JOIN run_msg_stats ms ON ms.run_id = tr.id
+              LEFT JOIN run_tr_stats ts ON ts.run_id = tr.id
+              LEFT JOIN run_act_stats acts ON acts.run_id = tr.id`;
+
+        const found = await db.queryAll<WorkflowRunRawRow & { workflow: string }>(sql, ...params);
         for (const r of found) {
             rows.push({
-                workflow,
+                workflow: r.workflow,
                 runId: r.runId,
                 status: r.status,
                 dryRun: r.dryRunFlag === 1,

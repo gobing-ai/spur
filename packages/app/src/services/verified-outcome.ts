@@ -118,16 +118,24 @@ export async function deriveVerifiedOutcome(
             since: window.since ?? undefined,
             limit: MAX_TASKS * 20,
         });
-        const linkDao = new TaskRunLinkDao(deps.db);
-        linkRows = [];
-        for (const run of runs) {
-            if (window.runIds !== undefined && !window.runIds.includes(run.id)) continue;
+        const matchingRuns = runs.filter((run) => {
+            if (window.runIds !== undefined && !window.runIds.includes(run.id)) return false;
             // 1326: parse, don't order text — an offset bound and its UTC equivalent must admit
             // the same rows. Unparseable/NULL starts stay excluded, as in the SQL predicate.
             const startedAt = Date.parse(run.started_at ?? '');
-            if (!Number.isFinite(startedAt)) continue;
-            if (window.until !== null && window.until !== undefined && startedAt > Date.parse(window.until)) continue;
-            for (const link of await linkDao.listByRun(run.id, 100)) {
+            if (!Number.isFinite(startedAt)) return false;
+            if (window.until !== null && window.until !== undefined && startedAt > Date.parse(window.until))
+                return false;
+            return true;
+        });
+        const linkDao = new TaskRunLinkDao(deps.db);
+        const linksByRun = await linkDao.listByRunIds(
+            matchingRuns.map((run) => run.id),
+            100,
+        );
+        linkRows = [];
+        for (const run of matchingRuns) {
+            for (const link of linksByRun.get(run.id) ?? []) {
                 linkRows.push({
                     wbs: link.wbs,
                     run_id: link.run_id,

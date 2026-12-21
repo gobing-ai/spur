@@ -567,18 +567,27 @@ export class SystemEventDao {
         const since = spec.since ?? new Date(Date.parse(until) - ROUTING_SUMMARY_DEFAULT_WINDOW_MS).toISOString();
         try {
             const rows = await this.db.queryAll<RoutingSummaryPair>(
-                `WITH routed AS (
+                `WITH routed AS MATERIALIZED (
                      SELECT id, run_id, occurred_at,
                             json_extract(payload_json, '$.data.routing.role') AS role,
                             json_extract(payload_json, '$.data.routing.executor') AS executor,
-                            json_extract(payload_json, '$.data.routing.source') AS source
+                            json_extract(payload_json, '$.data.routing.source') AS source,
+                            -- One dispatch row per (run_id, executor): the earliest. An
+                            -- escalation record names only run_id + fromExecutor, so it is
+                            -- attributed to a single dispatch — the one that started the
+                            -- run on that executor — never fanned out to every (role,
+                            -- source) group sharing the pair (0546 review P3).
+                            ROW_NUMBER() OVER (
+                                PARTITION BY run_id, json_extract(payload_json, '$.data.routing.executor')
+                                ORDER BY occurred_at, id
+                            ) AS rn
                      FROM system_events
                      WHERE event_name = 'agent.invoke.start'
                        AND occurred_at >= ?1 AND occurred_at <= ?2
                        AND json_valid(payload_json) = 1
                        AND json_extract(payload_json, '$.data.routing.executor') IS NOT NULL
                  ),
-                 esc AS (
+                 esc AS MATERIALIZED (
                      SELECT id, run_id,
                             json_extract(payload_json, '$.data.fromExecutor') AS from_executor
                      FROM system_events
@@ -586,22 +595,6 @@ export class SystemEventDao {
                        AND occurred_at >= ?1 AND occurred_at <= ?2
                        AND json_valid(payload_json) = 1
                        AND json_extract(payload_json, '$.data.fromExecutor') IS NOT NULL
-                 ),
-                 -- One dispatch row per (run_id, executor): the earliest. An
-                 -- escalation record names only run_id + fromExecutor, so it is
-                 -- attributed to a single dispatch — the one that started the
-                 -- run on that executor — never fanned out to every (role,
-                 -- source) group sharing the pair (0546 review P3).
-                 first_routed AS (
-                     SELECT r.*
-                     FROM routed r
-                     WHERE r.id = (
-                         SELECT r2.id
-                         FROM routed r2
-                         WHERE r2.run_id = r.run_id AND r2.executor = r.executor
-                         ORDER BY r2.occurred_at, r2.id
-                         LIMIT 1
-                     )
                  )
                  SELECT r.role AS role,
                         r.executor AS executor,
@@ -609,13 +602,14 @@ export class SystemEventDao {
                         COUNT(DISTINCT r.id) AS runs,
                         COUNT(DISTINCT e.id) AS escalations
                  FROM routed r
-                 LEFT JOIN first_routed fr ON fr.id = r.id
-                 LEFT JOIN esc e ON e.run_id = fr.run_id AND e.from_executor = fr.executor
+                 LEFT JOIN esc e
+                   ON r.rn = 1 AND r.run_id IS NOT NULL
+                  AND e.run_id = r.run_id AND e.from_executor = r.executor
                  GROUP BY r.role, r.executor, r.source
                  -- Deterministic tie order: runs DESC, executor ASC, then the
                  -- group keys (SQLite NULLs sort first on ASC) — equal-count
                  -- pairs must not come back in optimizer-dependent order.
-                 ORDER BY runs DESC, executor ASC, role ASC, source ASC`,
+                 ORDER BY runs DESC, r.executor ASC, r.role ASC, r.source ASC`,
                 since,
                 until,
             );
@@ -1127,6 +1121,81 @@ export class SystemEventDao {
                     eventVolumeBuckets: buckets,
                     topEventTypes: [],
                     recentErrors: [],
+                };
+            }
+            throw error;
+        }
+    }
+
+    /**
+     * Lean KPI-only event counts for the previous-period comparison window:
+     * skips bucketing, durationMs parsing, topEventTypes, and recentErrors.
+     */
+    async eventSummaryKpis(spec: Pick<EventSummarySpec, 'since' | 'until'>): Promise<{
+        window: { since: string; until: string };
+        totalEvents: number;
+        errorEventCount: number;
+        warningEventCount: number;
+    }> {
+        const until = spec.until ?? new Date().toISOString();
+        const since = spec.since;
+        const sinceMs = Date.parse(since);
+        const untilMs = Date.parse(until);
+
+        if (Number.isNaN(sinceMs) || Number.isNaN(untilMs) || untilMs <= sinceMs) {
+            return {
+                window: { since, until },
+                totalEvents: 0,
+                errorEventCount: 0,
+                warningEventCount: 0,
+            };
+        }
+
+        try {
+            const row = await this.db.queryFirst<{
+                totalEvents: number;
+                errorEventCount: number | null;
+                warningEventCount: number | null;
+            }>(
+                `WITH dry_runs AS MATERIALIZED (
+                    SELECT id FROM runs
+                    WHERE instr(metadata_json, 'dryRun') > 0
+                      AND json_valid(metadata_json) = 1
+                      AND json_extract(metadata_json, '$.dryRun') IN (1, 'true')
+                )
+                SELECT
+                    COUNT(*) AS totalEvents,
+                    SUM(
+                        CASE WHEN instr(se.payload_json, 'error') > 0
+                                  AND json_valid(se.payload_json) = 1
+                                  AND json_extract(se.payload_json, '$.presentation.severity') = 'error'
+                             THEN 1 ELSE 0 END
+                    ) AS errorEventCount,
+                    SUM(
+                        CASE WHEN instr(se.payload_json, 'warning') > 0
+                                  AND json_valid(se.payload_json) = 1
+                                  AND json_extract(se.payload_json, '$.presentation.severity') = 'warning'
+                             THEN 1 ELSE 0 END
+                    ) AS warningEventCount
+                FROM system_events se
+                WHERE se.occurred_at >= ?1 AND se.occurred_at < ?2
+                  AND (se.run_id IS NULL OR se.run_id NOT IN (SELECT id FROM dry_runs))`,
+                since,
+                until,
+            );
+            return {
+                window: { since, until },
+                totalEvents: Number(row?.totalEvents ?? 0),
+                errorEventCount: Number(row?.errorEventCount ?? 0),
+                warningEventCount: Number(row?.warningEventCount ?? 0),
+            };
+        } catch (error) {
+            if (error instanceof Error && error.message.includes('no such table: system_events')) {
+                return {
+                    window: { since, until },
+                    totalEvents: 0,
+                    errorEventCount: 0,
+                    warningEventCount: 0,
                 };
             }
             throw error;

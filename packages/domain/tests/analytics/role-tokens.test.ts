@@ -447,4 +447,35 @@ describe('roleTokenSummary (task 0547)', () => {
         expect(scribe.matchedRuns).toBe(0);
         expect(scribe.unmeasured).toBe(true);
     });
+
+    test('shared mapped session aggregates tokens once per distinct session and preserves per-run counts', async () => {
+        const db = await setupDb();
+        await insertInvoke(db, 's1', '2026-08-13T01:00:00.000Z', startPayload('scribe', 'cheap-exec', 'role'), 'run-1');
+        await insertInvoke(db, 's2', '2026-08-13T02:00:00.000Z', startPayload('scribe', 'cheap-exec', 'role'), 'run-2');
+        await insertMapping(db, { runId: 'run-1', source: 'pi', sessionId: 'shared', exactness: 'exact' });
+        await insertMapping(db, { runId: 'run-2', source: 'pi', sessionId: 'shared', exactness: 'exact' });
+        await insertMessage(db, {
+            record_hash: 'sh-1',
+            session_id: 'shared',
+            seq: 1,
+            ts: '2026-08-13T01:05:00.000Z',
+            input: 250,
+            output: 50,
+            cache_read: 100,
+            cache_write: 25,
+        });
+
+        const result = await roleTokenSummary(db, WINDOW);
+        const scribe = byRole(result.roles, 'scribe');
+        expect(scribe.totalRuns).toBe(2);
+        expect(scribe.matchedRuns).toBe(2);
+        expect(scribe.exact).toEqual({
+            inputTokens: 750, // 2 runs * (250 + 100 + 25)
+            outputTokens: 100,
+            cacheReadTokens: 200,
+            cacheCreationTokens: 50,
+            records: 2,
+            recordsWithUsage: 2,
+        });
+    });
 });

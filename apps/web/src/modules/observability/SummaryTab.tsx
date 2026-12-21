@@ -1,5 +1,5 @@
 import type { ObservabilitySummaryResponse } from '@gobing-ai/spur-contracts';
-import { type FC, useEffect, useMemo, useRef, useState } from 'react';
+import { type FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/ui';
 import { DeltaBadge as SharedDeltaBadge, KpiCard as SharedKpiCard } from '../../components/ui/KpiCard';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
@@ -74,6 +74,59 @@ export const KpiCard: FC<{
     testId?: string;
     extra?: React.ReactNode;
 }> = (props) => <SharedKpiCard {...props} showNewOnZeroBaseline />;
+
+const MAX_CHART_SERIES = 12;
+
+/** Cap stacked chart series at Top 12 + `Other` when cardinality exceeds 12. */
+export function capStackedSeries<T extends { timestamp: string }>(
+    buckets: readonly T[],
+    getMap: (bucket: T) => Record<string, number>,
+    getLineValue?: (bucket: T) => number | undefined,
+): { series: ChartSeries[]; chartBuckets: StackedColumnBucket[] } {
+    const totals: Record<string, number> = {};
+    for (const b of buckets) {
+        for (const [k, count] of Object.entries(getMap(b))) {
+            totals[k] = (totals[k] ?? 0) + count;
+        }
+    }
+    const sorted = Object.keys(totals).sort((a, b) => (totals[b] ?? 0) - (totals[a] ?? 0));
+    const hasOther = sorted.length > MAX_CHART_SERIES;
+    const kept = hasOther ? sorted.slice(0, MAX_CHART_SERIES) : sorted;
+    const keptSet = new Set(kept);
+    const series: ChartSeries[] = kept.map((id) => ({
+        id,
+        label: id,
+        color: getPrefixColor(id),
+    }));
+    if (hasOther) {
+        series.push({ id: 'Other', label: 'Other', color: '#64748b' });
+    }
+    const chartBuckets: StackedColumnBucket[] = buckets.map((b) => {
+        const raw = getMap(b);
+        let v = raw;
+        if (hasOther) {
+            const collapsed: Record<string, number> = {};
+            let otherSum = 0;
+            for (const [k, count] of Object.entries(raw)) {
+                if (keptSet.has(k)) {
+                    collapsed[k] = count;
+                } else {
+                    otherSum += count;
+                }
+            }
+            if (otherSum > 0) collapsed.Other = otherSum;
+            v = collapsed;
+        }
+        const lineValue = getLineValue?.(b);
+        return {
+            id: b.timestamp,
+            label: fmtBucketLabel(b.timestamp),
+            v,
+            ...(lineValue !== undefined ? { lineValue } : {}),
+        };
+    });
+    return { series, chartBuckets };
+}
 
 // ─── Main Component ──────────────────────────────────────────────────────────
 
@@ -163,61 +216,25 @@ export default function SummaryTab(props: ObservabilityTabProps) {
         };
     }, [timeRange]);
 
-    // Stacked chart series & buckets derivation
-    const { series, chartBuckets } = useMemo(() => {
-        const buckets = data?.eventVolumeBuckets ?? [];
-        const prefixTotals: Record<string, number> = {};
-        for (const b of buckets) {
-            for (const [p, count] of Object.entries(b.byPrefix)) {
-                prefixTotals[p] = (prefixTotals[p] ?? 0) + count;
-            }
-        }
-        const sortedPrefixes = Object.keys(prefixTotals).sort(
-            (a, b) => (prefixTotals[b] ?? 0) - (prefixTotals[a] ?? 0),
-        );
-        const s: ChartSeries[] = sortedPrefixes.map((prefix) => ({
-            id: prefix,
-            label: prefix,
-            color: getPrefixColor(prefix),
-        }));
-        const cb: StackedColumnBucket[] = buckets.map((b) => ({
-            id: b.timestamp,
-            label: fmtBucketLabel(b.timestamp),
-            v: b.byPrefix,
-        }));
-        return { series: s, chartBuckets: cb };
-    }, [data?.eventVolumeBuckets]);
+    // Stacked chart series & buckets derivation (capped at Top 12 + Other)
+    const { series, chartBuckets } = useMemo(
+        () => capStackedSeries(data?.eventVolumeBuckets ?? [], (b) => b.byPrefix),
+        [data?.eventVolumeBuckets],
+    );
 
-    // Stacked decision chart series & buckets derivation
-    const { decisionSeries, decisionChartBuckets } = useMemo(() => {
-        const buckets = data?.decisionVolumeBuckets ?? [];
-        const decisionTotals: Record<string, number> = {};
-        for (const b of buckets) {
-            for (const [d, count] of Object.entries(b.byDecision)) {
-                decisionTotals[d] = (decisionTotals[d] ?? 0) + count;
-            }
-        }
-        const sortedDecisions = Object.keys(decisionTotals).sort(
-            (a, b) => (decisionTotals[b] ?? 0) - (decisionTotals[a] ?? 0),
-        );
-        const s: ChartSeries[] = sortedDecisions.map((decision) => ({
-            id: decision,
-            label: decision,
-            color: getPrefixColor(decision),
-        }));
-        const cb: StackedColumnBucket[] = buckets.map((b) => {
-            const total = b.total;
-            const accepted = b.byOutcome?.accepted ?? 0;
-            const lineValue = total > 0 ? (accepted / total) * 100 : undefined;
-            return {
-                id: b.timestamp,
-                label: fmtBucketLabel(b.timestamp),
-                v: b.byDecision,
-                lineValue,
-            };
-        });
-        return { decisionSeries: s, decisionChartBuckets: cb };
-    }, [data?.decisionVolumeBuckets]);
+    // Stacked decision chart series & buckets derivation (capped at Top 12 + Other)
+    const { series: decisionSeries, chartBuckets: decisionChartBuckets } = useMemo(
+        () =>
+            capStackedSeries(
+                data?.decisionVolumeBuckets ?? [],
+                (b) => b.byDecision,
+                (b) => {
+                    const accepted = b.byOutcome?.accepted ?? 0;
+                    return b.total > 0 ? (accepted / b.total) * 100 : undefined;
+                },
+            ),
+        [data?.decisionVolumeBuckets],
+    );
 
     // Severity distribution aggregates
     const totalSeverity = useMemo(() => {
@@ -231,6 +248,21 @@ export default function SummaryTab(props: ObservabilityTabProps) {
         const sum = counts.info + counts.warning + counts.error + counts.unknown;
         return { counts, sum };
     }, [data?.eventVolumeBuckets]);
+
+    const onNavigate = props.onNavigate;
+    const handleNavigateToJob = useCallback(
+        (jobId: string) => {
+            onNavigate?.({ tab: 'jobs', jobId });
+        },
+        [onNavigate],
+    );
+
+    const handleNavigateToEvent = useCallback(
+        (name: string, refId?: string) => {
+            onNavigate?.({ tab: 'system-events', eventName: name, runId: refId });
+        },
+        [onNavigate],
+    );
 
     if (loading) {
         return (
@@ -278,14 +310,6 @@ export default function SummaryTab(props: ObservabilityTabProps) {
     const volumeBuckets = data?.eventVolumeBuckets ?? [];
     const eventSparkline = volumeBuckets.map((b) => b.total);
     const errorWarningSparkline = volumeBuckets.map((b) => b.bySeverity.error + b.bySeverity.warning);
-
-    const handleNavigateToJob = (jobId: string) => {
-        props.onNavigate?.({ tab: 'jobs', jobId });
-    };
-
-    const handleNavigateToEvent = (name: string, refId?: string) => {
-        props.onNavigate?.({ tab: 'system-events', eventName: name, runId: refId });
-    };
 
     return (
         <div className="flex flex-col gap-6" data-testid="observability-summary-tab" data-summary-tab>

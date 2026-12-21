@@ -756,6 +756,83 @@ describe('observability routing-summary (task 0552)', () => {
             expect(body.outcomes).toBeUndefined();
             expect(body.kpis.totalEvents).toBe(0);
         });
+
+        test('period=previous uses lean KPI path and skips outcomes and decision buckets', async () => {
+            let calledEventSummary = false;
+            let calledEventSummaryKpis = false;
+            const sqlCalls: string[] = [];
+            const app = new Hono();
+            const ctx = {
+                systemEventDao: async () => ({
+                    eventSummary: async () => {
+                        calledEventSummary = true;
+                        throw new Error('should not call full eventSummary on period=previous');
+                    },
+                    eventSummaryKpis: async (spec: { since: string; until: string }) => {
+                        calledEventSummaryKpis = true;
+                        return {
+                            window: { since: spec.since, until: spec.until },
+                            totalEvents: 42,
+                            errorEventCount: 3,
+                            warningEventCount: 7,
+                        };
+                    },
+                }),
+                getDb: async () => ({
+                    queryAll: async (sql: string) => {
+                        sqlCalls.push(sql);
+                        if (sql.includes('FROM runs')) throw new Error('should not query runs on period=previous');
+                        if (sql.includes('FROM decision_logs')) {
+                            throw new Error('should not query decision_logs on period=previous');
+                        }
+                        if (sql.includes("status = 'failed'")) {
+                            throw new Error('should not query recent job errors on period=previous');
+                        }
+                        return [
+                            { status: 'completed', cnt: 10 },
+                            { status: 'failed', cnt: 2 },
+                        ];
+                    },
+                }),
+            } as unknown as ServerContext;
+            observabilityModule.mount(app, ctx);
+
+            const res = await app.request(
+                '/api/observability/summary?since=2026-09-06T08:00:00.000Z&until=2026-09-06T12:00:00.000Z&period=previous',
+            );
+            expect(res.status).toBe(200);
+            expect(calledEventSummary).toBe(false);
+            expect(calledEventSummaryKpis).toBe(true);
+            const body = (await res.json()) as {
+                kpis: {
+                    totalEvents: number;
+                    errorEventCount: number;
+                    warningEventCount: number;
+                    completedJobs: number;
+                    failedJobs: number;
+                    successRatePct: number;
+                };
+                eventVolumeBuckets: unknown[];
+                decisionVolumeBuckets: unknown[];
+                topEventTypes: unknown[];
+                recentErrors: unknown[];
+                outcomes?: unknown;
+            };
+            expect(body.kpis).toMatchObject({
+                totalEvents: 42,
+                errorEventCount: 3,
+                warningEventCount: 7,
+                completedJobs: 10,
+                failedJobs: 2,
+                successRatePct: 83,
+            });
+            expect(body.eventVolumeBuckets).toEqual([]);
+            expect(body.decisionVolumeBuckets).toEqual([]);
+            expect(body.topEventTypes).toEqual([]);
+            expect(body.recentErrors).toEqual([]);
+            expect(body.outcomes).toBeUndefined();
+            expect(sqlCalls).toHaveLength(1);
+        });
     });
 
     describe('GET /api/observability/run-record/:runId (task 0929 R1/R2)', () => {

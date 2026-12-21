@@ -189,4 +189,46 @@ describe('ActionRunDao', () => {
         expect(row?.completed_at).toBeNull();
         adapter.close();
     });
+
+    test('gateSpansByRunIds batches matching node/kind rows and degrades on missing table', async () => {
+        const unmigrated = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        expect(await new ActionRunDao(unmigrated).gateSpansByRunIds(['r1'], 'gate', 'command.gate')).toEqual([]);
+        unmigrated.close();
+
+        const adapter = await setup();
+        const dao = new ActionRunDao(adapter);
+        await insertActionRow(adapter, {
+            id: 'g1',
+            run_id: 'r1',
+            node: 'gate',
+            kind: 'command.gate',
+            started_at: '2026-08-20T01:00:00.000Z',
+            completed_at: '2026-08-20T01:00:05.000Z',
+        });
+        await insertActionRow(adapter, {
+            id: 'g2',
+            run_id: 'r2',
+            node: 'gate',
+            kind: 'command.gate',
+            started_at: '2026-08-20T02:00:00.000Z',
+            completed_at: '2026-08-20T02:00:08.000Z',
+        });
+        await insertActionRow(adapter, {
+            id: 'other-kind',
+            run_id: 'r1',
+            node: 'gate',
+            kind: 'agent.run',
+        });
+        await insertActionRow(adapter, {
+            id: 'other-run',
+            run_id: 'r3',
+            node: 'gate',
+            kind: 'command.gate',
+        });
+
+        const spans = await dao.gateSpansByRunIds(['r1', 'r2', 'r1'], 'gate', 'command.gate');
+        expect(spans.map((s) => s.run_id).sort()).toEqual(['r1', 'r2']);
+        expect(await dao.gateSpansByRunIds([], 'gate', 'command.gate')).toEqual([]);
+        adapter.close();
+    });
 });

@@ -142,6 +142,20 @@ export class RunDao extends EntityDao<typeof runs, typeof runs.id> {
         );
     }
 
+    /** Distinct non-empty workflow names with runs starting inside the optional [since, until] window. */
+    async distinctWorkflowNames(filter: { since?: string; until?: string } = {}): Promise<string[]> {
+        const rows = await this.adapter.queryAll<{ workflow_name: string }>(
+            `SELECT DISTINCT workflow_name
+             FROM runs
+             WHERE workflow_name IS NOT NULL AND workflow_name <> ''
+               AND (?1 IS NULL OR julianday(started_at) >= julianday(?1))
+               AND (?2 IS NULL OR julianday(started_at) <= julianday(?2))`,
+            filter.since ?? null,
+            filter.until ?? null,
+        );
+        return rows.map((row) => row.workflow_name);
+    }
+
     /** Fetch a single run row by id for trace timeline / run-store detail. */
     traceRowById(runId: string, includeResumeOwner = false): Promise<RunTraceRow | undefined> {
         // Ownership columns are initialized by the engine. SELECT * keeps unknown/legacy-run

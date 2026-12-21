@@ -47,4 +47,39 @@ export class ActionRunDao {
             throw error;
         }
     }
+
+    /** Batch-read gate span timestamps for multiple runs in chunked queries. */
+    async gateSpansByRunIds(
+        runIds: readonly string[],
+        node: string,
+        kind: string,
+    ): Promise<Array<{ run_id: string; started_at: string | null; completed_at: string | null }>> {
+        const unique = Array.from(new Set(runIds));
+        if (unique.length === 0) return [];
+        const CHUNK_SIZE = 400;
+        const result: Array<{ run_id: string; started_at: string | null; completed_at: string | null }> = [];
+        try {
+            for (let i = 0; i < unique.length; i += CHUNK_SIZE) {
+                const chunk = unique.slice(i, i + CHUNK_SIZE);
+                const placeholders = chunk.map(() => '?').join(', ');
+                const rows = await this.db.queryAll<{
+                    run_id: string;
+                    started_at: string | null;
+                    completed_at: string | null;
+                }>(
+                    `SELECT run_id, started_at, completed_at FROM action_runs WHERE node = ? AND kind = ? AND run_id IN (${placeholders})`,
+                    node,
+                    kind,
+                    ...chunk,
+                );
+                result.push(...rows);
+            }
+            return result;
+        } catch (error) {
+            if (error instanceof Error && error.message.includes('no such table: action_runs')) {
+                return [];
+            }
+            throw error;
+        }
+    }
 }

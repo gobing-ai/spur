@@ -52,7 +52,11 @@ export default function ObservabilityShell() {
     const Active = active?.component;
 
     const handleLivenessChange = useCallback((next: ObservabilityLiveness) => {
-        setLiveness(next);
+        setLiveness((prev) =>
+            prev.status === next.status && prev.rate === next.rate && prev.lastEventAt === next.lastEventAt
+                ? prev
+                : next,
+        );
     }, []);
 
     const handleNavigate = useCallback((intent: ObservabilityNavIntent) => {

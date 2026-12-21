@@ -1852,4 +1852,99 @@ describe('SystemEventDao.decisionSummary (task 1096)', () => {
         expect(await dao.decisionSummary()).toEqual([]);
         adapter.close();
     });
+
+    test('routingSummary attributes escalations once per (run_id, executor) and ignores NULL run_id escalations', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
+        const dao = new SystemEventDao(adapter);
+
+        const startPayload = (role: string | null, executor: string, source: string) =>
+            JSON.stringify({ schemaVersion: 2, data: { routing: { role, executor, source } } });
+        const escPayload = (fromExecutor: string) => JSON.stringify({ schemaVersion: 2, data: { fromExecutor } });
+
+        await dao.insert({
+            id: 'rs-1',
+            event_name: 'agent.invoke.start',
+            occurred_at: '2026-08-13T01:00:00.000Z',
+            run_id: 'run-multi',
+            payload_json: startPayload('coder', 'cheap-exec', 'role'),
+        });
+        await dao.insert({
+            id: 'rs-2',
+            event_name: 'agent.invoke.start',
+            occurred_at: '2026-08-13T01:05:00.000Z',
+            run_id: 'run-multi',
+            payload_json: startPayload('coder', 'cheap-exec', 'explicit'),
+        });
+        await dao.insert({
+            id: 'rs-esc',
+            event_name: 'agent.invoke.escalated',
+            occurred_at: '2026-08-13T01:06:00.000Z',
+            run_id: 'run-multi',
+            payload_json: escPayload('cheap-exec'),
+        });
+        await dao.insert({
+            id: 'rs-null',
+            event_name: 'agent.invoke.start',
+            occurred_at: '2026-08-13T01:10:00.000Z',
+            run_id: null,
+            payload_json: startPayload('solo', 'cheap-exec', 'explicit'),
+        });
+        await dao.insert({
+            id: 'rs-null-esc',
+            event_name: 'agent.invoke.escalated',
+            occurred_at: '2026-08-13T01:11:00.000Z',
+            run_id: null,
+            payload_json: escPayload('cheap-exec'),
+        });
+
+        const result = await dao.routingSummary({
+            since: '2026-08-12T00:00:00.000Z',
+            until: '2026-08-14T00:00:00.000Z',
+        });
+        expect(result.pairs).toEqual([
+            { role: 'coder', executor: 'cheap-exec', source: 'explicit', runs: 1, escalations: 0 },
+            { role: 'coder', executor: 'cheap-exec', source: 'role', runs: 1, escalations: 1 },
+            { role: 'solo', executor: 'cheap-exec', source: 'explicit', runs: 1, escalations: 0 },
+        ]);
+        adapter.close();
+    });
+
+    test('eventSummaryKpis matches eventSummary KPI counts without bucketing', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
+        const dao = new SystemEventDao(adapter);
+        const mk = (severity: string) => JSON.stringify({ schemaVersion: 2, presentation: { severity } });
+
+        await dao.insert({
+            id: 'k1',
+            event_name: 'task.updated',
+            occurred_at: '2026-09-06T12:10:00.000Z',
+            payload_json: mk('info'),
+        });
+        await dao.insert({
+            id: 'k2',
+            event_name: 'task.warn',
+            occurred_at: '2026-09-06T12:20:00.000Z',
+            payload_json: mk('warning'),
+        });
+        await dao.insert({
+            id: 'k3',
+            event_name: 'task.failed',
+            occurred_at: '2026-09-06T12:30:00.000Z',
+            payload_json: mk('error'),
+        });
+
+        const since = '2026-09-06T12:00:00.000Z';
+        const until = '2026-09-06T14:00:00.000Z';
+        const full = await dao.eventSummary({ since, until });
+        const lean = await dao.eventSummaryKpis({ since, until });
+        expect(lean).toEqual({
+            window: { since, until },
+            totalEvents: full.totalEvents,
+            errorEventCount: full.errorEventCount,
+            warningEventCount: full.warningEventCount,
+        });
+        adapter.close();
+    });
 });

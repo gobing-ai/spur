@@ -82,4 +82,38 @@ describe('TaskRunLinkDao', () => {
 
         adapter.close();
     });
+
+    test('listByRunIds batches and caps per run', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
+        const dao = new TaskRunLinkDao(adapter);
+
+        await dao.insert({
+            id: 'trl-1',
+            wbs: '0001',
+            run_id: 'run_a',
+            kind: 'pipeline',
+            created_at: '2026-06-13T01:00:00.000Z',
+        });
+        await dao.insert({
+            id: 'trl-2',
+            wbs: '0002',
+            run_id: 'run_a',
+            kind: 'pipeline',
+            created_at: '2026-06-13T02:00:00.000Z',
+        });
+        await dao.insert({
+            id: 'trl-3',
+            wbs: '0003',
+            run_id: 'run_b',
+            kind: 'lifecycle',
+            created_at: '2026-06-13T03:00:00.000Z',
+        });
+
+        const grouped = await dao.listByRunIds(['run_a', 'run_b', 'run_missing', 'run_a'], 1);
+        expect(grouped.get('run_a')?.map((r) => r.wbs)).toEqual(['0002']);
+        expect(grouped.get('run_b')?.map((r) => r.wbs)).toEqual(['0003']);
+        expect(grouped.get('run_missing')).toEqual([]);
+        adapter.close();
+    });
 });

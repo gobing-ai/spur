@@ -383,6 +383,37 @@ function handleObservabilitySummary(ctx: ServerContext) {
 
             const dao = await ctx.systemEventDao();
             const db = await ctx.getDb();
+
+            if (c.req.query('period') === 'previous') {
+                const [eventKpis, jobKpis] = await Promise.all([
+                    typeof dao.eventSummaryKpis === 'function'
+                        ? dao.eventSummaryKpis({ since, until })
+                        : dao.eventSummary({ since, until }),
+                    queueJobKpis(db, sinceMs, untilMs, { includeRecentErrors: false }),
+                ]);
+                const prevPayload: ObservabilitySummaryResponse = {
+                    window: {
+                        since,
+                        until,
+                        range: c.req.query('range') ?? 'custom',
+                    },
+                    kpis: {
+                        totalEvents: eventKpis.totalEvents,
+                        activeJobs: jobKpis.activeJobs,
+                        completedJobs: jobKpis.completedJobs,
+                        failedJobs: jobKpis.failedJobs,
+                        successRatePct: jobKpis.successRatePct,
+                        errorEventCount: eventKpis.errorEventCount,
+                        warningEventCount: eventKpis.warningEventCount,
+                    },
+                    eventVolumeBuckets: [],
+                    decisionVolumeBuckets: [],
+                    topEventTypes: [],
+                    recentErrors: [],
+                };
+                return c.json(prevPayload);
+            }
+
             const decisionDao = new DecisionLogDao(db);
 
             const [eventSummary, jobKpis, decisionBuckets] = await Promise.all([

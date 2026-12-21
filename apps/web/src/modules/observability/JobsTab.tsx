@@ -5,7 +5,7 @@ import type {
     SchedulerScheduleRow,
     SchedulerSchedulesResponse,
 } from '@gobing-ai/spur-contracts';
-import { type FC, useEffect, useMemo, useRef, useState } from 'react';
+import { type FC, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge, Button, Checkbox, Loading } from '@/ui';
 import { EmptyState } from '../../components/module-kit/EmptyState';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
@@ -227,125 +227,191 @@ interface ActiveSchedulesCardProps {
     onResetDefaults: () => void;
 }
 
-const ActiveSchedulesCard: FC<ActiveSchedulesCardProps> = ({
-    schedules,
-    loading,
-    error,
-    selectedSchedules,
-    onToggleSchedule,
-    onSelectAll,
-    onResetDefaults,
-}) => {
-    const defaultSelection = useMemo(
-        () => (schedules ? defaultSelectedSchedules(schedules) : new Set<string>()),
-        [schedules],
-    );
-    const selectedCount = useMemo(
-        () => (schedules ? schedules.filter((s) => selectedSchedules.has(s.name)).length : 0),
-        [schedules, selectedSchedules],
-    );
-    const hasSchedules = schedules !== null && schedules.length > 0;
-    const allSelected = hasSchedules && selectedCount === schedules.length;
-    const isDefaultSelection = hasSchedules && setsEqual(selectedSchedules, defaultSelection);
+const ActiveSchedulesCard: FC<ActiveSchedulesCardProps> = memo(
+    ({ schedules, loading, error, selectedSchedules, onToggleSchedule, onSelectAll, onResetDefaults }) => {
+        const defaultSelection = useMemo(
+            () => (schedules ? defaultSelectedSchedules(schedules) : new Set<string>()),
+            [schedules],
+        );
+        const selectedCount = useMemo(
+            () => (schedules ? schedules.filter((s) => selectedSchedules.has(s.name)).length : 0),
+            [schedules, selectedSchedules],
+        );
+        const hasSchedules = schedules !== null && schedules.length > 0;
+        const allSelected = hasSchedules && selectedCount === schedules.length;
+        const isDefaultSelection = hasSchedules && setsEqual(selectedSchedules, defaultSelection);
 
-    return (
-        <div
-            className="p-4 rounded-xl border border-base-content/10 bg-base-200/80 shadow-xs space-y-3"
-            data-testid="active-schedules-card"
-        >
-            <div className="flex items-center justify-between flex-wrap gap-2">
-                <div className="flex items-center gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-base-content/70">
-                        Active Schedules
-                    </span>
-                    {schedules && (
-                        <Badge size="xs" variant="outline">
-                            {hasSchedules ? `${selectedCount}/${schedules.length}` : 0}
-                        </Badge>
-                    )}
-                </div>
-                <div className="flex items-center gap-2">
-                    <span className="text-[11px] text-base-content/50">Filter Queue Jobs</span>
-                    {hasSchedules && !allSelected && (
-                        <Button variant="ghost" size="xs" onClick={onSelectAll} data-testid="schedules-select-all">
-                            Select all
-                        </Button>
-                    )}
-                    {hasSchedules && !isDefaultSelection && (
-                        <Button
-                            variant="ghost"
-                            size="xs"
-                            onClick={onResetDefaults}
-                            data-testid="schedules-reset-defaults"
-                        >
-                            Defaults
-                        </Button>
-                    )}
-                </div>
-            </div>
-
-            {loading ? (
-                <div className="text-xs text-base-content/50 py-2">Loading schedules…</div>
-            ) : error ? (
-                <div className="text-xs text-error/80 py-1" data-testid="schedules-error">
-                    Schedules unavailable: {error}
-                </div>
-            ) : !schedules || schedules.length === 0 ? (
-                <div className="text-xs text-base-content/50 py-2 italic">No active schedules registered.</div>
-            ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 font-mono text-xs">
-                    {schedules.map((s) => {
-                        const isChecked = selectedSchedules.has(s.name);
-                        const checkboxId = `schedule-filter-${s.name}`;
-                        return (
-                            <label
-                                key={s.name}
-                                htmlFor={checkboxId}
-                                className={`p-2.5 rounded-lg border flex flex-col gap-1.5 cursor-pointer select-none transition-colors focus-within:ring-2 focus-within:ring-primary/50 ${
-                                    isChecked
-                                        ? 'border-primary/40 bg-base-100 hover:border-primary/60'
-                                        : 'border-base-content/10 bg-base-100/40 opacity-55 hover:opacity-80 hover:border-base-content/25'
-                                }`}
-                                data-testid={`schedule-item-${s.name}`}
-                                data-checked={isChecked ? 'true' : 'false'}
+        return (
+            <div
+                className="p-4 rounded-xl border border-base-content/10 bg-base-200/80 shadow-xs space-y-3"
+                data-testid="active-schedules-card"
+            >
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                    <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-base-content/70">
+                            Active Schedules
+                        </span>
+                        {schedules && (
+                            <Badge size="xs" variant="outline">
+                                {hasSchedules ? `${selectedCount}/${schedules.length}` : 0}
+                            </Badge>
+                        )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <span className="text-[11px] text-base-content/50">Filter Queue Jobs</span>
+                        {hasSchedules && !allSelected && (
+                            <Button variant="ghost" size="xs" onClick={onSelectAll} data-testid="schedules-select-all">
+                                Select all
+                            </Button>
+                        )}
+                        {hasSchedules && !isDefaultSelection && (
+                            <Button
+                                variant="ghost"
+                                size="xs"
+                                onClick={onResetDefaults}
+                                data-testid="schedules-reset-defaults"
                             >
-                                <div className="flex items-center justify-between gap-2">
-                                    <div className="flex items-center gap-2 min-w-0">
-                                        <Checkbox
-                                            id={checkboxId}
-                                            size="xs"
-                                            variant="primary"
-                                            checked={isChecked}
-                                            onChange={() => onToggleSchedule(s.name)}
-                                            aria-label={`Include ${s.name} jobs`}
-                                            data-testid={checkboxId}
-                                        />
-                                        <span className="font-semibold text-base-content truncate">{s.name}</span>
-                                    </div>
-                                    <Badge size="xs" variant={s.source === 'builtin' ? 'neutral' : 'info'}>
-                                        {s.source}
-                                    </Badge>
-                                </div>
-                                <div className="flex items-center justify-between text-[11px] text-base-content/60">
-                                    <span>{s.cadence}</span>
-                                    <span className="text-base-content/40">{s.cron}</span>
-                                </div>
-                                <div className="flex items-center justify-between text-[10px] text-base-content/50 border-t border-base-content/5 pt-1 mt-0.5">
-                                    <span>
-                                        {s.nextFireAt === null
-                                            ? 'next run: cron (unknown)'
-                                            : `next: ${new Date(s.nextFireAt).toLocaleTimeString()}`}
-                                    </span>
-                                    <span>{s.lastStatus === 'none' ? 'never run' : s.lastStatus}</span>
-                                </div>
-                            </label>
-                        );
-                    })}
+                                Defaults
+                            </Button>
+                        )}
+                    </div>
                 </div>
-            )}
-        </div>
+
+                {loading ? (
+                    <div className="text-xs text-base-content/50 py-2">Loading schedules…</div>
+                ) : error ? (
+                    <div className="text-xs text-error/80 py-1" data-testid="schedules-error">
+                        Schedules unavailable: {error}
+                    </div>
+                ) : !schedules || schedules.length === 0 ? (
+                    <div className="text-xs text-base-content/50 py-2 italic">No active schedules registered.</div>
+                ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 font-mono text-xs">
+                        {schedules.map((s) => {
+                            const isChecked = selectedSchedules.has(s.name);
+                            const checkboxId = `schedule-filter-${s.name}`;
+                            return (
+                                <label
+                                    key={s.name}
+                                    htmlFor={checkboxId}
+                                    className={`p-2.5 rounded-lg border flex flex-col gap-1.5 cursor-pointer select-none transition-colors focus-within:ring-2 focus-within:ring-primary/50 ${
+                                        isChecked
+                                            ? 'border-primary/40 bg-base-100 hover:border-primary/60'
+                                            : 'border-base-content/10 bg-base-100/40 opacity-55 hover:opacity-80 hover:border-base-content/25'
+                                    }`}
+                                    data-testid={`schedule-item-${s.name}`}
+                                    data-checked={isChecked ? 'true' : 'false'}
+                                >
+                                    <div className="flex items-center justify-between gap-2">
+                                        <div className="flex items-center gap-2 min-w-0">
+                                            <Checkbox
+                                                id={checkboxId}
+                                                size="xs"
+                                                variant="primary"
+                                                checked={isChecked}
+                                                onChange={() => onToggleSchedule(s.name)}
+                                                aria-label={`Include ${s.name} jobs`}
+                                                data-testid={checkboxId}
+                                            />
+                                            <span className="font-semibold text-base-content truncate">{s.name}</span>
+                                        </div>
+                                        <Badge size="xs" variant={s.source === 'builtin' ? 'neutral' : 'info'}>
+                                            {s.source}
+                                        </Badge>
+                                    </div>
+                                    <div className="flex items-center justify-between text-[11px] text-base-content/60">
+                                        <span>{s.cadence}</span>
+                                        <span className="text-base-content/40">{s.cron}</span>
+                                    </div>
+                                    <div className="flex items-center justify-between text-[10px] text-base-content/50 border-t border-base-content/5 pt-1 mt-0.5">
+                                        <span>
+                                            {s.nextFireAt === null
+                                                ? 'next run: cron (unknown)'
+                                                : `next: ${new Date(s.nextFireAt).toLocaleTimeString()}`}
+                                        </span>
+                                        <span>{s.lastStatus === 'none' ? 'never run' : s.lastStatus}</span>
+                                    </div>
+                                </label>
+                            );
+                        })}
+                    </div>
+                )}
+            </div>
+        );
+    },
+);
+
+interface JobTableRowProps {
+    job: QueueJobRow;
+    isExpanded: boolean;
+    onSelect: (job: QueueJobRow) => void;
+    onToggleError: (jobId: string, e: React.MouseEvent) => void;
+}
+
+const JobTableRow: FC<JobTableRowProps> = memo(({ job, isExpanded, onSelect, onToggleError }) => {
+    const jobName = resolveJobName(job);
+    const jobCommand = resolveJobCommand(job);
+    const startedTooltip = job.startedAt
+        ? `Started: ${new Date(job.startedAt).toLocaleString()} · Enqueued: ${new Date(job.queuedAt).toLocaleString()}`
+        : `Not started · Enqueued: ${new Date(job.queuedAt).toLocaleString()}`;
+    return (
+        <tr
+            className="hover:bg-base-300/40 cursor-pointer transition-colors"
+            onClick={() => onSelect(job)}
+            data-testid={`job-row-${job.id}`}
+        >
+            <td>
+                <Badge size="xs" variant={jobStatusBadgeVariant(job.status)}>
+                    {job.status}
+                </Badge>
+            </td>
+            <td
+                className="font-semibold text-base-content whitespace-nowrap"
+                title={jobName !== job.type ? `${jobName} (${job.type})` : job.type}
+            >
+                {jobName}
+            </td>
+            <td className="max-w-xs truncate text-base-content/70" title={jobCommand ?? undefined}>
+                {jobCommand ?? <span className="text-base-content/30">—</span>}
+            </td>
+            <td className="text-right tabular-nums whitespace-nowrap text-base-content/60" title={startedTooltip}>
+                {formatJobTimestamp(job.startedAt)}
+            </td>
+            <td
+                className="text-right tabular-nums whitespace-nowrap text-base-content/60"
+                title={job.endedAt ? new Date(job.endedAt).toLocaleString() : undefined}
+            >
+                {formatJobTimestamp(job.endedAt)}
+            </td>
+            <td className="text-right tabular-nums whitespace-nowrap text-base-content/80">
+                {formatDurationMs(job.durationMs)}
+            </td>
+            <td className="text-right tabular-nums whitespace-nowrap text-base-content/60">
+                {job.attempts} / {job.maxRetries}
+            </td>
+            <td className="max-w-xs">
+                {job.lastError ? (
+                    <div className="flex flex-col gap-1">
+                        <div
+                            className={`text-error ${isExpanded ? 'whitespace-pre-wrap' : 'truncate'}`}
+                            data-testid={`job-error-${job.id}`}
+                        >
+                            {job.lastError}
+                        </div>
+                        <button
+                            type="button"
+                            className="text-[10px] text-base-content/60 hover:text-base-content underline self-start"
+                            data-testid={`expand-error-btn-${job.id}`}
+                            onClick={(e) => onToggleError(job.id, e)}
+                        >
+                            {isExpanded ? 'Hide' : 'Details'}
+                        </button>
+                    </div>
+                ) : null}
+            </td>
+        </tr>
     );
-};
+});
 
 export default function JobsTab({ timeRange, onNavigate }: ObservabilityTabProps) {
     const [statusFilter, setStatusFilter] = useState<JobStatusFilter>('all');
@@ -362,7 +428,7 @@ export default function JobsTab({ timeRange, onNavigate }: ObservabilityTabProps
         failed: 0,
     });
     const [hasMore, setHasMore] = useState(false);
-    const [offset, setOffset] = useState(0);
+    const [offsetState, setOffsetState] = useState<{ offset: number; forKey: string }>({ offset: 0, forKey: '' });
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [expandedErrors, setExpandedErrors] = useState<Set<string>>(new Set());
@@ -396,43 +462,37 @@ export default function JobsTab({ timeRange, onNavigate }: ObservabilityTabProps
         () => computeExcludedSchedules(schedules, selectedSchedules),
         [schedules, selectedSchedules],
     );
-    const excludeKey = `${excluded.excludeTypes.join('\0')}|${excluded.excludeCustomNames.join('\0')}`;
+    const excludeTypesKey = excluded.excludeTypes.join('\0');
+    const excludeCustomKey = excluded.excludeCustomNames.join('\0');
+    const excludeKey = `${excludeTypesKey}|${excludeCustomKey}`;
     const excludedCount = excluded.excludeTypes.length + excluded.excludeCustomNames.length;
 
+    const queryKey = `${timeRange}\0${statusFilter}\0${excludeKey}`;
+    const effectiveOffset = offsetState.forKey === queryKey ? offsetState.offset : 0;
+
     const fetchIdRef = useRef(0);
-    const prevQueryRef = useRef({ timeRange, statusFilter, excludeKey });
 
     useEffect(() => {
         if (schedulesLoading) return;
 
         const controller = new AbortController();
         const fetchId = ++fetchIdRef.current;
+        const excludeTypes = excludeTypesKey === '' ? [] : excludeTypesKey.split('\0');
+        const excludeCustomNames = excludeCustomKey === '' ? [] : excludeCustomKey.split('\0');
         setLoading(true);
         setError(null);
 
         (async () => {
             try {
-                const queryChanged =
-                    prevQueryRef.current.timeRange !== timeRange ||
-                    prevQueryRef.current.statusFilter !== statusFilter ||
-                    prevQueryRef.current.excludeKey !== excludeKey;
-                if (queryChanged) {
-                    prevQueryRef.current = { timeRange, statusFilter, excludeKey };
-                }
-                const effectiveOffset = queryChanged ? 0 : offset;
-                if (queryChanged && offset !== 0) {
-                    setOffset(0);
-                }
-
                 const since = timeRangeSince(timeRange);
                 const params = new URLSearchParams();
                 const statusParam = mapFilterToStatus(statusFilter);
                 if (statusParam) params.set('status', statusParam);
                 if (since) params.set('since', since);
-                for (const typeName of excluded.excludeTypes) {
+                for (const typeName of excludeTypes) {
                     params.append('excludeType', typeName);
                 }
-                for (const customName of excluded.excludeCustomNames) {
+                for (const customName of excludeCustomNames) {
                     params.append('excludeCustomName', customName);
                 }
                 params.set('limit', '100');
@@ -465,28 +525,36 @@ export default function JobsTab({ timeRange, onNavigate }: ObservabilityTabProps
         })();
 
         return () => controller.abort();
-    }, [timeRange, statusFilter, offset, schedulesLoading, excludeKey, excluded]);
+    }, [timeRange, statusFilter, effectiveOffset, schedulesLoading, excludeTypesKey, excludeCustomKey]);
 
-    const handleToggleSchedule = (name: string) => {
+    const handleToggleSchedule = useCallback((name: string) => {
         setSelectedSchedules((prev) => {
             const next = new Set(prev);
             if (next.has(name)) next.delete(name);
             else next.add(name);
             return next;
         });
-    };
+    }, []);
 
-    const handleSelectAll = () => {
+    const handleSelectAll = useCallback(() => {
         if (!schedules) return;
         setSelectedSchedules(new Set(schedules.map((s) => s.name)));
-    };
+    }, [schedules]);
 
-    const handleResetDefaults = () => {
+    const handleResetDefaults = useCallback(() => {
         if (!schedules) return;
         setSelectedSchedules(defaultSelectedSchedules(schedules));
-    };
+    }, [schedules]);
 
-    const toggleErrorExpanded = (jobId: string, e: React.MouseEvent) => {
+    const handleSelectJob = useCallback((job: QueueJobRow) => {
+        setSelectedJob(job);
+    }, []);
+
+    const handleCloseDrawer = useCallback(() => {
+        setSelectedJob(null);
+    }, []);
+
+    const toggleErrorExpanded = useCallback((jobId: string, e: React.MouseEvent) => {
         e.stopPropagation();
         setExpandedErrors((prev) => {
             const next = new Set(prev);
@@ -494,7 +562,7 @@ export default function JobsTab({ timeRange, onNavigate }: ObservabilityTabProps
             else next.add(jobId);
             return next;
         });
-    };
+    }, []);
 
     const visibleJobs = useMemo(() => filterJobsBySchedules(jobs, excluded), [jobs, excluded]);
     const displayCounts = useMemo<QueueJobStatusCounts>(() => {
@@ -639,80 +707,15 @@ export default function JobsTab({ timeRange, onNavigate }: ObservabilityTabProps
                                 </tr>
                             </thead>
                             <tbody>
-                                {visibleJobs.map((job) => {
-                                    const isExpanded = expandedErrors.has(job.id);
-                                    const jobName = resolveJobName(job);
-                                    const jobCommand = resolveJobCommand(job);
-                                    const startedTooltip = job.startedAt
-                                        ? `Started: ${new Date(job.startedAt).toLocaleString()} · Enqueued: ${new Date(job.queuedAt).toLocaleString()}`
-                                        : `Not started · Enqueued: ${new Date(job.queuedAt).toLocaleString()}`;
-                                    return (
-                                        <tr
-                                            key={job.id}
-                                            className="hover:bg-base-300/40 cursor-pointer transition-colors"
-                                            onClick={() => setSelectedJob(job)}
-                                            data-testid={`job-row-${job.id}`}
-                                        >
-                                            <td>
-                                                <Badge size="xs" variant={jobStatusBadgeVariant(job.status)}>
-                                                    {job.status}
-                                                </Badge>
-                                            </td>
-                                            <td
-                                                className="font-semibold text-base-content whitespace-nowrap"
-                                                title={jobName !== job.type ? `${jobName} (${job.type})` : job.type}
-                                            >
-                                                {jobName}
-                                            </td>
-                                            <td
-                                                className="max-w-xs truncate text-base-content/70"
-                                                title={jobCommand ?? undefined}
-                                            >
-                                                {jobCommand ?? <span className="text-base-content/30">—</span>}
-                                            </td>
-                                            <td
-                                                className="text-right tabular-nums whitespace-nowrap text-base-content/60"
-                                                title={startedTooltip}
-                                            >
-                                                {formatJobTimestamp(job.startedAt)}
-                                            </td>
-                                            <td
-                                                className="text-right tabular-nums whitespace-nowrap text-base-content/60"
-                                                title={job.endedAt ? new Date(job.endedAt).toLocaleString() : undefined}
-                                            >
-                                                {formatJobTimestamp(job.endedAt)}
-                                            </td>
-                                            <td className="text-right tabular-nums whitespace-nowrap text-base-content/80">
-                                                {formatDurationMs(job.durationMs)}
-                                            </td>
-                                            <td className="text-right tabular-nums whitespace-nowrap text-base-content/60">
-                                                {job.attempts} / {job.maxRetries}
-                                            </td>
-                                            <td className="max-w-xs">
-                                                {job.lastError ? (
-                                                    <div className="flex flex-col gap-1">
-                                                        <div
-                                                            className={`text-error ${
-                                                                isExpanded ? 'whitespace-pre-wrap' : 'truncate'
-                                                            }`}
-                                                            data-testid={`job-error-${job.id}`}
-                                                        >
-                                                            {job.lastError}
-                                                        </div>
-                                                        <button
-                                                            type="button"
-                                                            className="text-[10px] text-base-content/60 hover:text-base-content underline self-start"
-                                                            data-testid={`expand-error-btn-${job.id}`}
-                                                            onClick={(e) => toggleErrorExpanded(job.id, e)}
-                                                        >
-                                                            {isExpanded ? 'Hide' : 'Details'}
-                                                        </button>
-                                                    </div>
-                                                ) : null}
-                                            </td>
-                                        </tr>
-                                    );
-                                })}
+                                {visibleJobs.map((job) => (
+                                    <JobTableRow
+                                        key={job.id}
+                                        job={job}
+                                        isExpanded={expandedErrors.has(job.id)}
+                                        onSelect={handleSelectJob}
+                                        onToggleError={toggleErrorExpanded}
+                                    />
+                                ))}
                             </tbody>
                         </table>
                     </div>
@@ -725,7 +728,12 @@ export default function JobsTab({ timeRange, onNavigate }: ObservabilityTabProps
                             variant="ghost"
                             size="xs"
                             disabled={loading}
-                            onClick={() => setOffset((prev) => prev + 100)}
+                            onClick={() =>
+                                setOffsetState((prev) => ({
+                                    offset: (prev.forKey === queryKey ? prev.offset : 0) + 100,
+                                    forKey: queryKey,
+                                }))
+                            }
                             data-testid="jobs-load-more-btn"
                         >
                             {loading ? 'Loading…' : 'Load more'}
@@ -735,7 +743,7 @@ export default function JobsTab({ timeRange, onNavigate }: ObservabilityTabProps
             </div>
 
             {/* Detail Drawer */}
-            <JobDetailDrawer job={selectedJob} onClose={() => setSelectedJob(null)} onNavigate={onNavigate} />
+            <JobDetailDrawer job={selectedJob} onClose={handleCloseDrawer} onNavigate={onNavigate} />
         </div>
     );
 }

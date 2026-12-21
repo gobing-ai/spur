@@ -116,6 +116,67 @@ describe('readWorkflowRuns', () => {
             close();
         }
     });
+
+    test('batches multiple workflows, handles shared sessions, and honors untilMs', async () => {
+        const { db, close } = await seedDb(async (d) => {
+            await insertRun(d, 'r-1', 'wf-a', 'done', '2026-08-20T01:00:00.000Z', '2026-08-20T01:05:00.000Z', {
+                createdAt: 100,
+            });
+            await insertRun(d, 'r-2', 'wf-b', 'done', '2026-08-20T02:00:00.000Z', '2026-08-20T02:05:00.000Z', {
+                createdAt: 200,
+            });
+            await insertRun(d, 'r-after', 'wf-a', 'done', '2026-08-21T03:00:00.000Z', '2026-08-21T03:05:00.000Z', {
+                createdAt: 300,
+            });
+            await insertRun(d, 'r-unmapped', 'wf-b', 'done', '2026-08-20T01:30:00.000Z', '2026-08-20T01:35:00.000Z', {
+                createdAt: 150,
+            });
+            await d.run("INSERT INTO history_run_session VALUES ('r-1', 'pi', 'shared', 'exact', 'observed')");
+            await d.run("INSERT INTO history_run_session VALUES ('r-2', 'pi', 'shared', 'exact', 'observed')");
+            await d.run(
+                "INSERT INTO history_message VALUES ('pi', 'shared', '2026-08-20T01:01:00.000Z', 0.25, 100, 50)",
+            );
+            await d.run(
+                "INSERT INTO history_message VALUES ('pi', 'shared', '2026-08-20T01:02:00.000Z', NULL, 20, 10)",
+            );
+            await d.run("INSERT INTO transition_runs VALUES ('t1', 'r-1', 'a', 'b', 101)");
+            await d.run("INSERT INTO transition_runs VALUES ('t2', 'r-1', 'b', 'c', 102)");
+            await d.run("INSERT INTO action_runs VALUES ('a1', 'r-1', 'impl', 'agent.run', 'done', 500)");
+            await d.run("INSERT INTO action_runs VALUES ('a2', 'r-2', 'impl', 'shell', 'done', 100)");
+        });
+        try {
+            const rows = await readWorkflowRuns(db, ['wf-a', 'wf-b', 'wf-a'], {
+                untilMs: Date.parse('2026-08-20T23:59:59.000Z'),
+            });
+            expect(rows.map((r) => r.runId)).toEqual(['r-1', 'r-unmapped', 'r-2']);
+
+            const r1 = rows[0];
+            expect(r1?.workflow).toBe('wf-a');
+            expect(r1?.tokenCostUsd).toBeCloseTo(0.25, 6);
+            expect(r1?.tokens).toBe(180);
+            expect(r1?.historyRows).toBe(2);
+            expect(r1?.usdRows).toBe(1);
+            expect(r1?.transitionHops).toBe(2);
+            expect(r1?.firstTransitionMs).toBe(101);
+            expect(r1?.lastTransitionMs).toBe(102);
+            expect(r1?.agentRunCount).toBe(1);
+
+            const r2 = rows[2];
+            expect(r2?.workflow).toBe('wf-b');
+            expect(r2?.tokenCostUsd).toBeCloseTo(0.25, 6);
+            expect(r2?.tokens).toBe(180);
+            expect(r2?.agentRunCount).toBe(0);
+
+            const unmapped = rows[1];
+            expect(unmapped?.tokenCostUsd).toBeNull();
+            expect(unmapped?.tokens).toBeNull();
+            expect(unmapped?.historyRows).toBe(0);
+            expect(unmapped?.firstTransitionMs).toBeNull();
+            expect(unmapped?.lastTransitionMs).toBeNull();
+        } finally {
+            close();
+        }
+    });
 });
 
 describe('workflow per-state queries', () => {

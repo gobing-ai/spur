@@ -21,10 +21,6 @@ import { deriveVerifiedOutcome, type VerifiedOutcomeTaskLocator } from './verifi
 
 /** Evidence links returned for the selected window. Aggregates still cover every selected run. */
 const EVIDENCE_CAP = 100;
-/** Page size for workflow-name discovery via {@link RunDao.traceRows}. */
-const NAME_PAGE = 500;
-/** Hard stop so name discovery cannot scan an unbounded run history. */
-const NAME_PAGES = 20;
 /** Task-pipeline state id that owns the quality-gate command. */
 const QUALITY_GATE_NODE = 'gate';
 /** Action kind persisted for the quality-gate command. `options.id` is not stored. */
@@ -62,8 +58,8 @@ export async function summarizeProjectOutcome(
     window: ProjectOutcomeWindow,
 ): Promise<ProjectOutcome> {
     const { sinceMs, untilMs } = parseWindow(window);
-    const names = await listWorkflowNames(deps.db, window.since);
-    const runs = names.length === 0 ? [] : await readWorkflowRuns(deps.db, names, { sinceMs });
+    const names = await new RunDao(deps.db).distinctWorkflowNames({ since: window.since, until: window.until });
+    const runs = names.length === 0 ? [] : await readWorkflowRuns(deps.db, names, { sinceMs, untilMs });
     const inWindow = runs.filter((row) => inWindowStart(row.startedAt, sinceMs, untilMs));
     const folded = foldWorkflow('project', inWindow);
     const terminal = inWindow.filter((row) => !row.dryRun && TERMINAL_RUN_STATUSES.includes(row.status));
@@ -110,24 +106,6 @@ function inWindowStart(startedAt: string, sinceMs: number, untilMs: number): boo
     return Number.isFinite(started) && started >= sinceMs && started <= untilMs;
 }
 
-/** Distinct workflow names whose runs start at or after `since`, paged newest-first. */
-async function listWorkflowNames(db: DbAdapter, since: string): Promise<string[]> {
-    const dao = new RunDao(db);
-    const names = new Set<string>();
-    let before: { started_at: string; id: string } | undefined;
-    for (let page = 0; page < NAME_PAGES; page++) {
-        const rows = await dao.traceRows({ since, before, limit: NAME_PAGE });
-        for (const row of rows) {
-            if (row.workflow_name !== '') names.add(row.workflow_name);
-        }
-        if (rows.length < NAME_PAGE) break;
-        const last = rows[rows.length - 1];
-        if (!last) break;
-        before = { started_at: last.started_at, id: last.id };
-    }
-    return [...names];
-}
-
 async function readVerified(
     deps: ProjectOutcomeDeps,
     window: ProjectOutcomeWindow,
@@ -164,28 +142,25 @@ async function sumGateSamples(
     db: DbAdapter,
     terminal: readonly WorkflowRunRow[],
 ): Promise<{ durationMs: number | null; sampleCount: number }> {
+    if (terminal.length === 0) return { durationMs: null, sampleCount: 0 };
     const dao = new ActionRunDao(db);
+    const spans = await dao.gateSpansByRunIds(
+        terminal.map((run) => run.runId),
+        QUALITY_GATE_NODE,
+        QUALITY_GATE_KIND,
+    );
     let durationMs = 0;
     let sampleCount = 0;
-    for (const run of terminal) {
-        const actions = await dao.actionRowsByRunId(run.runId);
-        for (const action of actions) {
-            const span = gateSpanMs(action);
-            if (span === null) continue;
-            durationMs += span;
-            sampleCount += 1;
-        }
+    for (const action of spans) {
+        const span = gateSpanMs(action);
+        if (span === null) continue;
+        durationMs += span;
+        sampleCount += 1;
     }
     return { durationMs: sampleCount === 0 ? null : durationMs, sampleCount };
 }
 
-function gateSpanMs(action: {
-    node: string;
-    kind: string;
-    started_at: string | null;
-    completed_at: string | null;
-}): number | null {
-    if (action.node !== QUALITY_GATE_NODE || action.kind !== QUALITY_GATE_KIND) return null;
+function gateSpanMs(action: { started_at: string | null; completed_at: string | null }): number | null {
     if (!action.started_at || !action.completed_at) return null;
     const started = Date.parse(action.started_at);
     const completed = Date.parse(action.completed_at);
@@ -203,10 +178,15 @@ async function buildEvidence(
         return a.runId < b.runId ? -1 : 1;
     });
     const shown = ordered.slice(0, EVIDENCE_CAP);
+    if (shown.length === 0) return { links: [], truncated: ordered.length > EVIDENCE_CAP };
     const linkDao = new TaskRunLinkDao(db);
+    const linksByRun = await linkDao.listByRunIds(
+        shown.map((run) => run.runId),
+        100,
+    );
     const links: ProjectOutcome['evidence'] = [];
     for (const run of shown) {
-        const rows = await linkDao.listByRun(run.runId, 100);
+        const rows = linksByRun.get(run.runId) ?? [];
         const wbsValues = rows
             .map((row) => row.wbs)
             .filter((wbs) => wbs !== '')

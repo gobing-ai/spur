@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CopyValueButton, Loading } from '@/ui';
 import { PinnableTooltip } from '../../components/ui/PinnableTooltip';
 import { formatLocalTime, formatDuration as sharedFormatDuration } from '../../lib/format';
@@ -190,7 +190,7 @@ export const DEFAULT_FILTER: ObservabilityFilterValues = {
  * "N events / 60s" rate. We keep absolute epoch ms so the rate stays correct
  * across tab clock drift and is trivially sliceable for the trailing window.
  */
-function useRollingEventRate(): { rate: number; recordEvent: () => void } {
+function useRollingEventRate(): { rate: number; recordEvent: (count?: number) => void } {
     const trailRef = useRef<number[]>([]);
     const [rate, setRate] = useState(0);
 
@@ -202,18 +202,18 @@ function useRollingEventRate(): { rate: number; recordEvent: () => void } {
             const cutoff = Date.now() - 60_000;
             const trail = trailRef.current.filter((ts) => ts >= cutoff);
             trailRef.current = trail;
-            setRate(trail.length);
+            setRate((prev) => (prev === trail.length ? prev : trail.length));
         }, 1000);
         return () => window.clearInterval(id);
     }, []);
 
-    const recordEvent = useCallback(() => {
+    const recordEvent = useCallback((count = 1) => {
         const now = Date.now();
         const cutoff = now - 60_000;
         const trail = trailRef.current.filter((ts) => ts >= cutoff);
-        trail.push(now);
+        for (let i = 0; i < count; i++) trail.push(now);
         trailRef.current = trail;
-        setRate(trail.length);
+        setRate((prev) => (prev === trail.length ? prev : trail.length));
     }, []);
 
     return { rate, recordEvent };
@@ -639,59 +639,71 @@ export const DEFAULT_SORT_STATE: EventSortState = {
     direction: 'desc',
 };
 
+function severityRank(sev: SystemEventSeverity): number {
+    return sev === 'info' ? 0 : sev === 'warning' ? 1 : 2;
+}
+
 export function sortEventRows(rows: SystemEventRow[], sort: EventSortState = DEFAULT_SORT_STATE): SystemEventRow[] {
-    const indexed = rows.map((row, idx) => ({ row, idx }));
-    indexed.sort((a, b) => {
+    if (rows.length <= 1) return rows.slice();
+    const keyed = rows.map((row, idx) => {
+        let numKey = 0;
+        let strKey = '';
+        if (sort.key === 'time') {
+            const parsed = Date.parse(row.occurredAt);
+            numKey = Number.isNaN(parsed) ? -Infinity : parsed;
+        } else if (sort.key === 'event') {
+            strKey = row.eventName;
+        } else if (
+            sort.key === 'severity' ||
+            sort.key === 'summary' ||
+            sort.key === 'correlation' ||
+            sort.key === 'agent' ||
+            sort.key === 'outcome'
+        ) {
+            const view = row.view ?? parseSystemEventView(row.eventName, row.payload ?? null);
+            switch (sort.key) {
+                case 'severity':
+                    numKey = severityRank(view.severity);
+                    break;
+                case 'summary':
+                    strKey = view.summary ?? '';
+                    break;
+                case 'correlation':
+                    strKey = view.correlation ?? '';
+                    break;
+                case 'agent':
+                    strKey = view.agent ?? '';
+                    break;
+                case 'outcome':
+                    strKey = view.outcome ?? '';
+                    break;
+            }
+        }
+        return { row, idx, numKey, strKey };
+    });
+
+    const dir = sort.direction === 'asc' ? 1 : -1;
+    const isNumeric = sort.key === 'time' || sort.key === 'severity';
+    const isString =
+        sort.key === 'event' ||
+        sort.key === 'summary' ||
+        sort.key === 'correlation' ||
+        sort.key === 'agent' ||
+        sort.key === 'outcome';
+
+    keyed.sort((a, b) => {
         let cmp = 0;
-        const viewA = a.row.view ?? parseSystemEventView(a.row.eventName, a.row.payload ?? null);
-        const viewB = b.row.view ?? parseSystemEventView(b.row.eventName, b.row.payload ?? null);
-
-        switch (sort.key) {
-            case 'time': {
-                const timeA = Date.parse(a.row.occurredAt);
-                const timeB = Date.parse(b.row.occurredAt);
-                const valA = Number.isNaN(timeA) ? -Infinity : timeA;
-                const valB = Number.isNaN(timeB) ? -Infinity : timeB;
-                cmp = valA - valB;
-                break;
-            }
-            case 'severity': {
-                const rank = (sev: SystemEventSeverity) => (sev === 'info' ? 0 : sev === 'warning' ? 1 : 2);
-                cmp = rank(viewA.severity) - rank(viewB.severity);
-                break;
-            }
-            case 'event': {
-                cmp = a.row.eventName.localeCompare(b.row.eventName);
-                break;
-            }
-            case 'summary': {
-                cmp = (viewA.summary ?? '').localeCompare(viewB.summary ?? '');
-                break;
-            }
-            case 'correlation': {
-                cmp = (viewA.correlation ?? '').localeCompare(viewB.correlation ?? '');
-                break;
-            }
-            case 'agent': {
-                cmp = (viewA.agent ?? '').localeCompare(viewB.agent ?? '');
-                break;
-            }
-            case 'outcome': {
-                cmp = (viewA.outcome ?? '').localeCompare(viewB.outcome ?? '');
-                break;
-            }
-            default:
-                cmp = 0;
+        if (isNumeric) {
+            cmp = a.numKey === b.numKey ? 0 : a.numKey < b.numKey ? -1 : 1;
+        } else if (isString) {
+            cmp = a.strKey.localeCompare(b.strKey);
         }
-
-        if (cmp !== 0) {
-            return sort.direction === 'asc' ? cmp : -cmp;
-        }
+        if (cmp !== 0) return cmp * dir;
         // Stable tie-breaker: keep original index
         return a.idx - b.idx;
     });
 
-    return indexed.map((item) => item.row);
+    return keyed.map((item) => item.row);
 }
 
 export { CopyValueButton };
@@ -744,14 +756,15 @@ export default function SystemEventsTab({ onLivenessChange, timeRange, navIntent
     const [sseStatus, setSseStatus] = useState<SseStatus>('connecting');
     const { rate, recordEvent } = useRollingEventRate();
 
+    const lastEventAt = page[0]?.occurredAt ?? null;
     // Report liveness state changes to shell (J92 R4/R6).
     useEffect(() => {
         onLivenessChange?.({
             status: !liveEnabled ? 'paused' : sseStatus,
             rate,
-            lastEventAt: page[0]?.occurredAt ?? null,
+            lastEventAt,
         });
-    }, [liveEnabled, sseStatus, rate, page, onLivenessChange]);
+    }, [liveEnabled, sseStatus, rate, lastEventAt, onLivenessChange]);
 
     // Tier lookup map for client-side tier post-filter + SSE gate.
     const tierByName = useMemo(() => {
@@ -868,6 +881,35 @@ export default function SystemEventsTab({ onLivenessChange, timeRange, navIntent
     filterRef.current = filter;
     const tierRef = useRef(tierByName);
     tierRef.current = tierByName;
+    const pendingEventsRef = useRef<SystemEventRow[]>([]);
+    const rafIdRef = useRef<number | null>(null);
+
+    const flushPendingEvents = useCallback(() => {
+        rafIdRef.current = null;
+        const batch = pendingEventsRef.current;
+        if (batch.length === 0) return;
+        pendingEventsRef.current = [];
+        const currentFilter = filterRef.current;
+        const currentTier = tierRef.current;
+        const matching = batch.filter((row) => matchesClientFilter(row, currentFilter, currentTier));
+        if (matching.length === 0) return;
+        const newestFirst = matching.reverse();
+        setPage((prev) => {
+            const merged = [...newestFirst, ...prev];
+            return merged.length > 1000 ? merged.slice(0, 1000) : merged;
+        });
+        recordEvent(newestFirst.length);
+    }, [recordEvent]);
+
+    // Clear queued live frames when the server filter resets the page.
+    useEffect(() => {
+        void activeFilter;
+        pendingEventsRef.current = [];
+        if (rafIdRef.current !== null && typeof cancelAnimationFrame === 'function') {
+            cancelAnimationFrame(rafIdRef.current);
+            rafIdRef.current = null;
+        }
+    }, [activeFilter]);
 
     useEffect(() => {
         if (!liveEnabled) return;
@@ -916,17 +958,28 @@ export default function SystemEventsTab({ onLivenessChange, timeRange, navIntent
                     view: envelope.view,
                     ...optionalCorrelation(envelope.runId, envelope.entityKind, envelope.entityId, envelope.sequence),
                 };
-                setPage((prev) => (prev.length >= 1000 ? [row, ...prev.slice(0, 999)] : [row, ...prev]));
-                recordEvent();
+                pendingEventsRef.current.push(row);
+                if (typeof requestAnimationFrame === 'function') {
+                    if (rafIdRef.current === null) {
+                        rafIdRef.current = requestAnimationFrame(flushPendingEvents);
+                    }
+                } else {
+                    flushPendingEvents();
+                }
             } catch {
                 // Drop malformed frames silently - a bad row must not break the live tail.
             }
         });
         return () => {
+            if (rafIdRef.current !== null && typeof cancelAnimationFrame === 'function') {
+                cancelAnimationFrame(rafIdRef.current);
+                rafIdRef.current = null;
+            }
+            pendingEventsRef.current = [];
             releaseEvents();
             releaseConnection();
         };
-    }, [liveEnabled, recordEvent]);
+    }, [liveEnabled, flushPendingEvents]);
 
     const prefixOptions = useMemo(
         () =>
@@ -941,6 +994,10 @@ export default function SystemEventsTab({ onLivenessChange, timeRange, navIntent
 
     const clearFilters = useCallback(() => {
         setFilter(DEFAULT_FILTER);
+    }, []);
+
+    const handleToggleLive = useCallback(() => {
+        setLiveEnabled((prev) => !prev);
     }, []);
 
     // Client-side post-filter for immediate UX. The debounced filter drives
@@ -976,7 +1033,7 @@ export default function SystemEventsTab({ onLivenessChange, timeRange, navIntent
                 prefixOptions={prefixOptions}
                 getPrefixColor={getPrefixColor}
                 liveEnabled={liveEnabled}
-                onToggleLive={() => setLiveEnabled((prev) => !prev)}
+                onToggleLive={handleToggleLive}
                 shownCount={visiblePage.length}
                 totalCount={page.length}
                 actions={
@@ -1048,7 +1105,7 @@ function useMediaQuery(query: string): boolean {
  *  - On narrow viewports (<640px): two-column collapse (Time + Event).
  *  - Expandable row disclosure (R3) for raw forensic details.
  */
-function SystemEventsTable({
+const SystemEventsTable = memo(function SystemEventsTable({
     rows,
     catalog,
     visibleColumns = DEFAULT_VISIBLE_COLUMNS as EventColumnKey[],
@@ -1159,9 +1216,9 @@ function SystemEventsTable({
             </table>
         </section>
     );
-}
+});
 
-export function SeverityLabel({ severity }: { severity: SystemEventSeverity }) {
+export const SeverityLabel = memo(function SeverityLabel({ severity }: { severity: SystemEventSeverity }) {
     const config = useMemo(() => {
         switch (severity) {
             case 'error':
@@ -1181,12 +1238,12 @@ export function SeverityLabel({ severity }: { severity: SystemEventSeverity }) {
             <span>{severity}</span>
         </span>
     );
-}
+});
 
 /**
  * Event table row with a persistent, keyboard-reachable detail panel (R4).
  */
-function EventTableRow({
+const EventTableRow = memo(function EventTableRow({
     event,
     tier,
     compact,
@@ -1392,7 +1449,10 @@ function EventTableRow({
 
     return (
         <>
-            <tr className="group hover:bg-base-200/60 transition-colors" style={{ height: compact ? undefined : 28 }}>
+            <tr
+                className="group hover:bg-base-200/60 transition-colors"
+                style={compact ? undefined : { height: 28, contentVisibility: 'auto', containIntrinsicSize: '28px' }}
+            >
                 {compact ? (
                     <>
                         <td className="px-3 py-1 border-b border-spur-border/40 font-mono text-spur-text-muted whitespace-nowrap align-middle">
@@ -1528,4 +1588,4 @@ function EventTableRow({
             )}
         </>
     );
-}
+});

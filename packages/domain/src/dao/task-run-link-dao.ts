@@ -91,6 +91,41 @@ export class TaskRunLinkDao {
         }
     }
 
+    /** Batch-read task_run_links for multiple run_ids in chunked queries, capped per run. */
+    async listByRunIds(runIds: readonly string[], limitPerRun: number): Promise<Map<string, TaskRunLinkRow[]>> {
+        const unique = Array.from(new Set(runIds));
+        const grouped = new Map<string, TaskRunLinkRow[]>();
+        for (const runId of unique) grouped.set(runId, []);
+        if (unique.length === 0) return grouped;
+
+        const CHUNK_SIZE = 400;
+        try {
+            for (let i = 0; i < unique.length; i += CHUNK_SIZE) {
+                const chunk = unique.slice(i, i + CHUNK_SIZE);
+                const placeholders = chunk.map(() => '?').join(', ');
+                const rows = await this.db.queryAll<TaskRunLinkRow>(
+                    `SELECT id, wbs, run_id, kind, created_at
+                     FROM task_run_links
+                     WHERE run_id IN (${placeholders})
+                     ORDER BY run_id ASC, created_at DESC, id DESC`,
+                    ...chunk,
+                );
+                for (const row of rows) {
+                    const bucket = grouped.get(row.run_id);
+                    if (bucket && bucket.length < limitPerRun) {
+                        bucket.push(row);
+                    }
+                }
+            }
+            return grouped;
+        } catch (error) {
+            if (error instanceof Error && error.message.includes('no such table: task_run_links')) {
+                return grouped;
+            }
+            throw error;
+        }
+    }
+
     /**
      * Batch-read `task_run_links` LEFT JOIN `runs` for multiple WBS numbers in chunked queries,
      * eliminating N+1 queries during planning readiness sweeps.
