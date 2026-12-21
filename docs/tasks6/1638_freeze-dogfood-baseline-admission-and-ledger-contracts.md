@@ -4,7 +4,7 @@ name: Freeze dogfood baseline, admission and ledger contracts
 status: done
 template: feature-impl
 created_at: 2026-12-20T18:15:23.526Z
-updated_at: "2026-12-20T20:43:04.882Z"
+updated_at: "2026-12-21T01:19:10.462Z"
 feature_id: H41
 priority: P2
 tags:
@@ -84,13 +84,13 @@ Addresses AC1 (R1, R2, R3).
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | docs/reports/workflow-owned-dogfood-baseline.md:35, docs/reports/workflow-owned-dogfood-baseline.md:69 |
-| R2 | MET | docs/reports/workflow-owned-dogfood-baseline.md:85, docs/reports/workflow-owned-dogfood-baseline.md:157, docs/reports/workflow-owned-dogfood-baseline.md:189 |
-| R3 | MET | docs/reports/workflow-owned-dogfood-baseline.md:207, docs/reports/workflow-owned-dogfood-baseline.md:219 |
+| R1 | MET | docs/reports/workflow-owned-dogfood-baseline.md:33, docs/reports/workflow-owned-dogfood-baseline.md:69 |
+| R2 | MET | docs/reports/workflow-owned-dogfood-baseline.md:83, docs/reports/workflow-owned-dogfood-baseline.md:250 |
+| R3 | MET | docs/reports/workflow-owned-dogfood-baseline.md:207, docs/reports/workflow-owned-dogfood-baseline.md:237 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun run test-pre-check (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

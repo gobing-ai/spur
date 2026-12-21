@@ -246,3 +246,17 @@ not an endorsement.
 | `.spur/run/H41-baseline/expected.json` | independent frozen expectations vs actual (34/34 admission, 9/9 report) |
 | `.spur/run/H41-baseline/commands.txt` | exact commands and environment capture |
 | `.spur/run/H41-baseline/handoff.json` | seam ownership decisions and handoff map to 1639–1641 |
+
+## 6. Re-audit — retrospective legacy replay
+
+The pinned adapter from `5172f7d5ead4b5f156b00e1d76e95af49ee87f99` was installed
+project-locally from a Git archive into three isolated repositories. The host performed the
+legacy documented admission, live/mirror initialization, actual shell testee, ledger finalization
+and report-validator sequence. The testee was `sh -c 'printf actual-shell > a.txt; cat a.txt'`
+with explicit observe-only acknowledgement. All three actual invocations exited 0 and their
+matching reports validated; the three elapsed observations were 882, 743 and 864 ms (p50 864 ms).
+Each ran one testee command, one admission probe and one report-validator invocation. The current
+validator implementation is byte-identical to the pinned source; historical driver model-query
+counts and provider usage remain unavailable. The retrospective replay uses the pinned adapter
+and the current compatible admission/validator CLI, with actual logs and hashes in
+`.spur/run/H41-reverify/legacy-results.json`.

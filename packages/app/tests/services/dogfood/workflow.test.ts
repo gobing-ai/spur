@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,8 +25,10 @@ function repo(): { dir: string; dispose: () => void } {
     const dir = mkdtempSync(join(tmpdir(), 'spur-dogfood-run-'));
     writeFileSync(join(dir, '.gitignore'), '.spur/\n');
     writeFileSync(join(dir, 'a.txt'), 'one\n');
-    const run = (args: string[]) =>
-        executor.run({ command: 'git', args, cwd: dir, forceBuffered: true, rejectOnError: false });
+    const run = (args: string[]) => {
+        const result = spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+        if (result.status !== 0) throw new Error(result.stderr);
+    };
     run(['init', '-q']);
     run(['config', 'user.email', 't@t']);
     run(['config', 'user.name', 't']);
@@ -74,6 +77,19 @@ describe('1639 R1/R2 — frozen plan, reservation and bounded cursor', () => {
             // a second run on the same day/slug reserves the next free path
             const second = await setupPlan(r.dir, '/sp:dev-verify 0002 --auto', { runId: 'run-b' });
             expect(second.reservedPaths.report).toBe('docs/dogfood/2026-12-20-sp-dev-verify-2-dogfood.md');
+        } finally {
+            r.dispose();
+        }
+    });
+
+    test('concurrent plans reserve distinct tracked report paths', async () => {
+        const r = repo();
+        try {
+            const [a, b] = await Promise.all([
+                setupPlan(r.dir, '/sp:dev-verify 0001', { runId: 'concurrent-a' }),
+                setupPlan(r.dir, '/sp:dev-verify 0001', { runId: 'concurrent-b' }),
+            ]);
+            expect(a.reservedPaths.report).not.toBe(b.reservedPaths.report);
         } finally {
             r.dispose();
         }
@@ -152,6 +168,41 @@ describe('1639 R1/R2 — frozen plan, reservation and bounded cursor', () => {
             expect(decide2.stepOutcome).toBe('FIXED');
             const next = await nextStepRoute({ cwd: r.dir, executor }, 'run-f', '2026-12-20T00:00:10.000Z');
             expect(next.route).toBe('finalize');
+        } finally {
+            r.dispose();
+        }
+    });
+
+    test('an uncertain open attempt cannot be replayed and settled evidence cannot be overwritten', async () => {
+        const r = repo();
+        try {
+            await setupPlan(r.dir, 'sh -c "true"', { runId: 'run-replay', maxRetry: 2 });
+            const api = { cwd: r.dir, executor };
+            const starts = await Promise.all([
+                startExecuteAttempt(api, 'run-replay'),
+                startExecuteAttempt(api, 'run-replay'),
+            ]);
+            expect(starts.filter((start) => start.ok)).toHaveLength(1);
+            expect(starts.find((start) => start.ok)?.marker?.attemptId).toBe('s1-a1');
+            expect((await startExecuteAttempt(api, 'run-replay')).ok).toBe(false);
+            expect((await recordAttempt(api, { runId: 'run-replay', outcome: 'unknown' })).ok).toBe(true);
+            expect((await recordAttempt(api, { runId: 'run-replay', outcome: 'done' })).ok).toBe(false);
+            expect((await decideAttemptRoute(api, 'run-replay')).stepOutcome).toBe('UNRESOLVED');
+            expect((await startExecuteAttempt(api, 'run-replay')).done).toBe(true);
+        } finally {
+            r.dispose();
+        }
+    });
+
+    test('plan admission cannot be reused for a different mutating testee', async () => {
+        const r = repo();
+        try {
+            const result = await createOrLoadDogfoodPlan(r.dir, {
+                runId: 'run-admission',
+                testee: '/sp:dev-fixall',
+                admission: evaluateDogfoodGate('/sp:dev-verify 0001'),
+            });
+            expect(result.route).toBe('blocked');
         } finally {
             r.dispose();
         }
@@ -284,6 +335,87 @@ describe('1639 R2/R3 — content-aware drift, candidate certification and guarde
         }
     });
 
+    test('publication requires intact finalized candidate and plan identities', async () => {
+        const r = repo();
+        try {
+            const api = { cwd: r.dir, executor };
+            const plan = await setupPlan(r.dir, 'true', { runId: 'run-proof', maxRetry: 0 });
+            await startExecuteAttempt(api, 'run-proof');
+            await recordAttempt(api, { runId: 'run-proof', outcome: 'done' });
+            await decideAttemptRoute(api, 'run-proof');
+            expect((await publishDogfoodReport(api, { runId: 'run-proof' })).ok).toBe(false);
+            const fin = await finalizeDogfoodReport(r.dir, 'run-proof');
+            expect(fin.ok).toBe(true);
+            writeFileSync(join(r.dir, fin.candidatePath ?? ''), 'tampered');
+            expect((await publishDogfoodReport(api, { runId: 'run-proof' })).ok).toBe(false);
+            expect(existsSync(join(r.dir, plan.reservedPaths.report))).toBe(false);
+        } finally {
+            r.dispose();
+        }
+    });
+
+    test('a settled cursor with missing or changed attempt evidence cannot publish', async () => {
+        const r = repo();
+        try {
+            const api = { cwd: r.dir, executor };
+            await setupPlan(r.dir, 'true', { runId: 'run-ledger', maxRetry: 0 });
+            await startExecuteAttempt(api, 'run-ledger');
+            await recordAttempt(api, { runId: 'run-ledger', outcome: 'done' });
+            await decideAttemptRoute(api, 'run-ledger');
+            const file = join(r.dir, '.spur/run/run-ledger-dogfood-attempts/s1-a1.json');
+            const original = readFileSync(file, 'utf8');
+            unlinkSync(file);
+            expect((await finalizeDogfoodReport(r.dir, 'run-ledger')).ok).toBe(false);
+            writeFileSync(file, original);
+            expect((await finalizeDogfoodReport(r.dir, 'run-ledger')).ok).toBe(true);
+            writeFileSync(file, JSON.stringify({ ...JSON.parse(original), reason: 'changed proof' }));
+            expect((await publishDogfoodReport(api, { runId: 'run-ledger' })).ok).toBe(false);
+        } finally {
+            r.dispose();
+        }
+    });
+
+    test('publication refuses unexplained workspace changes after certification', async () => {
+        const r = repo();
+        try {
+            const api = { cwd: r.dir, executor };
+            const plan = await setupPlan(r.dir, 'true', { runId: 'run-drift-publish', maxRetry: 0 });
+            await startExecuteAttempt(api, 'run-drift-publish');
+            await recordAttempt(api, { runId: 'run-drift-publish', outcome: 'done' });
+            await decideAttemptRoute(api, 'run-drift-publish');
+            expect((await finalizeDogfoodReport(r.dir, 'run-drift-publish')).ok).toBe(true);
+            writeFileSync(join(r.dir, 'a.txt'), 'changed after certification');
+            expect((await publishDogfoodReport(api, { runId: 'run-drift-publish' })).ok).toBe(false);
+            expect(existsSync(join(r.dir, plan.reservedPaths.report))).toBe(false);
+        } finally {
+            r.dispose();
+        }
+    });
+
+    test('a pending task sink prevents a second create and a complete receipt', async () => {
+        const r = repo();
+        try {
+            const api = { cwd: r.dir, executor };
+            await setupPlan(r.dir, 'true', { runId: 'pending-sink', maxRetry: 0, taskSink: true });
+            await startExecuteAttempt(api, 'pending-sink');
+            await recordAttempt(api, { runId: 'pending-sink', outcome: 'done' });
+            await decideAttemptRoute(api, 'pending-sink');
+            await finalizeDogfoodReport(r.dir, 'pending-sink');
+            writeFileSync(
+                join(r.dir, '.spur/run/pending-sink-dogfood-task-sink.json'),
+                JSON.stringify({ status: 'pending' }),
+            );
+            const result = await publishDogfoodReport(api, { runId: 'pending-sink', taskSink: true });
+            expect(result.status).toBe('task-sink-ambiguous');
+            const receipt = JSON.parse(
+                readFileSync(join(r.dir, '.spur/run/pending-sink-dogfood-publication-receipt.json'), 'utf8'),
+            );
+            expect(receipt.ok).toBe(false);
+        } finally {
+            r.dispose();
+        }
+    });
+
     test('partial publication recovers: a missing mirror is rewritten and re-read back identical', async () => {
         const r = repo();
         try {
@@ -325,9 +457,12 @@ describe('1639 R2/R3 — content-aware drift, candidate certification and guarde
         const r = repo();
         try {
             let calls = 0;
+            const taskCommands: string[][] = [];
             const stub = {
-                run: async () => {
+                run: async (options: Parameters<NodeProcessExecutor['run']>[0]) => {
+                    if (options.command === 'git') return executor.run(options);
                     calls += 1;
+                    taskCommands.push(options.args ?? []);
                     return {
                         command: 'spur',
                         args: [],
@@ -383,7 +518,12 @@ describe('1639 R2/R3 — content-aware drift, candidate certification and guarde
             );
             expect(pub2.ok).toBe(true);
             expect(pub2.taskId).toBe('9999');
-            expect(calls).toBe(1);
+            expect(calls).toBe(3);
+            expect(taskCommands[0]).toContain('--skip-ready');
+            expect(taskCommands[1]?.slice(0, 5)).toEqual(['task', 'update', '9999', '--section', 'Background']);
+            const background = taskCommands[1]?.[taskCommands[1]?.indexOf('--from-file') + 1];
+            expect(readFileSync(join(r.dir, background ?? ''), 'utf8')).toContain('#### Review Findings');
+            expect(taskCommands[2]).toEqual(['task', 'check', '9999', '--json']);
         } finally {
             r.dispose();
         }

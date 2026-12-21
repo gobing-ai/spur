@@ -79,28 +79,35 @@ Task 1639 lands the deterministic halves of the dogfood workflow without activat
   (`s1` execute; optional non-executable `o1` chained-leg observation with `chainFollow` + `--next`),
   admission result, advisory and `reservedPaths` (`live = .spur/run/dogfood/<runId>.md`, report =
   first free `docs/dogfood/<date>-<slug>[-N]-dogfood.md`). Re-entry returns the frozen plan; a
-  same-day slug collision gets the next suffix and never overwrites another run's reservation.
+  same-day slug collision gets the next suffix. Exclusive reservation claims prevent concurrent
+  runs from choosing the same path. Admission is re-evaluated for the actual frozen testee and
+  retry policy, and the plan digest is recomputed on load.
 - **Cursor/attempt ledger.** `.spur/run/<runId>-dogfood-state.json` (schema `dogfood-state/v1`) plus
   per-attempt receipts; attempts start at 1 and are capped at `1 + maxRetry` driver repairs. Each
   attempt records the before/after **content-aware** workspace snapshot (HEAD + porcelain entries
   + per-path content hash — the baseline-1638 porcelain-only blind spot on already-dirty paths is
   covered), its delta attributed to `testee` or `driver-repair`, `noProgress` and the outcome.
   An `unknown` outcome is never retried (settles `UNRESOLVED` + `-dogfood-unknown.json`); an empty
-  repair settles `UNRESOLVED`; external changes between attempts become `drift:external` rows.
+  repair or skipped execution settles `UNRESOLVED`; external changes between attempts become
+  `drift:external` rows, including changes to HEAD. Exclusive attempt claims prevent reopening an
+  uncertain attempt; recorded outcomes cannot be overwritten.
 - **Candidate + certification.** `finalize` builds the @1.2 report from the frozen plan and ledger
   (six sections, footer, unknown cost rows, drift rows excluded from cardinality), writes only the
   live ledger `.spur/run/dogfood/<runId>.md` + staging candidate, validates it with the legacy
   `validateReport` and writes `.spur/run/<runId>-dogfood-report-cert.json` (schema
   `dogfood-report-cert/v1`: all steps settled, unique IDs, run id identity, reserved paths match,
-  honest cost, candidate digest).
+  honest cost, candidate digest and identity-checked attempt-ledger digest).
 - **Guarded publication.** `publish` writes `.spur/run/<runId>-dogfood-publication-intent.json`,
   atomically replaces each file (per-file temp + rename), then reads both back and writes
   `.spur/run/<runId>-dogfood-publication-receipt.json` only when both digests equal the certified
   candidate (schema `dogfood-publication/v1`, `readback: identical`). `proofWindow: open` freezes the
   tracked mirror (`mirror-sync-pending`, live + intent only, resumable when closed); an unknown
   window, a candidate that drifted since finalize, an intent digest mismatch, a readback mismatch
-  or an ambiguous task sink never claims completion. The optional `--task` sink is created at most
-  once (receipt reuse; ambiguous create is recorded and never retried).
+  workspace drift after certification or an ambiguous task sink never claims completion. The
+  optional `--task` sink persists an exclusive intent before dispatch, so interrupted or ambiguous
+  creates are never retried. The sink creates a review-template task without model preparation,
+  writes the findings in Background via `spur task update`, and checks the task before completion.
+  Completion requires the staged bytes, ledger proof and both readbacks.
 - **Admission extension (`pipeline-detect.ts`).** Confirmed residual mutation modes
   (`dev-unit`, `dev-simplify`, `dev-debug`, `dev-gtd`, `dev-feature-change --apply`,
   `dev-gitmsg --commit/--squash`, `dev-pr-review fix`) and installed `sp-*` / batch-scope aliases

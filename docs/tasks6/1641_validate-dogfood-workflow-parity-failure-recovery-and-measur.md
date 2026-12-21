@@ -4,7 +4,7 @@ name: Validate dogfood workflow parity, failure recovery and measured cost
 status: done
 template: feature-impl
 created_at: 2026-12-20T18:15:23.530Z
-updated_at: "2026-12-20T23:07:07.617Z"
+updated_at: "2026-12-21T01:28:54.124Z"
 feature_id: H41
 priority: P2
 tags:
@@ -90,13 +90,13 @@ Addresses AC1 (R1, R2, R3).
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | docs/reports/workflow-owned-dogfood-adoption.md:14, docs/reports/workflow-owned-dogfood-adoption.md:26 |
-| R2 | MET | docs/reports/workflow-owned-dogfood-adoption.md:50, docs/reports/workflow-owned-dogfood-adoption.md:88 |
-| R3 | MET | docs/reports/workflow-owned-dogfood-adoption.md:105, config/pipeline-budgets.json:85 |
+| R1 | MET | docs/reports/workflow-owned-dogfood-adoption.md:26, docs/reports/workflow-owned-dogfood-adoption.md:168 |
+| R2 | MET | docs/reports/workflow-owned-dogfood-adoption.md:75, docs/reports/workflow-owned-dogfood-adoption.md:168, packages/app/tests/services/dogfood/workflow.test.ts:357 |
+| R3 | MET | docs/reports/workflow-owned-dogfood-adoption.md:105, docs/reports/workflow-owned-dogfood-adoption.md:168 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability/workflow-run-log-sink.test.ts tests/services/dogfood/admission-residual.test.ts tests/services/dogfood/pipeline-detect.test.ts tests/services/dogfood/workflow-cli.test.ts tests/services/dogfood/workflow.test.ts tests/services/workflow-cancel-external-service.test.ts tests/services/workflow-cancel-external.test.ts tests/services/workflow-catalog-scan.test.ts tests/services/workflow-clean-ops.test.ts tests/services/workflow-engine-continuation-production.test.ts tests/services/workflow-engine-evolution.test.ts tests/services/workflow-engine-factory.test.ts tests/services/workflow-handoff-dispatch.test.ts tests/services/workflow-handoff-production.test.ts tests/services/workflow-host-executor.test.ts tests/services/workflow-inspect-ops.test.ts tests/services/workflow-member-runner.test.ts tests/services/workflow-receipt-claim-race.test.ts tests/services/workflow-resume-ops.test.ts tests/services/workflow-run-ops.test.ts tests/services/workflow-run-recording.test.ts tests/services/workflow-run-vars.test.ts tests/services/workflow-service.test.ts tests/services/workflow-trace-projection.test.ts tests/services/workflow-worktree-lease.test.ts tests/workflow/dogfood-pipeline.test.ts tests/workflow/replay-matrix.test.ts tests/workflow/workflow-catalog-parity.test.ts tests/workflow/workflow-eval-improvement-e2e.test.ts tests/workflow/workflow-inventory.test.ts tests/workflow/workflow-resolver.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/agent/dogfood.test.ts tests/commands/surface-visibility.test.ts (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS), bun run test-pre-check (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

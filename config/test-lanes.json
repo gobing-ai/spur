@@ -311,6 +311,10 @@
                 "reason": "direct"
             },
             {
+                "path": "packages/app/tests/services/dogfood/workflow.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "packages/app/tests/services/external-job-continuation-production.test.ts",
                 "reason": "direct"
             },

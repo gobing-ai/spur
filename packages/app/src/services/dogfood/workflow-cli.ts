@@ -118,6 +118,7 @@ export async function runDogfoodRunCli(
     const action = str(flags.action);
     const runId = str(flags.run);
     if (action === '' || runId === '') return fail(1, 'missing --action or --run', DOGFOOD_RUN_USAGE);
+    if (!/^[A-Za-z0-9._-]+$/.test(runId)) return fail(1, 'invalid run id');
     const api = { cwd: deps.cwd, ...(deps.executor !== undefined ? { executor: deps.executor } : {}) };
     const now = str(flags.now) || undefined;
 

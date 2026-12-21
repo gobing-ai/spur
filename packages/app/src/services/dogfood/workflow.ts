@@ -9,9 +9,10 @@
  * candidate + workflow certification, and per-file atomic publication with an authoritative
  * dual-readback receipt. No new workflow engine code; the YAML composes these operations.
  */
-import { createHash } from 'node:crypto';
-import { join } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
+import { dirname, join } from 'node:path';
 import { createNodeFileSystem, NodeProcessExecutor, type ProcessExecutor } from '@gobing-ai/ts-runtime';
+import { splitLaunchCommand } from '../../workflow/split-launch-command';
 import { evaluateDogfoodGate, type GateResult } from './pipeline-detect';
 import { validateReport } from './report';
 
@@ -234,6 +235,7 @@ export interface DogfoodReportCert {
     planDigest: string;
     status: 'complete' | 'invalid';
     candidateDigest: string;
+    ledgerDigest?: string;
     validShape: boolean;
     validErrors: string[];
     allStepsSettled: boolean;
@@ -297,7 +299,7 @@ async function readJson<T>(path: string): Promise<T | null> {
 }
 
 async function writeJson(path: string, value: unknown): Promise<void> {
-    nodeFs.writeFile(path, `${JSON.stringify(value, null, 2)}\n`);
+    await writeFileAtomic(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
 async function exists(path: string): Promise<boolean> {
@@ -316,7 +318,7 @@ function canonicalJson(value: unknown): string {
 
 /** Per-file atomic replacement: write the sibling temp then rename over the target. */
 async function writeFileAtomic(target: string, content: string): Promise<void> {
-    const tmp = `${target}.${process.pid}.${Date.now()}.tmp`;
+    const tmp = `${target}.${randomUUID()}.tmp`;
     nodeFs.writeFile(tmp, content);
     nodeFs.rename(tmp, target);
 }
@@ -364,7 +366,10 @@ export async function reserveReportPath(cwd: string, runId: string, date: string
         const candidate = `docs/dogfood/${date}-${slug}${suffix}-dogfood.md`;
         if (taken.has(candidate)) continue;
         if (await exists(join(cwd, candidate))) continue;
-        return candidate;
+        const reservation = runFile(cwd, `dogfood-reservation-${sha256Hex(candidate)}.json`);
+        if (await claimFile(cwd, reservation, { runId, candidate })) return candidate;
+        const claim = await readJson<{ runId: string }>(reservation);
+        if (claim?.runId === runId) return candidate;
     }
     throw new Error(`no free dogfood report path for ${slug} on ${date}`);
 }
@@ -466,15 +471,20 @@ export async function createOrLoadDogfoodPlan(
     }
     const existing = await readJson<DogfoodPlan>(planPath(cwd, inputs.runId));
     if (existing !== null && existing.schema === DOGFOOD_PLAN_SCHEMA) {
-        const state = await readJson<DogfoodRunState>(planStatePath(cwd, inputs.runId));
-        if (state !== null && state.schema === DOGFOOD_STATE_SCHEMA && state.planDigest === existing.planDigest) {
+        const loaded = await loadPlanState(cwd, inputs.runId);
+        if (loaded !== null) {
+            const { state } = loaded;
             return { route: 'execute', reason: null, plan: existing, state };
         }
         return { route: 'blocked', reason: 'frozen plan has no matching run state', plan: existing, state: null };
     }
     let maxRetry: number;
     try {
-        maxRetry = effectiveMaxRetry(inputs.maxRetry ?? null, inputs.admission);
+        const admission = evaluateDogfoodGate(inputs.testee, {
+            maxRetryPresent: inputs.maxRetry !== null && inputs.maxRetry !== undefined && inputs.maxRetry !== '',
+        });
+        if (admission.refuse || admission.exitCode !== 0) throw new Error('testee admission refused');
+        maxRetry = effectiveMaxRetry(inputs.maxRetry ?? null, admission);
     } catch (error) {
         return {
             route: 'blocked',
@@ -486,6 +496,8 @@ export async function createOrLoadDogfoodPlan(
     const testee = inputs.testee.trim();
     if (testee.length === 0) return { route: 'blocked', reason: 'empty testee', plan: null, state: null };
     const date = inputs.date ?? new Date().toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date))
+        return { route: 'blocked', reason: 'invalid report date', plan: null, state: null };
     const slug = testeeSlug(testee);
     let reportPath: string;
     try {
@@ -517,7 +529,9 @@ export async function createOrLoadDogfoodPlan(
         saveNoop: true,
         steps,
         reservedPaths: { live: liveDogfoodPath(inputs.runId), report: reportPath },
-        admission: inputs.admission,
+        admission: evaluateDogfoodGate(testee, {
+            maxRetryPresent: inputs.maxRetry !== null && inputs.maxRetry !== undefined && inputs.maxRetry !== '',
+        }),
         advisory: { implementHeavy: advisory.implementHeavy, message: advisory.message },
         createdAt: inputs.now ?? new Date().toISOString(),
     };
@@ -537,7 +551,8 @@ export async function captureWorkspaceSnapshot(cwd: string, executor: ProcessExe
         forceBuffered: true,
         rejectOnError: false,
     });
-    const head = headRes.exitCode === 0 ? headRes.stdout.trim() : '';
+    if (headRes.exitCode !== 0) throw new Error('dogfood workspace HEAD unavailable');
+    const head = headRes.stdout.trim();
     const statusRes = await executor.run({
         command: 'git',
         args: ['status', '--porcelain=v1', '-z', '--untracked-files=all'],
@@ -545,7 +560,8 @@ export async function captureWorkspaceSnapshot(cwd: string, executor: ProcessExe
         forceBuffered: true,
         rejectOnError: false,
     });
-    const raw = statusRes.exitCode === 0 ? statusRes.stdout : '';
+    if (statusRes.exitCode !== 0) throw new Error('dogfood workspace status unavailable');
+    const raw = statusRes.stdout;
     const tokens = raw.split('\0').filter((t) => t.length > 0);
     const entries: WorkspaceEntry[] = [];
     for (let i = 0; i < tokens.length; i++) {
@@ -592,6 +608,8 @@ export function diffSnapshots(
             changed.push({ path, status: 'removed', beforeHash: b.contentHash, afterHash: null });
         }
     }
+    if (before.head !== after.head)
+        changed.push({ path: 'HEAD', status: 'head-changed', beforeHash: before.head, afterHash: after.head });
     return changed;
 }
 
@@ -599,11 +617,14 @@ async function loadPlanState(
     cwd: string,
     runId: string,
 ): Promise<{ plan: DogfoodPlan; state: DogfoodRunState } | null> {
+    if (!/^[A-Za-z0-9._-]+$/.test(runId)) return null;
     const plan = await readJson<DogfoodPlan>(planPath(cwd, runId));
     const state = await readJson<DogfoodRunState>(planStatePath(cwd, runId));
     if (plan === null || state === null) return null;
     if (plan.schema !== DOGFOOD_PLAN_SCHEMA || state.schema !== DOGFOOD_STATE_SCHEMA) return null;
     if (plan.runId !== runId || state.runId !== runId || state.planDigest !== plan.planDigest) return null;
+    const { planDigest, ...frozen } = plan;
+    if (digestPlan(frozen) !== planDigest) return null;
     return { plan, state };
 }
 
@@ -627,6 +648,21 @@ function currentMarkerPath(cwd: string, runId: string): string {
     return runFile(cwd, `${runId}-dogfood-current.json`);
 }
 
+/** Exclusive directory creation is a portable local claim; the text FileSystem has no exclusive-create operation. */
+async function claimFile(cwd: string, path: string, value: unknown): Promise<boolean> {
+    await nodeFs.ensureDir(dirname(path));
+    const claim = await new NodeProcessExecutor().run({
+        command: 'mkdir',
+        args: [`${path}.lock`],
+        cwd,
+        forceBuffered: true,
+        rejectOnError: false,
+    });
+    if (claim.exitCode !== 0) return false;
+    await writeJson(path, value);
+    return true;
+}
+
 /**
  * Select the next executable step and open its next bounded attempt. A settled step is skipped;
  * the attempt cap is 1 (initial) + maxRetry (driver repairs). Returns `done: true` when no
@@ -647,6 +683,14 @@ export async function startExecuteAttempt(
     const loaded = await loadPlanState(api.cwd, runId);
     if (loaded === null) return { ok: false, done: false, reason: 'frozen plan not found', marker: null, state: null };
     const { plan, state } = loaded;
+    if (state.current !== null)
+        return {
+            ok: false,
+            done: false,
+            reason: 'attempt already open; settle or record unknown before continuing',
+            marker: null,
+            state,
+        };
     const step = plan.steps.find((s) => s.executable && state.steps[s.id]?.status !== 'settled');
     if (step === undefined) return { ok: true, done: true, reason: null, marker: null, state };
     const stepState = state.steps[step.id];
@@ -670,6 +714,8 @@ export async function startExecuteAttempt(
         startedAt: now,
         before,
     };
+    if (!(await claimFile(api.cwd, runFile(api.cwd, `${marker.runId}-dogfood-${marker.attemptId}.claim`), marker)))
+        return { ok: false, done: false, reason: 'attempt already claimed or unavailable', marker: null, state };
     state.current = { stepId: step.id, kind: 'execute', attemptId, attempt };
     await saveState(api.cwd, state, now);
     await writeJson(currentMarkerPath(api.cwd, runId), marker);
@@ -686,7 +732,8 @@ export async function startRepairAttempt(
     const loaded = await loadPlanState(api.cwd, runId);
     if (loaded === null) return { ok: false, reason: 'frozen plan not found', marker: null, state: null };
     const { plan, state } = loaded;
-    const currentStepId = state.current?.stepId ?? plan.steps.find((s) => s.executable)?.id;
+    if (state.current !== null) return { ok: false, reason: 'attempt already open', marker: null, state };
+    const currentStepId = plan.steps.find((s) => s.executable)?.id;
     if (currentStepId === undefined) return { ok: false, reason: 'no step to repair', marker: null, state };
     const stepState = state.steps[currentStepId];
     if (stepState === undefined) return { ok: false, reason: `unknown step ${currentStepId}`, marker: null, state };
@@ -705,6 +752,8 @@ export async function startRepairAttempt(
         startedAt: now,
         before,
     };
+    if (!(await claimFile(api.cwd, runFile(api.cwd, `${marker.runId}-dogfood-${marker.attemptId}.claim`), marker)))
+        return { ok: false, reason: 'repair already claimed or unavailable', marker: null, state };
     state.current = { stepId: currentStepId, kind: 'repair', attemptId, attempt: stepState.repairs };
     await saveState(api.cwd, state, now);
     await writeJson(currentMarkerPath(api.cwd, runId), marker);
@@ -734,7 +783,23 @@ export async function recordAttempt(
     if (loaded === null) return { ok: false, reason: 'frozen plan not found', attempt: null };
     const { plan, state } = loaded;
     const marker = await readJson<CurrentMarker>(currentMarkerPath(api.cwd, inputs.runId));
-    if (marker === null) return { ok: false, reason: 'no active attempt marker', attempt: null };
+    if (
+        marker === null ||
+        state.current === null ||
+        marker.runId !== inputs.runId ||
+        marker.attemptId !== state.current.attemptId ||
+        marker.stepId !== state.current.stepId ||
+        marker.kind !== state.current.kind
+    )
+        return { ok: false, reason: 'no active attempt marker', attempt: null };
+    const path = attemptPath(api.cwd, inputs.runId, marker.attemptId);
+    const existing = await readJson<DogfoodAttempt>(path);
+    if (existing !== null)
+        return {
+            ok: existing.outcome === inputs.outcome,
+            reason: existing.outcome === inputs.outcome ? null : 'attempt already settled with a different outcome',
+            attempt: existing,
+        };
     const after = await captureWorkspaceSnapshot(api.cwd, executor);
     const delta = diffSnapshots(marker.before, after);
     const priorDigest = state.lastSnapshotDigest;
@@ -761,7 +826,10 @@ export async function recordAttempt(
         noProgress,
         delta,
     };
-    await writeJson(attemptPath(api.cwd, inputs.runId, marker.attemptId), attempt);
+    if (!(await claimFile(api.cwd, runFile(api.cwd, `${inputs.runId}-dogfood-${marker.attemptId}.settled`), attempt))) {
+        return { ok: false, reason: 'attempt receipt already exists or cannot be written', attempt: null };
+    }
+    await writeJson(path, attempt);
     state.lastSnapshotDigest = after.digest;
     await writeJson(runFile(api.cwd, `${inputs.runId}-dogfood-last-snapshot.json`), after);
     await saveState(api.cwd, state, now);
@@ -812,9 +880,13 @@ export async function decideAttemptRoute(
     let route: 'monitor' | 'repair' = 'monitor';
     let stepOutcome: DogfoodStepState['outcome'] = null;
     let reason: string | null = null;
-    if (attempt.outcome === 'done' || attempt.outcome === 'skipped') {
+    if (attempt.outcome === 'done') {
         stepOutcome = step.repairs > 0 || attempt.attempt > 1 ? 'FIXED' : 'PASS';
         reason = attempt.reason;
+        settleStep(state, marker.stepId, stepOutcome, reason, now);
+    } else if (attempt.outcome === 'skipped') {
+        stepOutcome = 'UNRESOLVED';
+        reason = attempt.reason ?? 'testee was skipped';
         settleStep(state, marker.stepId, stepOutcome, reason, now);
     } else if (attempt.outcome === 'unknown') {
         stepOutcome = 'UNRESOLVED';
@@ -940,7 +1012,7 @@ export async function nextStepRoute(
         if (!step.executable) {
             const reason =
                 step.kind === 'observe-chained-legs'
-                    ? 'chained-leg artifacts observed read-only; the chained leg is never executed here'
+                    ? 'no chained-leg evidence was captured by this observation step; execution belongs to the testee'
                     : 'observation step';
             settleStep(state, step.id, 'N/A', reason, now);
         }
@@ -1005,7 +1077,12 @@ export interface ReportCandidate {
 }
 
 /** Deterministic @1.2 report candidate + workflow certification from the frozen plan and ledger. */
-export function buildReportCandidate(plan: DogfoodPlan, state: DogfoodRunState, finishedAt: string): ReportCandidate {
+export function buildReportCandidate(
+    plan: DogfoodPlan,
+    state: DogfoodRunState,
+    finishedAt: string,
+    snapshot?: WorkspaceSnapshot | null,
+): ReportCandidate {
     const errors: string[] = [];
     const allStepsSettled = plan.steps.every((s) => state.steps[s.id]?.status === 'settled');
     if (!allStepsSettled) errors.push('plan-steps-unsettled');
@@ -1076,8 +1153,8 @@ export function buildReportCandidate(plan: DogfoodPlan, state: DogfoodRunState, 
         `report_path: ${report}`,
         `protocol: ${DOGFOOD_PROTOCOL}`,
         'workspace_fingerprint:',
-        `  head: "${state.lastSnapshotDigest === null ? '' : (state.lastSnapshotDigest ?? '').slice(0, 12)}"`,
-        `  porcelain_hash: ${state.lastSnapshotDigest === null ? 'unknown' : `sha256:${state.lastSnapshotDigest.slice(0, 24)}`}`,
+        `  head: "${snapshot?.head ?? 'unknown'}"`,
+        `  porcelain_hash: ${snapshot === null || snapshot === undefined ? 'unknown' : `sha256:${snapshot.porcelainHash}`}`,
         `  taken_at: "${finishedAt}"`,
         '---',
         '',
@@ -1093,7 +1170,7 @@ export function buildReportCandidate(plan: DogfoodPlan, state: DogfoodRunState, 
         `- **Mode:** ${mode === 'observe-only' ? 'observe-only (--max-retry 0)' : `fix (--max-retry ${maxRetryLine})`}`,
         `- **Run id:** \`${plan.runId}\` · **Live:** \`${live}\` · **Report:** \`${report}\``,
         `- **Source evidence:** run-scoped host work items; plan digest \`${plan.planDigest}\``,
-        `- **Definition:** \`dogfood-pipeline\` · resolved digest \`${plan.planDigest}\``,
+        `- **Workflow:** \`dogfood-pipeline\` · frozen plan digest \`${plan.planDigest}\``,
         `- **Execution mode:** host work item; driver and testee separated (one frozen invocation per authorized attempt)`,
         '- **Measurement scope:** driver ledger (no provider meter — unknown rows excluded); external meter: none (`Meter: n/a`)',
         `- **Sample coverage:** ${executedRows}/${plan.steps.length} plan rows; attempt receipts under \`.spur/run/${plan.runId}-dogfood-attempts/\``,
@@ -1208,6 +1285,49 @@ function resolvedUnresolvedLines(plan: DogfoodPlan, state: DogfoodRunState): str
     return lines.length === 0 ? ['- (none)'] : lines;
 }
 
+/** Bind the settled cursor to actual, identity-matched attempt receipts before finalization. */
+async function attemptLedgerDigest(cwd: string, plan: DogfoodPlan, state: DogfoodRunState): Promise<string | null> {
+    if (state.current !== null) return null;
+    const receipts: DogfoodAttempt[] = [];
+    for (const step of plan.steps) {
+        if (!step.executable) continue;
+        const settled = state.steps[step.id];
+        if (
+            settled?.status !== 'settled' ||
+            settled.attempts < 1 ||
+            settled.attempts > plan.maxRetry + 1 ||
+            settled.repairs > plan.maxRetry
+        )
+            return null;
+        let lastExecute: DogfoodAttempt | null = null;
+        for (const kind of ['execute', 'repair'] as const) {
+            const count = kind === 'execute' ? settled.attempts : settled.repairs;
+            for (let n = 1; n <= count; n++) {
+                const id = `${step.id}-${kind === 'execute' ? 'a' : 'repair-'}${n}`;
+                const receipt = await readJson<DogfoodAttempt>(attemptPath(cwd, plan.runId, id));
+                if (
+                    receipt === null ||
+                    receipt.schema !== DOGFOOD_ATTEMPT_SCHEMA ||
+                    receipt.runId !== plan.runId ||
+                    receipt.stepId !== step.id ||
+                    receipt.attemptId !== id ||
+                    receipt.kind !== kind ||
+                    receipt.attempt !== n ||
+                    receipt.invocation !== (kind === 'execute' ? plan.testee : null)
+                )
+                    return null;
+                receipts.push(receipt);
+                if (kind === 'execute') lastExecute = receipt;
+            }
+        }
+        if ((settled.outcome === 'PASS' || settled.outcome === 'FIXED') !== (lastExecute?.outcome === 'done'))
+            return null;
+        if (settled.outcome === 'PASS' && settled.repairs !== 0) return null;
+        if (settled.outcome === 'FIXED' && settled.repairs === 0) return null;
+    }
+    return `sha256:${sha256Hex(canonicalJson(receipts))}`;
+}
+
 /**
  * Build the report candidate from the ledger, write the canonical live ledger + candidate staging
  * file (untracked, safe inside a proof window) and return the workflow certification.
@@ -1232,14 +1352,21 @@ export async function finalizeDogfoodReport(
     }
     const { plan, state } = loaded;
     const finishedAt = state.finishedAt ?? now;
-    const built = buildReportCandidate(plan, state, finishedAt);
-    if (state.finishedAt === null) {
+    const snapshot = await readJson<WorkspaceSnapshot>(runFile(cwd, `${runId}-dogfood-last-snapshot.json`));
+    const built = buildReportCandidate(plan, state, finishedAt, snapshot);
+    const ledgerDigest = await attemptLedgerDigest(cwd, plan, state);
+    if (ledgerDigest === null) {
+        built.cert.errors.push('attempt-ledger-invalid');
+        built.cert.ok = false;
+        built.cert.status = 'invalid';
+    } else built.cert.ledgerDigest = ledgerDigest;
+    if (built.cert.ok && state.finishedAt === null) {
         state.finishedAt = finishedAt;
         await saveState(cwd, state, finishedAt);
     }
     const candidatePath = runFile(cwd, `${runId}-dogfood-report-candidate.md`);
     await writeFileAtomic(candidatePath, built.markdown);
-    await writeFileAtomic(join(cwd, plan.reservedPaths.live), built.markdown);
+    if (built.cert.ok) await writeFileAtomic(join(cwd, plan.reservedPaths.live), built.markdown);
     await writeJson(runFile(cwd, `${runId}-dogfood-report-cert.json`), built.cert);
     return {
         ok: built.cert.ok,
@@ -1308,7 +1435,8 @@ export async function publishDogfoodReport(
         };
     }
     const { plan, state } = loaded;
-    const built = buildReportCandidate(plan, state, state.finishedAt ?? now);
+    const prior = await readJson<WorkspaceSnapshot>(runFile(cwd, `${runId}-dogfood-last-snapshot.json`));
+    const built = buildReportCandidate(plan, state, state.finishedAt ?? now, prior);
     if (!built.cert.ok) {
         return {
             ok: false,
@@ -1321,32 +1449,28 @@ export async function publishDogfoodReport(
     }
     // 1639 R3: the published bytes must equal the candidate certified at finalize.
     const finalized = await readJson<DogfoodReportCert>(runFile(cwd, `${runId}-dogfood-report-cert.json`));
-    if (finalized !== null && finalized.candidateDigest !== built.candidateDigest) {
+    const ledgerDigest = await attemptLedgerDigest(cwd, plan, state);
+    const candidate = runFile(cwd, `${runId}-dogfood-report-candidate.md`);
+    let stagedDigest: string | null = null;
+    try {
+        stagedDigest = `sha256:${sha256Hex(nodeFs.readFile(candidate) as string)}`;
+    } catch {
+        // Missing candidate cannot be published.
+    }
+    if (
+        finalized === null ||
+        !finalized.ok ||
+        ledgerDigest === null ||
+        finalized.ledgerDigest !== ledgerDigest ||
+        finalized.runId !== runId ||
+        finalized.planDigest !== plan.planDigest ||
+        finalized.candidateDigest !== built.candidateDigest ||
+        stagedDigest !== built.candidateDigest
+    ) {
         return {
             ok: false,
             status: 'candidate-invalid',
-            reason: 'candidate bytes drifted since finalize',
-            candidateDigest: built.candidateDigest,
-            receiptPath: null,
-            taskId: null,
-        };
-    }
-    if (window === 'open') {
-        // Proof window open: freeze the tracked mirror; write live + pending intent only.
-        await writeFileAtomic(join(cwd, plan.reservedPaths.live), built.markdown);
-        await writeJson(publicationIntentPath(cwd, runId), {
-            schema: DOGFOOD_PUBLICATION_SCHEMA,
-            runId,
-            candidateDigest: built.candidateDigest,
-            live: plan.reservedPaths.live,
-            report: plan.reservedPaths.report,
-            status: 'mirror-sync-pending',
-            createdAt: now,
-        });
-        return {
-            ok: false,
-            status: 'mirror-sync-pending',
-            reason: 'proof window open — tracked mirror frozen',
+            reason: 'missing or changed finalized candidate proof',
             candidateDigest: built.candidateDigest,
             receiptPath: null,
             taskId: null,
@@ -1373,6 +1497,47 @@ export async function publishDogfoodReport(
             ok: false,
             status: 'intent-digest-mismatch',
             reason: 'publication intent report path differs from the reserved path',
+            candidateDigest: built.candidateDigest,
+            receiptPath: null,
+            taskId: null,
+        };
+    }
+    const publishedSnapshot = await readJson<WorkspaceSnapshot>(
+        runFile(cwd, `${runId}-dogfood-published-snapshot.json`),
+    );
+    const current = await captureWorkspaceSnapshot(cwd, api.executor ?? new NodeProcessExecutor());
+    if (
+        prior === null ||
+        prior.digest !== state.lastSnapshotDigest ||
+        diffSnapshots(publishedSnapshot ?? prior, current).some(
+            (change) => intent === null || change.path !== plan.reservedPaths.report,
+        )
+    ) {
+        return {
+            ok: false,
+            status: 'candidate-invalid',
+            reason: 'workspace changed since the last observed snapshot',
+            candidateDigest: built.candidateDigest,
+            receiptPath: null,
+            taskId: null,
+        };
+    }
+    if (window === 'open') {
+        // Proof window open: freeze the tracked mirror; write live + pending intent only.
+        await writeFileAtomic(join(cwd, plan.reservedPaths.live), built.markdown);
+        await writeJson(publicationIntentPath(cwd, runId), {
+            schema: DOGFOOD_PUBLICATION_SCHEMA,
+            runId,
+            candidateDigest: built.candidateDigest,
+            live: plan.reservedPaths.live,
+            report: plan.reservedPaths.report,
+            status: 'mirror-sync-pending',
+            createdAt: now,
+        });
+        return {
+            ok: false,
+            status: 'mirror-sync-pending',
+            reason: 'proof window open — tracked mirror frozen',
             candidateDigest: built.candidateDigest,
             receiptPath: null,
             taskId: null,
@@ -1442,9 +1607,9 @@ export async function publishDogfoodReport(
         ok: true,
         at: now,
     };
-    await writeJson(publicationReceiptPath(cwd, runId), receipt);
-    const sink = await recordTaskSinkOnce(api, plan, inputs, now);
+    const sink = await recordTaskSinkOnce(api, plan, state, inputs, now);
     if (sink.status === 'ambiguous') {
+        await writeJson(publicationReceiptPath(cwd, runId), { ...receipt, status: 'task-sink-ambiguous', ok: false });
         return {
             ok: false,
             status: 'task-sink-ambiguous',
@@ -1454,6 +1619,11 @@ export async function publishDogfoodReport(
             taskId: null,
         };
     }
+    await writeJson(
+        runFile(cwd, `${runId}-dogfood-published-snapshot.json`),
+        await captureWorkspaceSnapshot(cwd, api.executor ?? new NodeProcessExecutor()),
+    );
+    await writeJson(publicationReceiptPath(cwd, runId), receipt);
     return {
         ok: true,
         status: 'complete',
@@ -1478,6 +1648,7 @@ function receiptPathRel(cwd: string, runId: string): string {
 async function recordTaskSinkOnce(
     api: DogfoodWorkflowApi,
     plan: DogfoodPlan,
+    state: DogfoodRunState,
     inputs: PublishInputs,
     now: string,
 ): Promise<{ status: 'skipped' | 'reused' | 'created' | 'ambiguous'; taskId: string | null; reason: string | null }> {
@@ -1494,12 +1665,24 @@ async function recordTaskSinkOnce(
             reason: existing.reason ?? 'prior task-sink attempt recorded without a task id',
         };
     }
+    // Persist the intent before dispatch: an interrupted create is uncertain and must never replay.
+    if (
+        !(await claimFile(api.cwd, receiptPath, {
+            schema: 'dogfood-task-sink/v1',
+            runId: plan.runId,
+            status: 'pending',
+            at: now,
+        }))
+    ) {
+        return { status: 'ambiguous', taskId: null, reason: 'task-sink intent already exists or cannot be persisted' };
+    }
     const executor = api.executor ?? new NodeProcessExecutor();
-    const spurBin = inputs.spurBin ?? 'spur';
+    const launch = splitLaunchCommand(inputs.spurBin ?? 'spur', 'dogfood task sink "spurBin"');
+    if ('error' in launch) return { status: 'ambiguous', taskId: null, reason: launch.error };
     const title = `${plan.testee} dogfood findings`;
     const res = await executor.run({
-        command: spurBin,
-        args: ['task', 'create', title, '--template', 'review', '--json'],
+        command: launch.command,
+        args: [...launch.leadingArgs, 'task', 'create', title, '--template', 'review', '--skip-ready', '--json'],
         cwd: api.cwd,
         forceBuffered: true,
         rejectOnError: false,
@@ -1522,6 +1705,55 @@ async function recordTaskSinkOnce(
             at: now,
         });
         return { status: 'ambiguous', taskId: null, reason: 'task create result ambiguous' };
+    }
+    const findings = [
+        ...plan.steps
+            .filter((step) => state.steps[step.id]?.outcome === 'UNRESOLVED')
+            .map(
+                (step) =>
+                    `| P2 | ${plan.reservedPaths.report} | ${stepFindingReason(state.steps[step.id])} | Investigate the recorded testee failure |`,
+            ),
+        ...state.driftRows.map(
+            (row) =>
+                `| P2 | ${row.path.replace(/\|/g, '/')} | ${row.note.replace(/\|/g, '/')} | Review external workspace change |`,
+        ),
+    ];
+    const background = `.spur/run/${plan.runId}-dogfood-task-background.md`;
+    await writeFileAtomic(
+        join(api.cwd, background),
+        [
+            '#### Review Findings',
+            '',
+            '| Severity | File | Finding | Recommendation |',
+            '| --- | --- | --- | --- |',
+            ...findings,
+            '',
+            `Dogfood report: ${plan.reservedPaths.report}`,
+            '',
+        ].join('\n'),
+    );
+    for (const args of [
+        ['task', 'update', wbs, '--section', 'Background', '--from-file', background, '--json'],
+        ['task', 'check', wbs, '--json'],
+    ]) {
+        const result = await executor.run({
+            command: launch.command,
+            args: [...launch.leadingArgs, ...args],
+            cwd: api.cwd,
+            forceBuffered: true,
+            rejectOnError: false,
+        });
+        if (result.exitCode !== 0) {
+            await writeJson(receiptPath, {
+                schema: 'dogfood-task-sink/v1',
+                runId: plan.runId,
+                status: 'ambiguous',
+                wbs,
+                reason: 'task created but findings update or check failed',
+                at: now,
+            });
+            return { status: 'ambiguous', taskId: wbs, reason: 'task created but findings update or check failed' };
+        }
     }
     await writeJson(receiptPath, {
         schema: 'dogfood-task-sink/v1',

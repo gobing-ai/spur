@@ -51,8 +51,8 @@ testee (a /sp:... command, Skill(...), or shell CLI invocation)
 admission, the frozen plan, report reservation, bounded step cursor/attempts, content-aware ledger
 and guarded dual publication. Host work items are **execute** (frozen testee invocation once per
 authorized attempt) and **repair** (scoped driver fix inside `maxRetry`); this skill supplies their
-semantic guidance and narrative. Never launch another workflow, replay a settled/unknown mutation,
-or duplicate a gate/testee call. `--max-retry 0` disables driver product edits only: the report and
+semantic guidance and narrative. See [host ledger](references/monitor-ledger.md).
+Never nest workflows, replay mutations, or duplicate calls. `--max-retry 0` disables driver product edits only: the report and
 explicit `--task` sink remain, and a mutating testee may still mutate. Six @1.2 headings stay
 mandatory; `--full` only expands prose; `--save` is a no-op. Live ledger stays authoritative inside
 a proof window; the graph syncs the tracked mirror afterwards.

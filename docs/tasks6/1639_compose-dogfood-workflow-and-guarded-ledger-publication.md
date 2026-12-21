@@ -4,7 +4,7 @@ name: Compose dogfood workflow and guarded ledger publication
 status: done
 template: feature-impl
 created_at: 2026-12-20T18:15:23.529Z
-updated_at: "2026-12-20T23:33:31.774Z"
+updated_at: "2026-12-21T01:22:52.919Z"
 feature_id: H41
 priority: P2
 tags:
@@ -101,14 +101,14 @@ Addresses AC1 (R1, R2), AC2 (R3).
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/dogfood/pipeline-detect.ts:109, packages/app/src/services/dogfood/workflow.ts:461, config/workflows/dogfood-pipeline.yaml:1 |
-| R2 | MET | packages/app/src/services/dogfood/workflow.ts:538, packages/app/src/services/dogfood/workflow.ts:733, docs/design/workflow-owned-dogfood.md:58 |
-| R3 | MET | packages/app/src/services/dogfood/workflow.ts:1221, packages/app/src/services/dogfood/workflow.ts:1288, docs/design/workflow-owned-dogfood.md:58 |
+| R1 | MET | config/workflows/dogfood-pipeline.yaml:1, packages/app/src/services/dogfood/workflow.ts:675, packages/app/tests/services/dogfood/workflow.test.ts:176 |
+| R2 | MET | packages/app/tests/services/dogfood/workflow.test.ts:133, packages/app/tests/services/dogfood/workflow.test.ts:255, packages/app/tests/workflow/dogfood-pipeline.test.ts:285, docs/reports/workflow-owned-dogfood-adoption.md:168 |
+| R3 | MET | packages/app/tests/services/dogfood/workflow.test.ts:289, packages/app/tests/services/dogfood/workflow.test.ts:357, packages/app/tests/services/dogfood/workflow.test.ts:378, packages/app/tests/services/dogfood/workflow.test.ts:456 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun run test-pre-check (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability/workflow-run-log-sink.test.ts tests/services/dogfood/admission-residual.test.ts tests/services/dogfood/pipeline-detect.test.ts tests/services/dogfood/workflow-cli.test.ts tests/services/dogfood/workflow.test.ts tests/services/workflow-cancel-external-service.test.ts tests/services/workflow-cancel-external.test.ts tests/services/workflow-catalog-scan.test.ts tests/services/workflow-clean-ops.test.ts tests/services/workflow-engine-continuation-production.test.ts tests/services/workflow-engine-evolution.test.ts tests/services/workflow-engine-factory.test.ts tests/services/workflow-handoff-dispatch.test.ts tests/services/workflow-handoff-production.test.ts tests/services/workflow-host-executor.test.ts tests/services/workflow-inspect-ops.test.ts tests/services/workflow-member-runner.test.ts tests/services/workflow-receipt-claim-race.test.ts tests/services/workflow-resume-ops.test.ts tests/services/workflow-run-ops.test.ts tests/services/workflow-run-recording.test.ts tests/services/workflow-run-vars.test.ts tests/services/workflow-service.test.ts tests/services/workflow-trace-projection.test.ts tests/services/workflow-worktree-lease.test.ts tests/workflow/dogfood-pipeline.test.ts tests/workflow/workflow-catalog-parity.test.ts tests/workflow/workflow-eval-improvement-e2e.test.ts tests/workflow/workflow-inventory.test.ts tests/workflow/workflow-resolver.test.ts (PASS) |
-| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability/workflow-run-log-sink.test.ts tests/services/dogfood/admission-residual.test.ts tests/services/dogfood/pipeline-detect.test.ts tests/services/dogfood/workflow-cli.test.ts tests/services/dogfood/workflow.test.ts tests/services/workflow-cancel-external-service.test.ts tests/services/workflow-cancel-external.test.ts tests/services/workflow-catalog-scan.test.ts tests/services/workflow-clean-ops.test.ts tests/services/workflow-engine-continuation-production.test.ts tests/services/workflow-engine-evolution.test.ts tests/services/workflow-engine-factory.test.ts tests/services/workflow-handoff-dispatch.test.ts tests/services/workflow-handoff-production.test.ts tests/services/workflow-host-executor.test.ts tests/services/workflow-inspect-ops.test.ts tests/services/workflow-member-runner.test.ts tests/services/workflow-receipt-claim-race.test.ts tests/services/workflow-resume-ops.test.ts tests/services/workflow-run-ops.test.ts tests/services/workflow-run-recording.test.ts tests/services/workflow-run-vars.test.ts tests/services/workflow-service.test.ts tests/services/workflow-trace-projection.test.ts tests/services/workflow-worktree-lease.test.ts tests/workflow/dogfood-pipeline.test.ts tests/workflow/workflow-catalog-parity.test.ts tests/workflow/workflow-eval-improvement-e2e.test.ts tests/workflow/workflow-inventory.test.ts tests/workflow/workflow-resolver.test.ts (PASS), cd packages/app && bun run typecheck (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

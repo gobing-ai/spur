@@ -4,7 +4,7 @@ name: Refine dev-dogfood command and semantic driver skills
 status: done
 template: feature-impl
 created_at: 2026-12-20T18:15:23.530Z
-updated_at: "2026-12-20T22:10:06.563Z"
+updated_at: "2026-12-21T01:26:32.501Z"
 feature_id: H41
 priority: P2
 tags:
@@ -90,14 +90,14 @@ Addresses AC1 (R1, R3), AC2 (R1, R2, R3).
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | plugins/sp/commands/dev-dogfood.md:31, docs/design/dev-agent-flag-and-dogfood-skill.md:132 |
-| R2 | MET | plugins/sp/skills/dogfood-testing/SKILL.md:48, plugins/sp/skills/dogfood-testing/references/report-template.md:412, plugins/sp/skills/dogfood-testing/references/monitor-ledger.md:274 |
-| R3 | MET | plugins/sp/skills/spur-dev/references/flag-glossary.md:581, scripts/commands/command-contract.test.ts:1192, docs/design/workflow-owned-dogfood.md:117 |
+| R1 | MET | plugins/sp/commands/dev-dogfood.md:15, scripts/commands/command-contract.test.ts:1192 |
+| R2 | MET | plugins/sp/skills/dogfood-testing/SKILL.md:48, packages/app/tests/workflow/dogfood-pipeline.test.ts:209 |
+| R3 | MET | docs/reports/workflow-owned-dogfood-adoption.md:168, packages/app/tests/services/dogfood/admission-residual.test.ts:104, packages/app/tests/services/dogfood/workflow.test.ts:456 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS), bun run test-pre-check (PASS) |
-| AC2 | MET | command | cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

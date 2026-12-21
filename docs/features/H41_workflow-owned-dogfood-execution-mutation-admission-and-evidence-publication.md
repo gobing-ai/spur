@@ -85,10 +85,10 @@ Feature: Workflow-owned dogfood execution, mutation admission and evidence publi
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 1655 | Recognize mutating dogfood testee commands and triage modes | done |
-| 1641 | Validate dogfood workflow parity, failure recovery and measured cost | todo |
-| 1638 | Freeze dogfood baseline, admission and ledger contracts | testing |
-| 1639 | Compose dogfood workflow and guarded ledger publication | todo |
-| 1640 | Refine dev-dogfood command and semantic driver skills | todo |
+| 1641 | Validate dogfood workflow parity, failure recovery and measured cost | done |
+| 1638 | Freeze dogfood baseline, admission and ledger contracts | done |
+| 1639 | Compose dogfood workflow and guarded ledger publication | done |
+| 1640 | Refine dev-dogfood command and semantic driver skills | done |
 <!-- END AUTO-GENERATED -->
 
 ## Notes

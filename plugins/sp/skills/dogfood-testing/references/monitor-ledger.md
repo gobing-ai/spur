@@ -273,6 +273,11 @@ causal waste claim (task 0913, R3).
 
 ## Workflow-owned ledger and drift (H41 1639/1640)
 
+On the host execute pause, run the frozen testee independently once. Retain actual stdout/stderr and
+exit status in a run-scoped log, then settle with `--log <path>` and `--reason <actual outcome>`.
+Record `unknown` if completion cannot be established. Never replay a settled or uncertain mutation,
+start a nested workflow, or duplicate a gate/testee call.
+
 The deterministic graph owns the live ledger for a workflow-owned run: per-attempt receipts under
 `.spur/run/<runId>-dogfood-attempts/`, the frozen plan and cursor state
 `.spur/run/<runId>-dogfood-state.json`, and the @1.2 live ledger `.spur/run/dogfood/<runId>.md`.

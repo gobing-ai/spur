@@ -4,7 +4,7 @@ name: Recognize mutating dogfood testee commands and triage modes
 status: done
 template: feature-impl
 created_at: 2026-12-20T18:18:14.664Z
-updated_at: "2026-12-20T18:26:53.095Z"
+updated_at: "2026-12-21T01:15:35.347Z"
 feature_id: H41
 
 priority: P1
@@ -62,12 +62,12 @@ Extend the existing dogfood pure classifier without changing GateResult shape or
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/tests/services/dogfood/pipeline-detect.test.ts:312 and .spur/run/1655-dogfood-admission-e2e.jsonl:1 prove mode admission, aliases, exit 2, acknowledgement exit 0 and advisory. |
-| R2 | MET | packages/app/tests/services/dogfood/pipeline-detect.test.ts:330 and :356 preserve report-only/legacy classifier; .spur/run/1655-test-gate.log:1062 records 14834 pass, zero fail; plugin smoke and 40 command contract checks pass. |
+| R1 | MET | packages/app/src/services/dogfood/pipeline-detect.ts:109, packages/app/tests/services/dogfood/pipeline-detect.test.ts:312 |
+| R2 | MET | packages/app/src/services/dogfood/pipeline-detect.ts:305, plugins/sp/skills/spur-dev/references/flag-glossary.md:577, packages/app/tests/services/dogfood/pipeline-detect.test.ts:330 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | .spur/run/1655-dogfood-admission-e2e.jsonl:1 (six mutating admission/acknowledgement pairs and four report-only/near matches); packages/app/tests/services/dogfood/pipeline-detect.test.ts:312. |
+| AC1 | MET | test | 1639 R1/R2 — frozen plan, reservation and bounded cursor > plan admission cannot be reused for a different mutating testee (pass) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

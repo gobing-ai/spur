@@ -164,3 +164,51 @@ bun run build
 bun run test-cf
 bun run spur-check
 ```
+
+## 7. Forced re-audit on the merged tree
+
+Actual regression probes reproduced unsafe replay of an open attempt, concurrent attempts and
+report reservation collisions, stale admission, publication without a finalized candidate, an
+unbound settled cursor and publication after external workspace drift. The current service
+claims attempt/reservation identities exclusively, rejects conflicting settlement, recomputes the
+frozen-plan identity, binds the candidate to actual attempt receipts, validates the staged bytes
+and rejects unexplained workspace changes before publishing. A pending task-sink intent is
+persisted before dispatch, and ambiguous creation cannot produce a complete receipt. Skipped
+testee execution settles UNRESOLVED; the report records the actual Git HEAD and porcelain hash.
+
+The source CLI ran the host workflow against actual shell testees, independent top-level testee
+workflows, and the installed Codex adapter driving the real fixall skill/graph, on isolated Git
+repositories. Each successful fixture observed one testee invocation, one host execute work
+item, zero driver repairs and matching dual-readback digests. Logs contain actual testee output
+and exit status. The frozen legacy adapter was also replayed against the same shell command on
+three independent repositories (baseline report §6). Model/provider telemetry remains unavailable;
+there is no production cost or speedup claim. The workflow incurs observable startup overhead on
+tiny shell fixtures.
+
+The raw final cohorts, per-run attempt and publication receipts, actual testee logs, report bytes,
+workflow traces and install logs are retained in `.spur/run/H41-reverify/`, with repeatable
+`live.py` and `legacy.py` scratch drivers and `live-results.json` / `legacy-results.json` manifests.
+
+The actual red shell testee (`echo fixture failure; exit 2`) was exercised with the optional
+review-task sink in an isolated repository. The workflow published an UNRESOLVED testee row and
+created task `0001` with one real P2 finding in `#### Review Findings`, leaving the Review
+scaffold intact. The task check passed; replaying publication reused task `0001` and task list still
+contained exactly one task. Evidence: `sink-created-task.json`, `sink-task-receipt.json`,
+`sink-republish.json` and `sink-continue.json`.
+
+Current focused service/admission suite: 132 tests, zero failures; `workflow.ts` 92.93% functions /
+93.42% lines, `workflow-cli.ts` 100% / 99.50% and classifier 100% / 100%. Production build and
+Cloudflare Worker test passed.
+
+| Final live surface | Driver elapsed samples (ms) | p50 (ms) | Actual testee elapsed (ms) |
+| --- | --- | --- | --- |
+| Frozen legacy shell adapter | 882, 743, 864 | 864 | retained in legacy manifest |
+| Candidate shell | 5069, 7206, 5885 | 5885 | 9, 19, 11 |
+| Candidate independent workflow | 7807, 8711, 6702 | 7807 | 578, 795, 385 |
+| Candidate installed Codex skill adapter | 6829, 6442, 6205 | 6442 | 873, 1014, 588 |
+
+All nine candidate observations completed with one actual testee and matching report digests;
+three legacy observations completed with matching reports and validator exit 0. The legacy sequence
+uses a current compatible admission/validator CLI with the pinned adapter, as explained in the
+baseline follow-up. Wall time excludes installation and reflects a controlled local fixture, so the
+comparison establishes real startup overhead in this workload rather than production model cost.
