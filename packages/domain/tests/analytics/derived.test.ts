@@ -10,6 +10,7 @@ import {
     extractPhases,
     parseTodoItems,
     type SessionSpanRow,
+    type SessionToolDurationRow,
 } from '../../src/analytics/derived';
 import { sessionSpans, sessionToolDurations, todoToolCalls } from '../../src/analytics/forensic-query';
 import { assertArtifactVersion } from '../../src/analytics/render-report';
@@ -355,6 +356,11 @@ describe('computeDerived via SQL', () => {
             expect(b.share).toBeCloseTo(b.ms / spanMs, 6);
         }
 
+        // Task 1660: newly generated decomposition carries additive accounting residuals.
+        expect(derived.timeDecomposition.excludedMeasuredMs).toBe(0);
+        expect(derived.timeDecomposition.validSpanExcessMs).toBe(0);
+        expect(derived.bottlenecks.reduce((sum, b) => sum + (b.accountedShare ?? 0), 0)).toBeCloseTo(1, 9);
+
         // Phases: A completed between the two todo calls; B still open at the last call.
         expect(derived.phases.phaseSupport).toBe('supported');
         const phaseA = derived.phases.phases.find((p) => p.name === 'phase A');
@@ -486,6 +492,100 @@ describe('sessionSpans timestamp sanitization (0579)', () => {
         // s2's assistant is unmeasured -> its whole remainder is unattributed, not idle.
         expect(derived.timeDecomposition.unattributedMs).toBe(10_000);
         expect(derived.timeDecomposition.idleMs).toBe(0);
+    });
+
+    // Task 1660 R1/AC1: fully timed, partially timed, excess, invalid-span, all-excluded and
+    // null-duration sessions keep legacy measurements and satisfy the accounting identity.
+    test('1660 AC1 — time accounting residuals and identity across timed/partial/excess/invalid/null fixtures', () => {
+        const spans: SessionSpanRow[] = [
+            {
+                sessionId: 'full',
+                source: 'claude',
+                firstTs: T0,
+                lastTs: T110,
+                assistantDurationMs: 5000,
+                assistantDurationUnmeasured: 0,
+            },
+            {
+                sessionId: 'partial',
+                source: 'claude',
+                firstTs: T0,
+                lastTs: T10,
+                assistantDurationMs: 2000,
+                assistantDurationUnmeasured: 1,
+            },
+            {
+                sessionId: 'excess',
+                source: 'claude',
+                firstTs: T0,
+                lastTs: T10,
+                assistantDurationMs: 12_000,
+                assistantDurationUnmeasured: 0,
+            },
+            {
+                sessionId: 'invalid',
+                source: 'claude',
+                firstTs: null,
+                lastTs: null,
+                assistantDurationMs: 700,
+                assistantDurationUnmeasured: 0,
+            },
+            {
+                sessionId: 'null-durations',
+                source: 'claude',
+                firstTs: T0,
+                lastTs: T10,
+                assistantDurationMs: null,
+                assistantDurationUnmeasured: 1,
+            },
+        ];
+        const tools: SessionToolDurationRow[] = [
+            { sessionId: 'full', source: 'claude', toolDurationMs: 1500, toolDurationUnmeasured: 0 },
+            { sessionId: 'partial', source: 'claude', toolDurationMs: null, toolDurationUnmeasured: 1 },
+            { sessionId: 'excess', source: 'claude', toolDurationMs: null, toolDurationUnmeasured: 0 },
+            { sessionId: 'invalid', source: 'claude', toolDurationMs: 300, toolDurationUnmeasured: 0 },
+            { sessionId: 'null-durations', source: 'claude', toolDurationMs: null, toolDurationUnmeasured: 1 },
+        ];
+        const derived = computeDerived(spans, tools, []);
+        const d = derived.timeDecomposition;
+        expect(d.llmMs).toBe(19_700);
+        expect(d.toolMs).toBe(1800);
+        expect(d.spanMs).toBe(140_000);
+        expect(d.spanExcludedSessions).toBe(1);
+        expect(d.excludedMeasuredMs).toBe(1000);
+        expect(d.validSpanExcessMs).toBe(2000);
+        expect(d.idleMs).toBe(103_500);
+        expect(d.unattributedMs).toBe(18_000);
+        expect((d.llmMs ?? 0) + (d.toolMs ?? 0) + d.idleMs + d.unattributedMs).toBe(
+            d.spanMs + (d.excludedMeasuredMs ?? 0) + (d.validSpanExcessMs ?? 0),
+        );
+        // Legacy share keeps the clamped wall ratio while accountedShare sums to 1.
+        expect(derived.bottlenecks.reduce((sum, b) => sum + (b.accountedShare ?? 0), 0)).toBeCloseTo(1, 9);
+        for (const b of derived.bottlenecks) {
+            expect(b.share).toBeLessThanOrEqual(1);
+        }
+
+        // All-excluded + null-duration sessions: identity holds with zero measured work.
+        const none = computeDerived(
+            [
+                {
+                    sessionId: 'broken',
+                    source: 'claude',
+                    firstTs: null,
+                    lastTs: null,
+                    assistantDurationMs: null,
+                    assistantDurationUnmeasured: 1,
+                },
+            ],
+            [],
+            [],
+        );
+        const n = none.timeDecomposition;
+        expect(n.llmMs).toBeNull();
+        expect(n.toolMs).toBeNull();
+        expect((n.llmMs ?? 0) + (n.toolMs ?? 0) + n.idleMs + n.unattributedMs).toBe(
+            n.spanMs + (n.excludedMeasuredMs ?? 0) + (n.validSpanExcessMs ?? 0),
+        );
     });
 
     test('epoch-millis string ts: excluded, no NaN leaks into any total (AC3)', async () => {

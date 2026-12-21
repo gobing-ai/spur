@@ -1,0 +1,690 @@
+{
+    "schemaVersion": 1,
+    "note": "Frozen labeled cases for the daily decision reliability evaluation (task 1659). Labels come from separately available artifacts and the redacted bounded input evidence — never from confidence or a previous accepted/fallback value. Fixture answers are authored truth for mechanics only, never a live model-quality claim.",
+    "window": {
+        "since": "2026-12-20T08:00:00.000Z",
+        "until": "2026-12-21T07:59:59.999Z"
+    },
+    "provenance": {
+        "report": "docs/report/2026-12-20-history-anatomy.md",
+        "review": "ir-d02fcae29e8856123a9f5cbf7",
+        "localSignals": ".spur/run/6b912ec5-d123-46dd-bf2b-9a00791cb606-local-signals.json",
+        "ledger": "decision_logs closed-day rows (read-only SQLite snapshot, 21 rows)"
+    },
+    "cases": [
+        {
+            "invocationId": "04e15d96-9df1-4845-a266-cbdec334b17d",
+            "decisionId": "idea-recommendation",
+            "runId": "5dcf97a4-5db4-4f95-93ce-888b4197a360",
+            "evidenceDigest": "sha256:d4c01429ad1a01768ff3f0217c2f4db5771d238dfca97da0fefd4885e1ed97bf",
+            "source": "config/decisions/idea-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "unknown",
+            "fallbackValue": "unknown",
+            "reason": "error",
+            "confidence": null,
+            "error": "DecisionBackendError: Invalid decision response: idea-recommendation",
+            "durationMs": 682,
+            "startedAt": "2026-12-20T08:24:42.437Z",
+            "minConfidence": 0.8,
+            "params": {},
+            "instructions": "# Idea Evaluation Report\n\n## Enhanced Idea\nExtract standalone verification orchestration into a host/subprocess-capable state machine, sharing the task-pipeline certification and gate mechanisms. Keep semantic evaluation and authorized repairs as focused model work items. Compatibility, fail-closed evidence, and observed cost are acceptance gates.\n\n## Requirement inventory\n- I1 — Move the 14-step control flow into a canonical Spur workflow and keep semantic verification in focused skills (source: \"move these step definitions into a spur workflow\").\n- I2 — Reuse existing host execution, gate, certification, repair, record, and routing facilities without parallel implementations (source: \"leverage all existing tools and capacities\").\n- I3 — Preserve the full verify command flag, standalone, batch, pipeline, and executor contracts (source: \"Preserve all flags and batch semantics\").\n- I4 — Enforce evidence provenance, freshness, coverage, aggregation, failure routing and bounded repairs before final PASS (source: \"more reliable ... with less hallucination\").\n- I5 — Handle resume, retry exhaustion, no-op and interrupted stages, terminal re-audit, genuine blockers, and feature readiness safely (source: \"Plan for fail-closed provenance\").\n- I6 — Measure model calls, gate executions, elapsed time, tokens and certification quality against the baseline (source: \"better performance\").\n- I7 — Identify justified reusable workflow/engine improvements and record scope decisions, design alternatives and evidence (source: \"suggest them with proper reasons\").\n- I8 — Deliver dependency-ordered ready tasks and repeatable E2E artifacts; implementation is a later step (source: \"planning only, no implementation or dispatch\").\n\n## Scores\n| Dimension | Score (0–5) | Rationale |\n|---|---|---|\n| Urgency | 4 | A preliminary failure previously caused an idle halt despite fix-all. |\n| Necessity | 4 | Workflow-owned control is already proven in task-pipeline; standalone relies on prose. |\n\n## Pre…",
+            "label": "proceed",
+            "deterministic": "proceed",
+            "eligibility": false,
+            "controlled": null,
+            "labelBasis": "idea evaluation artifact ## Recommendation parses proceed",
+            "eligibilityBasis": "valid deterministic idea parse wins — maker rescue was not eligible even though the ledger shows an invocation",
+            "artifact": {
+                "kind": "idea-eval-report",
+                "present": true,
+                "truncated": false,
+                "recommendation": "proceed"
+            }
+        },
+        {
+            "invocationId": "12b62bd2-849e-4192-b143-5cee1efde6d0",
+            "decisionId": "needs-design",
+            "runId": "5dcf97a4-5db4-4f95-93ce-888b4197a360",
+            "evidenceDigest": "sha256:d4c01429ad1a01768ff3f0217c2f4db5771d238dfca97da0fefd4885e1ed97bf",
+            "source": "config/decisions/idea-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "design",
+            "fallbackValue": "design",
+            "reason": "low-confidence",
+            "confidence": 0.0045,
+            "error": null,
+            "durationMs": 490,
+            "startedAt": "2026-12-20T08:24:43.856Z",
+            "minConfidence": 0.8,
+            "params": {},
+            "instructions": "# Idea Evaluation Report\n\n## Enhanced Idea\nExtract standalone verification orchestration into a host/subprocess-capable state machine, sharing the task-pipeline certification and gate mechanisms. Keep semantic evaluation and authorized repairs as focused model work items. Compatibility, fail-closed evidence, and observed cost are acceptance gates.\n\n## Requirement inventory\n- I1 — Move the 14-step control flow into a canonical Spur workflow and keep semantic verification in focused skills (source: \"move these step definitions into a spur workflow\").\n- I2 — Reuse existing host execution, gate, certification, repair, record, and routing facilities without parallel implementations (source: \"leverage all existing tools and capacities\").\n- I3 — Preserve the full verify command flag, standalone, batch, pipeline, and executor contracts (source: \"Preserve all flags and batch semantics\").\n- I4 — Enforce evidence provenance, freshness, coverage, aggregation, failure routing and bounded repairs before final PASS (source: \"more reliable ... with less hallucination\").\n- I5 — Handle resume, retry exhaustion, no-op and interrupted stages, terminal re-audit, genuine blockers, and feature readiness safely (source: \"Plan for fail-closed provenance\").\n- I6 — Measure model calls, gate executions, elapsed time, tokens and certification quality against the baseline (source: \"better performance\").\n- I7 — Identify justified reusable workflow/engine improvements and record scope decisions, design alternatives and evidence (source: \"suggest them with proper reasons\").\n- I8 — Deliver dependency-ordered ready tasks and repeatable E2E artifacts; implementation is a later step (source: \"planning only, no implementation or dispatch\").\n\n## Scores\n| Dimension | Score (0–5) | Rationale |\n|---|---|---|\n| Urgency | 4 | A preliminary failure previously caused an idle halt despite fix-all. |\n| Necessity | 4 | Workflow-owned control is already proven in task-pipeline; standalone relies on prose. |\n\n## Pre…",
+            "label": "design",
+            "deterministic": "design",
+            "eligibility": false,
+            "controlled": null,
+            "labelBasis": "needs_design artifact carries a valid boolean (needs_design=true -> design)",
+            "eligibilityBasis": "valid deterministic idea parse wins — maker rescue was not eligible even though the ledger shows an invocation",
+            "artifact": {
+                "kind": "needs-design-json",
+                "present": true,
+                "truncated": false,
+                "needsDesign": true
+            }
+        },
+        {
+            "invocationId": "ded0c5f9-01cd-4e76-ad23-7884b3b91e7c",
+            "decisionId": "idea-recommendation",
+            "runId": "c709728f-e366-49c7-9274-f4662ffc48be",
+            "evidenceDigest": "sha256:dcac566f7f9289ca184ce56ab0654f6999fac7dc7839a4956f3afb361b921dde",
+            "source": "config/decisions/idea-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "unknown",
+            "fallbackValue": "unknown",
+            "reason": "low-confidence",
+            "confidence": 0.0838,
+            "error": null,
+            "durationMs": 5454,
+            "startedAt": "2026-12-20T18:15:03.189Z",
+            "minConfidence": 0.8,
+            "params": {},
+            "instructions": "# Idea Evaluation Report\n\n## Enhanced Idea\nThe agent derives steps, manages retry and ledger state, mirrors reports, and is told to finalize on all exits. Phase 4 sets complete before validation and report mirroring; interruption can expose an uncertified complete report. The immediate detector repair covers review-session auto/triage, review triage, fixall/fixgha and installed aliases. The remaining workflow must consume the corrected gate rather than reproduce it. Keep the driver/testee authority boundary and execute the actual user-facing testee. Use a persisted dogfood-pipeline.yaml with dynamic step cursor and bounded per-step retry. Plan/derive semantic steps in one work item, freeze actual invocation/args and gate classification; testee execution/repair may be model work where necessary. Use host receipt and existing executor selection; testee --agent selects the testee, not driver. No nested workflow run or automatic dispatch recursion; support existing safe step-split/observe semantics. Keep raw output/exit status, write run-scoped ledger after each step attempt, guard workspace drift, freeze tracked mirror during proof windows, atomically publish complete only after validator PASS; aborted outcomes remain truthful. Preserve default 2, explicit retry for mutating/pipeline testees, --max-retry 0 driver-only and every current flag. Broaden command-aware mutation classification only for verified omitted modes with explicit tests; preserve legacy gate diagnostic contract. Optimize by reusing actual gate/trace evidence and not driving implement-heavy testees repeatedly.\n\n## Requirement inventory\n- I1 — Migrate dev-dogfood control flow to a persisted workflow with enforced deterministic state, gate, evidence and resume (source: \"enhance the workflow\")\n- I2 — Reuse existing D67/task-pipeline and CLI/service facilities while preserving command compatibility and scope (source: \"land one feature and relevant tasks for further implementation\")\n- I3 — Harden semantic s…",
+            "label": "proceed",
+            "deterministic": "proceed",
+            "eligibility": false,
+            "controlled": null,
+            "labelBasis": "idea evaluation artifact ## Recommendation parses proceed",
+            "eligibilityBasis": "valid deterministic idea parse wins — maker rescue was not eligible even though the ledger shows an invocation",
+            "artifact": {
+                "kind": "idea-eval-report",
+                "present": true,
+                "truncated": false,
+                "recommendation": "proceed"
+            }
+        },
+        {
+            "invocationId": "4ed71e11-691f-44d1-8c52-10dba7953af0",
+            "decisionId": "needs-design",
+            "runId": "c709728f-e366-49c7-9274-f4662ffc48be",
+            "evidenceDigest": "sha256:dcac566f7f9289ca184ce56ab0654f6999fac7dc7839a4956f3afb361b921dde",
+            "source": "config/decisions/idea-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "design",
+            "fallbackValue": "design",
+            "reason": "low-confidence",
+            "confidence": 0.0483,
+            "error": null,
+            "durationMs": 156,
+            "startedAt": "2026-12-20T18:15:08.856Z",
+            "minConfidence": 0.8,
+            "params": {},
+            "instructions": "# Idea Evaluation Report\n\n## Enhanced Idea\nThe agent derives steps, manages retry and ledger state, mirrors reports, and is told to finalize on all exits. Phase 4 sets complete before validation and report mirroring; interruption can expose an uncertified complete report. The immediate detector repair covers review-session auto/triage, review triage, fixall/fixgha and installed aliases. The remaining workflow must consume the corrected gate rather than reproduce it. Keep the driver/testee authority boundary and execute the actual user-facing testee. Use a persisted dogfood-pipeline.yaml with dynamic step cursor and bounded per-step retry. Plan/derive semantic steps in one work item, freeze actual invocation/args and gate classification; testee execution/repair may be model work where necessary. Use host receipt and existing executor selection; testee --agent selects the testee, not driver. No nested workflow run or automatic dispatch recursion; support existing safe step-split/observe semantics. Keep raw output/exit status, write run-scoped ledger after each step attempt, guard workspace drift, freeze tracked mirror during proof windows, atomically publish complete only after validator PASS; aborted outcomes remain truthful. Preserve default 2, explicit retry for mutating/pipeline testees, --max-retry 0 driver-only and every current flag. Broaden command-aware mutation classification only for verified omitted modes with explicit tests; preserve legacy gate diagnostic contract. Optimize by reusing actual gate/trace evidence and not driving implement-heavy testees repeatedly.\n\n## Requirement inventory\n- I1 — Migrate dev-dogfood control flow to a persisted workflow with enforced deterministic state, gate, evidence and resume (source: \"enhance the workflow\")\n- I2 — Reuse existing D67/task-pipeline and CLI/service facilities while preserving command compatibility and scope (source: \"land one feature and relevant tasks for further implementation\")\n- I3 — Harden semantic s…",
+            "label": "design",
+            "deterministic": "design",
+            "eligibility": false,
+            "controlled": null,
+            "labelBasis": "needs_design artifact carries a valid boolean (needs_design=true -> design)",
+            "eligibilityBasis": "valid deterministic idea parse wins — maker rescue was not eligible even though the ledger shows an invocation",
+            "artifact": {
+                "kind": "needs-design-json",
+                "present": true,
+                "truncated": false,
+                "needsDesign": true
+            }
+        },
+        {
+            "invocationId": "02de87fc-e277-41f8-a554-d9787968a611",
+            "decisionId": "idea-recommendation",
+            "runId": "6d7a4fa4-6815-4483-920a-fb7c0279b19a",
+            "evidenceDigest": "sha256:01c66a9bcee3d4ddce30de63628736bcf14c444e52c397a4c334c8164587d277",
+            "source": "config/decisions/idea-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "unknown",
+            "fallbackValue": "unknown",
+            "reason": "low-confidence",
+            "confidence": 0.1622,
+            "error": null,
+            "durationMs": 308,
+            "startedAt": "2026-12-20T18:15:44.614Z",
+            "minConfidence": 0.8,
+            "params": {},
+            "instructions": "# Idea Evaluation Report\n\n## Enhanced Idea\nStandalone fixall is prose-driven: captured log versus discovery, formatter scope, target test loop, max retry and final confirming gate. Task-pipeline already owns its remediate/recheck loop and D67 is introducing shared verifier recovery. A standalone confirmation can uncover a new failure and currently have ambiguous continuation. Use a standalone fixall-pipeline.yaml only for non-pipeline invocation; --gate-log/--findings is the existing repair work-item mode and must never start another workflow or full gate. First freeze 1634/1635 D67 shared operations and reuse them where applicable, but fixall has no mandatory WBS and should not fabricate one. Existing trusted declared/custom command drives gate, captured log+exit+coverage evidence controls bounded diagnosis, scoped repair, targeted probes, final confirmation on changed inputs. A repeated unchanged failure or cap is residual; distinct actionable failures continue within cap. Preserve --max-retry (3), --scope, custom command, --gate-log/--findings, formatter safety, no mutations outside scope, no gate weakening. Use workflow receipt and machine outcome; semantic skill owns root cause and surgical fixes. No new public CLI verbs without approval.\n\n## Requirement inventory\n- I1 — Migrate dev-fixall control flow to a persisted workflow with enforced deterministic state, gate, evidence and resume (source: \"enhance the workflow\")\n- I2 — Reuse existing D67/task-pipeline and CLI/service facilities while preserving command compatibility and scope (source: \"land one feature and relevant tasks for further implementation\")\n- I3 — Harden semantic skill and slash command content: flexible existing flags, clear work-item inputs/outputs, meaningful outcomes, evidence and recovery (source: \"enhance the agent skills/slash commmands contents to make them work better and more reliable and flexible\")\n- I4 — Freeze deterministic and real invocation fixtures and measure baseline/candidate …",
+            "label": "proceed",
+            "deterministic": "proceed",
+            "eligibility": false,
+            "controlled": null,
+            "labelBasis": "idea evaluation artifact ## Recommendation parses proceed",
+            "eligibilityBasis": "valid deterministic idea parse wins — maker rescue was not eligible even though the ledger shows an invocation",
+            "artifact": {
+                "kind": "idea-eval-report",
+                "present": true,
+                "truncated": false,
+                "recommendation": "proceed"
+            }
+        },
+        {
+            "invocationId": "06cda23e-9df2-4a15-872b-1be53fcd961d",
+            "decisionId": "needs-design",
+            "runId": "6d7a4fa4-6815-4483-920a-fb7c0279b19a",
+            "evidenceDigest": "sha256:01c66a9bcee3d4ddce30de63628736bcf14c444e52c397a4c334c8164587d277",
+            "source": "config/decisions/idea-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "design",
+            "fallbackValue": "design",
+            "reason": "low-confidence",
+            "confidence": 0.2131,
+            "error": null,
+            "durationMs": 113,
+            "startedAt": "2026-12-20T18:15:45.112Z",
+            "minConfidence": 0.8,
+            "params": {},
+            "instructions": "# Idea Evaluation Report\n\n## Enhanced Idea\nStandalone fixall is prose-driven: captured log versus discovery, formatter scope, target test loop, max retry and final confirming gate. Task-pipeline already owns its remediate/recheck loop and D67 is introducing shared verifier recovery. A standalone confirmation can uncover a new failure and currently have ambiguous continuation. Use a standalone fixall-pipeline.yaml only for non-pipeline invocation; --gate-log/--findings is the existing repair work-item mode and must never start another workflow or full gate. First freeze 1634/1635 D67 shared operations and reuse them where applicable, but fixall has no mandatory WBS and should not fabricate one. Existing trusted declared/custom command drives gate, captured log+exit+coverage evidence controls bounded diagnosis, scoped repair, targeted probes, final confirmation on changed inputs. A repeated unchanged failure or cap is residual; distinct actionable failures continue within cap. Preserve --max-retry (3), --scope, custom command, --gate-log/--findings, formatter safety, no mutations outside scope, no gate weakening. Use workflow receipt and machine outcome; semantic skill owns root cause and surgical fixes. No new public CLI verbs without approval.\n\n## Requirement inventory\n- I1 — Migrate dev-fixall control flow to a persisted workflow with enforced deterministic state, gate, evidence and resume (source: \"enhance the workflow\")\n- I2 — Reuse existing D67/task-pipeline and CLI/service facilities while preserving command compatibility and scope (source: \"land one feature and relevant tasks for further implementation\")\n- I3 — Harden semantic skill and slash command content: flexible existing flags, clear work-item inputs/outputs, meaningful outcomes, evidence and recovery (source: \"enhance the agent skills/slash commmands contents to make them work better and more reliable and flexible\")\n- I4 — Freeze deterministic and real invocation fixtures and measure baseline/candidate …",
+            "label": "design",
+            "deterministic": "design",
+            "eligibility": false,
+            "controlled": null,
+            "labelBasis": "needs_design artifact carries a valid boolean (needs_design=true -> design)",
+            "eligibilityBasis": "valid deterministic idea parse wins — maker rescue was not eligible even though the ledger shows an invocation",
+            "artifact": {
+                "kind": "needs-design-json",
+                "present": true,
+                "truncated": false,
+                "needsDesign": true
+            }
+        },
+        {
+            "invocationId": "c2f063c4-8514-4441-a8bb-21fdc4100039",
+            "decisionId": "idea-recommendation",
+            "runId": "152cb053-1ffe-4d62-8ebc-aa085230bad0",
+            "evidenceDigest": "sha256:1ee037cac4144846f5c8aa478b134d5b585d25f29af74c6984ad80bde87d274b",
+            "source": "config/decisions/idea-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "unknown",
+            "fallbackValue": "unknown",
+            "reason": "error",
+            "confidence": null,
+            "error": "DecisionBackendError: Invalid decision response: idea-recommendation",
+            "durationMs": 174,
+            "startedAt": "2026-12-20T18:16:21.437Z",
+            "minConfidence": 0.8,
+            "params": {},
+            "instructions": "# Idea Evaluation Report\n\n## Enhanced Idea\nSeven stages and retries are agent instructions, including remote mutations. The current command polls runs by pushed SHA then watches each discovered one, but does not explicitly prove every frozen expected workflow emitted a current terminal run. A missing, skipped, pending, foreign SHA or rerun attempt must never be reported as green; interruption must reconcile commit/push/run before replay. Use dedicated fixgha-pipeline.yaml, freeze repo/branch/base SHA, selected workflows/jobs/expected check set and explicit auth boundaries. Deterministic gh JSON discovery and bounded polling, local check/commit/push receipt, exact pushed SHA and run attempt identity, missing/pending/external blockers, per-workflow verification and terminal result. Separate semantic log diagnosis and scoped authorized repair; reuse existing standalone fixall and gitmsg/git commit policy via shared operation/leaf, no nested workflow execution. Respect --no-push local-only result and never remotely rerun under it; no force push, no blind rebase, no secrets or weakened jobs. No new provider platform or new public CLI verbs. Preserve free text/context selection, --max-retry 3 and existing explicit permissions. External operations only when command invocation authorizes them, no real GitHub writes in planning/testing.\n\n## Requirement inventory\n- I1 — Migrate dev-fixgha control flow to a persisted workflow with enforced deterministic state, gate, evidence and resume (source: \"enhance the workflow\")\n- I2 — Reuse existing D67/task-pipeline and CLI/service facilities while preserving command compatibility and scope (source: \"land one feature and relevant tasks for further implementation\")\n- I3 — Harden semantic skill and slash command content: flexible existing flags, clear work-item inputs/outputs, meaningful outcomes, evidence and recovery (source: \"enhance the agent skills/slash commmands contents to make them work better and more reliable and flexible\")\n- …",
+            "label": "proceed",
+            "deterministic": "proceed",
+            "eligibility": false,
+            "controlled": null,
+            "labelBasis": "idea evaluation artifact ## Recommendation parses proceed",
+            "eligibilityBasis": "valid deterministic idea parse wins — maker rescue was not eligible even though the ledger shows an invocation",
+            "artifact": {
+                "kind": "idea-eval-report",
+                "present": true,
+                "truncated": false,
+                "recommendation": "proceed"
+            }
+        },
+        {
+            "invocationId": "f879dfa4-360d-4744-959c-658c69d69a23",
+            "decisionId": "needs-design",
+            "runId": "152cb053-1ffe-4d62-8ebc-aa085230bad0",
+            "evidenceDigest": "sha256:1ee037cac4144846f5c8aa478b134d5b585d25f29af74c6984ad80bde87d274b",
+            "source": "config/decisions/idea-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "design",
+            "fallbackValue": "design",
+            "reason": "low-confidence",
+            "confidence": 0.2968,
+            "error": null,
+            "durationMs": 90,
+            "startedAt": "2026-12-20T18:16:21.815Z",
+            "minConfidence": 0.8,
+            "params": {},
+            "instructions": "# Idea Evaluation Report\n\n## Enhanced Idea\nSeven stages and retries are agent instructions, including remote mutations. The current command polls runs by pushed SHA then watches each discovered one, but does not explicitly prove every frozen expected workflow emitted a current terminal run. A missing, skipped, pending, foreign SHA or rerun attempt must never be reported as green; interruption must reconcile commit/push/run before replay. Use dedicated fixgha-pipeline.yaml, freeze repo/branch/base SHA, selected workflows/jobs/expected check set and explicit auth boundaries. Deterministic gh JSON discovery and bounded polling, local check/commit/push receipt, exact pushed SHA and run attempt identity, missing/pending/external blockers, per-workflow verification and terminal result. Separate semantic log diagnosis and scoped authorized repair; reuse existing standalone fixall and gitmsg/git commit policy via shared operation/leaf, no nested workflow execution. Respect --no-push local-only result and never remotely rerun under it; no force push, no blind rebase, no secrets or weakened jobs. No new provider platform or new public CLI verbs. Preserve free text/context selection, --max-retry 3 and existing explicit permissions. External operations only when command invocation authorizes them, no real GitHub writes in planning/testing.\n\n## Requirement inventory\n- I1 — Migrate dev-fixgha control flow to a persisted workflow with enforced deterministic state, gate, evidence and resume (source: \"enhance the workflow\")\n- I2 — Reuse existing D67/task-pipeline and CLI/service facilities while preserving command compatibility and scope (source: \"land one feature and relevant tasks for further implementation\")\n- I3 — Harden semantic skill and slash command content: flexible existing flags, clear work-item inputs/outputs, meaningful outcomes, evidence and recovery (source: \"enhance the agent skills/slash commmands contents to make them work better and more reliable and flexible\")\n- …",
+            "label": "design",
+            "deterministic": "design",
+            "eligibility": false,
+            "controlled": null,
+            "labelBasis": "needs_design artifact carries a valid boolean (needs_design=true -> design)",
+            "eligibilityBasis": "valid deterministic idea parse wins — maker rescue was not eligible even though the ledger shows an invocation",
+            "artifact": {
+                "kind": "needs-design-json",
+                "present": true,
+                "truncated": false,
+                "needsDesign": true
+            }
+        },
+        {
+            "invocationId": "849296fe-5dc1-49e9-9c9a-24505aafc4ff",
+            "decisionId": "idea-recommendation",
+            "runId": "b3d304ce-9944-4ca6-a015-e219a2de0a2b",
+            "evidenceDigest": "sha256:c23022df58b9abc4b1866ce8d5eb69cab1611a1572a3aa01c9c7696d6d99a671",
+            "source": "config/decisions/idea-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "unknown",
+            "fallbackValue": "unknown",
+            "reason": "low-confidence",
+            "confidence": 0.156,
+            "error": null,
+            "durationMs": 183,
+            "startedAt": "2026-12-20T18:16:53.712Z",
+            "minConfidence": 0.8,
+            "params": {},
+            "instructions": "# Idea Evaluation Report\n\n## Enhanced Idea\nRefactor has model-led scope resolution, lens merge, schema validation, taste approval, per-finding apply/check/rollback and report. The structural validator lives as a pasted snippet with model-driven invocation. Scope and safety gates must be computed before mutation, approvals bound to exact finding/diff, results and rollback verified independently. Dedicated refactor-pipeline.yaml with frozen scope, actual baseline check, semantic multi-lens work item(s) consolidated when compatible, typed findings gate before apply, deterministic dedupe/ordering/eligibility/severity, approval tied to specific finding and current tree, scoped single-finding apply, independently run trusted check command, on red rollback only own hunks and recheck restored pre-finding tree, preserve external/concurrent edits. Refuse untrusted verify commands from model findings; approved scoped check config only. Existing preserving/cutting/breaking semantics, --fix none/blockers-first/all, --focus api/architect/tests/ui/auto, --check, --scope, inline/named executors, --auto skips objective gates only, taste pause or headless deferred. Convert existing snippet to owned deterministic validator using project tools, reuse D67 gate evidence and existing worktree lock; no independent rollback engine or new public verbs unless justified.\n\n## Requirement inventory\n- I1 — Migrate dev-refactor control flow to a persisted workflow with enforced deterministic state, gate, evidence and resume (source: \"enhance the workflow\")\n- I2 — Reuse existing D67/task-pipeline and CLI/service facilities while preserving command compatibility and scope (source: \"land one feature and relevant tasks for further implementation\")\n- I3 — Harden semantic skill and slash command content: flexible existing flags, clear work-item inputs/outputs, meaningful outcomes, evidence and recovery (source: \"enhance the agent skills/slash commmands contents to make them work better and more reliable…",
+            "label": "proceed",
+            "deterministic": "proceed",
+            "eligibility": false,
+            "controlled": null,
+            "labelBasis": "idea evaluation artifact ## Recommendation parses proceed",
+            "eligibilityBasis": "valid deterministic idea parse wins — maker rescue was not eligible even though the ledger shows an invocation",
+            "artifact": {
+                "kind": "idea-eval-report",
+                "present": true,
+                "truncated": false,
+                "recommendation": "proceed"
+            }
+        },
+        {
+            "invocationId": "fc3d01c2-99b5-4cbd-8250-47c3bd10d4cb",
+            "decisionId": "needs-design",
+            "runId": "b3d304ce-9944-4ca6-a015-e219a2de0a2b",
+            "evidenceDigest": "sha256:c23022df58b9abc4b1866ce8d5eb69cab1611a1572a3aa01c9c7696d6d99a671",
+            "source": "config/decisions/idea-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "design",
+            "fallbackValue": "design",
+            "reason": "low-confidence",
+            "confidence": 0.2142,
+            "error": null,
+            "durationMs": 182,
+            "startedAt": "2026-12-20T18:16:54.157Z",
+            "minConfidence": 0.8,
+            "params": {},
+            "instructions": "# Idea Evaluation Report\n\n## Enhanced Idea\nRefactor has model-led scope resolution, lens merge, schema validation, taste approval, per-finding apply/check/rollback and report. The structural validator lives as a pasted snippet with model-driven invocation. Scope and safety gates must be computed before mutation, approvals bound to exact finding/diff, results and rollback verified independently. Dedicated refactor-pipeline.yaml with frozen scope, actual baseline check, semantic multi-lens work item(s) consolidated when compatible, typed findings gate before apply, deterministic dedupe/ordering/eligibility/severity, approval tied to specific finding and current tree, scoped single-finding apply, independently run trusted check command, on red rollback only own hunks and recheck restored pre-finding tree, preserve external/concurrent edits. Refuse untrusted verify commands from model findings; approved scoped check config only. Existing preserving/cutting/breaking semantics, --fix none/blockers-first/all, --focus api/architect/tests/ui/auto, --check, --scope, inline/named executors, --auto skips objective gates only, taste pause or headless deferred. Convert existing snippet to owned deterministic validator using project tools, reuse D67 gate evidence and existing worktree lock; no independent rollback engine or new public verbs unless justified.\n\n## Requirement inventory\n- I1 — Migrate dev-refactor control flow to a persisted workflow with enforced deterministic state, gate, evidence and resume (source: \"enhance the workflow\")\n- I2 — Reuse existing D67/task-pipeline and CLI/service facilities while preserving command compatibility and scope (source: \"land one feature and relevant tasks for further implementation\")\n- I3 — Harden semantic skill and slash command content: flexible existing flags, clear work-item inputs/outputs, meaningful outcomes, evidence and recovery (source: \"enhance the agent skills/slash commmands contents to make them work better and more reliable…",
+            "label": "design",
+            "deterministic": "design",
+            "eligibility": false,
+            "controlled": null,
+            "labelBasis": "needs_design artifact carries a valid boolean (needs_design=true -> design)",
+            "eligibilityBasis": "valid deterministic idea parse wins — maker rescue was not eligible even though the ledger shows an invocation",
+            "artifact": {
+                "kind": "needs-design-json",
+                "present": true,
+                "truncated": false,
+                "needsDesign": true
+            }
+        },
+        {
+            "invocationId": "e3146e42-a7b4-4df5-8ef0-846b8e97a1e5",
+            "decisionId": "failure-class",
+            "runId": "8e8bf9e0-549c-465a-b587-12371aadf6f0",
+            "evidenceDigest": "sha256:9ae85be78dddd1a3edc3f1cceb7f61b7cfa8c4b71059aae97aabacda998c4846",
+            "source": "config/decisions/task-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "fix",
+            "fallbackValue": "fix",
+            "reason": "low-confidence",
+            "confidence": 0.0609,
+            "error": null,
+            "durationMs": 299,
+            "startedAt": "2026-12-20T19:14:16.048Z",
+            "minConfidence": 0.8,
+            "params": {
+                "wbs": "1633"
+            },
+            "instructions": "packages/foo/src/x.ts:12 ",
+            "label": "fix",
+            "deterministic": null,
+            "eligibility": true,
+            "controlled": {
+                "answer": "fix",
+                "confidence": 0.92
+            },
+            "labelBasis": "gate findings name an in-tree path:line — actionable fix",
+            "eligibilityBasis": "non-empty gate findings evidence; fallback fix is the deterministic baseline",
+            "artifact": {
+                "kind": "gate-findings",
+                "present": true,
+                "truncated": false
+            }
+        },
+        {
+            "invocationId": "353635a5-f25e-49ed-8814-bc4c61ab166b",
+            "decisionId": "failure-class",
+            "runId": "eb15d4d7-d03d-4a78-aca3-283b8689db3d",
+            "evidenceDigest": "sha256:9ae85be78dddd1a3edc3f1cceb7f61b7cfa8c4b71059aae97aabacda998c4846",
+            "source": "config/decisions/task-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "fix",
+            "fallbackValue": "fix",
+            "reason": "low-confidence",
+            "confidence": 0.0613,
+            "error": null,
+            "durationMs": 288,
+            "startedAt": "2026-12-20T19:24:52.101Z",
+            "minConfidence": 0.8,
+            "params": {
+                "wbs": "1634"
+            },
+            "instructions": "packages/foo/src/x.ts:12 ",
+            "label": "fix",
+            "deterministic": null,
+            "eligibility": true,
+            "controlled": {
+                "answer": "fix",
+                "confidence": 0.92
+            },
+            "labelBasis": "gate findings name an in-tree path:line — actionable fix",
+            "eligibilityBasis": "non-empty gate findings evidence; fallback fix is the deterministic baseline",
+            "artifact": {
+                "kind": "gate-findings",
+                "present": true,
+                "truncated": false
+            }
+        },
+        {
+            "invocationId": "65d53724-9094-41dc-a79c-465707a21447",
+            "decisionId": "failure-class",
+            "runId": "16c92666-87d8-4df0-9f4c-c49874255e7c",
+            "evidenceDigest": "sha256:9ae85be78dddd1a3edc3f1cceb7f61b7cfa8c4b71059aae97aabacda998c4846",
+            "source": "config/decisions/task-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "fix",
+            "fallbackValue": "fix",
+            "reason": "low-confidence",
+            "confidence": 0.0594,
+            "error": null,
+            "durationMs": 383,
+            "startedAt": "2026-12-20T19:41:38.239Z",
+            "minConfidence": 0.8,
+            "params": {
+                "wbs": "1635"
+            },
+            "instructions": "packages/foo/src/x.ts:12 ",
+            "label": "fix",
+            "deterministic": null,
+            "eligibility": true,
+            "controlled": {
+                "answer": "fix",
+                "confidence": 0.92
+            },
+            "labelBasis": "gate findings name an in-tree path:line — actionable fix",
+            "eligibilityBasis": "non-empty gate findings evidence; fallback fix is the deterministic baseline",
+            "artifact": {
+                "kind": "gate-findings",
+                "present": true,
+                "truncated": false
+            }
+        },
+        {
+            "invocationId": "03ca1f55-1d4d-476b-908b-3cce5f9c2213",
+            "decisionId": "failure-class",
+            "runId": "91d6069b-0ecb-4b10-bde4-b22e18c8e9d8",
+            "evidenceDigest": "sha256:9ae85be78dddd1a3edc3f1cceb7f61b7cfa8c4b71059aae97aabacda998c4846",
+            "source": "config/decisions/task-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "fix",
+            "fallbackValue": "fix",
+            "reason": "low-confidence",
+            "confidence": 0.0652,
+            "error": null,
+            "durationMs": 281,
+            "startedAt": "2026-12-20T19:46:07.770Z",
+            "minConfidence": 0.8,
+            "params": {
+                "wbs": "1636"
+            },
+            "instructions": "packages/foo/src/x.ts:12 ",
+            "label": "fix",
+            "deterministic": null,
+            "eligibility": true,
+            "controlled": {
+                "answer": "fix",
+                "confidence": 0.92
+            },
+            "labelBasis": "gate findings name an in-tree path:line — actionable fix",
+            "eligibilityBasis": "non-empty gate findings evidence; fallback fix is the deterministic baseline",
+            "artifact": {
+                "kind": "gate-findings",
+                "present": true,
+                "truncated": false
+            }
+        },
+        {
+            "invocationId": "1748d9fd-cc94-4f87-b161-447c9209abc3",
+            "decisionId": "failure-class",
+            "runId": "cfe7592c-a833-41e2-9c05-5ec23a26f152",
+            "evidenceDigest": "sha256:9ae85be78dddd1a3edc3f1cceb7f61b7cfa8c4b71059aae97aabacda998c4846",
+            "source": "config/decisions/task-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "fix",
+            "fallbackValue": "fix",
+            "reason": "low-confidence",
+            "confidence": 0.0581,
+            "error": null,
+            "durationMs": 272,
+            "startedAt": "2026-12-20T19:58:39.458Z",
+            "minConfidence": 0.8,
+            "params": {
+                "wbs": "1637"
+            },
+            "instructions": "packages/foo/src/x.ts:12 ",
+            "label": "fix",
+            "deterministic": null,
+            "eligibility": true,
+            "controlled": {
+                "answer": "fix",
+                "confidence": 0.92
+            },
+            "labelBasis": "gate findings name an in-tree path:line — actionable fix",
+            "eligibilityBasis": "non-empty gate findings evidence; fallback fix is the deterministic baseline",
+            "artifact": {
+                "kind": "gate-findings",
+                "present": true,
+                "truncated": false
+            }
+        },
+        {
+            "invocationId": "4127f3b2-6750-4dbd-81ae-446478218934",
+            "decisionId": "failure-class",
+            "runId": "fced6b84-c07d-4b8b-b6a1-06cea41c9cef",
+            "evidenceDigest": "sha256:ae2e280f929aca46d22bf499e7ee0aa9d3ef4227b409864c894861bad793c8a2",
+            "source": "config/decisions/task-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "fix",
+            "fallbackValue": "fix",
+            "reason": "low-confidence",
+            "confidence": 0.0602,
+            "error": null,
+            "durationMs": 477,
+            "startedAt": "2026-12-20T20:26:27.719Z",
+            "minConfidence": 0.8,
+            "params": {
+                "wbs": "1642"
+            },
+            "instructions": "packages/app/tests/services/quality-gate-fixall-fixtures.json:15 ",
+            "label": "fix",
+            "deterministic": null,
+            "eligibility": true,
+            "controlled": {
+                "answer": "fix",
+                "confidence": 0.92
+            },
+            "labelBasis": "gate findings name an in-tree path:line — actionable fix",
+            "eligibilityBasis": "non-empty gate findings evidence; fallback fix is the deterministic baseline",
+            "artifact": {
+                "kind": "gate-findings",
+                "present": true,
+                "truncated": false
+            }
+        },
+        {
+            "invocationId": "53cf7244-c41e-4a82-9481-3388e0e95a31",
+            "decisionId": "failure-class",
+            "runId": "0d95ae0f-74e6-4d78-967e-10219d1c94b8",
+            "evidenceDigest": "sha256:1da9bc0840570228ae0d61e91f4574e7099893cc99b0df3971d0a744e447142e",
+            "source": "config/decisions/task-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "fix",
+            "fallbackValue": "fix",
+            "reason": "low-confidence",
+            "confidence": 0.1154,
+            "error": null,
+            "durationMs": 320,
+            "startedAt": "2026-12-20T20:29:08.911Z",
+            "minConfidence": 0.8,
+            "params": {
+                "wbs": "1646"
+            },
+            "instructions": "plugins/sp/tests/d69-fixgha-baseline.test.ts:105 plugins/sp/tests/d69-fixgha-baseline.test.ts:57 plugins/sp/tests/fixtures/d69-fake-gh.ts:25 plugins/sp/tests/fixtures/d69-fake-gh.ts:26 ",
+            "label": "fix",
+            "deterministic": null,
+            "eligibility": true,
+            "controlled": {
+                "answer": "fix",
+                "confidence": 0.92
+            },
+            "labelBasis": "gate findings name an in-tree path:line — actionable fix",
+            "eligibilityBasis": "non-empty gate findings evidence; fallback fix is the deterministic baseline",
+            "artifact": {
+                "kind": "gate-findings",
+                "present": true,
+                "truncated": false
+            }
+        },
+        {
+            "invocationId": "212b7ab9-3367-4009-a9bb-f762fe573c92",
+            "decisionId": "failure-class",
+            "runId": "40d15587-3e8a-4720-a71f-a186cf4ec3d9",
+            "evidenceDigest": "sha256:f08d8d1d75c7d20fd35f1e33f74ba13549d650161b499946f5ad6c86f648e52f",
+            "source": "config/decisions/task-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "fix",
+            "fallbackValue": "fix",
+            "reason": "low-confidence",
+            "confidence": 0.0937,
+            "error": null,
+            "durationMs": 874,
+            "startedAt": "2026-12-20T20:47:01.699Z",
+            "minConfidence": 0.8,
+            "params": {
+                "wbs": "1643"
+            },
+            "instructions": "packages/app/src/services/standalone-gate.ts:12 packages/app/tests/workflow/fixall-pipeline.test.ts:84 ",
+            "label": "fix",
+            "deterministic": null,
+            "eligibility": true,
+            "controlled": {
+                "answer": "fix",
+                "confidence": 0.92
+            },
+            "labelBasis": "gate findings name an in-tree path:line — actionable fix",
+            "eligibilityBasis": "non-empty gate findings evidence; fallback fix is the deterministic baseline",
+            "artifact": {
+                "kind": "gate-findings",
+                "present": true,
+                "truncated": false
+            }
+        },
+        {
+            "invocationId": "f8d26121-dfe4-490b-8e91-0097464f06d6",
+            "decisionId": "failure-class",
+            "runId": "40d15587-3e8a-4720-a71f-a186cf4ec3d9",
+            "evidenceDigest": "sha256:d3a69f0380c51004b5ff6adfa96e4832239503d632914636a658a3ece92e2d38",
+            "source": "config/decisions/task-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "fix",
+            "fallbackValue": "fix",
+            "reason": "low-confidence",
+            "confidence": 0.0639,
+            "error": null,
+            "durationMs": 321,
+            "startedAt": "2026-12-20T20:49:04.992Z",
+            "minConfidence": 0.8,
+            "params": {
+                "wbs": "1643"
+            },
+            "instructions": "apps/cli/tests/commands/rule-busy.heavy.test.ts:38 apps/cli/tests/commands/self/exec-parallel.heavy.test.ts:50 apps/cli/tests/commands/serve-gateway.heavy.test.ts:9 apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts:162 apps/cli/tests/commands/workflow/job-await-daemon.heavy.test.ts:164 apps/cli/tests/commands/workflow/job-await.heavy.test.ts:41 apps/cli/tests/release-ops.heavy.test.ts:18 apps/cli/tests/workflow/dsh-executor-e2e.heavy.test.ts:3 apps/cli/tests/workflow/grok-bot-notify-recipe.heavy.test.ts:74 apps/cli/tests/workflow/idea-followup-ledger-e2e.heavy.test.ts:165 apps/cli/tests/workflow/improvement-campaign-cli-e2e.heavy.test.ts:67 apps/web/tests/a2a-sequence.heavy.test.ts:23 apps/web/tests/board-base-path.heavy.test.ts:21 apps/web/tests/branch-topology-graph.heavy.test.ts:103 apps/web/tests/modules/board-frames-browser.heavy.test.ts:11 apps/web/tests/modules/board-maturity-browser.heavy.test.ts:19 ",
+            "label": "fix",
+            "deterministic": null,
+            "eligibility": true,
+            "controlled": {
+                "answer": "fix",
+                "confidence": 0.92
+            },
+            "labelBasis": "gate findings name an in-tree path:line — actionable fix",
+            "eligibilityBasis": "non-empty gate findings evidence; fallback fix is the deterministic baseline",
+            "artifact": {
+                "kind": "gate-findings",
+                "present": true,
+                "truncated": false
+            }
+        },
+        {
+            "invocationId": "3fcd969b-032c-4218-9b71-c3a3f82339b2",
+            "decisionId": "failure-class",
+            "runId": "4ef0e486-0823-4221-88fb-f8e8a3c5966d",
+            "evidenceDigest": "sha256:acf55374b5f0e5bcbd302441c5354d068e3fd3e79a079e1e013fc5a18a8a0526",
+            "source": "config/decisions/task-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "fix",
+            "fallbackValue": "fix",
+            "reason": "low-confidence",
+            "confidence": 0.0684,
+            "error": null,
+            "durationMs": 395,
+            "startedAt": "2026-12-20T21:47:56.073Z",
+            "minConfidence": 0.8,
+            "params": {
+                "wbs": "1644"
+            },
+            "instructions": "/Users/robin/xprojects/spur-new-runall-d68-6825/packages/app/tests/services/quality-gate-fixall-baseline.test.ts:84 /Users/robin/xprojects/spur-new-runall-d68-6825/scripts/commands/flag-contract-parity.test.ts:253 apps/cli/plugins/sp/skills/spur-dev/references/dev-operations.md:745 plugins/sp/skills/spur-dev/references/dev-operations.md:745 ",
+            "label": "fix",
+            "deterministic": null,
+            "eligibility": true,
+            "controlled": {
+                "answer": "fix",
+                "confidence": 0.92
+            },
+            "labelBasis": "gate findings name an in-tree path:line — actionable fix",
+            "eligibilityBasis": "non-empty gate findings evidence; fallback fix is the deterministic baseline",
+            "artifact": {
+                "kind": "gate-findings",
+                "present": true,
+                "truncated": false
+            }
+        },
+        {
+            "invocationId": "d556f68c-6919-4226-8644-3a85b5548b90",
+            "decisionId": "failure-class",
+            "runId": "338e48c3-dc3b-472f-a0d6-1623e145cc16",
+            "evidenceDigest": "sha256:8270d5e7cddc80e2e10fe53840e6599aa0cbc8e7899b8edc30eaced03359a450",
+            "source": "config/decisions/task-pipeline.yaml",
+            "outcome": "fallback",
+            "value": "fix",
+            "fallbackValue": "fix",
+            "reason": "low-confidence",
+            "confidence": 0.031,
+            "error": null,
+            "durationMs": 389,
+            "startedAt": "2026-12-20T21:54:03.562Z",
+            "minConfidence": 0.8,
+            "params": {
+                "wbs": "1639"
+            },
+            "instructions": "packages/app/src/services/dogfood/workflow-cli.ts:11 packages/app/src/services/dogfood/workflow.ts:13 ",
+            "label": "fix",
+            "deterministic": null,
+            "eligibility": true,
+            "controlled": {
+                "answer": "stop",
+                "confidence": 0.95
+            },
+            "labelBasis": "gate findings name an in-tree path:line — actionable fix",
+            "eligibilityBasis": "non-empty gate findings evidence; fallback fix is the deterministic baseline",
+            "artifact": {
+                "kind": "gate-findings",
+                "present": true,
+                "truncated": false
+            }
+        }
+    ]
+}

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createDbAdapter, type DbAdapter } from '@gobing-ai/ts-db';
@@ -13,7 +14,9 @@ import {
     countToolCallArgsRaw,
     drift,
     loops,
+    messageAccounting,
     messageRollup,
+    SHA256_NULL_ARGS_DIGEST,
     sourceSummary,
     stepSupport,
     toolRollup,
@@ -533,6 +536,98 @@ describe('forensic queries', () => {
         db.close();
     });
 
+    test('1660 AC3 — null-sentinel absent-argument digests are not loops in either branch; real payloads survive', async () => {
+        const db = await setup();
+        await insertMessage(db, {
+            record_hash: 'loop-msg',
+            session_id: 'sess-loop',
+            seq: 1,
+            role: 'assistant',
+            record_type: 'message',
+            disposition: 'conversation',
+            ts: '2026-06-01T00:00:00Z',
+            model: 'claude-opus-5',
+        });
+        const emptyObjectDigest = createHash('sha256').update('{}', 'utf8').digest('hex');
+        const realDigest = createHash('sha256').update('{"k":1}', 'utf8').digest('hex');
+        const groups = [
+            { tool: 'SentinelNullRaw', digest: SHA256_NULL_ARGS_DIGEST, argsRaw: null },
+            { tool: 'SentinelNullText', digest: SHA256_NULL_ARGS_DIGEST, argsRaw: 'null' },
+            { tool: 'EmptyStringDigest', digest: '', argsRaw: null },
+            { tool: 'RealPayload', digest: realDigest, argsRaw: '{"k":1}' },
+            { tool: 'EmptyObject', digest: emptyObjectDigest, argsRaw: '{}' },
+        ];
+        let index = 0;
+        for (const group of groups) {
+            for (let seq = 1; seq <= 3; seq++) {
+                const recordHash = `tc-${group.tool}-${seq}`;
+                await insertToolCall(db, {
+                    record_hash: recordHash,
+                    message_hash: 'loop-msg',
+                    session_id: 'sess-loop',
+                    seq: index + 1,
+                    tool_name: group.tool,
+                    args_digest: group.digest,
+                    status: 'success',
+                    duration_ms: 1,
+                    result_bytes: null,
+                });
+                if (group.argsRaw !== null) {
+                    await db.run(
+                        'UPDATE history_tool_call SET args_raw = ? WHERE record_hash = ?',
+                        group.argsRaw,
+                        recordHash,
+                    );
+                }
+                index += 1;
+            }
+        }
+        const unscoped = await loops(db, ALL);
+        expect(unscoped.map((row) => row.toolName).sort()).toEqual(['EmptyObject', 'RealPayload']);
+        expect(unscoped.map((row) => row.argsDigest)).not.toContain(SHA256_NULL_ARGS_DIGEST);
+        const scoped = await loops(db, ALL, { sessionScope: ['sess-loop'] });
+        expect(scoped.map((row) => row.toolName).sort()).toEqual(['EmptyObject', 'RealPayload']);
+        expect(scoped.map((row) => row.argsDigest)).not.toContain(SHA256_NULL_ARGS_DIGEST);
+        // A sentinel digest with a real non-null payload is not an absent argument.
+        const realPayloadSentinel = await db.queryAll<{ n: number }>(
+            `SELECT COUNT(*) AS n FROM history_tool_call
+             WHERE args_digest = ? AND args_raw IS NOT NULL AND TRIM(args_raw) <> 'null'`,
+            SHA256_NULL_ARGS_DIGEST,
+        );
+        expect(realPayloadSentinel[0]?.n).toBe(0);
+        db.close();
+    });
+
+    test('1660 AC4 — messageAccounting reconciles raw = watermarkExcluded + requestDedupExcluded + folded', async () => {
+        const db = await setup();
+        for (const [hash, seq] of [
+            ['r1', 1],
+            ['r2', 2],
+            ['r3', 3],
+        ] as const) {
+            await insertMessage(db, {
+                record_hash: hash,
+                session_id: 'sess-acct',
+                seq,
+                role: 'assistant',
+                record_type: 'message',
+                disposition: 'conversation',
+                ts: `2026-06-01T00:0${seq}:00Z`,
+                model: 'claude-opus-5',
+            });
+        }
+        // r1 and r2 share a request_id: r1 is dedup-excluded, r2 is retained; r3 is retained.
+        await db.run("UPDATE history_message SET request_id = 'req-dup' WHERE record_hash IN ('r1', 'r2')");
+        const rows = await messageAccounting(db, ALL);
+        expect(rows).toEqual([{ source: 'claude', raw: 3, watermarkExcluded: 0, requestDedupExcluded: 1, folded: 2 }]);
+        const rollup = await messageRollup(db, ALL);
+        expect(rollup.reduce((sum, row) => sum + row.messages, 0)).toBe(2);
+        const row = rows[0];
+        if (row === undefined) throw new Error('accounting missing');
+        expect(row.raw).toBe(row.watermarkExcluded + row.requestDedupExcluded + row.folded);
+        db.close();
+    });
+
     test('drift counts unknown-disposition records (Q10)', async () => {
         const db = await setup();
         await seedFixture(db);
@@ -880,6 +975,76 @@ describe('task 0581 — per-step rankings and cache waste (R2-bounded)', () => {
         expect(aggregate?.steps).toBe(1);
         expect(aggregate?.inputTokens).toBe(200_000);
         expect(offenders.map((row) => row.inputTokens)).toEqual([200_000]);
+        db.close();
+    });
+
+    // Task 1662 R2/AC2: request-ID duplicates (proven existing dedup identity) are excluded
+    // consistently by Q11-Q13; distinct equal-token/time events without a shared request_id stay
+    // distinct and rank bounds are preserved.
+    test('1662 AC2 — Q11-Q13 dedup request-ID duplicates but preserve distinct equal-token events', async () => {
+        const db = await setup();
+        await insertMessage(db, {
+            record_hash: 'dup-1',
+            session_id: 'sess-dup',
+            seq: 1,
+            role: 'assistant',
+            record_type: 'message',
+            disposition: 'conversation',
+            ts: '2026-06-01T00:00:00Z',
+            model: 'claude-opus-5',
+            input: 200_000,
+            output: 100,
+            cache_read: 0,
+            duration_ms: 1000,
+        });
+        await insertMessage(db, {
+            record_hash: 'dup-2',
+            session_id: 'sess-dup',
+            seq: 2,
+            role: 'assistant',
+            record_type: 'message',
+            disposition: 'conversation',
+            ts: '2026-06-01T00:00:01Z',
+            model: 'claude-opus-5',
+            input: 200_000,
+            output: 100,
+            cache_read: 0,
+            duration_ms: 1000,
+        });
+        await db.run("UPDATE history_message SET request_id = 'req-dup' WHERE record_hash IN ('dup-1', 'dup-2')");
+        for (const hash of ['distinct-a', 'distinct-b']) {
+            await insertMessage(db, {
+                record_hash: hash,
+                session_id: `sess-${hash}`,
+                seq: 1,
+                role: 'assistant',
+                record_type: 'message',
+                disposition: 'conversation',
+                ts: '2026-06-01T00:00:00Z',
+                model: 'claude-opus-5',
+                input: 150_000,
+                output: 100,
+                cache_read: 0,
+                duration_ms: 900,
+            });
+        }
+        const tokens = await topStepsByTokens(db, ALL, 10);
+        expect(tokens).toHaveLength(3);
+        expect(tokens.map((row) => row.sessionId).sort()).toEqual(['sess-distinct-a', 'sess-distinct-b', 'sess-dup']);
+        expect(await topStepsByTokens(db, ALL, 1)).toHaveLength(1);
+        const durations = await topStepsByDuration(db, ALL, 10);
+        expect(durations).toHaveLength(3);
+        expect(durations.map((row) => row.sessionId).sort()).toEqual([
+            'sess-distinct-a',
+            'sess-distinct-b',
+            'sess-dup',
+        ]);
+        expect(await topStepsByDuration(db, ALL, 1)).toHaveLength(1);
+        const aggregate = await cacheWasteAggregate(db, ALL);
+        expect(aggregate).toEqual({ steps: 3, inputTokens: 500_000 });
+        const offenders = await topCacheWasteSteps(db, ALL, 10);
+        expect(offenders).toHaveLength(3);
+        expect(await topCacheWasteSteps(db, ALL, 1)).toHaveLength(1);
         db.close();
     });
 

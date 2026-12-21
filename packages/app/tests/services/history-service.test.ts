@@ -641,6 +641,161 @@ describe('HistoryService', () => {
             // Totals exclude the trailing partial turn: 2 messages, 300 input (not 800).
             expect(artifact.totals.messages).toBe(2);
             expect(artifact.totals.inputTokens).toBe(300);
+            // Task 1660 R4: accounting exposes the watermark exclusion explicitly.
+            expect(artifact.messageAccounting).toEqual([
+                { source: 'claude', raw: 3, watermarkExcluded: 1, requestDedupExcluded: 0, folded: 2 },
+            ]);
+        });
+
+        // Task 1660 R4/AC4: one watermark-excluded row and one streamed duplicate reconcile with
+        // the analytics count per source and keep the raw import totals unchanged.
+        test('1660 AC4 — messageAccounting reconciles watermark and request-dedup exclusions per source', async () => {
+            const ctx = makeCtx();
+            const db = await ctx.getDb();
+            await insertMessage(db, {
+                record_hash: 'agy-1',
+                session_id: 'sess-agy',
+                seq: 1,
+                ts: '2026-06-01T00:00:00Z',
+                model: null,
+                role: 'user',
+                input: 10,
+                output: 0,
+                source: 'agy',
+            });
+            await insertMessage(db, {
+                record_hash: 'agy-2',
+                session_id: 'sess-agy',
+                seq: 2,
+                ts: '2026-06-01T00:01:00Z',
+                model: null,
+                input: 20,
+                output: 5,
+                source: 'agy',
+            });
+            await insertMessage(db, {
+                record_hash: 'agy-3',
+                session_id: 'sess-agy',
+                seq: 3,
+                ts: '2026-06-01T00:02:00Z',
+                model: null,
+                role: 'user',
+                input: 99,
+                output: 0,
+                source: 'agy',
+            });
+            for (const [hash, seq] of [
+                ['cl-1', 1],
+                ['cl-2', 2],
+                ['cl-3', 3],
+            ] as const) {
+                await insertMessage(db, {
+                    record_hash: hash,
+                    session_id: 'sess-cl',
+                    seq,
+                    ts: `2026-06-01T00:0${seq}:00Z`,
+                    model: 'claude-opus-5',
+                    input: 10,
+                    output: 5,
+                    source: 'claude',
+                });
+            }
+            await db.run("UPDATE history_message SET request_id = 'req-dup' WHERE record_hash IN ('cl-1', 'cl-2')");
+
+            const svc = new HistoryService(ctx);
+            const artifact = await svc.analyze(ALL);
+            expect(artifact.messageAccounting).toEqual([
+                { source: 'agy', raw: 3, watermarkExcluded: 1, requestDedupExcluded: 0, folded: 2 },
+                { source: 'claude', raw: 3, watermarkExcluded: 0, requestDedupExcluded: 1, folded: 2 },
+            ]);
+            expect(artifact.totals.messages).toBe(4);
+            expect(artifact.messageAccounting?.reduce((sum, row) => sum + row.raw, 0)).toBe(6);
+            expect(artifact.messageAccounting?.reduce((sum, row) => sum + row.folded, 0)).toBe(
+                artifact.totals.messages,
+            );
+            for (const row of artifact.messageAccounting ?? []) {
+                expect(row.raw).toBe(row.watermarkExcluded + row.requestDedupExcluded + row.folded);
+            }
+        });
+
+        // Task 1661 R3/AC3: unknownModelRecordsBySource composes byModel.unknown.records on the
+        // same watermarked/deduped rollup; legacy artifacts remain readable.
+        test('1661 AC3 — unknownModelRecordsBySource sums exactly to byModel.unknown.records', async () => {
+            const ctx = makeCtx();
+            const db = await ctx.getDb();
+            await insertMessage(db, {
+                record_hash: 'um-agy-1',
+                session_id: 'sess-um-agy',
+                seq: 1,
+                ts: '2026-06-01T00:00:00Z',
+                model: null,
+                role: 'assistant',
+                input: 10,
+                output: 5,
+                source: 'agy',
+            });
+            await insertMessage(db, {
+                record_hash: 'um-dsh-1',
+                session_id: 'sess-um-dsh',
+                seq: 1,
+                ts: '2026-06-01T00:00:00Z',
+                model: null,
+                role: 'assistant',
+                input: 10,
+                output: 5,
+                source: 'deepseek',
+            });
+            await insertMessage(db, {
+                record_hash: 'um-dsh-2',
+                session_id: 'sess-um-dsh',
+                seq: 2,
+                ts: '2026-06-01T00:01:00Z',
+                model: 'deepseek-chat',
+                role: 'assistant',
+                input: 10,
+                output: 5,
+                source: 'deepseek',
+            });
+            await insertMessage(db, {
+                record_hash: 'um-cl-1',
+                session_id: 'sess-um-cl',
+                seq: 1,
+                ts: '2026-06-01T00:00:00Z',
+                model: null,
+                role: 'assistant',
+                input: 10,
+                output: 5,
+                source: 'claude',
+            });
+            await db.run("UPDATE history_message SET request_id = 'req-dup' WHERE record_hash = 'um-cl-1'");
+            await insertMessage(db, {
+                record_hash: 'um-cl-2',
+                session_id: 'sess-um-cl',
+                seq: 2,
+                ts: '2026-06-01T00:01:00Z',
+                model: null,
+                role: 'assistant',
+                input: 10,
+                output: 5,
+                source: 'claude',
+            });
+            await db.run("UPDATE history_message SET request_id = 'req-dup' WHERE record_hash = 'um-cl-2'");
+
+            const svc = new HistoryService(ctx);
+            const artifact = await svc.analyze(ALL);
+            // deepseek's unknown row shares a session with a known-model row, so the rollup's
+            // session-local model propagation resolves it to deepseek-chat — not unknown.
+            expect(artifact.unknownModelRecordsBySource).toEqual({ agy: 1, claude: 1 });
+            const unknownByModel = artifact.byModel.unknown?.records ?? 0;
+            expect(unknownByModel).toBe(2);
+            expect(Object.values(artifact.unknownModelRecordsBySource ?? {}).reduce((sum, n) => sum + n, 0)).toBe(
+                unknownByModel,
+            );
+            // Additive absence compat: a pre-1661 artifact (field deleted) still renders/reads.
+            const legacy = { ...artifact };
+            delete legacy.unknownModelRecordsBySource;
+            expect(legacy.unknownModelRecordsBySource).toBeUndefined();
+            expect(artifact.derived?.timeDecomposition.spanMs).toBeGreaterThanOrEqual(0);
         });
 
         // Task 0550 R2: a complete session is marked complete and its data counted in full.

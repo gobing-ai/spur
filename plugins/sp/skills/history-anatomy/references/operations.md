@@ -33,6 +33,17 @@ Given the current and baseline artifacts, author the model half of the report. A
 2. **Baseline comparison** — apply the comparison semantics: daily → immediately preceding local
    calendar day; ad-hoc → immediately preceding equal-duration window. If baseline coverage is
    insufficient or materially different, emit `not comparable` and **no** trend/delta/percentage.
+   Apply the owning history contract (task 1663): `daily` buckets are UTC-labeled while the
+   selection window is the local day (explain both UTC bucket labels and cite the local-day total);
+   raw import coverage is import-faithful while analytics totals are watermarked/request-deduplicated
+   (cite `messageAccounting` identity, not a mismatch defect); missing timing/model identity renders
+   `not available`/explicit composition with named denominators; Q13/cache and repeated-call causes
+   without evidence remain labeled hypotheses (model switch, cold start, prefix/TTL, compaction,
+   pi alias identity) and repeated-call advisories stay report-only.
+   Existing-vs-new target intent: every keyed remediation option declares `**target intent:**
+   existing` or `new`; an existing path must exist in the repository, a missing existing target is a
+   task/reconciliation note, a legitimate new-file task-route proposal remains valid, and evidence
+   references stay confined repo-root paths or `path:line` anchors.
 3. **Findings** — each with the full per-finding field set (key, category, impact, trend,
    observation, inference, contradictions, evidenceAnchor, severity, reproCommand,
    ownerSurface). Categories from the closed vocabulary; stable keys of the form
@@ -109,6 +120,16 @@ Given a candidate report and the artifacts, independently verify:
   FAILs.
 - **Comparability** — a `not comparable` baseline must state no trend/delta/percentage; a stated
   trend must be supported by a comparable baseline.
+- **History-contract interpretation (1663)** — UTC daily buckets are explained against the local-day
+  selector (no timezone-offset query remedy); raw-vs-watermarked/dedup counts reconcile through
+  `messageAccounting`; raw stepSupport vs folded duration denominators are named; low-reuse/cache
+  and repeated-call attributions are labeled hypotheses/observations with confirmation paths, not
+  verified waste.
+- **Target intent and evidence shape (1663 R2)** — keyed remediation options state existing-vs-new
+  target intent; existing targets verify against the repository; missing existing targets are
+  reconciled for the task route (no blanket new-file rejection); evidence refs are confined
+  repo-root paths or `path:line` anchors; empty-sidecar guard and direct-plan validation stay
+  authoritative.
 - **Recurrence integrity** — classification is consistent with the stable keys (a rewording must
   not flip a recurring finding to new).
 - **Positive patterns** — held to the same standard; an anchor-less entry FAILs.

@@ -128,16 +128,44 @@ function renderTimeDecomposition(derived: DerivedVariables | null): string[] {
         return lines;
     }
     const d = derived.timeDecomposition;
-    const pct = (ms: number) => (d.spanMs > 0 ? `${Math.round((ms / d.spanMs) * 100)}%` : 'n/a');
+    const accountedTotal = (d.llmMs ?? 0) + (d.toolMs ?? 0) + d.idleMs + d.unattributedMs;
+    const legacyPct = (ms: number) => (d.spanMs > 0 ? `${Math.round((ms / d.spanMs) * 100)}%` : 'n/a');
+    const accountedPct = (ms: number) => (accountedTotal > 0 ? `${Math.round((ms / accountedTotal) * 100)}%` : 'n/a');
+    const hasAccounting = typeof d.excludedMeasuredMs === 'number' || typeof d.validSpanExcessMs === 'number';
+    if (hasAccounting) {
+        lines.push(
+            '| Component | Time | Share of accounted work |',
+            '| --- | ---: | ---: |',
+            `| LLM latency (assistant duration) | ${naOrValue(d.llmMs, fmtWall)} | ${d.llmMs === null ? 'not available' : accountedPct(d.llmMs)} |`,
+            `| Tool execution | ${naOrValue(d.toolMs, fmtWall)} | ${d.toolMs === null ? 'not available' : accountedPct(d.toolMs)} |`,
+            `| Idle / overhead | ${fmtWall(d.idleMs)} | ${accountedPct(d.idleMs)} |`,
+            `| Unattributed (unmeasured durations) | ${fmtWall(d.unattributedMs)} | ${accountedPct(d.unattributedMs)} — check the Section Support matrix below; an instrumentation gap reads as unattributed work. |`,
+            `| **Accounted work total** | **${fmtWall(accountedTotal)}** | **${accountedTotal > 0 ? '100%' : 'n/a'}** |`,
+            '',
+            `- Wall span (separate): ${fmtWall(d.spanMs)} — accounted work is not exclusive elapsed time; aggregate work can exceed the span.`,
+            `- Excluded-span measured work: ${fmtWall(d.excludedMeasuredMs ?? 0)} ms · valid-span measured excess: ${fmtWall(d.validSpanExcessMs ?? 0)} ms (accounting residuals — overlap, clipped boundary, or imperfect measurement are hypotheses, not proven physical overlap).`,
+            d.spanExcludedSessions > 0
+                ? `_Span excludes ${d.spanExcludedSessions} session(s) with unusable timestamps (sentinel-only or non-ISO); their measured durations still count as excluded-span measured work._`
+                : '',
+            '',
+        );
+        return lines;
+    }
+    // Legacy artifacts carry only span-relative shares: label them nonexclusive and separate wall.
+    const components = (d.llmMs ?? 0) + (d.toolMs ?? 0) + d.idleMs + d.unattributedMs;
+    const exceeds = components > d.spanMs && d.spanMs > 0;
     lines.push(
-        '| Component | Time | Share of wall |',
+        '| Component | Time | Legacy share of wall (nonexclusive) |',
         '| --- | ---: | ---: |',
-        `| LLM latency (assistant duration) | ${naOrValue(d.llmMs, fmtWall)} | ${d.llmMs === null ? 'not available' : pct(d.llmMs)} |`,
-        `| Tool execution | ${naOrValue(d.toolMs, fmtWall)} | ${d.toolMs === null ? 'not available' : pct(d.toolMs)} |`,
-        `| Idle / overhead | ${fmtWall(d.idleMs)} | ${pct(d.idleMs)} |`,
-        `| Unattributed (unmeasured durations) | ${fmtWall(d.unattributedMs)} | ${pct(d.unattributedMs)} — check the Section Support matrix below; an instrumentation gap reads as unattributed work. |`,
-        `| **Wall clock (span)** | **${fmtWall(d.spanMs)}** | 100% |`,
+        `| LLM latency (assistant duration) | ${naOrValue(d.llmMs, fmtWall)} | ${d.llmMs === null ? 'not available' : legacyPct(d.llmMs)} |`,
+        `| Tool execution | ${naOrValue(d.toolMs, fmtWall)} | ${d.toolMs === null ? 'not available' : legacyPct(d.toolMs)} |`,
+        `| Idle / overhead | ${fmtWall(d.idleMs)} | ${legacyPct(d.idleMs)} |`,
+        `| Unattributed (unmeasured durations) | ${fmtWall(d.unattributedMs)} | ${legacyPct(d.unattributedMs)} — check the Section Support matrix below; an instrumentation gap reads as unattributed work. |`,
+        `| **Wall clock (span, separate)** | **${fmtWall(d.spanMs)}** | 100% |`,
         '',
+        exceeds
+            ? `_Components exceed wall span by ${fmtWall(components - d.spanMs)}; legacy shares are nonexclusive ratios, not elapsed-time attribution._`
+            : '',
         d.spanExcludedSessions > 0
             ? `_Span excludes ${d.spanExcludedSessions} session(s) with unusable timestamps (sentinel-only or non-ISO); their measured durations still count above._`
             : '',
@@ -233,7 +261,7 @@ function renderPerStep(artifact: HistoryArtifact): string[] {
         lines.push(
             '### Section Support',
             '',
-            '| Source | Assistant steps | Tokens | Time | Cache |',
+            '| Source | Assistant steps (raw watermarked) | Tokens | Time | Cache |',
             '| --- | ---: | --- | --- | --- |',
         );
         for (const e of artifact.stepSupport ?? []) {
@@ -241,7 +269,11 @@ function renderPerStep(artifact: HistoryArtifact): string[] {
                 `| ${e.source} | ${e.assistantSteps.toLocaleString('en-US')} | ${e.stepsWithUsage > 0 ? 'yes' : 'no'} | ${timeSupport(e)} | ${e.stepsWithCacheRead > 0 ? 'yes' : 'no'} |`,
             );
         }
-        lines.push('');
+        lines.push(
+            '',
+            '_Assistant steps are raw watermarked counts; duration/usage denominators in bySource use the request-deduped, poll-excluded message rollup, so the two denominators can differ._',
+            '',
+        );
     }
     lines.push(...renderTopStepsByTokens(artifact));
     lines.push(...renderTopStepsByDuration(artifact));
@@ -385,12 +417,25 @@ function renderBottlenecks(derived: DerivedVariables | null): string[] {
         lines.push(NOT_AVAILABLE_DERIVED, '');
         return lines;
     }
-    lines.push('| Rank | Bottleneck | Time | Share of wall |', '| ---: | --- | ---: | ---: |');
+    const hasAccountedShare = derived.bottlenecks.some((b) => typeof b.accountedShare === 'number');
+    lines.push(
+        hasAccountedShare
+            ? '| Rank | Bottleneck | Time | Share of accounted work |'
+            : '| Rank | Bottleneck | Time | Legacy share of wall (nonexclusive) |',
+        '| ---: | --- | ---: | ---: |',
+    );
     derived.bottlenecks.forEach((b, i) => {
-        lines.push(`| ${i + 1} | ${b.label} | ${fmtWall(b.ms)} | ${Math.round(b.share * 100)}% |`);
+        const share = hasAccountedShare ? (b.accountedShare ?? 0) : b.share;
+        lines.push(`| ${i + 1} | ${b.label} | ${fmtWall(b.ms)} | ${Math.round(share * 100)}% |`);
     });
     if (derived.bottlenecks.length === 0) {
         lines.push('| (no bottleneck exceeded the ranking threshold) | | | |');
+    }
+    if (!hasAccountedShare) {
+        lines.push(
+            '',
+            '_Legacy share is ms / wall span clamped to 100% and is nonexclusive when components exceed the span._',
+        );
     }
     lines.push('');
     return lines;
@@ -535,6 +580,49 @@ function renderRawData(artifact: HistoryArtifact): string[] {
                 `| ${c.source} | ${c.status} | ${c.files} | ${c.messages} | ${c.toolCalls} | ${c.unknownRecords} | ${c.lastImportedAt ?? 'not available'} | ${c.parseErrors}${parseTrunc} | ${c.validationErrors}${validationTrunc} |`,
             );
         }
+    }
+    if (
+        artifact.unknownModelRecordsBySource !== undefined &&
+        Object.keys(artifact.unknownModelRecordsBySource).length > 0
+    ) {
+        const unknownRows = Object.entries(artifact.unknownModelRecordsBySource).sort(([a], [b]) => a.localeCompare(b));
+        const unknownTotal = unknownRows.reduce((sum, [, n]) => sum + n, 0);
+        lines.push(
+            '',
+            '### Unknown model records by source',
+            '',
+            '| Source | Unknown model records |',
+            '| --- | ---: |',
+            ...unknownRows.map(([source, n]) => `| ${source} | ${n} |`),
+            `| **Total** | **${unknownTotal}** |`,
+            '',
+            '_Aggregated from the same watermarked, request-deduped message rollup as byModel; the total equals byModel.unknown.records. The shared `unknown` bucket collapses missing and unsupported model identity; reason is not inferred from this count._',
+        );
+    }
+    if (artifact.messageAccounting !== undefined && artifact.messageAccounting.length > 0) {
+        const rows = artifact.messageAccounting;
+        const total = rows.reduce(
+            (acc, r) => ({
+                raw: acc.raw + r.raw,
+                watermarkExcluded: acc.watermarkExcluded + r.watermarkExcluded,
+                requestDedupExcluded: acc.requestDedupExcluded + r.requestDedupExcluded,
+                folded: acc.folded + r.folded,
+            }),
+            { raw: 0, watermarkExcluded: 0, requestDedupExcluded: 0, folded: 0 },
+        );
+        lines.push(
+            '',
+            '### Message accounting',
+            '',
+            '| Source | Raw | Watermark excluded | Request-dedup excluded | Folded |',
+            '| --- | ---: | ---: | ---: | ---: |',
+            ...rows.map(
+                (r) => `| ${r.source} | ${r.raw} | ${r.watermarkExcluded} | ${r.requestDedupExcluded} | ${r.folded} |`,
+            ),
+            `| **Total** | **${total.raw}** | **${total.watermarkExcluded}** | **${total.requestDedupExcluded}** | **${total.folded}** |`,
+            '',
+            '_Raw import messages reconcile as raw = watermark-excluded + request-dedup-excluded + folded; folded is the watermarked/deduplicated analytics count._',
+        );
     }
     return lines;
 }

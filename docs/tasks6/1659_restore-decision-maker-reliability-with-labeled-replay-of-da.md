@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Restore decision-maker reliability with labeled replay of daily workflow failures
-status: todo
+status: done
 template: standard
 created_at: 2026-12-21T19:43:14.443Z
-updated_at: "2026-12-21T20:00:34.946Z"
+updated_at: "2026-12-21T20:24:01.150Z"
 priority: P1
 tags:
   - improvement-review
@@ -14,6 +14,8 @@ estimate_hours: 12
 
 ac_altitude: task-local
 feature_id: D9612
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1659. Restore decision-maker reliability with labeled replay of daily workflow failures
@@ -32,18 +34,18 @@ Local signals .spur/run/6b912ec5-d123-46dd-bf2b-9a00791cb606-local-signals.json 
 
 ### Requirements
 
-- [ ] R1. Freeze redacted labeled input cases for failure-class, idea-recommendation and needs-design from the 21 dated invocation records and verified artifacts. Retain invocation ID, evidence digest, source, eligibility, label and reason; assign unknown when input or outcome evidence is incomplete.
-- [ ] R2. Compare identical cases through the deterministic routing baseline and effective decision service, separating controlled maker fixtures from actual authorized replay. Count correctly accepted, wrong accepted, fallbacks by reason, otherwise-unnecessary invocations and latency with explicit denominators.
-- [ ] R3. Verify whether low confidence or the two errors originate in evidence, catalog criteria, actual maker behavior or unnecessary rescue calls. Evaluate a bounded correction and specify whether it requires catalog/workflow authorization. Preserve deterministic precedence, existing fallbacks, 0.8 confidence floor and human approval gates.
-- [ ] R4. Export repeatable evidence and counterfactual recommendation using the existing evaluation harness; keep evaluation separate from production ledger and live routing. Implement only a confirmed bounded correction within existing authorized surfaces; if external maker replay or policy edits are needed, record the required decision and evidence.
+- [x] R1. Freeze redacted labeled input cases for failure-class, idea-recommendation and needs-design from the 21 dated invocation records and verified artifacts. Retain invocation ID, evidence digest, source, eligibility, label and reason; assign unknown when input or outcome evidence is incomplete.
+- [x] R2. Compare identical cases through the deterministic routing baseline and effective decision service, separating controlled maker fixtures from actual authorized replay. Count correctly accepted, wrong accepted, fallbacks by reason, otherwise-unnecessary invocations and latency with explicit denominators.
+- [x] R3. Verify whether low confidence or the two errors originate in evidence, catalog criteria, actual maker behavior or unnecessary rescue calls. Evaluate a bounded correction and specify whether it requires catalog/workflow authorization. Preserve deterministic precedence, existing fallbacks, 0.8 confidence floor and human approval gates.
+- [x] R4. Export repeatable evidence and counterfactual recommendation using the existing evaluation harness; keep evaluation separate from production ledger and live routing. Implement only a confirmed bounded correction within existing authorized surfaces; if external maker replay or policy edits are needed, record the required decision and evidence.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Given 21 dated ledger rows and redacted input/labels, when the isolated case builder runs, then it accounts for all rows, identifies missing/truncated input and reports 11/3/5 low-confidence and 2 error outcomes by decision with label coverage. (req: R1)
-- [ ] AC2 — Given the frozen labeled fixtures, when the existing CLI evaluation E2E runs deterministic and controlled/actual candidate replay, then identical cases and eligibility are scored with correct/incorrect accepted, rejected, fallback and p50/p95 latency denominators; fixture answers and actual maker results remain separate. (req: R2)
-- [ ] AC3 — Given valid and malformed idea artifacts plus actionable/environmental gate failures, when the candidate path is exercised, then deterministic results win, low-confidence/error paths preserve existing fallback and operator gates, and an empty findings file avoids a maker call. (req: R3)
-- [ ] AC4 — Given P2_DECISION_EVAL_DIR, when the evaluation completes, then report.json/report.md contain reproducible input IDs, baseline/candidate metrics and evidence-backed adoption/deferral, without changing production decision_logs. (req: R4)
-- [ ] AC5 — Daily decision reliability failures are evaluated against labeled replay (req: R1, R2, R3, R4)
+- [x] AC1 — Given 21 dated ledger rows and redacted input/labels, when the isolated case builder runs, then it accounts for all rows, identifies missing/truncated input and reports 11/3/5 low-confidence and 2 error outcomes by decision with label coverage. (req: R1)
+- [x] AC2 — Given the frozen labeled fixtures, when the existing CLI evaluation E2E runs deterministic and controlled/actual candidate replay, then identical cases and eligibility are scored with correct/incorrect accepted, rejected, fallback and p50/p95 latency denominators; fixture answers and actual maker results remain separate. (req: R2)
+- [x] AC3 — Given valid and malformed idea artifacts plus actionable/environmental gate failures, when the candidate path is exercised, then deterministic results win, low-confidence/error paths preserve existing fallback and operator gates, and an empty findings file avoids a maker call. (req: R3)
+- [x] AC4 — Given P2_DECISION_EVAL_DIR, when the evaluation completes, then report.json/report.md contain reproducible input IDs, baseline/candidate metrics and evidence-backed adoption/deferral, without changing production decision_logs. (req: R4)
+- [x] AC5 — Daily decision reliability failures are evaluated against labeled replay (req: R1, R2, R3, R4)
 
 Feature acceptance trace: D9612 R5 — Daily decision reliability failures are evaluated against labeled replay. AC5 rolls up the four task-local regression criteria above and passes only with their recorded evidence; it introduces no additional implementation scope. The detailed task criteria intentionally sit at task-local altitude.
 
@@ -61,25 +63,62 @@ Feature acceptance trace: D9612 R5 — Daily decision reliability failures are e
 
 ### Plan
 
-1. [R1] Capture closed-day ledger counts and case IDs through read-only queries; inspect redacted bounded payloads, matching artifacts and independent labels. Freeze fixtures before candidate changes.
-2. [R2] Extend existing CLI evaluation E2E fixture and P2_DECISION_EVAL_DIR report using isolated DB; score deterministic eligibility, fallback and known-label outcomes.
-3. [R3] Inspect actual evidence envelope and errors through DecisionService; run real maker replay only with authorized available backend. Evaluate minimal evidence/criteria/call-site candidate; obtain required policy consent for catalog/workflow edits.
-4. [R3, R4] Run `(cd apps/cli && bun test tests/commands/decision-evaluation.e2e.test.ts)` and relevant app decision/catalog tests; validate gate/idea fallback routing and export evidence. Run task-local Spur gate for code changes.
+1. [x] [R1] Captured the closed-day ledger counts and 21 case IDs read-only; inspected redacted bounded payloads, matching artifacts and independently frozen labels into `apps/cli/tests/fixtures/decision-reliability-evaluation.json`.
+2. [x] [R2] Extended the existing CLI evaluation E2E with the isolated case builder, deterministic baseline, controlled wire replay, separate actual-ledger metrics and `P2_DECISION_EVAL_DIR` report seam.
+3. [x] [R3] Inspected the evidence envelope and recorded errors; confirmed all 21 rows fell back (low confidence 19, error 2) and 10 idea invocations were unnecessary. No live maker replay was authorized; the workflow policy correction is deferred with owner and evidence.
+4. [x] [R3, R4] Ran `(cd apps/cli && bun test tests/commands/decision-evaluation.e2e.test.ts)` and `(cd packages/app && bun test tests/workflow/idea-pipeline-routing.test.ts)`; both pass, and `spur task gate 1659 light` passes.
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | What / Why |
+| --- | --- |
+| `apps/cli/tests/fixtures/decision-reliability-evaluation.json:1` | Frozen 21-row closed-day ledger snapshot: invocation ID, evidence digest, source, reason, confidence, redacted bounded instructions, independently derived label, rescue eligibility, artifact state and controlled fixture answer. |
+| `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:762` | Task 1659 daily reliability harness extension: isolated case builder, wire-fixture replay, report export. |
+| `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:858` | `buildDailyCases` derives labels from bounded input/artifacts (never confidence/outcome), marks missing/truncated input, reports per-decision low-confidence/error accounting and unnecessary invocations. |
+| `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:956` | `dailyDeterministic` deterministic routing baseline: declared fallback for failure-class, parsed idea recommendation / needs_design boolean for idea decisions. |
+| `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:1027` | `decisionWithWire` replays eligible cases through the real CLI decision service in isolated temp projects over a local controlled wire backend; actual production ledger rows stay scored separately. |
+| `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:1107` | AC1 accounting test (21 rows, 11/3/5 low-confidence, 2 error, 10 truncated idea inputs, 21/21 label coverage, 10 unnecessary maker invocations) and synthetic missing/truncated label exclusion. |
+| `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:1170` | AC2/AC4 scoring test: deterministic baseline 21/21, controlled accepted 10/11 correct + 1 wrong, low-confidence/error fallback probes, rejected probe, latency p50/p95, separate actual-ledger metrics, deferral recommendations and `P2_DECISION_EVAL_DIR` report.json/report.md merge with reproducible input IDs. |
+| `apps/cli/tests/commands/decision-evaluation.e2e.test.ts:1463` | AC3 candidate-path test: valid/malformed idea precedence, low-confidence/error fallbacks, actionable/environmental gate classification, unchanged criteria/0.8 floor/operator gates, and shipped decide skipWhenEvidenceEmpty end-to-end (0-byte findings = 0 maker calls; non-empty = 1 call). |
+| `packages/app/tests/workflow/idea-pipeline-routing.test.ts:459` | Projection test helper carries explicit reason; low-confidence/error default sources join disabled in the rescue-only projection matrix. |
+
+No production code, catalog, workflow or policy files were changed. Measured evidence: all 11 failure-class rows fell back (0.031–0.1154 confidence, 0.8 floor) while matching the declared `fix` fallback 11/11; all 10 idea invocations had a valid deterministic parse (proceed/design) yet still called `kev-local` (0 accepted). The bounded correction (skip the idea maker when deterministic output already answered) is a workflow policy edit requiring existing operator authorization, so it is recorded as an evidence-backed deferral with owner in the exported report rather than applied here.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts (PASS) |
+| R2 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts (PASS) |
+| R3 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/workflow/idea-pipeline-routing.test.ts (PASS) |
+| R4 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts (PASS) |
+| AC2 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts (PASS) |
+| AC3 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/workflow/idea-pipeline-routing.test.ts (PASS) |
+| AC4 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts (PASS) |
+| AC5 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| P4 | apps/cli/tests/commands/decision-evaluation.e2e.test.ts:1323 | The bounded idea skip-maker correction is deferred rather than applied because it needs a workflow policy edit. | Accept the evidence-backed deferral and request operator authorization before editing the idea-pipeline workflow definition. |
 
 ### References
 
 <!-- Links to design docs, ADRs, related tasks/features. -->
 
 ### History
+
+- 2026-12-21T20:23:03.368Z todo → wip (system)
+- 2026-12-21T20:23:59.698Z wip → testing (system)
+- 2026-12-21T20:24:01.143Z testing → done (system)
+

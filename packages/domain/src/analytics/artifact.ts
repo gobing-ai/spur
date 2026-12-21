@@ -219,6 +219,19 @@ export interface ArtifactWarning {
 
 import type { EngineeringFailureCluster } from './failure-clusters';
 
+/** Per-source raw-to-folded message reconciliation (task 1660, additive). */
+export interface MessageAccountingEntry {
+    source: string;
+    /** Raw messages in the selector scope (`sourceSummary` / import-faithful count). */
+    raw: number;
+    /** Rows excluded first as outside the complete-turn watermark. */
+    watermarkExcluded: number;
+    /** Remaining rows discarded by request-ID dedup (after watermark exclusion). */
+    requestDedupExcluded: number;
+    /** Retained rows counted by the watermarked/deduplicated analytics rollup. */
+    folded: number;
+}
+
 /** The versioned JSON artifact `spur history analyze` writes (0464 R2). */
 export interface HistoryArtifact {
     schemaVersion: number;
@@ -226,6 +239,16 @@ export interface HistoryArtifact {
     spurVersion: string;
     selector: ArtifactSelector;
     coverage: CoverageEntry[];
+    /**
+     * Per-source message reconciliation (task 1660) — additive, absent on pre-1660 artifacts.
+     * Identity: raw = watermarkExcluded + requestDedupExcluded + folded per source and in total.
+     */
+    messageAccounting?: MessageAccountingEntry[];
+    /**
+     * Per-source composition of the byModel `unknown` bucket (task 1661) — additive, absent
+     * on pre-1661 artifacts. Sum equals `byModel.unknown.records`.
+     */
+    unknownModelRecordsBySource?: Record<string, number>;
     totals: ForensicTotals;
     bySource: Record<string, ForensicTotals>;
     byModel: Record<string, ForensicTotals>;

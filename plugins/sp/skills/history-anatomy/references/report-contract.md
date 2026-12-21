@@ -139,6 +139,29 @@ Enforcement rail for every claim:
    (`finding-retired-key:<key>`). Current completion evidence is the tree-hash gate receipt plus
    the review verdict, never a proposed revival of the proof-digest chain.
 
+## Owning history-contract interpretation (task 1663)
+
+- **UTC daily buckets vs local-day selection (1663 R1):** `daily` buckets are labeled by UTC
+  calendar day while selection windows use the local-day instant bounds (`docs/design/history-cli-contracts.md`
+  § daily buckets). Do not propose a timezone-offset query change; explain in the report that a
+  local-day total legitimately spans two UTC bucket labels (e.g. 19,209 + 17,041 = 36,250 `calc: 19209 + 17041 = 36250`)
+  and cite local-day totals for daily comparison.
+- **Raw import coverage vs analytics counts (1660):** raw coverage/sourceSummary is import-faithful;
+  analytics `totals`/`bySource` are watermarked and request-ID deduplicated. Cite the artifact's
+  `messageAccounting` identity (`raw = watermarkExcluded + requestDedupExcluded + folded`) instead of
+  claiming a mismatch defect. A timeout/degraded import is a telemetry-gap observation, not a silent
+  reconciliation.
+- **Missing telemetry and denominators (1661):** unmeasured tool/assistant durations render
+  `not available`/`n/a` (never zero); source/model composition comes from `unknownModelRecordsBySource`
+  and `byModel.unknown.records`; raw watermarked `stepSupport.assistantSteps` and folded
+  duration/usage denominators differ and must be named separately. No fabricated TTL/prefix/compaction
+  cause from low cache reuse; cold/no-known-previous-model and pi alias duplicates stay hypotheses
+  (`1662`), not asserted waste.
+- **Prior model/identity uncertainty:** a low-reuse step without a known previous model or a suspected
+  session/transcript alias pair is an observation with an explicit confirmation path, never a
+  verified duplicate or caused waste. Report-only advisories and positive patterns keep their
+  existing evidence standard and comparability rules.
+
 ## Comparison semantics
 
 The baseline comparison states an explicit comparability verdict.
@@ -195,8 +218,15 @@ structure gate parses these labels deterministically:
 ```
 
 - `finding key` — a backticked stable key **declared in section 4 (Findings)**.
-- `target path` — a backticked concrete owning path, never a glob.
+- `target path` — a backticked concrete owning path, never a glob. Existing targets must carry an
+  explicit `**target intent:** existing` and exist in the repository; new-file task-route proposals
+  declare `**target intent:** new` and stay valid without an existing file. An unannotated missing
+  target is a task/reconciliation item (`remediation-target-intent-missing` in the structure gate),
+  never a blanket rejection of new files.
 - `hypothesis` — text; the same hypothesis the sidecar item carries.
+- `target intent` (task 1663 R2) — `existing` | `new`; determines the deterministic path audit.
+  Evidence references are confined to repo-root paths (or `path:line` anchors); `current #/...` or
+  paths escaping the repository fail reconciliation.
 - Optional `**override hypothesis:** true` states a deliberately new hypothesis beside a cooled-down
   target or a prior failed hypothesis (the sidecar's `overrideHypothesis` rule).
 

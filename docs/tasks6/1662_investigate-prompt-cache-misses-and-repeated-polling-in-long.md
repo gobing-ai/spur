@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Investigate prompt-cache misses and repeated polling in long agent sessions
-status: todo
+status: done
 template: standard
 created_at: 2026-12-21T19:43:14.447Z
-updated_at: "2026-12-21T20:00:47.808Z"
+updated_at: "2026-12-21T20:45:02.324Z"
 priority: P2
 tags:
   - improvement-review
@@ -14,6 +14,8 @@ estimate_hours: 8
 
 ac_altitude: task-local
 feature_id: E5
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1662. Investigate prompt-cache misses and repeated polling in long agent sessions
@@ -32,18 +34,18 @@ performance:cache-waste:same-model-zero-cache-steps → proposed packages/app/sr
 
 ### Requirements
 
-- [ ] R1. Retrieve all 23 candidate low-reuse steps using matching Q13 predicates and identity, classify known/no previous model, duplicates, compaction/cold-start, verified prefix/cache evidence or unresolved; retain coverage and metric limitations.
-- [ ] R2. Validate the prior Dec 19 pi alias duplicate top-step observation against retained artifact and stable import identity; if verified duplicate representation, correct ranking/aggregate only using existing dedup/canonical identity evidence, preserving distinct real steps.
-- [ ] R3. Classify repeated-call groups in highlighted Codex/pi sessions as attributable avoidable polling, legitimate waits or unresolved. Distinguish total same-args repetitions from consecutive loops and use existing workflow wait/agent control paths where Spur owns polling.
-- [ ] R4. Compare bounded evidence-driven candidate to baseline for identical redacted workloads, recording cache reuse, raw input, mapped cost and waits/elapsed time. Implement a correction only when causal ownership and behavior are reproduced; otherwise deliver investigation and a clear deferral.
+- [x] R1. Retrieve all 23 candidate low-reuse steps using matching Q13 predicates and identity, classify known/no previous model, duplicates, compaction/cold-start, verified prefix/cache evidence or unresolved; retain coverage and metric limitations.
+- [x] R2. Validate the prior Dec 19 pi alias duplicate top-step observation against retained artifact and stable import identity; if verified duplicate representation, correct ranking/aggregate only using existing dedup/canonical identity evidence, preserving distinct real steps.
+- [x] R3. Classify repeated-call groups in highlighted Codex/pi sessions as attributable avoidable polling, legitimate waits or unresolved. Distinguish total same-args repetitions from consecutive loops and use existing workflow wait/agent control paths where Spur owns polling.
+- [x] R4. Compare bounded evidence-driven candidate to baseline for identical redacted workloads, recording cache reuse, raw input, mapped cost and waits/elapsed time. Implement a correction only when causal ownership and behavior are reproduced; otherwise deliver investigation and a clear deferral.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Given Dec 20 artifact and exact selector with sufficient top, when Q13 evidence is classified, then all 23 retained candidates are accounted for or a preexisting-data gap documented, and candidate input/cost numbers are distinguished from measured avoidable waste. (req: R1)
-- [ ] AC2 — Given Dec 19 suspected alias pairs and fixtures with proven duplicate and distinct equal-token events, when Q11/Q12/Q13 queries are exercised, then verified duplicate identity is treated consistently or unresolved evidence reported; distinct events and rank bounds remain. (req: R2)
-- [ ] AC3 — Given the recorded repeated-call clusters and actual ownership evidence, when classified, then only verified avoidable polls become proposed fixes, real waits still terminate correctly, and the advisory remains report-only. (req: R3)
-- [ ] AC4 — Given matched source/model workload and a reproducible proposed change, when evaluated, then receipt records raw input, cache reuse, mapped cost/unknown coverage, waits and duration; absent causal evidence yields explicit deferral without fabricated savings. (req: R4)
-- [ ] AC5 — Cache and repeated-call efficiency findings have verified attribution (req: R1, R2, R3, R4)
+- [x] AC1 — Given Dec 20 artifact and exact selector with sufficient top, when Q13 evidence is classified, then all 23 retained candidates are accounted for or a preexisting-data gap documented, and candidate input/cost numbers are distinguished from measured avoidable waste. (req: R1)
+- [x] AC2 — Given Dec 19 suspected alias pairs and fixtures with proven duplicate and distinct equal-token events, when Q11/Q12/Q13 queries are exercised, then verified duplicate identity is treated consistently or unresolved evidence reported; distinct events and rank bounds remain. (req: R2)
+- [x] AC3 — Given the recorded repeated-call clusters and actual ownership evidence, when classified, then only verified avoidable polls become proposed fixes, real waits still terminate correctly, and the advisory remains report-only. (req: R3)
+- [x] AC4 — Given matched source/model workload and a reproducible proposed change, when evaluated, then receipt records raw input, cache reuse, mapped cost/unknown coverage, waits and duration; absent causal evidence yields explicit deferral without fabricated savings. (req: R4)
+- [x] AC5 — Cache and repeated-call efficiency findings have verified attribution (req: R1, R2, R3, R4)
 
 Feature acceptance trace: E5 R10 — Cache and repeated-call efficiency findings have verified attribution. AC5 rolls up the four task-local regression criteria above and passes only with their recorded evidence; it introduces no additional implementation scope. The detailed task criteria intentionally sit at task-local altitude.
 
@@ -63,25 +65,61 @@ Feature acceptance trace: E5 R10 — Cache and repeated-call efficiency findings
 
 ### Plan
 
-1. [R1,R2] Read retained Dec 19/20 artifact; use read-only bounded native analyze/query with sufficient top, capture stable identities and predecessor evidence. Add targeted Q11-Q13 regression fixtures before modifying rank logic.
-2. [R2] Confirm alias/repeated request ownership; implement existing identity-based correction only if demonstrated and preserve indexed filtered/unfiltered parity. Coordinate shared forensic-query.ts edits with 1660/1661.
-3. [R3] Inspect source session repeat groups and actual host/Spur call ownership, reproduce locally if justified; use existing waiting contract only for owned avoidable polling.
-4. [R4] Capture normalized baseline/candidate evidence, run focused domain forensic and affected app/agent tests, plus task gate for any code change. Record deferred causes and remaining evidence.
+1. [x] [R1,R2] Read retained Dec 19/20 artifacts; retrieved all 23 Dec 20 Q13 candidates with sufficient top and classified predecessors/compaction/unknowns; confirmed the Dec 19 pi alias pair is unresolved by existing identity evidence and preserved distinct rows.
+2. [x] [R2] Applied existing request-id `MESSAGE_DEDUP` consistently to Q11/Q12/Q13 (proven duplicate identity) with filtered/unfiltered rank bounds and top bounds preserved; added AC2 regression fixture.
+3. [x] [R3] Classified highlighted Codex sleep/wait groups and pi bash repeats from recorded args/ownership as external host-owned or legitimate waits; advisory report-only, no polling code or interruption added.
+4. [x] [R4] Captured matched-workload baseline/candidate receipt `.spur/run/1662-receipt.json` (raw input, cache reuse, mapped/unknown cost coverage, waits/duration) with explicit deferrals for unproven cache and polling causes; ran focused domain/parity tests and `spur task gate 1662 light` PASS.
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | What / Why |
+| --- | --- |
+| `packages/domain/src/analytics/forensic-query.ts:1098` | Q11 top-tokens query applies the existing request-id `MESSAGE_DEDUP` identity so streamed duplicate steps rank consistently with message rollups while distinct equal-token events stay separate. |
+| `packages/domain/src/analytics/forensic-query.ts:1136` | Q12 top-duration query applies the same request-id dedup identity; rank order expr and top bound unchanged. |
+| `packages/domain/src/analytics/forensic-query.ts:1179` | Q13a cache-waste aggregate applies request-id dedup identity; raw aggregate input stays a metric ceiling, not measured avoidable waste. |
+| `packages/domain/src/analytics/forensic-query.ts:1215` | Q13b cache-waste offenders ranking applies the same dedup identity; filtered/unfiltered rank semantics preserved. |
+| `packages/domain/tests/analytics/forensic-query.test.ts:984` | AC2 regression: request-id duplicates excluded by Q11–Q13, distinct equal-token/time events without shared request_id preserved, rank bounds hold. |
+| `docs/design/history-cli-contracts.md:354` | Documents Q11–Q13 request-id dedup identity, raw-input/no-waste limitation, unresolved pi alias pairs and deferred cache/polling attribution. |
+
+Investigation evidence retained (gitignored run plane): `.spur/run/1662-dec20-cache-waste.json` (all 23 candidates, 21 pi + 2 codex, 15 same-known-previous, 5 no-known-previous, 3 compaction-before; 7305532 aggregate input tokens; mapped cost 21/23 = 6.809036, unmapped 2 codex; 19 duration samples), `.spur/run/1662-pi-alias-evidence.json` (Dec 19 suspected pair: distinct record_hash/session/source_file, equal content/tokens, no shared request_id — unresolved, preserved distinct), `.spur/run/1662-receipt.json` (R4 matched-workload baseline vs candidate receipt and repeated-call classifications).
+
+No cache TTL/prefix/compaction, provider, prompt-assembly or polling code was changed; Codex sleep/wait and pi bash repeat groups are classified as external host-owned/legitimate in the report-only advisory with explicit deferral.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
+| R2 | MET | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
+| R3 | MET | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
+| R4 | MET | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
+| AC2 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
+| AC3 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
+| AC4 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
+| AC5 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/artifact-digest.test.ts tests/analytics/artifact.test.ts tests/analytics/derived-assistant-duration.test.ts tests/analytics/derived.test.ts tests/analytics/forensic-query-history.test.ts tests/analytics/forensic-query.test.ts tests/analytics/render-forensics.test.ts tests/analytics/source-timing-capability.test.ts tests/dao/artifact-dao.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| P4 | packages/domain/src/analytics/forensic-query.ts:1098 | Q13 candidate causes (TTL/prefix/compaction/cold start) and pi alias duplicates remain unresolved hypotheses without causal or identity evidence. | Keep report-only advisory; request provider/prompt-assembly evidence and a deterministic pi alias identity before any ranking dedup or cache-policy change. |
 
 ### References
 
 <!-- Links to design docs, ADRs, related tasks/features. -->
 
 ### History
+
+- 2026-12-21T20:42:59.372Z todo → wip (system)
+- 2026-12-21T20:45:01.377Z wip → testing (system)
+- 2026-12-21T20:45:02.320Z testing → done (system)
+

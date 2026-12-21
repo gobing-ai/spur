@@ -583,6 +583,11 @@ export interface ReportStructureOptions {
     simMemory?: SimMemorySnapshot;
     /** Cooldown instant; defaults to now. */
     now?: Date;
+    /**
+     * Repository root for deterministic existing-target verification (task 1663). Absent => target
+     * intent/shape is not path-checked (unit callers without a repo).
+     */
+    repoRoot?: string;
 }
 
 /** The body of one `## <name>` section, up to the next level-2 heading; `undefined` when absent. */
@@ -604,6 +609,7 @@ interface KeyedRemediationOption {
     findingKey: string;
     targetPath: string;
     hypothesis: string;
+    targetIntent: 'existing' | 'new' | '';
     overrideHypothesis: boolean;
 }
 
@@ -623,10 +629,12 @@ function parseKeyedRemediationOptions(body: string): KeyedRemediationOption[] {
     for (let i = 0; i < starts.length; i += 1) {
         const span = body.slice(starts[i], starts[i + 1] ?? body.length);
         const override = /\*\*override hypothesis:\*\*\s*`?(true|false)`?/i.exec(span)?.[1];
+        const intentRaw = optionLabelValue(span, 'target intent').toLowerCase();
         options.push({
             findingKey: optionLabelValue(span, 'finding key'),
             targetPath: optionLabelValue(span, 'target path'),
             hypothesis: optionLabelValue(span, 'hypothesis'),
+            targetIntent: intentRaw === 'existing' || intentRaw === 'new' ? intentRaw : '',
             overrideHypothesis: override === 'true',
         });
     }
@@ -690,6 +698,41 @@ function auditRemediationSidecar(
         if (option.targetPath === '' || option.hypothesis === '') continue;
         if (isOptionSuppressed(option, memory, nowIso)) continue;
         problems.push(`remediation-sidecar-empty:${option.findingKey}`);
+    }
+}
+
+/**
+ * Task 1663 R2: deterministic target-intent reconciliation at the report boundary. Only provable
+ * contradictions fail: invalid/unconfined path shape, an explicit `existing` target missing in
+ * the repository, or an unannotated missing target (requires explicit existing-vs-new intent).
+ * Legitimate `new` file proposals stay valid; a missing target is not blanket-rejected.
+ */
+function auditRemediationTargets(
+    reportMarkdown: string,
+    findingKeys: ReadonlySet<string>,
+    options: ReportStructureOptions,
+    problems: string[],
+): void {
+    if (options.repoRoot === undefined || options.repoRoot === '') return;
+    const body = sectionBody(reportMarkdown, 'Remediation options');
+    if (body === undefined) return;
+    for (const option of parseKeyedRemediationOptions(body)) {
+        if (option.findingKey === '' || !findingKeys.has(option.findingKey)) continue;
+        if (option.targetPath === '') continue;
+        if (
+            option.targetPath.startsWith('/') ||
+            option.targetPath.includes('..') ||
+            /[*?[\]]/.test(option.targetPath)
+        ) {
+            problems.push(`remediation-target-invalid:${option.findingKey}`);
+            continue;
+        }
+        const exists = existsSync(join(options.repoRoot, option.targetPath));
+        if (option.targetIntent === 'existing' && !exists) {
+            problems.push(`remediation-target-missing-reconciliation:${option.findingKey}`);
+        } else if (option.targetIntent === '' && !exists) {
+            problems.push(`remediation-target-intent-missing:${option.findingKey}`);
+        }
     }
 }
 
@@ -793,6 +836,7 @@ export function checkReportStructure(
 
     auditProjectedCandidates(reportMarkdown, findingKeys, problems);
     auditRemediationSidecar(reportMarkdown, findingKeys, options, problems);
+    auditRemediationTargets(reportMarkdown, findingKeys, options, problems);
 
     const ledgerIdx = reportMarkdown.search(/^#{2,3}\s+Evidence\s+ledger/im);
     if (ledgerIdx !== -1) {

@@ -456,7 +456,11 @@ describe('idea-pipeline 1250 R3 — the decide rescues and their projections', (
     const cwd = mkdtempSync(join(tmpdir(), 'idea-decides-'));
 
     /** The exact schemaVersion-1 row shape the `decide` action writes. */
-    const decideRow = (source: 'model' | 'default', value: string): string =>
+    const decideRow = (
+        source: 'model' | 'default',
+        value: string,
+        reason = source === 'model' ? 'accepted' : 'disabled',
+    ): string =>
         `${JSON.stringify(
             {
                 schemaVersion: 1,
@@ -467,7 +471,7 @@ describe('idea-pipeline 1250 R3 — the decide rescues and their projections', (
                 confidence: source === 'model' ? 0.9 : null,
                 confidenceLevel: source === 'model' ? 'HIGH' : 'LOW',
                 degraded: source === 'default',
-                reason: source === 'model' ? 'accepted' : 'disabled',
+                reason,
                 source,
                 evidenceDigest: null,
                 durationMs: 0,
@@ -510,13 +514,15 @@ describe('idea-pipeline 1250 R3 — the decide rescues and their projections', (
             return readFileSync(join(dir, '.spur', 'run', `${RUN_ID}-idea-recommendation.txt`), 'utf8').trim();
         };
         // Switch off / backend failure / low confidence → source default → stays unknown (pause).
-        const fallback = cell('rec-default');
-        writeFileSync(join(fallback, '.spur', 'run', `${RUN_ID}-idea-recommendation.txt`), 'unknown\n');
-        writeFileSync(
-            join(fallback, '.spur', 'run', `${RUN_ID}-idea-recommendation.decision`),
-            decideRow('default', 'unknown'),
-        );
-        expect(run(fallback)).toBe('unknown');
+        for (const reason of ['disabled', 'low-confidence', 'error'] as const) {
+            const fallback = cell(`rec-default-${reason}`);
+            writeFileSync(join(fallback, '.spur', 'run', `${RUN_ID}-idea-recommendation.txt`), 'unknown\n');
+            writeFileSync(
+                join(fallback, '.spur', 'run', `${RUN_ID}-idea-recommendation.decision`),
+                decideRow('default', 'unknown', reason),
+            );
+            expect(run(fallback), `recommendation fallback ${reason}`).toBe('unknown');
+        }
         // A model answer in the closed vocabulary fills the derived file.
         for (const [value, expected] of [
             ['reshape', 'reshape'],
@@ -573,6 +579,8 @@ describe('idea-pipeline 1250 R3 — the decide rescues and their projections', (
         // Corrupt JSON + any non-model source → the `design` fallback (needs_design true).
         for (const [label, row] of [
             ['default', decideRow('default', 'design')],
+            ['low-confidence', decideRow('default', 'design', 'low-confidence')],
+            ['error', decideRow('default', 'design', 'error')],
             ['missing', ''],
         ] as const) {
             const dir = cell(`nd-${label}`);

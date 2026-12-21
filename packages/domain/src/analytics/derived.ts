@@ -52,14 +52,27 @@ export interface TimeDecomposition {
     spanMs: number;
     /** Sessions excluded from the span math (sentinel-only or non-ISO timestamps). */
     spanExcludedSessions: number;
+    /**
+     * Measured llm+tool duration on sessions excluded from the span math (additive, task 1660).
+     * An accounting residual — never clipped from the cumulative measurements.
+     */
+    excludedMeasuredMs?: number;
+    /**
+     * Measured llm+tool duration in a valid span exceeding that span (additive, task 1660).
+     * An accounting residual (overlap, clipped boundary, or imperfect measurement hypothesis),
+     * never a proven physical-overlap attribution.
+     */
+    validSpanExcessMs?: number;
 }
 
 /** Ranked bottleneck entry. */
 export interface Bottleneck {
     label: string;
     ms: number;
-    /** `ms / spanMs`, clamped to [0, 1]. */
+    /** `ms / spanMs`, clamped to [0, 1] — legacy nonexclusive wall-ratio. */
     share: number;
+    /** `ms / sum(component durations)` (0 when the denominator is empty) — additive task 1660. */
+    accountedShare?: number;
 }
 
 /** Derived variables block attached to the artifact. */
@@ -326,6 +339,8 @@ function decompositionMetric(ctx: MetricContext): void {
     let idleMs = 0;
     let unattributedMs = 0;
     let spanMs = 0;
+    let excludedMeasuredMs = 0;
+    let validSpanExcessMs = 0;
 
     let spanExcludedSessions = 0;
 
@@ -344,16 +359,20 @@ function decompositionMetric(ctx: MetricContext): void {
         // duration contributes absence, never a fabricated zero, to the component sum.
         if (llm !== null) llmMs = (llmMs ?? 0) + llm;
         if (tool !== null) toolMs = (toolMs ?? 0) + tool;
+        const measured = (llm ?? 0) + (tool ?? 0);
 
         // Null bounds (sentinel-only session) or a non-finite/non-positive span (NaN <= 0 is false,
         // so the old guard let it through): exclude from the span math, count it, move on.
+        // Measured durations survive the exclusion as an explicit accounting residual (task 1660).
         if (!Number.isFinite(ms) || ms <= 0) {
+            excludedMeasuredMs += measured;
             spanExcludedSessions++;
             continue;
         }
         spanMs += ms;
+        if (measured > ms) validSpanExcessMs += measured - ms;
 
-        const remainder = Math.max(0, ms - (llm ?? 0) - (tool ?? 0));
+        const remainder = Math.max(0, ms - measured);
         if (llmUnmeasured > 0 || toolUnmeasured > 0) {
             unattributedMs += remainder;
         } else {
@@ -361,7 +380,16 @@ function decompositionMetric(ctx: MetricContext): void {
         }
     }
 
-    ctx.results.timeDecomposition = { llmMs, toolMs, idleMs, unattributedMs, spanMs, spanExcludedSessions };
+    ctx.results.timeDecomposition = {
+        llmMs,
+        toolMs,
+        idleMs,
+        unattributedMs,
+        spanMs,
+        spanExcludedSessions,
+        excludedMeasuredMs,
+        validSpanExcessMs,
+    };
 }
 
 /** Metric: rank bottlenecks by ms descending, computed from timeDecomposition. */
@@ -373,6 +401,7 @@ function bottlenecksMetric(ctx: MetricContext): void {
         { label: 'idle', ms: idleMs },
         { label: 'unattributed', ms: unattributedMs },
     ];
+    const accountedTotal = (llmMs ?? 0) + (toolMs ?? 0) + idleMs + unattributedMs;
 
     ctx.results.bottlenecks = entries
         .filter((e) => e.ms > 0)
@@ -381,6 +410,7 @@ function bottlenecksMetric(ctx: MetricContext): void {
             label: e.label,
             ms: e.ms,
             share: spanMs > 0 ? Math.min(1, e.ms / spanMs) : 0,
+            accountedShare: accountedTotal > 0 ? e.ms / accountedTotal : 0,
         }));
 }
 

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Make daily improvement review contract-aware and close recurring findings through task lineage
-status: todo
+status: done
 template: standard
 created_at: 2026-12-21T19:43:14.447Z
-updated_at: "2026-12-21T20:00:53.389Z"
+updated_at: "2026-12-21T20:52:44.768Z"
 priority: P2
 tags:
   - improvement-review
@@ -14,6 +14,8 @@ estimate_hours: 8
 
 ac_altitude: task-local
 feature_id: I628
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1663. Make daily improvement review contract-aware and close recurring findings through task lineage
@@ -32,18 +34,18 @@ coverage:history-daily:bucket-boundary-split → packages/domain/src/analytics/f
 
 ### Requirements
 
-- [ ] R1. Teach report enrichment/validation to use the owning history contract for UTC daily buckets, raw vs folded accounting, missing telemetry, causal hypotheses and prior model/identity uncertainty. Keep report-only advisories, positive patterns and comparability honest.
-- [ ] R2. Check proposed existing-target paths and evidence reference shape at report/triage boundary; record actionable reconciliation when a path is missing or evidence cannot support the hypothesis. Preserve valid new-file task-route proposals and existing direct-plan validation, SIM suppression and empty-sidecar guard.
-- [ ] R3. Reconcile all three exact review IDs against tasks 1659-1663 by stable finding+target markers; recommend explicit task-route decisions, reject UTC grouping remedy, defer or separately reconcile stale/nonexistent targets, and route prior duplicate-top-step marker to 1662. Use native approvals and link receipts only with explicit per-fingerprint operator decisions; preserve pending state when unavailable.
-- [ ] R4. Extend existing bounded host E2E to exercise changed report contract, reconciliation and idempotent task linkage with explicit approval and SIM outcome, preserving freshness and retained evidence; report actual run/receipt states and unsupported cases.
+- [x] R1. Teach report enrichment/validation to use the owning history contract for UTC daily buckets, raw vs folded accounting, missing telemetry, causal hypotheses and prior model/identity uncertainty. Keep report-only advisories, positive patterns and comparability honest.
+- [x] R2. Check proposed existing-target paths and evidence reference shape at report/triage boundary; record actionable reconciliation when a path is missing or evidence cannot support the hypothesis. Preserve valid new-file task-route proposals and existing direct-plan validation, SIM suppression and empty-sidecar guard.
+- [x] R3. Reconcile all three exact review IDs against tasks 1659-1663 by stable finding+target markers; recommend explicit task-route decisions, reject UTC grouping remedy, defer or separately reconcile stale/nonexistent targets, and route prior duplicate-top-step marker to 1662. Use native approvals and link receipts only with explicit per-fingerprint operator decisions; preserve pending state when unavailable.
+- [x] R4. Extend existing bounded host E2E to exercise changed report contract, reconciliation and idempotent task linkage with explicit approval and SIM outcome, preserving freshness and retained evidence; report actual run/receipt states and unsupported cases.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Given a valid local-day artifact with two UTC buckets, explained raw/folded counts and unsupported timing, when report enrichment and validation use the revised contract, then correct UTC behavior is documented, unsupported causality is qualified, and positive/advisory evidence remains visible. (req: R1)
-- [ ] AC2 — Given a missing existing repository target, a legitimate proposed new file and a valid target, when triage/validation runs, then missing target is explicitly reconciled, new-file task route is preserved, and existing direct plan safety/sidecar empty checks still pass. (req: R2)
-- [ ] AC3 — Given the three exact run/receipt IDs, when owner mapping is prepared, then each proposal is linked to a specific task or explicit rejected/deferred/unresolved disposition recommendation; prior duplicate ranking marker maps to 1662; live decisions without approval remain pending and no duplicate tasks are created. (req: R3)
-- [ ] AC4 — Given isolated fixture approvals, when the existing improvement-review CLI E2E executes prepare/plan/approve/file-task/retry, then existing matching tasks are linked once, stale targets and unapproved effects remain blocked, and SIM outcomes are recorded natively. (req: R4)
-- [ ] AC5 — Daily review reconciles contract-aware findings with existing task lineage (req: R1, R2, R3, R4)
+- [x] AC1 — Given a valid local-day artifact with two UTC buckets, explained raw/folded counts and unsupported timing, when report enrichment and validation use the revised contract, then correct UTC behavior is documented, unsupported causality is qualified, and positive/advisory evidence remains visible. (req: R1)
+- [x] AC2 — Given a missing existing repository target, a legitimate proposed new file and a valid target, when triage/validation runs, then missing target is explicitly reconciled, new-file task route is preserved, and existing direct plan safety/sidecar empty checks still pass. (req: R2)
+- [x] AC3 — Given the three exact run/receipt IDs, when owner mapping is prepared, then each proposal is linked to a specific task or explicit rejected/deferred/unresolved disposition recommendation; prior duplicate ranking marker maps to 1662; live decisions without approval remain pending and no duplicate tasks are created. (req: R3)
+- [x] AC4 — Given isolated fixture approvals, when the existing improvement-review CLI E2E executes prepare/plan/approve/file-task/retry, then existing matching tasks are linked once, stale targets and unapproved effects remain blocked, and SIM outcomes are recorded natively. (req: R4)
+- [x] AC5 — Daily review reconciles contract-aware findings with existing task lineage (req: R1, R2, R3, R4)
 
 Feature acceptance trace: I628 R11 — Daily review reconciles contract-aware findings with existing task lineage. AC5 rolls up the four task-local regression criteria above and passes only with their recorded evidence; it introduces no additional implementation scope. The detailed task criteria intentionally sit at task-local altitude.
 
@@ -63,25 +65,64 @@ Feature acceptance trace: I628 R11 — Daily review reconciles contract-aware fi
 
 ### Plan
 
-1. [R1,R2] Read existing history-anatomy report contract, validation and capability ownership; add fixtures in history-anatomy and plugin contract tests for UTC, accounting, missing target and valid new-file task semantics.
-2. [R1,R2] Update evidence guidance and bounded deterministic checks only where justified, through owning lifecycle; run capability validation and focused app/plugin tests.
-3. [R3] Inventory three exact paused work items and frozen fingerprints, match stable target markers to 1659-1663; record proposal dispositions and expected native linkage. Surface operator decisions through approval stage; no automatic approval. Record live paused state if decisions unavailable.
-4. [R4] Extend apps/cli/tests/workflow/improvement-review-cli-e2e.heavy.test.ts (active task reuse, stale target, scheduler pause cases) and packages/app/tests/services/improvement-review.test.ts, verify SIM outcome in isolated E2E; retain run receipt. Run task gate for source changes.
+1. [x] [R1,R2] Read owning history-anatomy contract/validation/ownership and updated report-contract/operations guidance for UTC buckets, accounting, telemetry/denominators, hypotheses and explicit target intent/evidence confinement; added deterministic target reconciliation at check boundary and additive improvement-review action reconciliation without rejecting new-file proposals.
+2. [x] [R1,R2] Added app/plugin/CLI fixtures for UTC/accounting guidance, missing existing target, valid new file, existing target, unconfined evidence; capability validation and focused app/plugin tests pass; empty-sidecar and direct-plan guards preserved.
+3. [x] [R3] Inventoried three exact paused review receipts/fingerprints and mapped every marker to 1659–1663 in `.spur/run/1663-review-reconciliation.json`; prior duplicate-rows marker mapped to 1662; UTC remedy rejected; missing agent-runner target reconciled/deferred; no live approvals/duplicate tasks/receipt mutations.
+4. [x] [R4] Extended bounded host improvement-review E2E for missing-target reconciliation + new-file task route + approval/retry idempotence; verified existing matching-task link/stale/SIM suites, retained run receipt, ran focused suites and `spur task gate 1663 light` PASS.
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | What / Why |
+| --- | --- |
+| `plugins/sp/skills/history-anatomy/references/report-contract.md:142` | Owning contract interpretation for task 1663: UTC daily buckets vs local-day selection, raw import vs watermark/dedup accounting via `messageAccounting`, missing telemetry/denominators (1661), prior model/identity uncertainty and report-only hypotheses (1662); keyed remediation options add explicit `**target intent:** existing|new` and confined evidence references (no blanket new-file rejection). |
+| `plugins/sp/skills/history-anatomy/references/operations.md:43` | Enrich/validate rubric applies the revised contract and target-intent/evidence-shape reconciliation while preserving empty-sidecar/direct-plan authority and pending approvals. |
+| `packages/app/src/services/history-anatomy.ts:590` | `ReportStructureOptions.repoRoot` + deterministic `auditRemediationTargets` (1663 R2): invalid/unconfined target shape, explicit existing target missing → `remediation-target-missing-reconciliation`, unannotated missing target → `remediation-target-intent-missing`; valid `new` proposals stay valid. |
+| `packages/app/src/services/history-anatomy-cli.ts:121` | `anatomy-check` passes its project cwd as `repoRoot` so target reconciliation runs at the report boundary. |
+| `packages/app/src/services/improvement-review.ts:100` | Additive optional action `reconciliation` text and prepare-time detection for missing existing target, missing evidence file, or evidence path escaping the repository; new-file task routes remain `proposed`/task and existing direct-plan validation, SIM suppression and stale/approval guards are unchanged. |
+| `packages/app/tests/services/history-anatomy.test.ts:1571` | AC2 deterministic target-intent tests: existing missing reconciles, new-file valid, valid existing passes, unannotated missing requires intent, invalid/unconfined fails. |
+| `packages/app/tests/services/history-anatomy-cli.test.ts:102` | AC2 CLI-seam test: check cwd as repoRoot fails missing existing AGENTS.md then passes once created. |
+| `packages/app/tests/services/improvement-review.test.ts:76` | AC2 triage receipt test: missing target/evidence/outside-evidence record actionable reconciliation, new-file task route preserved, valid existing action clean. |
+| `packages/app/tests/services/improvement-review.test.ts:76` | Same test cross-checks existing direct-plan/SIM/sidecar behavior stays governed by existing suites. |
+| `apps/cli/tests/workflow/improvement-review-cli-e2e.heavy.test.ts:223` | AC4 bounded host E2E extension: missing existing target action is reconciled, host plan/approval creates one nonempty task, retry/relink is idempotent, receipts retained in `.spur/run/improvement-review-cli-e2e-receipt.json`. |
+| `plugins/sp/tests/improvement-review-contract.test.ts:39` | Contract test pins the revised history-anatomy interpretation and target reconciliation guidance. |
+
+R3 live reconciliation remains read-only/pending: exact review IDs `ir-d02fcae29e8856123a9f5cbf7` (run `6b912ec5-d123-46dd-bf2b-9a00791cb606`, work-item approval), `ir-a15e3f4b1f642dccc278f2252` (run `ba7b8116-26e8-4dfa-a1fb-60513b5cbc7c`, planning), `ir-64074181e84ce810ad590b18d` (run `30036f48-7680-47bf-ba01-1a700358ffa8`, planning) are mapped marker-by-marker to tasks 1659–1663 in `.spur/run/1663-review-reconciliation.json`; no live receipt mutated, no paused review relaunched, no duplicate task created, explicit per-fingerprint approvals remain pending.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-anatomy-cli.test.ts tests/services/history-anatomy-final-provenance.test.ts tests/services/history-anatomy.test.ts tests/services/history-service.test.ts tests/services/improvement-review-contract-handoff.test.ts tests/services/improvement-review-effects.heavy.test.ts tests/services/improvement-review-effects.test.ts tests/services/improvement-review.test.ts tests/workflow/idea-pipeline-routing.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/improvement-review-contract.test.ts tests/skill-structure.test.ts (PASS) |
+| R2 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-anatomy-cli.test.ts tests/services/history-anatomy-final-provenance.test.ts tests/services/history-anatomy.test.ts tests/services/history-service.test.ts tests/services/improvement-review-contract-handoff.test.ts tests/services/improvement-review-effects.heavy.test.ts tests/services/improvement-review-effects.test.ts tests/services/improvement-review.test.ts tests/workflow/idea-pipeline-routing.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts tests/workflow/improvement-review-cli-e2e.heavy.test.ts (PASS) |
+| R3 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-anatomy-cli.test.ts tests/services/history-anatomy-final-provenance.test.ts tests/services/history-anatomy.test.ts tests/services/history-service.test.ts tests/services/improvement-review-contract-handoff.test.ts tests/services/improvement-review-effects.heavy.test.ts tests/services/improvement-review-effects.test.ts tests/services/improvement-review.test.ts tests/workflow/idea-pipeline-routing.test.ts (PASS) |
+| R4 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts tests/workflow/improvement-review-cli-e2e.heavy.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-anatomy-cli.test.ts tests/services/history-anatomy-final-provenance.test.ts tests/services/history-anatomy.test.ts tests/services/history-service.test.ts tests/services/improvement-review-contract-handoff.test.ts tests/services/improvement-review-effects.heavy.test.ts tests/services/improvement-review-effects.test.ts tests/services/improvement-review.test.ts tests/workflow/idea-pipeline-routing.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/improvement-review-contract.test.ts tests/skill-structure.test.ts (PASS) |
+| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-anatomy-cli.test.ts tests/services/history-anatomy-final-provenance.test.ts tests/services/history-anatomy.test.ts tests/services/history-service.test.ts tests/services/improvement-review-contract-handoff.test.ts tests/services/improvement-review-effects.heavy.test.ts tests/services/improvement-review-effects.test.ts tests/services/improvement-review.test.ts tests/workflow/idea-pipeline-routing.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts tests/workflow/improvement-review-cli-e2e.heavy.test.ts (PASS) |
+| AC3 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-anatomy-cli.test.ts tests/services/history-anatomy-final-provenance.test.ts tests/services/history-anatomy.test.ts tests/services/history-service.test.ts tests/services/improvement-review-contract-handoff.test.ts tests/services/improvement-review-effects.heavy.test.ts tests/services/improvement-review-effects.test.ts tests/services/improvement-review.test.ts tests/workflow/idea-pipeline-routing.test.ts (PASS) |
+| AC4 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts tests/workflow/improvement-review-cli-e2e.heavy.test.ts (PASS) |
+| AC5 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/history-anatomy-cli.test.ts tests/services/history-anatomy-final-provenance.test.ts tests/services/history-anatomy.test.ts tests/services/history-service.test.ts tests/services/improvement-review-contract-handoff.test.ts tests/services/improvement-review-effects.heavy.test.ts tests/services/improvement-review-effects.test.ts tests/services/improvement-review.test.ts tests/workflow/idea-pipeline-routing.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/decision-evaluation.e2e.test.ts tests/workflow/improvement-review-cli-e2e.heavy.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/improvement-review-contract.test.ts tests/skill-structure.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| P4 | packages/app/src/services/improvement-review.ts:814 | Live per-fingerprint approvals for the three paused review receipts remain pending operator decisions. | Surface the reconciliation recommendations separately and obtain explicit per-fingerprint approvals before any receipt action becomes applied; never auto-approve or create duplicate tasks. |
 
 ### References
 
 <!-- Links to design docs, ADRs, related tasks/features. -->
 
 ### History
+
+- 2026-12-21T20:52:11.642Z todo → wip (system)
+- 2026-12-21T20:52:43.869Z wip → testing (system)
+- 2026-12-21T20:52:44.764Z testing → done (system)
+
