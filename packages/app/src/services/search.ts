@@ -254,7 +254,7 @@ export async function attachContext(root: string, hits: SearchHit[]): Promise<Se
             const real = realPath(fileSystem.resolve(path));
             if (!real.startsWith(rootPrefix)) continue;
             const stat = await fileSystem.stat(real);
-            if (!stat || !stat.isFile() || stat.size > CONTEXT_MAX_FILE_BYTES) continue;
+            if (!stat?.isFile() || stat.size > CONTEXT_MAX_FILE_BYTES) continue;
             const content = await fileSystem.readFile(real);
             const raw = content.split('\n');
             const lineCount = content.endsWith('\n') ? raw.length - 1 : raw.length;
