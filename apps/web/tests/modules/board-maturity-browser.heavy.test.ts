@@ -34,7 +34,6 @@ const MODULES = [
     { id: 'observability', route: 'observability', title: 'Observabilities' },
     { id: 'plans', route: 'plans', title: 'Plans' },
     { id: 'projects', route: 'projects', title: 'Projects' },
-    { id: 'search', route: 'search', title: 'Search' },
     { id: 'settings', route: 'settings', title: 'Settings' },
     { id: 'tasks', route: 'tasks', title: 'Tasks' },
 ] as const;

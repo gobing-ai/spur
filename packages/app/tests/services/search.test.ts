@@ -1,8 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { SearchRequest } from '@gobing-ai/spur-contracts';
+import type { SearchHit, SearchRequest } from '@gobing-ai/spur-contracts';
 import {
+    attachContext,
+    CONTEXT_LINES,
+    CONTEXT_MAX_FILE_BYTES,
     defaultSearchDeps,
     type SearchDeps,
     SearchError,
@@ -90,6 +95,12 @@ function fakeDeps(opts: FakeOpts = {}) {
 const rgMatch = (path: string, line: number, text: string) =>
     JSON.stringify({
         type: 'match',
+        data: { path: { text: path }, lines: { text }, line_number: line, submatches: [] },
+    });
+
+const rgContext = (path: string, line: number, text: string) =>
+    JSON.stringify({
+        type: 'context',
         data: { path: { text: path }, lines: { text }, line_number: line, submatches: [] },
     });
 
@@ -525,6 +536,148 @@ describe('auto mode grouping and overlap', () => {
         expect(res.groups.fuzzy).toBeNull();
         expect(res.status.rg.available).toBe(true);
         expect(res.status.zg.available).toBe(true);
+    });
+});
+
+// ─── A341: numbered context lines + zg --index invariant ────────────────────
+
+describe('A341 exact context lines', () => {
+    test('runExact asks rg for -C 3', async () => {
+        const { deps, calls } = fakeDeps({ rgExit: 1 });
+        await searchProject(baseReq({ mode: 'exact' }), '/repo', deps);
+        const rgCall = calls.find((c) => c.command === 'rg' && c.args[0] === '--json');
+        expect(rgCall?.args.slice(0, 3)).toEqual(['--json', '-C', String(CONTEXT_LINES)]);
+    });
+
+    test('context events fold into hit lines around the match, match flagged', async () => {
+        const events = [
+            rgContext('./docs/x.md', 2, 'two\n'),
+            rgMatch('./docs/x.md', 3, 'alpha one\n'),
+            rgContext('./docs/x.md', 4, 'four\n'),
+        ].join('\n');
+        const res = await searchProject(baseReq({ mode: 'exact' }), '/repo', fakeDeps({ rgEvents: events }).deps);
+        const hit = res.groups.exact?.[0];
+        expect(hit?.startLine).toBe(3);
+        expect(hit?.lines).toEqual([
+            { n: 2, text: 'two', match: false },
+            { n: 3, text: 'alpha one', match: true },
+            { n: 4, text: 'four', match: false },
+        ]);
+    });
+
+    test('limit cut still keeps after-context and adjacent match lines are flagged', async () => {
+        const events = [
+            rgContext('docs/x.md', 1, 'one\n'),
+            rgMatch('docs/x.md', 3, 'alpha one\n'),
+            rgContext('docs/x.md', 4, 'four\n'),
+            rgMatch('docs/x.md', 5, 'alpha two\n'),
+            rgContext('docs/x.md', 6, 'six\n'),
+        ].join('\n');
+        const limited = await searchProject(
+            baseReq({ mode: 'exact', limit: 1 }),
+            '/repo',
+            fakeDeps({ rgEvents: events }).deps,
+        );
+        expect(limited.groups.exact).toHaveLength(1);
+        expect(limited.groups.exact?.[0]?.lines?.map((li) => [li.n, li.match])).toEqual([
+            [1, false],
+            [3, true],
+            [4, false],
+            [5, true],
+            [6, false],
+        ]);
+        const both = await searchProject(baseReq({ mode: 'exact' }), '/repo', fakeDeps({ rgEvents: events }).deps);
+        expect(both.groups.exact?.map((h) => h.startLine)).toEqual([3, 5]);
+        expect(both.groups.exact?.[1]?.lines?.map((li) => li.n)).toEqual([3, 4, 5, 6]);
+    });
+});
+
+describe('A341 attachContext (fuzzy hits)', () => {
+    const hit = (path: string, startLine: number, endLine = startLine): SearchHit => ({
+        rank: 1,
+        path,
+        startLine,
+        endLine,
+        snippet: 'alpha',
+        route: 'fuzzy',
+        matchedBy: ['fuzzy'],
+    });
+
+    test('clamps the window to the file bounds and marks the hit range', async () => {
+        const root = await mkdtemp(join(tmpdir(), 'spur-ctx-clamp-'));
+        try {
+            await writeFile(join(root, 'f.txt'), 'a\nb\nc\nd\ne\n');
+            const hits = await attachContext(root, [hit('f.txt', 1), hit('f.txt', 5)]);
+            expect(hits[0]?.lines?.map((l) => l.n)).toEqual([1, 2, 3, 4]);
+            expect(hits[0]?.lines?.[0]).toEqual({ n: 1, text: 'a', match: true });
+            expect(hits[0]?.lines?.[1]?.match).toBe(false);
+            expect(hits[1]?.lines?.map((l) => l.n)).toEqual([2, 3, 4, 5]);
+            expect(hits[1]?.lines?.[3]).toEqual({ n: 5, text: 'e', match: true });
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    });
+
+    test('a multi-line fuzzy range marks every line in that range', async () => {
+        const root = await mkdtemp(join(tmpdir(), 'spur-ctx-range-'));
+        try {
+            await writeFile(join(root, 'f.txt'), 'a\nb\nc\nd\ne\nf\ng\n');
+            const hits = await attachContext(root, [hit('f.txt', 3, 4)]);
+            expect(hits[0]?.lines?.map((l) => [l.n, l.match])).toEqual([
+                [1, false],
+                [2, false],
+                [3, true],
+                [4, true],
+                [5, false],
+                [6, false],
+                [7, false],
+            ]);
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    });
+
+    test('missing, oversized, parent-relative and symlink-escaping paths omit lines only', async () => {
+        const base = await mkdtemp(join(tmpdir(), 'spur-ctx-bound-'));
+        const root = join(base, 'root');
+        await mkdir(root);
+        try {
+            await writeFile(join(base, 'outside.txt'), 'secret\n');
+            await writeFile(join(root, 'big.txt'), 'a'.repeat(CONTEXT_MAX_FILE_BYTES + 1));
+            await symlink(join(base, 'outside.txt'), join(root, 'link.txt'));
+            const hits = await attachContext(root, [
+                hit('missing.txt', 1),
+                hit('big.txt', 1),
+                hit('../outside.txt', 1),
+                hit('link.txt', 1),
+            ]);
+            expect(hits.map((h) => h.lines)).toEqual([undefined, undefined, undefined, undefined]);
+        } finally {
+            await rm(base, { recursive: true, force: true });
+        }
+    });
+
+    test('keeps lines already present on a hit', async () => {
+        const root = await mkdtemp(join(tmpdir(), 'spur-ctx-keep-'));
+        try {
+            await writeFile(join(root, 'f.txt'), 'a\nb\nc\n');
+            const existing = [{ n: 1, text: 'a', match: true }];
+            const hits = await attachContext(root, [{ ...hit('f.txt', 2), lines: existing }]);
+            expect(hits[0]?.lines).toEqual(existing);
+        } finally {
+            await rm(root, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('A341 zg --index invariant', () => {
+    test('status + query never invoke zg with --index', async () => {
+        const { deps, calls } = fakeDeps({ queryOut: fx('query-hybrid.txt') });
+        await searchStatus('/repo', deps);
+        await searchProject(baseReq({ mode: 'fuzzy' }), '/repo', deps);
+        const zgCalls = calls.filter((c) => c.command === 'zg' || c.command.endsWith('/zg'));
+        expect(zgCalls.length).toBeGreaterThan(0);
+        expect(zgCalls.filter((c) => c.args.includes('--index'))).toEqual([]);
     });
 });
 

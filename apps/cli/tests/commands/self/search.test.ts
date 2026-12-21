@@ -124,6 +124,18 @@ describe('formatSearchResponse', () => {
         expect(formatSearchResponse(response)).toContain('skipped fuzzy: zg-failed');
         expect(formatSearchResponse(response)).not.toContain('zg-failed —');
     });
+
+    test('optional context lines never change the text output (A341 R4)', () => {
+        const withLines = fixtureResponse();
+        const exact = withLines.groups.exact?.[0];
+        if (exact) {
+            exact.lines = [
+                { n: 2, text: 'line two', match: false },
+                { n: 3, text: 'line three', match: true },
+            ];
+        }
+        expect(formatSearchResponse(withLines)).toBe(formatSearchResponse(fixtureResponse()));
+    });
 });
 
 describe('formatSearchStatus', () => {
@@ -199,6 +211,24 @@ describe('spur self search — in-process transport', () => {
         expect(response.groups.fuzzy).toBeNull();
         expect(response.groups.exact?.map((hit) => hit.path).sort()).toEqual(['docs/guide.md', 'src/app.ts']);
         expect(response.groups.exact?.[0]?.matchedBy).toEqual(['exact']);
+    });
+
+    test('--json exact hits carry numbered context lines with the match flagged', async () => {
+        const result = await record(
+            'json-context-lines',
+            'spur self search alpha --mode exact --json',
+            await search(['alpha', '--mode', 'exact', '--json']),
+        );
+        expect(result.code).toBe(0);
+        const response = searchResponseDataSchema.parse(JSON.parse(result.stdout));
+        const guide = response.groups.exact?.find((hit) => hit.path === 'docs/guide.md');
+        expect(guide?.lines).toEqual([
+            { n: 1, text: '# Guide', match: false },
+            { n: 2, text: '', match: false },
+            { n: 3, text: 'Hybrid alpha search lives here.', match: true },
+        ]);
+        const app = response.groups.exact?.find((hit) => hit.path === 'src/app.ts');
+        expect(app?.lines).toEqual([{ n: 1, text: 'export const alpha = 1;', match: true }]);
     });
 
     test('--json-envelope wraps the payload in the ADR-091 {ok, data} envelope', async () => {

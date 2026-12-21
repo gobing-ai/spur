@@ -1,14 +1,16 @@
 import type { ProjectFileEntry } from '@gobing-ai/spur-contracts';
 import { ChevronRight, Folder, Search, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, MDEditor } from '@/ui';
+import { Button } from '@/ui';
 import DocumentMetadataModal from '../../components/DocumentMetadataModal';
 import ModuleIcon from '../../components/ModuleIcon';
 import { Diagnostic, EmptyState, Loading, ModuleHeader, ModuleShell } from '../../components/module-kit';
 import { parseMarkdownFrontmatter } from '../../lib/frontmatter';
 import { api } from '../../lib/rpc-client';
 import MarkdownBody from '../task-kanban/MarkdownBody';
+import { CodeBlock } from './CodeBlock';
 import { FileEntryIcon, getFileExtension } from './file-icons';
+import { SearchDialog } from './SearchDialog';
 
 interface TreeProps {
     path: string;
@@ -88,73 +90,9 @@ function FolderBranch({ entry, selected, select }: Omit<TreeProps, 'path'> & { e
     );
 }
 
-const languageAliases: Readonly<Record<string, string>> = {
-    cjs: 'javascript',
-    h: 'c',
-    hpp: 'cpp',
-    mdx: 'markdown',
-    mjs: 'javascript',
-    mts: 'typescript',
-    cts: 'typescript',
-    svg: 'markup',
-    yml: 'yaml',
-};
-
-const fence = '```';
-
 function isMarkdownPath(path: string): boolean {
     const ext = getFileExtension(path);
     return ext === 'md' || ext === 'markdown';
-}
-
-function countSourceLines(content: string): number {
-    const raw = content.split('\n');
-    return content.endsWith('\n') && raw.length > 1 ? raw.length - 1 : raw.length;
-}
-
-function Source({ path, content }: { path: string; content: string }) {
-    const extension = getFileExtension(path);
-    const language = Object.hasOwn(languageAliases, extension) ? languageAliases[extension] : extension;
-    const info = /^[a-z][a-z0-9]{0,20}$/.test(language ?? '') ? language : '';
-    const lineCount = useMemo(() => countSourceLines(content), [content]);
-    const lineNumbers = useMemo(() => Array.from({ length: lineCount }, (_, index) => index + 1), [lineCount]);
-
-    return (
-        <div className="flex-1 min-h-0 overflow-auto bg-[#0d1117] text-[#c9d1d9]" data-testid="files-code-viewer">
-            <div className="flex min-w-full w-max py-3 font-mono text-[13px] leading-6">
-                <div
-                    className="select-none text-[#6e7681] text-right pr-4 pl-3 shrink-0 border-r border-[#30363d] tabular-nums"
-                    aria-hidden="true"
-                    data-testid="files-line-numbers"
-                >
-                    {lineNumbers.map((lineNum) => (
-                        <div key={lineNum} className="leading-6">
-                            {lineNum}
-                        </div>
-                    ))}
-                </div>
-                <div className="min-w-0 flex-1 pl-4 pr-6">
-                    <MDEditor.Markdown
-                        className="!bg-transparent"
-                        wrapperElement={{ 'data-color-mode': 'dark' }}
-                        source={`${fence}${info}\nsource\n${fence}`}
-                        disableCopy
-                        rehypeRewrite={(node, _index, parent) => {
-                            // Insert source as a text node after Markdown parsing, before syntax highlighting.
-                            if (
-                                node.type === 'element' &&
-                                node.tagName === 'code' &&
-                                parent?.type === 'element' &&
-                                parent.tagName === 'pre'
-                            ) {
-                                node.children = [{ type: 'text', value: content }];
-                            }
-                        }}
-                    />
-                </div>
-            </div>
-        </div>
-    );
 }
 
 function FilePreview({ path }: { path: string }) {
@@ -217,7 +155,7 @@ function FilePreview({ path }: { path: string }) {
                     <MarkdownBody source={parsedMarkdown.body} />
                 </div>
             ) : (
-                <Source path={path} content={result.content} />
+                <CodeBlock path={path} content={result.content} />
             )}
             {parsedMarkdown.frontmatterRaw !== null && (
                 <DocumentMetadataModal
@@ -312,6 +250,7 @@ function FilteredProjectFiles({
 export default function FilesShell() {
     const [selected, setSelected] = useState<string | null>(null);
     const [isTreeOpen, setIsTreeOpen] = useState(true);
+    const [isSearchOpen, setIsSearchOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [debouncedQuery, setDebouncedQuery] = useState('');
     const treeScrollRef = useRef<HTMLDivElement | null>(null);
@@ -366,10 +305,25 @@ export default function FilesShell() {
                             isTreeOpen ? 'flex' : 'hidden'
                         } w-64 lg:w-72 shrink-0 flex-col overflow-hidden rounded-lg border border-spur-border bg-base-200 shadow-xs 3xl:absolute 3xl:right-[calc(100%_+_12px)] 3xl:top-0 3xl:bottom-0 3xl:z-20 3xl:w-72 4xl:w-80 3xl:shadow-xl`}
                     >
-                        <h2 className="flex items-center gap-2 border-b border-spur-border bg-base-300/60 px-3 py-2 text-xs font-semibold shrink-0">
-                            <Folder aria-hidden="true" className="size-4 shrink-0 text-base-content/60" />
-                            Project root
-                        </h2>
+                        <div className="flex items-center justify-between gap-2 border-b border-spur-border bg-base-300/60 px-3 py-2 shrink-0">
+                            <h2 className="flex items-center gap-2 text-xs font-semibold">
+                                <Folder aria-hidden="true" className="size-4 shrink-0 text-base-content/60" />
+                                Project root
+                            </h2>
+                            <Button
+                                variant="ghost"
+                                size="xs"
+                                className="text-spur-text-muted hover:text-spur-accent"
+                                onClick={() => setIsSearchOpen(true)}
+                                aria-label="Search project files"
+                                aria-haspopup="dialog"
+                                aria-expanded={isSearchOpen}
+                                title="Search project files"
+                                data-testid="files-search-button"
+                            >
+                                <Search className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                            </Button>
+                        </div>
                         <div className="p-2 border-b border-spur-border bg-base-100/50 shrink-0">
                             <div className="relative">
                                 <input
@@ -421,6 +375,14 @@ export default function FilesShell() {
                     </section>
                 </div>
             </div>
+            <SearchDialog
+                open={isSearchOpen}
+                onClose={() => setIsSearchOpen(false)}
+                onSelect={(path) => {
+                    setSelected(path);
+                    setIsSearchOpen(false);
+                }}
+            />
         </ModuleShell>
     );
 }

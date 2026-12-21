@@ -25,7 +25,6 @@ const BUILTIN_IDS = [
     'observability',
     'plans',
     'projects',
-    'search',
     'settings',
     'tasks',
 ];
@@ -41,15 +40,6 @@ describe('1428 R3/R4 — built-in ids resolve to vector icons with a name', () =
             expect(text.length).toBeGreaterThan(0);
         });
     }
-
-    test('search has its own icon rather than the shared fallback', () => {
-        const search = render(createElement(ModuleIcon, { id: 'search' }));
-        const searchSvg = search.container.querySelector('svg')?.innerHTML ?? '';
-        cleanup();
-        const unknown = render(createElement(ModuleIcon, { id: 'not-a-module' }));
-        const unknownSvg = unknown.container.querySelector('svg')?.innerHTML ?? '';
-        expect(searchSvg).not.toBe(unknownSvg);
-    });
 
     test('a built-in descriptor no longer declares an emoji', () => {
         expect(isWebModule(observability)).toBe(true);

@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A341"
 name: "Search as a Files-module modal with rich context results and scheduled zg index refresh"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-21T22:46:38.974Z"
-updated_at: "2026-12-21T22:47:08.679Z"
+updated_at: "2026-12-21T23:19:01.729Z"
 ---
 
 # A341: Search as a Files-module modal with rich context results and scheduled zg index refresh
@@ -126,9 +126,12 @@ Feature: Search as a Files-module modal with rich context results and scheduled 
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 1665 | Move Board search into a Files-module modal with highlighted, line-numbered results | todo |
-| 1664 | Search hits carry numbered context lines and a scheduled zg index refresh job | todo |
+| 1664 | Search hits carry numbered context lines and a scheduled zg index refresh job | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-21T23:19:01.729Z backlog → active (system)
+
