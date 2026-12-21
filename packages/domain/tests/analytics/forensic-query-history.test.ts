@@ -1158,5 +1158,47 @@ describe('toolSequenceQuery', () => {
         );
         expect(boundRes.truncated).toBe(true);
         expect(boundRes.rows.length).toBe(1);
+        // Consolidated mode streams newest calls first, then restores ascending order.
+        expect(boundRes.rows[0]?.toolName).toBe('Bash');
+        expect(boundRes.rows[0]?.links).toBe(2);
+    });
+
+    test('toolSequenceQuery consolidated mode returns newest N calls in ascending chronological order', async () => {
+        const db = await setup();
+        for (let i = 1; i <= 4; i++) {
+            await insertMessage(db, {
+                record_hash: `msg-ord-${i}`,
+                session_id: 's-ord',
+                seq: i,
+                role: 'assistant',
+                record_type: 'assistant',
+                disposition: 'executed',
+                ts: `2026-08-31T0${i}:00:00Z`,
+                model: 'claude-opus-4.6',
+                input: 10,
+                output: 5,
+            });
+            await insertToolCall(db, {
+                record_hash: `tc-ord-${i}`,
+                message_hash: `msg-ord-${i}`,
+                session_id: 's-ord',
+                seq: i,
+                tool_name: `Tool${i}`,
+                status: 'ok',
+                duration_ms: i * 10,
+            });
+        }
+
+        const res = await toolSequenceQuery(
+            db,
+            {
+                mode: 'consolidated',
+                sel: { since: null, until: null, sources: null, sessionId: null, runId: null, taskWbs: null },
+            },
+            {},
+            2,
+        );
+        expect(res.truncated).toBe(true);
+        expect(res.rows.map((r) => r.toolName)).toEqual(['Tool3', 'Tool4']);
     });
 });

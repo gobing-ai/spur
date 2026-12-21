@@ -1,5 +1,5 @@
 import type React from 'react';
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 // ─── Formatters & Pure Math Helpers ──────────────────────────────────────────
 
@@ -9,6 +9,24 @@ export function resolveAutoBucket(range: string): '1m' | '3m' | '5m' | '10m' | '
     if (range === '24h') return '10m';
     if (range === '7d') return '30m';
     return '1d';
+}
+
+/**
+ * Guard against overly granular manual bucket selections on wide time ranges
+ * (e.g. 1m across all-time produces 100K+ buckets and tens of MB of JSON).
+ */
+export function isBucketAllowedForRange(bucket: string, range: string): boolean {
+    if (bucket === 'auto' || bucket === '1d') return true;
+    if (range === 'all' || range === '30d' || range === 'custom') {
+        return bucket === '1h' || bucket === '4h';
+    }
+    if (range === '7d') {
+        return bucket === '30m' || bucket === '1h' || bucket === '4h';
+    }
+    if (range === '24h') {
+        return bucket === '5m' || bucket === '10m' || bucket === '30m' || bucket === '1h' || bucket === '4h';
+    }
+    return true;
 }
 
 export function fmtTok(n: number): string {
@@ -155,6 +173,178 @@ export interface ChartSeries {
     color: string;
 }
 
+interface StackedBarRect {
+    key: string;
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+    fill: string;
+}
+
+interface StackedAxisLabel {
+    key: string;
+    x: number;
+    text: string;
+}
+
+const StackedColumnsStaticLayer = memo<{
+    ticks: number[];
+    top: number;
+    barRects: StackedBarRect[];
+    axisLabels: StackedAxisLabel[];
+    linePath: string;
+    secondLinePath: string;
+    linePoints: Array<{ x: number; y: number }>;
+    secondLinePoints: Array<{ x: number; y: number }>;
+    lineColor: string;
+    secondLineColor: string;
+    PL: number;
+    PT: number;
+    iw: number;
+    ih: number;
+    height: number;
+}>(
+    ({
+        ticks,
+        top,
+        barRects,
+        axisLabels,
+        linePath,
+        secondLinePath,
+        linePoints,
+        secondLinePoints,
+        lineColor,
+        secondLineColor,
+        PL,
+        PT,
+        iw,
+        ih,
+        height,
+    }) => {
+        const y = (v: number) => PT + ih - (v / top) * ih;
+        const yPct = (v: number) => PT + ih - (Math.max(0, Math.min(100, v)) / 100) * ih;
+
+        return (
+            <>
+                {/* Left Y Axis grid & labels */}
+                {ticks.map((t) => (
+                    <g key={t}>
+                        <line x1={PL} x2={PL + iw} y1={y(t)} y2={y(t)} stroke="currentColor" strokeOpacity={0.1} />
+                        <text x={PL - 8} y={y(t) + 3.5} textAnchor="end" className="text-[10px] fill-base-content/60">
+                            {fmtTokAxis(t)}
+                        </text>
+                    </g>
+                ))}
+
+                {/* Right Y Axis labels for Rate Overlays (0-100%) */}
+                {[0, 25, 50, 75, 100].map((pct) => (
+                    <text
+                        key={pct}
+                        x={PL + iw + 8}
+                        y={yPct(pct) + 3.5}
+                        textAnchor="start"
+                        fill="currentColor"
+                        className="text-[10px] fill-base-content/50"
+                    >
+                        {pct}%
+                    </text>
+                ))}
+
+                {/* Precomputed Stacked Columns */}
+                {barRects.map((rect) => (
+                    <rect
+                        key={rect.key}
+                        x={rect.x}
+                        y={rect.y}
+                        width={rect.width}
+                        height={rect.height}
+                        fill={rect.fill}
+                        rx={1}
+                    />
+                ))}
+
+                {/* X Axis Labels */}
+                {axisLabels.map((lbl) => (
+                    <text
+                        key={lbl.key}
+                        x={lbl.x}
+                        y={height - 6}
+                        textAnchor="middle"
+                        className="text-[10px] fill-base-content/60"
+                    >
+                        {lbl.text}
+                    </text>
+                ))}
+
+                {/* Secondary Rate Line */}
+                {linePath ? (
+                    <>
+                        <path
+                            d={linePath}
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={4}
+                            strokeOpacity={0.2}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                        />
+                        <path
+                            d={linePath}
+                            fill="none"
+                            stroke={lineColor}
+                            strokeWidth={2}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                        />
+                    </>
+                ) : linePoints.length === 1 && linePoints[0] ? (
+                    <circle
+                        cx={linePoints[0].x}
+                        cy={linePoints[0].y}
+                        r={3.5}
+                        fill={lineColor}
+                        stroke="#ffffff"
+                        strokeWidth={1.5}
+                    />
+                ) : null}
+
+                {/* Third Rate Line */}
+                {secondLinePath ? (
+                    <>
+                        <path
+                            d={secondLinePath}
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth={4}
+                            strokeOpacity={0.2}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                        />
+                        <path
+                            d={secondLinePath}
+                            fill="none"
+                            stroke={secondLineColor}
+                            strokeWidth={2}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                        />
+                    </>
+                ) : secondLinePoints.length === 1 && secondLinePoints[0] ? (
+                    <circle
+                        cx={secondLinePoints[0].x}
+                        cy={secondLinePoints[0].y}
+                        r={3.5}
+                        fill={secondLineColor}
+                        stroke="#ffffff"
+                        strokeWidth={1.5}
+                    />
+                ) : null}
+            </>
+        );
+    },
+);
+
 export const StackedColumnsChart: React.FC<{
     buckets: StackedColumnBucket[];
     series: ChartSeries[];
@@ -203,57 +393,87 @@ export const StackedColumnsChart: React.FC<{
         const iw = Math.max(60, W - PL - PR);
         const ih = height - PT - PB;
 
-        const { totals, ticks, top, band, bw, labelEvery, linePath, secondLinePath, linePoints, secondLinePoints } =
-            useMemo(() => {
-                const t = buckets.map((b) => series.reduce((a, s) => a + (b.v[s.id] || 0), 0));
-                const m = Math.max(1, ...t);
-                const tk = niceTicks(m, 4);
-                const tp = tk[tk.length - 1] || m;
-                const bnd = iw / Math.max(1, buckets.length);
-                const bWidth = Math.max(2, bnd * 0.85);
-                const mLbls = Math.max(2, Math.floor(iw / 70));
-                const lblEvery = Math.max(1, Math.ceil(buckets.length / mLbls));
+        const reversedSeries = useMemo(() => series.slice().reverse(), [series]);
 
-                const yP = (v: number) => PT + ih - (Math.max(0, Math.min(100, v)) / 100) * ih;
-                const lPts = buckets
-                    .map((b, i) =>
-                        b.lineValue !== undefined ? { x: PL + i * bnd + bnd / 2, y: yP(b.lineValue) } : null,
-                    )
-                    .filter((p): p is { x: number; y: number } => p !== null);
+        const {
+            totals,
+            ticks,
+            top,
+            band,
+            barRects,
+            axisLabels,
+            linePath,
+            secondLinePath,
+            linePoints,
+            secondLinePoints,
+        } = useMemo(() => {
+            const t = buckets.map((b) => series.reduce((a, s) => a + (b.v[s.id] || 0), 0));
+            const m = Math.max(1, ...t);
+            const tk = niceTicks(m, 4);
+            const tp = tk[tk.length - 1] || m;
+            const bnd = iw / Math.max(1, buckets.length);
+            const bWidth = Math.max(2, bnd * 0.85);
+            const mLbls = Math.max(2, Math.floor(iw / 70));
+            const lblEvery = Math.max(1, Math.ceil(buckets.length / mLbls));
 
-                const lPath =
-                    lPts.length > 1
-                        ? lPts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
-                        : '';
+            const yVal = (v: number) => PT + ih - (v / tp) * ih;
+            const yP = (v: number) => PT + ih - (Math.max(0, Math.min(100, v)) / 100) * ih;
+            const rects: StackedBarRect[] = [];
+            const labels: StackedAxisLabel[] = [];
 
-                const l2Pts = buckets
-                    .map((b, i) =>
-                        b.secondLineValue !== undefined
-                            ? { x: PL + i * bnd + bnd / 2, y: yP(b.secondLineValue) }
-                            : null,
-                    )
-                    .filter((p): p is { x: number; y: number } => p !== null);
+            for (let i = 0; i < buckets.length; i++) {
+                const b = buckets[i];
+                if (!b) continue;
+                const x = PL + i * bnd + (bnd - bWidth) / 2;
+                let acc = 0;
+                const bKey = b.id ?? `${b.label}-${i}`;
+                for (const sr of reversedSeries) {
+                    const v = b.v[sr.id] || 0;
+                    if (v <= 0) continue;
+                    const yTop = yVal(acc + v);
+                    const segH = Math.max(1, yVal(acc) - yTop);
+                    acc += v;
+                    rects.push({ key: `${bKey}:${sr.id}`, x, y: yTop, width: bWidth, height: segH, fill: sr.color });
+                }
+                if (i % lblEvery === 0) {
+                    labels.push({ key: `lbl:${bKey}`, x: PL + i * bnd + bnd / 2, text: b.label });
+                }
+            }
 
-                const l2Path =
-                    l2Pts.length > 1
-                        ? l2Pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
-                        : '';
+            const lPts = buckets
+                .map((b, i) => (b.lineValue !== undefined ? { x: PL + i * bnd + bnd / 2, y: yP(b.lineValue) } : null))
+                .filter((p): p is { x: number; y: number } => p !== null);
 
-                return {
-                    totals: t,
-                    ticks: tk,
-                    top: tp,
-                    band: bnd,
-                    bw: bWidth,
-                    labelEvery: lblEvery,
-                    linePath: lPath,
-                    secondLinePath: l2Path,
-                    linePoints: lPts,
-                    secondLinePoints: l2Pts,
-                };
-            }, [buckets, series, iw, ih]);
+            const lPath =
+                lPts.length > 1
+                    ? lPts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
+                    : '';
 
-        const y = (v: number) => PT + ih - (v / top) * ih;
+            const l2Pts = buckets
+                .map((b, i) =>
+                    b.secondLineValue !== undefined ? { x: PL + i * bnd + bnd / 2, y: yP(b.secondLineValue) } : null,
+                )
+                .filter((p): p is { x: number; y: number } => p !== null);
+
+            const l2Path =
+                l2Pts.length > 1
+                    ? l2Pts.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ')
+                    : '';
+
+            return {
+                totals: t,
+                ticks: tk,
+                top: tp,
+                band: bnd,
+                barRects: rects,
+                axisLabels: labels,
+                linePath: lPath,
+                secondLinePath: l2Path,
+                linePoints: lPts,
+                secondLinePoints: l2Pts,
+            };
+        }, [buckets, series, reversedSeries, iw, ih]);
+
         const yPct = (v: number) => PT + ih - (Math.max(0, Math.min(100, v)) / 100) * ih;
         const cx = (i: number) => PL + i * band + band / 2;
 
@@ -286,34 +506,23 @@ export const StackedColumnsChart: React.FC<{
                     onMouseMove={handleSvgMouseMove}
                     onMouseLeave={() => setHoverIdx(null)}
                 >
-                    {/* Left Y Axis grid & labels */}
-                    {ticks.map((t) => (
-                        <g key={t}>
-                            <line x1={PL} x2={PL + iw} y1={y(t)} y2={y(t)} stroke="currentColor" strokeOpacity={0.1} />
-                            <text
-                                x={PL - 8}
-                                y={y(t) + 3.5}
-                                textAnchor="end"
-                                className="text-[10px] fill-base-content/60"
-                            >
-                                {fmtTokAxis(t)}
-                            </text>
-                        </g>
-                    ))}
-
-                    {/* Right Y Axis labels for Rate Overlays (0-100%) */}
-                    {[0, 25, 50, 75, 100].map((pct) => (
-                        <text
-                            key={pct}
-                            x={PL + iw + 8}
-                            y={yPct(pct) + 3.5}
-                            textAnchor="start"
-                            fill="currentColor"
-                            className="text-[10px] fill-base-content/50"
-                        >
-                            {pct}%
-                        </text>
-                    ))}
+                    <StackedColumnsStaticLayer
+                        ticks={ticks}
+                        top={top}
+                        barRects={barRects}
+                        axisLabels={axisLabels}
+                        linePath={linePath}
+                        secondLinePath={secondLinePath}
+                        linePoints={linePoints}
+                        secondLinePoints={secondLinePoints}
+                        lineColor={lineColor}
+                        secondLineColor={secondLineColor}
+                        PL={PL}
+                        PT={PT}
+                        iw={iw}
+                        ih={ih}
+                        height={height}
+                    />
 
                     {/* Hover Column Highlight Band */}
                     {hoverIdx !== null && (
@@ -323,116 +532,10 @@ export const StackedColumnsChart: React.FC<{
                             width={band}
                             height={ih}
                             fill="currentColor"
-                            fillOpacity={0.04}
+                            fillOpacity={0.08}
                             rx={2}
                         />
                     )}
-
-                    {/* Stacked Columns */}
-                    {buckets.map((b, i) => {
-                        const x = PL + i * band + (band - bw) / 2;
-                        let acc = 0;
-                        return (
-                            <g key={b.id ?? `${b.label}-${i}`} opacity={hoverIdx === null || hoverIdx === i ? 1 : 0.45}>
-                                {series
-                                    .slice()
-                                    .reverse()
-                                    .map((sr) => {
-                                        const v = b.v[sr.id] || 0;
-                                        if (v <= 0) return null;
-                                        const yTop = y(acc + v);
-                                        const hRaw = y(acc) - yTop;
-                                        const segH = Math.max(1, hRaw);
-                                        acc += v;
-                                        return (
-                                            <rect
-                                                key={sr.id}
-                                                x={x}
-                                                y={yTop}
-                                                width={bw}
-                                                height={segH}
-                                                fill={sr.color}
-                                                rx={1}
-                                            />
-                                        );
-                                    })}
-                                {i % labelEvery === 0 && (
-                                    <text
-                                        x={cx(i)}
-                                        y={height - 6}
-                                        textAnchor="middle"
-                                        className="text-[10px] fill-base-content/60"
-                                    >
-                                        {b.label}
-                                    </text>
-                                )}
-                            </g>
-                        );
-                    })}
-
-                    {/* Secondary Rate Line */}
-                    {linePath ? (
-                        <>
-                            <path
-                                d={linePath}
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth={4}
-                                strokeOpacity={0.2}
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                            />
-                            <path
-                                d={linePath}
-                                fill="none"
-                                stroke={lineColor}
-                                strokeWidth={2}
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                            />
-                        </>
-                    ) : linePoints.length === 1 && linePoints[0] ? (
-                        <circle
-                            cx={linePoints[0].x}
-                            cy={linePoints[0].y}
-                            r={3.5}
-                            fill={lineColor}
-                            stroke="#ffffff"
-                            strokeWidth={1.5}
-                        />
-                    ) : null}
-
-                    {/* Third Rate Line */}
-                    {secondLinePath ? (
-                        <>
-                            <path
-                                d={secondLinePath}
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth={4}
-                                strokeOpacity={0.2}
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                            />
-                            <path
-                                d={secondLinePath}
-                                fill="none"
-                                stroke={secondLineColor}
-                                strokeWidth={2}
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                            />
-                        </>
-                    ) : secondLinePoints.length === 1 && secondLinePoints[0] ? (
-                        <circle
-                            cx={secondLinePoints[0].x}
-                            cy={secondLinePoints[0].y}
-                            r={3.5}
-                            fill={secondLineColor}
-                            stroke="#ffffff"
-                            strokeWidth={1.5}
-                        />
-                    ) : null}
 
                     {/* Active Hover Dots on Lines */}
                     {hoverIdx !== null && buckets[hoverIdx]?.lineValue !== undefined && (
@@ -813,6 +916,80 @@ const heatLevel = (value: number, max: number): 0 | 1 | 2 | 3 | 4 => {
     return 4;
 };
 
+const HeatmapWeeksGrid = memo<{
+    weeks: HeatDay[][];
+    monthLabels: string[];
+    useSessions: boolean;
+    activeMax: number;
+    color: string;
+    onHoverCell: (cell: HeatDay, colIdx: number) => void;
+    onLeaveCell: () => void;
+}>(({ weeks, monthLabels, useSessions, activeMax, color, onHoverCell, onLeaveCell }) => (
+    <div
+        className="flex-1 w-full"
+        style={{
+            display: 'grid',
+            gridTemplateColumns: `repeat(${weeks.length + 1}, minmax(0, 1fr))`,
+            gap: '3px',
+        }}
+    >
+        {/* Leading label track shares the grid so weekday rows stay aligned at any cell size */}
+        <div className="flex flex-col gap-[3px] select-none" aria-hidden="true">
+            <div className="h-3 shrink-0" />
+            {['Mon', '', 'Wed', '', 'Fri', '', ''].map((label, index) => (
+                <div
+                    key={label || `weekday-${index}`}
+                    className="w-full aspect-square flex items-center justify-end pr-0.5 text-[8px] font-mono text-base-content/50 leading-none"
+                >
+                    {label}
+                </div>
+            ))}
+        </div>
+        {weeks.map((week, wi) => {
+            const firstDay = week[0];
+            return (
+                <div
+                    key={firstDay?.date ?? `week-${wi}`}
+                    className="flex flex-col gap-[3px]"
+                    data-testid="heatmap-week"
+                >
+                    <div className="h-3 text-[9px] leading-3 text-base-content/50 truncate font-mono">
+                        {monthLabels[wi] ?? ''}
+                    </div>
+                    <div className="flex flex-col gap-[3px]">
+                        {week.map((cell) => {
+                            const lvl = heatLevel(useSessions ? cell.sessions : cell.tokens, activeMax);
+                            return (
+                                <button
+                                    type="button"
+                                    key={cell.date}
+                                    className="w-full aspect-square rounded-[2px] p-0 border-0 transition-transform hover:scale-125 focus:scale-125 focus:outline-hidden cursor-pointer"
+                                    style={
+                                        lvl === 0
+                                            ? { backgroundColor: 'currentColor', opacity: 0.08 }
+                                            : {
+                                                  backgroundColor: color,
+                                                  opacity: HEAT_LEVEL_OPACITY[lvl],
+                                              }
+                                    }
+                                    onMouseEnter={() => onHoverCell(cell, wi)}
+                                    onFocus={() => onHoverCell(cell, wi)}
+                                    onBlur={onLeaveCell}
+                                    title={`${cell.date}: ${fmtTok(cell.tokens)} tokens (${cell.sessions} sessions)`}
+                                >
+                                    <span className="sr-only">
+                                        {`${cell.date}: ${fmtTok(cell.tokens)} tokens, ${cell.sessions} sessions`}
+                                    </span>
+                                </button>
+                            );
+                        })}
+                    </div>
+                </div>
+            );
+        })}
+    </div>
+));
+
 export const HeatmapGrid: React.FC<{
     days: Array<{ date: string; tokens: number; sessions: number }>;
     color?: string;
@@ -825,7 +1002,7 @@ export const HeatmapGrid: React.FC<{
         colIdx: number;
     } | null>(null);
 
-    const { useSessions, activeMax, weeks } = useMemo(() => {
+    const { useSessions, activeMax, weeks, monthLabels } = useMemo(() => {
         const tokenMax = maxDailyTokens ?? maxDailyValue(days, 'tokens');
         const uSessions = tokenMax <= 0 && maxDailyValue(days, 'sessions') > 0;
         const actMax = uSessions ? maxDailyValue(days, 'sessions') : tokenMax;
@@ -833,28 +1010,33 @@ export const HeatmapGrid: React.FC<{
         const sorted = [...days].sort((a, b) => a.date.localeCompare(b.date));
         const wks: HeatDay[][] = [];
         for (let i = 0; i < sorted.length; i += 7) wks.push(sorted.slice(i, i + 7));
-        return { useSessions: uSessions, activeMax: actMax, weeks: wks };
+        const labels = wks.map((week, wi) => {
+            const firstReal = week[0];
+            if (!firstReal) return '';
+            const prevFirst = wi > 0 ? wks[wi - 1]?.[0] : undefined;
+            if (prevFirst && prevFirst.date.slice(0, 7) === firstReal.date.slice(0, 7)) return '';
+            return new Date(`${firstReal.date}T00:00:00Z`).toLocaleString('en-US', {
+                month: 'short',
+                timeZone: 'UTC',
+            });
+        });
+        return { useSessions: uSessions, activeMax: actMax, weeks: wks, monthLabels: labels };
     }, [days, maxDailyTokens]);
 
-    const monthLabel = (wi: number): string => {
-        const firstReal = weeks[wi]?.[0];
-        if (!firstReal) return '';
-        const month = new Date(`${firstReal.date}T00:00:00Z`).toLocaleString('en-US', {
-            month: 'short',
-            timeZone: 'UTC',
-        });
-        if (wi === 0) return month;
-        const prevFirst = weeks[wi - 1]?.[0];
-        if (!prevFirst) return month;
-        return prevFirst.date.slice(0, 7) === firstReal.date.slice(0, 7) ? '' : month;
-    };
+    const handleHoverCell = useCallback((cell: HeatDay, colIdx: number) => {
+        setHoveredCell({ ...cell, colIdx });
+    }, []);
+
+    const handleLeaveCell = useCallback(() => {
+        setHoveredCell(null);
+    }, []);
 
     return (
         <section
             className="relative flex flex-col gap-1.5 w-full"
             data-testid="heatmap-calendar"
             aria-label="Daily activity heatmap"
-            onMouseLeave={() => setHoveredCell(null)}
+            onMouseLeave={handleLeaveCell}
         >
             {/* Interactive Hover Tooltip */}
             {hoveredCell && (
@@ -877,69 +1059,15 @@ export const HeatmapGrid: React.FC<{
                 </div>
             )}
 
-            <div
-                className="flex-1 w-full"
-                style={{
-                    display: 'grid',
-                    gridTemplateColumns: `repeat(${weeks.length + 1}, minmax(0, 1fr))`,
-                    gap: '3px',
-                }}
-            >
-                {/* Leading label track shares the grid so weekday rows stay aligned at any cell size */}
-                <div className="flex flex-col gap-[3px] select-none" aria-hidden="true">
-                    <div className="h-3 shrink-0" />
-                    {['Mon', '', 'Wed', '', 'Fri', '', ''].map((label, index) => (
-                        <div
-                            key={label || `weekday-${index}`}
-                            className="w-full aspect-square flex items-center justify-end pr-0.5 text-[8px] font-mono text-base-content/50 leading-none"
-                        >
-                            {label}
-                        </div>
-                    ))}
-                </div>
-                {weeks.map((week, wi) => {
-                    const firstDay = week[0];
-                    return (
-                        <div
-                            key={firstDay?.date ?? `week-${wi}`}
-                            className="flex flex-col gap-[3px]"
-                            data-testid="heatmap-week"
-                        >
-                            <div className="h-3 text-[9px] leading-3 text-base-content/50 truncate font-mono">
-                                {monthLabel(wi)}
-                            </div>
-                            <div className="flex flex-col gap-[3px]">
-                                {week.map((cell) => {
-                                    const lvl = heatLevel(useSessions ? cell.sessions : cell.tokens, activeMax);
-                                    return (
-                                        <button
-                                            type="button"
-                                            key={cell.date}
-                                            className="w-full aspect-square rounded-[2px] p-0 border-0 transition-transform hover:scale-125 focus:scale-125 focus:outline-hidden cursor-pointer"
-                                            style={
-                                                lvl === 0
-                                                    ? { backgroundColor: 'currentColor', opacity: 0.08 }
-                                                    : {
-                                                          backgroundColor: color,
-                                                          opacity: HEAT_LEVEL_OPACITY[lvl],
-                                                      }
-                                            }
-                                            onMouseEnter={() => setHoveredCell({ ...cell, colIdx: wi })}
-                                            onFocus={() => setHoveredCell({ ...cell, colIdx: wi })}
-                                            onBlur={() => setHoveredCell(null)}
-                                            title={`${cell.date}: ${fmtTok(cell.tokens)} tokens (${cell.sessions} sessions)`}
-                                        >
-                                            <span className="sr-only">
-                                                {`${cell.date}: ${fmtTok(cell.tokens)} tokens, ${cell.sessions} sessions`}
-                                            </span>
-                                        </button>
-                                    );
-                                })}
-                            </div>
-                        </div>
-                    );
-                })}
-            </div>
+            <HeatmapWeeksGrid
+                weeks={weeks}
+                monthLabels={monthLabels}
+                useSessions={useSessions}
+                activeMax={activeMax}
+                color={color}
+                onHoverCell={handleHoverCell}
+                onLeaveCell={handleLeaveCell}
+            />
             <div className="flex items-center justify-end gap-1.5 pt-0.5">
                 <div className="flex items-center gap-1 text-[9px] font-mono text-base-content/50">
                     <span>Less</span>

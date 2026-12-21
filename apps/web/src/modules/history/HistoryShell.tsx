@@ -9,10 +9,11 @@ import type {
     HistoryToolStatusFilter,
 } from '@gobing-ai/spur-contracts';
 import type React from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import ModuleIcon from '../../components/ModuleIcon';
 import { ModuleHeader, ModuleShell, ModuleTabs } from '../../components/module-kit';
 import { api } from '../../lib/rpc-client';
+import { isBucketAllowedForRange } from './charts';
 import type { HistoryFilterOption } from './HistoryFilters';
 import HistoryFilters from './HistoryFilters';
 import InsightsTab from './InsightsTab';
@@ -99,7 +100,6 @@ export const HistoryShell: React.FC = () => {
 
     // 100-row start-desc roster powering Timeline / Tool Using Previous/Next traversal.
     const [timelineRoster, setTimelineRoster] = useState<TimelineRosterEntry[]>([]);
-    const [rosterLoading, setRosterLoading] = useState<boolean>(false);
 
     // Per-dataset request states so badges and tabs report honest status.
     const [summaryLoading, setSummaryLoading] = useState<boolean>(true);
@@ -115,14 +115,46 @@ export const HistoryShell: React.FC = () => {
     const [toolSequenceLoading, setToolSequenceLoading] = useState<boolean>(false);
     const [toolSequenceError, setToolSequenceError] = useState<string | null>(null);
 
-    // Filter-coupled Summary + Insights load (badges/livechip stay available on every tab).
+    // Insights do not depend on bucket or dimension — changing either must not refetch Insights.
+    const insightsFilter = useMemo<HistoryFilter>(
+        () => ({
+            range: filter.range,
+            from: filter.from,
+            to: filter.to,
+            sources: filter.sources,
+            models: filter.models,
+            tools: filter.tools,
+            skills: filter.skills,
+        }),
+        [filter.range, filter.from, filter.to, filter.sources, filter.models, filter.tools, filter.skills],
+    );
+
+    const handleFilterChange = useCallback((next: HistoryFilter) => {
+        const range = next.range ?? '4h';
+        if (next.bucket && !isBucketAllowedForRange(next.bucket, range)) {
+            setFilter({ ...next, bucket: 'auto' });
+            return;
+        }
+        setFilter(next);
+    }, []);
+
+    const handleDimensionChange = useCallback((dimension: NonNullable<HistoryFilter['dimension']>) => {
+        setFilter((current) => ({ ...current, dimension }));
+    }, []);
+
+    const handleBucketChange = useCallback((bucket: NonNullable<HistoryFilter['bucket']>) => {
+        setFilter((current) => ({
+            ...current,
+            bucket: isBucketAllowedForRange(bucket, current.range ?? '4h') ? bucket : 'auto',
+        }));
+    }, []);
+
+    // Filter-coupled Summary load (badges stay available on every tab).
     useEffect(() => {
         let mounted = true;
         const controller = new AbortController();
         setSummaryLoading(true);
         setSummaryError(null);
-        setInsightsLoading(true);
-        setInsightsError(null);
 
         api.history
             .getSummary(filter, { signal: controller.signal })
@@ -145,8 +177,21 @@ export const HistoryShell: React.FC = () => {
                 }
             });
 
+        return () => {
+            mounted = false;
+            controller.abort();
+        };
+    }, [filter]);
+
+    // Insights load decoupled from bucket/dimension changes.
+    useEffect(() => {
+        let mounted = true;
+        const controller = new AbortController();
+        setInsightsLoading(true);
+        setInsightsError(null);
+
         api.history
-            .getInsights(filter, { signal: controller.signal })
+            .getInsights(insightsFilter, { signal: controller.signal })
             .then((res) => {
                 if (!mounted) return;
                 if (res?.data) {
@@ -170,7 +215,7 @@ export const HistoryShell: React.FC = () => {
             mounted = false;
             controller.abort();
         };
-    }, [filter]);
+    }, [insightsFilter]);
 
     // One all-time Sources load: registry cards, heatmap data, and the header livechip.
     useEffect(() => {
@@ -203,17 +248,20 @@ export const HistoryShell: React.FC = () => {
     useEffect(() => {
         if (activeTab !== 'timeline' && activeTab !== 'tool-using') return;
         let mounted = true;
-        setRosterLoading(true);
+        const controller = new AbortController();
         (async () => {
             try {
-                const res = await api.history.getSessions({
-                    filter,
-                    page: 1,
-                    pageSize: 100,
-                    sortBy: 'start',
-                    sortDir: 'desc',
-                });
-                if (!mounted) return;
+                const res = await api.history.getSessions(
+                    {
+                        filter,
+                        page: 1,
+                        pageSize: 100,
+                        sortBy: 'start',
+                        sortDir: 'desc',
+                    },
+                    { signal: controller.signal },
+                );
+                if (!mounted || controller.signal.aborted) return;
                 const items = (res?.data?.items ?? []).map((s) => ({
                     id: s.id,
                     source: s.source,
@@ -223,102 +271,105 @@ export const HistoryShell: React.FC = () => {
                 }));
                 setTimelineRoster(items);
                 const firstItem = items[0];
-                if (firstItem && !selectedSession) {
-                    setSelectedSession({ source: firstItem.source, id: firstItem.id });
+                if (firstItem) {
+                    setSelectedSession((prev) => prev ?? { source: firstItem.source, id: firstItem.id });
                 }
             } catch {
-                if (mounted) setTimelineRoster([]);
-            } finally {
-                if (mounted) setRosterLoading(false);
+                if (mounted && !controller.signal.aborted) setTimelineRoster([]);
             }
         })();
         return () => {
             mounted = false;
+            controller.abort();
         };
-    }, [activeTab, filter, selectedSession]);
+    }, [activeTab, filter]);
 
     // Sessions tab rows follow pagination/sort state.
     useEffect(() => {
         if (activeTab !== 'sessions') return;
         let mounted = true;
+        const controller = new AbortController();
         setSessionsLoading(true);
         setSessionsError(null);
         (async () => {
             try {
-                const res = await api.history.getSessions({
-                    filter,
-                    page: sessionsPage,
-                    pageSize: 20,
-                    sortBy: sessionsSortBy,
-                    sortDir: sessionsSortDir,
-                });
-                if (!mounted) return;
+                const res = await api.history.getSessions(
+                    {
+                        filter,
+                        page: sessionsPage,
+                        pageSize: 20,
+                        sortBy: sessionsSortBy,
+                        sortDir: sessionsSortDir,
+                    },
+                    { signal: controller.signal },
+                );
+                if (!mounted || controller.signal.aborted) return;
                 if (res?.data) {
                     setSessionsData(res.data);
                 } else {
                     setSessionsError('Failed to load sessions');
                 }
             } catch (err) {
-                if (mounted) setSessionsError(errorMessage(err));
+                if (mounted && !controller.signal.aborted) setSessionsError(errorMessage(err));
             } finally {
-                if (mounted) setSessionsLoading(false);
+                if (mounted && !controller.signal.aborted) setSessionsLoading(false);
             }
         })();
         return () => {
             mounted = false;
+            controller.abort();
         };
     }, [activeTab, filter, sessionsPage, sessionsSortBy, sessionsSortDir]);
 
     // Timeline query follows mode and selected session.
     useEffect(() => {
         if (activeTab !== 'timeline') return;
-
-        if (timelineMode === 'session') {
-            if (!selectedSession) {
-                const firstRoster = timelineRoster[0];
-                if (!rosterLoading && firstRoster) {
-                    setSelectedSession({ source: firstRoster.source, id: firstRoster.id });
-                }
-                return;
-            }
-        }
+        if (timelineMode === 'session' && !selectedSession) return;
 
         let mounted = true;
+        const controller = new AbortController();
         setTimelineLoading(true);
         setTimelineError(null);
         (async () => {
             try {
                 const res =
                     timelineMode === 'session' && selectedSession
-                        ? await api.history.getTimeline({
-                              mode: 'session',
-                              source: selectedSession.source,
-                              sessionId: selectedSession.id,
-                          })
-                        : await api.history.getTimeline({
-                              mode: 'consolidated',
-                              filter,
-                              ...(timelineCorrelationScope.taskWbs
-                                  ? { taskWbs: timelineCorrelationScope.taskWbs }
-                                  : {}),
-                              ...(timelineCorrelationScope.runId ? { runId: timelineCorrelationScope.runId } : {}),
-                          });
-                if (!mounted) return;
+                        ? await api.history.getTimeline(
+                              {
+                                  mode: 'session',
+                                  source: selectedSession.source,
+                                  sessionId: selectedSession.id,
+                              },
+                              { signal: controller.signal },
+                          )
+                        : await api.history.getTimeline(
+                              {
+                                  mode: 'consolidated',
+                                  filter,
+                                  ...(timelineCorrelationScope.taskWbs
+                                      ? { taskWbs: timelineCorrelationScope.taskWbs }
+                                      : {}),
+                                  ...(timelineCorrelationScope.runId ? { runId: timelineCorrelationScope.runId } : {}),
+                              },
+                              { signal: controller.signal },
+                          );
+                if (!mounted || controller.signal.aborted) return;
                 if (res?.data) {
                     setTimelineData(res.data);
                 } else {
                     setTimelineError('Failed to load timeline');
                 }
             } catch (err) {
-                if (mounted) setTimelineError(errorMessage(err));
+                if (mounted && !controller.signal.aborted) setTimelineError(errorMessage(err));
             } finally {
-                if (mounted) setTimelineLoading(false);
+                if (mounted && !controller.signal.aborted) setTimelineLoading(false);
             }
         })();
         return () => {
             mounted = false;
+            controller.abort();
         };
-    }, [activeTab, timelineMode, selectedSession, filter, rosterLoading, timelineRoster, timelineCorrelationScope]);
+    }, [activeTab, timelineMode, selectedSession, filter, timelineCorrelationScope]);
 
     // 250ms search debounce for tool using tab.
     useEffect(() => {
@@ -331,18 +382,10 @@ export const HistoryShell: React.FC = () => {
     // Tool sequence query follows mode, selected session, and active filters.
     useEffect(() => {
         if (activeTab !== 'tool-using') return;
-
-        if (toolMode === 'session') {
-            if (!selectedSession) {
-                const firstRoster = timelineRoster[0];
-                if (!rosterLoading && firstRoster) {
-                    setSelectedSession({ source: firstRoster.source, id: firstRoster.id });
-                }
-                return;
-            }
-        }
+        if (toolMode === 'session' && !selectedSession) return;
 
         let mounted = true;
+        const controller = new AbortController();
         setToolSequenceLoading(true);
         setToolSequenceError(null);
         (async () => {
@@ -364,57 +407,51 @@ export const HistoryShell: React.FC = () => {
                               status: toolStatusFilter,
                               search: toolSearchDebounced || undefined,
                           };
-                const res = await api.history.getToolSequence(input);
-                if (!mounted) return;
+                const res = await api.history.getToolSequence(input, { signal: controller.signal });
+                if (!mounted || controller.signal.aborted) return;
                 if (res?.data) {
                     setToolSequenceData(res.data);
                 } else {
                     setToolSequenceError('Failed to load tool sequence');
                 }
             } catch (err) {
-                if (mounted) setToolSequenceError(errorMessage(err));
+                if (mounted && !controller.signal.aborted) setToolSequenceError(errorMessage(err));
             } finally {
-                if (mounted) setToolSequenceLoading(false);
+                if (mounted && !controller.signal.aborted) setToolSequenceLoading(false);
             }
         })();
         return () => {
             mounted = false;
+            controller.abort();
         };
-    }, [
-        activeTab,
-        toolMode,
-        selectedSession,
-        filter,
-        toolNameFilter,
-        toolStatusFilter,
-        toolSearchDebounced,
-        rosterLoading,
-        timelineRoster,
-    ]);
+    }, [activeTab, toolMode, selectedSession, filter, toolNameFilter, toolStatusFilter, toolSearchDebounced]);
 
-    const selectTimelineSession = (source: string, id: string) => {
+    const selectTimelineSession = useCallback((source: string, id: string) => {
         setSelectedSession({ source, id });
         setTimelineMode('session');
         setActiveTab('timeline');
-    };
+    }, []);
 
-    const selectToolSession = (source: string, id: string) => {
+    const selectToolSession = useCallback((source: string, id: string) => {
         setSelectedSession({ source, id });
         setToolMode('session');
-    };
+    }, []);
 
-    const handleSelectSessionFromList = (sessionId: string, source?: string) => {
-        const found = source
-            ? { source, id: sessionId }
-            : (sessionsData?.items.find((session) => session.id === sessionId) ??
-              timelineRoster.find((session) => session.id === sessionId));
-        if (found) selectTimelineSession(found.source, found.id);
-    };
+    const handleSelectSessionFromList = useCallback(
+        (sessionId: string, source?: string) => {
+            const found = source
+                ? { source, id: sessionId }
+                : (sessionsData?.items.find((session) => session.id === sessionId) ??
+                  timelineRoster.find((session) => session.id === sessionId));
+            if (found) selectTimelineSession(found.source, found.id);
+        },
+        [sessionsData?.items, timelineRoster, selectTimelineSession],
+    );
 
-    const handleTriggerImport = async (mode: 'full' | 'incremental') => {
+    const handleTriggerImport = useCallback(async (mode: 'full' | 'incremental') => {
         const response = await api.history.triggerImport({ mode });
         return response.data;
-    };
+    }, []);
 
     const sessionsBadge = summaryError
         ? '—'
@@ -436,16 +473,18 @@ export const HistoryShell: React.FC = () => {
         : sourcesLoading || sourcesData === undefined
           ? '…'
           : String(sourcesData.agents.length);
-    const badgeFor: Record<string, string | null> = {
-        summary: null,
-        timeline: null,
-        'tool-using': toolUsingBadge,
-        sessions: sessionsBadge,
-        insights: insightsBadge,
-        sources: sourcesBadge,
-    };
     // The kit strip renders the badge; the tab list stays the single source of ids and labels.
-    const tabsWithBadges = HISTORY_TABS.map((tab) => ({ ...tab, badge: badgeFor[tab.id] ?? null }));
+    const tabsWithBadges = useMemo(() => {
+        const badgeFor: Record<string, string | null> = {
+            summary: null,
+            timeline: null,
+            'tool-using': toolUsingBadge,
+            sessions: sessionsBadge,
+            insights: insightsBadge,
+            sources: sourcesBadge,
+        };
+        return HISTORY_TABS.map((tab) => ({ ...tab, badge: badgeFor[tab.id] ?? null }));
+    }, [toolUsingBadge, sessionsBadge, insightsBadge, sourcesBadge]);
 
     const lastImportChip = sourcesError
         ? '—'
@@ -554,7 +593,7 @@ export const HistoryShell: React.FC = () => {
             {activeTab !== 'sources' && (
                 <HistoryFilters
                     filter={filter}
-                    onChange={setFilter}
+                    onChange={handleFilterChange}
                     sourceOptions={sourceOptions}
                     modelOptions={modelOptions}
                     toolOptions={toolOptions}
@@ -575,10 +614,11 @@ export const HistoryShell: React.FC = () => {
                         data={summaryData}
                         loading={summaryLoading}
                         error={summaryError}
+                        range={filter.range}
                         dimension={filter.dimension ?? 'model'}
-                        onDimensionChange={(dimension) => setFilter((current) => ({ ...current, dimension }))}
+                        onDimensionChange={handleDimensionChange}
                         bucket={filter.bucket ?? 'auto'}
-                        onBucketChange={(bucket) => setFilter((current) => ({ ...current, bucket }))}
+                        onBucketChange={handleBucketChange}
                         loopSummary={loopSummary}
                     />
                 )}

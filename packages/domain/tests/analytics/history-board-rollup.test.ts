@@ -12,6 +12,7 @@ import {
     historyBoardKpiTrendFromRollup,
     historyBoardLoopsFromRollup,
     historyBoardModelComparisonFromRollup,
+    historyBoardPreviousKpisFromRollup,
     historyBoardRankedStepsFromRollup,
     historyBoardRollupsFresh,
     historyBoardSessionsFromRollup,
@@ -1237,6 +1238,62 @@ describe('historyBoardKpiTrendFromRollup', () => {
                 toolCalls: 0,
             },
         ]);
+    });
+
+    test('historyBoardPreviousKpisFromRollup matches historyBoardSummaryFromRollup KPI totals', async () => {
+        const db = await setup();
+        await insertMessage(db, {
+            recordHash: 'pk-m1',
+            sessionId: 'pk-s1',
+            seq: 1,
+            ts: '2026-06-01T10:00:00Z',
+            model: 'gpt-5',
+            input: 100,
+            output: 50,
+            cacheRead: 300,
+        });
+        await insertToolCall(db, {
+            recordHash: 'pk-t1',
+            messageHash: 'pk-m1',
+            sessionId: 'pk-s1',
+            seq: 1,
+            toolName: 'Read',
+            status: 'ok',
+        });
+        await db.run(
+            `INSERT INTO history_message (record_hash, source, source_file, source_line, session_id, seq,
+                 role, record_type, disposition, ts, model, input_tokens, cache_read_tokens, output_tokens,
+                 cost_usd, provenance, run_id, task_wbs, duration_ms, request_id, imported_at)
+             VALUES ('pk-m2', 'codex', 'test.jsonl', 1, 'pk-s2', 1, 'assistant', 'message', 'conversation',
+                 '2026-06-01T11:00:00Z', 'claude-sonnet-4', 40, 60, 20, NULL, 'agent', NULL, NULL, NULL, NULL,
+                 '2026-06-01T00:00:00Z')`,
+        );
+        await db.run(
+            `INSERT INTO history_tool_call (record_hash, message_hash, source, source_file, source_line,
+                 session_id, seq, tool_name, args_raw, status, duration_ms, imported_at)
+             VALUES ('pk-t2', 'pk-m2', 'codex', 'test.jsonl', 1, 'pk-s2', 1, 'Bash', NULL, 'error', NULL,
+                 '2026-06-01T00:00:00Z')`,
+        );
+        await replaceHistoryBoardRollups(db, { ...EMPTY_SEED, historyVersion: 'v2:pk-test' });
+
+        for (const sel of [
+            ALL,
+            { ...ALL, since: '2026-06-01T00:00:00Z', until: '2026-06-01T23:59:59Z' },
+            { ...ALL, sources: ['claude'] },
+            { ...ALL, models: ['claude-sonnet-4'] },
+            { ...ALL, tools: ['Read'] },
+        ]) {
+            const full = await historyBoardSummaryFromRollup(db, sel, '1d', 'model');
+            const scalar = await historyBoardPreviousKpisFromRollup(db, sel);
+            expect(scalar).toEqual({
+                freshInputTokens: full.models.reduce((s, r) => s + r.freshInputTokens, 0),
+                cacheReadTokens: full.models.reduce((s, r) => s + r.cacheReadTokens, 0),
+                outputTokens: full.models.reduce((s, r) => s + r.outputTokens, 0),
+                sessions: full.sessions,
+                toolCalls: full.toolCalls,
+                toolErrors: full.toolErrors,
+            });
+        }
     });
 
     test('tool name is recovered from args_raw / call_id when blank, and unresolved tools are accepted as unknown', async () => {

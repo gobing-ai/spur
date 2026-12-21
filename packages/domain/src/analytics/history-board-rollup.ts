@@ -1343,11 +1343,11 @@ export async function historyBoardKpiTrendFromRollup(
     sel: ArtifactSelector,
 ): Promise<HistoryBoardKpiTrendRow[]> {
     const table = filteredTokenTable(sel);
+    const hasToolOrSkillFilter = (sel.tools?.length ?? 0) > 0 || (sel.skills?.length ?? 0) > 0;
     const tokens = buildRollupWhere(sel, 'r', {
         timestamp: 'bucket_start',
         toolFields: table === 'history_board_tool_5m',
     });
-    const calls = buildRollupWhere(sel, 't', { timestamp: 'bucket_start', toolFields: true });
     const isTool = table === 'history_board_tool_5m';
     const tokenCols = isTool
         ? `SUM(r.fresh_input_tokens_alloc) AS freshInputTokens,
@@ -1356,6 +1356,37 @@ export async function historyBoardKpiTrendFromRollup(
         : `SUM(r.fresh_input_tokens) AS freshInputTokens,
            SUM(r.cache_read_tokens) AS cacheReadTokens,
            SUM(r.output_tokens) AS outputTokens`;
+    const hasSourceFilter = (sel.sources?.length ?? 0) > 0;
+    const hasModelFilter = (sel.models?.length ?? 0) > 0;
+    const useTool5mForCalls = hasToolOrSkillFilter || (hasSourceFilter && hasModelFilter);
+    const callQuery = useTool5mForCalls
+        ? (() => {
+              const calls = buildRollupWhere(sel, 't', { timestamp: 'bucket_start', toolFields: true });
+              return db.queryAll<{ day: string; toolCalls: number }>(
+                  `SELECT SUBSTR(t.bucket_start, 1, 10) AS day, SUM(t.calls) AS toolCalls
+                   FROM history_board_tool_5m t ${calls.where}
+                   GROUP BY day ORDER BY day ASC`,
+                  ...calls.params,
+              );
+          })()
+        : (() => {
+              const martDim = hasSourceFilter ? 'source' : 'model';
+              const dimKeys = hasSourceFilter ? (sel.sources ?? []) : (sel.models ?? []);
+              const timeSpec = buildTimeRangeClauses(sel, { column: 'd.day', grain: 'day' });
+              const clauses = ['d.dimension = ?', ...timeSpec.clauses];
+              const params: unknown[] = [martDim, ...timeSpec.params];
+              if (dimKeys.length > 0) {
+                  clauses.push(`d.dimension_key IN (${dimKeys.map(() => '?').join(', ')})`);
+                  params.push(...dimKeys);
+              }
+              return db.queryAll<{ day: string; toolCalls: number }>(
+                  `SELECT d.day AS day, SUM(d.tool_calls) AS toolCalls
+                   FROM history_board_dimension_daily d
+                   WHERE ${clauses.join(' AND ')}
+                   GROUP BY d.day ORDER BY d.day ASC`,
+                  ...params,
+              );
+          })();
     const [tokenRows, callRows] = await Promise.all([
         db.queryAll<{
             day: string;
@@ -1371,12 +1402,7 @@ export async function historyBoardKpiTrendFromRollup(
              GROUP BY day ORDER BY day ASC`,
             ...tokens.params,
         ),
-        db.queryAll<{ day: string; toolCalls: number }>(
-            `SELECT SUBSTR(t.bucket_start, 1, 10) AS day, SUM(t.calls) AS toolCalls
-             FROM history_board_tool_5m t ${calls.where}
-             GROUP BY day ORDER BY day ASC`,
-            ...calls.params,
-        ),
+        callQuery,
     ]);
     const byDay = new Map<string, HistoryBoardKpiTrendRow>();
     for (const row of tokenRows) {
@@ -1398,6 +1424,75 @@ export async function historyBoardKpiTrendFromRollup(
         }
     }
     return Array.from(byDay.values()).sort((a, b) => a.day.localeCompare(b.day));
+}
+
+/** Scalar KPI totals from materialized rollups — used for previous-window baselines. */
+export interface HistoryBoardPreviousKpisRow {
+    freshInputTokens: number;
+    cacheReadTokens: number;
+    outputTokens: number;
+    sessions: number;
+    toolCalls: number;
+    toolErrors: number;
+}
+
+/**
+ * Compute scalar KPI totals for a comparison window using only 3 lightweight queries
+ * instead of building the full 7-query Summary rollup (which discarded 5 results).
+ */
+export async function historyBoardPreviousKpisFromRollup(
+    db: DbAdapter,
+    sel: ArtifactSelector,
+): Promise<HistoryBoardPreviousKpisRow> {
+    const hasToolOrSkillFilter = (sel.tools?.length ?? 0) > 0 || (sel.skills?.length ?? 0) > 0;
+    const aggregateTable = hasToolOrSkillFilter ? 'history_board_tool_5m' : 'history_daily_stats';
+    const aggregateWhere = buildRollupWhere(sel, 'r', {
+        timestamp: hasToolOrSkillFilter ? 'bucket_start' : 'day',
+        dateOnly: !hasToolOrSkillFilter,
+        toolFields: hasToolOrSkillFilter,
+    });
+    const tokenSelect = hasToolOrSkillFilter
+        ? `COALESCE(SUM(r.fresh_input_tokens_alloc), 0) AS freshInputTokens,
+           COALESCE(SUM(r.cache_read_tokens_alloc), 0) AS cacheReadTokens,
+           COALESCE(SUM(r.output_tokens_alloc), 0) AS outputTokens`
+        : `COALESCE(SUM(r.fresh_input_tokens), 0) AS freshInputTokens,
+           COALESCE(SUM(r.cache_read_tokens), 0) AS cacheReadTokens,
+           COALESCE(SUM(r.output_tokens), 0) AS outputTokens`;
+    const sessionWhere = buildSessionWhere(sel);
+    const allTimeTools =
+        sel.since === null &&
+        sel.until === null &&
+        (sel.sources?.length ?? 0) === 0 &&
+        (sel.models?.length ?? 0) === 0 &&
+        !hasToolOrSkillFilter;
+    const toolTable = allTimeTools ? 'history_board_tool_stats' : 'history_board_tool_5m';
+    const toolFilter = allTimeTools
+        ? { where: '', params: [] }
+        : buildRollupWhere(sel, 'r', { timestamp: 'bucket_start', toolFields: true });
+
+    const [tokenRow, sessionRow, toolRow] = await Promise.all([
+        db.queryFirst<{ freshInputTokens: number; cacheReadTokens: number; outputTokens: number }>(
+            `SELECT ${tokenSelect} FROM ${aggregateTable} r ${aggregateWhere.where}`,
+            ...aggregateWhere.params,
+        ),
+        db.queryFirst<{ sessions: number }>(
+            `SELECT COUNT(*) AS sessions FROM history_board_session_stats s ${sessionWhere.where}`,
+            ...sessionWhere.params,
+        ),
+        db.queryFirst<{ toolCalls: number; toolErrors: number }>(
+            `SELECT COALESCE(SUM(r.calls), 0) AS toolCalls, COALESCE(SUM(r.errors), 0) AS toolErrors
+             FROM ${toolTable} r ${toolFilter.where}`,
+            ...toolFilter.params,
+        ),
+    ]);
+    return {
+        freshInputTokens: tokenRow?.freshInputTokens ?? 0,
+        cacheReadTokens: tokenRow?.cacheReadTokens ?? 0,
+        outputTokens: tokenRow?.outputTokens ?? 0,
+        sessions: sessionRow?.sessions ?? 0,
+        toolCalls: toolRow?.toolCalls ?? 0,
+        toolErrors: toolRow?.toolErrors ?? 0,
+    };
 }
 
 // ---------------------------------------------------------------------------

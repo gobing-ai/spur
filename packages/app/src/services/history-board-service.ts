@@ -53,6 +53,7 @@ import {
     historyBoardKpiWindowFromMart,
     historyBoardLoopsFromRollup,
     historyBoardModelComparisonFromRollup,
+    historyBoardPreviousKpisFromRollup,
     historyBoardPreviousWindowKpiFromMart,
     historyBoardRankedStepsFromRollup,
     historyBoardRollupsFresh,
@@ -609,18 +610,25 @@ function projectSkillTimeSeries(buckets: BucketedTokenRow[]): HistoryTimeSeriesP
         });
 }
 
-/** KPIs of a rollup-shaped summary — used for the previous window baseline. */
-function projectPreviousKpis(rows: HistoryBoardSummaryRollup): HistorySummaryKpis {
-    const totalBilledTokens = rows.models.reduce((sum, row) => sum + row.freshInputTokens + row.outputTokens, 0);
-    const cacheSavedTokens = rows.models.reduce((sum, row) => sum + row.cacheReadTokens, 0);
+/** KPIs from a lightweight rollup scalar row — used for the previous window baseline. */
+function projectPreviousKpis(row: {
+    freshInputTokens: number;
+    cacheReadTokens: number;
+    outputTokens: number;
+    sessions: number;
+    toolCalls: number;
+    toolErrors: number;
+}): HistorySummaryKpis {
+    const totalBilledTokens = row.freshInputTokens + row.outputTokens;
+    const cacheSavedTokens = row.cacheReadTokens;
     const cacheDenominator = totalBilledTokens + cacheSavedTokens;
     return {
         totalBilledTokens,
         cacheSavedTokens,
         cacheSavedPercent: cacheDenominator > 0 ? Math.round((cacheSavedTokens / cacheDenominator) * 100) : 0,
-        sessionsCount: rows.sessions,
-        toolCallsCount: rows.toolCalls,
-        errorRate: rows.toolCalls > 0 ? Math.round((rows.toolErrors / rows.toolCalls) * 1000) / 10 : 0,
+        sessionsCount: row.sessions,
+        toolCallsCount: row.toolCalls,
+        errorRate: row.toolCalls > 0 ? Math.round((row.toolErrors / row.toolCalls) * 1000) / 10 : 0,
     };
 }
 
@@ -664,9 +672,9 @@ async function computeSummaryExtras(
             (async () => {
                 if (previousSel === null) return null;
                 if (exact) return await previousExactKpis(db, previousSel);
-                // Bounded previous-window KPIs: fixed daily bucket + model projection keeps the
-                // read on history_daily_stats regardless of the active (possibly sub-day) bucket.
-                return projectPreviousKpis(await historyBoardSummaryFromRollup(db, previousSel, '1d', 'model'));
+                // Bounded previous-window KPIs: 3 lightweight scalar queries instead of building
+                // the full 7-query Summary rollup and discarding 5 results.
+                return projectPreviousKpis(await historyBoardPreviousKpisFromRollup(db, previousSel));
             })(),
             (async () => {
                 if (dimension === 'model' && activeBuckets && activeBuckets.length > 0) return activeBuckets;

@@ -150,8 +150,15 @@ export async function messageRollup(
     const { where, params } = buildMessageWhere(sel);
     const wm = applyWatermarkToWhere(where, opts?.watermark);
     const dedupWhere = withStepPredicates(wm.where, MESSAGE_DEDUP);
+    const mat = wm.where !== '' ? 'MATERIALIZED ' : '';
     return db.queryAll<MessageRollupRow>(
-        `WITH selected AS (
+        `WITH scoped AS ${mat}(
+             SELECT source, session_id, model, ts, input_tokens, output_tokens, cache_read_tokens,
+                    cache_write_tokens, cost_usd, role, duration_ms, disposition
+             FROM history_message m
+             ${dedupWhere}
+         ),
+         selected AS (
              SELECT source,
                     COALESCE(
                         NULLIF(NULLIF(model, ''), 'unknown'),
@@ -162,8 +169,7 @@ export async function messageRollup(
                     ) AS model,
                     ts, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens,
                     cost_usd, role, duration_ms, disposition
-             FROM history_message m
-             ${dedupWhere}
+             FROM scoped
          )
          SELECT source, model, DATE(ts) AS day,
                 COUNT(*) AS messages,
@@ -330,6 +336,7 @@ export async function bySession(
 ): Promise<SessionRow[]> {
     const { where, params } = buildMessageWhere(sel);
     const wm = applyWatermarkToWhere(where, opts?.watermark);
+    const mat = wm.where !== '' ? 'MATERIALIZED ' : '';
     const sessionWhere =
         wm.where === ''
             ? "WHERE m.session_id NOT IN ('', 'unknown', 'session')"
@@ -351,7 +358,7 @@ export async function bySession(
         assistantDurationUnmeasured: number;
         state: 'complete' | 'in-progress';
     }>(
-        `WITH selected AS (
+        `WITH selected AS ${mat}(
              SELECT m.record_hash, m.ts, m.input_tokens, m.cache_read_tokens, m.output_tokens,
                     m.session_id, m.source, m.model, m.cost_usd, m.role, m.duration_ms,
                     m.rowid AS source_rowid, m.seq, m.disposition
@@ -546,6 +553,7 @@ export async function bySessionPage(
 ): Promise<SessionPage> {
     const { where, params } = buildMessageWhere(sel);
     const wm = applyWatermarkToWhere(where, opts?.watermark);
+    const mat = wm.where !== '' ? 'MATERIALIZED ' : '';
     const sessionWhere =
         wm.where === ''
             ? "WHERE m.session_id NOT IN ('', 'unknown', 'session')"
@@ -568,7 +576,7 @@ export async function bySessionPage(
     const tcCountsParams = needsToolSort ? [...params, ...wm.params] : [];
 
     const msgRows = await db.queryAll<SessionMessageStatRow>(
-        `WITH selected AS (
+        `WITH selected AS ${mat}(
              SELECT m.record_hash, m.ts, m.input_tokens, m.cache_read_tokens, m.output_tokens,
                     m.session_id, m.source, m.model, m.cost_usd, m.role, m.duration_ms,
                     m.rowid AS source_rowid, m.seq, m.disposition
@@ -1407,6 +1415,7 @@ export async function bucketedTokenSeries(
 ): Promise<BucketedTokenRow[]> {
     const { where, params } = buildMessageWhere(sel, 'm');
     const wm = applyWatermarkToWhere(where, opts?.watermark);
+    const mat = wm.where !== '' ? 'MATERIALIZED ' : '';
 
     const bucketExpr =
         bucket === '1d'
@@ -1420,7 +1429,7 @@ export async function bucketedTokenSeries(
         const keyExpr = dim === 'tool' ? RESOLVED_TOOL_NAME_SQL : HISTORY_SKILL_NAME_SQL;
         const outerFilter = dim === 'skill' ? "WHERE key <> '' AND key <> 'unknown'" : '';
         return db.queryAll<BucketedTokenRow>(
-            `WITH deduped AS (
+            `WITH deduped AS ${mat}(
                  SELECT m.record_hash, m.ts, m.source, m.session_id, m.seq, m.rowid, m.role,
                         m.input_tokens, m.cache_read_tokens, m.output_tokens
                  FROM history_message m
@@ -1472,7 +1481,7 @@ export async function bucketedTokenSeries(
             ? "COALESCE(NULLIF(NULLIF(m.model, ''), 'unknown'), MAX(CASE WHEN m.model IS NOT NULL AND m.model != '' AND m.model != 'unknown' THEN m.model END) OVER (PARTITION BY m.source, m.session_id), NULLIF(m.model, ''), 'unknown')"
             : 'm.source';
     return db.queryAll<BucketedTokenRow>(
-        `WITH deduped AS (
+        `WITH deduped AS ${mat}(
              SELECT m.input_tokens, m.cache_read_tokens, m.output_tokens, m.ts, m.source, m.session_id, m.model
              FROM history_message m
              ${withStepPredicates(wm.where, MESSAGE_DEDUP)}
@@ -1583,6 +1592,7 @@ async function queryTimelineEvents(
     _subParams: unknown[],
     limit: number,
     correlationMap?: Map<string, 'exact' | 'estimated'>,
+    orderBy: 'seq' | 'ts' = 'ts',
 ): Promise<TimelineQueryResult> {
     const fetchLimit = limit + 1;
     const mainCondition = whereClause.startsWith('WHERE ') ? whereClause.slice(6) : whereClause;
@@ -1612,6 +1622,8 @@ async function queryTimelineEvents(
         messagePayload: string | null;
         messageRowId: number;
     }
+    const orderClause =
+        orderBy === 'seq' ? 'ORDER BY m.seq DESC, m.rowid DESC' : 'ORDER BY m.ts DESC NULLS LAST, m.rowid DESC';
     const msgRows = await db.queryAll<MessageOnlyRow>(
         `SELECT m.record_hash AS messageHash, m.seq AS messageSeq,
                 COALESCE(m.turn_index, m.seq) AS turnIndex,
@@ -1622,15 +1634,15 @@ async function queryTimelineEvents(
                 m.content_text AS messagePayload, m.rowid AS messageRowId
          FROM history_message m
          ${fullWhere}
-         ORDER BY m.ts DESC NULLS LAST, m.rowid DESC
+         ${orderClause}
          LIMIT ?`,
         ...params,
         fetchLimit,
     );
 
     // ── Step 2: Batch-fetch tool calls for the N selected message hashes.
-    // idx_history_tool_call_message_hash makes this a fast indexed scan over only the
-    // relevant rows instead of a full-table join pre-LIMIT.
+    // idx_history_tool_call_message_hash makes this a fast indexed scan without a redundant
+    // join back to history_message; chunking stays safely under SQLite's bind-variable cap.
     interface TcRow {
         messageHash: string;
         toolName: string;
@@ -1642,24 +1654,24 @@ async function queryTimelineEvents(
         toolErrorText: string | null;
         toolSeq: number;
     }
+    const msgTsByHash = new Map(msgRows.map((r) => [r.messageHash, r.messageTs]));
     const msgHashes = msgRows.map((r) => r.messageHash);
-    // Sliced fetchLimit rows max — IN list stays bounded.
     const tcMap = new Map<string, TcRow[]>(); // messageHash → tool calls
-    if (msgHashes.length > 0) {
-        const inPlaceholders = msgHashes.map(() => '?').join(', ');
+    for (let i = 0; i < msgHashes.length; i += SQL_IN_CHUNK_SIZE) {
+        const chunk = msgHashes.slice(i, i + SQL_IN_CHUNK_SIZE);
+        const inPlaceholders = chunk.map(() => '?').join(', ');
         const tcRows = await db.queryAll<TcRow>(
             `SELECT tc.message_hash AS messageHash,
-                    tc.tool_name AS toolName, COALESCE(tc.started_at, m.ts) AS toolTs,
+                    tc.tool_name AS toolName, tc.started_at AS toolTs,
                     tc.duration_ms AS toolDurationMs, tc.status AS toolStatus,
                     tc.args_raw AS toolArgsRaw, tc.args_digest AS toolArgsDigest, tc.error_text AS toolErrorText,
                     COALESCE(tc.seq, 0) AS toolSeq
              FROM history_tool_call tc
-             JOIN history_message m ON m.record_hash = tc.message_hash
              WHERE tc.message_hash IN (${inPlaceholders})
              ORDER BY tc.message_hash, COALESCE(tc.seq, 0)
              LIMIT ?`,
-            ...msgHashes,
-            fetchLimit * 50, // generous cap; bounded by IN list of N message hashes
+            ...chunk,
+            chunk.length * 50,
         );
         for (const tc of tcRows) {
             let list = tcMap.get(tc.messageHash);
@@ -1720,14 +1732,15 @@ async function queryTimelineEvents(
             previousMessage = m.messageHash;
         }
         for (const tc of tcs) {
+            const toolTs = tc.toolTs ?? msgTsByHash.get(tc.messageHash) ?? null;
             rawEvents.push({
                 sessionId: m.sessionId,
                 messageSeq: m.messageSeq,
                 turnIndex: m.turnIndex,
                 eventType: 'tool',
                 recordType: m.recordType,
-                ts: tc.toolTs,
-                tsMs: parseSortableTs(tc.toolTs),
+                ts: toolTs,
+                tsMs: parseSortableTs(toolTs),
                 role: 'tool',
                 source: m.source,
                 model: m.model,
@@ -1819,6 +1832,8 @@ export async function sessionTimeline(
         'WHERE dm.source = ? AND dm.session_id = ?',
         [source, sessionId],
         limit,
+        undefined,
+        'seq',
     );
 }
 
@@ -1866,7 +1881,16 @@ export async function consolidatedTimeline(
         }
     }
 
-    return queryTimelineEvents(db, built.where, built.params, subBuilt.where, subBuilt.params, limit, correlationMap);
+    return queryTimelineEvents(
+        db,
+        built.where,
+        built.params,
+        subBuilt.where,
+        subBuilt.params,
+        limit,
+        correlationMap,
+        'ts',
+    );
 }
 
 /**
@@ -2011,8 +2035,15 @@ export async function modelComparison(
 ): Promise<ModelComparisonRow[]> {
     const { where, params } = buildMessageWhere(sel, 'm');
     const wm = applyWatermarkToWhere(where, opts?.watermark);
+    const mat = wm.where !== '' ? 'MATERIALIZED ' : '';
     return db.queryAll<ModelComparisonRow>(
-        `WITH selected AS (
+        `WITH scoped AS ${mat}(
+             SELECT m.record_hash, m.source, m.session_id, m.model,
+                    m.role, m.duration_ms,
+                    m.input_tokens, m.cache_read_tokens, m.output_tokens
+             FROM history_message m
+             ${withStepPredicates(wm.where, MESSAGE_DEDUP)}
+         ), selected AS (
              SELECT m.record_hash,
                     COALESCE(
                         m.model,
@@ -2022,8 +2053,7 @@ export async function modelComparison(
                     ) AS model,
                     m.role, m.duration_ms,
                     m.input_tokens, m.cache_read_tokens, m.output_tokens
-             FROM history_message m
-             ${withStepPredicates(wm.where, MESSAGE_DEDUP)}
+             FROM scoped m
          ), message_stats AS (
              SELECT model,
                     AVG(CASE WHEN role = 'assistant' AND duration_ms > 0 THEN duration_ms END) AS speedMsMean,
@@ -2164,32 +2194,9 @@ export async function toolSequenceQuery(
 ): Promise<ToolSequenceQueryResult> {
     const fetchLimit = limit + 1;
 
-    // ── CTE-based query: dedup messages ONCE (bounded by time/session), join tc against the result.
-    // This avoids the NOT EXISTS correlated subquery firing once per tool_call row (was 2.4–4.7s).
-    //
-    // msg-level predicates go into the CTE; tc-level filter predicates go into the outer WHERE.
-    const msgCteParams: unknown[] = [];
-    const tcFilterParams: unknown[] = [];
-    let msgCteWhere: string;
-
-    if (scope.mode === 'session') {
-        // Constrain the message CTE to this session; same constraint on tc in the outer WHERE.
-        msgCteWhere = `WHERE m.source = ? AND m.session_id = ? AND ${MESSAGE_DEDUP}`;
-        msgCteParams.push(scope.source, scope.sessionId);
-    } else {
-        const { where: mw, params: mp } = buildMessageWhere(scope.sel, 'm');
-        const msgCondition = mw.startsWith('WHERE ') ? mw.slice(6) : mw;
-        msgCteWhere = msgCondition ? `WHERE ${msgCondition} AND ${MESSAGE_DEDUP}` : `WHERE ${MESSAGE_DEDUP}`;
-        msgCteParams.push(...mp);
-    }
-
-    // tc-level filter conditions (tool name, status, search) go into the outer WHERE.
+    // tc-level filter conditions (tool name, status, search) go into the WHERE clause.
     const tcFilterClauses: string[] = [];
-    if (scope.mode === 'session') {
-        // Keep the tc-level session constraint too so the index on (source, session_id) is hit.
-        tcFilterClauses.push('tc.source = ? AND tc.session_id = ?');
-        tcFilterParams.push(scope.source, scope.sessionId);
-    }
+    const tcFilterParams: unknown[] = [];
     if (filters.toolNames && filters.toolNames.length > 0) {
         const placeholders = filters.toolNames.map(() => '?').join(', ');
         tcFilterClauses.push(toolSelectionSql('tc', placeholders));
@@ -2208,44 +2215,81 @@ export async function toolSequenceQuery(
     }
     const tcWhere = tcFilterClauses.length > 0 ? `AND ${tcFilterClauses.join(' AND ')}` : '';
 
-    const rows = await db.queryAll<ToolSequenceRow>(
-        `WITH deduped_messages AS (
-             SELECT record_hash, session_id, source, model, input_tokens, cache_read_tokens, output_tokens, ts
+    let rows: ToolSequenceRow[];
+    if (scope.mode === 'session') {
+        // Drive from history_tool_call via idx_history_tool_call_session(source, session_id, seq)
+        // so empty-tool heavy sessions short-circuit immediately and large sessions avoid a temp sort.
+        rows = await db.queryAll<ToolSequenceRow>(
+            `SELECT tc.seq AS toolSeq,
+                    COALESCE(tc.started_at, m.ts) AS ts,
+                    tc.tool_name AS toolName,
+                    tc.effective_tool_name AS effectiveToolName,
+                    tc.status AS status,
+                    tc.duration_ms AS durationMs,
+                    tc.result_bytes AS resultBytes,
+                    tc.args_raw AS argsRaw,
+                    tc.args_digest AS argsDigest,
+                    tc.error_text AS errorText,
+                    tc.call_id AS callId,
+                    tc.message_hash AS messageHash,
+                    tc.session_id AS sessionId,
+                    tc.source AS source,
+                    m.model,
+                    0 AS links,
+                    m.input_tokens AS inputTokens,
+                    m.cache_read_tokens AS cacheReadTokens,
+                    m.output_tokens AS outputTokens
+             FROM history_tool_call tc
+             JOIN history_message m ON m.record_hash = tc.message_hash
+             WHERE tc.source = ? AND tc.session_id = ? AND ${MESSAGE_DEDUP}
+             ${tcWhere}
+             ORDER BY tc.seq ASC
+             LIMIT ?`,
+            scope.source,
+            scope.sessionId,
+            ...tcFilterParams,
+            fetchLimit,
+        );
+    } else {
+        // Stream directly off idx_history_message_ts DESC with no WITH CTE or temp B-tree sort;
+        // stops as soon as `fetchLimit` tool calls are emitted, keeping the newest calls.
+        const { where: mw, params: mp } = buildMessageWhere(scope.sel, 'm');
+        const msgCondition = mw.startsWith('WHERE ') ? mw.slice(6) : mw;
+        const consolidatedClauses = [msgCondition, MESSAGE_DEDUP, ...tcFilterClauses].filter(Boolean);
+        const consolidatedWhere = `WHERE ${consolidatedClauses.join(' AND ')}`;
+        rows = await db.queryAll<ToolSequenceRow>(
+            `SELECT tc.seq AS toolSeq,
+                    COALESCE(tc.started_at, m.ts) AS ts,
+                    tc.tool_name AS toolName,
+                    tc.effective_tool_name AS effectiveToolName,
+                    tc.status AS status,
+                    tc.duration_ms AS durationMs,
+                    tc.result_bytes AS resultBytes,
+                    tc.args_raw AS argsRaw,
+                    tc.args_digest AS argsDigest,
+                    tc.error_text AS errorText,
+                    tc.call_id AS callId,
+                    tc.message_hash AS messageHash,
+                    tc.session_id AS sessionId,
+                    tc.source AS source,
+                    m.model,
+                    0 AS links,
+                    m.input_tokens AS inputTokens,
+                    m.cache_read_tokens AS cacheReadTokens,
+                    m.output_tokens AS outputTokens
              FROM history_message m
-             ${msgCteWhere}
-         )
-         SELECT tc.seq AS toolSeq,
-                COALESCE(tc.started_at, dm.ts) AS ts,
-                tc.tool_name AS toolName,
-                tc.effective_tool_name AS effectiveToolName,
-                tc.status AS status,
-                tc.duration_ms AS durationMs,
-                tc.result_bytes AS resultBytes,
-                tc.args_raw AS argsRaw,
-                tc.args_digest AS argsDigest,
-                tc.error_text AS errorText,
-                tc.call_id AS callId,
-                tc.message_hash AS messageHash,
-                tc.session_id AS sessionId,
-                tc.source AS source,
-                dm.model,
-                0 AS links,
-                dm.input_tokens AS inputTokens,
-                dm.cache_read_tokens AS cacheReadTokens,
-                dm.output_tokens AS outputTokens
-         FROM deduped_messages dm
-         CROSS JOIN history_tool_call tc ON tc.message_hash = dm.record_hash
-         ${tcWhere}
-         ORDER BY COALESCE(tc.started_at, dm.ts), tc.source, tc.session_id, tc.seq
-         LIMIT ?`,
-        ...msgCteParams,
-        ...tcFilterParams,
-        fetchLimit,
-    );
+             CROSS JOIN history_tool_call tc ON tc.message_hash = m.record_hash
+             ${consolidatedWhere}
+             ORDER BY m.ts DESC NULLS LAST, m.rowid DESC
+             LIMIT ?`,
+            ...mp,
+            ...tcFilterParams,
+            fetchLimit,
+        );
+    }
 
-    // Compute per-message tool call counts in JS — avoids the window function pre-LIMIT
-    // full scan (was 4.7s). The result already contains all tool calls for the fetched
-    // messages, so counting same-messageHash rows is accurate and O(n).
+    // Compute per-message tool call counts in JS over the full fetched batch before slicing,
+    // so a boundary message with multiple tool calls still gets its true link count.
     const msgHashCount = new Map<string, number>();
     for (const row of rows) {
         msgHashCount.set(row.messageHash, (msgHashCount.get(row.messageHash) ?? 0) + 1);
@@ -2309,6 +2353,16 @@ export async function toolSequenceQuery(
 
     const truncated = rows.length > limit;
     const finalRows = truncated ? rows.slice(0, limit) : rows;
+    // Restore ascending chronological order in JS for both modes (in consolidated mode the
+    // reverse index scan selected the newest `limit` calls first).
+    finalRows.sort((a, b) => {
+        const aTs = parseSortableTs(a.ts);
+        const bTs = parseSortableTs(b.ts);
+        if (aTs !== bTs) return aTs - bTs;
+        if (a.source !== b.source) return a.source < b.source ? -1 : 1;
+        if (a.sessionId !== b.sessionId) return a.sessionId < b.sessionId ? -1 : 1;
+        return a.toolSeq - b.toolSeq;
+    });
 
     return {
         truncated,

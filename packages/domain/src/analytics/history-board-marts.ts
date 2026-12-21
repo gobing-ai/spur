@@ -360,11 +360,11 @@ export async function historyBoardKpiWindowFromMart(
     const msgClauses: string[] = [];
     const msgParams: unknown[] = [];
     if (sel.since !== null) {
-        msgClauses.push('SUBSTR(m.bucket_start, 1, 10) >= DATE(?)');
+        msgClauses.push("m.bucket_start >= strftime('%Y-%m-%dT00:00:00Z', ?)");
         msgParams.push(sel.since);
     }
     if (sel.until !== null) {
-        msgClauses.push('SUBSTR(m.bucket_start, 1, 10) <= DATE(?)');
+        msgClauses.push("m.bucket_start <= strftime('%Y-%m-%dT23:59:59Z', ?)");
         msgParams.push(sel.until);
     }
     const params: unknown[] = [...msgParams, 'model', ...daySpec.params];

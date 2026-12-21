@@ -2,6 +2,7 @@ import type {
     HistoryBucket,
     HistoryCapabilityUsage,
     HistoryDimension,
+    HistoryRange,
     HistorySummaryResponse,
     HistoryTopItem,
 } from '@gobing-ai/spur-contracts';
@@ -16,6 +17,7 @@ import {
     fmtInt,
     fmtPct,
     fmtTok,
+    isBucketAllowedForRange,
     SparkBar,
     StackedAreaChart,
     type StackedColumnBucket,
@@ -26,6 +28,7 @@ export interface SummaryTabProps {
     data?: HistorySummaryResponse['data'];
     loading?: boolean;
     error?: string | null;
+    range?: HistoryRange;
     dimension?: HistoryDimension;
     onDimensionChange?: (dimension: HistoryDimension) => void;
     bucket?: HistoryBucket;
@@ -47,10 +50,16 @@ const SERIES_COLORS = [
     '#10b981',
 ];
 
+const MAX_CHART_SERIES = 12;
+const OTHER_SERIES_ID = '__other__';
+const OTHER_SERIES_COLOR = '#64748b';
+const MAX_MATRIX_MODELS_INITIAL = 20;
+
 interface SummaryDimensionBlockProps {
     title: string;
     description: string;
     series: ChartSeries[];
+    totalTracked?: number;
     buckets: StackedColumnBucket[];
     chartMode: 'chart' | 'table';
     onToggleChartMode: () => void;
@@ -58,9 +67,11 @@ interface SummaryDimensionBlockProps {
 }
 
 const SummaryDimensionBlock: React.FC<SummaryDimensionBlockProps> = memo(
-    ({ title, description, series, buckets, chartMode, onToggleChartMode, testId }) => {
+    ({ title, description, series, totalTracked, buckets, chartMode, onToggleChartMode, testId }) => {
         const hasData =
             buckets.length > 0 && series.length > 0 && buckets.some((b) => Object.values(b.v).some((v) => v > 0));
+        const trackedCount = totalTracked ?? series.length;
+        const isCollapsed = trackedCount > MAX_CHART_SERIES && series.some((s) => s.id === OTHER_SERIES_ID);
 
         return (
             <div
@@ -79,7 +90,7 @@ const SummaryDimensionBlock: React.FC<SummaryDimensionBlockProps> = memo(
                                 <span className="hover:text-primary transition-colors">{title}</span>
                             </Tooltip>
                             <span className="text-[11px] font-normal text-base-content/60 font-mono">
-                                ({series.length} tracked)
+                                ({trackedCount} tracked{isCollapsed ? ` · top ${MAX_CHART_SERIES} + Other` : ''})
                             </span>
                         </h4>
                     </div>
@@ -218,51 +229,81 @@ const SummaryDimensionBlock: React.FC<SummaryDimensionBlockProps> = memo(
     },
 );
 
-// Helper to build series from top items + any keys present in the time series buckets
-const buildSeries = (
+// Collapse long-tail keys into Top N + Other so wide ranges never generate tens of thousands of SVG rects.
+function collapseSeriesAndBuckets(
     topItems: Array<{ id: string; label: string; color?: string }>,
-    bucketPoints: Array<{ series: Record<string, number> }>,
-    palette: string[],
-): ChartSeries[] => {
-    const map = new Map<string, ChartSeries>();
-    topItems.forEach((item, i) => {
-        map.set(item.id, {
-            id: item.id,
-            label: item.label || item.id,
-            color: item.color || palette[i % palette.length] || '#3987e5',
-        });
-    });
-    let colorIdx = map.size;
-    for (const point of bucketPoints) {
-        for (const key of Object.keys(point.series)) {
-            if (key && !map.has(key)) {
-                map.set(key, {
-                    id: key,
-                    label: key,
-                    color: palette[colorIdx % palette.length] || '#3987e5',
-                });
-                colorIdx++;
-            }
-        }
-    }
-    return Array.from(map.values());
-};
-
-const toBuckets = (
-    points: Array<{
+    bucketPoints: Array<{
         bucketStart: string;
         series: Record<string, number>;
         cacheHitRatio?: number;
         gainRatio?: number;
     }>,
-): StackedColumnBucket[] =>
-    points.map((b) => ({
-        id: b.bucketStart,
-        label: fmtBucketLabel(b.bucketStart),
-        v: b.series,
-        lineValue: b.cacheHitRatio,
-        secondLineValue: b.gainRatio,
-    }));
+    palette: string[],
+    maxSeries = MAX_CHART_SERIES,
+): { series: ChartSeries[]; buckets: StackedColumnBucket[]; totalTracked: number } {
+    const totals = new Map<string, number>();
+    const meta = new Map<string, { label: string; color?: string }>();
+    topItems.forEach((item, i) => {
+        meta.set(item.id, {
+            label: item.label || item.id,
+            color: item.color || palette[i % palette.length] || '#3987e5',
+        });
+    });
+    for (const point of bucketPoints) {
+        for (const [key, val] of Object.entries(point.series)) {
+            if (!key) continue;
+            totals.set(key, (totals.get(key) ?? 0) + val);
+        }
+    }
+    const allKeys = new Set<string>([...meta.keys(), ...totals.keys()]);
+    const totalTracked = allKeys.size;
+    const rankedKeys = Array.from(allKeys).sort((a, b) => (totals.get(b) ?? 0) - (totals.get(a) ?? 0));
+    const needsOther = rankedKeys.length > maxSeries;
+    const keptKeys = needsOther ? rankedKeys.slice(0, maxSeries) : rankedKeys;
+    const keptSet = new Set(keptKeys);
+
+    const series: ChartSeries[] = keptKeys.map((id, i) => {
+        const entry = meta.get(id);
+        return {
+            id,
+            label: entry?.label ?? id,
+            color: entry?.color ?? palette[i % palette.length] ?? '#3987e5',
+        };
+    });
+    if (needsOther) {
+        series.push({ id: OTHER_SERIES_ID, label: 'Other', color: OTHER_SERIES_COLOR });
+    }
+
+    const buckets: StackedColumnBucket[] = bucketPoints.map((b) => {
+        let v: Record<string, number>;
+        if (!needsOther) {
+            v = b.series;
+        } else {
+            v = {};
+            let otherTotal = 0;
+            for (const [key, val] of Object.entries(b.series)) {
+                if (!key) continue;
+                if (keptSet.has(key)) {
+                    v[key] = val;
+                } else {
+                    otherTotal += val;
+                }
+            }
+            if (otherTotal > 0) {
+                v[OTHER_SERIES_ID] = otherTotal;
+            }
+        }
+        return {
+            id: b.bucketStart,
+            label: fmtBucketLabel(b.bucketStart),
+            v,
+            lineValue: b.cacheHitRatio,
+            secondLineValue: b.gainRatio,
+        };
+    });
+
+    return { series, buckets, totalTracked };
+}
 
 const toolColors = [
     '#199e70',
@@ -282,6 +323,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = memo(
         data,
         loading,
         error,
+        range = '4h',
         dimension = 'model',
         onDimensionChange: _onDimensionChange,
         bucket = 'auto',
@@ -289,6 +331,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = memo(
         loopSummary,
     }) => {
         const [chartMode, setChartMode] = useState<'chart' | 'table'>('chart');
+        const [showAllMatrixModels, setShowAllMatrixModels] = useState(false);
         const [blockModes, setBlockModes] = useState<Record<'model' | 'source' | 'tool' | 'skill', 'chart' | 'table'>>({
             model: 'chart',
             source: 'chart',
@@ -420,32 +463,30 @@ export const SummaryTab: React.FC<SummaryTabProps> = memo(
             [skillTimeSeries, dimension, timeSeries],
         );
 
-        const modelSeries = useMemo(
-            () => buildSeries(topModels, rawModelPoints, SERIES_COLORS),
+        const modelChart = useMemo(
+            () => collapseSeriesAndBuckets(topModels, rawModelPoints, SERIES_COLORS),
             [topModels, rawModelPoints],
         );
-        const sourceSeries = useMemo(
-            () => buildSeries(topSources, rawSourcePoints, SERIES_COLORS),
+        const sourceChart = useMemo(
+            () => collapseSeriesAndBuckets(topSources, rawSourcePoints, SERIES_COLORS),
             [topSources, rawSourcePoints],
         );
-        const toolSeries = useMemo(
-            () =>
-                buildSeries(
-                    validTopTools.map((t, i) => ({ id: t.id, label: t.id, color: toolColors[i % toolColors.length] })),
-                    rawToolPoints,
-                    toolColors,
-                ),
-            [validTopTools, rawToolPoints],
+        const toolTopItems = useMemo(
+            () => validTopTools.map((t, i) => ({ id: t.id, label: t.id, color: toolColors[i % toolColors.length] })),
+            [validTopTools],
         );
-        const skillSeries = useMemo(
-            () => buildSeries(validSkillsUsed, rawSkillPoints, SERIES_COLORS),
+        const toolChart = useMemo(
+            () => collapseSeriesAndBuckets(toolTopItems, rawToolPoints, toolColors),
+            [toolTopItems, rawToolPoints],
+        );
+        const skillChart = useMemo(
+            () => collapseSeriesAndBuckets(validSkillsUsed, rawSkillPoints, SERIES_COLORS),
             [validSkillsUsed, rawSkillPoints],
         );
-
-        const modelBuckets = useMemo(() => toBuckets(rawModelPoints), [rawModelPoints]);
-        const sourceBuckets = useMemo(() => toBuckets(rawSourcePoints), [rawSourcePoints]);
-        const toolBuckets = useMemo(() => toBuckets(rawToolPoints), [rawToolPoints]);
-        const skillBuckets = useMemo(() => toBuckets(rawSkillPoints), [rawSkillPoints]);
+        const visibleMatrixModels = useMemo(
+            () => (showAllMatrixModels ? modelOrder : modelOrder.slice(0, MAX_MATRIX_MODELS_INITIAL)),
+            [modelOrder, showAllMatrixModels],
+        );
 
         const skillAreaBuckets = useMemo(
             () =>
@@ -612,21 +653,28 @@ export const SummaryTab: React.FC<SummaryTabProps> = memo(
                             {/* Bucket Interval Control */}
                             <fieldset className="flex items-center bg-base-300 p-0.5 rounded-lg text-xs border-0">
                                 <legend className="sr-only">Bucket interval</legend>
-                                {BUCKET_OPTIONS.map((b) => (
-                                    <button
-                                        key={b}
-                                        type="button"
-                                        aria-pressed={bucket === b}
-                                        className={`px-2 py-1 rounded font-medium transition-colors ${
-                                            bucket === b
-                                                ? 'bg-base-100 text-base-content font-bold shadow-sm'
-                                                : 'text-base-content/60 hover:bg-base-content/10'
-                                        }`}
-                                        onClick={() => onBucketChange?.(b)}
-                                    >
-                                        {b}
-                                    </button>
-                                ))}
+                                {BUCKET_OPTIONS.map((b) => {
+                                    const allowed = isBucketAllowedForRange(b, range);
+                                    return (
+                                        <button
+                                            key={b}
+                                            type="button"
+                                            disabled={!allowed}
+                                            aria-pressed={bucket === b}
+                                            title={allowed ? undefined : 'Too granular for the selected time range'}
+                                            className={`px-2 py-1 rounded font-medium transition-colors ${
+                                                !allowed
+                                                    ? 'text-base-content/25 cursor-not-allowed'
+                                                    : bucket === b
+                                                      ? 'bg-base-100 text-base-content font-bold shadow-sm'
+                                                      : 'text-base-content/60 hover:bg-base-content/10'
+                                            }`}
+                                            onClick={() => allowed && onBucketChange?.(b)}
+                                        >
+                                            {b}
+                                        </button>
+                                    );
+                                })}
                             </fieldset>
 
                             {/* Global Chart/Table Switcher */}
@@ -658,8 +706,9 @@ export const SummaryTab: React.FC<SummaryTabProps> = memo(
                         <SummaryDimensionBlock
                             title="By Model"
                             description="Token load by LLM model with cache hit ratio and gain ratio overlays"
-                            series={modelSeries}
-                            buckets={modelBuckets}
+                            series={modelChart.series}
+                            totalTracked={modelChart.totalTracked}
+                            buckets={modelChart.buckets}
                             chartMode={blockModes.model}
                             onToggleChartMode={toggleModelMode}
                             testId="summary-block-model"
@@ -667,8 +716,9 @@ export const SummaryTab: React.FC<SummaryTabProps> = memo(
                         <SummaryDimensionBlock
                             title="By Source"
                             description="Token load by agent platform with cache hit ratio and gain ratio overlays"
-                            series={sourceSeries}
-                            buckets={sourceBuckets}
+                            series={sourceChart.series}
+                            totalTracked={sourceChart.totalTracked}
+                            buckets={sourceChart.buckets}
                             chartMode={blockModes.source}
                             onToggleChartMode={toggleSourceMode}
                             testId="summary-block-source"
@@ -676,8 +726,9 @@ export const SummaryTab: React.FC<SummaryTabProps> = memo(
                         <SummaryDimensionBlock
                             title="By Tool"
                             description="Token load (or call volume when unmeasured) by tool execution with cache hit ratio and gain ratio overlays"
-                            series={toolSeries}
-                            buckets={toolBuckets}
+                            series={toolChart.series}
+                            totalTracked={toolChart.totalTracked}
+                            buckets={toolChart.buckets}
                             chartMode={blockModes.tool}
                             onToggleChartMode={toggleToolMode}
                             testId="summary-block-tool"
@@ -685,8 +736,9 @@ export const SummaryTab: React.FC<SummaryTabProps> = memo(
                         <SummaryDimensionBlock
                             title="By Skill"
                             description="Token load by specialized skill with cache hit ratio and gain ratio overlays"
-                            series={skillSeries}
-                            buckets={skillBuckets}
+                            series={skillChart.series}
+                            totalTracked={skillChart.totalTracked}
+                            buckets={skillChart.buckets}
                             chartMode={blockModes.skill}
                             onToggleChartMode={toggleSkillMode}
                             testId="summary-block-skill"
@@ -788,7 +840,7 @@ export const SummaryTab: React.FC<SummaryTabProps> = memo(
                                             </tr>
                                         </thead>
                                         <tbody>
-                                            {modelOrder.map((m) => (
+                                            {visibleMatrixModels.map((m) => (
                                                 <tr key={m}>
                                                     <td className="pr-2 py-1 font-bold text-base-content/80 whitespace-nowrap sticky left-0 bg-base-200">
                                                         {m}
@@ -826,6 +878,17 @@ export const SummaryTab: React.FC<SummaryTabProps> = memo(
                                         </tbody>
                                     </table>
                                 </div>
+                                {modelOrder.length > MAX_MATRIX_MODELS_INITIAL && (
+                                    <button
+                                        type="button"
+                                        className="self-start text-xs font-mono text-primary hover:underline cursor-pointer"
+                                        onClick={() => setShowAllMatrixModels((prev) => !prev)}
+                                    >
+                                        {showAllMatrixModels
+                                            ? `Show top ${MAX_MATRIX_MODELS_INITIAL} models`
+                                            : `Show all ${modelOrder.length} models`}
+                                    </button>
+                                )}
                                 <div className="flex items-center gap-2 text-[10px] font-mono text-base-content/60">
                                     <span>0%</span>
                                     <div className="h-1.5 w-32 rounded-full bg-gradient-to-r from-base-300 to-cyan-400" />

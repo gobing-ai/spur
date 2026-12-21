@@ -1,6 +1,6 @@
 import type { HistoryTokens, HistoryToolCallItem, HistoryToolCategory } from '@gobing-ai/spur-contracts';
 import type React from 'react';
-import { useMemo, useRef, useState } from 'react';
+import { memo, useMemo, useRef, useState } from 'react';
 import { AgentIcon } from './AgentIcon';
 
 export const CATEGORY_COLOR: Record<HistoryToolCategory, string> = {
@@ -936,108 +936,110 @@ export interface AgentBadgeProps {
 /**
  * Unified coding agent badge with comprehensive combined tooltip (Agent/Model + Timestamp + Tokens + Session).
  */
-export const AgentBadge: React.FC<AgentBadgeProps> = ({
-    agentId,
-    model = '—',
-    timestamp,
-    tooltipId: explicitTooltipId,
-    freshInputTokens = 0,
-    cacheReadTokens = 0,
-    outputTokens = 0,
-    sessionId,
-    className = '',
-}) => {
-    const [open, setOpen] = useState(false);
-    const autoTooltipId = useMemo(
-        () => `agent-badge-tt-${agentId}-${Math.random().toString(36).slice(2, 7)}`,
-        [agentId],
-    );
-    const tooltipId = explicitTooltipId || autoTooltipId;
+export const AgentBadge: React.FC<AgentBadgeProps> = memo(
+    ({
+        agentId,
+        model = '—',
+        timestamp,
+        tooltipId: explicitTooltipId,
+        freshInputTokens = 0,
+        cacheReadTokens = 0,
+        outputTokens = 0,
+        sessionId,
+        className = '',
+    }) => {
+        const [open, setOpen] = useState(false);
+        const autoTooltipId = useMemo(
+            () => `agent-badge-tt-${agentId}-${Math.random().toString(36).slice(2, 7)}`,
+            [agentId],
+        );
+        const tooltipId = explicitTooltipId || autoTooltipId;
 
-    const totalTokens = freshInputTokens + cacheReadTokens + outputTokens;
+        const totalTokens = freshInputTokens + cacheReadTokens + outputTokens;
 
-    return (
-        <div className={`relative inline-flex items-center z-30 ${className}`}>
-            <button
-                type="button"
-                aria-describedby={tooltipId}
-                aria-label={`Coding agent ${agentId} icon and metadata`}
-                className="p-1 rounded-md bg-base-300 border border-base-content/15 hover:border-primary text-base-content/80 hover:text-primary transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0"
-                onMouseEnter={() => setOpen(true)}
-                onMouseLeave={() => setOpen(false)}
-                onFocus={() => setOpen(true)}
-                onBlur={() => setOpen(false)}
-                onKeyDown={(e) => {
-                    if (e.key === 'Escape') setOpen(false);
-                }}
-                data-testid={`agent-badge-${tooltipId}`}
-            >
-                <AgentIcon id={agentId} />
-            </button>
-
-            {open && (
-                <div
-                    id={tooltipId}
-                    role="tooltip"
-                    data-testid={tooltipId}
-                    className="absolute left-0 top-full z-50 mt-1.5 w-64 p-3 rounded-xl bg-base-300 border border-base-content/20 shadow-2xl text-[11px] font-mono leading-relaxed pointer-events-none backdrop-blur-md flex flex-col gap-2.5 select-none"
+        return (
+            <div className={`relative inline-flex items-center z-30 ${className}`}>
+                <button
+                    type="button"
+                    aria-describedby={open ? tooltipId : undefined}
+                    aria-label={`Coding agent ${agentId} icon and metadata`}
+                    className="p-1 rounded-md bg-base-300 border border-base-content/15 hover:border-primary text-base-content/80 hover:text-primary transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary shrink-0"
+                    onMouseEnter={() => setOpen(true)}
+                    onMouseLeave={() => setOpen(false)}
+                    onFocus={() => setOpen(true)}
+                    onBlur={() => setOpen(false)}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Escape') setOpen(false);
+                    }}
+                    data-testid={`agent-badge-${tooltipId}`}
                 >
-                    {/* Header: Agent + Model */}
-                    <div className="flex items-center justify-between border-b border-base-content/10 pb-2">
-                        <div className="flex items-center gap-2 min-w-0">
-                            <span className="p-1 rounded bg-base-200 text-primary shrink-0">
-                                <AgentIcon id={agentId} />
-                            </span>
-                            <div className="min-w-0">
-                                <div className="font-bold text-base-content uppercase tracking-wider text-[11px]">
-                                    {agentId}
-                                </div>
-                                <div className="text-[10px] text-base-content/60 truncate" title={model ?? ''}>
-                                    {model || '—'}
+                    <AgentIcon id={agentId} />
+                </button>
+
+                {open && (
+                    <div
+                        id={tooltipId}
+                        role="tooltip"
+                        data-testid={tooltipId}
+                        className="absolute left-0 top-full z-50 mt-1.5 w-64 p-3 rounded-xl bg-base-300 border border-base-content/20 shadow-2xl text-[11px] font-mono leading-relaxed pointer-events-none backdrop-blur-md flex flex-col gap-2.5 select-none"
+                    >
+                        {/* Header: Agent + Model */}
+                        <div className="flex items-center justify-between border-b border-base-content/10 pb-2">
+                            <div className="flex items-center gap-2 min-w-0">
+                                <span className="p-1 rounded bg-base-200 text-primary shrink-0">
+                                    <AgentIcon id={agentId} />
+                                </span>
+                                <div className="min-w-0">
+                                    <div className="font-bold text-base-content uppercase tracking-wider text-[11px]">
+                                        {agentId}
+                                    </div>
+                                    <div className="text-[10px] text-base-content/60 truncate" title={model ?? ''}>
+                                        {model || '—'}
+                                    </div>
                                 </div>
                             </div>
                         </div>
-                    </div>
 
-                    {/* Metadata */}
-                    <div className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-base-content/80 text-[10.5px]">
-                        <span className="text-base-content/50">Timestamp:</span>
-                        <span className="truncate">{timestamp ? formatTimeDisplay(timestamp) : '—'}</span>
-                        {sessionId && (
-                            <>
-                                <span className="text-base-content/50">Session:</span>
-                                <span className="truncate font-bold text-primary" title={sessionId}>
-                                    {sessionId.length > 16 ? `${sessionId.slice(0, 14)}…` : sessionId}
+                        {/* Metadata */}
+                        <div className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1 text-base-content/80 text-[10.5px]">
+                            <span className="text-base-content/50">Timestamp:</span>
+                            <span className="truncate">{timestamp ? formatTimeDisplay(timestamp) : '—'}</span>
+                            {sessionId && (
+                                <>
+                                    <span className="text-base-content/50">Session:</span>
+                                    <span className="truncate font-bold text-primary" title={sessionId}>
+                                        {sessionId.length > 16 ? `${sessionId.slice(0, 14)}…` : sessionId}
+                                    </span>
+                                </>
+                            )}
+                        </div>
+
+                        {/* Token Breakdown */}
+                        <div className="pt-2 border-t border-base-content/10 flex flex-col gap-1 text-[10.5px]">
+                            <div className="font-bold text-base-content/70 text-[10px] uppercase tracking-wider">
+                                Token Breakdown
+                            </div>
+                            <div className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-base-content/80">
+                                <span className="text-base-content/50">📥 Fresh input:</span>
+                                <span>{formatTokens(freshInputTokens)}</span>
+                                <span className="text-base-content/50">💾 Cache read:</span>
+                                <span className="text-cyan-400">{formatTokens(cacheReadTokens)}</span>
+                                <span className="text-base-content/50">📤 Output:</span>
+                                <span>{formatTokens(outputTokens)}</span>
+                                <span className="text-base-content/50 border-t border-base-content/10 pt-0.5">
+                                    ⚡ Total load:
                                 </span>
-                            </>
-                        )}
-                    </div>
-
-                    {/* Token Breakdown */}
-                    <div className="pt-2 border-t border-base-content/10 flex flex-col gap-1 text-[10.5px]">
-                        <div className="font-bold text-base-content/70 text-[10px] uppercase tracking-wider">
-                            Token Breakdown
-                        </div>
-                        <div className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-0.5 text-base-content/80">
-                            <span className="text-base-content/50">📥 Fresh input:</span>
-                            <span>{formatTokens(freshInputTokens)}</span>
-                            <span className="text-base-content/50">💾 Cache read:</span>
-                            <span className="text-cyan-400">{formatTokens(cacheReadTokens)}</span>
-                            <span className="text-base-content/50">📤 Output:</span>
-                            <span>{formatTokens(outputTokens)}</span>
-                            <span className="text-base-content/50 border-t border-base-content/10 pt-0.5">
-                                ⚡ Total load:
-                            </span>
-                            <span className="font-bold border-t border-base-content/10 pt-0.5 text-primary">
-                                {formatTokens(totalTokens)}
-                            </span>
+                                <span className="font-bold border-t border-base-content/10 pt-0.5 text-primary">
+                                    {formatTokens(totalTokens)}
+                                </span>
+                            </div>
                         </div>
                     </div>
-                </div>
-            )}
-        </div>
-    );
-};
+                )}
+            </div>
+        );
+    },
+);
 
 // ─── Standardized ToolCallTag Component ────────────────────────────────────────
 
@@ -1061,290 +1063,298 @@ export interface ToolCallTagProps {
 /**
  * Standardized interactive tool call tag with a rich syntax-highlighted inspection tooltip / drawer.
  */
-export const ToolCallTag: React.FC<ToolCallTagProps> = ({
-    item,
-    categoryColor: explicitCategoryColor,
-    label,
-    badgePrefix,
-    size = 'sm',
-    className = '',
-    testId,
-    tooltipId: explicitTooltipId,
-    onClick,
-}) => {
-    const [open, setOpen] = useState(false);
-    const [pinned, setPinned] = useState(false);
-    const [copied, setCopied] = useState(false);
-    const [copiedError, setCopiedError] = useState(false);
-    const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+export const ToolCallTag: React.FC<ToolCallTagProps> = memo(
+    ({
+        item,
+        categoryColor: explicitCategoryColor,
+        label,
+        badgePrefix,
+        size = 'sm',
+        className = '',
+        testId,
+        tooltipId: explicitTooltipId,
+        onClick,
+    }) => {
+        const [open, setOpen] = useState(false);
+        const [pinned, setPinned] = useState(false);
+        const [copied, setCopied] = useState(false);
+        const [copiedError, setCopiedError] = useState(false);
+        const leaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-    const category = item.category ?? getToolCategory(item.toolName);
-    const categoryColor = explicitCategoryColor ?? CATEGORY_COLOR[category] ?? CATEGORY_COLOR.other;
-    const seq = item.seq ?? item.toolSeq ?? 1;
-    const tooltipId = explicitTooltipId || `tool-tooltip-${seq}-${item.toolName}`;
+        const isVisible = open || pinned;
+        const category = item.category ?? getToolCategory(item.toolName);
+        const categoryColor = explicitCategoryColor ?? CATEGORY_COLOR[category] ?? CATEGORY_COLOR.other;
+        const seq = item.seq ?? item.toolSeq ?? 1;
+        const tooltipId = explicitTooltipId || `tool-tooltip-${seq}-${item.toolName}`;
 
-    const formattedArgs = useMemo(() => {
-        if (!item.argsRaw) return null;
-        try {
-            const parsed = JSON.parse(item.argsRaw);
-            return JSON.stringify(parsed, null, 2);
-        } catch {
-            return item.argsRaw;
-        }
-    }, [item.argsRaw]);
+        const formattedArgs = useMemo(() => {
+            if (!isVisible || !item.argsRaw) return null;
+            try {
+                const parsed = JSON.parse(item.argsRaw);
+                return JSON.stringify(parsed, null, 2);
+            } catch {
+                return item.argsRaw;
+            }
+        }, [isVisible, item.argsRaw]);
 
-    const handleCopyArgs = async (e: React.MouseEvent) => {
-        e.stopPropagation();
-        if (!formattedArgs) return;
-        try {
-            await navigator.clipboard.writeText(formattedArgs);
-            setCopied(true);
-            setTimeout(() => setCopied(false), 2000);
-        } catch {
-            // Clipboard fallback
-        }
-    };
+        const handleCopyArgs = async (e: React.MouseEvent) => {
+            e.stopPropagation();
+            if (!formattedArgs) return;
+            try {
+                await navigator.clipboard.writeText(formattedArgs);
+                setCopied(true);
+                setTimeout(() => setCopied(false), 2000);
+            } catch {
+                // Clipboard fallback
+            }
+        };
 
-    const handleCopyError = async (e: React.MouseEvent) => {
-        e.stopPropagation();
-        if (!item.errorText) return;
-        try {
-            await navigator.clipboard.writeText(item.errorText);
-            setCopiedError(true);
-            setTimeout(() => setCopiedError(false), 2000);
-        } catch {
-            // Clipboard fallback
-        }
-    };
+        const handleCopyError = async (e: React.MouseEvent) => {
+            e.stopPropagation();
+            if (!item.errorText) return;
+            try {
+                await navigator.clipboard.writeText(item.errorText);
+                setCopiedError(true);
+                setTimeout(() => setCopiedError(false), 2000);
+            } catch {
+                // Clipboard fallback
+            }
+        };
 
-    const clearLeaveTimer = () => {
-        if (leaveTimerRef.current) {
-            clearTimeout(leaveTimerRef.current);
-            leaveTimerRef.current = null;
-        }
-    };
+        const clearLeaveTimer = () => {
+            if (leaveTimerRef.current) {
+                clearTimeout(leaveTimerRef.current);
+                leaveTimerRef.current = null;
+            }
+        };
 
-    const handleMouseEnter = () => {
-        clearLeaveTimer();
-        setOpen(true);
-    };
+        const handleMouseEnter = () => {
+            clearLeaveTimer();
+            setOpen(true);
+        };
 
-    const handleMouseLeave = () => {
-        if (pinned) return;
-        clearLeaveTimer();
-        leaveTimerRef.current = setTimeout(() => {
-            setOpen(false);
-        }, 150);
-    };
+        const handleMouseLeave = () => {
+            if (pinned) return;
+            clearLeaveTimer();
+            leaveTimerRef.current = setTimeout(() => {
+                setOpen(false);
+            }, 150);
+        };
 
-    const handleTagClick = (e: React.MouseEvent) => {
-        e.stopPropagation();
-        setPinned((prev) => !prev);
-        setOpen(true);
-        onClick?.(e);
-    };
+        const handleTagClick = (e: React.MouseEvent) => {
+            e.stopPropagation();
+            setPinned((prev) => !prev);
+            setOpen(true);
+            onClick?.(e);
+        };
 
-    const isVisible = open || pinned;
-    const isError = item.status === 'error';
+        const isError = item.status === 'error';
 
-    const sizeClasses =
-        size === 'xs' ? 'px-1.5 py-0.2 text-[10px]' : size === 'md' ? 'px-2.5 py-1 text-xs' : 'px-2 py-0.5 text-[11px]';
+        const sizeClasses =
+            size === 'xs'
+                ? 'px-1.5 py-0.2 text-[10px]'
+                : size === 'md'
+                  ? 'px-2.5 py-1 text-xs'
+                  : 'px-2 py-0.5 text-[11px]';
 
-    const displayLabel = label ?? `${badgePrefix ?? ''}${item.toolName}`;
+        const displayLabel = label ?? `${badgePrefix ?? ''}${item.toolName}`;
 
-    return (
-        <div className={`relative inline-flex items-center ${className}`}>
-            <button
-                type="button"
-                aria-describedby={tooltipId}
-                className={`${sizeClasses} rounded-md font-mono font-bold text-white shrink-0 tracking-wide cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary shadow-xs transition-opacity hover:opacity-90`}
-                style={{ backgroundColor: categoryColor }}
-                onClick={handleTagClick}
-                onMouseEnter={handleMouseEnter}
-                onMouseLeave={handleMouseLeave}
-                onFocus={() => {
-                    clearLeaveTimer();
-                    setOpen(true);
-                }}
-                onBlur={() => {
-                    if (!pinned) setOpen(false);
-                }}
-                onKeyDown={(e) => {
-                    if (e.key === 'Escape') {
-                        setPinned(false);
-                        setOpen(false);
-                    }
-                }}
-                data-testid={testId ?? `tool-tag-${seq}`}
-            >
-                {displayLabel}
-            </button>
+        return (
+            <div className={`relative inline-flex items-center ${className}`}>
+                <button
+                    type="button"
+                    aria-describedby={isVisible ? tooltipId : undefined}
+                    className={`${sizeClasses} rounded-md font-mono font-bold text-white shrink-0 tracking-wide cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary shadow-xs transition-opacity hover:opacity-90`}
+                    style={{ backgroundColor: categoryColor }}
+                    onClick={handleTagClick}
+                    onMouseEnter={handleMouseEnter}
+                    onMouseLeave={handleMouseLeave}
+                    onFocus={() => {
+                        clearLeaveTimer();
+                        setOpen(true);
+                    }}
+                    onBlur={() => {
+                        if (!pinned) setOpen(false);
+                    }}
+                    onKeyDown={(e) => {
+                        if (e.key === 'Escape') {
+                            setPinned(false);
+                            setOpen(false);
+                        }
+                    }}
+                    data-testid={testId ?? `tool-tag-${seq}`}
+                >
+                    {displayLabel}
+                </button>
 
-            <div
-                id={tooltipId}
-                role="tooltip"
-                data-testid={explicitTooltipId ?? `tool-tooltip-${seq}`}
-                data-inspector-tooltip="true"
-                className={`absolute left-0 top-full mt-2 z-50 w-[880px] max-w-[95vw] bg-base-300 border border-base-content/20 shadow-2xl rounded-xl p-4 text-xs font-mono text-base-content backdrop-blur-md flex flex-col gap-3 pointer-events-auto select-text cursor-default ${
-                    isVisible ? 'block' : 'hidden'
-                }`}
-                onMouseEnter={() => {
-                    clearLeaveTimer();
-                    setOpen(true);
-                }}
-                onMouseLeave={handleMouseLeave}
-                onClick={(e) => e.stopPropagation()}
-                onKeyDown={(e) => {
-                    if (e.key === 'Escape') {
-                        setPinned(false);
-                        setOpen(false);
-                    }
-                    e.stopPropagation();
-                }}
-            >
-                {/* Header */}
-                <div className="flex items-center justify-between border-b border-base-content/10 pb-2.5">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                        <span
-                            className="px-2.5 py-0.5 rounded-md text-xs font-bold text-white shrink-0 tracking-wide"
-                            style={{ backgroundColor: categoryColor }}
-                        >
-                            {item.toolName}
-                        </span>
-                        <span className="text-xs text-base-content/50 font-bold">#{seq}</span>
-                        <span className="text-[11px] text-base-content/60 uppercase tracking-wider">({category})</span>
-                    </div>
-                    <div className="flex items-center gap-2 shrink-0">
-                        <span
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                                isError ? 'bg-error/20 text-error' : 'bg-success/20 text-success'
-                            }`}
-                        >
-                            {item.status ?? 'ok'}
-                        </span>
-                        {pinned && (
-                            <button
-                                type="button"
-                                className="text-base-content/50 hover:text-base-content text-xs p-1 leading-none rounded hover:bg-base-content/10 cursor-pointer"
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    setPinned(false);
-                                    setOpen(false);
-                                }}
-                                title="Close tooltip"
-                            >
-                                ✕
-                            </button>
-                        )}
-                    </div>
-                </div>
-
-                {/* Execution Error Box */}
-                {item.errorText && (
-                    <div className="bg-error/10 text-error border border-error/20 rounded-lg p-2.5 text-xs">
-                        <div className="flex items-center justify-between mb-1">
-                            <span className="font-bold">Execution Error:</span>
-                            <button
-                                type="button"
-                                className="px-1.5 py-0.5 rounded text-[10px] bg-error/20 hover:bg-error/30 transition-colors cursor-pointer"
-                                onClick={handleCopyError}
-                            >
-                                {copiedError ? '✓ Copied' : 'Copy'}
-                            </button>
+                {isVisible && (
+                    <div
+                        id={tooltipId}
+                        role="tooltip"
+                        data-testid={explicitTooltipId ?? `tool-tooltip-${seq}`}
+                        data-inspector-tooltip="true"
+                        className="absolute left-0 top-full mt-2 z-50 w-[880px] max-w-[95vw] bg-base-300 border border-base-content/20 shadow-2xl rounded-xl p-4 text-xs font-mono text-base-content backdrop-blur-md flex flex-col gap-3 pointer-events-auto select-text cursor-default block"
+                        onMouseEnter={() => {
+                            clearLeaveTimer();
+                            setOpen(true);
+                        }}
+                        onMouseLeave={handleMouseLeave}
+                        onClick={(e) => e.stopPropagation()}
+                        onKeyDown={(e) => {
+                            if (e.key === 'Escape') {
+                                setPinned(false);
+                                setOpen(false);
+                            }
+                            e.stopPropagation();
+                        }}
+                    >
+                        {/* Header */}
+                        <div className="flex items-center justify-between border-b border-base-content/10 pb-2.5">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                                <span
+                                    className="px-2.5 py-0.5 rounded-md text-xs font-bold text-white shrink-0 tracking-wide"
+                                    style={{ backgroundColor: categoryColor }}
+                                >
+                                    {item.toolName}
+                                </span>
+                                <span className="text-xs text-base-content/50 font-bold">#{seq}</span>
+                                <span className="text-[11px] text-base-content/60 uppercase tracking-wider">
+                                    ({category})
+                                </span>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                                <span
+                                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                        isError ? 'bg-error/20 text-error' : 'bg-success/20 text-success'
+                                    }`}
+                                >
+                                    {item.status ?? 'ok'}
+                                </span>
+                                {pinned && (
+                                    <button
+                                        type="button"
+                                        className="text-base-content/50 hover:text-base-content text-xs p-1 leading-none rounded hover:bg-base-content/10 cursor-pointer"
+                                        onClick={(e) => {
+                                            e.stopPropagation();
+                                            setPinned(false);
+                                            setOpen(false);
+                                        }}
+                                        title="Close tooltip"
+                                    >
+                                        ✕
+                                    </button>
+                                )}
+                            </div>
                         </div>
-                        <pre className="font-mono text-[11px] whitespace-pre-wrap max-h-36 overflow-y-auto">
-                            {item.errorText}
-                        </pre>
+
+                        {/* Execution Error Box */}
+                        {item.errorText && (
+                            <div className="bg-error/10 text-error border border-error/20 rounded-lg p-2.5 text-xs">
+                                <div className="flex items-center justify-between mb-1">
+                                    <span className="font-bold">Execution Error:</span>
+                                    <button
+                                        type="button"
+                                        className="px-1.5 py-0.5 rounded text-[10px] bg-error/20 hover:bg-error/30 transition-colors cursor-pointer"
+                                        onClick={handleCopyError}
+                                    >
+                                        {copiedError ? '✓ Copied' : 'Copy'}
+                                    </button>
+                                </div>
+                                <pre className="font-mono text-[11px] whitespace-pre-wrap max-h-36 overflow-y-auto">
+                                    {item.errorText}
+                                </pre>
+                            </div>
+                        )}
+
+                        {/* Arguments (raw) with Config-driven Syntax Highlighting */}
+                        <div className="flex flex-col gap-1">
+                            <div className="flex items-center justify-between">
+                                <span className="text-[11px] font-semibold text-base-content/70">
+                                    Arguments (raw){' '}
+                                    <span className="text-base-content/40 font-normal">(syntax-highlighted)</span>
+                                </span>
+                                {formattedArgs && (
+                                    <button
+                                        type="button"
+                                        className="px-2 py-0.5 rounded text-[10px] font-mono text-base-content/70 hover:text-base-content hover:bg-base-content/10 transition-colors cursor-pointer border border-base-content/10"
+                                        onClick={handleCopyArgs}
+                                    >
+                                        {copied ? '✓ Copied' : 'Copy'}
+                                    </button>
+                                )}
+                            </div>
+                            {formattedArgs ? (
+                                <div className="bg-base-100 p-3 rounded-lg text-[11px] font-mono overflow-x-auto max-h-60 border border-base-content/10 whitespace-pre-wrap break-all text-base-content/90 overflow-y-auto">
+                                    <CodeHighlight code={formattedArgs} toolName={item.toolName} />
+                                </div>
+                            ) : (
+                                <div className="p-2.5 bg-base-100/50 rounded-lg text-xs text-base-content/50 italic border border-base-content/10">
+                                    Raw payload omitted at import; digest available: {item.argsDigest ?? '—'}
+                                </div>
+                            )}
+                            {item.argsDigest && item.argsDigest !== item.argsRaw && (
+                                <div className="text-[10px] text-base-content/50 truncate mt-0.5">
+                                    <span className="font-semibold">Digest: </span>
+                                    {item.argsDigest}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Metadata Diagnostics Grid */}
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs font-mono bg-base-200/70 p-2.5 rounded-lg border border-base-content/10">
+                            <div>
+                                <span className="text-base-content/50 block text-[10px]">DURATION</span>
+                                <span className="text-[11px]">
+                                    {item.durationMs !== null && item.durationMs !== undefined
+                                        ? `${item.durationMs} ms (${item.durationSource ?? 'measured'})`
+                                        : `— (${item.durationSource ?? 'unmeasured'})`}
+                                </span>
+                            </div>
+                            <div>
+                                <span className="text-base-content/50 block text-[10px]">TIMESTAMP</span>
+                                <span className="text-[11px] truncate block">{item.ts ?? '—'}</span>
+                            </div>
+                            <div>
+                                <span className="text-base-content/50 block text-[10px]">SOURCE / MODEL</span>
+                                <span
+                                    className="text-[11px] truncate block"
+                                    title={`${item.source ?? '—'} / ${item.model ?? '—'}`}
+                                >
+                                    {item.source ?? '—'} / {item.model ?? '—'}
+                                </span>
+                            </div>
+                            <div>
+                                <span className="text-base-content/50 block text-[10px]">SESSION ID</span>
+                                <span className="text-[11px] truncate block" title={item.sessionId ?? '—'}>
+                                    {item.sessionId ?? '—'}
+                                </span>
+                            </div>
+                            {item.callId && (
+                                <div className="col-span-2 md:col-span-4">
+                                    <span className="text-base-content/50 block text-[10px]">CALL ID</span>
+                                    <span className="text-[11px] truncate block" title={item.callId}>
+                                        {item.callId}
+                                    </span>
+                                </div>
+                            )}
+                            {item.tokens && (
+                                <div className="col-span-2 md:col-span-4 pt-1 border-t border-base-content/10">
+                                    <span className="text-base-content/50 block text-[10px]">TOKEN LOAD (SHARE)</span>
+                                    <span className="text-[11px]">
+                                        Billed: {formatTokens(item.tokens.billedTokens)} (Fresh:{' '}
+                                        {formatTokens(item.tokens.freshInputTokens)}, Cache:{' '}
+                                        {formatTokens(item.tokens.cacheReadTokens)}, Output:{' '}
+                                        {formatTokens(item.tokens.outputTokens)})
+                                    </span>
+                                </div>
+                            )}
+                        </div>
                     </div>
                 )}
-
-                {/* Arguments (raw) with Config-driven Syntax Highlighting */}
-                <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between">
-                        <span className="text-[11px] font-semibold text-base-content/70">
-                            Arguments (raw){' '}
-                            <span className="text-base-content/40 font-normal">(syntax-highlighted)</span>
-                        </span>
-                        {formattedArgs && (
-                            <button
-                                type="button"
-                                className="px-2 py-0.5 rounded text-[10px] font-mono text-base-content/70 hover:text-base-content hover:bg-base-content/10 transition-colors cursor-pointer border border-base-content/10"
-                                onClick={handleCopyArgs}
-                            >
-                                {copied ? '✓ Copied' : 'Copy'}
-                            </button>
-                        )}
-                    </div>
-                    {formattedArgs ? (
-                        <div className="bg-base-100 p-3 rounded-lg text-[11px] font-mono overflow-x-auto max-h-60 border border-base-content/10 whitespace-pre-wrap break-all text-base-content/90 overflow-y-auto">
-                            <CodeHighlight code={formattedArgs} toolName={item.toolName} />
-                        </div>
-                    ) : (
-                        <div className="p-2.5 bg-base-100/50 rounded-lg text-xs text-base-content/50 italic border border-base-content/10">
-                            Raw payload omitted at import; digest available: {item.argsDigest ?? '—'}
-                        </div>
-                    )}
-                    {item.argsDigest && item.argsDigest !== item.argsRaw && (
-                        <div className="text-[10px] text-base-content/50 truncate mt-0.5">
-                            <span className="font-semibold">Digest: </span>
-                            {item.argsDigest}
-                        </div>
-                    )}
-                </div>
-
-                {/* Metadata Diagnostics Grid */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs font-mono bg-base-200/70 p-2.5 rounded-lg border border-base-content/10">
-                    <div>
-                        <span className="text-base-content/50 block text-[10px]">DURATION</span>
-                        <span className="text-[11px]">
-                            {item.durationMs !== null && item.durationMs !== undefined
-                                ? `${item.durationMs} ms (${item.durationSource ?? 'measured'})`
-                                : `— (${item.durationSource ?? 'unmeasured'})`}
-                        </span>
-                    </div>
-                    <div>
-                        <span className="text-base-content/50 block text-[10px]">TIMESTAMP</span>
-                        <span className="text-[11px] truncate block">{item.ts ?? '—'}</span>
-                    </div>
-                    <div>
-                        <span className="text-base-content/50 block text-[10px]">SOURCE / MODEL</span>
-                        <span
-                            className="text-[11px] truncate block"
-                            title={`${item.source ?? '—'} / ${item.model ?? '—'}`}
-                        >
-                            {item.source ?? '—'} / {item.model ?? '—'}
-                        </span>
-                    </div>
-                    <div>
-                        <span className="text-base-content/50 block text-[10px]">SESSION ID</span>
-                        <span className="text-[11px] truncate block" title={item.sessionId ?? '—'}>
-                            {item.sessionId ?? '—'}
-                        </span>
-                    </div>
-                    {item.callId && (
-                        <div className="col-span-2 md:col-span-4">
-                            <span className="text-base-content/50 block text-[10px]">CALL ID</span>
-                            <span className="text-[11px] truncate block" title={item.callId}>
-                                {item.callId}
-                            </span>
-                        </div>
-                    )}
-                    {item.tokens && (
-                        <div className="col-span-2 md:col-span-4 pt-1 border-t border-base-content/10">
-                            <span className="text-base-content/50 block text-[10px]">TOKEN LOAD (SHARE)</span>
-                            <span className="text-[11px]">
-                                Billed: {formatTokens(item.tokens.billedTokens)} (Fresh:{' '}
-                                {formatTokens(item.tokens.freshInputTokens)}, Cache:{' '}
-                                {formatTokens(item.tokens.cacheReadTokens)}, Output:{' '}
-                                {formatTokens(item.tokens.outputTokens)})
-                            </span>
-                        </div>
-                    )}
-                </div>
             </div>
-        </div>
-    );
-};
+        );
+    },
+);
 
 /** Drop-in alias for existing references */
 export const ToolItemTagTooltip = ToolCallTag;
