@@ -828,6 +828,7 @@ async function runFeatureVerificationPass(
         try {
             const stages: FeatureVerificationStage[] = [];
             let chainFailed = false;
+            let inputsChanged = false;
             let failureReason: 'STALLED' | 'TIMEOUT' | undefined;
             const deadline = Date.now() + timeoutMs;
             const totalStages = compositeCommands.length;
@@ -871,8 +872,18 @@ async function runFeatureVerificationPass(
                               logPath,
                           });
                 const durationMs = Date.now() - startedAtMs;
+                inputsChanged =
+                    (await receipts.captureDigest(input.workdir, spec.content, learningsContent)) !== beforeDigest;
+                if (inputsChanged) {
+                    writeSync(
+                        logFd,
+                        `${prefix}: checked inputs changed during verification; remaining stages skipped\n`,
+                    );
+                }
                 const stageStatus: 'PASS' | 'FAIL' =
-                    result.failureReason === undefined && (result.status ?? 1) === 0 ? 'PASS' : 'FAIL';
+                    !inputsChanged && result.failureReason === undefined && (result.status ?? 1) === 0
+                        ? 'PASS'
+                        : 'FAIL';
                 stages.push({ id, cmd, status: stageStatus, durationMs, reused: false });
                 writeSync(logFd, `--- stage ${id}: ${stageStatus} (${durationMs}ms)\n`);
                 input.onProgress?.(`${prefix} — ${stageStatus} (${formatStageDuration(durationMs)})`);
@@ -882,19 +893,24 @@ async function runFeatureVerificationPass(
                 }
             }
             const afterDigest = await receipts.captureDigest(input.workdir, spec.content, learningsContent);
-            const status: 'PASS' | 'FAIL' = !chainFailed && afterDigest === beforeDigest ? 'PASS' : 'FAIL';
+            if (!inputsChanged && afterDigest !== beforeDigest) {
+                writeSync(logFd, 'checked inputs changed during verification; certification refused\n');
+                inputsChanged = true;
+            }
+            const status: 'PASS' | 'FAIL' = !chainFailed && !inputsChanged ? 'PASS' : 'FAIL';
             await receipts.complete(fileSystem, runDir, receipt, {
                 status,
                 inputDigest: afterDigest,
                 stages,
                 ...(failureReason !== undefined ? { failureReason } : {}),
             });
-            const detail =
-                failureReason === 'STALLED'
-                    ? ` (stalled after ${stallMs}ms without log output)`
-                    : failureReason === 'TIMEOUT'
-                      ? ` (timed out after ${timeoutMs}ms)`
-                      : '';
+            const detail = inputsChanged
+                ? ' (checked inputs changed during verification; rerun on stable inputs)'
+                : failureReason === 'STALLED'
+                  ? ` (stalled after ${stallMs}ms without log output)`
+                  : failureReason === 'TIMEOUT'
+                    ? ` (timed out after ${timeoutMs}ms)`
+                    : '';
             return {
                 ...base,
                 status,
@@ -940,19 +956,21 @@ async function runFeatureVerificationPass(
         // 4/5. After digest — a mismatch records FAIL (the pass did not verify the tree it left
         // behind); otherwise the exit code and failureReason decide.
         const afterDigest = await receipts.captureDigest(input.workdir, spec.content, learningsContent);
-        const status: 'PASS' | 'FAIL' =
-            failureReason === undefined && exit === 0 && afterDigest === beforeDigest ? 'PASS' : 'FAIL';
+        const inputsChanged = afterDigest !== beforeDigest;
+        if (inputsChanged) writeSync(logFd, 'checked inputs changed during verification; certification refused\n');
+        const status: 'PASS' | 'FAIL' = failureReason === undefined && exit === 0 && !inputsChanged ? 'PASS' : 'FAIL';
         await receipts.complete(fileSystem, runDir, receipt, {
             status,
             inputDigest: afterDigest,
             ...(failureReason !== undefined ? { failureReason } : {}),
         });
-        const detail =
-            failureReason === 'STALLED'
-                ? ` (stalled after ${stallMs}ms without log output)`
-                : failureReason === 'TIMEOUT'
-                  ? ` (timed out after ${timeoutMs}ms)`
-                  : '';
+        const detail = inputsChanged
+            ? ' (checked inputs changed during verification; rerun on stable inputs)'
+            : failureReason === 'STALLED'
+              ? ` (stalled after ${stallMs}ms without log output)`
+              : failureReason === 'TIMEOUT'
+                ? ` (timed out after ${timeoutMs}ms)`
+                : '';
         return {
             ...base,
             status,

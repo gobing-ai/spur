@@ -339,8 +339,8 @@ schema `feature-verification-receipt/v1`):
 
 | Copy | Path | Role |
 | --- | --- | --- |
-| Run-scoped | `.spur/run/<runId>-feature-verification.json` | evidence bound to the engine run; registered as a run artifact |
-| Feature-latest | `.spur/run/<featureId>-feature-verification.json` | latest pass per feature; superseded by the next `start` |
+| Run-scoped | `.spur/memory/evidence/<runId>-feature-verification.json` | evidence bound to the engine run; registered as a run artifact |
+| Feature-latest | `.spur/memory/evidence/<featureId>-feature-verification.json` | latest pass per feature; superseded by the next `start` |
 | Coarse status | `.spur/run/<runId>-feature-verification.status` | `PASS`/`FAIL` string for the workflow guard |
 
 Receipt fields: `schemaVersion`, `featureId`, `runId`, `workdir` (diagnostic; the
@@ -355,9 +355,12 @@ optional `ownerPid`/`ownerHost` (the `feature verify` process and host; absent o
 `inputDigest` — the proof-input fingerprint (feature
 markdown + git tree of tracked sources, shared `ProofInputFingerprint` engine)
 captured at completion, i.e. the tree *after* the pass; completion re-checks it
-against current inputs. The script additionally captures a before digest around
-the pass and fails it when they disagree, but only the after-side digest is bound
-into the receipt.
+against current inputs. The runner captures a before digest and checks it after each
+executed composite stage. A changed digest fails that stage, marks remaining stages
+`NOT_RUN`, and reports the input change in the verification log and result. A final
+digest check also refuses certification if inputs changed between stages or during a
+single-command pass. Re-run on stable inputs; only the after-side digest is bound into
+the receipt.
 
 **No confidence level (task 1221, ADR-138).** The 1196 derived `confidence`/`confidenceBasis`/
 `confidenceAcknowledged` triple and its `confidence`/`ackLowConfidence` vars were retired: every

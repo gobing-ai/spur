@@ -149,6 +149,8 @@ describe('runFeatureVerification — receipt lifecycle (task 1176 R2)', () => {
         const result = await runFeatureVerification(h.input);
         expect(calls).toBe(2);
         expect(result.status).toBe('FAIL');
+        expect(result.message).toContain('checked inputs changed during verification');
+        expect(readFileSync(result.logPath, 'utf8')).toContain('checked inputs changed during verification');
     });
 
     test('an unsafe command is refused by the splitter and records FAIL without launching', async () => {
@@ -671,6 +673,24 @@ describe('runFeatureVerification — composite stage-level reuse (task 1500)', (
             stages?: Array<{ reused?: boolean }>;
         };
         expect(receipt.stages?.every((s) => s.reused !== true)).toBe(true);
+    });
+
+    test('changed inputs stop the remaining composite stages and identify the invalidated stage', async () => {
+        const launched: string[] = [];
+        const h = harness({ builder: compositeBuilder });
+        h.input.launch = async (command, args) => {
+            const full = [command, ...args].join(' ');
+            launched.push(full);
+            if (full === 'echo stage-b') h.setDigest('sha256:changed');
+            return { status: 0 };
+        };
+        const result = await runFeatureVerification(h.input);
+        expect(result.status).toBe('FAIL');
+        expect(result.message).toContain('checked inputs changed during verification');
+        expect(launched).toEqual(['echo stage-a', 'echo stage-b']);
+        const receipt = JSON.parse(readFileSync(result.receiptPath, 'utf8'));
+        expect(receipt.stages.map((stage: { status: string }) => stage.status)).toEqual(['PASS', 'FAIL', 'NOT_RUN']);
+        expect(readFileSync(result.logPath, 'utf8')).toContain('stage-b: checked inputs changed during verification');
     });
 
     test('AC3: command-kind check-feature keeps one launch and records no stages field', async () => {
