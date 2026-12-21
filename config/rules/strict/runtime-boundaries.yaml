@@ -85,6 +85,7 @@ rules:
 
             # Low-level system primitives (O_EXCL locks, FD byte-tailing, FS watcher, atomic registry, Vite glob fallback):
             - "packages/domain/src/planning/locks.ts" # POSIX atomic O_EXCL file locks
+            - "packages/domain/src/local-files.ts" # task 1656: O_EXCL lock + 0600 atomic write + text read primitives shared by the caller registry and claim journals; the text-oriented FileSystem seam cannot express exclusive create, permission bits or atomic replace of machine-local state files
             - "packages/app/src/builder/compile.ts" # A93 1354 compile patches: byte-exact read→write→restore of a dependency dist and the decision service inside one synchronous critical section; the async FileSystem seam cannot guarantee the restore-on-throw ordering
             - "packages/app/src/builder/binaries.ts" # A93 1354 release assets: SHA256SUMS hashes BINARY bytes, which the text-oriented FileSystem seam cannot read faithfully
             - "packages/app/src/builder/bundle-config.ts" # A93 1355: recursive cp with a per-entry prune filter plus in-place $schema rewriting; the FileSystem seam exposes no filter/recursive copy and would change overwrite semantics

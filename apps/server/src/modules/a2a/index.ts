@@ -7,20 +7,25 @@ import {
     a2aMemberLane,
     a2aMutationReason,
     acceptsRow,
+    type CallerPrincipal,
     createA2aContinuationReceiver,
     createA2aLocalContinuationReceiver,
+    createWorkerPullService,
     envProjectCardRefResolver,
     FleetService,
     findSpurOpRow,
+    hasCallerScope,
     normalizeProjectPath,
     ProjectRegistry,
     parseTesting,
     type ResolvedFleetMember,
     readVerdict,
+    resolveCallerToken,
     SPUR_OP_MEDIA_TYPE,
     type SpurOp,
     type SpurOpDoneDeps,
     validateSpurOp,
+    WorkerPullError,
     workForRow,
 } from '@gobing-ai/spur-app';
 import { buildConfigFromEnv } from '@gobing-ai/spur-config';
@@ -220,6 +225,7 @@ function taskService(ctx: ServerContext) {
                         // 1581 R2/R4: the allowlist is enforced by THIS receiver, so the served
                         // member must carry what the declaration said.
                         ...(member.accepts === undefined ? {} : { accepts: member.accepts }),
+                        ...('pull' in member && member.pull === true ? { remote: 'pull' as const } : {}),
                     }),
                 ),
         // One shared refusal/accept/replay/conflict event across the CLI and the wire (1376 R4).
@@ -269,6 +275,11 @@ async function readJson(c: { req: { json: () => Promise<unknown> } }): Promise<R
     }
 }
 
+/** True when the principal is a scoped caller credential (not the legacy operator, not anonymous). */
+function isScopedA2aPrincipal(principal: CallerPrincipal): boolean {
+    return principal.anonymous !== true && principal.legacyOperator !== true;
+}
+
 /** The A2A listener module: mounts nothing unless `server.a2a.enabled` is on (R1). */
 export const a2aModule: ServerModule = {
     name: 'a2a',
@@ -300,6 +311,8 @@ export const a2aModule: ServerModule = {
                 // must never turn a 401 into a 500.
                 ctx.eventBus?.()?.emit('auth.denied', { surface: 'a2a', reason, path });
             },
+            // 1656 R2: machine-local per-caller credentials resolve on every request.
+            resolveCaller: (token) => resolveCallerToken(token),
         });
         // Enabled with an unreadable token variable is a misconfiguration, and mounting a surface
         // that refuses everyone is still better than a 404 the operator cannot tell from "off".
@@ -308,8 +321,29 @@ export const a2aModule: ServerModule = {
                 variable: settings.authEnv ?? '(server.a2a.authEnv is not configured)',
             });
         }
-        const authorize = guard.authorize;
         const authenticated = guard.configured && !settings.allowUnauthenticated;
+        /**
+         * 1656 R2: every non-card route authenticates and a scoped caller must hold `a2a:send`.
+         * Loopback anonymous (allowUnauthenticated) and the legacy operator keep their existing
+         * access; the verified principal is never derived from a request header.
+         */
+        const authorizeA2a = (c: Context): Response | null => {
+            const auth = guard.authenticate(c);
+            if (auth.denied !== null) return auth.denied;
+            const principal = auth.principal;
+            if (principal !== null && isScopedA2aPrincipal(principal) && !hasCallerScope(principal, 'a2a:send')) {
+                return c.json(a2aError(403, 'PERMISSION_DENIED', 'caller credential has no a2a:send scope'), 403);
+            }
+            if (principal !== null && isScopedA2aPrincipal(principal)) {
+                ctx.eventBus?.()?.emit('auth.granted', {
+                    surface: 'a2a',
+                    callerId: principal.callerId,
+                    path: c.req.path,
+                });
+            }
+            return null;
+        };
+        const authorize = authorizeA2a;
         const { tasks, runnableMembers, writeFenced } = taskService(ctx);
 
         app.get(`/a2a/members/:member/${CARD_SUFFIX}`, async (c) => {
@@ -332,6 +366,9 @@ export const a2aModule: ServerModule = {
         const send = async (c: Context) => {
             const denied = authorize(c);
             if (denied !== null) return denied;
+            // 1656 R2: attribution comes from the verified principal, never a request header/body.
+            const sender = guard.authenticate(c).principal;
+            const attributedFrom = sender !== null && isScopedA2aPrincipal(sender) ? sender.callerId : 'a2a';
             const segment = c.req.param('member');
             let member = await tasks.resolveMember(segment);
             if (segment !== undefined && member === null) return notFoundMember(segment);
@@ -476,7 +513,7 @@ export const a2aModule: ServerModule = {
                     member,
                     {
                         messageId,
-                        from: 'a2a',
+                        from: attributedFrom,
                         body: text,
                         ...(spurOp === null ? {} : { op: spurOp }),
                         ...(message?.taskId === undefined ? {} : { taskId: message.taskId as string }),
@@ -566,6 +603,125 @@ export const a2aModule: ServerModule = {
                 ...task,
                 metadata: { ...task.metadata, runStopped: canceled.outcome.metadata.runStopped },
             });
+        });
+
+        // ── 1656 R3: Spur pull-lane worker extension (not standard A2A methods) ──
+        // The worker identity derives from the verified bearer plus its exact member binding;
+        // anonymous/loopback callers can never claim, heartbeat or complete.
+        const authorizeWorker = async (
+            c: Context,
+            memberSegment: string | undefined,
+        ): Promise<{ denied: Response } | { principal: CallerPrincipal; member: { instanceId: string } }> => {
+            const auth = guard.authenticate(c);
+            if (auth.denied !== null) return { denied: auth.denied };
+            const principal = auth.principal;
+            if (principal === null || principal.anonymous === true) {
+                return {
+                    denied: c.json(
+                        a2aError(403, 'PERMISSION_DENIED', 'anonymous callers cannot use the worker lane'),
+                        403,
+                    ),
+                };
+            }
+            if (!hasCallerScope(principal, 'worker') || principal.boundMember === undefined) {
+                return {
+                    denied: c.json(
+                        a2aError(
+                            403,
+                            'PERMISSION_DENIED',
+                            'worker routes require a worker-scoped credential bound to a member',
+                        ),
+                        403,
+                    ),
+                };
+            }
+            if (normalizeProjectPath(principal.boundMember.project) !== normalizeProjectPath(ctx.cwd)) {
+                return {
+                    denied: c.json(
+                        a2aError(403, 'PERMISSION_DENIED', 'caller credential is bound to another project'),
+                        403,
+                    ),
+                };
+            }
+            const member = await tasks.resolveMember(memberSegment);
+            if (member === null) return { denied: notFoundMember(memberSegment) };
+            if (member.localId !== principal.boundMember.member && member.instanceId !== principal.boundMember.member) {
+                return {
+                    denied: c.json(
+                        a2aError(
+                            403,
+                            'PERMISSION_DENIED',
+                            `caller credential is not bound to member ${member.instanceId}`,
+                        ),
+                        403,
+                    ),
+                };
+            }
+            return { principal, member: { instanceId: member.instanceId } };
+        };
+        const workerPull = () =>
+            createWorkerPullService({ getDb: () => ctx.getDb(), projectPath: ctx.cwd, inbox: ctx.inbox() });
+
+        app.post('/a2a/members/:member/worker/claim', async (c) => {
+            const gate = await authorizeWorker(c, c.req.param('member'));
+            if ('denied' in gate) return gate.denied;
+            const lease = await workerPull().claim(gate.member.instanceId, gate.principal.callerId);
+            return c.json({ lease });
+        });
+        app.post('/a2a/members/:member/worker/heartbeat', async (c) => {
+            const gate = await authorizeWorker(c, c.req.param('member'));
+            if ('denied' in gate) return gate.denied;
+            const body = await readJson(c);
+            const taskId = typeof body?.taskId === 'string' ? body.taskId : '';
+            const attemptToken = typeof body?.attemptToken === 'string' ? body.attemptToken : '';
+            if (taskId === '' || attemptToken === '') {
+                return c.json(a2aError(400, 'INVALID_ARGUMENT', 'taskId and attemptToken are required'), 400);
+            }
+            try {
+                const result = await workerPull().heartbeat(taskId, attemptToken);
+                return c.json({ taskId, ...result });
+            } catch (error) {
+                if (error instanceof WorkerPullError) {
+                    return c.json(
+                        a2aError(
+                            error.code === 'stale-claim' ? 409 : 400,
+                            error.code === 'stale-claim' ? 'FAILED_PRECONDITION' : 'INVALID_ARGUMENT',
+                            error.message,
+                        ),
+                        error.code === 'stale-claim' ? 409 : 400,
+                    );
+                }
+                throw error;
+            }
+        });
+        app.post('/a2a/members/:member/worker/complete', async (c) => {
+            const gate = await authorizeWorker(c, c.req.param('member'));
+            if ('denied' in gate) return gate.denied;
+            const body = await readJson(c);
+            const taskId = typeof body?.taskId === 'string' ? body.taskId : '';
+            const attemptToken = typeof body?.attemptToken === 'string' ? body.attemptToken : '';
+            const outcome = body?.outcome;
+            if (taskId === '' || attemptToken === '' || (outcome !== 'completed' && outcome !== 'failed')) {
+                return c.json(
+                    a2aError(
+                        400,
+                        'INVALID_ARGUMENT',
+                        'taskId, attemptToken and outcome (completed|failed) are required',
+                    ),
+                    400,
+                );
+            }
+            const artifacts = Array.isArray(body?.artifacts)
+                ? body.artifacts.filter((item): item is string => typeof item === 'string')
+                : [];
+            try {
+                return c.json(await workerPull().complete({ taskId, attemptToken, outcome, artifacts }));
+            } catch (error) {
+                if (error instanceof WorkerPullError) {
+                    return c.json(a2aError(409, 'FAILED_PRECONDITION', error.message), 409);
+                }
+                throw error;
+            }
         });
     },
 };

@@ -19,7 +19,11 @@ export const WRITE_TOOL: McpToolAnnotations = { readOnlyHint: false, destructive
  * One tool handler: the injected context plus the schema-validated arguments. The protocol
  * serializes whatever the handler returns, so the value is not a closed union.
  */
-export type ToolHandler = (ctx: ServerContext, args: Record<string, unknown>) => Promise<unknown>;
+export type ToolHandler = (
+    ctx: ServerContext,
+    args: Record<string, unknown>,
+    principal?: import('./protocol').McpRequestPrincipal | null,
+) => Promise<unknown>;
 
 /**
  * The JSON-Schema subset the descriptors use: `required`, `type`, `enum`, `additionalProperties`.

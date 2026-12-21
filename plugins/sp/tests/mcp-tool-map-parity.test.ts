@@ -53,7 +53,11 @@ describe('mcp-tools map parity (task 1394 R4)', () => {
         for (const line of markdown.split('\n')) {
             const row = /^\|\s*`(sp_[a-z_]+)`\s*\|([^|]*)\|/.exec(line);
             if (row === null) continue;
+            // `sp_self_actions` and the pull-lane worker tools have no CLI verb equivalent: the
+            // worker extension is MCP + the A2A member routes (task 1656 R3), documented as
+            // MCP-only in the map.
             if (row[1] === 'sp_self_actions') continue;
+            if (['sp_worker_claim', 'sp_worker_heartbeat', 'sp_worker_complete'].includes(row[1] ?? '')) continue;
             expect(row[2], row[1]).toContain('`spur ');
         }
         // The gaps between MCP and the CLI must be written down, not implied.

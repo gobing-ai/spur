@@ -157,6 +157,7 @@ agent:
   #         - { role: planner, purpose: orchestrator }
   #         - { role: coder, executor: omp }
   #         - { role: reviewer, enabled: false }
+  #         - { id: remote-pull-1, remote: pull, role: coder }   # 1656 R3 pull-lane member: no executor/a2a/project; claimed by its bound worker via urn:spur:worker-pull:v1
   # `enabled: false` keeps the member's derived `<role>-<n>` id index, so later
   # members never silently reallocate ids. The retired per-team config key is no
   # longer read — a leftover block fails the load and names `agent.fleet` as the

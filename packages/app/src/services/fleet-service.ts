@@ -144,6 +144,11 @@ export interface ResolvedFleetMember {
      */
     /** Resolved executor profile's model. Empty/absent for an A2A-driven member. */
     model?: string;
+    /**
+     * `true` for an A2A/project-addressed remote member (ADR-148); `'pull'` (task 1656 R3) for a
+     * pull-lane member with no local executor and no push transport — its bound worker polls.
+     */
+    remote?: true | 'pull';
     /** Agent Card host, URL or local path (ADR-148); presence selects the A2A turn driver. */
     a2a?: string;
     /** Variable naming the card address on each machine; kept so an unset one is reported by name. */
@@ -557,6 +562,8 @@ export class FleetService {
             executor: string;
             enabled: boolean;
             remote?: true;
+            /** 1656 R3: pull-lane member advertised with the worker-pull extension. */
+            pull?: true;
             role?: string;
             purpose?: string;
             accepts?: readonly string[];
@@ -580,6 +587,7 @@ export class FleetService {
             executor: member.executor ?? '',
             enabled: member.enabled !== false,
             ...(member.a2a !== undefined || member.project !== undefined ? { remote: true as const } : {}),
+            ...(member.remote === 'pull' ? { pull: true as const } : {}),
             // 1421 R4: the A2A card's skill derives from the declaration, so the address carries
             // the declared role and purpose the card projects.
             ...(member.role === undefined ? {} : { role: member.role }),
@@ -674,6 +682,7 @@ export class FleetService {
                     instanceId,
                     localId: memberLocalId(member, members, index),
                     ...(member.role !== undefined ? { role: member.role } : {}),
+                    ...(member.remote === 'pull' ? { remote: 'pull' as const } : {}),
                     executor: member.executor ?? '',
                     ...(member.a2a !== undefined ? { a2a: member.a2a } : {}),
                     ...(member.project !== undefined ? { project: member.project } : {}),
@@ -683,6 +692,23 @@ export class FleetService {
                     ...(member.accepts !== undefined ? { accepts: member.accepts } : {}),
                     ...(member.a2aEnv !== undefined ? { a2aEnv: member.a2aEnv } : {}),
                     enabled: false,
+                    writeCapable: false,
+                    capabilityState: 'unknown',
+                });
+                continue;
+            }
+            // 1656 R3: a `remote: 'pull'` member has no local executor and no push transport; its
+            // bound worker claims work from the hub inbox, so resolveMemberExecutor must not see it.
+            if (member.remote === 'pull') {
+                resolvedMembers.push({
+                    instanceId,
+                    localId: memberLocalId(member, members, index),
+                    ...(member.role !== undefined ? { role: member.role } : {}),
+                    executor: '',
+                    remote: 'pull',
+                    ...(member.purpose !== undefined ? { purpose: member.purpose } : {}),
+                    ...(member.accepts !== undefined ? { accepts: member.accepts } : {}),
+                    enabled: true,
                     writeCapable: false,
                     capabilityState: 'unknown',
                 });

@@ -110,6 +110,7 @@ export {
 export {
     A2A_PROTOCOL_BINDING,
     A2A_PROTOCOL_VERSION,
+    A2A_WORKER_PULL_EXTENSION,
     A2A_WRITE_FENCING_EXTENSION,
     type A2aContinuationRequest,
     type A2aMember,
@@ -158,6 +159,24 @@ export {
     prepareBoardModules,
 } from './services/board-catalog-service';
 export { resolveKillGraceMs, terminateJobChildren } from './services/bounded-child-run';
+export {
+    anonymousPrincipal,
+    CALLER_SCOPE_VALUES,
+    type CallerBoundMember,
+    type CallerPrincipal,
+    type CallerRecord,
+    type CallerRegistry,
+    CallerRegistryError,
+    type CallerScope,
+    callerRegistryPath,
+    hasCallerScope,
+    issueCaller,
+    operatorPrincipal,
+    RESERVED_CALLER_IDS,
+    resolveCallerToken,
+    revokeCaller,
+    rotateCaller,
+} from './services/caller-registry';
 export { runCorpusCheck } from './services/corpus-check';
 export type { MigrationReport } from './services/corpus-migrator';
 export { CorpusMigrator } from './services/corpus-migrator';
@@ -172,6 +191,14 @@ export {
 } from './services/evolution-service';
 export type { TimeoutPolicyMs } from './services/execution-policy';
 export { normalizeLegacyTimeoutMs, parseTimeoutInput } from './services/execution-policy';
+export {
+    assertSafeListenerExposure,
+    type ExposedSurface,
+    exposureViolations,
+    forwardingExposureViolation,
+    isLoopbackBind,
+    type SurfaceExposure,
+} from './services/exposure-guard';
 export { classifyDispatch, permissionFailureEvidence, rescueEvidenceTail } from './services/failure-classification';
 export {
     FeatureCheckService,
@@ -246,6 +273,15 @@ export {
     normalizeHostname,
     rejectHost,
 } from './services/host-guard';
+export {
+    type HubA2aContact,
+    type HubClientProfile,
+    type HubProbeDeps,
+    type HubProbeResult,
+    type HubProbeStatus,
+    parseHubProfile,
+    probeHubProfile,
+} from './services/hub-profile-doctor';
 export {
     type InboxClaim,
     type InboxMessage,
@@ -430,6 +466,15 @@ export {
 export { buildSystemEventEnvelope, SYSTEM_EVENT_CATALOG, systemEventProjectContext } from './services/system-events';
 export type { SectionMatrix } from './services/task-check';
 export { TaskCheckService } from './services/task-check';
+export {
+    createTaskClaimService,
+    TaskClaimError,
+    type TaskClaimErrorCode,
+    type TaskClaimGuard,
+    type TaskClaimLease,
+    TaskClaimService,
+    type TaskClaimServiceDeps,
+} from './services/task-claim-service';
 export { TaskLocator } from './services/task-locator';
 export {
     prepareBatchTaskReady,
@@ -468,6 +513,14 @@ export type { ToolUseEvent } from './services/token-ledger-service';
 export { TokenLedgerService } from './services/token-ledger-service';
 export { TokenLedgerWatcher } from './services/token-ledger-watcher';
 export { createWarmTurnDispatcher } from './services/warm-turn-dispatch';
+export {
+    createWorkerPullService,
+    WorkerPullError,
+    type WorkerPullErrorCode,
+    type WorkerPullLease,
+    WorkerPullService,
+    type WorkerPullServiceDeps,
+} from './services/worker-pull-service';
 export { reapIfWorkerLost } from './services/workflow-clean-ops';
 export type {
     TimelineActionDecision,

@@ -37,6 +37,8 @@ import {
 const REPO_ROOT = resolve(import.meta.dir, '../..');
 const CLI = join(REPO_ROOT, 'apps/cli/src/index.ts');
 const RECEIPT = join(REPO_ROOT, 'docs/reports/a2a-serve-e2e-receipt.json');
+/** 1656 R5: pinned-upstream interop artifact (repeatable, secrets redacted). */
+const INTEROP_ARTIFACT = join(REPO_ROOT, 'docs/reports/1656-a2a-cli-interop.json');
 const TOKEN = 'a2a-e2e-token-1234';
 const AUTH_ENV = 'SPUR_A2A_TOKEN';
 const MEMBER_LOCAL = 'coder';
@@ -89,7 +91,7 @@ export async function validateRealAgentPrereqs(
     if (!SUPPORTED_REAL_EXECUTORS.has(executor)) {
         return { ok: false, reason: `unsupported --real-agent executor "${executor}" (expected codex or claude)` };
     }
-    const a2aProbe = await runCmd(['a2a', '--version']);
+    const a2aProbe = await runCmd([a2aCli.bin, '--version']);
     if (a2aProbe.code !== 0) {
         return { ok: false, reason: 'the `a2a` CLI is not on PATH (a2a-cli >= 0.4.0 is a prerequisite)' };
     }
@@ -137,9 +139,26 @@ export function assertArtifactPresent(payload: unknown): string | null {
     return text.trim();
 }
 
+/**
+ * 1656 R5: which `a2a` binary and credential mode the run uses. Defaults keep the operator's
+ * PATH binary and `--auth Bearer`; `--a2a-bin` selects the pinned upstream release binary and
+ * `--credential-helper` switches every call to the Bazel credential-helper protocol (the helper
+ * reads its synthetic bearer from `A2A_E2E_CREDENTIAL` in the child env — never argv).
+ */
+const a2aCli: { bin: string; authArgs: string[]; extraEnv: Record<string, string> } = {
+    bin: 'a2a',
+    authArgs: ['--auth', `Bearer ${TOKEN}`],
+    extraEnv: {},
+};
+
 /** Run one command, capturing stdout+stderr; never throws (a failure is a row). */
 async function run(cmd: string[], cwd?: string): Promise<{ code: number; out: string }> {
-    const proc = Bun.spawn(cmd, { stdout: 'pipe', stderr: 'pipe', env: getEnvVars(), ...(cwd ? { cwd } : {}) });
+    const proc = Bun.spawn(cmd, {
+        stdout: 'pipe',
+        stderr: 'pipe',
+        env: { ...getEnvVars(), ...a2aCli.extraEnv },
+        ...(cwd ? { cwd } : {}),
+    });
     const [out, err] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text()]);
     const code = await proc.exited;
     return { code, out: `${out}${err}`.trim() };
@@ -458,18 +477,7 @@ async function pollTaskTerminal(
     const deadline = Date.now() + budgetMs;
     let last = { code: 1, out: '', state: '', payload: null as unknown };
     while (Date.now() < deadline) {
-        const res = await runCmd([
-            'a2a',
-            '-a',
-            cardPath,
-            '--auth',
-            `Bearer ${TOKEN}`,
-            'task',
-            'get',
-            taskId,
-            '-o',
-            'json',
-        ]);
+        const res = await runCmd([a2aCli.bin, '-a', cardPath, ...a2aCli.authArgs, 'task', 'get', taskId, '-o', 'json']);
         const payload = jsonOf(res.out);
         const state = stateOf(payload);
         last = { code: res.code, out: res.out, state, payload };
@@ -543,11 +551,10 @@ async function runRealAgentServeE2e(
 
         // Step 1: Agent Card
         const cardRes = await deps.runCmd([
-            'a2a',
+            a2aCli.bin,
             '-a',
             cardPath,
-            '--auth',
-            `Bearer ${TOKEN}`,
+            ...a2aCli.authArgs,
             'card',
             'get',
             '-o',
@@ -578,11 +585,10 @@ async function runRealAgentServeE2e(
         });
         const t1Start = Date.now();
         const send1 = await deps.runCmd([
-            'a2a',
+            a2aCli.bin,
             '-a',
             cardPath,
-            '--auth',
-            `Bearer ${TOKEN}`,
+            ...a2aCli.authArgs,
             'send',
             '-o',
             'json',
@@ -623,11 +629,10 @@ async function runRealAgentServeE2e(
 
         // Step 3: Replay same messageId -> same taskId, DB counts still 1
         const replay1 = await deps.runCmd([
-            'a2a',
+            a2aCli.bin,
             '-a',
             cardPath,
-            '--auth',
-            `Bearer ${TOKEN}`,
+            ...a2aCli.authArgs,
             'send',
             '-o',
             'json',
@@ -668,11 +673,10 @@ async function runRealAgentServeE2e(
             configuration: { returnImmediately: true },
         });
         const send2 = await deps.runCmd([
-            'a2a',
+            a2aCli.bin,
             '-a',
             cardPath,
-            '--auth',
-            `Bearer ${TOKEN}`,
+            ...a2aCli.authArgs,
             'send',
             '-o',
             'json',
@@ -683,11 +687,10 @@ async function runRealAgentServeE2e(
             typeof taskOf(jsonOf(send2.out))?.id === 'string' ? (taskOf(jsonOf(send2.out))?.id as string) : '';
         ids.task2Id = task2Id;
         const cancel2 = await deps.runCmd([
-            'a2a',
+            a2aCli.bin,
             '-a',
             cardPath,
-            '--auth',
-            `Bearer ${TOKEN}`,
+            ...a2aCli.authArgs,
             'task',
             'cancel',
             task2Id,
@@ -697,11 +700,10 @@ async function runRealAgentServeE2e(
         loop.releaseClaimGate();
         await loop.waitForDrainPass(5_000);
         const get2 = await deps.runCmd([
-            'a2a',
+            a2aCli.bin,
             '-a',
             cardPath,
-            '--auth',
-            `Bearer ${TOKEN}`,
+            ...a2aCli.authArgs,
             'task',
             'get',
             task2Id,
@@ -741,11 +743,10 @@ async function runRealAgentServeE2e(
         });
         const t3Start = Date.now();
         const send3 = await deps.runCmd([
-            'a2a',
+            a2aCli.bin,
             '-a',
             cardPath,
-            '--auth',
-            `Bearer ${TOKEN}`,
+            ...a2aCli.authArgs,
             'send',
             '-o',
             'json',
@@ -846,6 +847,15 @@ async function runRealAgentServeE2e(
 /** Drive the whole E2E and write the receipt. Returns the process exit code. */
 export async function runA2aServeE2e(args: string[] = [], customDeps?: Partial<A2aServeE2eDeps>): Promise<number> {
     const keep = args.includes('--keep');
+    const interop = args.includes('--interop');
+    const a2aBin = parseCliOption(args, '--a2a-bin');
+    const credentialHelper = parseCliOption(args, '--credential-helper');
+    if (a2aBin !== undefined) a2aCli.bin = resolve(a2aBin);
+    if (credentialHelper !== undefined) {
+        a2aCli.authArgs = ['--credential-helper', resolve(credentialHelper)];
+        // The synthetic bearer reaches the helper through the child environment only.
+        a2aCli.extraEnv = { A2A_E2E_CREDENTIAL: TOKEN };
+    }
     const realAgent = parseCliOption(args, '--real-agent');
     const outDirArg = parseCliOption(args, '--out-dir');
     const outDir = outDirArg ? resolve(outDirArg) : join(REPO_ROOT, 'docs/reports');
@@ -860,7 +870,7 @@ export async function runA2aServeE2e(args: string[] = [], customDeps?: Partial<A
         return runRealAgentServeE2e(realAgent, outDir, keep, deps);
     }
 
-    const probe = await deps.runCmd(['a2a', '--version']);
+    const probe = await deps.runCmd([a2aCli.bin, '--version']);
     if (probe.code !== 0) {
         console.error('a2a-serve-e2e: the `a2a` CLI is not on PATH (a2a-cli >= 0.4.0 is a prerequisite)');
         return 2;
@@ -878,9 +888,14 @@ export async function runA2aServeE2e(args: string[] = [], customDeps?: Partial<A
     const offTrees: string[] = [];
     let serve: Subprocess<'ignore', 'pipe', 'pipe'> | undefined;
     let offServe: Subprocess<'ignore', 'pipe', 'pipe'> | undefined;
+    let gatewayProxy: ReturnType<typeof Bun.serve> | undefined;
+    // a2a-cli >= 0.5.0 follows the card's supportedInterfaces URL; the card advertises the gateway
+    // prefix, so the scratch run needs the tiny gateway proxy in front of the serve.
+    const gatewayPort = await freePort();
 
     try {
-        serve = startServe(scratch, port, true);
+        gatewayProxy = startGatewayProxy(gatewayPort, port, basename(scratch));
+        serve = startServe(scratch, port, true, gatewayPort);
         const healthy = await waitForHealth(port);
         record(
             rows,
@@ -894,7 +909,7 @@ export async function runA2aServeE2e(args: string[] = [], customDeps?: Partial<A
         if (!healthy) throw new Error('spur self serve never became healthy');
 
         // ── R2 / AC1 — the card ──
-        const card = await run(['a2a', '-a', cardPath, '--auth', `Bearer ${TOKEN}`, 'card', 'get', '-o', 'json']);
+        const card = await run([a2aCli.bin, '-a', cardPath, ...a2aCli.authArgs, 'card', 'get', '-o', 'json']);
         const cardBody = asRecord(jsonOf(card.out));
         const interfaces = Array.isArray(cardBody?.supportedInterfaces) ? cardBody.supportedInterfaces : [];
         const first = asRecord(interfaces[0]);
@@ -910,11 +925,10 @@ export async function runA2aServeE2e(args: string[] = [], customDeps?: Partial<A
 
         // ── R3 / AC2 — a message becomes one keyed inbox request ──
         const send = await run([
-            'a2a',
+            a2aCli.bin,
             '-a',
             cardPath,
-            '--auth',
-            `Bearer ${TOKEN}`,
+            ...a2aCli.authArgs,
             'send',
             '--async',
             '-o',
@@ -928,11 +942,10 @@ export async function runA2aServeE2e(args: string[] = [], customDeps?: Partial<A
         if (!sendOk) throw new Error('send --async did not create a task');
 
         const replay = await run([
-            'a2a',
+            a2aCli.bin,
             '-a',
             cardPath,
-            '--auth',
-            `Bearer ${TOKEN}`,
+            ...a2aCli.authArgs,
             'send',
             '--async',
             '-o',
@@ -958,11 +971,10 @@ export async function runA2aServeE2e(args: string[] = [], customDeps?: Partial<A
         const answer = 'the readme documents the CLI surface';
         const runId = await seedCompletedRun(scratch, taskId, answer);
         const completed = await run([
-            'a2a',
+            a2aCli.bin,
             '-a',
             cardPath,
-            '--auth',
-            `Bearer ${TOKEN}`,
+            ...a2aCli.authArgs,
             'task',
             'get',
             taskId,
@@ -987,11 +999,10 @@ export async function runA2aServeE2e(args: string[] = [], customDeps?: Partial<A
 
         // ── AC3 — the failed arm carries the reason ──
         const failedSend = await run([
-            'a2a',
+            a2aCli.bin,
             '-a',
             cardPath,
-            '--auth',
-            `Bearer ${TOKEN}`,
+            ...a2aCli.authArgs,
             'send',
             '--async',
             '-o',
@@ -1005,11 +1016,10 @@ export async function runA2aServeE2e(args: string[] = [], customDeps?: Partial<A
                 : '';
         const failedRun = await seedErroredRun(scratch, failedId);
         const failedTask = await run([
-            'a2a',
+            a2aCli.bin,
             '-a',
             cardPath,
-            '--auth',
-            `Bearer ${TOKEN}`,
+            ...a2aCli.authArgs,
             'task',
             'get',
             failedId,
@@ -1031,11 +1041,10 @@ export async function runA2aServeE2e(args: string[] = [], customDeps?: Partial<A
         // then cancel it through the CLI (the cancel path signals the supervisor and reads back).
         await seedRunningRun(scratch, replayId);
         const cancel = await run([
-            'a2a',
+            a2aCli.bin,
             '-a',
             cardPath,
-            '--auth',
-            `Bearer ${TOKEN}`,
+            ...a2aCli.authArgs,
             'task',
             'cancel',
             replayId,
@@ -1043,11 +1052,10 @@ export async function runA2aServeE2e(args: string[] = [], customDeps?: Partial<A
             'json',
         ]);
         const afterCancel = await run([
-            'a2a',
+            a2aCli.bin,
             '-a',
             cardPath,
-            '--auth',
-            `Bearer ${TOKEN}`,
+            ...a2aCli.authArgs,
             'task',
             'get',
             replayId,
@@ -1064,13 +1072,16 @@ export async function runA2aServeE2e(args: string[] = [], customDeps?: Partial<A
             `cancel→${stateOf(jsonOf(cancel.out))} get→${stateOf(jsonOf(afterCancel.out))}`,
         );
 
-        // ── R6 / AC5 — a call without the token is rejected and writes nothing ──
-        const unauthenticated = await fetch(cardPath);
+        // ── R6 / AC5 — a protocol call without the token is rejected and writes nothing.
+        // Card discovery itself is public by design (1421 R3, reaffirmed by 1656 R1), so the probe
+        // targets a bearer-only task route rather than the card. ──
+        const unauthProbe = `${root}/a2a/members/${member}/tasks/no-such-task-id`;
+        const unauthenticated = await fetch(unauthProbe);
         record(
             rows,
             'unauthenticated-refused',
             'R6 / AC5',
-            `GET ${cardPath} (no Authorization)`,
+            `GET ${unauthProbe} (no Authorization)`,
             0,
             unauthenticated.status === 401,
             `HTTP ${unauthenticated.status}`,
@@ -1116,24 +1127,56 @@ export async function runA2aServeE2e(args: string[] = [], customDeps?: Partial<A
     } finally {
         serve?.kill();
         offServe?.kill();
+        gatewayProxy?.stop(true);
         if (!keep) {
             rmSync(scratch, { recursive: true, force: true });
             for (const tree of offTrees) rmSync(tree, { recursive: true, force: true });
         }
     }
 
+    const redacted = (value: string): string => value.replaceAll(TOKEN, '[redacted]');
+    const steps = rows.map((row) => ({
+        ...row,
+        command: redacted(row.command),
+        evidence: redacted(row.evidence),
+    }));
     const receipt = {
         artifact: 'a2a-serve-e2e',
         generatedAt: new Date().toISOString(),
         a2aCliVersion: probe.out.split('\n')[0] ?? '',
         scratch: keep ? scratch : '(removed)',
         port,
-        steps: rows,
+        steps,
         passed: rows.filter((row) => row.status === 'passed').length,
         failed: rows.filter((row) => row.status === 'failed').length,
     };
     mkdirSync(join(REPO_ROOT, 'docs/reports'), { recursive: true });
     writeFileSync(RECEIPT, `${JSON.stringify(receipt, null, 4)}\n`);
+    if (interop) {
+        // 1656 R5: repeatable pinned-upstream proof; vendor disposition stays read-only.
+        const interopArtifact = {
+            artifact: '1656-a2a-cli-interop',
+            task: '1656',
+            requirement: 'R5',
+            generatedAt: new Date().toISOString(),
+            upstreamTag: 'v0.5.0',
+            upstreamCommit: 'f89a323cb5b0b933afc73e3f7c29d34c11ea5792',
+            cliVersion: redacted(probe.out.split('\n')[0] ?? ''),
+            credentialMode:
+                credentialHelper === undefined
+                    ? 'auth-bearer'
+                    : 'bazel-credential-helper (synthetic env-held bearer; get appended, URI JSON on stdin, JSON headers response on stdout)',
+            cardCapabilities: { streaming: false, pushNotifications: false },
+            vendorDisposition:
+                'vendors/ read-only mirror untouched; pinned upstream release binary used from a temp dir; mirror refresh not authorized',
+            steps,
+            replay: { duplicateRequestKey: 'see replay step evidence' },
+            passed: rows.filter((row) => row.status === 'passed').length,
+            failed: rows.filter((row) => row.status === 'failed').length,
+        };
+        writeFileSync(INTEROP_ARTIFACT, `${JSON.stringify(interopArtifact, null, 4)}\n`);
+        console.log(`a2a-serve-e2e interop artifact: ${relative(REPO_ROOT, INTEROP_ARTIFACT)}`);
+    }
 
     console.log(`a2a-serve-e2e receipt: ${relative(REPO_ROOT, RECEIPT)}`);
     for (const row of rows) {

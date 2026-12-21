@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: "Universal agent hub: per-caller auth, pull lane and task claim for any local or remote agent"
-status: todo
+status: wip
 template: standard
 created_at: 2026-12-21T01:58:28.953Z
-updated_at: "2026-12-21T03:33:35.394Z"
+updated_at: "2026-12-21T20:12:33.530Z"
 
 priority: P1
 estimate_hours: 56
@@ -103,7 +103,29 @@ Profile credentialHelper uses the documented pinned a2a-cli Bazel credential hel
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+Implemented R1–R7 for task 1656 (ADR-051 operator consent recorded in `.spur/run/1656-escalation.md` Q1/A1; pinned `a2a-cli` v0.5.0 interop proof in `docs/reports/1656-a2a-cli-interop.json`).
+
+| File | Change |
+| --- | --- |
+| `packages/app/src/services/exposure-guard.ts` | R1: loopback-only bind classification; external listener refusal for enabled MCP/A2A surface with unset/empty token or `allowUnauthenticated=true`; gateway forwarding refusal on unsafe effective target config (fails closed on invalid config). |
+| `apps/server/src/serve.ts`, `apps/server/src/gateway.ts` | R1: `assertSafeListenerExposure` before composing/binding each listener (loopback path unchanged). |
+| `packages/app/src/services/project-gateway.ts` | R1: `/mcp` and `/a2a` protocol routes (and lazy built-in tool routing) validate the target project before warm/forward; card discovery stays public; `guard.exposure` event. R2: scoped caller bearer forwarded upstream, actor header dropped for scoped callers. |
+| `packages/app/src/services/caller-registry.ts` | R2: machine-local registry `~/.config/spur/callers.json` (0600, digest-only, O_EXCL lock, atomic replace): `issueCaller`/`rotateCaller`/`revokeCaller`/`resolveCallerToken`; scopes, boundMember, expiry, reserved ids, fail-closed reads. |
+| `apps/server/src/middleware/bearer-guard.ts` | R2: `authenticate()` returns the verified principal (legacy token → operator with all scopes; anonymous loopback; scoped caller via registry); `authorize()` kept. |
+| `apps/server/src/modules/mcp/protocol.ts`, `apps/server/src/modules/mcp/index.ts` | R2: `McpRequestMeta` carries the verified principal/authorization; dispatcher `authorizeCall` scope gate (worker tools → `worker` + bound member; manifest tools refused for scoped callers; read/write via descriptor annotations; `sp_hub_status` open to any authenticated principal). |
+| `apps/server/src/modules/a2a/index.ts` | R2: `authorizeA2a` requires `a2a:send` for scoped callers and stamps the verified sender id on A2A sends. R3: worker extension routes `POST /a2a/members/:member/worker/{claim,heartbeat,complete}` gated by `worker` scope + exact project/member binding. |
+| `apps/cli/src/commands/agent/caller.ts`, `apps/cli/src/commands/agent/index.ts`, `docs/help/cmd_agent.md`, `docs/help2/agent.md` | R2: `spur agent caller-issue/rotate/revoke` (token shown once; no token argv). |
+| `packages/app/src/services/task-claim-service.ts`, `packages/domain/src/dao/task-claim-dao.ts`, `packages/domain/src/migrations.ts` (+`drizzle/0069`), `packages/domain/src/local-files.ts` | R4: durable `task_claims` lease journal under a cross-process per-WBS lock; pending reservation before guarded `todo → wip`, activation after commit; recovery reconciles pending vs file status; expiry/release keep wip + evidence; `assertWritable` fences ordinary writes. |
+| `apps/cli/src/commands/task/claim.ts`, `update.ts`, `record.ts`, `shared.ts`, `apps/server/src/context.ts`, `apps/server/src/modules/mcp/tools-task.ts` | R4: `spur task claim/heartbeat/release`; `--attempt-token` required on claimed `update`/`record`/transition; MCP `sp_task_claim/heartbeat/release`, claim fence on `sp_task_update`/`sp_task_transition`. |
+| `packages/app/src/services/worker-pull-service.ts`, `packages/domain/src/dao/worker-pull-claim-dao.ts`, `packages/domain/src/migrations.ts` (+`drizzle/0070`) | R3: `claim/heartbeat/complete/sweep` over the existing inbox ledger; one active claim per member (120s TTL), attempt-token fence, expiry → `outcome-unknown` (inbox failed, never resent), duplicate completion idempotent, conflict refused. |
+| `packages/config/src/index.ts` | R3: `FleetMemberSchema` gains `remote: 'pull'` (requires explicit `id`; conflicts with executor/a2a/a2aEnv/project/authEnv/tokenCommand/gtdGitRemote); `packages/app/src/services/fleet-service.ts` resolves it without an executor and advertises it; `a2a-task-service.ts` card advertises `urn:spur:worker-pull:v1` only on pull cards. |
+| `apps/server/src/modules/mcp/tools-pull-claim.ts`, `packages/app/src/services/mcp-builtin-tools.ts` | R3/R4/R6: MCP `sp_worker_claim/heartbeat/complete`, `sp_task_claim/heartbeat/release`, `sp_hub_status` (own scopes/binding only). |
+| `packages/domain/src/migrations.ts` (+`drizzle/0068`) | R2: nullable `caller_id`/`worker_caller_id` attribution columns on `coordination_runs` (sender identity stamped in the A2A route; worker column left for follow-up stamping). |
+| `packages/app/src/services/hub-profile-doctor.ts`, `apps/cli/src/commands/agent/doctor.ts` | R6: versioned hub profile parser (one of credentialEnv/credentialHelper), read-only probe (health GET + `sp_hub_status`) with distinct statuses; `--hub-profile <path>` on `spur agent doctor`; credential helper executed through `NodeProcessExecutor`. |
+| `scripts/commands/a2a-serve-e2e.ts`, `docs/reports/1656-a2a-cli-interop.json` | R5: `--a2a-bin`/`--credential-helper`/`--interop` support; Bazel credential helper (`get` + URI JSON stdin + JSON headers stdout) over pinned upstream v0.5.0 (sha256 verified); gateway proxy started for card URLs; public card probe fixed; redacted repeatable artifact. |
+| `docs/00_ADR.md` (ADR-162), `docs/04_DESIGN.md`, `docs/design/{hub-client-profile,a2a-member-transport,unified-mcp-a2a-orchestration,project-gateway,event-tracking}.md`, `config/config.example.yaml`, `docs/help/spur-cli-matrix.md`, `plugins/sp/skills/spur-cli/references/*`, `apps/cli/schemas/spur-config.schema.json` | R7: consent ADR extending ADR-116/143/148/160; design satellites, config example (`remote: 'pull'`), generated references/matrix/schema, help docs. |
+
+Tests: `packages/app/tests/services/{exposure-guard,caller-registry,task-claim-service,worker-pull-service,hub-profile-doctor,project-gateway-exposure}.test.ts`, `packages/domain/tests/{local-files.test.ts,dao/{task-claim-dao,worker-pull-claim-dao}.test.ts}`, `apps/server/tests/{exposure-policy.test.ts,serve.test.ts,modules/mcp/tools-pull-claim.test.ts,modules/mcp-module.test.ts}`, `apps/cli/tests/commands/{agent/caller,task/claim}.test.ts`; full suite green (15196 pass before docs fixes; re-verified in gate).
 
 ### Testing
 
@@ -111,7 +133,14 @@ Profile credentialHelper uses the documented pinned a2a-cli Bazel credential hel
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| P1 | packages/domain/src/migrations.ts:1508 | R2 attribution gap: `coordination_runs.caller_id` / `worker_caller_id` columns exist but no write path stamps them; attribution today is the verified A2A/inbox sender id and auth events only. | Stamp the verified callerId when a coordination run is created from an inbox message (and worker_caller_id on pull completion). |
+| P1 | packages/app/src/services/worker-pull-service.ts:230 | R3 gap: cancel-after-claim intent is not implemented — cancellation works only before claim (existing CAS); a claimed pull request cannot be signalled via heartbeat. | Persist cancellation intent, deliver on heartbeat, settle terminal only on acknowledged stop or expiry unknown. |
+| P1 | apps/server/src/context.ts:638 | R4 gap: claim fencing covers CLI/MCP/HTTP task transitions, section writes and record; GTD queue admission and workflow dispatch still bypass the claim guard. | Route GTD admission and workflow task dispatch through `TaskClaimService.assertWritable`. |
+| P3 | packages/app/src/services/project-gateway.ts:1300 | Scoped-caller bearer forwarding in the gateway is covered by unit seams only; no live gateway-route E2E. | Add a gateway live-forwarding case to the hub E2E. |
+
+Verdict: PARTIAL — R1/R5/R6/R7 and AC1/AC5/AC6/AC7 are MET with the deferred light gate PASS (83 changed files, 15 checks) and the pinned a2a-cli v0.5.0 interop artifact; R2/R3/R4 carry the named gaps.
 
 ### References
 
@@ -123,4 +152,5 @@ Profile credentialHelper uses the documented pinned a2a-cli Bazel credential hel
 ### History
 
 - 2026-12-21T03:22:00.119Z backlog → todo (system)
+- 2026-12-21T18:30:22.770Z todo → wip (system)
 

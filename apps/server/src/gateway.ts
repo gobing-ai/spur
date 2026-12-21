@@ -1,4 +1,10 @@
-import { createGatewayRuntime, type GatewayDeps, type McpGatewayRegistry } from '@gobing-ai/spur-app';
+import {
+    assertSafeListenerExposure,
+    createGatewayRuntime,
+    type GatewayDeps,
+    type McpGatewayRegistry,
+    resolveCallerToken,
+} from '@gobing-ai/spur-app';
 import { getEnvVars, SPUR_ENV_VARS } from '@gobing-ai/spur-config';
 import { bearerGuard } from './middleware/bearer-guard';
 import { TOOL_DESCRIPTORS } from './modules/mcp';
@@ -43,6 +49,20 @@ export interface StartGatewayOptions {
  * message because `spur self status` and the daemon plist both read it.
  */
 export function startGateway(options: StartGatewayOptions): GatewayHandle {
+    // Task 1656 R1: the gateway's own MCP surface must not be externally reachable with an unset
+    // token or allowUnauthenticated (K44 1450: one server.mcp credential for project + gateway).
+    assertSafeListenerExposure({
+        host: options.host,
+        surfaces: [
+            {
+                surface: 'mcp',
+                enabled: options.mcp?.enabled === true,
+                authEnv: options.mcp?.authEnv,
+                allowUnauthenticated: options.mcp?.allowUnauthenticated,
+            },
+        ],
+        env: options.mcp?.env ?? getEnvVars(),
+    });
     const runtime = createGatewayRuntime(withGatewayMcp(options.deps, options.mcp));
     let server: ReturnType<typeof Bun.serve>;
     try {
@@ -83,6 +103,7 @@ function withGatewayMcp(deps: GatewayDeps, mcp: StartGatewayOptions['mcp']): Gat
         authEnv: mcp.authEnv ?? null,
         allowUnauthenticated,
         env,
+        resolveCaller: (token) => resolveCallerToken(token),
         unauthenticated: () => ({ error: { code: 'UNAUTHENTICATED', message: 'a bearer token is required' } }),
         unconfigured: () => ({
             error: {
@@ -111,15 +132,22 @@ function withGatewayMcp(deps: GatewayDeps, mcp: StartGatewayOptions['mcp']): Gat
         mcpProtocolVersion: MIN_MCP_PROTOCOL_VERSION,
         mcp: async (req: Request, registry: McpGatewayRegistry): Promise<Response> => {
             // The guard speaks the Hono-shaped context the project mounts use; adapt the raw request.
-            const denied = guard.authorize({
+            const auth = guard.authenticate({
                 req: {
                     header: (name: string) => req.headers.get(name) ?? undefined,
                     path: new URL(req.url).pathname,
                 },
             });
-            if (denied !== null) return denied;
+            if (auth.denied !== null) return auth.denied;
+            // 1656 R2: the verified principal plus (for a scoped caller) the caller's own bearer
+            // travel into the registry so the project revalidates them; nothing trusts a header.
+            const scoped =
+                auth.principal !== null && auth.principal.anonymous !== true && auth.principal.legacyOperator !== true;
             // The app layer owns routing; the server adapter owns the wire protocol (1383 R3).
-            return handleMcpHttpRequest(req, registry as unknown as McpHandlerRegistry);
+            return handleMcpHttpRequest(req, registry as unknown as McpHandlerRegistry, {
+                principal: auth.principal,
+                authorization: scoped ? (req.headers.get('authorization') ?? null) : null,
+            });
         },
     };
 }

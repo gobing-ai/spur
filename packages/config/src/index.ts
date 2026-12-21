@@ -551,6 +551,12 @@ export const FleetMemberSchema = z.object({
         })
         .optional(),
     executor: z.string().min(1).optional(),
+    /**
+     * 1656 R3: pull-lane member — it has no local executor and no push transport; a bound remote
+     * worker polls the hub for keyed requests. Requires an explicit `id` and is mutually exclusive
+     * with executor, a2a, a2aEnv, project, authEnv, tokenCommand and gtdGitRemote.
+     */
+    remote: z.literal('pull').optional(),
     /** Agent Card host, URL or local path. Presence makes this an A2A-driven member (ADR-148). */
     a2a: z.string().min(1).optional(),
     /**
@@ -627,6 +633,33 @@ export type FleetStrategy = (typeof FLEET_STRATEGIES)[number];
  * `agent.fleet.members.<n>` paths.
  */
 const FleetMemberEntrySchema = FleetMemberSchema.superRefine((member, ctx) => {
+    // 1656 R3: `remote: 'pull'` requires an explicit id and conflicts with every push/local target.
+    if (member.remote === 'pull') {
+        if (member.id === undefined || member.id.trim() === '') {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ['id'],
+                message: "a remote: 'pull' member requires an explicit stable id",
+            });
+        }
+        for (const other of [
+            'executor',
+            'a2a',
+            'a2aEnv',
+            'project',
+            'authEnv',
+            'tokenCommand',
+            'gtdGitRemote',
+        ] as const) {
+            if (member[other] !== undefined) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: [other],
+                    message: `remote: 'pull' and ${other} are mutually exclusive — a pull member is claimed by its bound worker, not dispatched to`,
+                });
+            }
+        }
+    }
     if (
         member.gtdGitRemote !== undefined &&
         ((member.a2a === undefined && member.a2aEnv === undefined) ||
@@ -706,7 +739,8 @@ const FleetMemberEntrySchema = FleetMemberSchema.superRefine((member, ctx) => {
         member.executor === undefined &&
         member.a2a === undefined &&
         member.a2aEnv === undefined &&
-        member.project === undefined
+        member.project === undefined &&
+        member.remote !== 'pull'
     ) {
         ctx.addIssue({
             code: z.ZodIssueCode.custom,

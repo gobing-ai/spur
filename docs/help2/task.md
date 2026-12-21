@@ -21,6 +21,9 @@ status transitions, frontmatter fields, and section edits — never mutate a tas
 | `preflight [wbs]` | Read-only batch admission decision for one task |
 | `wrapup <op>` | Run one deterministic wrapup-pipeline step |
 | `record <wbs>` | Record pipeline results into the task file |
+| `claim <wbs>` | Claim an eligible task with an owner-bound lease (`attemptToken`) |
+| `heartbeat <wbs>` | Renew the exact current owner+attempt of a claim |
+| `release <wbs>` | Release a claim without demoting the task |
 | `verdict <wbs>` | Derive a PASS/PARTIAL/FAIL verdict from verify answer text |
 | `check [wbs]` | Validate a task file through the four-layer check |
 | `resolve <file-path>` | Resolve a file path to its owning task WBS |
@@ -115,6 +118,20 @@ check).
 > `<!-- qa:replace -->` to replace wholesale). `--append` extends any `--section` target without
 > replacing: existing content + one blank line + new body (task 1057; requires `--section`,
 > case-sensitive names).
+
+## spur task claim / heartbeat / release
+
+```bash
+spur task claim <wbs> [--json]
+spur task heartbeat <wbs> --attempt-token <token> [--json]
+spur task release <wbs> --attempt-token <token> [--json]
+```
+
+Owner-bound corpus claim fencing (1656 R4). A fresh claim moves a `todo` task to `wip` through the
+guarded gate and returns an opaque `attemptToken`; claimed mutations (`task update --attempt-token`,
+`task record --attempt-token`, heartbeat, release) must present it. An expired or released managed
+`wip` task is claimable again with a new fence and its evidence intact; a competing live claim
+receives the typed `already-claimed` refusal.
 
 ## spur task list
 
@@ -217,6 +234,8 @@ The `wrapup-pipeline` workflow's deterministic steps (`resolve`, `route-reason`,
 verdict lives in the status file. Flags default to the workflow env names.
 
 ## spur task record / verdict
+
+Claimed writes may pass `--attempt-token <token>` (1656 R4) when a live claim is held.
 
 ```bash
 spur task record <wbs> [--verdict-file <path>] [--solution-from-diff] [--transition <status>] [--json]

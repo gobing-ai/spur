@@ -3,6 +3,7 @@ import type { CliContext } from '../../context';
 import { registerTaskBatchCreateCommand } from './batch-create';
 import { registerTaskBatchPlanCommand } from './batch-plan';
 import { registerTaskCheckCommand } from './check';
+import { registerTaskClaimCommand } from './claim';
 import { registerTaskCreateCommand } from './create';
 import { registerTaskDepsCommand } from './deps';
 import { registerTaskDiffstatCommand } from './diffstat';
@@ -31,6 +32,7 @@ export function registerTaskCommand(program: Command, context: CliContext): void
     registerTaskCreateCommand(task, context);
     registerTaskShowCommand(task, context);
     registerTaskUpdateCommand(task, context);
+    registerTaskClaimCommand(task, context);
     registerTaskDepsCommand(task, context);
     registerTaskSectionsCommand(task, context);
     registerTaskListCommand(task, context);

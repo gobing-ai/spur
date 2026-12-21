@@ -1,3 +1,4 @@
+import { anonymousPrincipal, type CallerPrincipal, operatorPrincipal } from '@gobing-ai/spur-app';
 import { getEnvVars } from '@gobing-ai/spur-config';
 
 /**
@@ -5,6 +6,12 @@ import { getEnvVars } from '@gobing-ai/spur-config';
  * modules call it per route and differ only in realm and error envelope, which arrive as the
  * `realm` option and the two body builders — the guard itself knows no surface shape and no
  * `ServerContext`, so 1376 can hook `onDenied` and 1382 can reuse it for the gateway root.
+ *
+ * Task 1656 R2: the guard also resolves machine-local per-caller credentials. The legacy
+ * `server.*.authEnv` shared token stays the operator principal (all scopes); a scoped caller
+ * resolves through `resolveCaller` (the caller registry, re-read per request). The verified
+ * principal is returned by `authenticate` so route handlers authorize by scope, never by an
+ * actor header.
  */
 
 /** Why a request was refused: no token variable at mount, no `Bearer ` header, or a failed comparison. */
@@ -26,14 +33,29 @@ export interface BearerGuardOptions {
     unconfigured: () => unknown;
     /** Refusal seam (1376 wires `auth.denied`); never receives token material. */
     onDenied?: (denial: { reason: BearerDenyReason; path: string }) => void;
+    /** 1656 R2: resolve a per-caller credential; returns null for unknown/expired tokens. */
+    resolveCaller?: (token: string) => CallerPrincipal | null;
 }
 
-/** The guard a mount site holds: whether the token variable resolved, and the per-route authorize check. */
+/** The request facts the guard reads: the Authorization header and the request path. */
+export interface GuardRequest {
+    req: { header(name: string): string | undefined; path: string };
+}
+
+/** One authentication outcome: a refusal Response, or the verified principal. */
+export interface GuardAuthentication {
+    denied: Response | null;
+    principal: CallerPrincipal | null;
+}
+
+/** The guard a mount site holds: whether the token variable resolved, and the per-route checks. */
 export interface BearerGuard {
     /** False when the token variable is unset: the mount site warns; every request gets 500. */
     configured: boolean;
     /** The per-route check: a refusal Response, or null when the request may proceed. */
-    authorize: (c: { req: { header(name: string): string | undefined; path: string } }) => Response | null;
+    authorize: (c: GuardRequest) => Response | null;
+    /** 1656 R2: authenticate and return the verified principal (scoped caller, legacy operator, anonymous). */
+    authenticate: (c: GuardRequest) => GuardAuthentication;
 }
 
 /** The bearer token this surface accepts, from the variable `authEnv` names (R6). */
@@ -56,29 +78,50 @@ function sameToken(provided: string | undefined, expected: string): boolean {
     return diff === 0;
 }
 
+/** Extract the bearer token from the Authorization header, or undefined when absent/not Bearer. */
+function bearerToken(c: GuardRequest): string | undefined {
+    const header = c.req.header('Authorization') ?? '';
+    if (!header.startsWith('Bearer ')) return undefined;
+    const token = header.slice('Bearer '.length).trim();
+    return token === '' ? undefined : token;
+}
+
 /** Build the bearer guard for one protocol surface: reads the token once, refuses per route with the surface's envelopes. */
 export function bearerGuard(options: BearerGuardOptions): BearerGuard {
     const token = requiredToken(options.authEnv, options.env);
     const allowUnauthenticated = options.allowUnauthenticated === true;
+
+    const unauthenticated = (): Response =>
+        Response.json(options.unauthenticated(), {
+            status: 401,
+            headers: { 'WWW-Authenticate': `Bearer realm="${options.realm}"` },
+        });
+
+    const authenticate = (c: GuardRequest): GuardAuthentication => {
+        const path = c.req.path;
+        if (token === null) {
+            if (allowUnauthenticated) return { denied: null, principal: anonymousPrincipal() };
+            options.onDenied?.({ reason: 'unset', path });
+            return { denied: Response.json(options.unconfigured(), { status: 500 }), principal: null };
+        }
+        const provided = bearerToken(c);
+        if (provided === undefined) {
+            options.onDenied?.({ reason: 'missing', path });
+            return { denied: unauthenticated(), principal: null };
+        }
+        if (sameToken(provided, token)) {
+            return { denied: null, principal: operatorPrincipal() };
+        }
+        const caller = options.resolveCaller?.(provided) ?? null;
+        if (caller !== null) return { denied: null, principal: caller };
+        options.onDenied?.({ reason: 'mismatch', path });
+        return { denied: unauthenticated(), principal: null };
+    };
+
     return {
         configured: token !== null || allowUnauthenticated,
-        authorize: (c) => {
-            const path = c.req.path;
-            if (token === null) {
-                if (allowUnauthenticated) return null;
-                options.onDenied?.({ reason: 'unset', path });
-                return Response.json(options.unconfigured(), { status: 500 });
-            }
-            const header = c.req.header('Authorization') ?? '';
-            const provided = header.startsWith('Bearer ') ? header.slice('Bearer '.length).trim() : undefined;
-            if (provided === undefined) options.onDenied?.({ reason: 'missing', path });
-            else if (!sameToken(provided, token)) options.onDenied?.({ reason: 'mismatch', path });
-            else return null;
-            return Response.json(options.unauthenticated(), {
-                status: 401,
-                headers: { 'WWW-Authenticate': `Bearer realm="${options.realm}"` },
-            });
-        },
+        authorize: (c) => authenticate(c).denied,
+        authenticate,
     };
 }
 

@@ -24,6 +24,7 @@ import {
     configuredSecretValues,
     createFeatureReceiptRunPort,
     createPsProcessInspector,
+    createTaskClaimService,
     type EventEmitter,
     enqueueHistoryRefresh,
     executorRescue,
@@ -49,6 +50,7 @@ import {
     type SystemEventProjectContext,
     TASK_LIFECYCLE_PROFILE,
     TaskCheckService,
+    type TaskClaimService,
     TaskLocator,
     TaskService as TaskServiceImpl,
     TokenLedgerService as TokenLedgerServiceImpl,
@@ -428,6 +430,21 @@ class NotConfiguredError extends Error {
 }
 
 /**
+ * 1656 R4: the project-local TaskClaimService over a ServerContext (shared by the guarded
+ * transition and the MCP task tools).
+ */
+function claimServiceForContext(
+    ctx: { getDb: () => Promise<DbAdapter>; taskService: () => TaskService; cwd: string },
+    _fs?: unknown,
+): TaskClaimService {
+    return createTaskClaimService({
+        getDb: () => ctx.getDb(),
+        projectPath: ctx.cwd,
+        tasks: ctx.taskService(),
+    });
+}
+
+/**
  * Build a server-side context from an ApplicationRuntime (design §2.3).
  *
  * Services are lazy-initialized on first accessor call and cached per
@@ -637,11 +654,14 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
 
         async transitionTask(input: GuardedTransitionInput): Promise<GuardedTransitionResult> {
             const check = this.checkService();
+            // 1656 R4: claim fencing — a live claim held by another caller refuses the transition.
+            const claims = claimServiceForContext(this, fs);
             return transitionTaskGuarded(
                 {
                     tasks: this.taskService(),
                     fs,
                     runDir: this.runDir,
+                    claimGuard: (guardWbs, attemptToken) => claims.assertWritable(guardWbs, attemptToken),
                     ...(check !== undefined
                         ? {
                               checkGate: {

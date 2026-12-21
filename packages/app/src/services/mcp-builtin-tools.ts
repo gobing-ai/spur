@@ -50,6 +50,14 @@ export const MCP_BUILTIN_TOOL_NAMES: readonly string[] = [
     'sp_self_status',
     'sp_self_search',
     'sp_self_actions',
+    // Claim, pull-lane worker and hub-status tools (task 1656 R2/R3/R4).
+    'sp_task_claim',
+    'sp_task_heartbeat',
+    'sp_task_release',
+    'sp_worker_claim',
+    'sp_worker_heartbeat',
+    'sp_worker_complete',
+    'sp_hub_status',
 ];
 
 /**
@@ -95,4 +103,11 @@ export const MCP_BUILTIN_TOOL_VERBS: Readonly<Record<string, string | null>> = {
     sp_self_status: 'self status',
     sp_self_search: 'self search',
     sp_self_actions: null,
+    sp_task_claim: 'task claim',
+    sp_task_heartbeat: 'task heartbeat',
+    sp_task_release: 'task release',
+    sp_worker_claim: null,
+    sp_worker_heartbeat: null,
+    sp_worker_complete: null,
+    sp_hub_status: 'agent doctor',
 };

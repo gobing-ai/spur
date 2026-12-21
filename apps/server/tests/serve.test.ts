@@ -637,6 +637,40 @@ describe('startServer', () => {
         expect(body.status).toBe('ok');
     });
 
+    test('refuses an external bind when an enabled MCP surface has no operator token (1656 R1)', async () => {
+        installProcessMocks();
+        let bound = 0;
+        Bun.serve = (() => {
+            bound++;
+            return { stop: () => {}, ref: () => {}, unref: () => {} };
+        }) as unknown as typeof Bun.serve;
+        setEnvVar('SPUR_MCP_ENABLED', 'true');
+        setEnvVar('SPUR_MCP_AUTH_ENV', 'SPUR_TEST_MCP_TOKEN');
+        removeEnvVar('SPUR_TEST_MCP_TOKEN');
+        try {
+            await expect(
+                startServer(
+                    { port: 4002, host: '0.0.0.0', openBrowser: false, keepAlive: false },
+                    makeDeps({ serverBootstrapConfig: (env, cfg) => serverBootstrapConfig(env, cfg) }),
+                ),
+            ).rejects.toThrow(/refusing external listener.*server\.mcp\.authEnv/);
+            expect(bound).toBe(0);
+
+            // The same configuration on a loopback bind stays accepted.
+            setEnvVar('SPUR_MCP_AUTH_ENV', 'SPUR_TEST_MCP_TOKEN');
+            setEnvVar('SPUR_TEST_MCP_TOKEN', 'operator-token');
+            await startServer(
+                { port: 4003, host: '0.0.0.0', openBrowser: false, keepAlive: false },
+                makeDeps({ serverBootstrapConfig: (env, cfg) => serverBootstrapConfig(env, cfg) }),
+            );
+            expect(bound).toBe(1);
+        } finally {
+            removeEnvVar('SPUR_MCP_ENABLED');
+            removeEnvVar('SPUR_MCP_AUTH_ENV');
+            removeEnvVar('SPUR_TEST_MCP_TOKEN');
+        }
+    });
+
     test('startServer passes idleTimeout: 0 to Bun.serve so idle SSE streams are not reset at 10s', async () => {
         installProcessMocks();
         let capturedIdleTimeout: number | undefined;

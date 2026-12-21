@@ -2,7 +2,7 @@
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "$id": "https://github.com/gobing-ai/spur/schemas/spur-config.schema.json",
     "title": "Spur Project Configuration",
-    "description": "Schema for .spur/config.yaml — the single project configuration surface consumed by spur and (future) spur-server.",
+    "description": "Schema for .spur/config.yaml \u2014 the single project configuration surface consumed by spur and (future) spur-server.",
     "type": "object",
     "properties": {
         "externalJobs": {
@@ -132,7 +132,7 @@
                                     "command": {
                                         "type": "string",
                                         "minLength": 1,
-                                        "description": "Shell command run by `/bin/sh -c` with the project root as cwd. Trusted operator input — never logged."
+                                        "description": "Shell command run by `/bin/sh -c` with the project root as cwd. Trusted operator input \u2014 never logged."
                                     },
                                     "intervalMinutes": {
                                         "type": "integer",
@@ -317,7 +317,7 @@
                             "tier": {
                                 "type": "string",
                                 "enum": ["cheap", "standard", "capable-1", "capable-2", "capable-3"],
-                                "description": "Capability tier for stage-registry adaptive model routing (ADR-033, 0343). Live values: cheap | standard | capable-1 | capable-2 | capable-3 (1=low output quality, 3=high within the capable band). A stage starts on the cheapest eligible executor meeting its model_policy min_tier. Bare legacy `capable` is accepted at runtime (zod preprocess → capable-1) during the deprecation window but is not part of this editor enum."
+                                "description": "Capability tier for stage-registry adaptive model routing (ADR-033, 0343). Live values: cheap | standard | capable-1 | capable-2 | capable-3 (1=low output quality, 3=high within the capable band). A stage starts on the cheapest eligible executor meeting its model_policy min_tier. Bare legacy `capable` is accepted at runtime (zod preprocess \u2192 capable-1) during the deprecation window but is not part of this editor enum."
                             },
                             "disabled": {
                                 "description": "Routing kill-switch (111; ownership widened 0890): a disabled profile never serves a role, team, stage, or explicit selection, and doctor inventories it without probing. Omitted = enabled. Bare `true` is operator-owned (only humans write booleans); automatic writers emit the object form carrying owner (operator|quota|probe), since (RFC 3339) and reason.",
@@ -388,7 +388,7 @@
                 },
                 "fleet": {
                     "type": "object",
-                    "description": "The project's agent fleet (G65 / 0858): the single declaration of composition, the on/off switch, and the dispatch strategy. PROJECT LAYER ONLY — a global-layer agent.fleet fails the load. Replaces the retired .spur/fleet.json (0835) and agent.team (0857). Mirrors @gobing-ai/spur-config AgentFleetSchema (Zod is SSOT).",
+                    "description": "The project's agent fleet (G65 / 0858): the single declaration of composition, the on/off switch, and the dispatch strategy. PROJECT LAYER ONLY \u2014 a global-layer agent.fleet fails the load. Replaces the retired .spur/fleet.json (0835) and agent.team (0857). Mirrors @gobing-ai/spur-config AgentFleetSchema (Zod is SSOT).",
                     "properties": {
                         "enabled": {
                             "type": "boolean",
@@ -473,7 +473,10 @@
                                     "tokenCommand": {
                                         "type": "array",
                                         "description": "Pluggable credential command: argv executed WITHOUT a shell, whose trimmed stdout is the bearer token (for example [\"gcloud\",\"auth\",\"print-identity-token\"] for Cloud Run OIDC). Mutually exclusive with authEnv; cached in memory and redacted from every error, log and receipt.",
-                                        "items": { "type": "string", "minLength": 1 },
+                                        "items": {
+                                            "type": "string",
+                                            "minLength": 1
+                                        },
                                         "minItems": 1
                                     },
                                     "purpose": {
@@ -483,11 +486,19 @@
                                     "accepts": {
                                         "type": "array",
                                         "description": "<type>.<action> globs this member accepts as typed fleet work (G84 1581). Absent accepts every registered SpurOp. Enforced by the receiver and advertised as Agent Card skills; an entry matching no registered row fails load.",
-                                        "items": { "type": "string", "minLength": 1 }
+                                        "items": {
+                                            "type": "string",
+                                            "minLength": 1
+                                        }
                                     },
                                     "enabled": {
                                         "type": "boolean",
                                         "description": "Default true. False preserves the member's derived id index without materializing it."
+                                    },
+                                    "remote": {
+                                        "type": "string",
+                                        "const": "pull",
+                                        "description": "Pull-lane member (1656 R3): no local executor and no push transport; its bound worker claims work. Requires an explicit id and is mutually exclusive with executor, a2a, a2aEnv, project, authEnv, tokenCommand and gtdGitRemote."
                                     }
                                 },
                                 "anyOf": [
@@ -521,9 +532,21 @@
                                             "required": ["a2a", "executor"]
                                         }
                                     },
-                                    { "not": { "required": ["a2aEnv", "a2a"] } },
-                                    { "not": { "required": ["a2aEnv", "executor"] } },
-                                    { "not": { "required": ["a2aEnv", "project"] } },
+                                    {
+                                        "not": {
+                                            "required": ["a2aEnv", "a2a"]
+                                        }
+                                    },
+                                    {
+                                        "not": {
+                                            "required": ["a2aEnv", "executor"]
+                                        }
+                                    },
+                                    {
+                                        "not": {
+                                            "required": ["a2aEnv", "project"]
+                                        }
+                                    },
                                     {
                                         "not": {
                                             "required": ["project", "a2a"]
@@ -566,7 +589,7 @@
                                     "type": "string",
                                     "minLength": 1
                                 },
-                                "description": "Replacement folded-stage list for the role. Ids must come from the canonical stage registry (validated at the CLI boundary). Omit the field to keep the default — an empty array is rejected."
+                                "description": "Replacement folded-stage list for the role. Ids must come from the canonical stage registry (validated at the CLI boundary). Omit the field to keep the default \u2014 an empty array is rejected."
                             }
                         }
                     }
@@ -799,7 +822,7 @@
                             "description": "Extra version carriers beyond workspace package.json files. Default: none. Types are registered in apps/cli/src/version-carriers.ts (registerCarrierType), which validates instances at release time; registering a new type extends this description in the same commit.",
                             "items": {
                                 "type": "object",
-                                "description": "One carrier instance. Required field: type (string). Built-ins: plugin-manifest { paths: [..] } — repo-wide manifests synced to the release version (e.g. per-platform plugin.json mirrors); ts-literal { file?, identifier? } — version constant in a package source file (defaults src/config.ts / binaryVersion).",
+                                "description": "One carrier instance. Required field: type (string). Built-ins: plugin-manifest { paths: [..] } \u2014 repo-wide manifests synced to the release version (e.g. per-platform plugin.json mirrors); ts-literal { file?, identifier? } \u2014 version constant in a package source file (defaults src/config.ts / binaryVersion).",
                                 "properties": {
                                     "type": {
                                         "type": "string",
@@ -847,11 +870,11 @@
         },
         "tasks": {
             "type": "object",
-            "description": "Task-folder registration (design §9). Absorbs the legacy docs/.tasks/config.json folders + baseCounter concepts. Mirrors @gobing-ai/spur-config tasksConfigSchema (Zod is SSOT).",
+            "description": "Task-folder registration (design \u00a79). Absorbs the legacy docs/.tasks/config.json folders + baseCounter concepts. Mirrors @gobing-ai/spur-config tasksConfigSchema (Zod is SSOT).",
             "properties": {
                 "folders": {
                     "type": "object",
-                    "description": "Map of task-folder path → folder config.",
+                    "description": "Map of task-folder path \u2192 folder config.",
                     "additionalProperties": {
                         "type": "object",
                         "properties": {
@@ -883,7 +906,7 @@
         },
         "features": {
             "type": "object",
-            "description": "Feature directory location (design §9). Mirrors @gobing-ai/spur-config featuresConfigSchema (Zod is SSOT).",
+            "description": "Feature directory location (design \u00a79). Mirrors @gobing-ai/spur-config featuresConfigSchema (Zod is SSOT).",
             "properties": {
                 "dir": {
                     "type": "string",

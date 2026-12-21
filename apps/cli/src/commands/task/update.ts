@@ -14,6 +14,7 @@ import {
     type SystemEventBus,
     TASK_LIFECYCLE_PROFILE,
     TaskCheckService,
+    TaskClaimError,
     type TaskService,
     type TransitionCheckGate,
     transitionTaskGuarded,
@@ -28,7 +29,7 @@ import { toEnvelopeJson, writeJsonError } from '../../output';
 import { attachSystemEventLedger } from '../../system-event-ledger';
 import { makeLifecycleAdapter } from '../../workflow/make-lifecycle-adapter';
 import { SHARED_OPTIONS } from '../shared-options';
-import { makeService, makeTaskLocator, writeCreateJsonError } from './shared';
+import { makeClaimService, makeService, makeTaskLocator, writeCreateJsonError } from './shared';
 
 /** `task update --assignee`: assign through a CLI ledger so `task.assigned` reaches system_events without serve (0371 R6; renamed by 0860 R2). */
 async function assignTaskWithLedger(
@@ -140,6 +141,10 @@ export function registerTaskUpdateCommand(task: Command, context: CliContext): v
             'Record an audited provenance-bypass link when no pipeline run exists (replaces the SPUR_PROVENANCE_OVERRIDE env var; pair with --force-done)',
             false,
         )
+        .option(
+            '--attempt-token <token>',
+            'Attempt token of your live task claim (required while another claim blocks the write; 1656 R4)',
+        )
         .option('--verdict-dir <path>', 'Directory holding <wbs>-verdict.json artifacts (default: .spur/run)')
         .option(...SHARED_OPTIONS.folderTasks)
         .option(...SHARED_OPTIONS.json)
@@ -151,7 +156,28 @@ export function registerTaskUpdateCommand(task: Command, context: CliContext): v
                 options.lifecycle === false,
                 options.provenanceBypass === true,
             );
+            const claims = await makeClaimService(context, svc);
             try {
+                // 1656 R4: any direct mutation (section, tags, fields, assignee) is refused while a
+                // live claim held by another caller blocks it; the claim's own writes present its token.
+                const writable = async (): Promise<boolean> => {
+                    try {
+                        await claims.assertWritable(wbs, options.attemptToken);
+                        return true;
+                    } catch (error) {
+                        if (error instanceof TaskClaimError) {
+                            writeJsonError(
+                                context.output,
+                                options,
+                                error.message,
+                                error.code === 'already-claimed' ? 'CONFLICT' : 'GUARD_DENIED',
+                            );
+                            context.setExitCode(1);
+                            return false;
+                        }
+                        throw error;
+                    }
+                };
                 // `--append` only means something with a section target (task 1057).
                 if (options.append === true && options.section === undefined) {
                     writeJsonError(context.output, options, '--append requires --section', 'VALIDATION_FAILED');
@@ -196,6 +222,7 @@ export function registerTaskUpdateCommand(task: Command, context: CliContext): v
                         context.setExitCode(2);
                         return;
                     }
+                    if (!(await writable())) return;
                     // 1078 R2: reuse the handler's TaskService — the same writer every other
                     // `task update` field goes through, so construction happens once.
                     await assignTaskWithLedger(wbs, options.assignee, context, svc);
@@ -212,6 +239,7 @@ export function registerTaskUpdateCommand(task: Command, context: CliContext): v
                         context.setExitCode(2);
                         return;
                     }
+                    if (!(await writable())) return;
                     const result = await svc.updateSection(
                         wbs,
                         options.section,
@@ -227,6 +255,7 @@ export function registerTaskUpdateCommand(task: Command, context: CliContext): v
                         context.output.write(`Updated section '${options.section}' in task ${result.ref.id}`);
                     }
                 } else if (options.addTag !== undefined || options.removeTag !== undefined) {
+                    if (!(await writable())) return;
                     const result = await svc.updateTags(wbs, options.addTag ?? [], options.removeTag ?? []);
                     if (options.json) {
                         context.output.write(toEnvelopeJson(result, { enveloped: options.jsonEnvelope }));
@@ -249,6 +278,7 @@ export function registerTaskUpdateCommand(task: Command, context: CliContext): v
                         ['estimate_hours', options.estimateHours],
                     ];
                     const fields = candidates.filter((f): f is [string, string] => f[1] !== undefined);
+                    if (fields.length > 0 && !(await writable())) return;
                     const warnings: string[] = [];
                     let result: Awaited<ReturnType<typeof svc.updateField>> | undefined;
                     for (const [key, value] of fields) {
@@ -332,8 +362,16 @@ export function registerTaskUpdateCommand(task: Command, context: CliContext): v
                                 fs: context.fs,
                                 runDir: options.verdictDir ?? join(context.cwd, '.spur', 'run'),
                                 ...(checkGate !== undefined ? { checkGate } : {}),
+                                // 1656 R4: claim fencing runs before the check gate and the status write.
+                                claimGuard: (guardWbs, attemptToken) => claims.assertWritable(guardWbs, attemptToken),
                             },
-                            { wbs, toStatus: status, forceDone: options.forceDone === true, reason: options.reason },
+                            {
+                                wbs,
+                                toStatus: status,
+                                forceDone: options.forceDone === true,
+                                reason: options.reason,
+                                ...(options.attemptToken !== undefined ? { attemptToken: options.attemptToken } : {}),
+                            },
                         );
                     } catch (err) {
                         // The shared gate denied: identical message + envelope + exit
@@ -427,7 +465,15 @@ export function registerTaskUpdateCommand(task: Command, context: CliContext): v
                     context.setExitCode(2);
                 }
             } catch (err) {
-                if (err instanceof SectionMutationError) {
+                if (err instanceof TaskClaimError) {
+                    writeJsonError(
+                        context.output,
+                        options,
+                        err.message,
+                        err.code === 'already-claimed' ? 'CONFLICT' : 'GUARD_DENIED',
+                    );
+                    context.setExitCode(1);
+                } else if (err instanceof SectionMutationError) {
                     writeJsonError(context.output, options, `[${err.code}] ${err.message}`, 'INTERNAL_ERROR');
                     context.setExitCode(err.code === 'usage' ? 2 : 3);
                 } else if (err instanceof ParentFeatureStatusError) {

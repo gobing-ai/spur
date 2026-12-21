@@ -1,4 +1,4 @@
-import type { SpurConfig } from '@gobing-ai/spur-config';
+import { getEnvVars, type SpurConfig } from '@gobing-ai/spur-config';
 import {
     findPrefixCollisions,
     isLocalHost,
@@ -6,6 +6,7 @@ import {
     resolveProjectPrefix,
 } from '@gobing-ai/spur-config/loader';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
+import { type ExposedSurface, forwardingExposureViolation } from './exposure-guard';
 import { allowedHostnames, isAllowedHost, rejectHost } from './host-guard';
 import { manifestToolDescriptor } from './mcp-manifest-tools';
 import { resolveMcpNamespace } from './mcp-namespace';
@@ -94,6 +95,10 @@ export interface GatewayMcpRequestMeta {
     via: 'direct' | 'gateway' | 'stdio';
     /** Already-sanitized `X-Spur-Actor`, or `null`. Re-checked before it becomes a header. */
     actor: string | null;
+    /** 1656 R2: the verified principal (never from a request header). */
+    principal?: { callerId: string; legacyOperator?: boolean; anonymous?: boolean } | null;
+    /** 1656 R2: the caller's own Authorization header, forwarded for upstream revalidation. */
+    authorization?: string | null;
 }
 
 /**
@@ -118,6 +123,7 @@ export type GatewayEventKind =
     | 'route.collision'
     | 'guard.host'
     | 'guard.csrf'
+    | 'guard.exposure'
     | 'mcp.call.failed';
 
 /**
@@ -1141,6 +1147,44 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
     /** `X-Spur-Actor`'s bound charset, re-checked here before it becomes an upstream header (1446 R3). */
     const ACTOR_SHAPE = /^[A-Za-z0-9._:@-]{1,64}$/;
 
+    /**
+     * Task 1656 R1: which protocol surface a proxied project path exposes before forwarding.
+     * Public A2A card discovery (GET of the card document) stays open — read-only metadata.
+     */
+    function forwardedSurface(rest: string, method: string): ExposedSurface | null {
+        if (rest === '/mcp' || rest.startsWith('/mcp/')) return 'mcp';
+        if (!(rest === '/a2a' || rest.startsWith('/a2a/'))) return null;
+        if (method === 'GET' && rest.endsWith('/.well-known/agent-card.json')) return null;
+        return 'a2a';
+    }
+
+    /** Effective target-project exposure check; a refusal is a 403 naming the config remedy. */
+    async function forwardingRefusal(entry: ProjectEntry, surface: ExposedSurface): Promise<Response | null> {
+        let config: SpurConfig | null = null;
+        try {
+            config = deps.loadProjectConfig === undefined ? null : await deps.loadProjectConfig(entry.path);
+        } catch {
+            config = null;
+        }
+        const violation = forwardingExposureViolation({
+            surface,
+            projectName: entry.name,
+            config,
+            env: getEnvVars(),
+        });
+        if (violation === null) return null;
+        emit({
+            kind: 'guard.exposure',
+            name: entry.name,
+            prefix: resolveProjectPrefix(entry) ?? undefined,
+            reason: 'unsafe-exposure',
+        });
+        return new Response(`${violation}\n`, {
+            status: 403,
+            headers: { 'content-type': 'text/plain; charset=utf-8' },
+        });
+    }
+
     /** Resolve one `tools/call` to its project server and forward it unchanged (task 1383 R3). */
     async function routeTool(
         name: string,
@@ -1206,8 +1250,29 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         if (target === undefined) throw toolError(`tool "${name}" is not routable`, 'not-routable');
         const route: GatewayMcpRoute = target;
 
+        // Task 1656 R1: a lazily started project is validated before any warm or forward.
+        const exposure = await forwardingRefusal(route.entry, 'mcp');
+        if (exposure !== null)
+            throw toolError(await exposure.text().then((text) => text.trim()), 'unsafe-exposure', route.prefix);
+
+        // Task 1656 R2: a scoped caller's own bearer travels to the upstream for revalidation;
+        // the legacy operator token rewrite applies only to the verified legacy operator and the
+        // anonymous/loopback default. Untrusted actor metadata never authorizes anything.
+        const scopedCaller =
+            meta?.principal != null && meta.principal.anonymous !== true && meta.principal.legacyOperator !== true;
+        const forwardedAuthorization =
+            scopedCaller && typeof meta?.authorization === 'string' && meta.authorization.startsWith('Bearer ')
+                ? meta.authorization
+                : undefined;
+        if (scopedCaller && forwardedAuthorization === undefined) {
+            throw toolError(
+                `cannot call project "${route.entry.name}" as caller "${meta?.principal?.callerId ?? ''}": the request carries no bearer to revalidate upstream`,
+                'missing-caller-credential',
+                route.prefix,
+            );
+        }
         const token = deps.projectMcpToken?.();
-        if (token === undefined) {
+        if (!scopedCaller && token === undefined) {
             throw toolError(
                 `cannot call project "${route.entry.name}": the gateway has no project MCP token; set the variable named by server.mcp.authEnv for this project`,
                 'missing-token',
@@ -1237,11 +1302,17 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                         'content-type': 'application/json',
                         // 1446 R3: the upstream ledger records `via: gateway` and the actor.
                         'x-spur-mcp-via': 'gateway',
-                        ...(meta?.actor != null && ACTOR_SHAPE.test(meta.actor) ? { 'x-spur-actor': meta.actor } : {}),
+                        ...(!scopedCaller && meta?.actor != null && ACTOR_SHAPE.test(meta.actor)
+                            ? { 'x-spur-actor': meta.actor }
+                            : {}),
                         ...(deps.mcpProtocolVersion !== undefined
                             ? { 'mcp-protocol-version': deps.mcpProtocolVersion }
                             : {}),
-                        ...(token !== '' ? { authorization: `Bearer ${token}` } : {}),
+                        ...(scopedCaller && forwardedAuthorization !== undefined
+                            ? { authorization: forwardedAuthorization }
+                            : token !== undefined && token !== ''
+                              ? { authorization: `Bearer ${token}` }
+                              : {}),
                     },
                     body: JSON.stringify({
                         jsonrpc: '2.0',
@@ -1276,7 +1347,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         if (typeof refusal === 'string') {
             throw toolError(
                 `project "${route.entry.name}" refused tool "${name}": ${
-                    token !== '' ? refusal.replaceAll(token, '[redacted]') : refusal
+                    token !== undefined && token !== '' ? refusal.replaceAll(token, '[redacted]') : refusal
                 }`,
                 'upstream-refused',
                 route.prefix,
@@ -1492,7 +1563,16 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
             return new Response(null, { status: 308, headers: { location: `${match.prefix}/${url.search}` } });
         }
 
-        return proxy(req, match.entry, match.prefix, url.pathname.slice(match.prefix.length), url.search);
+        const rest = url.pathname.slice(match.prefix.length);
+        // Task 1656 R1: protocol routes are validated against the effective target project config
+        // before ensureUpstream warms anything or the request is forwarded.
+        const surface = forwardedSurface(rest, req.method);
+        if (surface !== null) {
+            const refusal = await forwardingRefusal(match.entry, surface);
+            if (refusal !== null) return refusal;
+        }
+
+        return proxy(req, match.entry, match.prefix, rest, url.search);
     };
 
     // Not named `fetch`: a const of that name would shadow the global that line `fetchUpstream` falls back to.

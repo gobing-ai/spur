@@ -89,3 +89,20 @@ Do not infer end-to-end completion from a helper or a feature's done status; see
 - Phases 1–4 are additive/internal and preserve existing CLI/workflow invocations. Phase 5 is breaking on `spur message` / `sp_message_*` and runs only after Phases 1–4 migrate all internal and Board consumers.
 - Unreachable remote Agent Cards, missing `authEnv`, or failing `tokenCommand` fail closed as `not-started` without persisting a task.
 - Idle-TTL eviction never kills an in-flight turn; it only closes idle sessions after lease settlement.
+
+## Per-caller credentials and scopes (task 1656 R2/R4)
+
+The legacy `server.mcp.authEnv` / `server.a2a.authEnv` shared token remains the `operator` principal
+with every scope. Machine-local callers (`~/.config/spur/callers.json`, 0600, digest-only, atomic
+replacement under a lock) are issued by `spur agent caller-issue|caller-rotate|caller-revoke` and
+resolve on every request, including gateway forwarding. Scopes: `mcp:read` (read tools, `resources/read`,
+`tools/list`), `mcp:write` (write tools), `a2a:send` (standard A2A send/get/cancel), `worker`
+(worker-only pull/claim tools and routes, requires an exact `{project, member}` binding). Scoped callers
+may not invoke generic manifest tools; loopback anonymous compatibility cannot claim, heartbeat or
+complete. The verified principal is a server-side value: forwarding carries the caller's original
+bearer upstream for revalidation and drops untrusted actor headers for authorization. `sp_hub_status`
+returns only the principal's own callerId/scopes/binding. Corpus claim tools (`sp_task_claim`,
+`sp_task_heartbeat`, `sp_task_release`) and worker tools (`sp_worker_claim`, `sp_worker_heartbeat`,
+`sp_worker_complete`) sit beside the existing `sp_task_*` descriptors; `sp_task_update` and
+`sp_task_transition` carry `attemptToken` and refuse a live foreign claim. Auth events: `auth.denied`
+(reason + path; callerId only for a known identity) and `auth.granted` (verified callerId).

@@ -45,6 +45,12 @@ export {
     updatePendingQueueJob,
 } from './db';
 export * from './envelope';
+export {
+    type FileLockHandle,
+    readTextFileOrNull,
+    tryAcquireFileLockSync,
+    writePrivateFileAtomic,
+} from './local-files';
 export * from './maintenance';
 export {
     applyCliMigrations,

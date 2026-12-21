@@ -423,4 +423,28 @@ export const SPUR_ENV_REGISTRY: readonly SpurEnvEntry[] = [
         purpose: 'Override recorded provenance',
         secret: false,
     },
+    // ── task 1656: caller credentials + claim leases ──
+    {
+        key: 'callersFile',
+        name: 'SPUR_CALLERS_FILE',
+        category: 'config',
+        purpose: 'Override path of the machine-local per-caller credential registry (0600 JSON, digest-only)',
+        secret: false,
+    },
+    {
+        key: 'taskClaimTtlMs',
+        name: 'SPUR_TASK_CLAIM_TTL_MS',
+        category: 'internal',
+        purpose: 'Owner-bound corpus task claim lease TTL in milliseconds (default 120000)',
+        default: '120000',
+        secret: false,
+    },
+    {
+        key: 'workerClaimTtlMs',
+        name: 'SPUR_WORKER_CLAIM_TTL_MS',
+        category: 'internal',
+        purpose: 'Pull-lane worker claim lease TTL in milliseconds (default 120000)',
+        default: '120000',
+        secret: false,
+    },
 ];

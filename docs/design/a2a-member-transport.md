@@ -387,3 +387,18 @@ Operator decisions (2026-11-14, ADR-051 consent):
    `spur agent --help` and keep working (task 1335).
 4. **Planned as feature G9** — `spur self serve` as an A2A server (tasks 1336, 1337; P3 until a caller
    exists).
+
+## Pull-lane extension — `urn:spur:worker-pull:v1` (task 1656 R3)
+
+Standard A2A `send`/`get`/`cancel` are unchanged. A `remote: 'pull'` fleet member (requires explicit
+`id`; mutually exclusive with `executor`, `a2a`, `a2aEnv`, `project`, `authEnv`, `tokenCommand`,
+`gtdGitRemote`) has no local executor and no push transport; its Agent Card advertises
+`urn:spur:worker-pull:v1`, and its bound worker uses the Spur extension routes
+`POST /a2a/members/<id>/worker/{claim,heartbeat,complete}` (same DTOs as the `sp_worker_*` MCP tools,
+one `WorkerPullService`). The bearer credential must be `worker`-scoped and bound to the exact member
+(this project); anonymous/loopback callers cannot claim, heartbeat or complete. Claim takes at most one
+active lease per member (120s TTL); heartbeat renews it every ~40s; complete settles the existing inbox
+receipt with the outcome and artifacts. Expiry after claim settles `outcome-unknown` and never resends;
+exact duplicate completion is idempotent and a conflicting payload is refused. Lease expiry keeps the
+existing `send`/`get`/`cancel` projection, ledger and gates. The worker claim journal is
+`worker_pull_claims` (migration 0070).
