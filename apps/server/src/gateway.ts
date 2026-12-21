@@ -1,4 +1,9 @@
-import { createGatewayRuntime, type GatewayDeps, type McpGatewayRegistry } from '@gobing-ai/spur-app';
+import {
+    assertSafeListenerExposure,
+    createGatewayRuntime,
+    type GatewayDeps,
+    type McpGatewayRegistry,
+} from '@gobing-ai/spur-app';
 import { getEnvVars, SPUR_ENV_VARS } from '@gobing-ai/spur-config';
 import { bearerGuard } from './middleware/bearer-guard';
 import { TOOL_DESCRIPTORS } from './modules/mcp';
@@ -43,6 +48,20 @@ export interface StartGatewayOptions {
  * message because `spur self status` and the daemon plist both read it.
  */
 export function startGateway(options: StartGatewayOptions): GatewayHandle {
+    // Task 1656 R1: the gateway's own MCP surface must not be externally reachable with an unset
+    // token or allowUnauthenticated (K44 1450: one server.mcp credential for project + gateway).
+    assertSafeListenerExposure({
+        host: options.host,
+        surfaces: [
+            {
+                surface: 'mcp',
+                enabled: options.mcp?.enabled === true,
+                authEnv: options.mcp?.authEnv,
+                allowUnauthenticated: options.mcp?.allowUnauthenticated,
+            },
+        ],
+        env: options.mcp?.env ?? getEnvVars(),
+    });
     const runtime = createGatewayRuntime(withGatewayMcp(options.deps, options.mcp));
     let server: ReturnType<typeof Bun.serve>;
     try {

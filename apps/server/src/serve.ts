@@ -6,6 +6,7 @@ import {
     AgentService,
     acquireProjectServerOwner,
     assertProjectServerAvailable,
+    assertSafeListenerExposure,
     buildSystemEventEnvelope,
     configuredSecretValues,
     createCanarySettlement,
@@ -987,6 +988,26 @@ export async function startServer(options: StartServerOptions, deps: StartServer
         });
         checkCancellation();
         const resolvedBootConfig = deps.serverBootstrapConfig(env, spurConfig);
+        // Task 1656 R1: an external bind must never mount an unauthenticated or token-less exposed
+        // MCP/A2A surface. Refused before the app composes or Bun.serve binds any listener.
+        assertSafeListenerExposure({
+            host: options.host,
+            surfaces: [
+                {
+                    surface: 'mcp',
+                    enabled: resolvedBootConfig.mcp?.enabled === true,
+                    authEnv: resolvedBootConfig.mcp?.authEnv,
+                    allowUnauthenticated: resolvedBootConfig.mcp?.allowUnauthenticated,
+                },
+                {
+                    surface: 'a2a',
+                    enabled: resolvedBootConfig.a2a?.enabled === true,
+                    authEnv: resolvedBootConfig.a2a?.authEnv,
+                    allowUnauthenticated: resolvedBootConfig.a2a?.allowUnauthenticated,
+                },
+            ],
+            env,
+        });
         const bootConfig =
             configDiagnostic === undefined ? resolvedBootConfig : { ...resolvedBootConfig, configDiagnostic };
         const configFile = deps.resolveConfigFile(projectRoot);

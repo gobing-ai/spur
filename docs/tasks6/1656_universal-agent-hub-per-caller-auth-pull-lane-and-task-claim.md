@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: "Universal agent hub: per-caller auth, pull lane and task claim for any local or remote agent"
-status: todo
+status: wip
 template: standard
 created_at: 2026-12-21T01:58:28.953Z
-updated_at: "2026-12-21T03:33:35.394Z"
+updated_at: "2026-12-21T18:45:14.578Z"
 
 priority: P1
 estimate_hours: 56
@@ -103,7 +103,20 @@ Profile credentialHelper uses the documented pinned a2a-cli Bazel credential hel
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+Implemented slice in this run: **R1 only** (fail-closed external exposure). R2–R7 are not implemented — the operator chose the full attempt knowing the gate/review would reject an incomplete diff (Q&A transcript `.spur/run/1656-escalation.md`, Q2/A2).
+
+| File | Change |
+| --- | --- |
+| `packages/app/src/services/exposure-guard.ts:1-162` | New shared exposure policy: `isLoopbackBind` (localhost, 127/8, ::1, IPv4-mapped loopback only), `exposureViolations`/`assertSafeListenerExposure` (refuse external bind of an enabled MCP/A2A surface with an unset token or `allowUnauthenticated`), `forwardingExposureViolation` (effective target-project config check for gateway forwarding). |
+| `packages/app/src/index.ts:304-312` | Re-export the exposure-guard surface. |
+| `apps/server/src/serve.ts:993-1012` | Project listener validates enabled MCP/A2A exposure before composing the app or binding `Bun.serve`; loopback behavior unchanged. |
+| `apps/server/src/gateway.ts:53-67` | Gateway listener validates its own root MCP surface before binding. |
+| `packages/app/src/services/project-gateway.ts:1150-1178, 1250, 1543-1548` | Gateway validates the effective target project config for `/mcp` and `/a2a` protocol routes (and lazy built-in tool routing) before warm/forward; public A2A card discovery stays open; `guard.exposure` event kind. |
+| `apps/server/tests/exposure-policy.test.ts` | R1 loopback classification, refusal messages, gateway bind tests. |
+| `apps/server/tests/serve.test.ts:640-676` | R1 `startServer` refusal before bind + token-present external bind regression. |
+| `packages/app/tests/services/project-gateway-exposure.test.ts` | R1 gateway forwarding refusal, card discovery openness, safe/disabled-config forwarding. |
+
+Not implemented: R2 caller registry/identity/scopes/attribution, R3 pull lane, R4 corpus claim, R5 a2a-cli interop proof, R6 hub profile + doctor, R7 ADR/design-doc sync.
 
 ### Testing
 
@@ -111,7 +124,13 @@ Profile credentialHelper uses the documented pinned a2a-cli Bazel credential hel
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| P1 | docs/tasks6/1656_universal-agent-hub-per-caller-auth-pull-lane-and-task-claim.md | R2–R7 and AC2–AC7 are unimplemented: no caller registry/identity/scopes/attribution (R2), pull lane (R3), corpus claim fencing (R4), a2a-cli interop proof (R5), hub profile/doctor (R6), ADR/design-doc sync (R7). | Continue 1656 in a fresh run (split per requirement) — Q&A transcript .spur/run/1656-escalation.md records the operator's full-attempt decision. |
+| P3 | packages/app/src/services/project-gateway.ts:1160 | forwardingRefusal treats a project config load failure as null (env-only defaults); fail-open for a project whose config cannot be read but whose env enables the surface with no token is still caught, while an unreadable config with surface off is forwarded. | Consider refusing on a config load error (fail closed) when the route is a protocol route. |
+| P4 | packages/app/src/services/project-gateway.ts:1160 | loadProjectConfig runs per protocol request (no cache). | Acceptable: gateway keeps no cache by design; revisit only if config reads show in hot-path profiles. |
+
+Reachability of R1: listener refusal (serve.ts, gateway.ts) and gateway forwarding refusal plus tests; the light gate (format-lint, rules:pre, 3 workspace typechecks, apps/server + packages/app related tests) is green and the review evidence manifest cites it.
 
 ### References
 
@@ -123,4 +142,5 @@ Profile credentialHelper uses the documented pinned a2a-cli Bazel credential hel
 ### History
 
 - 2026-12-21T03:22:00.119Z backlog → todo (system)
+- 2026-12-21T18:30:22.770Z todo → wip (system)
 

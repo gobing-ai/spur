@@ -1,4 +1,4 @@
-import type { SpurConfig } from '@gobing-ai/spur-config';
+import { getEnvVars, type SpurConfig } from '@gobing-ai/spur-config';
 import {
     findPrefixCollisions,
     isLocalHost,
@@ -6,6 +6,7 @@ import {
     resolveProjectPrefix,
 } from '@gobing-ai/spur-config/loader';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
+import { type ExposedSurface, forwardingExposureViolation } from './exposure-guard';
 import { allowedHostnames, isAllowedHost, rejectHost } from './host-guard';
 import { manifestToolDescriptor } from './mcp-manifest-tools';
 import { resolveMcpNamespace } from './mcp-namespace';
@@ -118,6 +119,7 @@ export type GatewayEventKind =
     | 'route.collision'
     | 'guard.host'
     | 'guard.csrf'
+    | 'guard.exposure'
     | 'mcp.call.failed';
 
 /**
@@ -1141,6 +1143,44 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
     /** `X-Spur-Actor`'s bound charset, re-checked here before it becomes an upstream header (1446 R3). */
     const ACTOR_SHAPE = /^[A-Za-z0-9._:@-]{1,64}$/;
 
+    /**
+     * Task 1656 R1: which protocol surface a proxied project path exposes before forwarding.
+     * Public A2A card discovery (GET of the card document) stays open — read-only metadata.
+     */
+    function forwardedSurface(rest: string, method: string): ExposedSurface | null {
+        if (rest === '/mcp' || rest.startsWith('/mcp/')) return 'mcp';
+        if (!(rest === '/a2a' || rest.startsWith('/a2a/'))) return null;
+        if (method === 'GET' && rest.endsWith('/.well-known/agent-card.json')) return null;
+        return 'a2a';
+    }
+
+    /** Effective target-project exposure check; a refusal is a 403 naming the config remedy. */
+    async function forwardingRefusal(entry: ProjectEntry, surface: ExposedSurface): Promise<Response | null> {
+        let config: SpurConfig | null = null;
+        try {
+            config = deps.loadProjectConfig === undefined ? null : await deps.loadProjectConfig(entry.path);
+        } catch {
+            config = null;
+        }
+        const violation = forwardingExposureViolation({
+            surface,
+            projectName: entry.name,
+            config,
+            env: getEnvVars(),
+        });
+        if (violation === null) return null;
+        emit({
+            kind: 'guard.exposure',
+            name: entry.name,
+            prefix: resolveProjectPrefix(entry) ?? undefined,
+            reason: 'unsafe-exposure',
+        });
+        return new Response(`${violation}\n`, {
+            status: 403,
+            headers: { 'content-type': 'text/plain; charset=utf-8' },
+        });
+    }
+
     /** Resolve one `tools/call` to its project server and forward it unchanged (task 1383 R3). */
     async function routeTool(
         name: string,
@@ -1205,6 +1245,11 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         }
         if (target === undefined) throw toolError(`tool "${name}" is not routable`, 'not-routable');
         const route: GatewayMcpRoute = target;
+
+        // Task 1656 R1: a lazily started project is validated before any warm or forward.
+        const exposure = await forwardingRefusal(route.entry, 'mcp');
+        if (exposure !== null)
+            throw toolError(await exposure.text().then((text) => text.trim()), 'unsafe-exposure', route.prefix);
 
         const token = deps.projectMcpToken?.();
         if (token === undefined) {
@@ -1492,7 +1537,16 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
             return new Response(null, { status: 308, headers: { location: `${match.prefix}/${url.search}` } });
         }
 
-        return proxy(req, match.entry, match.prefix, url.pathname.slice(match.prefix.length), url.search);
+        const rest = url.pathname.slice(match.prefix.length);
+        // Task 1656 R1: protocol routes are validated against the effective target project config
+        // before ensureUpstream warms anything or the request is forwarded.
+        const surface = forwardedSurface(rest, req.method);
+        if (surface !== null) {
+            const refusal = await forwardingRefusal(match.entry, surface);
+            if (refusal !== null) return refusal;
+        }
+
+        return proxy(req, match.entry, match.prefix, rest, url.search);
     };
 
     // Not named `fetch`: a const of that name would shadow the global that line `fetchUpstream` falls back to.

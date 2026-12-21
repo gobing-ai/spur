@@ -172,6 +172,14 @@ export {
 } from './services/evolution-service';
 export type { TimeoutPolicyMs } from './services/execution-policy';
 export { normalizeLegacyTimeoutMs, parseTimeoutInput } from './services/execution-policy';
+export {
+    assertSafeListenerExposure,
+    type ExposedSurface,
+    exposureViolations,
+    forwardingExposureViolation,
+    isLoopbackBind,
+    type SurfaceExposure,
+} from './services/exposure-guard';
 export { classifyDispatch, permissionFailureEvidence, rescueEvidenceTail } from './services/failure-classification';
 export {
     FeatureCheckService,
