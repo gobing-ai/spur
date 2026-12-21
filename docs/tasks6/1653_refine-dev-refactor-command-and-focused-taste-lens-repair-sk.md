@@ -4,7 +4,7 @@ name: Refine dev-refactor command and focused taste-lens/repair skills
 status: done
 template: feature-impl
 created_at: 2026-12-20T18:17:08.374Z
-updated_at: "2026-12-21T02:09:11.095Z"
+updated_at: "2026-12-21T04:36:41.279Z"
 feature_id: D97
 priority: P2
 tags:
@@ -97,7 +97,7 @@ Parity matrix: source command flags `--agent,--auto,--check,--fix,--focus,--scop
 
 Workflow/bundle validation: `bun apps/cli/src/index.ts workflow validate config/workflows/refactor-pipeline.yaml --json` → `{"ok":true,"valid":true,"name":"refactor-pipeline","warnings":0,"errors":[]}`; `bun apps/cli/src/index.ts workflow cost --budget config/pipeline-budgets.json --json` → PASS (10 pipelines, 0 violations); `bun run bundle:config` → `apps/cli/config: ok` exit 0; `bun run plugin-smoke` → `plugin-install-smoke PASS — plugin surface is standalone and installs clean`.
 
-Public-surface probe: flag parity above (`flagsEqual=true`, validate-commands 40 commands pass 5 gates) plus bounded end-to-end probe in throwaway Git project `/tmp/spur-1653-probe-xUNaMs`: `bun apps/cli/src/index.ts workflow run config/workflows/refactor-pipeline.yaml --run-id probe-1653 --vars '{"scope":"src","focus":"auto","fixPolicy":"none","mode":"headless","checkCommand":"bun check.mjs","auto":"false","executor":"host"}' --json` → paused at `analyze` with focus line `focus=auto → lenses: architect (1 files)`, expectFile `.spur/run/probe-1653-refactor-findings.candidate.json`, baseline PASS (exit 0); wrote `[]` findings + host receipt and ran `workflow continue probe-1653 --answer-text .spur/run/probe-1653/receipts/analyze.json --json` → `status: "done"`, `finalState: "done"`, transitionsTaken 6; artifacts `.spur/run/probe-1653-refactor-findings.json` (`[]`) and `-refactor-report.md` (Scope directory `src` 1 files, focus report, baseline PASS, findings 0, applied 0); no source edit (`src/sum.ts` unchanged, report-only).
+Public-surface probe: flag parity above (`flagsEqual=true`, validate-commands 40 commands pass 5 gates) plus bounded end-to-end probe in throwaway Git project `/tmp/spur-1653-probe-xUNaMs`: `bun apps/cli/src/index.ts workflow run config/workflows/refactor-pipeline.yaml --run-id probe-1653 --vars '{"scope":"src","focus":"auto","fixPolicy":"none","mode":"headless","checkCommand":"bun check.mjs","auto":"false","executor":"host"}' --json` → paused at `analyze` with focus line `focus=auto → lenses: architect (1 files)`, expectFile `/tmp/spur-1653-probe-xUNaMs/.spur/run/probe-1653-refactor-findings.candidate.json`, baseline PASS (exit 0); wrote `[]` findings + host receipt and ran `workflow continue probe-1653 --answer-text /tmp/spur-1653-probe-xUNaMs/.spur/run/probe-1653/receipts/analyze.json --json` → `status: "done"`, `finalState: "done"`, transitionsTaken 6; artifacts `/tmp/spur-1653-probe-xUNaMs/.spur/run/probe-1653-refactor-findings.json` (`[]`) and `-refactor-report.md` (Scope directory `src` 1 files, focus report, baseline PASS, findings 0, applied 0); no source edit (`src/sum.ts` unchanged, report-only).
 
 Changed-path static self-check: `bun apps/cli/src/index.ts rule run --preset recommended-pre-check --fail-on warning --no-logo` → `All 49 rules passed — no violations found.` exit 0; `bun apps/cli/src/index.ts task gate 1653 light` → `light gate PASS (33 changed files; checks: 8, skipped: 0, unbound: 0; receipt: .spur/run/1653-check-receipt.json; log: .spur/run/1653-light-gate.log)` exit 0. `script-contract-check` not-run (no plugin script touched); paired-script parity test not-applicable (`package.json` unchanged).
 
