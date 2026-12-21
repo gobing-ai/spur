@@ -43,7 +43,7 @@ export function registerFeatureCheckCommand(feature: Command, context: CliContex
             // Scan every registered phase folder for feature_id edges (parity with feature sync).
             const tasksDirs = Object.keys(resolved.foldersConfig.folders).map((p) => context.fs.resolve(p));
             if (!tasksDirs.includes(tasksDir)) tasksDirs.unshift(tasksDir);
-            const svc = new FeatureCheckService(context.fs);
+            const svc = new FeatureCheckService(context.fs, undefined, context.fs.getProjectRoot());
             const json = options.json === true;
             const strict = options.strict === true;
             // 1004 R1: read the inventory report once; an unreadable/absent file is an
