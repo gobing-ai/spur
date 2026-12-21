@@ -7,7 +7,7 @@
  * left untouched. Files without one get an unquoted `$schema:` prepended so
  * end-user IDE validation resolves against the schemas shipped with the CLI.
  */
-import { cp, readdir, readFile, realpath, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 // Skip anything that is not a shippable config asset. `cp`'s filter runs per
@@ -54,16 +54,46 @@ export async function bundleConfig(
     if (contains(sourcePath, targetPath) || contains(targetPath, sourcePath)) {
         throw new Error(`bundle-config: refusing to replace ${resolve(target)} — it contains the source ${SOURCE}`);
     }
-    await rm(target, { recursive: true, force: true });
-    await cp(SOURCE, target, {
-        recursive: true,
-        filter: (src) => !EXCLUDE.test(src.slice(SOURCE.length)),
-    });
+    // Stage into a sibling directory and swap only after copy + schema injection succeed, so a
+    // failed copy or partial removal (e.g. EPERM in a restricted environment) never leaves `target`
+    // half-deleted.
+    const targetParent = dirname(targetPath);
+    await mkdir(targetParent, { recursive: true });
+    const staged = await mkdtemp(join(targetParent, '.bundle-config-'));
+    const backup = `${staged}.bak`;
+    let injected: number;
+    let movedOld = false;
+    try {
+        await cp(SOURCE, staged, {
+            recursive: true,
+            filter: (src) => !EXCLUDE.test(src.slice(SOURCE.length)),
+        });
 
-    // Inject $schema directives so end-user IDE validation resolves against
-    // the schemas shipped alongside the CLI in the npm package. Files that
-    // already carry a $schema directive are skipped to avoid duplicate keys.
-    const injected = await injectSchemas(target, '');
+        // Inject $schema directives so end-user IDE validation resolves against
+        // the schemas shipped alongside the CLI in the npm package. Files that
+        // already carry a $schema directive are skipped to avoid duplicate keys.
+        injected = await injectSchemas(staged, '');
+
+        try {
+            await rename(targetPath, backup);
+            movedOld = true;
+        } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+        }
+
+        try {
+            await rename(staged, targetPath);
+        } catch (error) {
+            if (movedOld) await rename(backup, targetPath);
+            throw error;
+        }
+    } catch (error) {
+        await rm(staged, { recursive: true, force: true });
+        throw error;
+    }
+    if (movedOld) {
+        await rm(backup, { recursive: true, force: true });
+    }
 
     return { target, source: SOURCE, injected };
 }

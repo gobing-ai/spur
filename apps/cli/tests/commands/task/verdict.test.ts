@@ -543,7 +543,18 @@ describe('standalone verification CLI proof boundary', () => {
             expect(spawnSync('git', args, { cwd: repo }).status).toBe(0);
         }
         expect((await invoke(['task', 'check', '0001', '--strict-core', '--json'])).rc).toBe(0);
-        expect((await invoke(['task', 'gate', '0001', 'run', '--cmd', "printf '(pass) fixture proof\\n'"])).rc).toBe(0);
+        // The gate writes its progress lines straight to process streams; keep them out of suite output.
+        const [outWrite, errWrite] = [process.stdout.write, process.stderr.write];
+        process.stdout.write = (() => true) as typeof process.stdout.write;
+        process.stderr.write = (() => true) as typeof process.stderr.write;
+        try {
+            expect(
+                (await invoke(['task', 'gate', '0001', 'run', '--cmd', "printf '(pass) fixture proof\\n'"])).rc,
+            ).toBe(0);
+        } finally {
+            process.stdout.write = outWrite;
+            process.stderr.write = errWrite;
+        }
         expect((await invoke(['task', 'review-evidence', '0001', '--run', attempt, '--json'])).rc).toBe(0);
         await write(gateStatus, 'PASS\n');
     });

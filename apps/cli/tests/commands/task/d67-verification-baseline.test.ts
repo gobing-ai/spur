@@ -93,10 +93,23 @@ async function reviewEvidence(wbs: string, runId: string): Promise<void> {
     if (rc !== 0) throw new Error(`review-evidence failed: ${out.errors.join(' | ')}`);
 }
 
+/** Run a callback while keeping direct process stream writes (gate runner contract) out of test output. */
+async function silenceStreams<T>(fn: () => Promise<T>): Promise<T> {
+    const [out, err] = [process.stdout.write, process.stderr.write];
+    process.stdout.write = (() => true) as typeof process.stdout.write;
+    process.stderr.write = (() => true) as typeof process.stderr.write;
+    try {
+        return await fn();
+    } finally {
+        process.stdout.write = out;
+        process.stderr.write = err;
+    }
+}
+
 /** Run one gate mode through the CLI. */
 async function gate(wbs: string, mode: string, cmd: string): Promise<number> {
     const out = createCapturedOutput();
-    return main(['task', 'gate', wbs, mode, '--cmd', cmd], { cwd: root, output: out });
+    return silenceStreams(() => main(['task', 'gate', wbs, mode, '--cmd', cmd], { cwd: root, output: out }));
 }
 
 /** Read `.spur/run/<wbs>-test-gate.status`. */
@@ -400,7 +413,9 @@ describe('D67 verification baseline fixtures (deterministic CLI surfaces)', () =
         // `gate status` writes its verdict through the process stdout (not the CLI output sink); the
         // observable artifact is the gate log's `check.reused` line.
         const statusOut = createCapturedOutput();
-        expect(await main(['task', 'gate', wbs, 'status'], { cwd: root, output: statusOut })).toBe(0);
+        expect(
+            await silenceStreams(() => main(['task', 'gate', wbs, 'status'], { cwd: root, output: statusOut })),
+        ).toBe(0);
         const logAfterStatus = readFileSync(join(root, '.spur/run', `${wbs}-test-gate.log`), 'utf8');
         expect(logAfterStatus).toContain('check.reused');
 

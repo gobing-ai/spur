@@ -166,7 +166,7 @@ export class FeatureCheckService extends PlanningCheckService {
             frontmatterSchema: featureFrontmatterSchema,
             parse: (raw, kind) => MarkdownDocument.parse(raw, kind),
         });
-        this.projectRoot = projectRoot ?? process.cwd();
+        this.projectRoot = projectRoot ?? fs.getProjectRoot();
     }
 
     /** Run the four-layer validation against a feature file. */

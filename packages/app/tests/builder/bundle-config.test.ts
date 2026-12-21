@@ -187,4 +187,16 @@ describe('bundleConfig target guard (1155 — physical overlap, not lexical)', (
         await run(join(alias, 'nested', 'deep'));
         expect(await readFile(join(real, 'nested', 'deep', 'SENTINEL.txt'), 'utf-8')).toBe(SENTINEL);
     });
+
+    test('preserves existing target contents when bundling fails before swap', async () => {
+        const { repo } = await fixture();
+        const existing = join(root, 'existing-out');
+        await mkdir(existing, { recursive: true });
+        await writeFile(join(existing, 'keep.txt'), 'must survive\n');
+        await rm(join(repo, 'config'), { recursive: true, force: true });
+
+        await expect(bundleConfig(existing, { sourceRoot: repo })).rejects.toThrow();
+        expect(await readFile(join(existing, 'keep.txt'), 'utf-8')).toBe('must survive\n');
+        expect((await readdir(root)).filter((name) => name.startsWith('.bundle-config-'))).toEqual([]);
+    });
 });
