@@ -44,6 +44,16 @@ that knowledge before redundant work. The token ledger is the only file written 
 
 All files are gitignored — they hold machine-generated state specific to your local working copy.
 
+## Investigation continuation
+
+For reverse-engineering, conflict, Wayfinder, or architecture work that spans sessions, use the
+shared [investigation continuation contract](../spur-dev/references/investigation-continuation.md).
+The durable handoff/checkpoint/run artifact freezes the scope, source revision, evidence identity,
+open questions, and next actions. `.spur/context/memory.md` may point to that artifact and summarize
+the last milestone, but it is supporting context rather than resume authority. On a new session, load
+the durable artifact first, validate scope/source/artifacts, and keep missing or incomplete evidence
+unverified.
+
 ## When this skill activates
 
 Activate `sp:indexed-context` when you need the **full protocol** — onboarding to a codebase,
@@ -132,6 +142,10 @@ At the **end of significant work** (milestone, PR, session wrap-up), append to
 ```markdown
 | HH:MM | description | file(s) | outcome | ~tokens |
 ```
+
+For a resumable investigation milestone, include the handoff/checkpoint/run artifact path and its
+investigation id in the description or files column; do not copy the payload into context and let it
+drift independently.
 
 ## Token ledger — automatic via hooks
 

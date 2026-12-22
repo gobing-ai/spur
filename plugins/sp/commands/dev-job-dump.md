@@ -37,3 +37,6 @@ The `spur.handoff/v1` schema requires `runId`, `featureId`, `ready[]`, `recommen
 Without that context, report that the typed twin is unavailable; never fabricate IDs. The
 receiving continuation reads the Markdown for authorization and execution context as well as
 any validated JSON twin for task routing.
+
+For an investigation job, preserve the [investigation continuation contract](../skills/spur-dev/references/investigation-continuation.md)
+in the snapshot and, when the typed twin exists, its additive `investigation` payload.

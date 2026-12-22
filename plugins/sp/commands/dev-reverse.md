@@ -31,4 +31,5 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
 
 - Apply the [inline-default execution-surface contract](../skills/spur-dev/references/cross-cutting.md#inline-default-execution-surface).
 - `Skill(skill="sp:reverse-engineering", args="$ARGUMENTS")`
+- For a multi-session report, persist and validate the [investigation continuation contract](../skills/spur-dev/references/investigation-continuation.md).
 

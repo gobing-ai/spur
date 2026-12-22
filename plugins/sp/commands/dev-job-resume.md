@@ -32,4 +32,6 @@ Prefer `/sp:dev-job-continue --file <path>`.
 Follow [job-resume](../skills/spur-dev/references/dev-operations.md#11b-job-resume): validate the
 handoff against current state, then continue through the existing owner of the recorded operation.
 
+Investigation handoffs additionally follow the [investigation continuation contract](../skills/spur-dev/references/investigation-continuation.md).
+
 Skill(skill="sp:spur-dev", args="job-resume $ARGUMENTS")

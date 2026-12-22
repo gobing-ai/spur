@@ -8,6 +8,7 @@ import {
     parseCheckpointMetadata,
     TERMINAL_CHECKPOINT_STATUSES,
 } from '../../src/workflow/checkpoint-contract';
+import type { InvestigationResume } from '../../src/workflow/investigation-resume';
 
 function doc(overrides: Record<string, string> = {}, artifacts?: string[]): string {
     const base: Record<string, string> = {
@@ -96,6 +97,80 @@ describe('parseCheckpointMetadata', () => {
         const meta = parseCheckpointMetadata(doc({ updated_at: 'garbage' }));
         expect(meta).not.toBeNull();
         expect(meta?.updatedAt).toBe('garbage');
+    });
+
+    test('accepts an investigation checkpoint owner without inventing a task WBS', () => {
+        const meta = parseCheckpointMetadata(
+            doc({
+                task_wbs: '',
+                investigation_id: 'reverse-engineering:spur-new',
+                scope_digest: 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+            }),
+        );
+        expect(meta).toMatchObject({
+            taskWbs: '',
+            investigationId: 'reverse-engineering:spur-new',
+            scopeDigest: 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        });
+    });
+
+    test('keeps a valid investigation payload attached to a checkpoint', () => {
+        const payload: InvestigationResume = {
+            schema: 'spur.investigation-resume/v1',
+            id: 'conflict-audit:docs',
+            kind: 'conflict-audit',
+            scope: {
+                selector: '--scope docs',
+                digest: 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                items: ['docs/00_ADR.md'],
+            },
+            sourceRevision: '34302503e30c7de75e8d2c6ab437f0e04683399b',
+            evidence: [],
+            openQuestions: [],
+            nextActions: ['resume the authority scan'],
+        };
+        const meta = parseCheckpointMetadata(
+            `${doc({
+                task_wbs: '',
+                investigation_id: 'conflict-audit:docs',
+                scope_digest: payload.scope.digest,
+            })}## Investigation Resume\n\n\`\`\`json\n${JSON.stringify(payload)}\n\`\`\`\n`,
+        );
+        expect(meta?.investigation).toEqual(payload);
+    });
+
+    test('rejects a checkpoint whose investigation payload disagrees with frontmatter identity', () => {
+        const payload = {
+            schema: 'spur.investigation-resume/v1',
+            id: 'conflict-audit:docs',
+            kind: 'conflict-audit',
+            scope: {
+                selector: '--scope docs',
+                digest: 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                items: ['docs/00_ADR.md'],
+            },
+            sourceRevision: '34302503e30c7de75e8d2c6ab437f0e04683399b',
+            evidence: [
+                {
+                    path: '.spur/run/conflict-report.json',
+                    status: 'verified',
+                },
+            ],
+            openQuestions: [],
+            nextActions: ['resume the authority scan'],
+        };
+        const raw = (overrides: Record<string, string>, body = payload) =>
+            `${doc(
+                {
+                    task_wbs: '',
+                    investigation_id: 'conflict-audit:docs',
+                    scope_digest: payload.scope.digest,
+                    ...overrides,
+                },
+                [],
+            )}## Investigation Resume\n\n\`\`\`json\n${JSON.stringify(body)}\n\`\`\`\n`;
+        expect(parseCheckpointMetadata(raw({ source_commit: 'deadbeef' }))).toBeNull();
+        expect(parseCheckpointMetadata(raw({ artifacts: '.spur/run/other.json' }))).toBeNull();
     });
 });
 
@@ -187,5 +262,37 @@ describe('checkpointStaleness (0711 R3)', () => {
         } finally {
             rmSync(artifact, { force: true });
         }
+    });
+
+    test('investigation freshness checks scope identity as well as source and artifacts', () => {
+        const meta = parseCheckpointMetadata(
+            doc(
+                {
+                    task_wbs: '',
+                    investigation_id: 'reverse-engineering:spur-new',
+                    scope_digest: 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                    source_commit: 'c0ffee',
+                },
+                ['.spur/run/investigation-evidence.json'],
+            ),
+        );
+        if (!meta) throw new Error('parse failed');
+        expect(
+            checkpointStaleness(meta, {
+                investigationId: 'reverse-engineering:spur-new',
+                scopeDigest: 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                sourceCommit: 'c0ffee',
+                artifactExists: (p) => p === '.spur/run/investigation-evidence.json',
+            }),
+        ).toEqual({ stale: false });
+        expect(
+            checkpointStaleness(meta, {
+                investigationId: 'reverse-engineering:spur-new',
+                scopeDigest: 'sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',
+            }),
+        ).toEqual({
+            stale: true,
+            reason: 'scope-drift: checkpoint@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa != current',
+        });
     });
 });

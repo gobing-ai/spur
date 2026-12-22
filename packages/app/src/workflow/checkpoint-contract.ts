@@ -1,4 +1,5 @@
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import { type InvestigationResume, parseInvestigationResumeMarkdown } from './investigation-resume';
 
 /**
  * Canonical session-checkpoint metadata contract (task 0711 R1, ADR-071 lane).
@@ -29,12 +30,18 @@ export interface CheckpointMetadata {
     workflow: string;
     runId: string;
     taskWbs: string;
+    /** Optional owner for investigation checkpoints that do not have a task WBS. */
+    investigationId: string;
     featureId: string;
     phase: string;
     status: string;
     lastGate: string;
     sourceCommit: string;
     digest: string;
+    /** Digest of the normalized investigation scope, when this is an investigation checkpoint. */
+    scopeDigest: string;
+    /** Optional bounded resume payload for a non-task investigation checkpoint. */
+    investigation?: InvestigationResume;
     generatedAt: string;
     updatedAt: string;
     nextAction: string;
@@ -91,9 +98,28 @@ export function parseCheckpointMetadata(raw: string): CheckpointMetadata | null 
 
     const schemaVersion = Number.parseInt(scalars.get('schema_version') ?? '', 10);
     if (schemaVersion !== CHECKPOINT_SCHEMA_VERSION) return null;
-    const required = ['session_id', 'workflow', 'task_wbs', 'phase', 'generated_at', 'next_action'] as const;
+    const required = ['session_id', 'workflow', 'phase', 'generated_at', 'next_action'] as const;
     for (const field of required) {
         if (!scalars.get(field)) return null;
+    }
+    if (!scalars.get('task_wbs') && !scalars.get('investigation_id')) return null;
+
+    let investigation: InvestigationResume | undefined;
+    try {
+        investigation = parseInvestigationResumeMarkdown(raw) ?? undefined;
+    } catch {
+        return null;
+    }
+    if (investigation !== undefined) {
+        if (
+            scalars.get('investigation_id') !== investigation.id ||
+            scalars.get('scope_digest') !== investigation.scope.digest ||
+            scalars.get('source_commit') !== investigation.sourceRevision
+        ) {
+            return null;
+        }
+        const artifactSet = new Set(artifacts);
+        if (investigation.evidence.some((entry) => !artifactSet.has(entry.path))) return null;
     }
 
     return {
@@ -102,12 +128,15 @@ export function parseCheckpointMetadata(raw: string): CheckpointMetadata | null 
         workflow: scalars.get('workflow') ?? '',
         runId: scalars.get('run_id') ?? '',
         taskWbs: scalars.get('task_wbs') ?? '',
+        investigationId: scalars.get('investigation_id') ?? '',
         featureId: scalars.get('feature_id') ?? '',
         phase: scalars.get('phase') ?? '',
         status: scalars.get('status') ?? '',
         lastGate: scalars.get('last_gate') ?? '',
         sourceCommit: scalars.get('source_commit') ?? '',
         digest: scalars.get('digest') ?? '',
+        scopeDigest: scalars.get('scope_digest') ?? '',
+        ...(investigation === undefined ? {} : { investigation }),
         generatedAt: scalars.get('generated_at') ?? '',
         updatedAt: scalars.get('updated_at') ?? scalars.get('generated_at') ?? '',
         nextAction: scalars.get('next_action') ?? '',
@@ -119,6 +148,10 @@ export function parseCheckpointMetadata(raw: string): CheckpointMetadata | null 
 export interface CheckpointFreshnessInput {
     /** WBS the consumer intends to resume — must match `task_wbs` (owner identity). */
     taskWbs?: string;
+    /** Investigation owner the consumer intends to resume. */
+    investigationId?: string;
+    /** Current normalized investigation scope digest. */
+    scopeDigest?: string;
     /** Current repository HEAD; a mismatch means the checkpoint predates drift. */
     sourceCommit?: string;
     /** Existence probe for referenced artifacts; defaults to the ts-runtime FileSystem seam. */
@@ -137,6 +170,16 @@ export function checkpointStaleness(
 ): { stale: boolean; reason?: string } {
     if (input.taskWbs !== undefined && meta.taskWbs !== input.taskWbs) {
         return { stale: true, reason: `owner-mismatch: task_wbs=${meta.taskWbs} != ${input.taskWbs}` };
+    }
+    if (input.investigationId !== undefined && meta.investigationId !== input.investigationId) {
+        return {
+            stale: true,
+            reason: `owner-mismatch: investigation_id=${meta.investigationId} != ${input.investigationId}`,
+        };
+    }
+    if (input.scopeDigest !== undefined && meta.scopeDigest !== input.scopeDigest) {
+        if (meta.scopeDigest === '') return { stale: true, reason: 'scope-drift: checkpoint has no scope_digest' };
+        return { stale: true, reason: `scope-drift: checkpoint@${meta.scopeDigest} != current` };
     }
     if (isTerminalCheckpointStatus(meta.status)) {
         return { stale: true, reason: `terminal: status=${meta.status}` };

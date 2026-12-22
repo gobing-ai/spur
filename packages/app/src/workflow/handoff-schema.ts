@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { InvestigationResumeSchema } from './investigation-resume';
 
 /**
  * The typed idea → task → feature handoff artifact (G82 1548 R1).
@@ -37,6 +38,8 @@ export const SpurHandoffV1Schema = z.object({
     summary: z.string(),
     /** True when every task is ready, so `handoffMode: auto` may dispatch without a prompt. */
     autoEligible: z.boolean(),
+    /** Optional continuation identity for long-running investigations. */
+    investigation: InvestigationResumeSchema.optional(),
 });
 
 /** One validated `spur.handoff/v1` artifact. */

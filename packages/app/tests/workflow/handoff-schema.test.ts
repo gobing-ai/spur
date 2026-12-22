@@ -5,6 +5,7 @@ import {
     type SpurHandoffV1,
     SpurHandoffV1Schema,
 } from '../../src/workflow/handoff-schema';
+import { INVESTIGATION_RESUME_SCHEMA_ID, type InvestigationResume } from '../../src/workflow/investigation-resume';
 
 /**
  * G82 1548 R1: the typed idea→task→feature handoff artifact. The schema is the consumer contract
@@ -28,9 +29,45 @@ const VALID: SpurHandoffV1 = {
     autoEligible: false,
 };
 
+const INVESTIGATION: InvestigationResume = {
+    schema: INVESTIGATION_RESUME_SCHEMA_ID,
+    id: 'reverse-engineering:spur-new',
+    kind: 'reverse-engineering',
+    scope: {
+        selector: 'plugins/sp --mode architecture',
+        digest: 'sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        items: ['plugins/sp/skills/reverse-engineering/SKILL.md'],
+    },
+    sourceRevision: '34302503e30c7de75e8d2c6ab437f0e04683399b',
+    evidence: [
+        {
+            path: 'plugins/sp/skills/reverse-engineering/SKILL.md',
+            digest: 'sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+            status: 'verified',
+        },
+    ],
+    openQuestions: ['Should the architecture report cover generated adapters?'],
+    nextActions: ['Read the package manifests and verify the entry points.'],
+};
+
 describe('1548 R1: spur.handoff/v1 schema', () => {
     test('accepts a fully specified artifact and round-trips it unchanged', () => {
         expect(SpurHandoffV1Schema.parse(VALID)).toEqual(VALID);
+    });
+
+    test('accepts an additive investigation resume payload without changing the handoff id', () => {
+        const withInvestigation = { ...VALID, investigation: INVESTIGATION };
+        expect(SpurHandoffV1Schema.parse(withInvestigation)).toEqual(withInvestigation);
+        expect(parseSpurHandoff(withInvestigation).investigation).toEqual(INVESTIGATION);
+    });
+
+    test('rejects an investigation payload with a missing frozen scope or next action', () => {
+        expect(() => parseSpurHandoff({ ...VALID, investigation: { ...INVESTIGATION, scope: undefined } })).toThrow(
+            /investigation\.scope/,
+        );
+        expect(() => parseSpurHandoff({ ...VALID, investigation: { ...INVESTIGATION, nextActions: [] } })).toThrow(
+            /investigation\.nextActions/,
+        );
     });
 
     test('rejects an artifact written for a different schema id', () => {

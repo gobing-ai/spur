@@ -801,6 +801,13 @@ Field semantics (enforced by `parseCheckpointMetadata` / `checkpointStaleness`):
 - `source_commit` pins repository HEAD at write time; drift staleness is reported, not hidden.
 - `artifacts` lists referenced run files; a missing artifact makes the checkpoint stale.
 
+Investigation consumers may add `investigation_id` and `scope_digest` to the same frontmatter (the
+task WBS is not required when `investigation_id` is present). Their body carries the additive
+`spur.investigation-resume/v1` payload from
+[investigation-continuation.md](investigation-continuation.md), including frozen scope items,
+source revision, evidence status, open questions, and next actions. The existing checkpoint parser
+and staleness gate validate owner/scope/source/artifact identity; workflow state remains authoritative.
+
 **Writer cadence (0784 R4).** There is exactly one canonical writer: the `task-pipeline` done
 state's terminal checkpoint (`status: done`, real HEAD, run id from `$__runId`, and `$wbs`-expanded
 artifact paths). It is a plain `shell` step — checkpoints are working memory, not CLI-gated corpus.

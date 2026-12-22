@@ -26,4 +26,6 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
 
 Follow the inline procedure in [dev-operations.md](../skills/spur-dev/references/dev-operations.md#11-handover) (handover).
 Run no quality gate (`spur self exec autofix|check|lint`, typecheck, tests); cite results already on record.
+For an investigation blocker, retain its [investigation continuation contract](../skills/spur-dev/references/investigation-continuation.md)
+identity, evidence status, open questions, and first next action in the handover.
 

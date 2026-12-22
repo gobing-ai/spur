@@ -95,6 +95,11 @@ grilling-to-design flow (the planning half — `/sp:dev-idea` / `/sp:dev-plan`) 
 where it is stress-tested and shaped into a task. The survey stops at surfacing candidates; it never
 auto-refactors — upkeep framing, not a refactor bot.
 
+For a survey resumed in another session, use the [investigation continuation contract](../spur-dev/references/investigation-continuation.md):
+freeze the module scope and candidate evidence, validate the source revision, and continue from the
+next recorded candidate. Stale source or missing evidence is visible and unverified; do not restart a
+whole-repository survey under the old report identity.
+
 ## Arguments
 
 When invoked via `/sp:dev-arch`, the command forwards `survey $ARGUMENTS` to this skill:
@@ -142,6 +147,7 @@ When invoked via `/sp:dev-arch`, the command forwards `survey $ARGUMENTS` to thi
 - **`sp:code-implementation`** — builds the shape this skill decides.
 - **`docs/00_ADR.md` / `docs/03_ARCHITECTURE.md`** — the homes for the decisions and rationale this
   skill produces.
+- **Cross-session continuation** — [investigation-continuation.md](../spur-dev/references/investigation-continuation.md)
 
 ## Platform Notes
 

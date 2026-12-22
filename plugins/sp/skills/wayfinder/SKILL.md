@@ -32,7 +32,7 @@ see_also:
 
 # sp:wayfinder — Multi-Session Investigation Map
 
-When a loose idea is too big and foggy to spec in one session, wayfinding charts a persistent map of investigation tickets and resolves them one at a time until the route to the destination becomes visible.
+When a loose idea is too big and foggy to spec in one session, wayfinding charts a persistent map of investigation tickets and resolves them one at a time until the route to the destination becomes visible. Resume with the [investigation continuation contract](../spur-dev/references/investigation-continuation.md).
 
 **Key distinction:**
 - **`sp:brainstorm`** = Ideation: generate approaches when the destination IS clear enough to decompose

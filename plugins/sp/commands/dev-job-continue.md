@@ -53,4 +53,7 @@ Preserve the Markdown snapshot and validate any typed twin against the owning jo
 When `--agent` names a member, dispatch through `spur agent run`; the declared member path
 routes through `A2aTaskService` (G82 1545/1549 R4). Pass `--handoff` only when a valid twin exists.
 
+When the handoff carries an investigation payload, apply the [investigation continuation contract](../skills/spur-dev/references/investigation-continuation.md)
+before dispatch: scope/source/artifact drift is reported, and incomplete evidence remains unverified.
+
 Skill(skill="sp:spur-dev", args="job-continue $ARGUMENTS")

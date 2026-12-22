@@ -116,6 +116,10 @@ not the boundary of what may be read: the authorities and counterpart artifacts 
 still load. One audit, not one per object, so conflicts *between* selected objects stay visible.
 Every finding names the seed object(s) it traces to; `coverage` accounts per seed object.
 
+For a resumed audit, load the [investigation continuation contract](../spur-dev/references/investigation-continuation.md)
+before resolving the selector. Reuse its frozen seed set, scope digest, source revision, inventory,
+and evidence artifacts; do not run a fresh selector and call it continuation.
+
 `--auto` without `--resolve` refuses the audit (it has no gate to skip in audit mode).
 
 Without `--resolve`, the run is strictly read-only: no source, corpus, or
@@ -219,12 +223,18 @@ items; no mutation.
 Top-level JSON keys: `schema_version, command, scope, mode, pillars, authority_map, inventory,
 findings, unresolved, coverage, cost, remediation, errors`.
 
+Every long-running audit also records the `spur.investigation-resume/v1` payload in the existing
+handoff/checkpoint/run artifacts: frozen scope, source revision, evidence paths/status, unresolved
+questions, and ordered next actions. A stale or missing artifact is reported as stale and remains
+unverified; it is never replaced by a broader rediscovery pass.
+
 ## Integration
 
 - **Authority matrix + fallback** — [references/authority-resolution.md](references/authority-resolution.md)
 - **Comparison protocol + token controls** — [references/comparison-protocol.md](references/comparison-protocol.md)
 - **Finding/result contracts + false-positive rules** — [references/finding-contract.md](references/finding-contract.md)
 - **Confirmed remediation routing** — [references/remediation-routing.md](references/remediation-routing.md)
+- **Cross-session continuation** — [investigation-continuation.md](../spur-dev/references/investigation-continuation.md)
 
 ## Required Permissions
 

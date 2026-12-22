@@ -29,6 +29,7 @@ metadata:
     emoji: "🔍"
 see_also:
   - sp:source-driven-development
+  - sp:spur-dev
 ---
 
 # sp:reverse-engineering — Codebase Reverse Engineering
@@ -134,6 +135,11 @@ Execute phases in order. Stop at the phase boundary required by the selected mod
 3. Locate manifests and config files: `package.json`, `bun.lockb`, `go.mod`, `Cargo.toml`, `pyproject.toml`, `requirements.txt`, `pom.xml`, `build.gradle`, Docker/Kubernetes files, CI files.
 4. Identify likely language, framework, package manager, runtime, and deploy model.
 5. Record uncertainty when inferred from naming or layout rather than manifest evidence.
+
+For a resumed report, first load the [investigation continuation contract](../spur-dev/references/investigation-continuation.md)
+and validate the recorded scope, source revision, and evidence artifacts in the handoff/checkpoint.
+Reuse the frozen target path, mode, focus, and output identity; a stale revision or missing artifact
+is reported and kept unverified rather than silently triggering a fresh scan.
 
 ### Phase 2: Index
 
@@ -306,6 +312,11 @@ Use this shape for `--format json` or `--format both`. Omit fields only when the
 - Never invent services, databases, tables, endpoints, actors, diagrams, or business flows that are not supported by evidence.
 - If line numbers are unavailable from a tool, cite the file path and state that line numbers were not available.
 
+When the analysis spans sessions, the report must link its existing handoff/checkpoint/run artifact
+and carry the `spur.investigation-resume/v1` payload (scope, source revision, evidence status, open
+questions, and ordered next actions). This is additive report metadata; workflow/checkpoint state
+remains authoritative.
+
 ## Diagram Rules
 
 Use Mermaid only. Every diagram must be syntactically valid and must reflect evidence.
@@ -374,3 +385,4 @@ The indexed-context layer is optional and opportunistic.
 ## Additional Resources
 
 - **Claim verification**: `sp:source-driven-development`
+- **Cross-session continuation**: `../spur-dev/references/investigation-continuation.md`

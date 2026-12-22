@@ -75,3 +75,7 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
   - Worktree lifecycle: [execution-batch.md § Worktree isolation](../skills/spur-dev/references/execution-batch.md#worktree-isolation---worktree-name) — every host call pins the execution tree per its per-call tree-pin rule.
   - Inside the worktree: `Skill(skill="sp:wayfinder", args="$ARGS_WITHOUT_LENS")` — the skill owns charting, ticket resolution, fog graduation and the one-ticket-per-session rule.
   - `--wrap` (work mode): `/sp:dev-wrap <wbs> [--agent <value>]` inside the worktree before WT-3b.
+
+For `conflict` and `way` investigations that span sessions, follow the shared
+[investigation continuation contract](../skills/spur-dev/references/investigation-continuation.md)
+through the selected lens; the `issue` lens remains owned by `sp:history-anatomy`.
