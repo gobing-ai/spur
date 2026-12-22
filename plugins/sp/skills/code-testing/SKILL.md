@@ -1,7 +1,7 @@
 ---
 name: code-testing
 description: "The testing competency — run tests, measure coverage, categorize gaps, extend the suite with targeted tests across Bun/TS, Python, Go. Triggers: \"write tests\", \"measure coverage\", \"what's untested\", \"coverage gap\", \"extend the test suite\", \"run the tests\"."
-requires: [local-fs]
+requires: [cli:spur, local-fs]
 license: Apache-2.0
 metadata:
   author: spur
@@ -59,7 +59,10 @@ loop are the dominant verification cost on a long chain.
 1. Run the narrow target: `bun test <file> --test-name-pattern <test>` (or the stack-equivalent
    single-test filter in the matching adapter).
 2. Loop on that narrow target until green.
-3. **Then** run the single full `spur-check` (or `bun run check`) as the final gate.
+3. **Then** run the single full project gate. For an initialized Spur project, inspect bindings
+   with `spur self exec --list --json` and run `spur self exec check` if bound; otherwise use the
+   project-native validation command and report any unbound checks. In a standalone repository,
+   follow its documented test/validation commands.
 
 Do not re-run the full suite per iteration, and do not run a full gate before the narrow target is
 green. Target: full `spur-check` runs ≤2 per task.

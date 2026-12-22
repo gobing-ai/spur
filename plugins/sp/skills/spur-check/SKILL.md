@@ -1,6 +1,6 @@
 ---
 name: spur-check
-description: 'Two-tier check primitive for the sp pipeline: light (changed-scope biome, per-workspace typecheck, related tests) during development; full (`spur self exec check`) once at the quality boundary. Reads/writes fingerprint-bound check receipts (.spur/run/<wbs>-check-receipt.json) and reuses a PASS full receipt only at the same proof digest.'
+description: 'Two-tier check primitive for the sp pipeline: light (configured changed-scope lint, typecheck, related tests) during development; full (`spur self exec check`) once at the quality boundary. Reads/writes fingerprint-bound check receipts (.spur/run/<wbs>-check-receipt.json) and reuses a PASS full receipt only at the same proof digest.'
 requires: [cli:spur, local-fs]
 license: Apache-2.0
 version: 1.0.0
@@ -34,8 +34,11 @@ gate writes a fingerprint-bound receipt that downstream stages read instead of r
 
 | Tier | Mode | When | Scope |
 | --- | --- | --- | --- |
-| `light` | `spur task gate <wbs> light` | after each implement/fix edit | `bunx biome check` on the changed files (`git diff --name-only HEAD` + untracked), `bun run typecheck` per touched workspace, and related tests (`<ws>/src/**/x.ts` → `<ws>/tests/**/x.test.ts` filename mapping) run via `cd <ws> && bun test …` — never from the repo root, whose bunfig preload does not apply inside the workspace |
-| `full` | `spur task gate <wbs> run` | once at the task quality boundary (`test`) | today's chain: `spur self exec lint` + `spur self exec rules-pre` + `spur self exec test` + `spur self exec rules-post` (=`spur self exec check`), with bounded findings, SQLite-busy retry, and the `recheck` probe |
+| `light` | `spur task gate <wbs> light` | after each implement/fix edit | Project action bindings for `lint-changed`, `rules-pre`, `typecheck-changed` and `test-changed`, with scoped files, workspaces and related tests. Unbound actions are skipped with their reason. |
+| `full` | `spur task gate <wbs> run` | once at the task quality boundary (`test`) | Resolved project `check` action (`spur self exec check`), with bounded findings, SQLite-busy retry, and the `recheck` probe. |
+
+Use `spur self exec --list --json` to inspect bindings and their sources. The Bun preset is one
+possible binding; project-defined actions take precedence. Keep missing or unbound checks visible.
 
 Exit contract: `run` and `recheck` return 0 on PASS and 1 on FAIL; `deferred` returns 0 on
 DEFERRED and 1 on FAIL. `light` and `status` return 0; invalid usage returns 2. The pipeline
@@ -108,8 +111,8 @@ preserved by construction. `recheck` stays the no-progress probe path for fix lo
 1. **Keep gate logic in the CLI/application owner** — plugin skills invoke `spur task gate`;
    they do not restore a script or bundle. The gate computes its own tree identity; there is no
    `--proof-digest` flag and no `env.proofDigest` input to supply.
-2. **Never run light tests from the repo root** — the workspace `bunfig.toml` preload (coverage,
-   thresholds) only applies inside the workspace; `cd <ws> && bun test …` is the contract.
+2. **Run scoped tests through the resolved project binding** — the Bun preset runs in the workspace
+   for its preload; other projects may use different scoped commands.
 3. **Light is a filter, not a boundary** — unmapped files (root-level scripts, non-src layouts)
    are simply not covered by light; the full tier is the safety net. Do not widen the mapping
    without an ADR.

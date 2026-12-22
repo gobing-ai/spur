@@ -65,8 +65,11 @@ output. A zero-finding audit must be backed by the commands that produced zero.
 project's actual stack and scope. Invoked by `sp:spur-init` after scaffolding.
 
 **Procedure:**
-1. Read the project's `package.json`, `tsconfig.json`, `biome.json`, and any existing config.
-2. Read each doc in `docs/00`–`05` for any remaining template markers.
+1. Discover the project's actual stack from its existing manifests and configuration (for example,
+   `package.json`, `pyproject.toml`, `go.mod`, `Cargo.toml`, or `pom.xml`). Resolve validation and
+   build commands from its configured project actions and manifests.
+2. Inspect existing scaffold docs and AGENTS.md for template markers. If no scaffold exists,
+   report that customization is unnecessary. Preserve completed project-specific content.
 3. For **`AGENTS.md`**, use the **`{kebab-case}`** token scheme only (task 0242). Do **not** use
    `{{ MUSTACHE }}` for AGENTS:
    - `{project-name}` / `{project-description}` — already filled by `spur self init` when scaffolding a
@@ -75,7 +78,8 @@ project's actual stack and scope. Invoked by `sp:spur-init` after scaffolding.
      comments + human stubs in the **bundled AGENTS seed** (spur self init template) — replace those
      stubs with stack/layout and lint/test/build commands detected from the project manifests.
 4. Keep portable harness sections aligned with the bundled AGENTS seed (H2 set + Harness tool
-   routing Need keys — see `apps/cli/tests/fixtures/agents-md-portable-contract.ts`).
+   routing Need keys). The source fixture `apps/cli/tests/fixtures/agents-md-portable-contract.ts`
+   applies when maintaining the Spur checkout.
 
 **Done when:** no residual `{project-name}` / `{project-description}` in AGENTS.md; stack/build
 stubs filled or deliberately documented; `spur self exec lint` passes where applicable.

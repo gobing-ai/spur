@@ -22,7 +22,7 @@ and commits the verified ones. The invoking agent orchestrates.
 | `--force` | `review --codex` only — request a fresh review of the current HEAD even when it was already reviewed (`pr-review --force`). | off |
 | `--no-wait` | `review --codex` only — post the request and return `pending` without polling (`pr-review --no-wait`). | off |
 | `--base <branch>` | Base branch for the branch report, the `pr-check` diff and a newly created PR. | existing PR base, else repo default |
-| `--agent <inline\|auto\|name>` | Who performs the model-bearing triage/fix. Omit uses the current agent, `inline` forbids dispatch, `auto` resolves the declared role, and a name pins that executor. This does not change the deterministic route. | omit |
+| `--agent <inline\|auto\|name>` | Who performs model-bearing triage/fix. Omit and `inline` use the current host with eligible native subagent dispatch; `auto` resolves the declared role and a name pins an executor. See the shared flag glossary for dispatch and fallback rules. | omit |
 | `<focus>` | Remaining free text — extra review focus for the local review or the Codex request (e.g. `security boundaries and transaction idempotency`). | none |
 
 For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag-glossary.md).

@@ -25,7 +25,7 @@ Every emitted proposal carries:
 1. **The signal corrupted** (from the four survivors), the direction of error, and the detection
    method — not just "K and F8 overlap".
 2. **A `false_positive_check`** ruling out the four challenge classes
-   (`plugins/sp/skills/conflict-finding/references/finding-contract.md:100`, classes at `:105-110`):
+   ([sibling finding contract](../../conflict-finding/references/finding-contract.md), semantic classes):
    lifecycle, supersession, abstraction level, **intentional deprecation**. A proposal that cannot
    clear them is demoted to `confidence: low` candidate or dropped. (Worked example: the K⊕F8
    near-duplicate is a **low-confidence candidate**, because K's Scope documents the split as

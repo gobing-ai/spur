@@ -189,6 +189,18 @@ describe('(0556 R5) documented flags / modes / --json tied to real command defin
         const surface = captureCliSurface(['history', 'report']);
         expect(surface.flags.some((f) => f.startsWith('--mode'))).toBe(true);
     });
+
+    test('typed history recipe uses the live session selector and an explicit artifact path', () => {
+        const analyze = captureCliSurface(['history', 'analyze']);
+        const recipe = skill.split('### Phase 1: REPORT')[1]?.split('**Raw JSONL fallback')[0] ?? '';
+        for (const flag of ['--session', '--out']) {
+            expect(analyze.flags.some((f) => f === flag || f.startsWith(`${flag} `))).toBe(true);
+            expect(recipe).toContain(`${flag} `);
+        }
+        expect(recipe).not.toContain('history analyze --sessions');
+        expect(recipe).toContain('history report <artifact> --mode forensics');
+        expect(recipe).toContain('echo spur');
+    });
 });
 
 // ─── Task 0564 R4: the fallback fixture reads the live omp tool-call shape ───

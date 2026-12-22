@@ -30,7 +30,7 @@ status on sync). Rules:
 
 ## §1 — Actionability gate (runtime citation, never restated)
 
-**The predicate is SSOT'd in `plugins/sp/skills/next-router/references/routing-table.md` row B3.**
+**The predicate is owned by [the sibling routing table](../../next-router/references/routing-table.md) row B3.**
 Read that row at execution time; this file intentionally does not copy it. (If the row is ever
 renamed, the fallback key is its content: "frontier = open ∧ unblocked".)
 

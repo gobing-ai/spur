@@ -69,7 +69,7 @@ Run the steps in order. Each step's depth lives in its reference; this file is t
    structural containers (has children, no own open tasks — defect D1), drop the map/feature that
    owns this investigation if present. The `group` tag is **not** a reliable container marker (D3).
 2. **Gate on actionability.** Read the frontier predicate **at runtime** from
-   `plugins/sp/skills/next-router/references/routing-table.md` row **B3** — this skill intentionally
+   [the installed sibling routing table](../next-router/references/routing-table.md) row **B3** — this skill intentionally
    does not copy it. A feature with zero open, unblocked child tasks is **gated, not ranked**;
    record the reason (all tasks terminal / blocked on X / no tasks). See
    [references/signal-derivation.md](references/signal-derivation.md) §1.

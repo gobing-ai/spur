@@ -691,20 +691,33 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
      fi
      [ "$ALL" = 1 ] && R=HEAD || R=--cached
      stream() {
-       git diff $R -U0 --diff-filter=d -- "$SCOPE" "${EX[@]}"
-       [ "$ALL" = 1 ] && untracked | while IFS= read -r f; do git diff --no-index -U0 -- /dev/null "$f"; done
+       git diff $R -U0 --diff-filter=d -- "$SCOPE" "${EX[@]}" || return
+       if [ "$ALL" = 1 ]; then
+         while IFS= read -r f; do
+           git diff --no-index -U0 -- /dev/null "$f"; rc=$?
+           [ "$rc" -le 1 ] || return "$rc"
+         done < <(untracked)
+       fi
      }
-     [ -z "$(stream | head -c1)" ] && { echo "STOP no changes in $SCOPE"; exit; }
+     capture=$(mktemp) || exit 1
+     trap 'rm -f -- "$capture"' EXIT
+     stream > "$capture" || { echo "STOP diff capture failed"; exit 1; }
+     [ ! -s "$capture" ] && { echo "STOP no changes in $SCOPE"; exit; }
+     SECRET_RE='(password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'][^"'"'"'[:space:]]{12,}|BEGIN [A-Z ]*PRIVATE KEY|(^|[^A-Za-z0-9_-])(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})'
+     secret_paths=$(awk '/^diff --git /{f="diff metadata"} /^\+\+\+ /{f=substr($0,7)} /^[+-]/{print f "\t" $0}' "$capture" \
+       | grep -E "$SECRET_RE" | cut -f1 | sort -u | head -5)
+     if [ -n "$secret_paths" ]; then
+       echo "STOP possible secret in captured changes; diff withheld"
+       printf '%s\n' "$secret_paths" | grep -Ev "$SECRET_RE" | sed 's/$/: [redacted]/'
+       exit 1
+     fi
      echo "## context"; git rev-parse --abbrev-ref HEAD --git-dir --git-common-dir --show-superproject-working-tree
-     echo "## recent subjects"; git log -12 --format=%s
+     echo "## recent subjects"; git log -12 --format=%s | grep -Ev "$SECRET_RE"
      echo "## stat"; git diff $R --stat=100 --compact-summary -- "$SCOPE"
      [ "$ALL" = 1 ] && untracked | sed 's/^/ (untracked) /'
      [ "$ALL" = 0 ] && { echo "## partially staged"; comm -12 <(git diff --cached --name-only | sort) <(git diff --name-only | sort); }
-     echo "## secret hits"
-     stream | awk '/^\+\+\+ /{f=substr($0,7)} /^\+[^+]/{print f": "$0}' \
-       | grep -E '(password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'][^"'"'"'[:space:]]{12,}|BEGIN [A-Z ]*PRIVATE KEY|(^|[^A-Za-z0-9_-])(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})' | head -5
      echo "## diff (-U0, ≤80 lines/file, ≤40 KB)"
-     stream | awk '/^diff --git/{n=0} n++<80' | head -c 40000
+     awk '/^diff --git/{n=0} n++<80' "$capture" | head -c 40000
      EOF
      ```
 
@@ -712,7 +725,7 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
      - **Untracked files are read, not just named** — under `--all` each one is diffed against `/dev/null`, so a new file (often the main change) shapes the message.
      - **Every file gets a share** — the per-file 80-line cap runs before the 40 KB total cap, so one large file cannot starve the rest. Deleted files contribute only their `(gone)` stat line; lockfiles are excluded.
      - **Empty index, no `--all`:** a message-only run widens to the whole tree and says so (`NOTE`); a committing run prints `STOP` with the counts — re-print the exact re-run line (`/sp:dev-gitmsg <same flags> --all`) and stop. Committing untracked files is never inferred.
-     - **`STOP no changes`** → report it and stop.
+     - **`STOP`** → report the reason and stop. A possible secret withholds the entire diff before context and stats are emitted; only redacted paths are shown.
 
   2. **Stay inside the budget.** The block's output is the whole input. Never run a second, wider `git diff`, `git show`, or file `Read` to "see more"; never paste hunks into the output. A truncated file is typed from its stat line and path.
 
@@ -732,7 +745,7 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
   5a. **Gate (`--check <cmd>` only) — one more Bash call.** Without `--check`, run no gate of any kind. With it, run `<cmd>` exactly once, verbatim, after the report: exit 0 → one `check PASS` line and continue; non-zero → print its last 30 lines and commit nothing. Never fix, retry, or widen the command — run `/sp:dev-fixall` then `/sp:dev-gitmsg --commit` for gate → fix → commit.
 
   6. **Commit (`--commit` / `--squash`) — one more Bash call.** `--squash` implies `--commit`, so both together is just `--squash`. Refuse before touching the index when:
-     - `## secret hits` is non-empty → print each `file: line`, commit nothing;
+     - the gather returned `STOP` or failed → commit nothing;
      - `--commit` would split (more than one group) and `## partially staged` is non-empty → splitting would widen those `git add -p` stagings to whole files; print the paths and commit nothing (`--squash` is allowed — it commits the index as staged).
 
      Otherwise run the commits in one heredoc — `--all` first stages the scope (`git add -f -A -- "$SCOPE"`; `-f` so a tracked path matched by an ignore rule does not make `git add` exit 1); a single group or `--squash` is one `git commit -F -`; multiple groups commit in dependency order:
@@ -749,7 +762,7 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
 
      Hooks stay enabled; a failing hook stops the run with its output — never `--no-verify`.
 
-- **Invariants:** Git and POSIX shell only — no helper script, no temp file. At most two Bash calls: gather, then (only when committing) commit — three with `--check`. No quality gate (`spur self exec autofix|check|lint`, typecheck, tests) unless `--check` names one. With neither `--commit` nor `--squash`, never runs `git commit` — message only. Neither flag commits across a secret hit, and `--commit` never splits across a partial staging. Without `--all` the change set is the index, so plain `/sp:dev-gitmsg` keeps pre-commit semantics; only `--all` reaches unstaged and untracked files, and only a committing run stages them. The empty-index widen is read-only and always announced — a committing run never widens its own scope. An explicit `--scope <path>` always bounds the change set, with or without `--all`. One bounded, context-free capture per run — never a second, wider read.
+- **Invariants:** Git and Bash only — no helper script. Capture once in a private temporary file, removed on exit, and scan the same bytes that would be emitted. At most two Bash calls: gather, then (only when committing) commit — three with `--check`. No quality gate (`spur self exec autofix|check|lint`, typecheck, tests) unless `--check` names one. With neither `--commit` nor `--squash`, never runs `git commit` — message only. Neither flag commits across a secret hit, and `--commit` never splits across a partial staging. Without `--all` the change set is the index, so plain `/sp:dev-gitmsg` keeps pre-commit semantics; only `--all` reaches unstaged and untracked files, and only a committing run stages them. The empty-index widen is read-only and always announced — a committing run never widens its own scope. An explicit `--scope <path>` always bounds the change set, with or without `--all`. One bounded, context-free capture per run — never a second, wider read.
 
 ### 10. fixall
 

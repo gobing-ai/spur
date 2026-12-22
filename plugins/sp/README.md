@@ -728,7 +728,7 @@ pipeline owns one lifecycle phase:
 Every sp entity (`skills/*/SKILL.md`, `commands/*.md`, `agents/*.md`) declares a `requires:`
 frontmatter list in the superskill 0162 grammar — a sorted YAML flow list of tokens:
 
-- `local-fs` — the entity acts on local project files. All 84 entities require it.
+- `local-fs` — the entity acts on local project files. All 89 entities require it.
 - `cli:<tool>` — a tracked CLI the entity's body invokes directly (`spur`, `superskill`, `kk`,
   `gh`) or inherits through a dispatched `Skill(skill="sp:<id>…")` skill.
 - `hooks` / `subagents` — reserved tokens; no sp entity currently declares either.
@@ -737,8 +737,8 @@ The declared set intentionally equals the union of direct invocations and the tr
 of every dispatch target, so the set stays self-maintaining:
 `plugins/sp/tests/runtime-requires.test.ts` derives the expected set from each entity body,
 compares it to the annotation (missing tokens fail on undeclared use, direct or inherited; extra
-stale tokens fail too), and pins the group snapshot: 66 entities
-`[cli:spur, local-fs]`, 2 `[cli:gh, local-fs]`, 2 `[cli:gh, cli:spur, local-fs]`, 14 `[local-fs]`.
+stale tokens fail too), and pins the group snapshot: 73 entities
+`[cli:spur, local-fs]`, 4 `[cli:gh, cli:spur, local-fs]`, 12 `[local-fs]`.
 Consumers (e.g. `superskill skill validate`) read the same line, declaring what a skill needs
 before it runs instead of discovering it at invocation time.
 

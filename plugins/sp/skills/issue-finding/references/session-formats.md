@@ -84,10 +84,10 @@ each file, the session key is the JSONL filename stem (importer `sessionIdFromCo
 analyze per key:
 
 ```bash
-# Monorepo-safe spur resolution (0568 R6): SPUR_BIN env > monorepo-local CLI > PATH.
-SPUR_BIN="${SPUR_BIN:-$([ -f apps/cli/src/index.ts ] && echo 'bun apps/cli/src/index.ts' || echo spur)}"
+# Reuse SPUR_BIN resolved in SKILL.md Phase 1.
 $SPUR_BIN history import --source omp --file <absolute-file> --mode force-file --json
-$SPUR_BIN history analyze --session <filename-stem> --json
+$SPUR_BIN history analyze --session <filename-stem> --out <artifact> --json
+$SPUR_BIN history report <artifact> --mode forensics
 ```
 
 ETL owns token/cost/message/tool/loop/assistant-duration aggregates; raw JSONL stays authoritative

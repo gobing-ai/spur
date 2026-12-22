@@ -20,5 +20,6 @@ Wraps **spur self init** (deterministic scaffold) + **sp:doc-evolve** (project c
 spur self init --json $ARGUMENTS
 ```
 - Parse the JSON envelope once and retain it as `scaffoldResult`; summarize its created/skipped files in one block.
-- Customize (Phase 2): `Skill(skill="sp:doc-evolve", args="customize --project <scaffoldResult.project>")`.
+- Exit on scaffold failure. With `--minimal`, stop after the scaffold summary. Otherwise customize
+  only the available document scaffold: `Skill(skill="sp:doc-evolve", args="customize --project <scaffoldResult.project>")`.
   Reuse the retained project value; do not rerun init or replay its create/exists transcript.

@@ -140,22 +140,19 @@ sessions (typed ETL via `spur history` — or raw JSONL under the three fallback
 **Primary path (typed sources):** `spur history report --mode forensics` (task 0555).
 
 ```bash
-# 0568 R4 / 0504 R4: SPUR_BIN env > local CLI. NEVER a bare PATH `spur` for history validation —
-# a stale global binary silently runs old code. If SPUR_BIN is unset and apps/cli/src/index.ts
-# is absent, FAIL LOUDLY instead of falling back to PATH.
-SPUR_BIN="${SPUR_BIN:-$([ -f apps/cli/src/index.ts ] && echo 'bun apps/cli/src/index.ts' || echo '')}"
-[ -n "$SPUR_BIN" ] || { echo 'REFUSING: no source-local spur and SPUR_BIN unset (0504 R4)'; exit 1; }
+# Explicit override > Spur source checkout > installed CLI for downstream projects.
+SPUR_BIN="${SPUR_BIN:-$([ -f apps/cli/src/index.ts ] && grep -q '"name": "@gobing-ai/spur"' apps/cli/package.json && echo 'bun apps/cli/src/index.ts' || echo spur)}"
+$SPUR_BIN --version || exit 1  # record binary version/provenance; missing CLI is an error
 
 $SPUR_BIN history import --source <source> --json   # checkpoint resume; record provenance header
-$SPUR_BIN history analyze --sessions <ids> --source <src> --json   # narrow the artifact (T2: full run → 2.7 MB trap)
-$SPUR_BIN history report --mode forensics           # pure renderer; reads the LATEST artifact — verify it is the one you just wrote
+$SPUR_BIN history analyze --session <id> --source <src> --out <artifact> --json
+$SPUR_BIN history report <artifact> --mode forensics
 ```
 
-**Artifact-size discipline:** `history analyze` without narrowing writes an artifact covering every
-session in the DB — multi-MB blobs that drown the context. Narrow with `--sessions` / `--source` to
-the corpus this investigation actually needs. `history report` renders whatever artifact the latest
-pointer references; if you ran analyze for another purpose in between, re-run analyze (narrowed)
-before reporting.
+**Artifact-size discipline:** analyze one selected session per invocation or a bounded source/date
+range (`--since` / `--until`). For multiple selected sessions, use distinct artifact paths and
+aggregate the reports with their session identities intact. Choose unique output paths in the run
+directory; report reads the explicit artifact, so another analysis cannot change its input.
 
 The forensics renderer emits **8 CLI-derivable sections**: Session Data Summary, Tool Breakdown,
 Token Profile (tokens + cache-hit ratio — never prices), Time Decomposition, Per-Phase, Per-Tool
