@@ -4,7 +4,7 @@ name: Search hits carry numbered context lines and a scheduled zg index refresh 
 status: done
 template: feature-impl
 created_at: 2026-12-21T22:48:28.871Z
-updated_at: "2026-12-21T23:19:02.135Z"
+updated_at: "2026-12-22T01:14:27.680Z"
 feature_id: A341
 priority: P2
 tags:
@@ -125,19 +125,19 @@ Probe: `bun apps/cli/src/index.ts --no-logo self search alpha --mode exact --jso
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd packages/contracts && bun test --timeout 20000 --coverage --coverage-reporter=text tests/search-contract.test.ts (PASS) |
-| R2 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/search-zg.test.ts tests/services/search.test.ts (PASS) |
-| R3 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/search-zg.test.ts tests/services/search.test.ts (PASS) |
-| R4 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/self/search.test.ts tests/config/shipped-config-alignment.test.ts (PASS) |
-| R5 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/self/search.test.ts tests/config/shipped-config-alignment.test.ts (PASS), bun run test-pre-check (PASS) |
-| R6 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/search-zg.test.ts tests/services/search.test.ts (PASS) |
+| R1 | MET | searchContract (task 1285) > searchHitSchema accepts hits with and without optional context lines (A341) (pass) |
+| R2 | MET | A341 exact context lines > runExact asks rg for -C 3 (pass), A341 exact context lines > context events fold into hit lines around the match, match flagged (pass), A341 exact context lines > limit cut still keeps after-context and adjacent match lines are flagged (pass) |
+| R3 | MET | A341 attachContext (fuzzy hits) > clamps the window to the file bounds and marks the hit range (pass), A341 attachContext (fuzzy hits) > a multi-line fuzzy range marks every line in that range (pass), A341 attachContext (fuzzy hits) > missing, oversized, parent-relative and symlink-escaping paths omit lines only (pass) |
+| R4 | MET | formatSearchResponse > optional context lines never change the text output (A341 R4) (pass), spur self search — in-process transport > --json exact hits carry numbered context lines with the match flagged (pass) |
+| R5 | MET | zg-index-refresh scheduler job (feature A341) > config/config.example.yaml ships the hourly guarded zg-index-refresh job (pass), zg-index-refresh scheduler job (feature A341) > the guarded command exits 0 when zg and the index are absent (pass) |
+| R6 | MET | A341 zg --index invariant > status + query never invoke zg with --index (pass) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/search-zg.test.ts tests/services/search.test.ts (PASS) |
-| AC2 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/self/search.test.ts tests/config/shipped-config-alignment.test.ts (PASS) |
-| AC3 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/self/search.test.ts tests/config/shipped-config-alignment.test.ts (PASS) |
-| AC4 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/search-zg.test.ts tests/services/search.test.ts (PASS) |
+| AC1 | MET | test | A341 exact context lines > context events fold into hit lines around the match, match flagged (pass), A341 attachContext (fuzzy hits) > a multi-line fuzzy range marks every line in that range (pass), searchContract (task 1285) > searchHitSchema accepts hits with and without optional context lines (A341) (pass), formatSearchResponse > optional context lines never change the text output (A341 R4) (pass) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | test | zg-index-refresh scheduler job (feature A341) > the guarded command exits 0 when zg and the index are absent (pass), auto mode grouping and overlap > zg absent → exact only + skipped fuzzy (R6 / AC6) (pass) |
+| AC4 | MET | test | A341 attachContext (fuzzy hits) > missing, oversized, parent-relative and symlink-escaping paths omit lines only (pass) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
