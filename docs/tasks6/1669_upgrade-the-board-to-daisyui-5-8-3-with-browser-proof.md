@@ -4,7 +4,7 @@ name: Upgrade the Board to daisyUI 5.8.3 with browser proof
 status: done
 template: feature-impl
 created_at: 2026-12-22T05:59:52.124Z
-updated_at: "2026-12-22T08:24:09.124Z"
+updated_at: "2026-12-22T18:16:37.578Z"
 feature_id: A87
 priority: P2
 tags:
@@ -165,21 +165,21 @@ probe: not-applicable (no public surface changed)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/daisyui-upgrade.heavy.test.ts (PASS) |
-| R2 | MET | apps/web/tests/daisyui-upgrade.heavy.test.ts:327, apps/web/package.json:26 |
-| R3 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/daisyui-upgrade.heavy.test.ts (PASS) |
-| R4 | MET | config/rules/ui/ui-import-boundary.yaml:46 |
-| R5 | MET | docs/help/how_to_add_a_new_ui_module.md:99, docs/design/feature-tree-status-affordance.md:61, apps/web/src/components/ui/Tooltip.tsx:27 |
-| R6 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/daisyui-upgrade.heavy.test.ts (PASS) |
+| R1 | MET | apps/web/package.json:26, bun.lock:120, bun.lock:1127, apps/web/tests/daisyui-upgrade.heavy.test.ts:134 |
+| R2 | MET | apps/web/tests/daisyui-upgrade.heavy.test.ts:327, apps/web/tests/daisyui-upgrade.heavy.test.ts:344 |
+| R3 | MET | apps/web/src/styles/board-layout.css:7, apps/web/src/modules/files/SearchDialog.tsx:166, apps/web/tests/daisyui-upgrade.heavy.test.ts:327 |
+| R4 | MET | config/rules/ui/ui-import-boundary.yaml:40, config/rules/ui/ui-import-boundary.yaml:46 |
+| R5 | MET | docs/help/how_to_add_a_new_ui_module.md:99, docs/design/feature-tree-status-affordance.md:60, apps/web/src/components/ui/Tooltip.tsx:26 |
+| R6 | MET | apps/web/tests/daisyui-upgrade.heavy.test.ts:134, apps/web/tests/daisyui-upgrade.heavy.test.ts:313, config/test-lanes.json:835 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/daisyui-upgrade.heavy.test.ts (PASS) |
-| AC2 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/daisyui-upgrade.heavy.test.ts (PASS) |
-| AC3 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/daisyui-upgrade.heavy.test.ts (PASS) |
-| AC4 | MET | command | bun run test-pre-check (PASS) |
-| AC5 | MET | static-ref | docs/help/how_to_add_a_new_ui_module.md:99, docs/design/feature-tree-status-affordance.md:61, apps/web/src/components/ui/Tooltip.tsx:27 |
-| AC6 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/daisyui-upgrade.heavy.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC5 | MET | static-ref | docs/help/how_to_add_a_new_ui_module.md:99, docs/design/feature-tree-status-affordance.md:60, apps/web/src/components/ui/Tooltip.tsx:26 |
+| AC6 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

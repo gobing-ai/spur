@@ -4,7 +4,7 @@ name: Remove no-op daisyUI variants from Board wrappers and the UI kit
 status: done
 template: feature-impl
 created_at: 2026-12-22T06:25:52.335Z
-updated_at: "2026-12-22T08:34:12.941Z"
+updated_at: "2026-12-22T18:17:02.944Z"
 feature_id: A88
 priority: P2
 tags:
@@ -150,17 +150,17 @@ probe: not-applicable (no public surface changed: the CLI/API verbs are untouche
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-kit-consumer-types.test.tsx tests/components/module-kit/exports.test.ts tests/components/wrapper-classes.test.ts tests/daisyui-upgrade.heavy.test.ts (PASS) |
-| R2 | MET | cd apps/web && bun run typecheck (PASS), cd apps/cli && bun run typecheck (PASS) |
-| R3 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-kit-consumer-types.test.tsx tests/components/module-kit/exports.test.ts tests/components/wrapper-classes.test.ts tests/daisyui-upgrade.heavy.test.ts (PASS) |
-| R4 | MET | apps/web/src/components/module-kit/exports.ts:35, docs/design/board-module-ui-kit.md:113 |
+| R1 | MET | apps/web/tests/components/wrapper-classes.test.ts:37, apps/web/src/components/ui/Card.tsx:3, apps/web/src/components/ui/Join.tsx:3 |
+| R2 | MET | apps/web/src/components/ui/Modal.tsx:3, apps/web/src/components/ui/Card.tsx:3, apps/web/tests/modules/module-kit-template-browser.heavy.test.ts:266 |
+| R3 | MET | apps/cli/board/kit/ui/Card.d.ts:2, apps/web/tests/components/module-kit-consumer-types.test.tsx:106 |
+| R4 | MET | apps/web/src/components/module-kit/exports.ts:35, apps/web/src/modules/runtime/manifest.ts:108, docs/design/board-module-ui-kit.md:118, docs/design/board-module-ui-kit.md:145, docs/design/board-module-ui-kit.md:160 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-kit-consumer-types.test.tsx tests/components/module-kit/exports.test.ts tests/components/wrapper-classes.test.ts tests/daisyui-upgrade.heavy.test.ts (PASS) |
-| AC2 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-kit-consumer-types.test.tsx tests/components/module-kit/exports.test.ts tests/components/wrapper-classes.test.ts tests/daisyui-upgrade.heavy.test.ts (PASS) |
-| AC3 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-kit-consumer-types.test.tsx tests/components/module-kit/exports.test.ts tests/components/wrapper-classes.test.ts tests/daisyui-upgrade.heavy.test.ts (PASS) |
-| AC4 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-kit-consumer-types.test.tsx tests/components/module-kit/exports.test.ts tests/components/wrapper-classes.test.ts tests/daisyui-upgrade.heavy.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
