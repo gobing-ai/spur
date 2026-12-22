@@ -27,7 +27,7 @@ what* or *how to write a scenario*, this skill.
 | `create` | `sp_feature_create` (MCP) — CLI fallback: `spur feature create <name> --json` | `--folder` `--json` `--json-envelope` `--parent` |
 | `handoff` | Reads .spur/run/<runId>-idea-{task-batch,batch-create-result,task-order}.json (and the optional -idea-ready.json), applies dependencies, refreshes the roster, checks each task and writes .spur/run/<runId>-idea-handoff.md with one recommended next command. Exit: 0 success; 1 failure (missing ids or inputs, a mapping or CLI error). Flags fall back to the workflow env names: featureId, __runId, spurBin. | `--run-id` `--spur-bin` |
 | `list` | `sp_feature_list` (MCP) — CLI fallback: `spur feature list --json` | `--folder` `--json` `--json-envelope` `--priority` `--status` |
-| `move` | — | `--dry-run` `--folder` `--json` `--json-envelope` `--parent` |
+| `move` | — | `--dry-run` `--expected-digest` `--folder` `--json` `--json-envelope` `--parent` `--plan` |
 | `refresh` | `sp_feature_refresh` (MCP) — CLI fallback: `spur feature refresh --json` | `--all` `--feature` `--folder` `--json` `--json-envelope` |
 | `show` | `sp_feature_show` (MCP) — CLI fallback: `spur feature show <id> --json` | `--folder` `--json` `--json-envelope` |
 | `status` | Read-only feature catalog readiness (read-only; never creates or migrates the project database). | `--json` `--json-envelope` |

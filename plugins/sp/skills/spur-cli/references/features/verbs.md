@@ -116,6 +116,8 @@ spur feature update  <id> [status] [--field <k> --value <v>] [--section <n> --fr
 spur feature advance <id> [--to <status>] [--folder] [--json]
 spur feature list    [--status <s>] [--priority <p>] [--folder] [--json]
 spur feature move    <id> [--parent <id>] [--expected-digest <sha256>] [--dry-run] [--folder] [--json]
+spur feature move    --plan <path> --dry-run --json
+spur feature move    --plan <path> --expected-digest <sha256> --json
 spur feature refresh [--feature <id> | --all] [--folder] [--json]
 spur feature sync    [id] | --all [--dry-run] [--force] [--folder] [--json]
 spur feature check   [id] [--strict] [--folder] [--json]

@@ -996,6 +996,69 @@ describe('FeatureService', () => {
             cleanup();
         });
 
+        test('a batch mid-wave failure rolls back the earlier complete subtree', async () => {
+            const { svc, featuresDir, tasksDir, fs: realFs, cleanup } = await seedMoveCorpus();
+            try {
+                await svc.create('Third');
+                const rows = [
+                    { id: 'A1', parent: 'B' },
+                    { id: 'C', parent: 'B' },
+                ];
+                const plan = await svc.moveBatch(rows, { dryRun: true });
+                let writes = 0;
+                const failingFs = {
+                    ...realFs,
+                    writeFile: async (path: string, content: string) => {
+                        if (path.startsWith(featuresDir) && path.includes('.tmp') && ++writes === 3) {
+                            throw new Error('injected second-subtree failure');
+                        }
+                        return realFs.writeFile(path, content);
+                    },
+                } as ReturnType<typeof createNodeFileSystem>;
+                const failing = new FeatureService({
+                    fs: failingFs,
+                    featuresDir,
+                    tasksDir,
+                    writeService: new PlanningWriteService({ fs: failingFs }),
+                });
+                await expect(failing.moveBatch(rows, { expectedDigest: plan.planDigest })).rejects.toThrow(
+                    /rolled back/,
+                );
+                expect(await realFs.exists(join(featuresDir, 'A1_sub.md'))).toBe(true);
+                expect(await realFs.exists(join(featuresDir, 'A11_deep.md'))).toBe(true);
+                expect(await realFs.exists(join(featuresDir, 'C_third.md'))).toBe(true);
+                expect(await realFs.exists(join(featuresDir, 'B1_sub.md'))).toBe(false);
+                expect(await realFs.exists(join(featuresDir, 'B11_deep.md'))).toBe(false);
+            } finally {
+                cleanup();
+            }
+        });
+
+        test('a failed restoration is reported as incomplete rollback', async () => {
+            const { featuresDir, tasksDir, fs: realFs, cleanup } = await seedMoveCorpus();
+            try {
+                let writes = 0;
+                const failingFs = {
+                    ...realFs,
+                    writeFile: async (path: string, content: string) => {
+                        if (path.startsWith(featuresDir) && path.includes('.tmp') && ++writes >= 2) {
+                            throw new Error('injected persistent write failure');
+                        }
+                        return realFs.writeFile(path, content);
+                    },
+                } as ReturnType<typeof createNodeFileSystem>;
+                const failing = new FeatureService({
+                    fs: failingFs,
+                    featuresDir,
+                    tasksDir,
+                    writeService: new PlanningWriteService({ fs: failingFs }),
+                });
+                await expect(failing.move('A1', 'B')).rejects.toThrow(/rollback incomplete/);
+            } finally {
+                cleanup();
+            }
+        });
+
         test('R2: every linked task feature_id edge is updated', async () => {
             const { svc: s, tasksDir, fs, cleanup } = await seedMoveCorpus();
             const result = await s.move('A1', 'B');

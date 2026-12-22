@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Validate feature-tree restructure plans before application
-status: wip
+status: testing
 template: standard
 created_at: 2026-12-22T08:12:04.020Z
-updated_at: "2026-12-22T08:37:46.995Z"
+updated_at: "2026-12-22T08:54:00.882Z"
 feature_id: I34
 
 ---
@@ -17,15 +17,14 @@ Captured from the creation title: "Validate feature-tree restructure plans befor
 
 ### Requirements
 
-- [ ] R1. Feature-tree plans validate hierarchy cycles, child-slot collisions, descendant mappings, task edges, and source drift before writes.
-- [ ] R2. Apply rejects a plan whose source tree changed after dry-run.
-- [ ] R3. Existing feature move behavior remains compatible and no partial wave is silently accepted.
+- [ ] R1. Validate an ordered batch's source/parent IDs, overlapping subtrees, hierarchy cycles, reserved child slots, descendant mapping and every affected task edge before any mutation using the existing feature allocation lock (`packages/app/src/services/feature-service.ts`).
+- [ ] R2. Bind batch application to a reviewed plan digest covering the exact ordered rows, feature/task source and resolved mapping; reject stale or conflicting source before writes. Reuse one shared cascade rollback boundary and report incomplete rollback explicitly.
+- [ ] R3. Expose batch via existing `spur feature move --plan <path>`, preserving single-move behavior, --expected-digest compatibility and existing refresh/check (`apps/cli/src/commands/feature/move.ts`, `plugins/sp/commands/dev-feature-change.md`).
+- [ ] R4. Verify actual batch allocation, affected task edges, changed plan rejection, unavailable approval, all-row validation and mid-wave rollback. Synchronize CLI/help/design references (`apps/cli/tests/commands/feature/move.test.ts`, `packages/app/tests/services/feature-service.test.ts`, `plugins/sp/tests/feature-change-contract.test.ts`, `docs/design/planning-record-contracts.md`, `docs/help/cmd_feature.md`, `docs/help2/feature.md`, `plugins/sp/skills/spur-cli/references/features.md`, `plugins/sp/skills/spur-cli/references/features/verbs.md`).
 
 ### Acceptance Criteria
 
-- [ ] AC1 — A valid dry-run plan records the complete feature mapping and affected task edges.
-- [ ] AC2 — A stale or colliding plan is rejected before any feature or task file is written.
-- [ ] AC3 — An accepted plan applies through the existing CLI and refresh/check remain green.
+- [ ] AC1 — Confirmed command and skill contracts stay aligned (req: R1, R2, R3, R4)
 
 ### Q&A
 
@@ -33,37 +32,28 @@ Captured from the creation title: "Validate feature-tree restructure plans befor
 
 ### Design
 
-Use the existing `FeatureService.move()` dry-run result as the plan payload and bind application to a digest of the current feature/task inputs. Validate the mapping and affected task edges before invoking the existing move operation. Keep the command as orchestration and keep CLI-gated corpus writes in the service.
+Reuse the existing feature allocation lock, allocateId and applyMove cascade. Batch rows specify independent source subtrees and stable destination parents; reserve original IDs and allocated descendant IDs until the entire wave is planned. Overlapping moves and released-slot reuse require separate reviewed waves. Bind planDigest to canonical source/mapping/ordered rows/task edges, verify current corpus stability under the lock before writing, then apply all cascades in one best-effort rollback boundary. Report any restoration failure; OS/process failure cannot guarantee a multi-file ACID transaction. The existing single-move expectedDigest still binds the source; batch --expected-digest binds the reviewed planDigest. The model parses the Markdown map and confirms the CLI plan and curated root-doc references.
 
 ### Plan
 
-Trace dev-feature-change and FeatureService.move callers. Define the smallest plan validation and stale-input check using existing move output. Add focused service/command tests. Run feature parity and targeted application tests.
+- [x] Trace single-move allocator/cascade and existing guard; add red CLI batch-plan and edge regression checks.
+- [x] Implement ordered locked allocation, digest-bound batch application, shared rollback and explicit incomplete restoration.
+- [x] Route dev-feature-change through the service, synchronize flags/docs and test real batch/rollback behavior.
 
 ### Solution
 
-| File | Change |
-| --- | --- |
-| `packages/app/src/services/feature-service.ts:1056` | Computes a deterministic feature/task source digest under the existing move lock, rejects an `expectedDigest` before allocation or writes, and returns the digest plus the post-apply digest. |
-| `apps/cli/src/commands/feature/move.ts:15` | Exposes `--expected-digest` through the existing `feature move` surface. |
-| `apps/cli/tests/commands/feature/move.test.ts:122` | Covers stale-plan rejection before writes and the rolling digest returned after an accepted move. |
-| `plugins/sp/commands/dev-feature-change.md:68` | Defines the ordered dry-run identity, guarded sequential application, and explicit partial-wave/re-plan behavior. |
-| `docs/design/planning-record-contracts.md:82` | Documents the digest guard in the planning-record contract. |
-
-The existing move operation remains the mutation boundary and retains its per-cascade rollback. A
-multi-row wave is intentionally documented as guarded sequential application; it is not claimed to
-be a single atomic transaction.
+- `packages/app/src/services/feature-service.ts`: one moveRows implementation shared by single move and batch; validate all independent subtrees, reserve IDs, compute planDigest from canonical source and edges, reject drift and execute one rollback-protected cascade with truthful rollback failures.
+- `apps/cli/src/commands/feature/move.ts`: additive --plan JSON on the existing verb, optional positional single-move selector, reviewed batch digest mandatory.
+- `plugins/sp/commands/dev-feature-change.md`: eliminate model occupancy prediction and repeated per-row mutation; use exactly one reviewed wave and verify task edge readbacks, with explicit root-doc scope.
+- `apps/cli/tests/commands/feature/move.test.ts`, `packages/app/tests/services/feature-service.test.ts`, `plugins/sp/tests/feature-change-contract.test.ts`: real batch plan, task edge, stale rows, invalid batch, successful apply, second-subtree rollback and incomplete rollback cases.
+- `docs/design/planning-record-contracts.md`, help docs and spur-cli feature refs: additive plan flag and digest/rollback limits.
 
 ### Testing
 
-- `apps/cli`: `bun test tests/commands/feature/move.test.ts` — 4 passed, 0 failed, 16 assertions.
-- `packages/app`: `bun test tests/services/feature-service.test.ts` — 78 passed, 0 failed, 1,459 assertions.
-- `apps/cli`: `bun run typecheck` — passed.
-- `packages/app`: `bun run typecheck` — passed.
-- `plugins/sp`: `bun test tests/feature-change-contract.test.ts` — passed as part of the 8-test focused contract/manifest run.
-
-Coverage: N/A for this focused evidence; the repository gate is deferred to integrated feature
-verification. The multi-row atomic-batch requirement remains unresolved; this implementation
-provides digest-guarded sequential application and records the partial-wave limitation explicitly.
+- PASS: feature CLI suite 5 tests, 0 failures, 33 assertions (includes complete batch plan/edge and stale/invalid rejection).
+- PASS: FeatureService suite 80 tests, 0 failures, 1466 assertions (includes whole-wave rollback after earlier cascade and incomplete restoration).
+- PASS: focused plugin feature contract, structure, help and CLI surface tests 148 passed, zero failures; scoped Biome and CLI typecheck passed.
+- Full integrated gate pending. Batch apply is one lock-held plan and best-effort rollback; persistent filesystem failures and process crashes can still require recovery, explicitly reported where detectable.
 
 ### Review
 
@@ -77,4 +67,5 @@ provides digest-guarded sequential application and records the partial-wave limi
 
 - 2026-12-22T08:12:18.048Z backlog → todo (system)
 - 2026-12-22T08:12:26.989Z todo → wip (system)
+- 2026-12-22T08:54:00.882Z wip → testing (system)
 

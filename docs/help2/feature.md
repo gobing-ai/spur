@@ -79,11 +79,15 @@ spur feature advance F7 --json           # { id, status, hops: [{from, to}, ...]
 
 ```bash
 spur feature move <id> [--parent <id>] [--expected-digest <sha256>] [--dry-run] [--folder <path>] [--json]
+spur feature move --plan <path> --dry-run --json
+spur feature move --plan <path> --expected-digest <sha256> --json
 ```
 
 Cascade-rename: re-IDs the node and all descendants (ID encodes position), renames files,
 rewrites `id` frontmatter, appends a History line, and updates every task `feature_id` edge. The
-full old→new plan is validated first and applied atomically.
+full old→new plan is validated first and applied with best-effort rollback. Batch plans are ordered
+JSON arrays of `{id,parent}`; dry-run returns the complete mapping, task edges, and `planDigest`.
+The digest is required for batch apply. Overlapping moves and destination-slot reuse require distinct waves.
 
 ```bash
 spur feature move F71 --dry-run    # preview the old→new ID map

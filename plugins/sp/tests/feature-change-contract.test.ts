@@ -6,17 +6,16 @@ const command = readFileSync(join(import.meta.dir, '..', 'commands', 'dev-featur
 
 test('feature change requires one ordered plan and rejects stale input before apply', () => {
     expect(command).toContain('The dry-run report is the only apply plan');
-    expect(command).toMatch(/including its\s+`sourceDigest`/);
-    expect(command).toContain('--expected-digest <sourceDigest>');
-    expect(command).toMatch(/repeat the\s+same ordered dry-run/);
+    expect(command).toContain('`sourceDigest`, `planDigest`');
+    expect(command).toContain('spur feature move --plan <plan-file> --dry-run --json');
+    expect(command).toContain('--expected-digest <planDigest>');
     expect(command).toContain('STALE_PLAN');
-    expect(command).toMatch(/Never apply a subset of a\s+stale\s+plan/);
+    expect(command).toContain('before writing any row');
+    expect(command).toContain('Never predict new IDs in the model session');
 });
 
 test('feature change keeps the existing CLI-owned mutation boundary', () => {
-    expect(command).toContain(
-        'spur feature move <old_id> --parent <new_parent> --expected-digest <currentSourceDigest> --json',
-    );
+    expect(command).toContain('spur feature move --plan <plan-file> --expected-digest <planDigest> --json');
     expect(command).toContain('spur feature refresh --all --json');
     expect(command).toContain('spur feature check --json');
     expect(command).toContain('Forbidden: raw Write/Edit');

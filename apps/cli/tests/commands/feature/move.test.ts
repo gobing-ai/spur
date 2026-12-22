@@ -56,6 +56,68 @@ function createdId(output: CapturedOutput): string {
 }
 
 describe('spur feature CLI', () => {
+    test('batch move allocates distinct children, binds the ordered plan, and validates all rows before applying', async () => {
+        async function create(name: string) {
+            const output = createCapturedOutput();
+            expect(await main(['feature', 'create', name], { cwd, output })).toBe(0);
+            return createdId(output);
+        }
+        const first = await create('Batch move first');
+        const second = await create('Batch move second');
+        const parent = await create('Batch move target');
+        await main(['feature', 'create', 'Batch move descendant', '--parent', first], {
+            cwd,
+            output: createCapturedOutput(),
+        });
+        const taskOut = createCapturedOutput();
+        expect(
+            await main(['task', 'create', '--skip-ready', '--feature', second, 'Batch edge'], { cwd, output: taskOut }),
+        ).toBe(0);
+        const wbs = taskOut.messages.join('\n').match(/Created task (\d{4})/)?.[1];
+        if (!wbs) throw new Error('Missing task fixture WBS');
+        const plan = join(cwd, 'move-plan.json');
+        const rows = [
+            { id: first, parent },
+            { id: second, parent },
+        ];
+        writeFileSync(plan, JSON.stringify(rows));
+        const run = async (...args: string[]) => {
+            const output = createCapturedOutput();
+            const code = await main(['feature', 'move', '--plan', plan, ...args, '--json'], { cwd, output });
+            return { code, output };
+        };
+        const dry = await run('--dry-run');
+        expect(dry.code).toBe(0);
+        const result = JSON.parse(lastMessage(dry.output));
+        expect(result.mapping).toMatchObject({
+            [first]: `${parent}1`,
+            [`${first}1`]: `${parent}11`,
+            [second]: `${parent}2`,
+        });
+        expect(result.taskEdges).toContainEqual({ wbs, from: second, to: `${parent}2` });
+        expect(result.planDigest).toMatch(/^[0-9a-f]{64}$/);
+        writeFileSync(plan, JSON.stringify([...rows].reverse()));
+        expect((await run('--expected-digest', result.planDigest)).code).not.toBe(0);
+        writeFileSync(
+            plan,
+            JSON.stringify([
+                { id: first, parent },
+                { id: second, parent: first },
+            ]),
+        );
+        expect((await run('--dry-run')).code).not.toBe(0);
+        for (const id of [first, second])
+            expect(await main(['feature', 'show', id], { cwd, output: createCapturedOutput() })).toBe(0);
+        writeFileSync(plan, JSON.stringify(rows));
+        expect((await run()).code).not.toBe(0);
+        const apply = await run('--expected-digest', result.planDigest);
+        expect(apply.code).toBe(0);
+        expect(JSON.parse(lastMessage(apply.output)).mapping).toEqual(result.mapping);
+        const shown = createCapturedOutput();
+        expect(await main(['task', 'show', wbs, '--json'], { cwd, output: shown })).toBe(0);
+        expect(JSON.parse(lastMessage(shown)).feature_id).toBe(`${parent}2`);
+    });
+
     test('move --dry-run reports the old→new map without writing (--json)', async () => {
         // Build an isolated source (with a child) + a target group.
         const aOut = createCapturedOutput();

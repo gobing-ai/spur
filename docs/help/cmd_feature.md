@@ -181,17 +181,18 @@ Array of feature objects: `[{ id, status, priority, name }, ...]`
 ## spur feature move
 
 ```
-spur feature move [options] <id>
+spur feature move [options] [id]
 ```
 
 | Argument | Description |
 |---|---|
-| `id` | Feature ID to move |
+| `id` | Feature ID to move (omit with `--plan`) |
 
 | Flag | Description |
 |---|---|
 | `--parent <id>` | New parent feature ID (omit to move to a top-level group) |
-| `--expected-digest <sha256>` | Reject the move when the dry-run source digest is stale |
+| `--plan <path>` | Ordered JSON array of `{id,parent}` feature moves |
+| `--expected-digest <sha256>` | Reject a stale source digest; with `--plan` require the reviewed plan digest |
 | `--dry-run` | Show the old→new ID map + affected tasks without writing |
 | `--folder <path>` | Custom features folder |
 | `--json` | Output machine-readable JSON |
@@ -200,7 +201,9 @@ Cascade-rename (DD-14): re-IDs the node + all descendants (ID encodes position),
 their files, rewrites each `id` frontmatter + appends a move History line, and updates
 every task `feature_id` edge. Validates the full old→new plan first (collision / ≤9 /
 not-into-own-subtree); applies atomically with best-effort rollback. `--expected-digest`
-rejects a plan whose feature/task inputs changed since the dry-run.
+rejects a plan whose feature/task inputs changed since the dry-run. With `--plan`, dry-run returns
+the complete wave and its `planDigest`; application requires that digest as `--expected-digest` and
+validates the entire wave before invoking the shared rollback-protected cascade.
 
 ### Example
 

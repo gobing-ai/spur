@@ -1053,23 +1053,47 @@ export class FeatureService {
      * @param newParentId New parent ID, or `null`/undefined to move to a top-level group letter.
      * @param opts.dryRun When true, returns the plan + affected tasks with ZERO writes.
      */
-    async move(
-        id: string,
-        newParentId?: string | null,
-        opts?: { dryRun?: boolean; expectedDigest?: string },
-    ): Promise<{
-        movedCount: number;
-        mapping: Record<string, string>;
-        tasksUpdated: string[];
-        dryRun: boolean;
-        sourceDigest: string;
-        nextSourceDigest: string;
-    }> {
-        if (!this.isValidId(id)) throw new Error(`Invalid feature id: ${id}`);
-        const parent = newParentId ?? null;
-        if (parent !== null && !this.isValidId(parent)) throw new Error(`Invalid parent id: ${parent}`);
-        if (parent !== null && (parent === id || parent.startsWith(id))) {
-            throw new Error(`Cannot move feature "${id}" into itself or its own subtree (target "${parent}")`);
+    async move(id: string, newParentId?: string | null, opts?: { dryRun?: boolean; expectedDigest?: string }) {
+        return this.moveRows([{ id, parent: newParentId ?? null }], opts, false);
+    }
+
+    /** Plan and apply a whole wave of independent subtree moves under one allocation lock. */
+    async moveBatch(input: unknown, opts?: { dryRun?: boolean; expectedDigest?: string }) {
+        if (!Array.isArray(input) || input.length === 0) throw new Error('Feature move plan must be a non-empty array');
+        const rows = input.map((row: unknown) => {
+            if (
+                typeof row !== 'object' ||
+                row === null ||
+                !('id' in row) ||
+                typeof row.id !== 'string' ||
+                !('parent' in row) ||
+                (row.parent !== null && typeof row.parent !== 'string')
+            ) {
+                throw new Error('Feature move plan rows require a string id and a string or null parent');
+            }
+            return { id: row.id, parent: row.parent };
+        });
+        if (opts?.dryRun !== true && !opts?.expectedDigest)
+            throw new Error('Feature batch move requires a reviewed --expected-digest');
+        return this.moveRows(rows, opts, true);
+    }
+
+    private async moveRows(
+        rows: { id: string; parent: string | null }[],
+        opts: { dryRun?: boolean; expectedDigest?: string } | undefined,
+        batch: boolean,
+    ) {
+        const roots = rows.map((row) => row.id);
+        if (new Set(roots).size !== roots.length) throw new Error('Duplicate feature move source');
+        for (const { id, parent } of rows) {
+            if (!this.isValidId(id)) throw new Error(`Invalid feature id: ${id}`);
+            if (parent !== null && !this.isValidId(parent)) throw new Error(`Invalid parent id: ${parent}`);
+            if (parent?.startsWith(id)) {
+                throw new Error(`Cannot move feature "${id}" into itself or its own subtree (target "${parent}")`);
+            }
+            if (roots.some((other) => other !== id && (id.startsWith(other) || parent?.startsWith(other)))) {
+                throw new Error(`Overlapping feature move roots or moving parent for "${id}"; split the wave`);
+            }
         }
 
         // ── Lock domain (R3): the create-lock serializes feature-ID allocation,
@@ -1081,45 +1105,66 @@ export class FeatureService {
             // ── Build the old→new ID map for the node + all descendants ──
             const all = await this.list();
             const byId = new Map(all.map((f) => [f.id, f]));
-            if (!byId.has(id)) throw new Error(`Feature ${id} not found`);
             const sourceDigest = await this.moveSourceDigest();
-            if (opts?.expectedDigest !== undefined && opts.expectedDigest !== sourceDigest) {
+            if (!batch && opts?.expectedDigest !== undefined && opts.expectedDigest !== sourceDigest) {
                 throw new Error(
                     `Stale feature move plan: expected source digest ${opts.expectedDigest}, current digest ${sourceDigest}`,
                 );
             }
 
-            const newRootId = await this.allocateId(parent); // next free digit/letter, ≤9 enforced
-            const subtree = all.filter((f) => f.id === id || f.id.startsWith(id)).map((f) => f.id);
             const mapping: Record<string, string> = {};
-            for (const oldId of subtree) {
-                mapping[oldId] = newRootId + oldId.slice(id.length); // preserve relative suffix
-            }
-
-            // Collision guard: no mapped id may collide with an existing id outside the subtree.
-            const movedSet = new Set(subtree);
-            for (const newId of Object.values(mapping)) {
-                if (byId.has(newId) && !movedSet.has(newId)) {
-                    throw new Error(`Move collision: target id "${newId}" already exists`);
+            const reserved = new Set<string>();
+            for (const { id, parent } of rows) {
+                if (!byId.has(id)) throw new Error(`Feature ${id} not found`);
+                if (parent !== null && !byId.has(parent)) throw new Error(`Parent feature ${parent} not found`);
+                const newRootId = await this.allocateId(parent, reserved);
+                for (const feature of all.filter((candidate) => candidate.id.startsWith(id))) {
+                    const newId = newRootId + feature.id.slice(id.length);
+                    if (byId.has(newId) || reserved.has(newId))
+                        throw new Error(`Move collision: target id "${newId}" already exists`);
+                    mapping[feature.id] = newId;
+                    reserved.add(newId);
                 }
             }
 
             // Affected tasks: any task whose feature_id is in the moved subtree.
-            const affectedTasks = await this.tasksWithFeatureIds(new Set(subtree));
+            const movedSet = new Set(Object.keys(mapping));
+            const affectedTasks = await this.tasksWithFeatureIds(movedSet);
+            const taskEdges = affectedTasks.map((task) => {
+                const to = mapping[task.featureId];
+                if (to === undefined) throw new Error(`Unmapped task feature edge: ${task.wbs}`);
+                return { wbs: task.wbs, from: task.featureId, to };
+            });
+            if (batch && (await this.moveSourceDigest()) !== sourceDigest)
+                throw new Error('Stale feature move plan: feature/task source changed during planning');
+            const planDigest = createHash('sha256')
+                .update(JSON.stringify({ sourceDigest, rows, mapping, taskEdges }))
+                .digest('hex');
+            if (batch && opts?.expectedDigest !== undefined && opts.expectedDigest !== planDigest) {
+                throw new Error(
+                    `Stale feature move plan: expected plan digest ${opts.expectedDigest}, current plan digest ${planDigest}`,
+                );
+            }
 
             if (opts?.dryRun === true) {
                 return {
-                    movedCount: subtree.length,
+                    movedCount: movedSet.size,
                     mapping,
                     tasksUpdated: affectedTasks.map((t) => t.wbs),
+                    taskEdges,
                     dryRun: true,
                     sourceDigest,
+                    planDigest,
                     nextSourceDigest: sourceDigest,
                 };
             }
 
-            const applied = await this.applyMove(all, movedSet, mapping, affectedTasks, subtree.length, sourceDigest);
-            return { ...applied, nextSourceDigest: await this.moveSourceDigest() };
+            const applied = await this.applyMove(all, movedSet, mapping, affectedTasks, movedSet.size, sourceDigest);
+            try {
+                return { ...applied, taskEdges, planDigest, nextSourceDigest: await this.moveSourceDigest() };
+            } catch (error) {
+                throw new Error(`Feature move applied, but post-apply digest is unavailable: ${String(error)}`);
+            }
         } finally {
             lock.release();
         }
@@ -1183,20 +1228,26 @@ export class FeatureService {
                 );
             }
         } catch (err) {
-            // Best-effort rollback: drop created files, restore originals.
+            // Best-effort rollback: report any failed restoration rather than claiming success.
+            const rollbackFailures: string[] = [];
             for (const p of created) {
                 try {
                     await this.ctx.fs.deleteFile(p);
-                } catch {
-                    /* best-effort */
+                } catch (error) {
+                    rollbackFailures.push(`${p}: ${String(error)}`);
                 }
             }
             for (const { path, content } of removed) {
                 try {
                     await atomicWriteAsync(path, content, 'rollback', this.ctx.fs, this.ctx.projectName ?? 'spur');
-                } catch {
-                    /* best-effort */
+                } catch (error) {
+                    rollbackFailures.push(`${path}: ${String(error)}`);
                 }
+            }
+            if (rollbackFailures.length > 0) {
+                throw new Error(
+                    `Feature move failed; rollback incomplete: ${String(err)}; ${rollbackFailures.join('; ')}`,
+                );
             }
             throw new Error(
                 `Feature move failed and was rolled back: ${err instanceof Error ? err.message : String(err)}`,
@@ -1209,10 +1260,12 @@ export class FeatureService {
     /** Digest every feature and task input that can change a move allocation or edge rewrite. */
     private async moveSourceDigest(): Promise<string> {
         const snapshot = await this.planningSnapshot();
-        const material = [
-            ...snapshot.features.map((feature) => `${feature.id}\n${feature.raw}`).sort((a, b) => a.localeCompare(b)),
-            ...snapshot.tasks.map((task) => `${task.wbs}\n${task.raw}`).sort((a, b) => a.localeCompare(b)),
-        ].join('\n---\n');
+        const material = JSON.stringify({
+            features: snapshot.features
+                .map((feature) => [feature.id, feature.raw] as const)
+                .sort((a, b) => a[0].localeCompare(b[0])),
+            tasks: snapshot.tasks.map((task) => [task.wbs, task.raw] as const).sort((a, b) => a[0].localeCompare(b[0])),
+        });
         return createHash('sha256').update(material, 'utf8').digest('hex');
     }
 
@@ -1288,11 +1341,11 @@ export class FeatureService {
         };
     }
 
-    private async allocateId(parentId: string | null): Promise<string> {
+    private async allocateId(parentId: string | null, reserved: ReadonlySet<string> = new Set()): Promise<string> {
         let existing: string[];
         try {
             const names = await this.ctx.fs.readDir(this.ctx.featuresDir);
-            existing = [];
+            existing = [...reserved];
             for (const name of names) {
                 const match = name.match(FEATURE_FILE_RE);
                 const captured = match?.[1];
