@@ -333,6 +333,50 @@ describe('collectNounStatuses (feature A861)', () => {
         }
     });
 
+    test('a localhost registry entry ignores an unrelated IPv6 listener sharing the port', async () => {
+        const { cwd, env, cleanup } = fixture();
+        // `localhost` resolves `::1` first on macOS; a Spur server bound to 127.0.0.1 must still be
+        // read as running when an unrelated IPv6 listener occupies the same numeric port.
+        let ipv4: ReturnType<typeof Bun.serve> | undefined;
+        let ipv6: ReturnType<typeof Bun.serve> | undefined;
+        for (let attempt = 0; attempt < 5 && ipv6 === undefined; attempt++) {
+            const candidate = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => Response.json({ ok: true }) });
+            try {
+                ipv6 = Bun.serve({
+                    hostname: '::1',
+                    port: candidate.port ?? 0,
+                    fetch: () => Response.json({ error: 'foreign' }, { status: 404 }),
+                });
+                ipv4 = candidate;
+            } catch {
+                candidate.stop(true);
+            }
+        }
+        expect(ipv4, 'IPv4 fixture server bound').toBeDefined();
+        expect(ipv6, 'IPv6 hazard listener bound on the same port').toBeDefined();
+        try {
+            const card = await collectNounStatus(
+                baseContext(cwd, env, {
+                    registry: () => ({
+                        projects: [{ name: 'local', path: cwd, host: 'localhost', port: ipv4?.port ?? 0 }],
+                        unreadable: false,
+                    }),
+                }),
+                'projects',
+            );
+            expect(card.state).toBe('ready');
+            expect(card.details).toMatchObject({
+                kind: 'projects',
+                running: 1,
+                selected: { state: 'running' },
+            });
+        } finally {
+            ipv4?.stop(true);
+            ipv6?.stop(true);
+            cleanup();
+        }
+    });
+
     test('history with a seeded checkpoint reports sources; absent DB reports unavailable', async () => {
         const { cwd, env, cleanup } = fixture();
         const db = await createMigratedDb(':memory:');

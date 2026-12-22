@@ -39,6 +39,35 @@ export const NOUN_STATUS_DEADLINE_MS = 5_000;
 /** Platform fetch captured once; direct platform fetch calls trip the HTTP-boundary rule. */
 const platformFetch: typeof fetch = fetch;
 
+/**
+ * Loopback literals for a local Spur HTTP probe. `localhost` resolution is family-dependent: Bun
+ * connects `::1` first on macOS even when the target listens on `127.0.0.1`, so a `localhost`
+ * probe can hit an unrelated IPv6 listener on the same port and misread a live Spur server as
+ * unreachable. Same dual-stack rule as `isPortLive` in services/project-process.ts.
+ */
+const LOOPBACK_PROBE_HOSTS = ['127.0.0.1', '::1'] as const;
+
+/** Probe a local Spur `/api/health` endpoint over explicit loopback literals; any 2xx wins. */
+async function probeLocalHealth(port: number, host?: string | null): Promise<Response | null> {
+    const requested = host?.trim();
+    const candidates =
+        requested === undefined || requested === '' || requested === 'localhost' ? LOOPBACK_PROBE_HOSTS : [requested];
+    const responses = await Promise.all(
+        candidates.map(async (candidate) => {
+            const authority = candidate.includes(':') ? `[${candidate}]` : candidate;
+            try {
+                return await platformFetch(`http://${authority}:${port}/api/health`, {
+                    redirect: 'error',
+                    signal: AbortSignal.timeout(1_500),
+                });
+            } catch {
+                return null;
+            }
+        }),
+    );
+    return responses.find((response) => response?.ok) ?? responses.find((response) => response !== null) ?? null;
+}
+
 /** Short stable digest of a project root, used to confirm a live backend serves the same project. */
 export function statusProjectId(cwd: string): string {
     return createHash('sha256').update(normalizeProjectPath(cwd)).digest('hex').slice(0, 16);
@@ -864,16 +893,8 @@ async function collectProjectsDraft(ctx: NounStatusContext): Promise<NounDraft> 
     ): Promise<'running' | 'stopped' | 'unreachable'> => {
         const port = entry.port ?? 0;
         if (port <= 0) return 'stopped';
-        const host = entry.host === undefined || entry.host === null || entry.host === '' ? 'localhost' : entry.host;
-        try {
-            const response = await platformFetch(`http://${host}:${port}/api/health`, {
-                redirect: 'error',
-                signal: AbortSignal.timeout(1_500),
-            });
-            return response.ok ? 'running' : 'unreachable';
-        } catch {
-            return 'unreachable';
-        }
+        const response = await probeLocalHealth(port, entry.host);
+        return response?.ok === true ? 'running' : 'unreachable';
     };
     const localStates = await Promise.all(localEntries.map(async (entry) => [entry, await probeLocal(entry)] as const));
     const selected = snapshot.projects.find(
@@ -926,17 +947,11 @@ async function gatewayVerdict(
     ctx: NounStatusContext,
 ): Promise<'ready' | 'degraded' | 'not-applicable' | 'unavailable'> {
     const port = (ctx.config as { server?: { gateway?: { port?: number } } } | null)?.server?.gateway?.port ?? 3000;
-    try {
-        const response = await platformFetch(`http://localhost:${port}/api/health`, {
-            redirect: 'error',
-            signal: AbortSignal.timeout(1_500),
-        });
-        if (!response.ok) return 'degraded';
-        const body = (await response.json().catch(() => null)) as { gateway?: unknown } | null;
-        return body?.gateway === true ? 'ready' : 'degraded';
-    } catch {
-        return 'not-applicable';
-    }
+    const response = await probeLocalHealth(port, 'localhost');
+    if (response === null) return 'not-applicable';
+    if (!response.ok) return 'degraded';
+    const body = (await response.json().catch(() => null)) as { gateway?: unknown } | null;
+    return body?.gateway === true ? 'ready' : 'degraded';
 }
 
 async function collectRuleDraft(ctx: NounStatusContext, fs: FileSystem): Promise<NounDraft> {
