@@ -12,10 +12,11 @@ export function partialSources(trimmed: readonly TrimmedSource[], since: string 
     return trimmed.filter((entry) => since === undefined || Date.parse(since) < Date.parse(entry.oldestAt));
 }
 
-/** Row-limited sources of one kind that lost rows inside the range; `null` until known or when the check failed. */
+/** Row-limited sources of one kind (or just `name`) that lost rows inside the range; `null` until known or when the check failed. */
 export function usePartialSources(
     source: TrimmedSource['source'],
     timeRange: ObservabilityTimeRange,
+    name?: string,
 ): TrimmedSource[] | null {
     const [partial, setPartial] = useState<TrimmedSource[] | null>(null);
     useEffect(() => {
@@ -29,7 +30,9 @@ export function usePartialSources(
                 if (controller.signal.aborted) return;
                 setPartial(
                     partialSources(
-                        trimmed.filter((entry) => entry.source === source),
+                        trimmed.filter(
+                            (entry) => entry.source === source && (name === undefined || entry.name === name),
+                        ),
                         timeRangeSince(timeRange),
                     ),
                 );
@@ -38,7 +41,7 @@ export function usePartialSources(
                 // Unknown is shown as such in the tooltip; it must not break the tab.
             });
         return () => controller.abort();
-    }, [source, timeRange]);
+    }, [source, timeRange, name]);
     return partial;
 }
 

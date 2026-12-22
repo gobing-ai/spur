@@ -261,7 +261,19 @@ describe('Summary operational trends: MCP + A2A + Workflow (1668 R2/R4)', () => 
             expect(view.getByTestId('summary-a2a-volume-chart')).toBeTruthy();
             expect(view.getByTestId('summary-workflow-volume-chart')).toBeTruthy();
         });
-        expect(view.getByTestId('summary-operational-trends')).toBeTruthy();
+        // Lanes: Workflow spans both columns, then MCP and A2A take one column each.
+        const lanes = view.getByTestId('summary-operational-trends');
+        expect(lanes.classList.contains('xl:grid-cols-2')).toBe(true);
+        expect(
+            [...lanes.children].map((card) => [
+                card.getAttribute('data-testid'),
+                card.classList.contains('xl:col-span-2'),
+            ]),
+        ).toEqual([
+            ['summary-workflow-card', true],
+            ['summary-mcp-card', false],
+            ['summary-a2a-card', false],
+        ]);
         expect(view.getByTestId('summary-workflow-card').textContent).toContain('Workflow Volume Over Time');
         expect(view.getByTestId('summary-a2a-inbound-chart').textContent).toContain('Inbound');
         expect(view.getByTestId('summary-a2a-outbound-chart').textContent).toContain('Outbound');

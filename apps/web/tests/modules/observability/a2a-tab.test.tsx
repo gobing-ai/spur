@@ -173,6 +173,21 @@ describe('A2aTab (1667 R3/R4)', () => {
         expect(unmeasuredRow.textContent).toContain('—');
     });
 
+    test('an explicit a2a row limit that removed rows in range is labelled partial (1681 R9)', async () => {
+        const other = { source: 'events', name: 'task', limit: 10_000, oldestAt: new Date().toISOString() };
+        const respond = (trimmed: unknown[]) =>
+            setFetchForTesting(mockJsonFetch([], () => Response.json({ ...summaryFixture(), trimmed })));
+        respond([other, { ...other, name: 'a2a', limit: 5 }]);
+        const view = render(<A2aTab timeRange="all" />);
+        await waitFor(() =>
+            expect(view.getByTestId('observability-a2a-coverage-info').textContent).toContain('Partial data'),
+        );
+        fireEvent.focus(view.getByTestId('observability-a2a-coverage-info'));
+        const panel = view.getByTestId('observability-a2a-coverage-panel').textContent ?? '';
+        expect(panel).toContain('a2a: older rows removed');
+        expect(panel).not.toContain('task: older rows removed');
+    });
+
     test('all time range omits since so the domain resolves retained records', async () => {
         const requests: string[] = [];
         setFetchForTesting(

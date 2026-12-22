@@ -9,7 +9,7 @@ import {
     type StackedColumnBucket,
     StackedColumnsChart,
 } from '../history/charts';
-import CoverageInfo, { RecordedSince } from './CoverageInfo';
+import CoverageInfo, { PartialSourceLines, RecordedSince, usePartialSources } from './CoverageInfo';
 import { timeRangeSince } from './ObservabilityFilters';
 import type { ObservabilityTabProps } from './tabs';
 
@@ -81,6 +81,7 @@ export default function McpTab(props: ObservabilityTabProps) {
         fetchMcp();
         return () => controller.abort();
     }, [timeRange]);
+    const partial = usePartialSources('events', timeRange, 'mcp');
 
     const chartBuckets = useMemo(() => toMcpChartBuckets(data?.buckets ?? []), [data?.buckets]);
 
@@ -128,8 +129,9 @@ export default function McpTab(props: ObservabilityTabProps) {
                             <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
                                 MCP Tool Calls
                             </h3>
-                            <CoverageInfo tab="mcp">
+                            <CoverageInfo tab="mcp" partial={(partial?.length ?? 0) > 0}>
                                 <RecordedSince since={recordedSince} />
+                                <PartialSourceLines partial={partial} />
                                 <div data-testid="observability-mcp-retention">
                                     <p>{retention.label}</p>
                                     {retention.notes.map((note) => (

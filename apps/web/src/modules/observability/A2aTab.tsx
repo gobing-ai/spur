@@ -13,7 +13,7 @@ import {
     type StackedColumnBucket,
     StackedColumnsChart,
 } from '../history/charts';
-import CoverageInfo, { RecordedSince } from './CoverageInfo';
+import CoverageInfo, { PartialSourceLines, RecordedSince, usePartialSources } from './CoverageInfo';
 import { timeRangeSince } from './ObservabilityFilters';
 import type { ObservabilityTabProps } from './tabs';
 
@@ -140,6 +140,7 @@ export default function A2aTab(props: ObservabilityTabProps) {
         fetchA2a();
         return () => controller.abort();
     }, [timeRange]);
+    const partial = usePartialSources('events', timeRange, 'a2a');
 
     const inboundBuckets = useMemo(() => toA2aChartBuckets(data?.buckets ?? [], 'inbound'), [data?.buckets]);
     const outboundBuckets = useMemo(() => toA2aChartBuckets(data?.buckets ?? [], 'outbound'), [data?.buckets]);
@@ -189,8 +190,9 @@ export default function A2aTab(props: ObservabilityTabProps) {
                             <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
                                 A2A Requests
                             </h3>
-                            <CoverageInfo tab="a2a">
+                            <CoverageInfo tab="a2a" partial={(partial?.length ?? 0) > 0}>
                                 <RecordedSince since={recordedSince} />
+                                <PartialSourceLines partial={partial} />
                                 <div data-testid="observability-a2a-retention">
                                     <p>{retention.label}</p>
                                     {retention.notes.map((note) => (
