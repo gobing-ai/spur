@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { createDbAdapter, type DbAdapter } from '@gobing-ai/ts-db';
+import { operationalA2aSummary } from '../../src/analytics/operational-a2a';
 import { operationalMcpSummary } from '../../src/analytics/operational-mcp';
+import { operationalWorkflowSummary } from '../../src/analytics/operational-workflow';
 import { applyCliMigrations, SystemEventDao } from '../../src/index';
 
 /**
@@ -40,6 +42,27 @@ const T20 = '2026-11-17T10:20:00.000Z';
 const BEFORE = '2026-11-17T09:59:59.999Z';
 
 describe('operationalMcpSummary (1666 R1/R2)', () => {
+    test('all operational summaries normalize fractional buckets to unique millisecond timestamps', async () => {
+        const db = await setupDb();
+        try {
+            const until = '2026-11-17T10:00:00.003Z';
+            for (const summarize of [operationalMcpSummary, operationalA2aSummary, operationalWorkflowSummary]) {
+                const summary = await summarize(db, { since: T0, until, bucketMs: 0.25 });
+                expect(summary.window.bucketMs).toBe(1);
+                expect(summary.buckets.map((bucket) => bucket.timestamp)).toEqual([
+                    T0,
+                    '2026-11-17T10:00:00.001Z',
+                    '2026-11-17T10:00:00.002Z',
+                ]);
+                const empty = await summarize(db, { since: T0, until: T0, bucketMs: 0.25 });
+                expect(empty.window.bucketMs).toBe(1);
+                expect(empty.buckets).toEqual([]);
+            }
+        } finally {
+            await db.close();
+        }
+    });
+
     test('counts outcomes per bucket and tool over half-open [since, until)', async () => {
         const db = await setupDb();
         try {

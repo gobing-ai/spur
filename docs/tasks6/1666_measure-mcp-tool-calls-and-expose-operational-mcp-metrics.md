@@ -4,7 +4,7 @@ name: Measure MCP tool calls and expose operational MCP metrics
 status: done
 template: feature-impl
 created_at: 2026-12-21T23:03:51.265Z
-updated_at: "2026-12-22T01:10:49.276Z"
+updated_at: "2026-12-22T02:30:27.473Z"
 feature_id: J95
 priority: P1
 estimate_hours: 5
@@ -122,6 +122,15 @@ All findings from review attempt 1 are resolved and verified in this tree; the r
 | P4 (advisory) | `packages/domain/src/analytics/operational-mcp.ts:234` | `json_extract` lacked a `json_valid` guard. | Resolved — malformed legacy payload rows degrade to unknown tool/event-name outcome; regression test added (`packages/domain/tests/analytics/operational-mcp.test.ts:391`). |
 
 No open P1–P3 findings. AC2/AC3 wording is feature-level: this task delivers the MCP trend and MCP tab while tasks 1667/1668 complete and validate the three-trend Summary scene (J95 R4/R5). Gate evidence is the light-tier (`DEFERRED`) receipt under the default `deferQualityGate` policy; the integrated full gate is owed at feature level.
+
+**Forced verify follow-up (2026-12-21).** The semantic audit of 1666 identified two regressions despite a green full gate. Both were reproduced before repair and pass with the repair applied.
+
+| Severity | Finding | Resolution and verification |
+| --- | --- | --- |
+| P2 (major) | A manifest subprocess failure could retain argument values through stderr and misclassify the error if stderr resembled a renamed-tool diagnostic. | Retain generic manifest failure metadata and `tool_error`; preserve caller-facing diagnostics. The real-process MCP HTTP test now echoes an argument into stderr and verifies one correctly classified, sanitized event (139 MCP module/gateway tests PASS). |
+| P3 (minor) | Positive fractional bucket widths could generate duplicate ISO millisecond timestamps. | Round requested widths up to whole milliseconds in the shared bucket selector, including empty windows. The cross-surface database regression checks MCP, A2A and workflow (30 operational analytics tests PASS). |
+
+Owning contracts updated. Final certification follows the verify pipeline's fresh full quality gate.
 
 ### References
 

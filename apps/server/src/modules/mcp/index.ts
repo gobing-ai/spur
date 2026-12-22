@@ -428,14 +428,15 @@ class McpDispatcher implements McpHandlerRegistry {
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             const refused = error instanceof McpProtocolError && error.code === 'FORBIDDEN';
+            const manifestFailure = origin === 'manifest' && !refused && !(error instanceof InvalidArgumentsError);
             await this.emitEvent('mcp.tool.failed', {
                 tool: name,
                 argKeys,
                 durationMs: Math.round(performance.now() - startedAt),
                 outcome: refused ? 'refused' : 'error',
-                errorCode: refused ? 'forbidden_scope' : toolErrorCode(error),
-                // `redacted` payload policy: the message quotes the dispatcher, never an argument value.
-                error: message,
+                errorCode: refused ? 'forbidden_scope' : manifestFailure ? 'tool_error' : toolErrorCode(error),
+                // Manifest subprocess diagnostics may contain arbitrary argument values.
+                error: manifestFailure ? 'Manifest tool execution failed' : message,
                 ...identity,
                 ...correlation(args, undefined),
             });

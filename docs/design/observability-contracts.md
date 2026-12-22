@@ -120,6 +120,9 @@ Contract design: [`operational-execution-observability.md`](operational-executio
 (J95). The additive `packages/contracts/src/observability.ts` schemas (`operationalMcpSummarySchema`)
 are the wire contract; the existing `protocolUsageSummary` fold and its consumers are unchanged.
 
+All three operational endpoints round positive fractional bucket widths up to whole milliseconds
+before enforcing the 240-bucket cap, including empty windows.
+
 <a id="78e-operational-a2a-metrics"></a>
 
 ### 7.8e Operational A2A metrics

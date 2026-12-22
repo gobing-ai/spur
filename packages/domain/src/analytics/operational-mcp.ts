@@ -125,11 +125,11 @@ export function nearestRank(values: readonly number[], percentile: number): numb
     return sorted[Math.min(Math.max(rank - 1, 0), sorted.length - 1)] ?? null;
 }
 
-/** Same default width sizing as `SystemEventDao.eventSummary`, then doubled under the 240 cap. */
+/** Millisecond timestamps require integral widths; double the default or requested width under the 240 cap. */
 export function selectBucketMs(width: number, requested: number | undefined): number {
     let bucketMs =
         requested !== undefined && Number.isFinite(requested) && requested > 0
-            ? requested
+            ? Math.ceil(requested)
             : width <= 3_600_000
               ? 60_000
               : width <= 21_600_000
@@ -162,10 +162,7 @@ function emptyTotals(): OperationalMcpOutcomeTotals {
 }
 
 function emptySummary(since: string, until: string, requestedBucketMs: number | undefined): OperationalMcpSummary {
-    const bucketMs =
-        requestedBucketMs !== undefined && Number.isFinite(requestedBucketMs) && requestedBucketMs > 0
-            ? requestedBucketMs
-            : 60_000;
+    const bucketMs = selectBucketMs(0, requestedBucketMs);
     return {
         window: { since, until, bucketMs },
         totals: emptyTotals(),

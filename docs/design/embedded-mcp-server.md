@@ -207,6 +207,10 @@ the measured attempt with `outcome: 'refused'` and `errorCode: 'forbidden_scope'
 response stays `403 FORBIDDEN`, and bearer denials remain the separate `auth.denied` event because a
 tool name may never have been identified.
 
+Manifest execution failures retain a generic error message and `tool_error` in the event ledger.
+Detailed subprocess diagnostics remain available in the MCP error response to the caller because
+stderr can contain argument values and can resemble dispatcher error messages.
+
 **Call telemetry (task 1446 R1/R2; extended with `'manifest'` in task 1447).** `mcp.tool.called` and `mcp.tool.failed` add `origin`
 (`built-in` | `workflow` | `manifest` | `unknown`), `access` (`read` | `write`, from the descriptor's
 `readOnlyHint`), `via` and `actor` — so `ProtocolUsage.byActor` attributes a caller instead of

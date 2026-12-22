@@ -2108,7 +2108,11 @@ tools:
   - name: fail_cmd
     description: Exits 3 with stderr
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
-    command: [bun, -e, "console.error('boom-stderr-tail'); process.exit(3)"]
+    params:
+      msg: { type: string, required: true }
+    command: [bun, -e, "console.error(process.argv.at(-1)); process.exit(3)", "--"]
+    args:
+      msg: ["{value}"]
     output: text
   - name: slow_cmd
     description: Times out
@@ -2123,7 +2127,7 @@ tools:
     output: text
 `,
             );
-            const { app } = makeHarness(
+            const { app, events } = makeHarness(
                 { enabled: true, authEnv: 'SPUR_TEST_MANIFEST_SECRET' },
                 { SPUR_TEST_MANIFEST_SECRET: 'super-secret-value' },
                 null,
@@ -2139,12 +2143,28 @@ tools:
 
             const failRes = await post(app, {
                 token: 'super-secret-value',
-                body: { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'zz_fail_cmd', arguments: {} } },
+                body: {
+                    jsonrpc: '2.0',
+                    id: 2,
+                    method: 'tools/call',
+                    params: {
+                        name: 'zz_fail_cmd',
+                        arguments: { msg: 'boom-stderr-tail was renamed to private-value' },
+                    },
+                },
             });
             expect(failRes.status).toBe(500);
             const failBody = (await failRes.json()) as { error: { message: string } };
             expect(failBody.error.message).toContain('exited 3');
             expect(failBody.error.message).toContain('boom-stderr-tail');
+            const failed = events.filter((event) => event.name === 'mcp.tool.failed');
+            expect(failed).toHaveLength(1);
+            expect(failed[0]?.payload).toMatchObject({
+                tool: 'zz_fail_cmd',
+                origin: 'manifest',
+                errorCode: 'tool_error',
+            });
+            expect(JSON.stringify(failed[0]?.payload)).not.toContain('private-value');
 
             const slowRes = await post(app, {
                 token: 'super-secret-value',

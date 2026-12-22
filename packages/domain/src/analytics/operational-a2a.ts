@@ -201,10 +201,7 @@ function memberLabel(value: string | null): string | null {
 }
 
 function emptySummary(since: string, until: string, requestedBucketMs: number | undefined): OperationalA2aSummary {
-    const bucketMs =
-        requestedBucketMs !== undefined && Number.isFinite(requestedBucketMs) && requestedBucketMs > 0
-            ? requestedBucketMs
-            : 60_000;
+    const bucketMs = selectBucketMs(0, requestedBucketMs);
     return {
         window: { since, until, bucketMs },
         totals: { inbound: emptyDirectionTotals(), outbound: emptyDirectionTotals() },

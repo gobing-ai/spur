@@ -204,10 +204,7 @@ function emptyCounts(): OperationalWorkflowVolumeBucket {
 }
 
 function emptySummary(since: string, until: string, requestedBucketMs: number | undefined): OperationalWorkflowSummary {
-    const bucketMs =
-        requestedBucketMs !== undefined && Number.isFinite(requestedBucketMs) && requestedBucketMs > 0
-            ? requestedBucketMs
-            : 60_000;
+    const bucketMs = selectBucketMs(0, requestedBucketMs);
     return {
         window: { since, until, bucketMs },
         totals: emptyTotals(),
