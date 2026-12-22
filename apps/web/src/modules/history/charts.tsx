@@ -238,18 +238,19 @@ const StackedColumnsStaticLayer = memo<{
                 ))}
 
                 {/* Right Y Axis labels for Rate Overlays (0-100%) */}
-                {[0, 25, 50, 75, 100].map((pct) => (
-                    <text
-                        key={pct}
-                        x={PL + iw + 8}
-                        y={yPct(pct) + 3.5}
-                        textAnchor="start"
-                        fill="currentColor"
-                        className="text-[10px] fill-base-content/50"
-                    >
-                        {pct}%
-                    </text>
-                ))}
+                {(linePoints.length > 0 || secondLinePoints.length > 0) &&
+                    [0, 25, 50, 75, 100].map((pct) => (
+                        <text
+                            key={pct}
+                            x={PL + iw + 8}
+                            y={yPct(pct) + 3.5}
+                            textAnchor="start"
+                            fill="currentColor"
+                            className="text-[10px] fill-base-content/50"
+                        >
+                            {pct}%
+                        </text>
+                    ))}
 
                 {/* Precomputed Stacked Columns */}
                 {barRects.map((rect) => (
@@ -387,7 +388,10 @@ export const StackedColumnsChart: React.FC<{
 
         const W = width;
         const PL = 54;
-        const PR = 50;
+        const hasRateOverlay = buckets.some(
+            (bucket) => bucket.lineValue !== undefined || bucket.secondLineValue !== undefined,
+        );
+        const PR = hasRateOverlay ? 50 : 14;
         const PT = 16;
         const PB = 26;
         const iw = Math.max(60, W - PL - PR);
@@ -409,7 +413,8 @@ export const StackedColumnsChart: React.FC<{
         } = useMemo(() => {
             const t = buckets.map((b) => series.reduce((a, s) => a + (b.v[s.id] || 0), 0));
             const m = Math.max(1, ...t);
-            const tk = niceTicks(m, 4);
+            const tk =
+                m < 4 && Number.isInteger(m) ? Array.from({ length: m + 1 }, (_, index) => index) : niceTicks(m, 4);
             const tp = tk[tk.length - 1] || m;
             const bnd = iw / Math.max(1, buckets.length);
             const bWidth = Math.max(2, bnd * 0.85);
@@ -502,7 +507,9 @@ export const StackedColumnsChart: React.FC<{
                     height={height}
                     className="w-full block select-none"
                     role="img"
-                    aria-label="Stacked column token chart with cache hit ratio and gain ratio overlays"
+                    aria-label={
+                        hasRateOverlay ? 'Stacked column chart with percentage overlays' : 'Stacked column volume chart'
+                    }
                     onMouseMove={handleSvgMouseMove}
                     onMouseLeave={() => setHoverIdx(null)}
                 >

@@ -398,7 +398,6 @@ export default function WorkflowTab(props: ObservabilityTabProps) {
                                         <th>Outcome</th>
                                         <th className="text-right">Started</th>
                                         <th className="text-right">Duration</th>
-                                        <th />
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -416,6 +415,15 @@ export default function WorkflowTab(props: ObservabilityTabProps) {
                                                 >
                                                     {shortWorkflowRunId(run.id)}
                                                 </span>
+                                                <button
+                                                    type="button"
+                                                    className="ml-2 text-xs font-mono text-spur-accent hover:underline cursor-pointer"
+                                                    data-testid={`workflow-recent-run-trace-${run.id}`}
+                                                    aria-label={`Trace run ${run.id}`}
+                                                    onClick={() => props.onNavigate?.({ tab: 'trace', runId: run.id })}
+                                                >
+                                                    Trace
+                                                </button>
                                             </td>
                                             <td className="text-base-content/80">{run.workflowName}</td>
                                             <td className="text-base-content/80">{run.status}</td>
@@ -425,16 +433,6 @@ export default function WorkflowTab(props: ObservabilityTabProps) {
                                             </td>
                                             <td className="text-right text-base-content/80 tabular-nums">
                                                 {run.durationMs === null ? '—' : fmtMs(run.durationMs)}
-                                            </td>
-                                            <td className="text-right">
-                                                <button
-                                                    type="button"
-                                                    className="text-xs font-mono text-spur-accent hover:underline cursor-pointer"
-                                                    data-testid={`workflow-recent-run-trace-${run.id}`}
-                                                    onClick={() => props.onNavigate?.({ tab: 'trace', runId: run.id })}
-                                                >
-                                                    Trace
-                                                </button>
                                             </td>
                                         </tr>
                                     ))}

@@ -21,6 +21,19 @@ import { timeRangeSince } from './ObservabilityFilters';
 import type { ObservabilityTabProps } from './tabs';
 import { toWorkflowChartBuckets, WORKFLOW_OUTCOME_SERIES } from './WorkflowTab';
 
+function OutcomeLegend({ series }: { series: ChartSeries[] }) {
+    return (
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-base-content/70">
+            {series.map((item) => (
+                <span key={item.id} className="inline-flex items-center gap-1">
+                    <span className="size-2 rounded-sm" style={{ backgroundColor: item.color }} aria-hidden="true" />
+                    {item.label}
+                </span>
+            ))}
+        </div>
+    );
+}
+
 // ─── Color Palettes ──────────────────────────────────────────────────────────
 
 const PREFIX_COLORS: Record<string, string> = {
@@ -673,6 +686,7 @@ export default function SummaryTab(props: ObservabilityTabProps) {
                         </div>
                     ) : mcpChartBuckets.length > 0 && (mcpData?.totals?.total ?? 0) > 0 ? (
                         <div className="mt-2" data-testid="summary-mcp-volume-chart">
+                            <OutcomeLegend series={MCP_OUTCOME_SERIES} />
                             <StackedColumnsChart buckets={mcpChartBuckets} series={MCP_OUTCOME_SERIES} height={240} />
                         </div>
                     ) : (
@@ -723,7 +737,11 @@ export default function SummaryTab(props: ObservabilityTabProps) {
                             className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-2"
                             data-testid="summary-a2a-volume-chart"
                         >
+                            <div className="col-span-full">
+                                <OutcomeLegend series={A2A_OUTCOME_SERIES} />
+                            </div>
                             <div data-testid="summary-a2a-inbound-chart">
+                                <h4 className="text-xs font-medium text-center text-base-content/70">Inbound</h4>
                                 <StackedColumnsChart
                                     buckets={a2aInboundBuckets}
                                     series={A2A_OUTCOME_SERIES}
@@ -731,6 +749,7 @@ export default function SummaryTab(props: ObservabilityTabProps) {
                                 />
                             </div>
                             <div data-testid="summary-a2a-outbound-chart">
+                                <h4 className="text-xs font-medium text-center text-base-content/70">Outbound</h4>
                                 <StackedColumnsChart
                                     buckets={a2aOutboundBuckets}
                                     series={A2A_OUTCOME_SERIES}
@@ -782,6 +801,7 @@ export default function SummaryTab(props: ObservabilityTabProps) {
                         </div>
                     ) : workflowChartBuckets.length > 0 && (workflowData?.totals?.total ?? 0) > 0 ? (
                         <div className="mt-2" data-testid="summary-workflow-volume-chart">
+                            <OutcomeLegend series={WORKFLOW_OUTCOME_SERIES} />
                             <StackedColumnsChart
                                 buckets={workflowChartBuckets}
                                 series={WORKFLOW_OUTCOME_SERIES}

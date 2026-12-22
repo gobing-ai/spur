@@ -258,6 +258,13 @@ describe('Summary operational trends: MCP + A2A + Workflow (1668 R2/R4)', () => 
         });
         expect(view.getByTestId('summary-operational-trends')).toBeTruthy();
         expect(view.getByTestId('summary-workflow-card').textContent).toContain('Workflow Volume Over Time');
+        expect(view.getByTestId('summary-a2a-inbound-chart').textContent).toContain('Inbound');
+        expect(view.getByTestId('summary-a2a-outbound-chart').textContent).toContain('Outbound');
+        for (const surface of ['mcp', 'a2a', 'workflow']) {
+            expect(view.getByTestId(`summary-${surface}-volume-chart`).querySelector('svg')?.textContent).not.toContain(
+                '%',
+            );
+        }
 
         const summaryRequest = currentWindowRequests(requests, '/observability/summary')[0];
         expect(summaryRequest).toBeDefined();

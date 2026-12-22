@@ -4,7 +4,7 @@ name: Measure unique workflow run outcomes and expose workflow metrics
 status: done
 template: feature-impl
 created_at: 2026-12-21T23:03:51.277Z
-updated_at: "2026-12-22T00:36:37.208Z"
+updated_at: "2026-12-22T01:39:09.461Z"
 feature_id: J95
 priority: P1
 estimate_hours: 5
@@ -60,7 +60,7 @@ Surfaces: `packages/domain/src/analytics/`, `packages/domain/src/analytics/opera
 - [x] Implement domain aggregation over durable run rows and extend typed operational read.
 - [x] Add Workflow chart and dedicated tab with outcomes, latency and run Trace navigation.
 - [x] Verify the three tabs, shared range change, Summary navigation and Histories link with component/router integration tests and update owning UI/design contracts.
-- [ ] Real-browser flow across the three new tabs and Histories link stays with the feature `test:heavy` suite (ADR-119); covered here by component/router integration tests only.
+- [x] Verify the real Chromium flow across the three operational trends, time-range changes, detail tabs, Trace and Histories link using the repeatable `.spur/run/j95-browser-proof.ts` fixture and `.spur/run/j95-browser-proof.json` receipt.
 
 ### Solution
 
@@ -90,6 +90,8 @@ AC ids addressed: AC2 (third Summary operational volume trend), AC3 (Workflow de
 | `docs/design/operational-execution-observability.md:4` | Flips the J95 design satellite status from proposed to implemented. |
 | `docs/design/observability-frontend-enhancement.md:75-89` | Updates the tab-registry snippet and note to the current registry including the J95 MCP, A2A and Workflow tabs. |
 | `docs/04_DESIGN.md:126` | Marks the J95 operational observability index entry implemented by tasks 1666–1668. |
+
+**Integrated browser follow-up.** A real Chromium probe with a fresh Board build, a seeded in-memory SQLite database and actual observability handlers exposed the fixed agent prompt overlapping the Trace button. Move the Trace action next to its run identity in `WorkflowTab.tsx` and retain its exact run navigation. The same probe exposed unlabeled directional plots and percentage axes on count-only charts. Label inbound/outbound, add outcome legends and omit absent rate overlays, using integer ticks for low volume. `workflow-tab.test.tsx` and `summary-three-trends.test.tsx` assert the regressions. The full real-browser flow is repeatable with `.spur/run/j95-browser-proof.ts`, with results in `.spur/run/j95-browser-proof.json` and screenshot `.spur/run/j95-browser-summary.png`.
 
 ### Testing
 

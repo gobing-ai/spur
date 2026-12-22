@@ -209,6 +209,9 @@ describe('WorkflowTab (1668 R2/R3/R4)', () => {
         const button = view.getByTestId('workflow-recent-run-trace-run-1234567890abcdef');
         expect(button.tagName).toBe('BUTTON');
         expect(button.getAttribute('type')).toBe('button');
+        expect(
+            button.closest('td') === view.getByTestId('workflow-recent-run-id-run-1234567890abcdef').closest('td'),
+        ).toBe(true);
         fireEvent.click(button);
         expect(navigations).toEqual([{ tab: 'trace', runId: 'run-1234567890abcdef' }]);
     });

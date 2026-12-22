@@ -499,6 +499,19 @@ new component library.
   - Keyboard: rows are focusable, Enter opens the drawer, Escape closes it, and focus returns to
     the row.
 
+## Product UI — Operational execution trends
+
+Observabilities Summary shows MCP, A2A and Workflow volume over the same shell-owned time range.
+Each card has an independently rendered loading, empty and error state, a labeled outcome legend,
+and a link to its dedicated tab. A2A labels the inbound and outbound charts separately. Counts use
+integer ticks at low volume and omit percentage axes when there is no rate overlay.
+
+MCP groups by tool identity; A2A groups by direction, operation and outcome; Workflow groups by
+workflow name and current run outcome. Each detail view displays retention or coverage and
+unmeasured durations explicitly. Workflow places the Trace action beside the recent run identity
+so the fixed global agent prompt does not cover it. Histories Tool Using links to MCP operations
+while preserving the imported-agent and operational count populations.
+
 <a id="product-ui--downstream-board-modules-proposed"></a>
 
 ## Product UI — Module Shell (built-in and downstream modules)
