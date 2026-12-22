@@ -3,7 +3,7 @@ kind: design
 title: "Event tracking — System Event 5W1H SSOT"
 status: implemented
 created_at: 2026-08-18
-updated_at: 2026-12-14
+updated_at: 2026-12-21
 related: [I6, J9, "0597", "0601", "0602", "0605", "0806", "0807", "1080"]
 tags: [contract, I6, J9, observability]
 ---

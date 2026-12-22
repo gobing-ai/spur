@@ -3,7 +3,7 @@ kind: design
 title: Named-agent dispatch with A2A as a hidden member transport
 status: accepted
 created_at: 2026-11-14
-updated_at: 2026-12-08
+updated_at: 2026-12-21
 related:
   - docs/features/G8_a2a-outbound-executor-edge-for-workflow-agent-run.md
   - docs/features/G9_cross-machine-fleet-spur-serve-speaks-a2a.md

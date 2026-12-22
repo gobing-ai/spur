@@ -3,7 +3,7 @@ kind: design
 title: "Observability and HTTP read contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-10-10
+updated_at: 2026-12-21
 related: ["0853", "0855", "0857", "0860", "0869", "0937", "1158", "1159"]
 tags: [contract, observability, server]
 ---
@@ -221,7 +221,7 @@ the product operation. Canonical shape, projection paths, and pending consumer c
 [`actionable-observability-context.md`](actionable-observability-context.md).
 
 **J9 semantic presentation (built — tasks 0601/0602).** Event-specific presenter shapes, outcome support,
-producer enrichment, exact planning/workflow/queue summaries, and the two-sided 71-event matrix live in
+producer enrichment, exact planning/workflow/queue summaries, and the two-sided per-event matrix live in
 [`event-tracking.md`](event-tracking.md). History reprojection and generic tooltip identity live in
 [`actionable-observability-context.md`](actionable-observability-context.md); visual tooltip placement lives
 in root `DESIGN.md`. Envelope v2 and the ledger schema do not change.

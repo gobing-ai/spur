@@ -2,7 +2,7 @@
 kind: design
 title: "Observability Board module — Frontend Enhancement & Tab Consolidation"
 created_at: 2026-08-24
-updated_at: 2026-08-24
+updated_at: 2026-12-21
 related: [J92, "0651", "0652", "0653", "0654"]
 tags: [system, J92, observability, web]
 doc: design/observability-frontend-enhancement

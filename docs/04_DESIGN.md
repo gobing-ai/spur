@@ -2,10 +2,10 @@
 doc: 04_DESIGN
 owns: SURFACE — index of non-UI CLI, API, config, schema and boundary contracts
 authority: derived
-version: 1.118.0
+version: 1.119.0
 derived_from: [03_ARCHITECTURE, codebase]
 owner: Robin Min
-updated_at: 2026-12-20
+updated_at: 2026-12-21
 read_before: changing a command, flag, env var, or schema
 edit_rules: 99 §6.5
 sync: [T3, T9]
@@ -454,6 +454,18 @@ See [contract detail](design/observability-contracts.md#78b-tool-use-ledger-obse
 ### 7.8c Observability Summary aggregations
 
 See [contract detail](design/observability-contracts.md#78c-observability-summary-aggregations).
+
+### 7.8d Operational MCP metrics
+
+See [contract detail](design/observability-contracts.md#78d-operational-mcp-metrics).
+
+### 7.8e Operational A2A metrics
+
+See [contract detail](design/observability-contracts.md#78e-operational-a2a-metrics).
+
+### 7.8f Operational workflow metrics
+
+See [contract detail](design/observability-contracts.md#78f-operational-workflow-metrics).
 
 ### 7.9 System Event catalog
 
