@@ -4,7 +4,7 @@ name: Fix confirmed plugin command and skill contract defects
 status: testing
 template: standard
 created_at: 2026-12-22T08:10:59.103Z
-updated_at: "2026-12-22T08:14:45.770Z"
+updated_at: "2026-12-22T08:21:46.436Z"
 feature_id: I34
 
 ---
@@ -56,15 +56,41 @@ Reuse existing Git and shell capture, history analyze/report operands and action
 
 ### Testing
 
-- PASS: plugin workspace `bun test tests --reporter=dots` — 1328 passed, 0 failed across 42 files.
-- PASS: `bun run validate-commands` — 40 commands, all five thin-wrapper gates.
-- PASS: `bunx tsc -p plugins/sp/tsconfig.json --noEmit` and scoped Biome check with error-on-warnings.
-- Test-first reproduction: synthetic staged/untracked credential was exposed by original gather; unsupported history selector failed the live CLI recipe test. Both regressions now pass.
-- Coverage: N/A (focused plugin workspace suite, full repository gate pending).
+**Pipeline verify results**
+
+- Verdict: FAIL (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | plugins/sp/skills/spur-dev/references/dev-operations.md:710 |
+| R2 | MET | plugins/sp/skills/issue-finding/SKILL.md:148 |
+| R3 | MET | plugins/sp/commands/spur-init.md:23 |
+| R4 | MET | plugins/sp/skills/next-feature/SKILL.md:72 |
+| R5 | MET | plugins/sp/commands/dev-pr-review.md:25 |
+| R6 | MET | plugins/sp/skills/spur-check/SKILL.md:37 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | PARTIAL | command |  |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
+
+#### Additional observed checks
+
+- Plugin workspace: 1328 tests passed, 0 failed across 42 files.
+- Command validation: 40 commands passed all five gates. Plugin typecheck and scoped Biome passed.
+- Full repository gate: run a10a91ad-528b-4eda-b9cc-15400c73afe7 executed 15396 tests with zero assertion failures; Bun exited nonzero on function coverage at `packages/app/src/settings/noun-status.ts:283` (89.93%, required 90%). This file is unchanged by task 1671. Gate log: `.spur/run/1671-test-gate.log`; no current PASS receipt. The task remains testing.
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: FAIL)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P1 | typed-review-rejected | — | 2 typed review submission defect(s): gate-missing; gate-not-full-tier:unknown |
+| P1 | standalone-full-gate | — | Current full gate receipt rejected: failed |
+| P1 | standalone-gate-run | — | Standalone workflow gate did not pass |
 
 ### References
 
