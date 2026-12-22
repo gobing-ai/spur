@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Make standalone review produce durable workflow-bound evidence
-status: backlog
+status: wip
 template: standard
 created_at: 2026-12-22T08:12:05.057Z
-updated_at: "2026-12-22T08:12:05.080Z"
+updated_at: "2026-12-22T08:48:29.882Z"
 feature_id: I34
 
 ---
@@ -21,7 +21,9 @@ Extend existing task-pipeline review evidence and verdict artifacts to standalon
 
 ### Acceptance Criteria
 
-<!-- System-tone Given/When/Then (what the SYSTEM does), or a `- [ ]` checklist for sub-tasks. Drives UAT and L4 coverage. -->
+- [ ] AC1 — A standalone review workflow binds one run ID to a root-relative tracked target set, source revision, target digest, and normalized result artifact.
+- [ ] AC2 — Traversal, symlink/out-of-root, missing, malformed, or drifted inputs persist an incomplete/stale manifest and route the workflow to `failed`.
+- [ ] AC3 — A fresh complete result registers the manifest and result through workflow artifacts without mutating task/feature corpus or recursively invoking standalone review.
 
 ### Q&A
 
@@ -29,7 +31,13 @@ Extend existing task-pipeline review evidence and verdict artifacts to standalon
 
 ### Design
 
-<!-- Decision record — WHAT/WHY. Chosen approach + 1-line reason, rejected alternatives, key signatures (not bodies), invariants. ≤2 illustrative snippets MAX. -->
+Use the existing state-machine workflow surface and a plugin-local manifest adapter rather than a
+new public Spur noun. The adapter captures the engine run ID, validates canonical root-relative
+tracked regular files with Git argv calls, and atomically persists a revision/content/mode/path
+digest. The review agent writes only a normalized result; finalization revalidates identity and
+freshness, registers both artifacts, and routes incomplete or stale evidence to the workflow's
+failure state. The caller supplies the installed plugin script path so downstream projects do not
+depend on this repository's checkout.
 
 ### Plan
 
@@ -37,11 +45,27 @@ Inspect existing review-evidence capture, task verdict, dev-review and pr-review
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | Change |
+| --- | --- |
+| `config/workflows/standalone-review.yaml:1` | Adds a prepare → report-only review → finalize state machine bound to `__runId`, with failed transitions for incomplete/stale manifests and durable artifact registration. |
+| `plugins/sp/scripts/standalone-review-manifest.ts:1` | Adds portable argv-based Git hashing, root/tracked/realpath validation, atomic manifest writes, run/result identity checks, and fail-closed finalization. |
+| `plugins/sp/commands/dev-review.md:44` | Routes standalone review through the existing workflow and documents installed-plugin script resolution, result identity, stale handling, and coordinator-only triage. |
+| `plugins/sp/skills/code-verification/SKILL.md:511` | Keeps review fragments report-only while naming the durable manifest owner. |
+| `plugins/sp/tests/standalone-review-manifest.test.ts:1` | Covers capture, drift, traversal, and symlink/out-of-root rejection in disposable Git fixtures. |
+| `plugins/sp/tests/standalone-review-workflow.test.ts:1` | Executes the real workflow with a fixture agent on a disposable repo and checks completed artifact registration. |
+
+The workflow intentionally leaves task/feature corpus mutation outside the worker. A malformed or
+stale review is retained as evidence but never presented as a clean completion.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+- `plugins/sp`: `bun test tests/standalone-review-manifest.test.ts tests/standalone-review-workflow.test.ts tests/review-manifest-contract.test.ts` — 6 passed, 0 failed, 28 assertions.
+- `spur workflow validate config/workflows/standalone-review.yaml --json` — `ok: true`, `valid: true`, composition findings empty.
+- Workflow E2E: real `workflow run` on a disposable Git repo reached `done` and registered `status: complete`, matching run/review identity and a `git:<sha1>` target digest.
+- `bun build scripts/standalone-review-manifest.ts --target bun --outdir /tmp/spur-standalone-review-build-2` — passed.
+
+Coverage: N/A for this focused workflow/plugin evidence; the integrated repository feature gate is
+deferred to the parent integration branch.
 
 ### Review
 
@@ -52,3 +76,7 @@ Inspect existing review-evidence capture, task verdict, dev-review and pr-review
 <!-- Links to design docs, ADRs, related tasks/features. -->
 
 ### History
+
+- 2026-12-22T08:48:29.363Z backlog → todo (system)
+- 2026-12-22T08:48:29.882Z todo → wip (system)
+
