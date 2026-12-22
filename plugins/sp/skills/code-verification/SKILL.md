@@ -511,8 +511,9 @@ re-audit is never misread as a successful `testing -> done` (dev-verify.md `--ne
 
 The source-oriented path: SECUA review of a task's diff without the full traceability verdict. Runs
 Step 3 (WBS target) or Step 3p (path target — a path target never derives scope from Step 3) plus
-Step 7, and returns a **review fragment** — no verdict artifact, no section write, no `done`
-gate (F92 0593 R1); the coordinator (`sp:super-reviewer`) merges fragments into `## Review`.
+Step 7, and returns a **review fragment**. The `standalone-review` workflow persists the surrounding
+`review-manifest/v1` artifact described by `/sp:dev-review`; the fragment itself remains report-only
+and does not write a verdict, task section, or `done` transition (F92 0593 R1).
 
 Flags: `--agent <inline|auto|name>` (execution surface — inline default, with named escalation triggers taking precedence), `--auto` (no confirmations), and `--focus <all|functional|security|efficiency|correctness|usability|architecture>` (review dimensions — **the single review `--focus` vocabulary is declared here (SSOT)**: `functional` routes to `sp:functional-review`, `architecture` to `sp:code-improvement` + SECUA-A, the SECUA lenses to Step 7; `dev-review.md`, `dev-operations.md` §2 and `flag-glossary.md#flag-focus` link here instead of restating a second list). Apply the [central contract](../spur-dev/references/cross-cutting.md#inline-default-execution-surface) before starting the review.
 

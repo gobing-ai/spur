@@ -1,0 +1,120 @@
+# Standalone multi-dimensional review with a durable, revision-bound manifest.
+#
+# The invoking /sp:dev-review coordinator resolves and freezes the selector, then starts this
+# workflow with `manifestScript`, `selector`, `targetsJson`, `targetPathsJson`, and `focus`. The model writes only a
+# normalized result artifact; the workflow owns identity capture, stale-input detection, and
+# durable registration. No task/feature corpus mutation is performed by this workflow.
+
+"$schema": "@gobing-ai/spur/schemas/state-machine-workflow.schema.json"
+kind: state-machine
+name: standalone-review
+version: "1"
+description: "Revision-bound standalone review with durable manifest evidence and fail-closed stale-input detection"
+iterationBound: 8
+initialState: prepare
+terminalStates: [done, failed]
+failureStates: [failed]
+vars:
+  selector: ""
+  targetsJson: "[]"
+  targetPathsJson: "[]"
+  focus: "all"
+  agent: "auto"
+  manifestScript: ""
+  __runId: ""
+  sourceRevision: ""
+  targetDigest: ""
+  manifestPath: ""
+  resultPath: ""
+
+states:
+  - id: prepare
+    description: "Freeze the selector, target paths, source revision, and target digest before review dispatch."
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            bun "$manifestScript" prepare --run-id "$__runId"
+            --selector "$selector" --focus "$focus" --targets-json "$targetsJson"
+            --target-paths-json "$targetPathsJson"
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-standalone-review-manifest.path
+          var: manifestPath
+      - kind: file.read.into-var
+        options:
+          path: .spur/run/${vars.__runId}-standalone-review-result.path
+          var: resultPath
+  - id: review
+    description: "Run the frozen review dimensions and write a normalized result artifact without corpus mutation."
+    onEnter:
+      - kind: agent.run
+        options:
+          agent: ${vars.agent}
+          role: reviewer
+          session: fresh
+          freshSession: true
+          input: >-
+            /sp:code-verification review Review the frozen standalone target set described by
+            ${vars.manifestPath} using the requested dimensions `${vars.focus}`; also run the
+            functional-review and code-improvement competencies directly, without invoking this
+            workflow again. Read the manifest before reviewing. Do not mutate task or feature
+            corpus files; triage remains a coordinator-only follow-up after this report-only run.
+            Write exactly one JSON result to ${vars.resultPath} with schemaVersion
+            `standalone-review-result/v1`, runId `${vars.__runId}`, targetDigest copied from the
+            manifest, status `complete`, normalized `findings` (each with severity, file, line,
+            finding, recommendation), `evidenceRefs`, and `checks`. Include no claims unsupported
+            by the frozen target set. The workflow rejects the result if source revision or target
+            digest changed during review.
+          answerFile: .spur/run/${vars.__runId}-standalone-review-answer.txt
+          expectFile: .spur/run/${vars.__runId}-standalone-review-result.json
+          inputs:
+            - path: .spur/run/reviews/${vars.__runId}.json
+              kind: artifact
+          timeoutMs: 1800000
+          requiresCapabilities:
+            processSpawn: available
+
+  - id: finalize
+    description: "Reject stale or malformed results; otherwise complete and durably register the manifest."
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            bun "$manifestScript" finalize --run-id "$__runId"
+            --result-path ".spur/run/$__runId-standalone-review-result.json"
+      - kind: run.artifact
+        options:
+          path: .spur/run/reviews/${vars.__runId}.json
+          artifactKind: standalone-review-manifest
+          requireExisting: true
+      - kind: run.artifact
+        options:
+          path: .spur/run/${vars.__runId}-standalone-review-result.json
+          artifactKind: standalone-review-result
+          requireExisting: false
+
+  - id: done
+    description: "Terminal — the standalone review manifest is complete, fresh, and durable."
+
+  - id: failed
+    description: "Terminal — review evidence is retained but incomplete or stale; no clean review is claimed."
+
+transitions:
+  - from: prepare
+    to: failed
+    terminalReason: failed-check
+    guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-standalone-review.status 2>/dev/null)" != prepared'}}
+  - from: prepare
+    to: review
+    guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-standalone-review.status 2>/dev/null)" = prepared'}}
+  - from: review
+    to: finalize
+    guard: {kind: always}
+  - from: finalize
+    to: done
+    guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-standalone-review.status 2>/dev/null)" = complete'}}
+  - from: finalize
+    to: failed
+    terminalReason: failed-check
+    guard: {kind: always}

@@ -1,0 +1,39 @@
+#!/usr/bin/env bun
+
+const argv = Bun.argv.slice(2);
+if (argv.includes('--version')) {
+    console.log('claude fixture 1.0.0');
+    process.exit(0);
+}
+const args = argv.join('\n');
+const reader = Bun.stdin.stream().getReader();
+const firstChunk = await reader.read();
+reader.releaseLock();
+const prompt = `${args}\n${firstChunk.value === undefined ? '' : new TextDecoder().decode(firstChunk.value)}`;
+const match = prompt.match(/absolute path:\s*(\/[^\s]+-standalone-review-result\.json)/);
+if (!match) {
+    console.error('fixture agent: result artifact path was not provided');
+    process.exit(2);
+}
+const resultPath = match[1];
+const runId = resultPath.split('/').pop()?.replace(/-standalone-review-result\.json$/, '');
+if (!runId) {
+    console.error('fixture agent: run id was not provided');
+    process.exit(2);
+}
+const runDir = resultPath.slice(0, resultPath.lastIndexOf('/'));
+const manifestPath = `${runDir}/reviews/${runId}.json`;
+const manifest = JSON.parse(await Bun.file(manifestPath).text());
+await Bun.write(
+    resultPath,
+    `${JSON.stringify({
+        schemaVersion: 'standalone-review-result/v1',
+        runId,
+        targetDigest: manifest.targetDigest,
+        status: 'complete',
+        findings: [],
+        evidenceRefs: [manifestPath],
+        checks: ['fixture-agent'],
+    })}\n`,
+);
+console.log('fixture review complete');
