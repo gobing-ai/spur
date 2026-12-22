@@ -8,7 +8,6 @@ import {
     type LucideIcon,
     Plug,
     Radio,
-    Search,
     Settings,
     Tag,
 } from 'lucide-react';
@@ -51,7 +50,6 @@ const BUILTIN: Record<string, { Icon: LucideIcon; label: string; emoji: readonly
     tasks: { Icon: CheckSquare, label: 'Tasks', emoji: ['📋'] },
     projects: { Icon: FolderGit2, label: 'Projects', emoji: ['📁'] },
     settings: { Icon: Settings, label: 'Settings', emoji: ['⚙️', '⚙'] },
-    search: { Icon: Search, label: 'Search', emoji: ['🔎'] },
 };
 
 /** The built-in entry for one id. */

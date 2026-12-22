@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { contract, searchContract, searchRequestSchema, searchStatusResponseSchema } from '../src';
+import { contract, searchContract, searchHitSchema, searchRequestSchema, searchStatusResponseSchema } from '../src';
 
 describe('searchContract (task 1285)', () => {
     test('schemas accept a full request and infer the documented DTO shape', () => {
@@ -47,6 +47,28 @@ describe('searchContract (task 1285)', () => {
             data: { rg: { available: false }, zg: { available: false, index: 'unknown' } },
         });
         expect(bare.data.zg.hint).toBeUndefined();
+    });
+
+    test('searchHitSchema accepts hits with and without optional context lines (A341)', () => {
+        const base = {
+            rank: 1,
+            path: 'docs/x.md',
+            startLine: 3,
+            endLine: 3,
+            snippet: 'alpha',
+            route: 'exact' as const,
+            matchedBy: ['exact'] as Array<'exact' | 'fuzzy'>,
+        };
+        expect(searchHitSchema.parse(base)).toEqual(base);
+        const withLines = {
+            ...base,
+            lines: [
+                { n: 2, text: 'before', match: false },
+                { n: 3, text: 'alpha', match: true },
+            ],
+        };
+        expect(searchHitSchema.parse(withLines)).toEqual(withLines);
+        expect(() => searchHitSchema.parse({ ...base, lines: [{ n: 0, text: 'x', match: true }] })).toThrow();
     });
 
     test('searchContract exposes search and searchStatus routes', () => {

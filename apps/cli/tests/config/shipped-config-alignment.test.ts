@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spurConfigSchema } from '@gobing-ai/spur-config';
 import { validateJsonSchema } from '@gobing-ai/ts-runtime';
@@ -108,4 +110,33 @@ describe('shipped config files match the latest config schema', () => {
             expect(gaps).toEqual([]);
         });
     }
+});
+
+describe('zg-index-refresh scheduler job (feature A341)', () => {
+    const example = load('config/config.example.yaml');
+    const jobs = (((example.bootstrap as JsonNode | undefined)?.scheduler as JsonNode | undefined)?.jobs ??
+        []) as Array<Record<string, unknown>>;
+    const job = jobs.find((entry) => entry.name === 'zg-index-refresh');
+
+    test('config/config.example.yaml ships the hourly guarded zg-index-refresh job', () => {
+        expect(job).toBeDefined();
+        expect(job?.cron).toBe('17 * * * *');
+        expect(typeof job?.timeoutMs).toBe('number');
+        expect(String(job?.command)).toContain('zg --index');
+    });
+
+    test('the guarded command exits 0 when zg and the index are absent', async () => {
+        const dir = await mkdtemp(join(tmpdir(), 'spur-zg-refresh-'));
+        try {
+            const child = Bun.spawn(['/bin/sh', '-c', String(job?.command ?? '')], {
+                cwd: dir,
+                env: { PATH: '/usr/bin:/bin' },
+                stdout: 'ignore',
+                stderr: 'ignore',
+            });
+            expect(await child.exited).toBe(0);
+        } finally {
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
 });

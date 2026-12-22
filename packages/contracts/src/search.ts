@@ -48,6 +48,15 @@ export const searchRequestSchema = z
 /** Inferred type for SearchRequest. */
 export type SearchRequest = z.infer<typeof searchRequestSchema>;
 
+/** One numbered source line around a hit; `match` marks the hit's own lines. */
+export const searchHitLineSchema = z.object({
+    n: z.number().int().min(1),
+    text: z.string(),
+    match: z.boolean(),
+});
+/** Inferred type for SearchHitLine. */
+export type SearchHitLine = z.infer<typeof searchHitLineSchema>;
+
 /** One ranked result row. */
 export const searchHitSchema = z.object({
     rank: z.number().int().min(1),
@@ -59,6 +68,8 @@ export const searchHitSchema = z.object({
     matchedBy: z.array(z.enum(['exact', 'fuzzy'])).min(1),
     heading: z.string().optional(),
     symbol: z.string().optional(),
+    /** Optional surrounding context lines (feature A341); additive, absent when unreadable. */
+    lines: z.array(searchHitLineSchema).optional(),
 });
 /** Inferred type for SearchHit. */
 export type SearchHit = z.infer<typeof searchHitSchema>;

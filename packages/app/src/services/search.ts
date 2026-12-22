@@ -8,7 +8,7 @@ import {
     type SearchStatus,
     searchRequestSchema,
 } from '@gobing-ai/spur-contracts';
-import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
+import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { buildZgArgs, parseZgQuery, parseZgStatus, ZgOutputError } from './search-zg';
 
 /**
@@ -105,6 +105,11 @@ const PROBE_TIMEOUT_MS = 5_000;
 
 const SNIPPET_MAX_CHARS = 300;
 
+/** Surrounding context lines kept on each side of a hit (feature A341). */
+export const CONTEXT_LINES = 3;
+/** Per-file read cap for fuzzy context assembly (feature A341). */
+export const CONTEXT_MAX_FILE_BYTES = 1024 * 1024;
+
 /** Default `-g` glob sets per scope: docs extensions, code (negated docs), or everything. */
 export function scopeGlobs(scope: SearchScope): string[] {
     if (scope === 'docs') return ['*.md', '*.mdx', '*.txt', '*.rst'];
@@ -172,11 +177,12 @@ export async function searchProject(
 
     if (mode === 'fuzzy') {
         const fuzzy = await runFuzzy(req, limit, globs, root, status, deps);
+        const fuzzyHits = fuzzy.hits === null ? null : await attachContext(root, fuzzy.hits);
         return {
             query: req.query,
             mode,
             scope,
-            groups: { exact: null, fuzzy: fuzzy.hits },
+            groups: { exact: null, fuzzy: fuzzyHits },
             skipped: fuzzy.skipped,
             status,
         };
@@ -207,16 +213,69 @@ export async function searchProject(
         runExact(req, limit, globs, root, deps),
         runFuzzy(req, limit, globs, root, status, deps),
     ]);
-    const fuzzyHits = fuzzy.hits ?? [];
-    markOverlaps(exactHits, fuzzyHits);
+    const fuzzyHits = fuzzy.hits === null ? null : await attachContext(root, fuzzy.hits);
+    markOverlaps(exactHits, fuzzyHits ?? []);
     return {
         query: req.query,
         mode,
         scope,
-        groups: { exact: exactHits, fuzzy: fuzzy.hits },
+        groups: { exact: exactHits, fuzzy: fuzzyHits },
         skipped: fuzzy.skipped,
         status,
     };
+}
+
+/**
+ * Fill surrounding context lines on fuzzy hits that lack them (feature A341).
+ * Reads only path-contained project files within the size cap; any failure leaves `lines`
+ * undefined for that hit and never fails the query.
+ */
+export async function attachContext(root: string, hits: SearchHit[]): Promise<SearchHit[]> {
+    const byPath = new Map<string, SearchHit[]>();
+    for (const hit of hits) {
+        if (hit.lines !== undefined) continue;
+        const group = byPath.get(hit.path);
+        if (group) group.push(hit);
+        else byPath.set(hit.path, [hit]);
+    }
+    if (byPath.size === 0) return hits;
+    const fileSystem = createNodeFileSystem(root);
+    const realPath = fileSystem.realPath;
+    if (!realPath) return hits;
+    let rootReal: string;
+    try {
+        rootReal = realPath(root);
+    } catch {
+        return hits;
+    }
+    const rootPrefix = rootReal.endsWith('/') ? rootReal : `${rootReal}/`;
+    for (const [path, group] of byPath) {
+        try {
+            const real = realPath(fileSystem.resolve(path));
+            if (!real.startsWith(rootPrefix)) continue;
+            const stat = await fileSystem.stat(real);
+            if (!stat?.isFile() || stat.size > CONTEXT_MAX_FILE_BYTES) continue;
+            const content = await fileSystem.readFile(real);
+            const raw = content.split('\n');
+            const lineCount = content.endsWith('\n') ? raw.length - 1 : raw.length;
+            for (const hit of group) {
+                const start = Math.max(1, hit.startLine - CONTEXT_LINES);
+                const end = Math.min(lineCount, hit.endLine + CONTEXT_LINES);
+                const lines: Array<{ n: number; text: string; match: boolean }> = [];
+                for (let n = start; n <= end; n++) {
+                    lines.push({
+                        n,
+                        text: raw[n - 1] ?? '',
+                        match: n >= hit.startLine && n <= hit.endLine,
+                    });
+                }
+                if (lines.length > 0) hit.lines = lines;
+            }
+        } catch {
+            // missing/unreadable/oversized/escaping path: leave lines absent for this path
+        }
+    }
+    return hits;
 }
 
 /** Same path and the exact line falls inside the fuzzy range → both report both routes. */
@@ -241,7 +300,7 @@ async function runExact(
     root: string,
     deps: SearchDeps,
 ): Promise<SearchHit[]> {
-    const args = ['--json', '--max-count', String(limit)];
+    const args = ['--json', '-C', String(CONTEXT_LINES), '--max-count', String(limit)];
     if (!req.regex) args.push('-F');
     for (const glob of globs) args.push('-g', glob);
     args.push('--', req.query, '.');
@@ -272,7 +331,10 @@ async function runExact(
         throw new SearchError('rg-failed', `ripgrep exited ${result.exitCode}: ${result.stderr.slice(0, 200).trim()}`);
     }
 
-    const hits: SearchHit[] = [];
+    // Collect every event first: after-context events follow the last match, and the limit cut
+    // must not stop context collection.
+    const byPath = new Map<string, Map<number, { text: string; match: boolean }>>();
+    const matches: Array<{ path: string; line: number; text: string }> = [];
     for (const line of result.stdout.split('\n')) {
         if (!line.startsWith('{')) continue;
         let event: {
@@ -284,23 +346,47 @@ async function runExact(
         } catch {
             throw new SearchError('rg-failed', `ripgrep produced malformed JSON event: ${line.slice(0, 200)}`);
         }
-        if (event.type !== 'match') continue;
+        if (event.type !== 'match' && event.type !== 'context') continue;
         if (!event.data?.path?.text || !event.data.line_number) {
-            throw new SearchError('rg-failed', `ripgrep produced malformed JSON match event: ${line.slice(0, 200)}`);
+            throw new SearchError(
+                'rg-failed',
+                `ripgrep produced malformed JSON ${event.type} event: ${line.slice(0, 200)}`,
+            );
         }
-        const startLine = event.data.line_number;
+        const path = event.data.path.text.replace(/^\.\//, '');
+        const lineNumber = event.data.line_number;
+        const text = (event.data.lines?.text ?? '').replace(/\n$/, '');
+        let pathLines = byPath.get(path);
+        if (!pathLines) {
+            pathLines = new Map();
+            byPath.set(path, pathLines);
+        }
+        pathLines.set(lineNumber, { text, match: event.type === 'match' });
+        if (event.type === 'match') matches.push({ path, line: lineNumber, text });
+    }
+    if (result.exitCode === 1) return [];
+    const hits: SearchHit[] = [];
+    for (const match of matches) {
+        if (hits.length >= limit) break;
+        const pathLines = byPath.get(match.path);
+        const lines = pathLines
+            ? [...pathLines.entries()]
+                  .filter(([n]) => n >= match.line - CONTEXT_LINES && n <= match.line + CONTEXT_LINES)
+                  .sort((a, b) => a[0] - b[0])
+                  .map(([n, entry]) => ({ n, text: entry.text, match: entry.match }))
+            : undefined;
         hits.push({
             rank: hits.length + 1,
-            path: event.data.path.text.replace(/^\.\//, ''),
-            startLine,
-            endLine: startLine,
-            snippet: (event.data.lines?.text ?? '').trim().slice(0, SNIPPET_MAX_CHARS),
+            path: match.path,
+            startLine: match.line,
+            endLine: match.line,
+            snippet: match.text.trim().slice(0, SNIPPET_MAX_CHARS),
             route: 'exact',
             matchedBy: ['exact'],
+            ...(lines && lines.length > 0 ? { lines } : {}),
         });
-        if (hits.length >= limit) break;
     }
-    return result.exitCode === 1 ? [] : hits;
+    return hits;
 }
 
 interface FuzzyRun {

@@ -66,6 +66,14 @@ bootstrap:
         # Server boot after an overnight stop still catches the 05:03 tick once (task 1616).
         misfireWindowMs: 43200000
 
+      # Hourly incremental refresh of an operator-built zg index (feature A341, ADR-147
+      # amendment). Guarded: exits 0 when zg is absent or `.zvec-grep/` does not exist, so
+      # Spur never builds a first index and an absent backend never fails the tick.
+      - name: zg-index-refresh
+        cron: "17 * * * *"
+        command: command -v zg >/dev/null 2>&1 && [ -d .zvec-grep ] || exit 0; zg --index
+        timeoutMs: 1800000
+
 # ── Spur app section (validated by spurConfigSchema in
 # @gobing-ai/spur-config) ──
 # Server runtime (port/host/openBrowser) is env-backed via PORT/HOST — not a

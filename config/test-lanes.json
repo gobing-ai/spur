@@ -183,6 +183,10 @@
                 "reason": "direct"
             },
             {
+                "path": "apps/cli/tests/config/shipped-config-alignment.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "apps/cli/tests/helpers.test.ts",
                 "reason": "direct"
             },

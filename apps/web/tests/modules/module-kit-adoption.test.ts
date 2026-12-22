@@ -21,7 +21,6 @@ const MIGRATED = [
     'projects/ProjectsShell.tsx',
     'settings/SettingsShell.tsx',
     'task-kanban/TasksShell.tsx',
-    'search/index.tsx',
     // 1427 (plans & designs unified into shared components/planning-docs/PlanningDocShell.tsx)
     '../components/planning-docs/PlanningDocShell.tsx',
     'features/FeaturesShell.tsx',

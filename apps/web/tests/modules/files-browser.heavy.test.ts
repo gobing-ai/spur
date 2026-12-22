@@ -164,6 +164,34 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 await click('[data-file-path="docs/archive.bin"]');
                 await wait('[aria-label="File preview"] [role="alert"]');
 
+                // A341: the Files Project-root magnifier opens the search dialog; a hit selects its preview.
+                await wait('[data-testid="files-search-button"]');
+                await click('[data-testid="files-search-button"]');
+                await wait('[data-testid="search-dialog"] #search-query');
+                await browser.waitFor(`document.activeElement?.id === 'search-query'`, {
+                    sessionId: page,
+                    label: 'search dialog initial focus',
+                });
+                await browser.send('Input.insertText', { text: 'value' }, page);
+                await browser.waitFor(`document.getElementById('search-query')?.value === 'value'`, {
+                    sessionId: page,
+                    label: 'search query input',
+                });
+                await click('[data-testid="search-dialog"] button[type="submit"]');
+                await wait('[data-testid="search-hit"]');
+                await click('[data-testid="search-hit"]');
+                await wait('[aria-label="File preview"] [data-testid="files-code-viewer"] .token.keyword');
+                expect(
+                    await browser.evaluate(
+                        `(() => ({
+                            dialogOpen: Boolean(document.querySelector('[data-testid="search-dialog"]')),
+                            path: document.querySelector('[aria-label="File preview"] h2')?.textContent ?? null,
+                            lines: Array.from(document.querySelectorAll('[aria-label="File preview"] [data-testid="files-line-numbers"] > div')).map((el) => el.textContent)
+                        }))()`,
+                        { sessionId: page },
+                    ),
+                ).toEqual({ dialogOpen: false, path: 'index.ts', lines: ['1'] });
+
                 await click('[aria-controls="files-tree-dock"]');
                 expect(
                     await browser.evaluate('document.querySelector("#files-tree-dock").hasAttribute("hidden")', {
