@@ -177,8 +177,13 @@ transition to `done`.
 
 > **Focused checks before a full gate.** For every changed workflow definition, run `spur workflow
 > validate <path> --json` after the final edit and check schema/template validity and composition
-> errors. Exercise the changed shell or agent-input fixture and the workflow action-budget test
-> before the repository suite. For new proof branches, exercise success and invalidation paths
+> errors. Exercise the changed shell or agent-input fixture before the repository suite. In Spur
+> source, when adding a canonical workflow, register its replay classification and model-query
+> budget, then run the existing `packages/app/tests/workflow/replay-matrix.test.ts` and
+> `packages/app/tests/workflow/run-cost-budget.test.ts` from the application workspace before
+> the full gate. For new native actions, run the matching action test and `bun run
+> script-contract-check` from the repository root to catch plugin placement drift. For new proof
+> branches, exercise success and invalidation paths
 > with focused coverage. In Spur's source repository, a test that adds subprocess use must pass
 > `spur self exec test-lanes-check` before the full gate; regenerate the manifest with the
 > repository-owned generator if the classification changed.

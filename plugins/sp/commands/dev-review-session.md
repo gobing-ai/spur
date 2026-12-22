@@ -18,8 +18,8 @@ it defers nothing: every actionable finding is fixed inline and no task is filed
 work time, operator wait, tool calls and tokens (total / non-cached) per stage, measured from the host transcript by
 `spur history timeline` — with durations in `M:SS` or `H:MM:SS` form and `n/a` only when that
 measurement is unavailable. The transcript resolves from `--transcript`, else
-`CLAUDE_CODE_SESSION_ID`, else `PI_SESSION_FILE` (the pi host sets it and no Claude session id); a
-pi `<skill name="…">` wrapper row is the operator's `/skill` invocation and opens a segment
+`CLAUDE_CODE_SESSION_ID`, then `PI_SESSION_FILE`, then `CODEX_SESSION_ID`, as resolved by
+`spur history timeline`. A pi `<skill name="…">` wrapper row is the operator's `/skill` invocation and opens a segment
 rendered `/<name> <args>` (or `/<name>` argument-less), never an injected body.
 
 ## Argument Flags
@@ -30,7 +30,7 @@ rendered `/<name> <args>` (or `/<name>` argument-less), never an injected body.
 | `--fix` `<none\|auto\|all>` | Remediation after the report. `none`: report-only. `auto`: bucket findings → apply pure-doc / 1–2-line fixes inline → file the remainder as one or more implement-ready tasks. `all`: fix every actionable finding inline, file no task. | none |
 | `--triage` | Alias of `--fix auto`; an explicit `--fix` wins when both are passed. | off |
 
-For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag-glossary.md).
+For shared semantics, see the `sp:spur-dev` skill’s `../skills/spur-dev/references/flag-glossary.md`.
 
 ## Usage
 

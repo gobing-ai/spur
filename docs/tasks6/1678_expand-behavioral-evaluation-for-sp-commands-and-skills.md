@@ -4,7 +4,7 @@ name: Expand behavioral evaluation for sp commands and skills
 status: done
 template: standard
 created_at: 2026-12-22T08:12:07.104Z
-updated_at: "2026-12-22T08:30:05.728Z"
+updated_at: "2026-12-22T17:22:27.932Z"
 feature_id: I34
 
 done_forced: "false"
@@ -74,6 +74,8 @@ Extend the existing keyword evaluator with optional requiredAll for conjunctions
 - Live Pi report `.spur/run/1678-live-pi.json`: 1/10 keyword PASS, 9/10 FAIL. Several final responses were source-only or UNVERIFIED text after host citation feedback; this does not prove the underlying discipline. The independent stale-receipt Pi sample passed. Host protections remained enabled.
 - Claude sample exited 3 (installed Claude Code 2.1.221 incompatible with selected model's minimum 2.1.280). No host update performed. The live probes used installed host skill adapters and do not certify every target or current source installation.
 - Reproduce with `bun run eval -- --fixtures --json` and `bun run eval -- --agent codex --json` / `--agent pi --json`. For a single safe probe, use `--scenario code-verification/stale-receipt`.
+
+Worktree cleanup preserved these original live and fixture reports and the standalone verification state in `.spur/memory/worktree-archives/plugin-enhancements-20261222/behavioral-evals-spur-state.tar.gz`. The paths above are archive member paths.
 
 ### Review
 

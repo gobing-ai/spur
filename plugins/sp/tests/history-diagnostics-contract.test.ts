@@ -94,6 +94,7 @@ describe('history diagnostics — live facade and provenance contract (1675)', (
         expect(devFind).toContain('Skill(skill="sp:history-anatomy", args="$ARGS_WITHOUT_LENS")');
         expect(devDaily).toMatch(/argument-hint:.*--all-projects/);
         expect(devReviewSession).toContain('no workflow launch, history import, task creation');
+        expect(devReviewSession).toContain('CODEX_SESSION_ID');
         expect(devRsi).toContain('Use the installed CLI');
         expect(improvementReview).toContain('The history producer remains sp:history-anatomy');
         expect(spurDoctor).toMatch(/Raw history records stay out\s+of scope/);

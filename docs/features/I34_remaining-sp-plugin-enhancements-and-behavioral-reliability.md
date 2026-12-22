@@ -6,7 +6,7 @@ status: active
 priority: P2
 tags: []
 created_at: "2026-12-22T08:09:59.613Z"
-updated_at: "2026-12-22T09:15:20.424Z"
+updated_at: "2026-12-22T17:22:23.551Z"
 ---
 
 # I34: Remaining sp plugin enhancements and behavioral reliability
@@ -65,7 +65,7 @@ Feature: Remaining sp plugin enhancements and behavioral reliability
 
 ## Notes
 
-Integrated implementation and verification completed on branch `sp/plugin-enhancements-integrated`, code commit `901b07c904`. Spur feature verification ran all 13 stages successfully on this tree (`run_f8f41c84-785d-4ec7-8205-39bc978074e0`). The full suite passed 15,461 tests, repository-wide tests passed 64, and heavy tests passed 186 with one skip and no failures. The feature verification receipt and log are retained in the integration worktree under `.spur/memory/evidence/` and `.spur/run/`. Plugin install smoke, all 40 command validation gates, CF runtime test and production CLI/server/Board builds passed. The named task 1678 has its own standalone PASS and is done. The other nine remain testing pending their individual lifecycle verification receipts; this feature-level receipt does not substitute for them. Live model evaluation was limited by host behavior (Claude requires a compatible installed version; Codex/Pi raw responses retain observed hook interference); Java build tools were unavailable. No gate was weakened to obtain these results.
+Integrated implementation and verification completed on branch `sp/plugin-enhancements-integrated`, code commit `901b07c904`. Spur feature verification ran all 13 stages successfully on this tree (`run_f8f41c84-785d-4ec7-8205-39bc978074e0`). The full suite passed 15,461 tests, repository-wide tests passed 64, and heavy tests passed 186 with one skip and no failures. The cleaned-up integration worktree’s original receipt and log are preserved inside `.spur/memory/worktree-archives/plugin-enhancements-20261222/simplify-portability-spur-state.tar.gz` at `.spur/memory/evidence/run_f8f41c84-785d-4ec7-8205-39bc978074e0-feature-verification.json` and `.spur/run/run_f8f41c84-785d-4ec7-8205-39bc978074e0-feature-verification.log`. The same archive directory contains the original branch bundle and per-worktree Spur state, including the behavioral evaluation reports. Plugin install smoke, all 40 command validation gates, CF runtime test and production CLI/server/Board builds passed. The named task 1678 has its own standalone PASS and is done. The other nine remain testing pending their individual lifecycle verification receipts; this feature-level receipt does not substitute for them. Live model evaluation was limited by host behavior (Claude requires a compatible installed version; Codex/Pi raw responses retain observed hook interference); Java build tools were unavailable. No gate was weakened to obtain these results.
 
 ## History
 
