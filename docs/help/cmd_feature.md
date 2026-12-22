@@ -191,6 +191,7 @@ spur feature move [options] <id>
 | Flag | Description |
 |---|---|
 | `--parent <id>` | New parent feature ID (omit to move to a top-level group) |
+| `--expected-digest <sha256>` | Reject the move when the dry-run source digest is stale |
 | `--dry-run` | Show the old→new ID map + affected tasks without writing |
 | `--folder <path>` | Custom features folder |
 | `--json` | Output machine-readable JSON |
@@ -198,7 +199,8 @@ spur feature move [options] <id>
 Cascade-rename (DD-14): re-IDs the node + all descendants (ID encodes position), renames
 their files, rewrites each `id` frontmatter + appends a move History line, and updates
 every task `feature_id` edge. Validates the full old→new plan first (collision / ≤9 /
-not-into-own-subtree); applies atomically with best-effort rollback.
+not-into-own-subtree); applies atomically with best-effort rollback. `--expected-digest`
+rejects a plan whose feature/task inputs changed since the dry-run.
 
 ### Example
 

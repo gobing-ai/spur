@@ -65,6 +65,19 @@ Do **not** fire independent dry-runs that all claim the same next id. Walk rows 
 
 Plan `spur feature refresh --all` + `spur feature check --json` after apply.
 
+**Plan identity and stale-input guard**
+
+The dry-run report is the only apply plan. Persist the complete JSON result, including its
+`sourceDigest`, the selected mapping rows, and every affected task edge. Before apply, repeat the
+same ordered dry-run against the current tree and compare the digest and mapping byte for byte. If
+either changed, stop with `STALE_PLAN` and require a new dry-run. Pass the current plan digest to
+each apply call as `--expected-digest <sourceDigest>`: the first call uses the dry-run digest and
+each later call uses the prior response's `nextSourceDigest`. The existing `spur feature move`
+service rejects a stale digest before writing and rolls back a failed individual cascade. The
+multi-row batch is still sequential, not one atomic transaction: record each successful response
+and stop/re-plan after a partial apply. Never apply a subset of a stale plan or recompute an ID from
+the current tree after confirmation.
+
 **Root docs/\*.md references (high-confidence only)**
 
 Scan only `docs/*.md` (docs root, not nested folders). For single-letter feature ids, **do not** use bare `\\bX\\b`. Prefer:
@@ -90,7 +103,7 @@ Forbidden: raw Write/Edit of feature or task corpus to change IDs. Required: har
 Apply rows **in the same order** as the dry-run plan:
 
 ```bash
-spur feature move <old_id> --parent <new_parent> --json
+spur feature move <old_id> --parent <new_parent> --expected-digest <currentSourceDigest> --json
 ```
 
 After all moves (or per wave):
@@ -114,7 +127,8 @@ spur task update <wbs> --feature <new_id> --json
 
 **Report**
 
-Emit applied mapping, CLI exit codes, check summary, docs files touched, residual skips, free-digit preflight result.
+Emit the plan digest, applied mapping, CLI exit codes, check summary, docs files touched, residual
+skips, free-digit preflight result, and the exact reason for any `STALE_PLAN` rejection.
 
 **merge-into (v1)**
 

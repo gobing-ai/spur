@@ -119,4 +119,41 @@ describe('spur feature CLI', () => {
         });
         expect(exitCode).toBe(1);
     });
+
+    test('move rejects a stale dry-run digest before writing', async () => {
+        const aOut = createCapturedOutput();
+        await main(['feature', 'create', 'MV4 Source'], { cwd, output: aOut });
+        const sourceId = createdId(aOut);
+        const tOut = createCapturedOutput();
+        await main(['feature', 'create', 'MV4 Target'], { cwd, output: tOut });
+        const targetId = createdId(tOut);
+        const dryOut = createCapturedOutput();
+        await main(['feature', 'move', sourceId, '--parent', targetId, '--dry-run', '--json'], { cwd, output: dryOut });
+        const digest = JSON.parse(lastMessage(dryOut)).sourceDigest;
+        await main(['feature', 'create', 'MV4 Drift'], { cwd, output: createCapturedOutput() });
+        const output = createCapturedOutput();
+        const exitCode = await main(
+            ['feature', 'move', sourceId, '--parent', targetId, '--expected-digest', digest, '--json'],
+            { cwd, output },
+        );
+        expect(exitCode).toBe(1);
+        expect(output.errors.at(-1)).toContain('Stale feature move plan');
+
+        const currentDry = createCapturedOutput();
+        await main(['feature', 'move', sourceId, '--parent', targetId, '--dry-run', '--json'], {
+            cwd,
+            output: currentDry,
+        });
+        const currentDigest = JSON.parse(lastMessage(currentDry)).sourceDigest;
+        const applied = createCapturedOutput();
+        expect(
+            await main(
+                ['feature', 'move', sourceId, '--parent', targetId, '--expected-digest', currentDigest, '--json'],
+                { cwd, output: applied },
+            ),
+        ).toBe(0);
+        const appliedResult = JSON.parse(lastMessage(applied));
+        expect(appliedResult.sourceDigest).toBe(currentDigest);
+        expect(appliedResult.nextSourceDigest).not.toBe(currentDigest);
+    });
 });

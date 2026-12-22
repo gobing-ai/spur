@@ -78,7 +78,7 @@ spur feature advance F7 --json           # { id, status, hops: [{from, to}, ...]
 ## spur feature move
 
 ```bash
-spur feature move <id> [--parent <id>] [--dry-run] [--folder <path>] [--json]
+spur feature move <id> [--parent <id>] [--expected-digest <sha256>] [--dry-run] [--folder <path>] [--json]
 ```
 
 Cascade-rename: re-IDs the node and all descendants (ID encodes position), renames files,

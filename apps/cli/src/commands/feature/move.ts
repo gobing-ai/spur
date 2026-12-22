@@ -12,6 +12,7 @@ export function registerFeatureMoveCommand(feature: Command, context: CliContext
         .summary('Move a feature to a new parent — cascade rename of the subtree (DD-14).')
         .argument('<id>', 'Feature ID to move')
         .option('--parent <id>', 'New parent feature ID (omit to move to a top-level group)')
+        .option('--expected-digest <sha256>', 'Reject the move when the dry-run source digest is stale')
         .option(...SHARED_OPTIONS.dryRunFeatureMap)
         .option(...SHARED_OPTIONS.folderFeatures)
         .option(...SHARED_OPTIONS.json)
@@ -19,7 +20,10 @@ export function registerFeatureMoveCommand(feature: Command, context: CliContext
         .action(async (id, options) => {
             const svc = await makeService(context, options.folder);
             try {
-                const result = await svc.move(id, options.parent ?? null, { dryRun: options.dryRun === true });
+                const result = await svc.move(id, options.parent ?? null, {
+                    dryRun: options.dryRun === true,
+                    expectedDigest: options.expectedDigest,
+                });
                 if (options.json) {
                     context.output.write(toEnvelopeJson(result, { enveloped: options.jsonEnvelope }));
                 } else if (result.dryRun) {

@@ -1056,8 +1056,15 @@ export class FeatureService {
     async move(
         id: string,
         newParentId?: string | null,
-        opts?: { dryRun?: boolean },
-    ): Promise<{ movedCount: number; mapping: Record<string, string>; tasksUpdated: string[]; dryRun: boolean }> {
+        opts?: { dryRun?: boolean; expectedDigest?: string },
+    ): Promise<{
+        movedCount: number;
+        mapping: Record<string, string>;
+        tasksUpdated: string[];
+        dryRun: boolean;
+        sourceDigest: string;
+        nextSourceDigest: string;
+    }> {
         if (!this.isValidId(id)) throw new Error(`Invalid feature id: ${id}`);
         const parent = newParentId ?? null;
         if (parent !== null && !this.isValidId(parent)) throw new Error(`Invalid parent id: ${parent}`);
@@ -1075,6 +1082,12 @@ export class FeatureService {
             const all = await this.list();
             const byId = new Map(all.map((f) => [f.id, f]));
             if (!byId.has(id)) throw new Error(`Feature ${id} not found`);
+            const sourceDigest = await this.moveSourceDigest();
+            if (opts?.expectedDigest !== undefined && opts.expectedDigest !== sourceDigest) {
+                throw new Error(
+                    `Stale feature move plan: expected source digest ${opts.expectedDigest}, current digest ${sourceDigest}`,
+                );
+            }
 
             const newRootId = await this.allocateId(parent); // next free digit/letter, ≤9 enforced
             const subtree = all.filter((f) => f.id === id || f.id.startsWith(id)).map((f) => f.id);
@@ -1100,10 +1113,13 @@ export class FeatureService {
                     mapping,
                     tasksUpdated: affectedTasks.map((t) => t.wbs),
                     dryRun: true,
+                    sourceDigest,
+                    nextSourceDigest: sourceDigest,
                 };
             }
 
-            return await this.applyMove(all, movedSet, mapping, affectedTasks, subtree.length);
+            const applied = await this.applyMove(all, movedSet, mapping, affectedTasks, subtree.length, sourceDigest);
+            return { ...applied, nextSourceDigest: await this.moveSourceDigest() };
         } finally {
             lock.release();
         }
@@ -1116,7 +1132,14 @@ export class FeatureService {
         mapping: Record<string, string>,
         affectedTasks: Array<{ wbs: string; path: string; featureId: string }>,
         movedCount: number,
-    ): Promise<{ movedCount: number; mapping: Record<string, string>; tasksUpdated: string[]; dryRun: boolean }> {
+        sourceDigest: string,
+    ): Promise<{
+        movedCount: number;
+        mapping: Record<string, string>;
+        tasksUpdated: string[];
+        dryRun: boolean;
+        sourceDigest: string;
+    }> {
         const now = new Date().toISOString();
         const created: string[] = [];
         const removed: Array<{ path: string; content: string }> = [];
@@ -1180,7 +1203,17 @@ export class FeatureService {
             );
         }
 
-        return { movedCount, mapping, tasksUpdated: affectedTasks.map((t) => t.wbs), dryRun: false };
+        return { movedCount, mapping, tasksUpdated: affectedTasks.map((t) => t.wbs), dryRun: false, sourceDigest };
+    }
+
+    /** Digest every feature and task input that can change a move allocation or edge rewrite. */
+    private async moveSourceDigest(): Promise<string> {
+        const snapshot = await this.planningSnapshot();
+        const material = [
+            ...snapshot.features.map((feature) => `${feature.id}\n${feature.raw}`).sort((a, b) => a.localeCompare(b)),
+            ...snapshot.tasks.map((task) => `${task.wbs}\n${task.raw}`).sort((a, b) => a.localeCompare(b)),
+        ].join('\n---\n');
+        return createHash('sha256').update(material, 'utf8').digest('hex');
     }
 
     /** Find tasks whose `feature_id` is in the given set (all registered task folders). */
