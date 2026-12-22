@@ -2,13 +2,24 @@ import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import type { ActionRunContext } from '@gobing-ai/ts-dual-workflow-engine';
+import { StandaloneReviewActionRunner } from '../../../packages/app/src/workflow/actions/standalone-review';
 
-const SCRIPT = join(import.meta.dir, '..', 'scripts', 'standalone-review-manifest.ts');
 let cwd = '';
 let outside = '';
 
-function run(args: string[]) {
-    return Bun.spawnSync([process.execPath, SCRIPT, ...args], { cwd, stdout: 'pipe', stderr: 'pipe' });
+async function run(args: string[]) {
+    const vars: Record<string, string> = {};
+    for (let i = 3; i < args.length; i += 2) {
+        const key = args[i]?.slice(2).replace(/-([a-z])/g, (_, letter: string) => letter.toUpperCase());
+        if (key) vars[key] = args[i + 1] ?? '';
+    }
+    const result = await new StandaloneReviewActionRunner().execute({ operation: args[0] }, {
+        workdir: cwd,
+        runId: args[2],
+        vars,
+    } as ActionRunContext);
+    return { exitCode: result.ok ? 0 : 1 };
 }
 
 function git(args: string[]) {
@@ -34,19 +45,21 @@ afterEach(() => {
 
 test('standalone review manifest captures and rejects target drift', async () => {
     expect(
-        run([
-            'prepare',
-            '--run-id',
-            'review-1',
-            '--selector',
-            '--scope review-target.md',
-            '--focus',
-            'all',
-            '--targets-json',
-            '["review-target.md"]',
-            '--target-paths-json',
-            '["review-target.md"]',
-        ]).exitCode,
+        (
+            await run([
+                'prepare',
+                '--run-id',
+                'review-1',
+                '--selector',
+                '--scope review-target.md',
+                '--focus',
+                'all',
+                '--targets-json',
+                '["review-target.md"]',
+                '--target-paths-json',
+                '["review-target.md"]',
+            ])
+        ).exitCode,
     ).toBe(0);
     const manifestPath = join(cwd, '.spur', 'run', 'reviews', 'review-1.json');
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
@@ -66,32 +79,48 @@ test('standalone review manifest captures and rejects target drift', async () =>
         }),
     );
     expect(
-        run(['finalize', '--run-id', 'review-1', '--result-path', '.spur/run/review-1-standalone-review-result.json'])
-            .exitCode,
+        (
+            await run([
+                'finalize',
+                '--run-id',
+                'review-1',
+                '--result-path',
+                '.spur/run/review-1-standalone-review-result.json',
+            ])
+        ).exitCode,
     ).toBe(0);
     expect(JSON.parse(readFileSync(manifestPath, 'utf8')).status).toBe('complete');
 
     writeFileSync(join(cwd, 'review-target.md'), 'changed\n');
     expect(
-        run(['finalize', '--run-id', 'review-1', '--result-path', '.spur/run/review-1-standalone-review-result.json'])
-            .exitCode,
+        (
+            await run([
+                'finalize',
+                '--run-id',
+                'review-1',
+                '--result-path',
+                '.spur/run/review-1-standalone-review-result.json',
+            ])
+        ).exitCode,
     ).toBe(0);
     const stale = JSON.parse(readFileSync(manifestPath, 'utf8')) as { status: string; reason: string };
     expect(stale.status).toBe('stale');
     expect(stale.reason).toContain('target digest');
 });
 
-test('standalone review manifest fails closed for traversal targets', () => {
+test('standalone review manifest fails closed for traversal targets', async () => {
     expect(
-        run([
-            'prepare',
-            '--run-id',
-            'review-2',
-            '--targets-json',
-            '["../outside"]',
-            '--target-paths-json',
-            '["../outside"]',
-        ]).exitCode,
+        (
+            await run([
+                'prepare',
+                '--run-id',
+                'review-2',
+                '--targets-json',
+                '["../outside"]',
+                '--target-paths-json',
+                '["../outside"]',
+            ])
+        ).exitCode,
     ).toBe(0);
     const manifest = JSON.parse(readFileSync(join(cwd, '.spur', 'run', 'reviews', 'review-2.json'), 'utf8')) as {
         status: string;
@@ -101,20 +130,22 @@ test('standalone review manifest fails closed for traversal targets', () => {
     expect(manifest.reason).toContain('root-relative');
 });
 
-test('standalone review manifest rejects symlink-resolved targets outside the workspace', () => {
+test('standalone review manifest rejects symlink-resolved targets outside the workspace', async () => {
     outside = mkdtempSync(join(tmpdir(), 'spur-standalone-review-outside-'));
     writeFileSync(join(outside, 'outside.md'), 'outside\n');
     symlinkSync(outside, join(cwd, 'linked'), 'dir');
     expect(
-        run([
-            'prepare',
-            '--run-id',
-            'review-3',
-            '--targets-json',
-            '["linked/outside.md"]',
-            '--target-paths-json',
-            '["linked/outside.md"]',
-        ]).exitCode,
+        (
+            await run([
+                'prepare',
+                '--run-id',
+                'review-3',
+                '--targets-json',
+                '["linked/outside.md"]',
+                '--target-paths-json',
+                '["linked/outside.md"]',
+            ])
+        ).exitCode,
     ).toBe(0);
     const manifest = JSON.parse(readFileSync(join(cwd, '.spur', 'run', 'reviews', 'review-3.json'), 'utf8')) as {
         status: string;

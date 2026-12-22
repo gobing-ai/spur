@@ -8,7 +8,6 @@ import { main } from '../../../apps/cli/src/index';
 
 const REPO_ROOT = join(import.meta.dir, '..', '..', '..');
 const WORKFLOW = join(REPO_ROOT, 'config', 'workflows', 'standalone-review.yaml');
-const MANIFEST_SCRIPT = join(REPO_ROOT, 'plugins', 'sp', 'scripts', 'standalone-review-manifest.ts');
 const FIXTURE_BIN = join(import.meta.dir, 'fixtures', 'standalone-review-fake-bin');
 
 function git(cwd: string, args: string[]): void {
@@ -71,7 +70,6 @@ test('standalone-review workflow completes and registers its manifest on a dispo
             targetPathsJson: '["review-target.md"]',
             focus: 'all',
             agent: 'standalone-fixture',
-            manifestScript: MANIFEST_SCRIPT,
         });
         const messages: string[] = [];
         const errors: string[] = [];

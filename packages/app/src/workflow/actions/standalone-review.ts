@@ -1,38 +1,11 @@
-#!/usr/bin/env bun
-
-/**
- * Workflow-owned standalone-review manifest capture/finalization.
- *
- * This is intentionally a plugin script rather than a public `spur` verb: the workflow already
- * owns the lifecycle, while this adapter owns only safe path validation, working-file digests and
- * atomic manifest writes. It uses argv arrays for Git so target paths never become shell code.
- */
-
 import { spawnSync } from 'node:child_process';
 import { lstatSync, mkdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve, sep } from 'node:path';
+import type { ActionResult, ActionRunContext, ActionRunner } from '@gobing-ai/ts-dual-workflow-engine';
 
 type JsonObject = Record<string, unknown>;
 
-const usage = 'usage: standalone-review-manifest.ts <prepare|finalize> --run-id <id> [options]';
-
-function argsMap(argv: string[]): Map<string, string> {
-    const out = new Map<string, string>();
-    for (let i = 0; i < argv.length; i++) {
-        const key = argv[i];
-        if (!key?.startsWith('--')) continue;
-        const value = argv[i + 1];
-        // `--selector` intentionally accepts selector syntax such as `--scope path`; do not
-        // mistake that value for another option. Required options validate their own values.
-        if (value === undefined) throw new Error(`missing value for ${key}`);
-        out.set(key, value);
-        i++;
-    }
-    return out;
-}
-
-function required(options: Map<string, string>, key: string): string {
-    const value = options.get(key);
+function required(value: string | undefined, key: string): string {
     if (value === undefined || value.trim() === '') throw new Error(`${key} is required`);
     return value;
 }
@@ -42,9 +15,9 @@ function safeRunId(raw: string): string {
     return raw;
 }
 
-function runGit(args: string[], input?: string): string {
+function runGit(workdir: string, args: string[], input?: string): string {
     const result = spawnSync('git', args, {
-        cwd: process.cwd(),
+        cwd: workdir,
         input,
         encoding: 'utf8',
         timeout: 30_000,
@@ -72,12 +45,12 @@ function parseStringArray(raw: string, name: string, nonEmpty = true): string[] 
     return [...new Set(value as string[])];
 }
 
-function validateTargetPath(raw: string): string {
+function validateTargetPath(workdir: string, raw: string): string {
     const normalized = raw.replaceAll('\\', '/');
     if (normalized.includes('\0') || normalized.includes('\n') || normalized.includes('\r')) {
         throw new Error(`target path contains a line delimiter: ${raw}`);
     }
-    const root = resolve(process.cwd());
+    const root = resolve(workdir);
     const absolute = resolve(root, normalized);
     const rel = relative(root, absolute).split(sep).join('/');
     if (rel === '' || rel === '..' || rel.startsWith('../') || rel.startsWith('/') || rel !== normalized) {
@@ -103,27 +76,30 @@ function validateTargetPath(raw: string): string {
     if (realRel === '' || realRel === '..' || realRel.startsWith('../') || realRel.startsWith('/')) {
         throw new Error(`target path resolves outside the workspace: ${raw}`);
     }
-    const tracked = runGit(['ls-files', '--error-unmatch', '--', rel]);
+    const tracked = runGit(workdir, ['ls-files', '--error-unmatch', '--', rel]);
     if (tracked !== rel) throw new Error(`target path is not tracked: ${raw}`);
     return rel;
 }
 
-function targetDigest(paths: string[]): string {
+function targetDigest(workdir: string, paths: string[]): string {
     const normalized = [...new Set(paths)].sort((a, b) => a.localeCompare(b));
     const records = normalized.map((path) => {
-        const safePath = validateTargetPath(path);
-        const stat = lstatSync(resolve(process.cwd(), safePath));
+        const safePath = validateTargetPath(workdir, path);
+        const stat = lstatSync(resolve(workdir, safePath));
         const mode = (stat.mode & 0o111) !== 0 ? 'executable' : 'regular';
-        const hash = runGit(['hash-object', '--', safePath]);
+        const hash = runGit(workdir, ['hash-object', '--', safePath]);
         return `${safePath}\t${mode}\t${hash}`;
     });
     if (records.length === 0) throw new Error('target digest is empty');
-    return `git:${runGit(['hash-object', '--stdin'], `${records.join('\n')}\n`)}`;
+    return `git:${runGit(workdir, ['hash-object', '--stdin'], `${records.join('\n')}\n`)}`;
 }
 
-function runPaths(runId: string): { dir: string; manifest: string; status: string; result: string; paths: string } {
+function runPaths(
+    workdir: string,
+    runId: string,
+): { dir: string; manifest: string; status: string; result: string; paths: string } {
     safeRunId(runId);
-    const dir = join(process.cwd(), '.spur', 'run');
+    const dir = join(workdir, '.spur', 'run');
     return {
         dir,
         manifest: join(dir, 'reviews', `${runId}.json`),
@@ -149,19 +125,18 @@ function failManifest(paths: ReturnType<typeof runPaths>, manifest: JsonObject, 
     writeStatus(paths.status, 'incomplete');
 }
 
-function prepare(options: Map<string, string>): void {
-    const runId = safeRunId(required(options, '--run-id'));
-    const paths = runPaths(runId);
+async function prepare(workdir: string, runId: string, vars: Record<string, string>): Promise<void> {
+    const paths = runPaths(workdir, runId);
     mkdirSync(join(paths.dir, 'reviews'), { recursive: true });
-    const selector = options.get('--selector') ?? '';
-    const focus = options.get('--focus') ?? 'all';
+    const selector = vars.selector ?? '';
+    const focus = vars.focus ?? 'all';
     const manifest: JsonObject = {
         schemaVersion: 'review-manifest/v1',
         reviewId: runId,
         runId,
         sourceRevision: (() => {
             try {
-                return runGit(['rev-parse', 'HEAD']);
+                return runGit(workdir, ['rev-parse', 'HEAD']);
             } catch {
                 return 'unavailable';
             }
@@ -178,33 +153,26 @@ function prepare(options: Map<string, string>): void {
     writeFileSync(join(paths.dir, `${runId}-standalone-review-result.path`), `${paths.result}\n`);
 
     try {
-        const targets = parseStringArray(required(options, '--targets-json'), 'targetsJson');
-        const targetPaths = parseStringArray(required(options, '--target-paths-json'), 'targetPathsJson');
-        const normalizedPaths = [...new Set(targetPaths.map(validateTargetPath))].sort((a, b) => a.localeCompare(b));
-        const digest = targetDigest(normalizedPaths);
+        const targets = parseStringArray(required(vars.targetsJson, 'targetsJson'), 'targetsJson');
+        const targetPaths = parseStringArray(required(vars.targetPathsJson, 'targetPathsJson'), 'targetPathsJson');
+        const normalizedPaths = [...new Set(targetPaths.map((path) => validateTargetPath(workdir, path)))].sort(
+            (a, b) => a.localeCompare(b),
+        );
+        const digest = targetDigest(workdir, normalizedPaths);
         writeJson(paths.manifest, { ...manifest, targets, targetPaths: normalizedPaths, targetDigest: digest });
-        Bun.write(paths.paths, `${normalizedPaths.join('\n')}\n`);
+        await Bun.write(paths.paths, `${normalizedPaths.join('\n')}\n`);
         writeStatus(paths.status, 'prepared');
     } catch (error) {
         failManifest(paths, manifest, String(error instanceof Error ? error.message : error));
     }
 }
 
-async function main(): Promise<void> {
-    const operation = process.argv[2];
-    const options = argsMap(process.argv.slice(3));
-    if (operation === 'prepare') prepare(options);
-    else if (operation === 'finalize') await finalizeAsync(options);
-    else throw new Error(usage);
-}
-
-async function finalizeAsync(options: Map<string, string>): Promise<void> {
-    const runId = safeRunId(required(options, '--run-id'));
-    const paths = runPaths(runId);
+async function finalize(workdir: string, runId: string): Promise<void> {
+    const paths = runPaths(workdir, runId);
     const raw = Bun.file(paths.manifest);
     if (!(await raw.exists())) throw new Error(`review manifest is missing: ${paths.manifest}`);
     const manifest = JSON.parse(await raw.text()) as JsonObject;
-    const resultPath = options.get('--result-path') ?? paths.result;
+    const resultPath = paths.result;
     let status = 'complete';
     let reason = '';
     const manifestPaths = manifest.targetPaths;
@@ -223,8 +191,8 @@ async function finalizeAsync(options: Map<string, string>): Promise<void> {
             const frozen = (await Bun.file(paths.paths).text()).split(/\r?\n/).filter(Boolean);
             const declared = [...new Set(manifestPaths as string[])].sort((a, b) => a.localeCompare(b));
             const actual = [...new Set(frozen)].sort((a, b) => a.localeCompare(b));
-            const currentDigest = targetDigest(actual);
-            const currentRevision = runGit(['rev-parse', 'HEAD']);
+            const currentDigest = targetDigest(workdir, actual);
+            const currentRevision = runGit(workdir, ['rev-parse', 'HEAD']);
             if (
                 JSON.stringify(declared) !== JSON.stringify(actual) ||
                 manifest.sourceRevision !== currentRevision ||
@@ -273,11 +241,22 @@ async function finalizeAsync(options: Map<string, string>): Promise<void> {
     writeStatus(paths.status, status);
 }
 
-if (import.meta.main) {
-    try {
-        await main();
-    } catch (error) {
-        console.error(error instanceof Error ? error.message : String(error));
-        process.exitCode = 1;
+export class StandaloneReviewActionRunner implements ActionRunner {
+    readonly kind = 'standalone-review';
+
+    async execute(options: Record<string, unknown>, context: ActionRunContext): Promise<ActionResult> {
+        const workdir = context.workdir ?? process.cwd();
+        try {
+            if (options.operation === 'prepare') {
+                await prepare(workdir, context.runId, (context.vars ?? {}) as Record<string, string>);
+            } else if (options.operation === 'finalize') {
+                await finalize(workdir, context.runId);
+            } else {
+                return { ok: false, error: 'Unknown standalone-review operation' };
+            }
+            return { ok: true };
+        } catch (error) {
+            return { ok: false, error: error instanceof Error ? error.message : String(error) };
+        }
     }
 }

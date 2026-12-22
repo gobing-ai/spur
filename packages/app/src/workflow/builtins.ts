@@ -47,6 +47,7 @@ import { RuleCheckActionRunner } from './actions/rule-check';
 import { RunArtifactActionRunner } from './actions/run-artifact';
 import { StreamingShellActionRunner } from './actions/shell';
 import { StandaloneGateActionRunner } from './actions/standalone-gate';
+import { StandaloneReviewActionRunner } from './actions/standalone-review';
 import type { DecisionEvaluator } from './decision-hitl-responder';
 import { enqueueExternalJobPoll } from './external-job-settle';
 import { ExternalJobStore } from './external-job-store';
@@ -219,6 +220,7 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
         }),
         'builtin',
     );
+    host.registerAction(new StandaloneReviewActionRunner(), 'builtin');
     host.registerAction(new FixghaPipelineActionRunner(options.processExecutor), 'builtin');
     host.registerAction(new RuleCheckActionRunner(options.ruleService), 'builtin');
     host.registerAction(new FileExistsActionRunner(fileSystem), 'builtin');

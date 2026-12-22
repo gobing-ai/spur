@@ -668,20 +668,20 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
 - **Inputs:** `<file>` (optional positional, e.g. `CHANGELOG.md`; default: stdout), `--since <ref>` (default: last tag), `--until <ref>` (default: `HEAD`), `--version <ver>` (default: auto-detect from latest tag).
 - **Backing:** `inline` — git log + conventional-commit grouping.
 - **Behavior:**
-  1. **Gather the frozen range.** Set `SINCE` and `UNTIL` using safe shell quoting for the literal ref arguments. Insert the shared `SECRET_RE` assignment from [gitmsg §9](#9-gitmsg) immediately before the `SINCE` assignment; this prevents historical credential-like subjects from entering the model context. Run this block once:
+  1. **Gather the frozen range.** Set `CHANGELOG_FROM` and `UNTIL` using safe shell quoting for the literal ref arguments. Insert the shared `SECRET_RE` assignment from [gitmsg §9](#9-gitmsg) immediately before the `CHANGELOG_FROM` assignment; this prevents historical credential-like subjects from entering the model context. Run this block once:
 
      ```bash
      bash <<'EOF'
-     SINCE='' UNTIL='HEAD'
+     CHANGELOG_FROM='' UNTIL='HEAD'
      : "${SECRET_RE:?Copy the Gitmsg SECRET_RE assignment before running}"
      set -o pipefail
      until_sha=$(git rev-parse --verify --end-of-options "$UNTIL^{commit}") || exit 1
-     if [ -z "$SINCE" ]; then
-       SINCE=$(git describe --tags --abbrev=0 "$until_sha" 2>/dev/null || :)
+     if [ -z "$CHANGELOG_FROM" ]; then
+       CHANGELOG_FROM=$(git describe --tags --abbrev=0 "$until_sha" 2>/dev/null || :)
      fi
      range="$until_sha"
-     if [ -n "$SINCE" ]; then
-       since_sha=$(git rev-parse --verify --end-of-options "$SINCE^{commit}") || exit 1
+     if [ -n "$CHANGELOG_FROM" ]; then
+       since_sha=$(git rev-parse --verify --end-of-options "$CHANGELOG_FROM^{commit}") || exit 1
        range="$since_sha..$until_sha"
      fi
      git log --format='%H%x09%s' "$range" -- | while IFS=$'\t' read -r hash subject; do

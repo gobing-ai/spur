@@ -1,7 +1,7 @@
 # Standalone multi-dimensional review with a durable, revision-bound manifest.
 #
 # The invoking /sp:dev-review coordinator resolves and freezes the selector, then starts this
-# workflow with `manifestScript`, `selector`, `targetsJson`, `targetPathsJson`, and `focus`. The model writes only a
+# workflow with `selector`, `targetsJson`, `targetPathsJson`, and `focus`. The model writes only a
 # normalized result artifact; the workflow owns identity capture, stale-input detection, and
 # durable registration. No task/feature corpus mutation is performed by this workflow.
 
@@ -20,7 +20,6 @@ vars:
   targetPathsJson: "[]"
   focus: "all"
   agent: "auto"
-  manifestScript: ""
   __runId: ""
   sourceRevision: ""
   targetDigest: ""
@@ -31,12 +30,9 @@ states:
   - id: prepare
     description: "Freeze the selector, target paths, source revision, and target digest before review dispatch."
     onEnter:
-      - kind: shell
+      - kind: standalone-review
         options:
-          command: >-
-            bun "$manifestScript" prepare --run-id "$__runId"
-            --selector "$selector" --focus "$focus" --targets-json "$targetsJson"
-            --target-paths-json "$targetPathsJson"
+          operation: prepare
       - kind: file.read.into-var
         options:
           path: .spur/run/${vars.__runId}-standalone-review-manifest.path
@@ -78,11 +74,9 @@ states:
   - id: finalize
     description: "Reject stale or malformed results; otherwise complete and durably register the manifest."
     onEnter:
-      - kind: shell
+      - kind: standalone-review
         options:
-          command: >-
-            bun "$manifestScript" finalize --run-id "$__runId"
-            --result-path ".spur/run/$__runId-standalone-review-result.json"
+          operation: finalize
       - kind: run.artifact
         options:
           path: .spur/run/reviews/${vars.__runId}.json
