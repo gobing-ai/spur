@@ -164,6 +164,7 @@ export function createSettingsHandlers(ctx?: SettingsContext) {
                 safeDb,
                 ...(fleet !== undefined ? { agentSpecs: () => fleet.call(ctx).listAgentSpecs(cwd) } : {}),
                 ...(agentProcesses === undefined ? {} : { agentProcesses }),
+                servingSelf: true,
             });
             const secrets = settingsSecrets(env, configSecretValues(config));
             return {

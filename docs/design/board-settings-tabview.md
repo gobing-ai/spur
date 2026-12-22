@@ -135,7 +135,8 @@ function.
   Every card carries typed `details` (discriminated by `kind: StatusNoun`); ledger-bearing details
   carry `evidenceState: available | empty | unavailable` and null counts/timestamps when unavailable.
   Projects report unprobed remote liveness as `unknown`; the aggregate running count is null and
-  the response is partial when any project's liveness is unavailable.
+  the response is partial when any project's liveness is unavailable. The live server answering a
+  status request reports its own served project as running without a self-probe.
   `collectLegacySelfNounStatuses` keeps the old `self.*` subsection envelopes for `self status` only.
   Link map reuses existing Board routes only: agent → `/board/settings/agents`, decision →
   `/board/settings/decisions`, feature → `/board/features`, history → `/board/history`, projects →
