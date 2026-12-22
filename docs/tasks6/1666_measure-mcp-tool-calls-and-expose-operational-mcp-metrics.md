@@ -4,7 +4,7 @@ name: Measure MCP tool calls and expose operational MCP metrics
 status: done
 template: feature-impl
 created_at: 2026-12-21T23:03:51.265Z
-updated_at: "2026-12-21T23:46:12.486Z"
+updated_at: "2026-12-22T01:10:49.276Z"
 feature_id: J95
 priority: P1
 estimate_hours: 5
@@ -96,18 +96,18 @@ AC ids addressed: AC1, AC2 (MCP operational volume trend and Summary operational
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/mcp-e2e.test.ts tests/modules/observability/index.test.ts (PASS) |
-| R2 | MET | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/operational-mcp.test.ts (PASS), cd packages/contracts && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/mcp-e2e.test.ts tests/modules/observability/index.test.ts (PASS) |
-| R3 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/history/history-perf.test.tsx tests/modules/history/tool-using-mcp-link.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/modules/observability/summary-mcp-card.test.tsx tests/modules/observability/tabs.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/mcp-e2e.test.ts tests/modules/observability/index.test.ts (PASS) |
-| R4 | MET | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/operational-mcp.test.ts (PASS), cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/history/history-perf.test.tsx tests/modules/history/tool-using-mcp-link.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/modules/observability/summary-mcp-card.test.tsx tests/modules/observability/tabs.test.ts (PASS) |
+| R1 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R2 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R3 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R4 | MET | ${spurBin:-spur} self exec check (PASS) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/mcp-e2e.test.ts tests/modules/observability/index.test.ts (PASS), cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/operational-mcp.test.ts (PASS) |
-| AC2 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/operational-mcp.test.ts (PASS), cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/history/history-perf.test.tsx tests/modules/history/tool-using-mcp-link.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/modules/observability/summary-mcp-card.test.tsx tests/modules/observability/tabs.test.ts (PASS) |
-| AC3 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/history/history-perf.test.tsx tests/modules/history/tool-using-mcp-link.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/modules/observability/summary-mcp-card.test.tsx tests/modules/observability/tabs.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/mcp-e2e.test.ts tests/modules/observability/index.test.ts (PASS) |
-| AC4 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/history/history-perf.test.tsx tests/modules/history/tool-using-mcp-link.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/modules/observability/summary-mcp-card.test.tsx tests/modules/observability/tabs.test.ts (PASS) |
-| AC5 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/operational-mcp.test.ts (PASS), cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/history/history-perf.test.tsx tests/modules/history/tool-using-mcp-link.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/modules/observability/summary-mcp-card.test.tsx tests/modules/observability/tabs.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC5 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
