@@ -23,10 +23,14 @@
  */
 
 import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 import { MarkdownDocument, TASK_CANONICAL_SECTIONS, type TaskBatchItem, taskBatchSchema } from '@gobing-ai/spur-domain';
+import type { FileSystem } from '@gobing-ai/ts-runtime';
 import type { AgentRunCaptureResult, AgentRunTracedResult } from './agent-service';
 import type { CheckFindings } from './planning-check-base';
+import { captureGateGitTree, readReceiptStatus } from './quality-gate';
 import { taskMetadata } from './task-metadata';
+import type { TaskService } from './task-service';
 
 /** The canonical ready checklist (docs/design/task-creation-readiness.md, ADR-109). */
 export const READY_CHECKLIST_IDS = [
@@ -499,4 +503,60 @@ export async function lintPremiseEvidence(evidence: string, io: PremiseLintIo): 
         }
     }
     return { ok: reasons.length === 0, reasons };
+}
+
+/** Bind reusable full verification to the actual tree, planning sections and prerequisite specifications. */
+export async function taskVerificationBinding(
+    tasks: Pick<TaskService, 'show'>,
+    fs: FileSystem,
+    cwd: string,
+    wbs: string,
+): Promise<string | null> {
+    try {
+        const tree = captureGateGitTree(cwd);
+        if (!tree.ok || !readReceiptStatus(join(cwd, '.spur/run', `${wbs}-check-receipt.json`), tree.tree, wbs).reuse) {
+            return null;
+        }
+        const task = await tasks.show(wbs);
+        const dependencies = await Promise.all(
+            task.dependencies.map(async (id) => {
+                const dep = await tasks.show(id);
+                return [id, dep.status, computePlanningDigest(await fs.readFile(dep.filePath))];
+            }),
+        );
+        return createHash('sha256')
+            .update(
+                JSON.stringify({
+                    schemaVersion: 1,
+                    wbs,
+                    tree: tree.tree,
+                    planning: computePlanningDigest(await fs.readFile(task.filePath)),
+                    dependencies,
+                }),
+            )
+            .digest('hex');
+    } catch {
+        return null;
+    }
+}
+
+/** A missing, legacy or changed certification is never treated as a current PASS. */
+export async function currentTaskVerification(
+    tasks: Pick<TaskService, 'show'>,
+    fs: FileSystem,
+    cwd: string,
+    wbs: string,
+): Promise<boolean> {
+    try {
+        const binding = await taskVerificationBinding(tasks, fs, cwd, wbs);
+        const verdict = JSON.parse(await fs.readFile(join(cwd, '.spur/run', `${wbs}-verdict.json`)));
+        return (
+            binding !== null &&
+            verdict.wbs === wbs &&
+            verdict.verdict === 'PASS' &&
+            verdict.verificationBinding === binding
+        );
+    } catch {
+        return false;
+    }
 }

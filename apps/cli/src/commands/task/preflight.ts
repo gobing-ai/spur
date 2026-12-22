@@ -1,4 +1,5 @@
 import type { Command } from '@commander-js/extra-typings';
+import { currentTaskVerification } from '@gobing-ai/spur-app';
 import type { CliContext } from '../../context';
 import { SHARED_OPTIONS } from '../shared-options';
 import { makeService } from './shared';
@@ -52,6 +53,7 @@ export function registerTaskPreflightCommand(task: Command, context: CliContext)
             let status = options.status ?? null;
             let deps = parseCommaList(options.deps);
             const depStatuses = parseDepStatuses(options.depStatus);
+            let verificationFresh: boolean | undefined;
             if (options.classifyFeature === undefined && status === null && wbs !== undefined) {
                 try {
                     const facts = await readCorpusFacts(
@@ -63,6 +65,16 @@ export function registerTaskPreflightCommand(task: Command, context: CliContext)
                     status = facts.status;
                     if (options.deps === undefined) deps = facts.deps;
                     Object.assign(depStatuses, { ...facts.depStatuses, ...depStatuses });
+                    if (operation === 'verify' && status === 'done' && options.force !== true) {
+                        verificationFresh =
+                            context.env.bdd !== 'true' &&
+                            (await currentTaskVerification(
+                                await makeService(context, options.folder),
+                                context.fs,
+                                context.cwd,
+                                wbs,
+                            ));
+                    }
                 } catch (err) {
                     context.output.error(`task preflight: cannot read task ${wbs} — ${String(err)}`);
                     context.setExitCode(1);
@@ -78,6 +90,7 @@ export function registerTaskPreflightCommand(task: Command, context: CliContext)
                 json: options.json === true,
                 operation,
                 force: options.force === true,
+                verificationFresh,
                 filteredCount: Number.isFinite(filtered) ? filtered : null,
                 requiredSections: parseCommaList(options.requiredSections),
                 presentSections: parseCommaList(options.presentSections),

@@ -100,10 +100,7 @@ Flags: `--agent <inline|auto|name>` (execution surface — inline default, with 
 
 ### Step 2 — Status guard
 
-If the task status is terminal (`done`, `cancelled`) **and** `--force` is not set, log the skip and
-exit 0 (a deliberate non-error skip — re-verifying a `done` task without intent wastes tokens). With
-`--force`, terminal re-audits proceed without reopening. (Under the pipeline the task is at `wip`/`testing`, so the guard is a
-no-op there; `--force` matters for re-auditing completed tasks.)
+Use `task preflight --operation verify`: skip cancelled tasks and reuse only current `VERIFIED` proof. Re-audit `STALE` or forced terminal tasks without reopening. Under the pipeline (`wip`/`testing`), proceed normally.
 
 **Completion mode (explicit `--force --focus all --fix all --next`).** If a selected task is
 `todo`, run `spur task preflight <wbs> --operation run --json`. Only a runnable admission
@@ -398,8 +395,7 @@ gate is **active**, evaluate feature AC satisfaction via the existing CLI.
 **Feature context**
 
 - Single verify: task frontmatter `feature_id` (or `feature-id`).
-- verifyall: `--feature <id>`, or every task in the frozen set shares the same non-empty `feature_id`.
-- Otherwise: `Shippable: N/A (no feature context)` — do not fail.
+- verifyall: explicit feature union or one shared `feature_id` (one strict check per feature); otherwise `Shippable: N/A`.
 
 **Procedure (must run when active)**
 
@@ -479,7 +475,7 @@ gate is **active**, evaluate feature AC satisfaction via the existing CLI.
      execute `spur feature advance <featureId> --to done --json`. Require exit zero and returned
      `status: done`; report the observed feature status and any guard refusal. For a single
      workflow-owned run the ship state performs this hop; the batch coordinator performs it once.
-     No advance with mixed feature context, skipped shippability, or a residual task failure.
+     Advance only with feature context, shippability enabled, and all selected tasks and feature checks PASS.
    - **N/A / skipped:** print `Shippable: N/A …` or `Shippable: SKIPPED (--skip-shippable)`.
 
 **`--fix all` repairs** actionable gate findings, verdict id mismatches and in-task Testing gaps

@@ -207,6 +207,46 @@ describe('verify-pipeline routing fixtures (D67 1635 R2)', () => {
         }
     });
 
+    test('current verification reuses the certificate and enters feature shipping', () => {
+        const route = resolveRoute(
+            'preflight',
+            { force: '', fixPolicy: 'all', featureId: 'J95', shipMode: 'single' },
+            (dir) => {
+                writeToken(dir, `${RUN}-verify-admission.status`, 'skipped\n');
+                writeToken(
+                    dir,
+                    `${RUN}-verify-admission.json`,
+                    JSON.stringify({ action: 'skipped', code: 'VERIFIED' }),
+                );
+            },
+        );
+        expect(route).toBe('ship');
+    });
+
+    test('review retries report actual changed paths; missing prior evidence disables reuse', () => {
+        const f = fixture();
+        try {
+            const env = { ...f.env, __runId: RUN, wbs: WBS, reviewAttemptId: `${RUN}-r2` };
+            runShell(f.dir, 'git init -q && printf before > source.ts && git add source.ts', env);
+            const old = spawnSync('git', ['write-tree'], { cwd: f.dir, encoding: 'utf8' }).stdout.trim();
+            runShell(f.dir, 'printf after > source.ts && git add source.ts', env);
+            const next = spawnSync('git', ['write-tree'], { cwd: f.dir, encoding: 'utf8' }).stdout.trim();
+            writeToken(f.dir, `${RUN}-verify-review-attempt`, '2');
+            writeToken(f.dir, `${RUN}-r2-review-evidence.json`, JSON.stringify({ treeDigest: next }));
+            for (const command of shellsFor('review', 'review-delta')) runShell(f.dir, command, env);
+            expect(JSON.parse(readToken(f.dir, `${RUN}-r2-review-delta.json`))).toEqual({ available: false });
+            writeToken(f.dir, `${RUN}-r1-review-evidence.json`, JSON.stringify({ treeDigest: old }));
+            for (const command of shellsFor('review', 'review-delta')) runShell(f.dir, command, env);
+            expect(JSON.parse(readToken(f.dir, `${RUN}-r2-review-delta.json`))).toEqual({
+                available: true,
+                previousAttempt: `${RUN}-r1`,
+                paths: ['source.ts'],
+            });
+        } finally {
+            f.dispose();
+        }
+    });
+
     test('gate route: PASS → review, BLOCKED → failed, red gate repairs only per policy/cap/progress', () => {
         const seedGate = (status: string, repairCount: string): ((dir: string) => void) => {
             return (dir) => {

@@ -2,7 +2,7 @@
 description: Verify a task against its requirements and Acceptance Criteria — traceability check producing a PASS/PARTIAL/FAIL verdict with evidence
 requires: [cli:spur, local-fs]
 role: reviewer
-argument-hint: "[<wbs>] [--all] [--tasks <selector>] [--feature <id>] [--agent <inline|auto|name>] [--fix <none|blockers-first|all>] [--focus <lens>] [--bdd] [--auto] [--force] [--next] [--json] [--skip-shippable] [--worktree [<name>]]"
+argument-hint: "[<wbs>] [--all] [--tasks <selector>] [--feature <id>[,<id>]] [--agent <inline|auto|name>] [--fix <none|blockers-first|all>] [--focus <lens>] [--bdd] [--auto] [--force] [--next] [--json] [--skip-shippable] [--worktree [<name>]]"
 allowed-tools: ["Bash", "Read", "Skill"]
 ---
 
@@ -17,7 +17,7 @@ Wraps the **sp:code-verification** skill.
 | `<wbs>` | Task WBS to verify. Exclusive with `--all`. | required unless `--all` |
 | `--all` | Batch scope: verify every task in the resolved set, one verdict per task plus a batch summary (the former `/sp:dev-verify --all`). Exclusive with `<wbs>`. | off |
 | `--tasks` `<selector>` | Batch selector. Requires `--all`. | — |
-| `--feature` `<id>` | Batch selector sugar. Requires `--all`. | omitted |
+| `--feature` `<id>[,<id>]` | Union of comma-separated feature IDs. Requires `--all`. | omitted |
 | `--json` | Emit the batch report as structured JSON. | off |
 | `--worktree` `[<name>]` | Run the batch in an isolated worktree. Requires `--all`. | off |
 | `--agent` `<inline\|auto\|name>` | Who runs the model-bearing verification. | omit |
@@ -47,7 +47,9 @@ See `sp:code-verification` § Shippable readiness gate.
 
 - Apply the [inline-default execution-surface contract](../skills/spur-dev/references/cross-cutting.md#inline-default-execution-surface).
 - **Workflow-owned run (D67):** single-task verify and every frozen batch WBS drive `verify-pipeline.yaml` through `sp:spur-dev` (`verify` operation). Omitted/`--agent inline` runs the graph on the host executor (`spur workflow run verify-pipeline.yaml --vars '{"wbs":"<wbs>","executor":"host",…}'` → work item → `spur workflow continue <run-id> --answer-text <receipt>`); `--agent auto` or a named executor launches the same definition as a subprocess (no silent fallback, no recursive dispatch). Flag→var map: `--fix`→`fixPolicy` (`none|blockers-first|all`), `--focus`→`focus`, `--bdd`→`bdd:"true"`, `--force`→`force:"true"`, `--next`→`next:"true"`, `--auto`→`profile:"auto"`, `--skip-shippable`/`--skip-shipable`→`skipShippable:"true"`; selector precedence, scope, scope inventory, terminal/force no-op and JSON output stay with the caller.
-- **Batch (`--all`):** each frozen WBS runs `verify-pipeline.yaml` with `shipMode:"batch-deferred"` (the per-WBS graph never runs the feature check), then the batch coordinator runs **one** strict feature shippability pass after all legs (`spur feature check <id> --as done --strict`) and rolls the per-task rows up through `spur task verifyall-aggregate --from-file <batch-input.json> --json` — NOT-STARTED excluded from the ordinary verification rollup, all-NOT-STARTED → `UNKNOWN`, mixed feature context → `Shippable: N/A`, shippable FAIL forces at least `PARTIAL`.
+- **Batch (`--all`):** validate that every explicitly selected feature exists before freezing the union. Each frozen WBS runs `verify-pipeline.yaml` with `shipMode:"batch-deferred"` (the per-WBS graph never runs the feature check), then the batch coordinator runs **one** strict shippability pass per explicitly selected feature after all legs (`spur feature check <id> --as done --strict`) and rolls the per-task rows up through `spur task verifyall-aggregate --from-file <batch-input.json> --json` — NOT-STARTED excluded from the ordinary verification rollup, all-NOT-STARTED → `UNKNOWN`, explicit feature union → per-feature ship verdicts and aggregate PASS only if all PASS; mixed implicit WBS context → `Shippable: N/A`, shippable FAIL forces at least `PARTIAL`.
+- **Freshness and incremental review:** before launching a completed task, run `spur task preflight <wbs> --operation verify --json` (with `bdd=true` in the environment for `--bdd`). `VERIFIED` is a reusable full PASS with current tree, planning/dependency and gate evidence; report it as PASS without a new model query. `STALE` (including absent legacy evidence) launches verification. `--force` always requests a fresh semantic audit. On repair, use the previous typed cert and actual gate-tree delta to concentrate review on affected rows/callers; every MET row still needs current evidence, with full re-review if scope is uncertain.
+- **Integrated acceptance:** for explicit feature scope, audit shared boundaries and feature-level acceptance proofs once on the landed tree, including browser/service entry-point evidence when applicable. Reuse task-level proofs; repair actionable integration findings and recertify affected WBS before strict ship checks.
 - **Completion mode:** the explicit combination `--force --focus all --fix all --next`
   authorizes completing implement-ready selected tasks before verification. Follow
   [Step 2](../skills/code-verification/SKILL.md#step-2--status-guard) and the

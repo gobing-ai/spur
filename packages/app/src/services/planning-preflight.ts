@@ -97,6 +97,7 @@ export interface PreflightRequest {
     operation: ReadinessOperation | null;
     /** Verify-only re-verification (R2 AC). */
     force: boolean;
+    verificationFresh?: boolean;
     /** Status-filtered candidate set size; 0 = empty set. */
     filteredCount: number | null;
     /** Required planning sections (matrix-selected). */
@@ -183,6 +184,7 @@ export function runPreflight(req: PreflightRequest): PreflightOutcome {
             ...(req.requiredSections.length > 0 ? { requiredSections: req.requiredSections } : {}),
             ...(req.presentSections.length > 0 ? { presentSections: req.presentSections } : {}),
             ...(req.force ? { force: true } : {}),
+            ...(req.verificationFresh === undefined ? {} : { verificationFresh: req.verificationFresh }),
         });
         const runnable = result.action === 'runnable' || result.action === 'needs-refinement';
         const stdout = req.json

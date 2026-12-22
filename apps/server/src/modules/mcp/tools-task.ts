@@ -357,16 +357,21 @@ export const dispatch: Record<string, ToolHandler> = {
     },
     sp_task_preflight: async (ctx, args) => {
         const { readCorpusFacts, runPreflight } = await import('@gobing-ai/spur-app/pipeline-steps');
+        const { currentTaskVerification } = await import('@gobing-ai/spur-app');
         const wbs = requiredString(args, 'wbs');
         const operation = optionalString(args, 'operation');
         let status = optionalString(args, 'status') ?? null;
         let deps: string[] = [];
         const depStatuses: Record<string, string> = {};
+        let verificationFresh: boolean | undefined;
         if (status === null) {
             const facts = await readCorpusFacts(ctx.taskService(), wbs, true, depStatuses);
             status = facts.status;
             deps = facts.deps;
             Object.assign(depStatuses, facts.depStatuses);
+            if (operation === 'verify' && status === 'done') {
+                verificationFresh = await currentTaskVerification(ctx.taskService(), ctx.fs, ctx.cwd, wbs);
+            }
         }
         const outcome = runPreflight({
             wbs,
@@ -377,6 +382,7 @@ export const dispatch: Record<string, ToolHandler> = {
             json: true,
             operation: operation === 'run' || operation === 'refine' || operation === 'verify' ? operation : null,
             force: false,
+            verificationFresh,
             filteredCount: null,
             requiredSections: [],
             presentSections: [],

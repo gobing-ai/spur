@@ -114,6 +114,14 @@ states:
         options:
           command: >-
             R=".spur/run/$__runId-verify"; a=$(cat "$R-admission.status" 2>/dev/null); r=failed; [ "$a" = runnable ] && r=gate; [ "$a" = skipped ] && r=skipped; printf "%s\n" "$r" > "$R-preflight-route.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; [ "$(cat "$R-preflight-route.txt")" = skipped ] && [ "$(jq -r .code "$R-admission.json" 2>/dev/null)" = VERIFIED ] || exit 0; printf "PASS\n" > "$R-cert.status"; printf "PASS\n" > "$R-record.status"; printf "SKIPPED\n" > "$R-done.status"; printf "report\n" > "$R-preflight-route.txt"
+      - kind: shell
+        options:
+          command: >-
+            R=".spur/run/$__runId-verify"; [ "$(cat "$R-preflight-route.txt")" = report ] && [ "$fixPolicy" = all ] && [ -n "$featureId" ] && [ "$skipShippable" != true ] && [ "$shipMode" = single ] || exit 0; printf "ship\n" > "$R-preflight-route.txt"
 
   - id: gate
     display:
@@ -203,6 +211,14 @@ states:
           resultFile: .spur/run/${vars.__runId}-verify-review-evidence.status
           softFail: true
           timeoutMs: "120000"
+      - kind: shell
+        options:
+          command: >-
+            D=".spur/run/$reviewAttemptId-review-delta.json"; printf '{"available":false}\n' > "$D"; n=$(cat ".spur/run/$__runId-verify-review-attempt"); [ "$n" -gt 1 ] || exit 0; p="$__runId-r$((n-1))"; jq -ne --arg p "$p" --slurpfile a ".spur/run/$p-review-evidence.json" --slurpfile b ".spur/run/$reviewAttemptId-review-evidence.json" '{previous:$p,old:$a[0].treeDigest,new:$b[0].treeDigest} | select([.old,.new] | all(type=="string" and test("^[0-9a-f]{40,64}$")))' > "$D.trees" 2>/dev/null || true
+      - kind: shell
+        options:
+          command: >-
+            D=".spur/run/$reviewAttemptId-review-delta.json"; test -s "$D.trees" || exit 0; git diff --name-only --no-renames -z "$(jq -r .old "$D.trees")" "$(jq -r .new "$D.trees")" -- > "$D.paths" && jq -Rs --arg previous "$(jq -r .previous "$D.trees")" '{available:true,previousAttempt:$previous,paths:(split("\u0000")|map(select(length>0)))}' "$D.paths" > "$D.tmp" && mv "$D.tmp" "$D"; exit 0
       - kind: agent.run
         options:
           agent: ${vars.agent}
@@ -214,19 +230,22 @@ states:
             /sp:dev-review --tasks ${vars.wbs} --auto --focus ${vars.focus}
             Write the typed cert to `.spur/run/${vars.reviewAttemptId}-review-cert.json`:
             {schemaVersion:1,wbs,runId,requirements,acceptanceCriteria,checks}; rows {id,status,evidenceType,evidenceRefs}.
-            Read `.spur/run/${vars.reviewAttemptId}-review-evidence.json` and the task's declared R/AC IDs first.
+            Read the current evidence manifest and declared R/AC IDs first.
             Each MET row uses exactly one evidence type: `test` cites only captured `test:` IDs;
             `command` cites only captured `gate:` or `command:` IDs; `static-ref` cites only repo-root `path:line` anchors.
             Core AC rows require `test` or `command`. Never mix reference kinds within a row.
             `checks` is required (empty if no findings); finding rows carry severity blocker|major|minor|advisory.
             `runId` MUST equal `${vars.reviewAttemptId}`.
-            End with one line `Verdict: PASS|PARTIAL|FAIL`.
+            Retry: read review-delta, prior cert and repair evidence. Recheck affected rows/callers; reaffirm others against current proof and spec. Uncertain impact or missing delta requires full selected review.
+            End with `Verdict: PASS|PARTIAL|FAIL`.
           answerFile: .spur/run/${vars.reviewAttemptId}-review-answer.txt
           expectFile: .spur/run/${vars.reviewAttemptId}-review-answer.txt
           inputs:
             - path: .spur/run/${vars.reviewAttemptId}-review-evidence.json
               kind: artifact
             - path: .spur/run/${vars.reviewAttemptId}-review-cert.json
+              kind: artifact
+            - path: .spur/run/${vars.reviewAttemptId}-review-delta.json
               kind: artifact
           timeoutMs: ${vars.stepTimeoutMs}
       - kind: shell
@@ -468,6 +487,8 @@ states:
     description: "Terminal — a genuine blocker, exhausted repair budget or ship failure; the recorded verdict and run-scoped report preserve the residual."
 
 transitions:
+  - {from: preflight, to: ship, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-verify-preflight-route.txt 2>/dev/null)" = ship'}}}
+  - {from: preflight, to: report, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-verify-preflight-route.txt 2>/dev/null)" = report'}}}
   - {from: preflight, to: failed, terminalReason: cancelled, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-verify-preflight-route.txt 2>/dev/null)" = skipped'}}}
   - {from: preflight, to: gate, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-verify-preflight-route.txt 2>/dev/null)" = gate'}}}
   - {from: preflight, to: failed, terminalReason: failed-check, guard: {kind: always}}

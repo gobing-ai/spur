@@ -491,9 +491,9 @@ describe('standalone verification CLI proof boundary', () => {
     const fallback = `.spur/run/${attempt}-review-cert.md`;
     const manifest = `.spur/run/${attempt}-review-evidence.json`;
     const gateStatus = `.spur/run/${run}-verify-gate.status`;
-    const invoke = async (args: string[]) => {
+    const invoke = async (args: string[], env?: Record<string, string | undefined>) => {
         const output = createCapturedOutput();
-        const rc = await main(args, { cwd: repo, output });
+        const rc = await main(args, { cwd: repo, output, ...(env ? { env } : {}) });
         return { rc, output };
     };
     const write = (path: string, body: string) => Bun.write(join(repo, path), body);
@@ -535,6 +535,12 @@ describe('standalone verification CLI proof boundary', () => {
             'docs/tasks/0001_fixture.md',
             '---\nschema_version: 1\nname: Fixture\nstatus: wip\ntemplate: standard\ncreated_at: 2026-12-20T00:00:00Z\nupdated_at: 2026-12-20T00:00:00Z\n---\n\n## 0001. Fixture\n\n### Background\n\nFixture proof.\n\n### Requirements\n\n- [ ] R1. Return one.\n\n### Acceptance Criteria\n\n- [ ] AC1 — Return one (req: R1)\n\n### Q&A\n\n### Design\n\nReturn one.\n\n### Plan\n\n1. Run the fixture test.\n\n### Solution\n\nImplemented in `src/mod.ts:1`.\n\n### Testing\n\n### Review\n\n### References\n',
         );
+        const task = await Bun.file(join(repo, 'docs/tasks/0001_fixture.md')).text();
+        await write(
+            'docs/tasks/0002_prerequisite.md',
+            task.replace('0001. Fixture', '0002. Prerequisite').replace('status: wip', 'status: done'),
+        );
+        await write('docs/tasks/0001_fixture.md', task.replace('status: wip', 'status: wip\ndependencies: ["0002"]'));
         for (const args of [
             ['init', '-q'],
             ['add', '-A'],
@@ -571,6 +577,44 @@ describe('standalone verification CLI proof boundary', () => {
         expect(artifact.checks.map((row: { name: string }) => row.name)).toContain('standalone-attempt');
         expect(artifact.checks.map((row: { name: string }) => row.name)).toContain('standalone-findings');
         await write(gateStatus, 'PASS\n');
+    });
+
+    test('only a current full semantic certification skips a completed task, and code drift readmits it', async () => {
+        await write(primary, JSON.stringify(typed));
+        expect(
+            (
+                await invoke(['task', 'verdict', '0001', '--standalone', run, '--from-answer', primary, '--json'], {
+                    focus: 'all',
+                })
+            ).rc,
+        ).toBe(0);
+        const path = 'docs/tasks/0001_fixture.md';
+        const original = await Bun.file(join(repo, path)).text();
+        await write(path, original.replace('status: wip', 'status: done'));
+        try {
+            const current = await invoke(['task', 'preflight', '0001', '--operation', 'verify', '--json']);
+            expect(current.rc).toBe(2);
+            expect(JSON.parse(current.output.messages.join(''))).toMatchObject({ action: 'skipped', code: 'VERIFIED' });
+            const prerequisite = 'docs/tasks/0002_prerequisite.md';
+            const prior = await Bun.file(join(repo, prerequisite)).text();
+            try {
+                await write(prerequisite, prior.replace('R1. Return one.', 'R1. Return two.'));
+                const changed = await invoke(['task', 'preflight', '0001', '--operation', 'verify', '--json']);
+                expect(JSON.parse(changed.output.messages.join(''))).toMatchObject({
+                    action: 'runnable',
+                    code: 'STALE',
+                });
+            } finally {
+                await write(prerequisite, prior);
+            }
+            await write('src/mod.ts', 'export const x = 2;\n');
+            const stale = await invoke(['task', 'preflight', '0001', '--operation', 'verify', '--json']);
+            expect(stale.rc).toBe(0);
+            expect(JSON.parse(stale.output.messages.join(''))).toMatchObject({ action: 'runnable', code: 'STALE' });
+        } finally {
+            await write(path, original);
+            await write('src/mod.ts', 'export const x = 1;\n');
+        }
     });
 
     test('allows absent-only Markdown fallback with matching proof and rejects unbound or malformed evidence', async () => {

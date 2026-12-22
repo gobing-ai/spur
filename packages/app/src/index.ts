@@ -480,12 +480,14 @@ export {
 } from './services/task-claim-service';
 export { TaskLocator } from './services/task-locator';
 export {
+    currentTaskVerification,
     prepareBatchTaskReady,
     prepareCreatedTaskReady,
     READY_DONE,
     READY_SKIPPED,
     type ReadinessOutcome,
     TaskPreparationError,
+    taskVerificationBinding,
 } from './services/task-readiness';
 export { parseTesting, readVerdict } from './services/task-record';
 export {

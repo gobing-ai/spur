@@ -1,10 +1,10 @@
 import { basename, isAbsolute, relative, sep } from 'node:path';
 import { type Command, Option } from '@commander-js/extra-typings';
-import { readReceiptEvidenceStatus, resolvePlanningFolders } from '@gobing-ai/spur-app';
+import { readReceiptEvidenceStatus, resolvePlanningFolders, taskVerificationBinding } from '@gobing-ai/spur-app';
 import type { CliContext } from '../../context';
 import { writeJsonError } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
-import { makeCheckService, makeTaskLocator } from './shared';
+import { makeCheckService, makeService, makeTaskLocator } from './shared';
 
 /** Repo-root-relative `path:line` anchor a typed review row may cite as `static-ref` proof. */
 const SOURCE_REF_RE = /^[\w@./-]+\.[A-Za-z]+:\d+$/;
@@ -287,11 +287,26 @@ export function registerTaskVerdictCommand(task: Command, context: CliContext): 
                 }
             }
 
+            // Only a full, independent typed PASS can satisfy a later non-forced verification.
+            const fullReview = options.standalone ? context.env.focus === 'all' : context.env.reviewFocus === 'all';
+            const verificationBinding =
+                fullReview &&
+                result.verdict === 'PASS' &&
+                result.validatedReview &&
+                result.checks.every((check) => check.status.toUpperCase() === 'PASS')
+                    ? await taskVerificationBinding(
+                          await makeService(context, options.folder),
+                          context.fs,
+                          context.cwd,
+                          wbs,
+                      )
+                    : null;
             // Emit verdict artifact.
             const jsonOut = JSON.stringify(
                 {
                     wbs,
                     ...result,
+                    ...(verificationBinding === null ? {} : { verificationBinding }),
                     source: 'spur-task-verdict',
                 },
                 null,

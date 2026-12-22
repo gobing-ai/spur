@@ -113,6 +113,8 @@ export interface QuickReadinessInput {
     sectionFindings?: Record<string, string>;
     /** Verify only: re-verification semantics (--force) — never a dirty-tree bypass. */
     force?: boolean;
+    /** Actual completed-task certification matches current inputs (verify only). */
+    verificationFresh?: boolean;
 }
 
 /** The readiness outcome: runnable, needs-refinement, blocked, skipped or invalid. */
@@ -180,6 +182,15 @@ export function quickReadiness(input: QuickReadinessInput): QuickReadinessResult
                 code: 'FORCE',
                 reason: `quick-readiness: verify --force re-verification of ${status} task ${input.wbs}`,
             };
+        }
+        if (operation === 'verify' && status === 'done' && input.verificationFresh !== undefined) {
+            return input.verificationFresh
+                ? { action: 'skipped', code: 'VERIFIED', reason: `Current full verification reused (${input.wbs})` }
+                : {
+                      action: 'runnable',
+                      code: 'STALE',
+                      reason: `Completed task needs current verification evidence (${input.wbs})`,
+                  };
         }
         return {
             action: 'skipped',
