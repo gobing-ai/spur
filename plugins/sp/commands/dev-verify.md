@@ -59,7 +59,7 @@ See `sp:code-verification` § Shippable readiness gate.
   concrete blocker remains. Never stop at an intermediate PARTIAL/FAIL.
 - **Review mode stays independent:** `/sp:dev-review` (`sp:code-verification` review mode) and the `task-pipeline.yaml` reviewer path never launch `verify-pipeline.yaml`.
 - **Batch scope (`--all`, task 1390):** `--all` dispatches the former `dev-verify --all` operation —
-  `Skill(skill="sp:spur-dev", args="verifyall $ARGUMENTS-without---all")`, whose inner per-task leg is
+  `Skill(skill="sp:spur-dev", args="verifyall $ARGUMENTS")` (drop `--all` from the args), whose inner per-task leg is
   `verify`, plus the same once-after-the-batch shippable gate. Every former `dev-verify --all` flag keeps its
   meaning; `--all` and `<wbs>` are mutually exclusive.
 - Single task: `Skill(skill="sp:code-verification", args="verify $ARGUMENTS")`

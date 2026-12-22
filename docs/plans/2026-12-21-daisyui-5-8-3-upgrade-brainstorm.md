@@ -28,7 +28,7 @@ compile, and computed styles in HeadlessChrome 160 for 118 static class combinat
 
 | Difference | Where |
 |---|---|
-| Tooltip utilities take effect: 14px to 11px text, centre to left | `history/SummaryTab.tsx:84,639`, `projects/ProcessesView.tsx:497`; same classes at `settings/AgentsView.tsx:739` |
+| Tooltip utilities take effect: 14px to 11px text, centre to left | `history/SummaryTab.tsx:84,639,1058`, `projects/ProcessesView.tsx:497`; same classes at `settings/AgentsView.tsx:739` |
 | Badge border follows its utility colour | `task-kanban/TaskCard.tsx:145,154` |
 | Select left padding 16px to 12px | all 5 select combinations |
 | Select font 11px to 12px (`text-xs` applies) | `task-kanban/TasksShell.tsx:123` |
