@@ -7,16 +7,15 @@ const skill = readFileSync(join(root, 'skills', 'next-router', 'SKILL.md'), 'utf
 const table = readFileSync(join(root, 'skills', 'next-router', 'references', 'routing-table.md'), 'utf8');
 
 test('next-router uses task preflight as its deterministic admission source', () => {
+    expect(skill).toContain('spur task preflight <target> --next --json');
+    expect(skill).toContain('selectionDigest');
+    expect(skill).toMatch(/Do not reconstruct\s+the primary route or frontier/);
     expect(skill).toContain('spur task preflight <wbs> --operation <refine|run|verify> --json');
-    expect(skill).toContain('batch TABLE-A launch admission');
-    expect(skill).toContain('Do not reconstruct a second readiness predicate');
-    expect(skill).toMatch(/preflight\s+payload\s+are part of the plan block/);
-    expect(table).toContain('admission: for a lifecycle hop');
-    expect(table).toContain('the no-operation form is reserved for TABLE-A batch launch admission');
+    expect(table).toContain('spur task preflight <target> --next --json');
 });
 
 test('feature routing freezes candidates before WBS selection', () => {
-    expect(skill).toMatch(/resolve\s+the full candidate set once/);
-    expect(skill).toContain('stable WBS sort');
+    expect(skill).toContain('recheck the selectionDigest');
+    expect(skill).toContain('frozen frontier');
     expect(table).toContain('| B3 |');
 });

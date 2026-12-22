@@ -95,7 +95,7 @@ content up front — not to accumulate more into one oversized task.
 | `list` | `sp_task_list` (MCP) — CLI fallback: `spur task list --json` | `--feature` `--folder` `--json` `--json-envelope` `--parent` `--phase` `--status` |
 | `migrate` | *Plumbing (hidden).* — | `--dry-run` `--folder` `--json` `--json-envelope` |
 | `path` | — | `--folder` `--json` `--json-envelope` |
-| `preflight` | `sp_task_preflight` (MCP) — CLI fallback: `spur task preflight [wbs] --json` | `--classify-feature` `--dep-status` `--deps` `--filtered-count` `--folder` `--force` `--json` `--operation` `--present-sections` `--recovery` `--required-sections` `--status` |
+| `preflight` | `sp_task_preflight` (MCP) — CLI fallback: `spur task preflight [wbs] --json` | `--classify-feature` `--dep-status` `--deps` `--filtered-count` `--folder` `--force` `--json` `--next` `--operation` `--present-sections` `--recovery` `--required-sections` `--status` |
 | `record` | — | `--attempt-token` `--folder` `--json` `--json-envelope` `--no-lifecycle` `--solution-from-diff` `--transition` `--verdict-file` |
 | `refresh` | — | `--folder` `--json` `--json-envelope` |
 | `refresh-roster` | *Plumbing (hidden).* — | `--folder` `--json` `--json-envelope` |

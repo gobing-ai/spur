@@ -68,9 +68,10 @@ Run the steps in order. Each step's depth lives in its reference; this file is t
 1. **Assemble the candidate set.** `spur feature list --json`; drop `done`/`cancelled`/`deprecated`, drop
    structural containers (has children, no own open tasks — defect D1), drop the map/feature that
    owns this investigation if present. The `group` tag is **not** a reliable container marker (D3).
-2. **Gate on actionability.** Read the frontier predicate **at runtime** from
-   [the installed sibling routing table](../next-router/references/routing-table.md) row **B3** — this skill intentionally
-   does not copy it. A feature with zero open, unblocked child tasks is **gated, not ranked**;
+2. **Gate on actionability.** Use `spur task preflight <feature-id> --next --json` and its frozen
+   `frontier` list and gated dependency evidence; [the sibling routing table](../next-router/references/routing-table.md)
+   row **B3** explains the predicate. Apply the post-sync feature status view from step 0.
+   A feature with zero open, unblocked child tasks or only an external blocker (route A7) is **gated, not ranked**;
    record the reason (all tasks terminal / blocked on X / no tasks). See
    [references/signal-derivation.md](references/signal-derivation.md) §1.
 3. **Derive the four surviving signals** per gated survivor — AC coverage, churn exposure, dogfood

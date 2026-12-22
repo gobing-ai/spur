@@ -54,6 +54,110 @@ describe('spur task preflight', () => {
         expect(blocked.exitCode).toBe(2);
     });
 
+    test('next route returns the primary lifecycle command from corpus facts', async () => {
+        const r = await run(['task', 'preflight', first, '--next', '--json']);
+        expect(r.exitCode).toBe(0);
+        expect(JSON.parse(r.out)).toMatchObject({
+            row: 'A1',
+            task: first,
+            command: `/sp:dev-refine ${first} --auto --next`,
+            probe: true,
+            chain: true,
+        });
+        expect((await run(['task', 'preflight', first, '--next', '--status', 'done', '--json'])).exitCode).toBe(1);
+    });
+
+    test('next task route handles every lifecycle state and unmet dependency through the CLI', async () => {
+        const showFirst = await run(['task', 'show', first, '--json']);
+        const showSecond = await run(['task', 'show', second, '--json']);
+        const firstPath = JSON.parse(showFirst.out).filePath as string;
+        const secondPath = JSON.parse(showSecond.out).filePath as string;
+        const firstText = readFileSync(firstPath, 'utf8');
+        const secondText = readFileSync(secondPath, 'utf8');
+        try {
+            for (const [status, row, exit] of [
+                ['todo', 'A3', 0],
+                ['wip', 'A5', 0],
+                ['testing', 'A6', 0],
+                ['blocked', 'A7', 0],
+                ['done', 'A8', 0],
+                ['cancelled', 'A9', 2],
+                ['deprecated', 'A10', 2],
+            ] as const) {
+                await writeFile(firstPath, firstText.replace(/^status:.*$/m, `status: ${status}`));
+                const r = await run(['task', 'preflight', first, '--next', '--json']);
+                expect(r.exitCode).toBe(exit);
+                expect(JSON.parse(r.out)).toMatchObject({ row, task: first });
+            }
+            await writeFile(secondPath, secondText.replace(/^status:.*$/m, 'status: todo'));
+            const blocked = await run(['task', 'preflight', second, '--next', '--json']);
+            expect(blocked.exitCode).toBe(2);
+            expect(JSON.parse(blocked.out)).toMatchObject({ row: 'A2', task: second });
+        } finally {
+            await writeFile(firstPath, firstText);
+            await writeFile(secondPath, secondText);
+        }
+        expect((await run(['task', 'preflight', '--next', '--json'])).exitCode).toBe(1);
+        expect((await run(['task', 'preflight', 'Z99', '--next', '--json'])).exitCode).toBe(1);
+    });
+
+    test('next feature route freezes the dependency-filtered sorted frontier', async () => {
+        const created = await run(['feature', 'create', 'Next route fixture']);
+        const feature = created.out.match(/Created feature ([A-Z][1-9]*):/)?.[1];
+        if (!feature) throw new Error(`feature fixture creation failed: ${created.out}`);
+        const empty = await run(['task', 'preflight', feature, '--next', '--json']);
+        expect(empty.exitCode).toBe(2);
+        expect(JSON.parse(empty.out)).toMatchObject({ row: 'B5', frontier: [] });
+        const a = await run(['task', 'create', '--skip-ready', '--feature', feature, 'First candidate']);
+        const b = await run(['task', 'create', '--skip-ready', '--feature', feature, 'Second candidate']);
+        const x = a.out.match(/Created task (\d{4})/)?.[1];
+        const y = b.out.match(/Created task (\d{4})/)?.[1];
+        if (!x || !y) throw new Error('task fixture creation failed');
+        expect((await run(['task', 'deps', x, 'add', first])).exitCode).toBe(0);
+        const r = await run(['task', 'preflight', feature, '--next', '--json']);
+        expect(r.exitCode).toBe(0);
+        const plan = JSON.parse(r.out);
+        expect(plan).toMatchObject({ feature, task: y, row: 'A1', frontier: [y] });
+        expect(plan.selectionDigest).toMatch(/^[0-9a-f]{64}$/);
+        expect((await run(['task', 'preflight', feature, '--next', '--json'])).out).toBe(r.out);
+
+        const featurePath = JSON.parse((await run(['feature', 'show', feature, '--json'])).out).filePath as string;
+        const featureText = readFileSync(featurePath, 'utf8');
+        const xPath = JSON.parse((await run(['task', 'show', x, '--json'])).out).filePath as string;
+        const yPath = JSON.parse((await run(['task', 'show', y, '--json'])).out).filePath as string;
+        const xText = readFileSync(xPath, 'utf8');
+        const yText = readFileSync(yPath, 'utf8');
+        try {
+            for (const [status, row] of [
+                ['blocked', 'B8'],
+                ['cancelled', 'B1'],
+                ['done', 'B2'],
+            ] as const) {
+                await writeFile(featurePath, featureText.replace(/^status:.*$/m, `status: ${status}`));
+                const stopped = await run(['task', 'preflight', feature, '--next', '--json']);
+                expect(stopped.exitCode).toBe(2);
+                expect(JSON.parse(stopped.out)).toMatchObject({ row });
+            }
+            await writeFile(featurePath, featureText.replace(/^status:.*$/m, 'status: active'));
+            await writeFile(xPath, xText.replace(/^status:.*$/m, 'status: done'));
+            await writeFile(yPath, yText.replace(/^status:.*$/m, 'status: done'));
+            const wrap = await run(['task', 'preflight', feature, '--next', '--json']);
+            expect(wrap.exitCode).toBe(0);
+            expect(JSON.parse(wrap.out)).toMatchObject({
+                row: 'B6',
+                command: `/sp:dev-wrap --all --feature ${feature}`,
+            });
+            await writeFile(yPath, yText.replace(/^status:.*$/m, 'status: cancelled'));
+            expect(JSON.parse((await run(['task', 'preflight', feature, '--next', '--json'])).out)).toMatchObject({
+                row: 'B7',
+            });
+        } finally {
+            await writeFile(featurePath, featureText);
+            await writeFile(xPath, xText);
+            await writeFile(yPath, yText);
+        }
+    });
+
     test('an unresolvable dependency stays unknown, which the policy treats as unmet', async () => {
         // `task deps add` refuses a missing task, so write the dangling id straight into the file.
         const path = (await run(['task', 'path', second])).out.trim();

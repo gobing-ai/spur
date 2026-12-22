@@ -12,6 +12,7 @@
  * batch driver prints or dispatches at most once per WBS.
  */
 
+import { createHash } from 'node:crypto';
 import {
     classifyFeaturePreflightFindings,
     preflightTask,
@@ -43,6 +44,101 @@ export function recoveryHint(status: TaskStatus, wbs: string): { command: string
         default:
             return null;
     }
+}
+
+export interface NextRouteTask {
+    wbs: string;
+    status: string;
+    dependencies: string[];
+}
+
+/** Read-only primary task route and frozen feature frontier for dev-next. */
+export function nextRoutePlan(
+    target: string,
+    tasks: readonly NextRouteTask[],
+    depStatuses: Record<string, string>,
+    feature?: { id: string; status: string },
+) {
+    const ranked = ['todo', 'backlog', 'wip', 'testing', 'blocked'];
+    const ordered = [...tasks].sort((a, b) => Number(a.wbs) - Number(b.wbs));
+    const unmet = (task: NextRouteTask) => task.dependencies.filter((dep) => depStatuses[dep] !== 'done');
+    const frontier = ordered
+        .filter((task) => ranked.includes(task.status) && unmet(task).length === 0)
+        .sort((a, b) => ranked.indexOf(a.status) - ranked.indexOf(b.status) || Number(a.wbs) - Number(b.wbs));
+    const identity = {
+        target,
+        feature: feature ?? null,
+        tasks: ordered.map((task) => ({
+            wbs: task.wbs,
+            status: task.status,
+            dependencies: [...task.dependencies].sort(),
+        })),
+        depStatuses: Object.fromEntries(Object.entries(depStatuses).sort(([a], [b]) => a.localeCompare(b))),
+    };
+    const base = {
+        target,
+        feature: feature?.id ?? null,
+        frontier: frontier.map((task) => task.wbs),
+        gated: ordered
+            .filter((task) => unmet(task).length > 0)
+            .map((task) => ({ wbs: task.wbs, unmetDeps: unmet(task) })),
+        selectionDigest: createHash('sha256').update(JSON.stringify(identity)).digest('hex'),
+    };
+    const stop = (row: string, reason: string, task: string | null = null) => ({
+        ...base,
+        action: 'stop' as const,
+        row,
+        reason,
+        task,
+        command: null,
+        probe: false,
+        chain: false,
+        checkpointProbe: false,
+    });
+    const dispatch = (
+        row: string,
+        command: string,
+        task: string | null,
+        probe = false,
+        chain = false,
+        checkpointProbe = false,
+    ) => ({
+        ...base,
+        action: 'dispatch' as const,
+        row,
+        reason: '',
+        command,
+        task,
+        probe,
+        chain,
+        checkpointProbe,
+    });
+    if (feature) {
+        if (feature.status === 'cancelled') return stop('B1', 'feature cancelled');
+        if (feature.status === 'done') return stop('B2', 'feature already done');
+        if (feature.status === 'blocked' || feature.status === 'deprecated')
+            return stop('B8', `feature ${feature.status}`);
+        if (frontier.length === 0) {
+            if (ordered.length === 0) return stop('B5', `no tasks — run /sp:dev-plan --feature ${feature.id}`);
+            if (ordered.every((task) => task.status === 'done') && ['active', 'verifying'].includes(feature.status)) {
+                return dispatch('B6', `/sp:dev-wrap --all --feature ${feature.id}`, null);
+            }
+            return stop('B7', 'no actionable frontier');
+        }
+    }
+    const task = feature ? frontier[0] : ordered[0];
+    if (!task) return stop('U2', 'unknown task');
+    if (task.status === 'todo' && unmet(task).length > 0)
+        return stop('A2', `unmet dependencies: ${unmet(task).join(', ')}`, task.wbs);
+    if (task.status === 'todo')
+        return dispatch('A3', `/sp:dev-run ${task.wbs} --mode implement --auto --next`, task.wbs, true, true);
+    if (task.status === 'done') return dispatch('A8', `/sp:dev-wrap ${task.wbs}`, task.wbs);
+    const hint = recoveryHint(task.status, task.wbs);
+    if (hint) {
+        const chain = task.status !== 'blocked';
+        return dispatch(hint.code, hint.command, task.wbs, chain, chain, task.status === 'wip');
+    }
+    return stop(task.status === 'deprecated' ? 'A10' : 'A9', `${task.status} — nothing to advance`, task.wbs);
 }
 
 /** Corpus facts the preflight reads when the caller did not pass them as flags. */

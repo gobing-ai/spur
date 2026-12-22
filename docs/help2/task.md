@@ -213,6 +213,7 @@ spur task preflight <wbs> [--status <s>] [--deps <list>] [--dep-status <map>] [-
 spur task preflight <wbs> [--operation <op>] [--filtered-count <n>]
 spur task preflight <wbs> [--required-sections <list>] [--present-sections <list>]
 spur task preflight <wbs> --recovery
+spur task preflight <wbs|feature-id> --next --json
 spur task preflight --classify-feature <json>
 ```
 
@@ -220,6 +221,8 @@ Decides whether the batch driver launches a task (`run`, exit 0) or skips it (`s
 exit 2). Status and dependencies come from the task corpus unless the flags supply them.
 `--recovery` prints the one-shot `/sp:dev-*` hop for the status; `--classify-feature` splits
 feature findings into aborting and non-aborting.
+`--next` returns the primary command, frozen dependency-aware frontier, and selection digest. It
+reads live corpus facts and rejects readiness overrides; exit 0 indicates dispatch and 2 a stop.
 
 ## spur task wrapup
 

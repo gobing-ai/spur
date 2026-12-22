@@ -312,7 +312,7 @@ spur task preflight [options] [wbs]
 
 | Argument | Description |
 |---|---|
-| `wbs` | Task WBS number |
+| `wbs` | Task WBS number (or feature ID with `--next`) |
 
 | Flag | Description |
 |---|---|
@@ -325,6 +325,7 @@ spur task preflight [options] [wbs]
 | `--present-sections <list>` | Planning sections present in the task (comma-separated) |
 | `--force` | Verify-only: re-verify an already-done/cancelled task instead of skipping |
 | `--recovery` | Print the one-shot `/sp:dev-*` recovery hop for the status instead of a decision |
+| `--next` | Resolve the read-only primary route and frozen feature frontier with a selection digest |
 | `--classify-feature <json>` | Classify feature findings into aborting / non-aborting (1132 R4) and exit |
 | `--folder <path>` | Custom tasks folder |
 | `--json` | Output machine-readable JSON |

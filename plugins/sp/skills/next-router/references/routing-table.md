@@ -7,7 +7,9 @@ see_also:
 
 # Routing Table — `/sp:dev-next` v1
 
-The v1 routing table is the SSOT for `/sp:dev-next`. The router is a pure status→command
+The primary task route and feature frontier are resolved by `spur task preflight <target> --next --json`.
+This table explains its routes and owns the conditional host probes, flag shaping and recovery rules.
+The router is a pure status→command
 dispatcher: resolve target → load corpus → apply primary table → optional light-gate short-circuit
 → single dispatch or HITL stop → optional chain.
 
@@ -19,7 +21,7 @@ dispatcher: resolve target → load corpus → apply primary table → optional 
 2. **One-shot recovery** — after a failed pipeline, map status → primary hop (A1/A3/A5/A6/A7) at most once.
 
 It does **not** reimplement TABLES or replace `task-pipeline.yaml` with a `dev-next` loop. Keep this
-file as the only SSOT for row semantics; batch helpers must stay aligned with A2/A7/A8/A9 codes.
+file aligned with the application planner's row semantics; batch helpers retain A2/A7/A8/A9 codes.
 
 ## 0. Algorithm (deterministic)
 
@@ -31,17 +33,13 @@ OUTPUT: printed plan; optionally invoke one /sp:dev-* or spur verb; optionally c
    a. Digits-only or known WBS → task mode
    b. Feature-id regex ^[A-Z][1-9]*$ → feature mode (pick frontier task, else feature-level row)
    c. Omitted → NOT v1 (see Non-routes); stop with usage
-2. Load signals (corpus first)
-   - task:  spur task show <wbs> --json
-   - feature (if any): spur feature show <id> --json
-   - deps: for each dependencies[] entry, spur task show <dep> --json → status
-   - admission: for a lifecycle hop, use `spur task preflight <wbs> --operation <refine|run|verify> --json`
-     (the no-operation form is reserved for TABLE-A batch launch admission); preserve its
-     action/reason/unmet-deps payload in P1 and use it as the only readiness predicate
-3. Primary route = TABLE A (task) or TABLE B (feature-level when no frontier task)
+2. Resolve primary route and frozen frontier with spur task preflight <target> --next --json
+   (selectionDigest, row, command, probe, chain, checkpointProbe). Exit 2 is a stop; exit 1 is usage.
+3. For lifecycle hops, retain command-aware preflight admission using --operation refine|run|verify.
+   Handle A4 checkpoint detection when requested, and B4/B5 AC guidance on empty frontier.
 4. Light gates — ONLY if the matched row sets probe=yes
    - Run TABLE C probes in listed short-circuit order; first hit replaces dispatch
-5. Cardinality
+5. Recheck the selection digest before dispatch, then apply cardinality
    - 0 candidates → stop (message: no route)
    - 1 candidate → dispatch (or print if --dry-run)
    - >1 candidates → HITL STOP (decision-brief; never silent pick)

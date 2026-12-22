@@ -37,38 +37,16 @@ renamed, the fallback key is its content: "frontier = open ∧ unblocked".)
 Inputs per candidate feature:
 
 ```bash
-$SPUR_BIN task list --feature <id> --json
+$SPUR_BIN task preflight <id> --next --json
 ```
 
-`task list --feature` is **active-folder-only**: it enumerates tasks in the active task folder
-(`.spur/config.yaml`) and omits linked tasks archived in the other configured folders. Apply B3 over
-that list. **Zero actionable tasks ⇒ gated, not ranked.** Record the gating
-reason verbatim for the report's gated list: `all tasks terminal` / `blocked: <task wbs> — <reason>`
-/ `no tasks`. A blocked task with no corpus dependency is an **external** block (approval, trigger) —
-report it as such; it is not satisfiable by ranking other work first.
-
-**Complete the roster before declaring terminal or empty.** If the active view yields no B3
-frontier candidate and the tentative reason is `all tasks terminal` or `no tasks`, the active view
-is not authoritative — a frontier task may be archived outside it. Run the fallback once:
-
-1. Consult the §0 capture (the run's single `spur feature sync --all --dry-run --json` result) for
-   the feature's row as an **anomaly hint** only: it may flag the feature without naming a WBS. The
-   sync reason is never treated as a WBS source — no WBS is ever inferred from sync prose.
-2. Scan the whole corpus for linked tasks:
-
-   ```bash
-   rg -l '^feature_id: "?<id>"?$' docs/tasks*/
-   ```
-
-   Corpus ids are `[A-Z][0-9]+`-shaped, so `<id>` is regex-safe as-is; escape metacharacters if a
-   non-conforming id ever appears.
-3. Parse the leading WBS from each matched basename; resolve every corpus-only WBS (not present in
-   the active list) with `spur task show <wbs> --json`.
-4. Union the active-list records with the resolved corpus records, deduplicate by WBS, and reapply
-   runtime B3 to the complete set.
-5. Record the gating reason from the complete roster. If the union exposes a blocked task that the
-   active view omitted, the classification is `blocked: <task wbs> — <reason>` — never `all tasks
-   terminal` — with the blocker text taken from the resolved task body, not from sync prose.
+The read-only planner resolves all configured task folders, including archived linked tasks, and
+returns the ordered `frontier`, `gated` unmet-dependency evidence, primary row and `selectionDigest`.
+Use that single frozen response as the B3 evidence. Exit 1 means the roster could not be resolved;
+report unavailable data, not an empty roster. Exit 2 reports why no dispatch is available. A feature
+with an empty frontier or only an external blocker (route A7) is gated, not ranked. Record the
+planner reason and unmet task IDs; retrieve a blocked task's Notes/History only when its blocker
+needs explanation. Apply the projected feature status from §0 to the returned frontier list.
 
 ## §2 — The four surviving signals
 
@@ -79,7 +57,7 @@ commands (per candidate feature `<id>`):
 | --- | --- | --- |
 | **AC coverage** (readiness proxy) | `spur feature show <id> --json` → count `Scenario:` in the frozen response's `.content` (the JSON carries the full body as `.content`); `spur feature check <id> --json` for validity findings | 0 scenarios ⇒ "specify next", not "work next" (routes toward B4/B5 territory; see handoff-routing.md) |
 | **Churn exposure** (urgency proxy — WSJF cost-of-delay, numerator only) | `git rev-list --count --since="<40 days ago>" HEAD -- <dirs the feature's scope touches>` | 40d window is 0493's measured default; tune on dogfood. Scope = the paths named in the feature's Goal/Scope |
-| **Dogfood proximity** (compound leverage) | `rg -c 'plugins/sp | apps/cli | task-pipeline | sp:' docs/features/<id>_*.md` + child task bodies | Degenerate-high in this harness (everything touches itself); discriminates mainly at **zero** — a 0-hit feature is "specify, don't ship" |
+| **Dogfood proximity** (compound leverage) | Feature scope and linked task evidence identifying a project-local dogfood, integration, real-user or end-to-end execution path | Report positive observed leverage; when the project has no relevant evidence, mark the signal unavailable without penalizing the feature. Reject a degenerate spread. |
 | **Authority pull** (declared intent) | `rg -n '\b<id>\b' docs/02_ROADMAP.md docs/00_ADR.md` | Presence is positive evidence; absence is not negative |
 
 **Freeze each candidate input once.** Per candidate `<id>`, capture at most one

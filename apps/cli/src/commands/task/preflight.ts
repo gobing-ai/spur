@@ -1,6 +1,7 @@
 import type { Command } from '@commander-js/extra-typings';
-import { currentTaskVerification } from '@gobing-ai/spur-app';
+import { currentTaskVerification, resolvePlanningFolders } from '@gobing-ai/spur-app';
 import type { CliContext } from '../../context';
+import { makeService as makeFeatureService } from '../feature/shared';
 import { SHARED_OPTIONS } from '../shared-options';
 import { makeService } from './shared';
 import { writeStepText } from './step-output';
@@ -29,7 +30,7 @@ export function registerTaskPreflightCommand(task: Command, context: CliContext)
                 'Exit: 0 = run (or recovery hint printed); 2 = skip; 1 = usage or an aborting classification.',
             ].join('\n'),
         )
-        .argument('[wbs]', 'Task WBS number')
+        .argument('[wbs]', 'Task WBS number or feature ID with --next')
         .option('--status <status>', 'task status (default: read from the task file)')
         .option('--deps <list>', 'comma-separated dependency WBS list (default: the task frontmatter)')
         .option('--dep-status <map>', 'dependency statuses, e.g. 0275:done,0276:todo (default: read per dependency)')
@@ -39,13 +40,81 @@ export function registerTaskPreflightCommand(task: Command, context: CliContext)
         .option('--present-sections <list>', 'planning sections present in the task (comma-separated)')
         .option(...SHARED_OPTIONS.forceTaskPreflight)
         .option('--recovery', 'print the one-shot recovery hop for the status instead of a decision')
+        .option('--next', 'Resolve the read-only next task or feature frontier route and selection digest')
         .option('--classify-feature <json>', 'classify feature findings JSON (1132 R4) and exit')
         .option(...SHARED_OPTIONS.folderTasks)
         .option(...SHARED_OPTIONS.json)
         .action(async (wbs, options) => {
-            const { parseCommaList, parseDepStatuses, readCorpusFacts, runPreflight } = await import(
+            const { nextRoutePlan, parseCommaList, parseDepStatuses, readCorpusFacts, runPreflight } = await import(
                 '@gobing-ai/spur-app/pipeline-steps'
             );
+            if (options.next) {
+                try {
+                    if (!wbs) throw new Error('next route requires a task WBS or feature ID');
+                    if (
+                        options.operation ||
+                        options.status ||
+                        options.deps !== undefined ||
+                        options.depStatus !== undefined ||
+                        options.recovery ||
+                        options.classifyFeature !== undefined ||
+                        options.force ||
+                        options.filteredCount !== undefined ||
+                        options.requiredSections !== undefined ||
+                        options.presentSections !== undefined
+                    ) {
+                        throw new Error(
+                            '--next resolves live corpus facts and cannot be combined with readiness overrides',
+                        );
+                    }
+                    const svc = await makeService(context, options.folder, true);
+                    const feature = /^[A-Z][1-9]*$/.test(wbs)
+                        ? await (await makeFeatureService(context)).show(wbs)
+                        : null;
+                    if (/^[A-Z][1-9]*$/.test(wbs) && feature === null) throw new Error(`unknown feature ${wbs}`);
+                    const folders =
+                        feature && !options.folder
+                            ? Object.keys((await resolvePlanningFolders(context.fs)).foldersConfig.folders)
+                            : [];
+                    const rosterFolders = folders.length > 0 ? folders : [options.folder];
+                    const tasks = feature
+                        ? (
+                              await Promise.all(
+                                  rosterFolders.map(async (folder) =>
+                                      (await makeService(context, folder, true)).list({ featureId: feature.id }),
+                                  ),
+                              )
+                          ).flat()
+                        : [await svc.show(wbs)];
+                    if (new Set(tasks.map((task) => task.wbs)).size !== tasks.length)
+                        throw new Error('ambiguous duplicate WBS in feature roster');
+                    const statuses: Record<string, string> = Object.fromEntries(
+                        tasks.map((task) => [task.wbs, task.status]),
+                    );
+                    for (const dep of new Set(tasks.flatMap((task) => task.dependencies))) {
+                        if (statuses[dep] !== undefined) continue;
+                        try {
+                            statuses[dep] = (await svc.show(dep)).status;
+                        } catch {
+                            statuses[dep] = 'missing';
+                        }
+                    }
+                    const plan = nextRoutePlan(
+                        wbs,
+                        tasks,
+                        statuses,
+                        feature ? { id: feature.id, status: feature.status } : undefined,
+                    );
+                    context.output.write(options.json ? JSON.stringify(plan) : (plan.command ?? plan.reason));
+                    context.setExitCode(plan.action === 'dispatch' ? 0 : 2);
+                } catch (error) {
+                    const reason = (error as Error).message;
+                    if (options.json) context.output.write(JSON.stringify({ action: 'stop', reason }));
+                    else context.output.error(reason);
+                    context.setExitCode(1);
+                }
+                return;
+            }
             const operation = (OPERATIONS as readonly string[]).includes(options.operation ?? '')
                 ? (options.operation as (typeof OPERATIONS)[number])
                 : null;

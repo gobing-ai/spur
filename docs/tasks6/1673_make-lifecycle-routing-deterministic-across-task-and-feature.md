@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Make lifecycle routing deterministic across task and feature frontiers
-status: wip
+status: testing
 template: standard
 created_at: 2026-12-22T08:12:04.540Z
-updated_at: "2026-12-22T08:39:11.196Z"
+updated_at: "2026-12-22T08:47:58.935Z"
 feature_id: I34
 
 ---
@@ -17,13 +17,13 @@ Captured from the creation title: "Make lifecycle routing deterministic across t
 
 ### Requirements
 
-Move deterministic candidate resolution, dependency admission, frozen-set identity, and route reasons onto existing Spur task preflight and batch-plan surfaces. Keep next-router as the semantic consumer and preserve command names. Acceptance criteria: task and feature route decisions name their evidence and reason, selectors freeze before execution, dependencies and status filters use live CLI contracts, and focused route tests pass.
+- [ ] R1. Expose a deterministic read-only primary task route and feature frontier through existing `spur task preflight --next`, with complete configured-folder roster, dependency-filtered stable ordering, explicit stop reasons, and selection digest, rejecting incompatible overrides (`packages/app/src/services/planning-preflight.ts`, `packages/app/src/workflow/pipeline-steps.ts`, `apps/cli/src/commands/task/preflight.ts`).
+- [ ] R2. Consume the returned route and frozen frontier in next-router and next-feature, recheck the selection digest before dispatch, preserve operation-aware preflight and checkpoint/light-probe contracts, and rank project-local dogfood evidence without Spur-specific assumptions (`plugins/sp/skills/next-router/SKILL.md`, `plugins/sp/skills/next-router/references/routing-table.md`, `plugins/sp/skills/next-feature/SKILL.md`, `plugins/sp/skills/next-feature/references/signal-derivation.md`).
+- [ ] R3. Verify route decisions and state handling through the live CLI; update owning surface reference/help docs and skill contract tests (`apps/cli/tests/commands/task/preflight.test.ts`, `plugins/sp/tests/next-router-contract.test.ts`, `plugins/sp/skills/spur-cli/references/tasks.md`, `docs/help/cmd_task.md`, `docs/help2/task.md`, `docs/design/planning-record-contracts.md`).
 
 ### Acceptance Criteria
 
-- [ ] AC1 — A task route records the selected operation and operation-aware preflight action/reason payload before dispatch.
-- [ ] AC2 — A feature route freezes the complete candidate set, applies live preflight admission, and selects deterministically by the documented frontier order.
-- [ ] AC3 — Stop rows and unmet dependencies remain explicit route outcomes; no second readiness predicate or silent candidate choice is introduced.
+- [ ] AC1 — Lifecycle routing is deterministic and resumable (req: R1, R2, R3)
 
 ### Q&A
 
@@ -31,35 +31,29 @@ Move deterministic candidate resolution, dependency admission, frozen-set identi
 
 ### Design
 
-Use `spur task preflight <wbs> --operation <refine|run|verify> --json` as the command-aware
-admission source for lifecycle routes. Keep the no-operation preflight form for batch TABLE-A
-launch admission. For feature routes, resolve the candidate set once, preserve each candidate's
-operation and preflight payload, and apply the existing stable frontier ordering. This keeps
-next-router as a semantic consumer of the routing tables and avoids a second lifecycle FSM.
+Extend existing public preflight with an additive --next inspection flag, retaining its batch and operation-aware admission contracts. The app planner resolves the primary route and hashes canonical status/dependency/feature inputs; the CLI collects registered folder facts and rejects duplicate WBS or conflicting overrides. The host handles conditional checkpoint and light gates, approved flags and chain dispatch, and runs the same inspection again to reject changing selection. The next-feature diagnostic uses the backend roster while preserving its projected sync status and model-owned product ranking. No new noun or verb and no task/feature schema mutation.
 
 ### Plan
 
-Map next-router and next-feature call sites to live task preflight and batch-plan services. Remove duplicated or stale parsing where the backend already owns it. Add a focused route contract fixture. Run plugin parity tests and CLI checks.
+- [x] Reuse operation-aware preflight for admission, and reproduce missing primary route/frontier backend in CLI regression.
+- [x] Implement deterministic primary route, complete roster, selection digest and explicit stops, wire command skills and owning references.
+- [x] Verify live CLI states, feature frontiers, flags, contract tests and typecheck.
 
 ### Solution
 
-| File | Change |
-| --- | --- |
-| `plugins/sp/skills/next-router/SKILL.md:65` | Makes lifecycle admission use the existing operation-aware `spur task preflight` contract and freezes feature candidates before stable WBS selection. |
-| `plugins/sp/skills/next-router/references/routing-table.md:35` | Records the preflight action, reason, and unmet-dependency payload as the route plan's sole readiness evidence. |
-| `plugins/sp/tests/next-router-contract.test.ts:8` | Locks the operation-aware admission and frozen feature-frontier wording against future drift. |
-
-No new public CLI verb or second routing FSM was introduced. The router remains the semantic
-consumer of TABLE A/B; `task preflight` supplies command-aware admission, while its no-operation
-form remains reserved for batch launch checks.
+- `packages/app/src/services/planning-preflight.ts`, `packages/app/src/workflow/pipeline-steps.ts`, `apps/cli/src/commands/task/preflight.ts`: route plan and CLI transport, complete feature roster, dependency gating and stable digest, explicit invalid or stop outcome.
+- `plugins/sp/skills/next-router/SKILL.md` and routing-table: use primary plan, preserve conditional host probes and child operation-aware admission, compare digest before dispatch.
+- `plugins/sp/skills/next-feature/SKILL.md` and signal-derivation: frozen complete frontier and project-local dogfood evidence; no raw scans of presumed docs/tasks directories.
+- `apps/cli/tests/commands/task/preflight.test.ts` and `plugins/sp/tests/next-router-contract.test.ts`: real CLI route regressions including task states, blocked dependencies, taskless/terminal/active feature states, stable digest and invalid overrides.
+- `docs/design/planning-record-contracts.md`, CLI help and skill facade inventory: additive --next flag and output contract documented.
 
 ### Testing
 
-- `plugins/sp`: `bun test tests/next-router-contract.test.ts` — 2 passed, 0 failed, 9 assertions.
-- The focused combined plugin contract run also passed: 8 tests, 0 failed.
-
-Coverage: N/A for this documentation/contract slice; route execution and the integrated feature
-gate remain deferred to the parent integration branch.
+- PASS: task preflight CLI suite — 8 tests, zero failures; covers task lifecycle states, feature frontier/rank, empty/terminal/blocked features and override rejection.
+- PASS: focused plugin structure, flag/help, CLI surface and router contract suite — 252 tests, zero failures.
+- PASS: scoped Biome and CLI/application typecheck.
+- Route backend is read-only; no task or feature mutation on inspection. Feature ranking and conditional checkpoint/light probes remain host actions.
+- Full integrated verification pending.
 
 ### Review
 
@@ -73,4 +67,5 @@ gate remain deferred to the parent integration branch.
 
 - 2026-12-22T08:38:46.595Z backlog → todo (system)
 - 2026-12-22T08:39:11.196Z todo → wip (system)
+- 2026-12-22T08:47:58.935Z wip → testing (system)
 

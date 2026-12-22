@@ -8,6 +8,7 @@
 export {
     type CorpusFacts,
     type CorpusFactsSource,
+    nextRoutePlan,
     PREFLIGHT_USAGE,
     type PreflightOutcome,
     type PreflightRequest,

@@ -45,6 +45,18 @@ The snapshot also supplies a parent-to-children index to the checker, avoiding a
 for each displayed task while preserving the checker's existing child-status and alias policy.
 No foreground model call, new command verb, or automatic action is involved. (The Board `Daily readiness` disclosure panel in `TasksShell` and `FeatureDetail` was removed from the UI; the `GET /api/tasks/readiness` API remains available.)
 
+### Primary lifecycle routing
+
+`spur task preflight <wbs|feature-id> --next --json` is a read-only deterministic planner for
+`dev-next` and feature-frontier ranking. It returns the primary row, action, child command, selected
+WBS, ordered frontier, unmet dependency evidence, light and checkpoint probe flags, and a SHA-256
+selection digest. Feature selection considers all configured task folders and fails on ambiguous
+duplicate WBS IDs. An explicit `--folder` restricts the roster. The caller reruns the same read before
+dispatch and stops on digest drift. Command-aware admission, checkpoint availability, light gates,
+and operator-flag shaping remain the existing lifecycle contracts. Exit 0 selects a dispatch, 2
+reports a stop, and 1 reports invalid or unavailable input. The `--next` route uses CLI corpus facts
+directly and cannot be combined with readiness override flags.
+
 <a id="71-spur-task-commands"></a>
 
 ### 7.1 `spur task` commands
