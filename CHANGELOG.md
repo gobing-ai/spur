@@ -8,6 +8,78 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.74] - 2026-12-21
+
+### Added
+- measure operational MCP, A2A and workflow volume and execution metrics (cae047edf1)
+  <!-- src: packages/domain/src/analytics/operational-mcp.ts:182, packages/contracts/src/observability.ts:23, apps/web/src/modules/observability/McpTab.tsx:23 · confidence: HIGH -->
+- add numbered search context lines and Files search modal (2b6886a8dd)
+  <!-- src: packages/app/src/services/search.ts:233, apps/web/src/modules/files/SearchDialog.tsx:94, packages/contracts/src/search.ts:52 · confidence: HIGH -->
+- land daily improvement-review follow-up tasks (f76fe5db1d)
+  <!-- src: packages/app/src/services/history-anatomy.ts:710, packages/app/src/services/improvement-review.ts:171, packages/domain/src/analytics/forensic-query.ts:924 · confidence: HIGH -->
+- per-caller auth, pull-lane worker claim and corpus task claim (R1-R7) (08c319ec02)
+  <!-- src: packages/app/src/services/caller-registry.ts:236, packages/app/src/services/task-claim-service.ts:85, packages/app/src/services/worker-pull-service.ts:74 · confidence: HIGH -->
+- fail-closed external exposure guard for MCP/A2A listeners and gateway forwarding (92cbadb8dd)
+  <!-- src: packages/app/src/services/exposure-guard.ts:110, apps/server/src/serve.ts:993, packages/app/src/services/project-gateway.ts:1169 · confidence: HIGH -->
+
+### Fixed
+- sanitize manifest failures and normalize volume buckets (46b21f52fa)
+  <!-- src: apps/server/src/modules/mcp/index.ts:431, packages/domain/src/analytics/operational-mcp.ts:132 · confidence: HIGH -->
+- clarify volume charts and keep trace action accessible (676fd7b88e)
+  <!-- src: apps/web/src/modules/history/charts.tsx:391, apps/web/src/modules/observability/WorkflowTab.tsx:421, apps/web/src/modules/observability/SummaryTab.tsx:24 · confidence: HIGH -->
+- preserve search context lines and bound match highlights (f8e4bc3baf)
+  <!-- src: apps/web/src/modules/files/SearchDialog.tsx:94, apps/web/src/modules/files/SearchDialog.tsx:102 · confidence: HIGH -->
+- clear optional-chain lint warning and sync feature status (3b48e3840d)
+  <!-- src: packages/app/src/services/search.ts:257 · confidence: HIGH -->
+- refuse feature verification when checked inputs change (377e71a83d)
+  <!-- src: packages/app/src/workflow/feature-verification-run.ts:898 · confidence: HIGH -->
+- close worker claim, identity and cancellation gaps (ea74cde47d)
+  <!-- src: packages/app/src/services/worker-pull-service.ts:196, apps/server/src/modules/mcp/tools-pull-claim.ts:24, packages/domain/src/dao/inbox-dao.ts:165 · confidence: HIGH -->
+- restore tool-only days in unfiltered KPI trend (9bc9cf94db)
+  <!-- src: packages/domain/src/analytics/history-board-rollup.ts:1361 · confidence: HIGH -->
+
+### Changed
+- record integrated workflow verification (91d851e631)
+- record integrated A2A verification (786cfcc18f)
+- refresh A341 search service verification (34366a8832)
+- record integrated MCP verification (3f2a1f39d3)
+- dev-run --all feature:J95 close-out writes (ac4f34f58a)
+- mark feature done after verification PASS (fd644d2298)
+- drop retired search module from kit-adoption probe (280688c5db)
+  <!-- src: apps/web/tests/modules/module-kit-adoption.test.ts:20 · confidence: HIGH -->
+- sync changelog anchors and test-lanes manifest (baff8d4f16)
+  <!-- src: config/test-lanes.json:186, CHANGELOG.md · confidence: MEDIUM -->
+- document verification-only worktrees and typed review certs (649664ca97)
+- tighten A341 scheduled zg refresh acceptance criteria (82a5338c24)
+- specify operational MCP, A2A and workflow metrics (78d1ab18c5)
+- specify A341 search-modal feature and 1664-1665 tasks (802d27c3ee)
+- refresh verify evidence for 1659-1663 (9119b77cd8)
+- isolate verify-pack tempdirs and prove improvement-review link (9702020fb4)
+  <!-- src: apps/cli/tests/commands/builder/artifacts.e2e.test.ts:294, apps/cli/tests/workflow/improvement-review-cli-e2e.heavy.test.ts:167 · confidence: HIGH -->
+- declare target intent in the sidecar-guard remediation fixture (524389afdb)
+  <!-- src: packages/app/tests/workflow/catalog-outcome-wiring.test.ts:429 · confidence: HIGH -->
+- untrack gitignored tsbuildinfo build artifact (a8f3126531)
+- dev-run --all 1659-1663 close-out writes (473bdc018b)
+- sync G92 feature index from the claim run (3370913b85)
+- record R1-R7 Solution, Review (PARTIAL/FAIL gaps) and verdict evidence (a0d3381fa2)
+- file daily improvement-review follow-ups (c2d33cc493)
+- cut board query and render cost (995624845b)
+  <!-- src: apps/server/src/modules/observability/index.ts:406, packages/domain/src/dao/system-event-dao.ts:1134, apps/web/tests/modules/observability/observability-perf.test.tsx:30 · confidence: HIGH -->
+- move tsdoc-exports rule into pre-check preset (49f3d9c33b)
+  <!-- src: config/rules/recommended-pre-check.yaml:24 · confidence: HIGH -->
+- cut history board render and query cost (1d2aa890d1)
+  <!-- src: apps/web/tests/modules/history/history-perf.test.tsx:144, packages/domain/src/analytics/forensic-query.ts:2414 · confidence: HIGH -->
+- complete A862 typed config and workflow reads (3306faf758)
+  <!-- src: apps/server/src/modules/settings/index.ts:209, packages/app/src/services/workflow-service.ts:737 · confidence: HIGH -->
+- close A861, A86 and C4 after verification (5a01518fd7)
+
+### Other
+- merge browser-verified operational chart refinements (eb792693a6)
+- merge verified operational telemetry and Board views (fd909a5325)
+- merge retained worktree batch into main (4111e8a8dc)
+- merge the R1-R7 agent hub branch (a31c42b56c)
+- merge the daily improvement-review follow-up branch (006a6efbd1)
+
 ## [0.4.73] - 2026-12-20
 
 ### Added
