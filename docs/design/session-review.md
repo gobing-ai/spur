@@ -67,6 +67,10 @@ A zero-segment result is always `available:false` naming what was detected — t
 count for a recognised transcript, or a top-5 row-type census for an unrecognised one — so
 a transcript that parses to nothing can never render as an authoritative all-zero timeline.
 
+In Claude Code, rows the host writes outside a turn (recaps, local-command records, injected meta
+rows and the next turn's request row) are not activity, so the gap they fall in stays operator
+wait. Local-command output opens no segment.
+
 In Codex, completed operator-message items start segments, and per-response usage is counted
 once by response ID. Time between turns is measured separately. Inline approval time stays in
 work when the rollout contains no synchronous question-and-answer pair to attribute it.
