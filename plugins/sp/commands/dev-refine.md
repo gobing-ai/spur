@@ -44,7 +44,7 @@ that feature `verifying → active`.
 | `--depth` `<standard\|ready>` | Spec depth bar (see flag glossary). | `standard` |
 | `--agent` `<inline\|auto\|name>` | Who runs the model-bearing refinement. | omit |
 | `--auto` | Skip objective HITL gates. | off |
-| `--next` | Hand off to the next-router on success. | off |
+| `--next` | Hand off to the next-router on success. Single task only; not accepted with `--all`. | off |
 
 For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag-glossary.md).
 
@@ -85,7 +85,8 @@ ready synthesis may use a higher tier when the task spans packages/seams.
 - **Batch scope (`--all`, task 1390):** `--all` dispatches the former `dev-refine --all` operation —
   `Skill(skill="sp:spur-dev", args="refineall $ARGUMENTS")` (drop `--all` from the args), whose inner per-task leg is
   `refine`. Every former `dev-refine --all` flag keeps its meaning; `--all` and `<wbs>` are mutually
-  exclusive. Report specification refinement and implementation readiness separately.
+  exclusive. `--next` is not accepted here (removed from batch refine by feature H8): chain with
+  `/sp:dev-run --all --feature <id>` instead. Report specification refinement and implementation readiness separately.
 - Single task: `Skill(skill="sp:spur-dev", args="refine $ARGUMENTS")`
 - Contract: `plugins/sp/skills/spur-dev/references/dev-operations.md` § refine.
 
