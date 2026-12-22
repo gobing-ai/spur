@@ -4,7 +4,7 @@ name: Measure unique workflow run outcomes and expose workflow metrics
 status: done
 template: feature-impl
 created_at: 2026-12-21T23:03:51.277Z
-updated_at: "2026-12-22T01:39:09.461Z"
+updated_at: "2026-12-22T01:49:16.399Z"
 feature_id: J95
 priority: P1
 estimate_hours: 5
@@ -101,17 +101,17 @@ AC ids addressed: AC2 (third Summary operational volume trend), AC3 (Workflow de
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/operational-a2a.test.ts tests/analytics/operational-mcp.test.ts tests/analytics/operational-workflow.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/mcp-e2e.test.ts tests/modules/a2a/routes.test.ts tests/modules/observability/index.test.ts (PASS) |
-| R2 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/history/history-perf.test.tsx tests/modules/history/tool-using-mcp-link.test.tsx tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/modules/observability/summary-a2a-card.test.tsx tests/modules/observability/summary-mcp-card.test.tsx tests/modules/observability/summary-three-trends.test.tsx tests/modules/observability/tabs.test.ts tests/modules/observability/trace-nav-intent.test.tsx tests/modules/observability/workflow-tab.test.tsx (PASS), cd packages/contracts && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability.test.ts (PASS) |
-| R3 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/history/history-perf.test.tsx tests/modules/history/tool-using-mcp-link.test.tsx tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/modules/observability/summary-a2a-card.test.tsx tests/modules/observability/summary-mcp-card.test.tsx tests/modules/observability/summary-three-trends.test.tsx tests/modules/observability/tabs.test.ts tests/modules/observability/trace-nav-intent.test.tsx tests/modules/observability/workflow-tab.test.tsx (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/mcp-e2e.test.ts tests/modules/a2a/routes.test.ts tests/modules/observability/index.test.ts (PASS) |
-| R4 | MET | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/operational-a2a.test.ts tests/analytics/operational-mcp.test.ts tests/analytics/operational-workflow.test.ts (PASS), cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/history/history-perf.test.tsx tests/modules/history/tool-using-mcp-link.test.tsx tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/modules/observability/summary-a2a-card.test.tsx tests/modules/observability/summary-mcp-card.test.tsx tests/modules/observability/summary-three-trends.test.tsx tests/modules/observability/tabs.test.ts tests/modules/observability/trace-nav-intent.test.tsx tests/modules/observability/workflow-tab.test.tsx (PASS) |
+| R1 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R2 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R3 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R4 | MET | ${spurBin:-spur} self exec check (PASS) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/operational-a2a.test.ts tests/analytics/operational-mcp.test.ts tests/analytics/operational-workflow.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/mcp-e2e.test.ts tests/modules/a2a/routes.test.ts tests/modules/observability/index.test.ts (PASS) |
-| AC2 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/history/history-perf.test.tsx tests/modules/history/tool-using-mcp-link.test.tsx tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/modules/observability/summary-a2a-card.test.tsx tests/modules/observability/summary-mcp-card.test.tsx tests/modules/observability/summary-three-trends.test.tsx tests/modules/observability/tabs.test.ts tests/modules/observability/trace-nav-intent.test.tsx tests/modules/observability/workflow-tab.test.tsx (PASS), cd packages/contracts && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability.test.ts (PASS) |
-| AC3 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/history/history-perf.test.tsx tests/modules/history/tool-using-mcp-link.test.tsx tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/modules/observability/summary-a2a-card.test.tsx tests/modules/observability/summary-mcp-card.test.tsx tests/modules/observability/summary-three-trends.test.tsx tests/modules/observability/tabs.test.ts tests/modules/observability/trace-nav-intent.test.tsx tests/modules/observability/workflow-tab.test.tsx (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/mcp-e2e.test.ts tests/modules/a2a/routes.test.ts tests/modules/observability/index.test.ts (PASS) |
-| AC4 | MET | command | cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/analytics/operational-a2a.test.ts tests/analytics/operational-mcp.test.ts tests/analytics/operational-workflow.test.ts (PASS), cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/history/history-perf.test.tsx tests/modules/history/tool-using-mcp-link.test.tsx tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/modules/observability/summary-a2a-card.test.tsx tests/modules/observability/summary-mcp-card.test.tsx tests/modules/observability/summary-three-trends.test.tsx tests/modules/observability/tabs.test.ts tests/modules/observability/trace-nav-intent.test.tsx tests/modules/observability/workflow-tab.test.tsx (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
