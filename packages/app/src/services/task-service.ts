@@ -229,7 +229,7 @@ export interface ParentWireResult {
 export interface TaskListFilters {
     status?: string;
     parentWbs?: string;
-    /** Filter to tasks linked to this feature (the `feature_id` traceability edge). */
+    /** Filter to tasks linked to any comma-separated feature ID (the `feature_id` edge). */
     featureId?: string;
     folder?: string;
     /** Legacy alias: 'phase' maps to status filter for backward compat. */

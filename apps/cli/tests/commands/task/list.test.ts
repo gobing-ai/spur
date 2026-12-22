@@ -181,6 +181,17 @@ describe('spur task CLI', () => {
         expect(tasks.some((t) => t.name === 'Linked to F3')).toBe(true);
         expect(tasks.some((t) => t.name === 'Unlinked task')).toBe(false);
     });
+    test('list --feature unions comma-separated feature IDs without duplicating tasks', async () => {
+        const out = createCapturedOutput();
+        await main(['task', 'create', '--skip-ready', 'Union F4', '--feature', 'F4'], { cwd, output: out });
+        await main(['task', 'create', '--skip-ready', 'Union F5', '--feature', 'F5'], { cwd, output: out });
+        const output = createCapturedOutput();
+        expect(await main(['task', 'list', '--feature', 'F4, F5,F4', '--json'], { cwd, output })).toBe(0);
+        const tasks = JSON.parse(lastMessage(output)) as Array<{ name: string }>;
+        expect(tasks.map((task) => task.name).sort()).toEqual(['Union F4', 'Union F5']);
+        const invalid = createCapturedOutput();
+        expect(await main(['task', 'list', '--feature', 'F4,,F5', '--json'], { cwd, output: invalid })).toBe(1);
+    });
     test('list with an optional missing folder returns empty success', async () => {
         const output = createCapturedOutput();
         const exitCode = await main(['task', 'list', '--folder', join(cwd, 'totally-nonexistent-dir')], {

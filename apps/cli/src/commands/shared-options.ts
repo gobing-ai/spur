@@ -118,7 +118,7 @@ export const SHARED_OPTIONS = {
     dryRunHistorySummary: ['--dry-run', 'print the summary without writing the file'] as const,
     featureTrace: ['--feature <id>', 'Feature ID for traceability and Goal→Background derivation'] as const,
     featureFrontmatter: ['--feature <id>', 'Set the feature_id frontmatter field (traceability edge)'] as const,
-    featureFilterEdge: ['--feature <id>', 'Filter by linked feature ID (feature_id edge)'] as const,
+    featureFilterEdge: ['--feature <id>', 'Filter by linked feature IDs (comma-separated union)'] as const,
     featureTasksRewrite: [
         '--feature <id>',
         'Restrict the ## Tasks rewrite to one feature (INDEX.md still regenerated)',

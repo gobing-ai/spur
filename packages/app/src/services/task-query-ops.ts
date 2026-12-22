@@ -1,4 +1,10 @@
-import { atomicWriteAsync, MarkdownDocument, normalizeTaskStatus, type TaskStatus } from '@gobing-ai/spur-domain';
+import {
+    atomicWriteAsync,
+    FEATURE_ID_PATTERN,
+    MarkdownDocument,
+    normalizeTaskStatus,
+    type TaskStatus,
+} from '@gobing-ai/spur-domain';
 import { ValidationError } from '@gobing-ai/ts-utils';
 import { PlanningReadError } from '../errors';
 import type { TaskFiles } from './task-files';
@@ -175,6 +181,11 @@ export class TaskQueryOps {
         };
         const wantStatus = filters?.status === undefined ? undefined : canonical(filters.status);
         const wantPhase = filters?.phase === undefined ? undefined : canonical(filters.phase);
+        const featureIds = filters?.featureId?.split(',').map((id) => id.trim());
+        if (featureIds?.some((id) => !FEATURE_ID_PATTERN.test(id))) {
+            throw new ValidationError(`Invalid feature filter: ${filters?.featureId}`);
+        }
+        const wantedFeatures = featureIds === undefined ? undefined : new Set(featureIds);
         const dir = this.files.resolveListDir(filters?.folder);
 
         let entries: string[];
@@ -206,7 +217,7 @@ export class TaskQueryOps {
 
                         if (wantStatus !== undefined && wantStatus !== status) return null;
                         if (filters?.parentWbs !== undefined && filters.parentWbs !== parentWbs) return null;
-                        if (filters?.featureId !== undefined && filters.featureId !== featureId) return null;
+                        if (wantedFeatures !== undefined && (!featureId || !wantedFeatures.has(featureId))) return null;
                         if (wantPhase !== undefined && wantPhase !== status) return null;
 
                         // Promote the two fields every documented projection reads (session review):
