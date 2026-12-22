@@ -590,8 +590,15 @@ describe('standalone verification CLI proof boundary', () => {
         ).toBe(0);
         const path = 'docs/tasks/0001_fixture.md';
         const original = await Bun.file(join(repo, path)).text();
-        await write(path, original.replace('status: wip', 'status: done'));
         try {
+            expect(
+                (await invoke(['task', 'record', '0001', '--verdict-file', join(repo, '.spur/run/0001-verdict.json')]))
+                    .rc,
+            ).toBe(0);
+            const recorded = await Bun.file(join(repo, path)).text();
+            expect(recorded).toContain('- [x] R1. Return one.');
+            expect(recorded).toContain('- [x] AC1');
+            await write(path, recorded.replace('status: wip', 'status: done'));
             const current = await invoke(['task', 'preflight', '0001', '--operation', 'verify', '--json']);
             expect(current.rc).toBe(2);
             expect(JSON.parse(current.output.messages.join(''))).toMatchObject({ action: 'skipped', code: 'VERIFIED' });

@@ -26,6 +26,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { MarkdownDocument, TASK_CANONICAL_SECTIONS, type TaskBatchItem, taskBatchSchema } from '@gobing-ai/spur-domain';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
+import { canonicalizeCheckboxMarkers } from '../workflow/proof-input-fingerprint';
 import type { AgentRunCaptureResult, AgentRunTracedResult } from './agent-service';
 import type { CheckFindings } from './planning-check-base';
 import { captureGateGitTree, readReceiptStatus } from './quality-gate';
@@ -403,8 +404,8 @@ export const PLANNING_DIGEST_SECTIONS: readonly string[] = TASK_CANONICAL_SECTIO
  * binding dependencies would make the pipeline invalidate its own preparation
  * evidence and break idempotence (task 0875). Dependency drift stays checked
  * by the ready-checklist `dependencies` row and `spur task check`.
- * Excludes created_at/updated_at and execution-owned sections, so preparation
- * evidence stays valid while execution records accumulate.
+ * Excludes created_at/updated_at and execution-owned sections, and canonicalizes
+ * requirement/AC checkbox state so recording verification retains the proof binding.
  */
 export function computePlanningDigest(raw: string): string {
     const doc = MarkdownDocument.parse(raw, 'task');
@@ -412,7 +413,15 @@ export function computePlanningDigest(raw: string): string {
     const payload = {
         sections: PLANNING_DIGEST_SECTIONS.map((name) => {
             const body = doc.getSection(name);
-            return { name, body: body === null ? null : body.trim() };
+            return {
+                name,
+                body:
+                    body === null
+                        ? null
+                        : name === 'Requirements' || name === 'Acceptance Criteria'
+                          ? canonicalizeCheckboxMarkers(body.trim())
+                          : body.trim(),
+            };
         }),
         featureId: taskMetadata(fm).featureId,
         template: typeof fm.template === 'string' ? fm.template : null,

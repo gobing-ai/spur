@@ -89,7 +89,8 @@ The planning owner applies the existing ready-refinement checklist and writes th
 
 Checklist IDs: `requirements`, `design`, `plan`, `ac`, `decisions`, `dependencies`, `premises`.
 `planningDigest` is SHA-256 over allowed planning sections plus feature and template,
-excluding timestamps and execution-owned sections. Dependency frontmatter is deliberately **not**
+excluding timestamps and execution-owned sections and canonicalizing requirement and acceptance
+criteria checkbox markers so recording evidence preserves the verification binding. Dependency frontmatter is deliberately **not**
 bound: `handoff-finalize` applies `spur task deps` after `ready-prepare` binds the digest and
 before it verifies it, so binding dependencies would make the pipeline invalidate its own
 preparation evidence (task 0875). Dependency drift stays checked by the ready-checklist
