@@ -175,6 +175,14 @@ transition to `done`.
 > The verify skill writes this shape automatically — operators only need it when hand-authoring
 > an answer file or debugging an UNKNOWN verdict.
 
+> **Focused checks before a full gate.** For every changed workflow definition, run `spur workflow
+> validate <path> --json` after the final edit and check schema/template validity and composition
+> errors. Exercise the changed shell or agent-input fixture and the workflow action-budget test
+> before the repository suite. For new proof branches, exercise success and invalidation paths
+> with focused coverage. In Spur's source repository, a test that adds subprocess use must pass
+> `spur self exec test-lanes-check` before the full gate; regenerate the manifest with the
+> repository-owned generator if the classification changed.
+>
 > **Finding-rule discipline (ADR-108).** When checker policy changes, run focused tests and one explicit unsuppressed `bun run corpus-check` audit; record/reconcile essential failures without waivers (T10). Ordinary corpus commit prep checks changed tasks/features and their required linked evidence, not the corpus (T11). The baseline and regenerators remain deleted; tests are not a substitute for the explicit policy-change audit.
 >
 > **Transition-shim discipline (`transition-shim-check`, task 0541 / ADR-058).** Wired as an early step of `spur-check-feature` (second, after `link-check`) so a shim violation fails in ~0.3 s rather than after the test run. Two-sided against `config/transition-shims.json`: an `@transition-shim(<id>)` marker with no manifest entry fails as a **new unregistered shim**, **and** a listed entry whose marker is gone from source fails as a **stale entry**. Emptying the manifest is the definition of the agent-role transition being complete. A removal condition must be objectively checkable against the repository. Shapes: `docs/04_DESIGN.md` §2.5.

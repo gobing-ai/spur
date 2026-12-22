@@ -206,6 +206,7 @@ builder:
       --coverage-reporter=text {paths}
     coverage-precheck: bun scripts/spur-dev.ts coverage-precheck
     gate-preflight: bun scripts/spur-dev.ts gate-preflight
+    test-lanes-check: bun scripts/spur-dev.ts test-lanes --check
     test-repo-wide: bun run test-repo-wide
     test-post-check: bun run test-post-check
     check-deps: bun run check-deps
@@ -218,6 +219,7 @@ builder:
     importer-schema-check: bun run importer-schema-check
     check-feature:
       - gate-preflight
+      - test-lanes-check
       - lint
       - rules-pre
       - test

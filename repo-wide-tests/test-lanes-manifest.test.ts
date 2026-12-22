@@ -12,6 +12,7 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { readLaneManifest } from '@gobing-ai/spur-app';
+import { parse } from 'yaml';
 
 const REPO_ROOT = resolve(import.meta.dir, '..');
 const MANIFEST_PATH = resolve(REPO_ROOT, 'config/test-lanes.json');
@@ -23,6 +24,16 @@ describe('config/test-lanes.json', () => {
         const manifest = readLaneManifest(readFileSync(MANIFEST_PATH, 'utf8'));
         expect(manifest.root.subprocess.length).toBeGreaterThan(0);
         expect(manifest.root.subprocess.every((entry) => entry.path.endsWith('.test.ts'))).toBe(true);
+    });
+
+    test('feature gate checks lane drift before running the root suite', () => {
+        const config = parse(readFileSync(resolve(REPO_ROOT, '.spur/config.yaml'), 'utf8'));
+        const actions = config.builder.actions;
+        expect(actions['test-lanes-check']).toBe('bun scripts/spur-dev.ts test-lanes --check');
+        expect(actions['check-feature']).toContain('test-lanes-check');
+        expect(actions['check-feature'].indexOf('test-lanes-check')).toBeLessThan(
+            actions['check-feature'].indexOf('test'),
+        );
     });
 
     test('matches the tree classification', () => {

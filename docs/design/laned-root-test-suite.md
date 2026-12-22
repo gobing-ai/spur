@@ -49,8 +49,9 @@ scope: `test:heavy` (feature H162) and the feature-verification receipt policy.
    JUnit profiling run; `--check` exits 1 naming each drifting path without writing. Classifier logic
    is coverage-gated in `packages/app/src/rules/test-lanes.ts`; the generator is a thin ADR-130
    repository source generator.
-2. **Drift guard (built).** `repo-wide-tests/test-lanes-manifest.test.ts` runs inside `test-repo-wide`
-   (hence `spur-check-feature`) and fails, naming the path, when a spawning file is missing from the
+2. **Drift guard (built).** `check-feature` runs `test-lanes-check` immediately after the host
+   preflight, before the root test suite. `repo-wide-tests/test-lanes-manifest.test.ts` also checks
+   this ordering and the manifest classification. The guard fails, naming the path, when a spawning file is missing from the
    manifest or a listed file no longer exists or no longer spawns. Top-level manifest keys other than
    `version`/`root` are preserved verbatim on regeneration, so the heavy section
    ([heavy-suite-lanes](heavy-suite-lanes.md)) survives it.
