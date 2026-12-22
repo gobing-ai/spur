@@ -459,6 +459,10 @@
                 "reason": "direct"
             },
             {
+                "path": "packages/app/tests/workflow/actions/standalone-review.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "packages/app/tests/workflow/catalog-outcome-wiring.test.ts",
                 "reason": "direct"
             },
@@ -611,6 +615,10 @@
                 "reason": "direct"
             },
             {
+                "path": "plugins/sp/tests/changelog-capture.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "plugins/sp/tests/cli-surface-parity.test.ts",
                 "reason": "direct"
             },
@@ -635,12 +643,20 @@
                 "reason": "direct"
             },
             {
+                "path": "plugins/sp/tests/gitmsg-secret-capture.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "plugins/sp/tests/help-docs-parity.test.ts",
                 "reason": "helper:plugins/sp/tests/helpers/cli-surface.ts#captureCliSurface"
             },
             {
                 "path": "plugins/sp/tests/helpers/cli-surface.test.ts",
                 "reason": "direct"
+            },
+            {
+                "path": "plugins/sp/tests/history-diagnostics-contract.test.ts",
+                "reason": "helper:plugins/sp/tests/helpers/cli-surface.ts#captureCliSurface"
             },
             {
                 "path": "plugins/sp/tests/hooks/agent-lifecycle.test.ts",
@@ -684,6 +700,10 @@
             },
             {
                 "path": "plugins/sp/tests/sp-bot-bootstrap.test.ts",
+                "reason": "direct"
+            },
+            {
+                "path": "plugins/sp/tests/standalone-review-workflow.test.ts",
                 "reason": "direct"
             },
             {
