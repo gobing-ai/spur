@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Make standalone review produce durable workflow-bound evidence
-status: wip
+status: testing
 template: standard
 created_at: 2026-12-22T08:12:05.057Z
-updated_at: "2026-12-22T08:48:29.882Z"
+updated_at: "2026-12-22T08:54:34.715Z"
 feature_id: I34
 
 ---
@@ -79,4 +79,5 @@ deferred to the parent integration branch.
 
 - 2026-12-22T08:48:29.363Z backlog → todo (system)
 - 2026-12-22T08:48:29.882Z todo → wip (system)
+- 2026-12-22T08:54:34.715Z wip → testing (system)
 
