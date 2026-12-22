@@ -4,7 +4,7 @@ name: Validate feature-tree restructure plans before application
 status: wip
 template: standard
 created_at: 2026-12-22T08:12:04.020Z
-updated_at: "2026-12-22T08:12:26.989Z"
+updated_at: "2026-12-22T08:37:46.995Z"
 feature_id: I34
 
 ---
@@ -41,11 +41,29 @@ Trace dev-feature-change and FeatureService.move callers. Define the smallest pl
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | Change |
+| --- | --- |
+| `packages/app/src/services/feature-service.ts:1056` | Computes a deterministic feature/task source digest under the existing move lock, rejects an `expectedDigest` before allocation or writes, and returns the digest plus the post-apply digest. |
+| `apps/cli/src/commands/feature/move.ts:15` | Exposes `--expected-digest` through the existing `feature move` surface. |
+| `apps/cli/tests/commands/feature/move.test.ts:122` | Covers stale-plan rejection before writes and the rolling digest returned after an accepted move. |
+| `plugins/sp/commands/dev-feature-change.md:68` | Defines the ordered dry-run identity, guarded sequential application, and explicit partial-wave/re-plan behavior. |
+| `docs/design/planning-record-contracts.md:82` | Documents the digest guard in the planning-record contract. |
+
+The existing move operation remains the mutation boundary and retains its per-cascade rollback. A
+multi-row wave is intentionally documented as guarded sequential application; it is not claimed to
+be a single atomic transaction.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+- `apps/cli`: `bun test tests/commands/feature/move.test.ts` — 4 passed, 0 failed, 16 assertions.
+- `packages/app`: `bun test tests/services/feature-service.test.ts` — 78 passed, 0 failed, 1,459 assertions.
+- `apps/cli`: `bun run typecheck` — passed.
+- `packages/app`: `bun run typecheck` — passed.
+- `plugins/sp`: `bun test tests/feature-change-contract.test.ts` — passed as part of the 8-test focused contract/manifest run.
+
+Coverage: N/A for this focused evidence; the repository gate is deferred to integrated feature
+verification. The multi-row atomic-batch requirement remains unresolved; this implementation
+provides digest-guarded sequential application and records the partial-wave limitation explicitly.
 
 ### Review
 
