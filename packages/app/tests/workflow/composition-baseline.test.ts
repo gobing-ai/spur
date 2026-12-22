@@ -44,7 +44,8 @@ describe('Workflow composition digest', () => {
         // verify's certification moved into review.
         expect(facts.terminalStates).toEqual(['done', 'failed']);
         expect(facts.modelQueries).toEqual(['implement', 'remediate', 'review']);
-        expect(facts.actions['implement:onEnter:0']?.kind).toBe('agent.run');
+        expect(facts.actions['implement:onEnter:0']?.kind).toBe('shell');
+        expect(facts.actions['implement:onEnter:1']?.kind).toBe('agent.run');
     });
 
     test('extractResolvedWorkflowFacts walks mixed onExit actions', () => {

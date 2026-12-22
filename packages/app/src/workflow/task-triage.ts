@@ -15,6 +15,11 @@
 export const SENSITIVE_PREFIXES = [
     'drizzle/',
     'packages/config/',
+    'packages/contracts/',
+    'packages/domain/src/dao/',
+    'packages/domain/src/migrations',
+    'apps/cli/src/commands/',
+    'plugins/sp/commands/',
     '.github/',
     'plugins/sp/hooks/',
     'plugins/sp/scripts/hooks/',

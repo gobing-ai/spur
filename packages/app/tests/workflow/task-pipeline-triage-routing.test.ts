@@ -207,6 +207,31 @@ function remediateIncrement(): string {
     return command;
 }
 
+test('implementation context refreshes planning sections through the real task CLI', () => {
+    const staged = stage({});
+    try {
+        const dir = join(staged.cwd, 'docs/tasks');
+        mkdirSync(dir, { recursive: true });
+        const taskPath = join(dir, `${WBS}_context.md`);
+        const body = (requirement: string): string =>
+            `---\nschema_version: 1\nwbs: "${WBS}"\nname: Context\nstatus: todo\ncreated_at: 2026-12-21T00:00:00.000Z\nupdated_at: 2026-12-21T00:00:00.000Z\n---\n\n## ${WBS}. Context\n\n### Requirements\n\n${requirement}\n\n### Solution\n\nOld solution.\n\n### Testing\n\nOld evidence.\n`;
+        const packet = join(staged.cwd, '.spur/run', `${WBS}-implementation-context.json`);
+        for (const requirement of ['First requirement.', 'Changed requirement.']) {
+            writeFileSync(taskPath, body(requirement));
+            runShellsMatching('implement', ['-implementation-context.json'], staged.cwd, staged.vars);
+            const context = JSON.parse(readFileSync(packet, 'utf8'));
+            expect(context.wbs).toBe(WBS);
+            expect(context.sections.map((section: { name: string }) => section.name)).toEqual(['Requirements']);
+            expect(context.sections[0].content).toContain(requirement);
+        }
+        writeFileSync(taskPath, body('Legacy requirement.').replaceAll('### ', '## '));
+        runShellsMatching('implement', ['-implementation-context.json'], staged.cwd, staged.vars);
+        expect(JSON.parse(readFileSync(packet, 'utf8')).content).toContain('Legacy requirement.');
+    } finally {
+        rmSync(staged.cwd, { recursive: true, force: true });
+    }
+});
+
 describe('task-pipeline 1239 — deterministic lane projection in the gate state (0943 R1/R2)', () => {
     test('frozen contract: only failure-class decides; lane mode and focus are file projections', () => {
         // The lane is a deterministic shell projection — no lane decide remains.
@@ -235,6 +260,27 @@ describe('task-pipeline 1239 — deterministic lane projection in the gate state
         expect(readFocus(staged)).toBe('functional');
         expect(lastRouteLine(staged)).toBe(`${RUN_ID} ${WBS} fast:docs/tests-only change`);
         rmSync(staged.cwd, { recursive: true, force: true });
+    });
+
+    test('test assertion edits that remove existing lines cannot use the fast lane', () => {
+        const staged = stage({});
+        const path = 'apps/cli/tests/guard.test.ts';
+        mkdirSync(join(staged.cwd, path, '..'), { recursive: true });
+        writeFileSync(join(staged.cwd, path), 'expect(allowed).toBe(false);\n');
+        spawnSync('git', ['add', path], { cwd: staged.cwd });
+        spawnSync('git', ['commit', '-qm', 'test baseline'], { cwd: staged.cwd });
+        writeFileSync(
+            join(staged.cwd, '.spur/run', `${WBS}-base.sha`),
+            spawnSync('git', ['rev-parse', 'HEAD'], { cwd: staged.cwd, encoding: 'utf8' }).stdout,
+        );
+        writeFileSync(join(staged.cwd, path), 'expect(allowed).toBe(true);\n');
+        try {
+            runShellsMatching('gate', LANE_SHELLS, staged.cwd, staged.vars);
+            expect(readMode(staged)).toBe('safety');
+            expect(readFocus(staged)).toBe('all');
+        } finally {
+            rmSync(staged.cwd, { recursive: true, force: true });
+        }
     });
 
     test('R1: any source path in the change set stays on the review lane with full depth', () => {

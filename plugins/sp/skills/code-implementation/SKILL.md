@@ -75,8 +75,10 @@ instead of guessing. The rules, in decision order:
 The target WBS is the **only** task you implement. Sibling tasks in the corpus are context you do
 not have and work you were not asked to do.
 
-- **Read** the target task file, the tasks named in its `dependencies`, its `feature_id` feature
-  file, and the source files its Requirements / Design / Plan name. That is the whole input set.
+- **Read** the refreshed `.spur/run/<wbs>-implementation-context.json` for the active pipeline visit,
+  or `spur task show` for a standalone call. Verify cited sources and relevant callers. Open feature
+  or prerequisite sections only when needed; reuse task context during targeted remediation. See
+  [implementation patterns](references/implementation-patterns.md).
 - **Ignore every other `todo` / `wip` task in the tree**, including ones whose files changed
   recently. A task that looks half-finished is not an invitation — a freshly *committed* task can
   legitimately still be `status: todo` because its verify/wrap hops have not run yet.

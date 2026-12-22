@@ -64,7 +64,9 @@ const IDEA_ACTION_BUDGET = 45;
 // actions (precheck warnings + base sha, the precheck route writer trio, the done feature-sync
 // trio) and the done close registers its verdict + gate receipt as run.artifact (+8). Named in
 // the commit; raising the ratchet here IS the change record.
-const TASK_ACTION_BUDGET = 58;
+// 59 at delivery hardening: one deterministic, refreshed implementation-context capture
+// before dispatch replaces repeated full task reads by model-bearing executors.
+const TASK_ACTION_BUDGET = 59;
 
 const WORKFLOWS_DIR = join(import.meta.dir, '../../../../config', 'workflows');
 

@@ -9,6 +9,16 @@
 import { describe, expect, test } from 'bun:test';
 import { SENSITIVE_GLOBS, SENSITIVE_PREFIXES, sensitiveReasonForPath } from '../../src/workflow/task-triage';
 
+test('shared contracts, public commands and persistence surfaces require safety review', () => {
+    for (const path of [
+        'packages/contracts/src/observability.ts',
+        'apps/cli/src/commands/task/list.ts',
+        'packages/domain/src/dao/runs.ts',
+    ]) {
+        expect(sensitiveReasonForPath(path)).not.toBeNull();
+    }
+});
+
 describe('task-triage — sensitive-path policy (0943 R2c)', () => {
     test('every frozen prefix class is sensitive', () => {
         for (const path of [

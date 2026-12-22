@@ -2,7 +2,7 @@
 description: Run a task — full pipeline (precheck→implement→test→review→approve→verify→record→done) or single-step (implement)
 requires: [cli:spur, local-fs]
 role: coder
-argument-hint: "[<wbs>] [--all] [--tasks <selector>] [--feature <id>] [--mode <full|implement>] [--schedule <sequential|parallel|auto>] [--concurrency <n>] [--keep-going] [--agent <inline|auto|name>] [--auto] [--json] [--next] [--wrap] [--wrap-pr] [--continue] [--worktree [<name>]] [--no-summary] [--defer-gate]"
+argument-hint: "[<wbs>] [--all] [--tasks <selector>] [--feature <id>[,<id>]] [--mode <full|implement>] [--schedule <sequential|parallel|auto>] [--concurrency <n>] [--keep-going] [--agent <inline|auto|name>] [--auto] [--json] [--next] [--wrap] [--wrap-pr] [--continue] [--worktree [<name>]] [--no-summary] [--defer-gate]"
 allowed-tools: ["Bash", "Read", "Write", "Edit", "Skill"]
 ---
 
@@ -16,13 +16,13 @@ Wraps the **sp:spur-dev** and **sp:code-implementation** skills.
 | --- | --- | --- |
 | `<wbs>` | Task WBS to run. Exclusive with `--all`. | required unless `--all` |
 | `--all` | Batch scope: run every task in the resolved set through `task-pipeline.yaml` in dependency order (the former `/sp:dev-run --all`). Exclusive with `<wbs>`. | off |
-| `--tasks` `<selector>` | Batch selector — explicit WBS list, status pseudo-list, `feature:<id>`, or `ready`. Requires `--all`. | — |
-| `--feature` `<id>` | Sugar for `--tasks feature:<id>`, plus the preflight feature check. Requires `--all`. | omitted |
+| `--tasks` `<selector>` | Batch selector — explicit WBS list, status pseudo-list, `feature:<id>[,<id>]`, or `ready`. Requires `--all`. | — |
+| `--feature` `<id>[,<id>]` | Union sugar for `--tasks feature:<id>[,<id>]`, plus one preflight per feature. Requires `--all`. | omitted |
 | `--schedule` `<sequential\|parallel\|auto>` | Batch execution order. Formerly `dev-run --all --mode`; `--mode` keeps its per-task meaning here. | sequential |
 | `--concurrency` `<n>` | Parallel-mode worker bound: at most `<n>` task pipelines at once (task 0931); a dependent starts only after its in-set dependencies are integrated onto the base ref. No-op in sequential mode. | 2 |
 | `--keep-going` | Batch failure policy: continue past per-task failures (implied by `--auto`). | off |
 | `--json` | Emit the batch report as structured JSON. | off |
-| `--defer-gate` | Opt-in parallel-batch gate policy (task 1111): each task's `gate` state writes `DEFERRED` and one integrated full gate runs on the base ref before the feature sync. Requires a parallel schedule; dropped with a note otherwise. | off |
+| `--defer-gate` | Batch gate policy: each task writes `DEFERRED` after scoped checks; one integrated full gate runs before feature sync and successful landing. Available for sequential, parallel and auto schedules. Requires `--all`. | off |
 | `--mode` `<full\|implement>` | Full pipeline or single implement step. | full |
 | `--agent` `<inline\|auto\|name>` | Who runs the model-bearing stages. omit and explicit `--agent inline` resolve identically (task 0687): eligible stages dispatch once to a native subagent with host-session fallback (0508 eligibility); otherwise every stage executes in the invoking session. `auto` or a name keeps subprocess dispatch.. The opt-in `fleet` selector (0942) maps the run to `executor: 'fleet'` so `agent.run` stages dispatch through the fleet control plane (ADR-126) instead of a subprocess. | omit |
 | `--auto` | Skip objective HITL confirmations. | off |
@@ -37,16 +37,14 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
 
 ## Usage
 
-/sp:dev-run [<wbs>] [--all] [--tasks <selector>] [--feature <id>] [--mode <full|implement>] [--schedule <sequential|parallel|auto>] [--concurrency <n>] [--keep-going] [--agent <inline|auto|name>] [--auto] [--json] [--next] [--wrap] [--wrap-pr] [--continue] [--worktree [<name>]] [--no-summary] [--defer-gate]
+/sp:dev-run [<wbs>] [--all] [--tasks <selector>] [--feature <id>[,<id>]] [--mode <full|implement>] [--schedule <sequential|parallel|auto>] [--concurrency <n>] [--keep-going] [--agent <inline|auto|name>] [--auto] [--json] [--next] [--wrap] [--wrap-pr] [--continue] [--worktree [<name>]] [--no-summary] [--defer-gate]
 
 
 `--all` runs the batch operation the former `/sp:dev-run --all` command dispatched — same operation
 name, same args, same workflow YAML; only the command surface moved (task 1390).
 
 **Selectors and the feature preflight.** `--tasks <selector>` takes an explicit WBS list, a status
-pseudo-list, `feature:<id>`, or `ready`; `--feature <id>` is sugar for `feature:<id>`. When the
-effective selector is feature-derived, run `spur feature check <id> --fix --json` then
-`spur feature check <id> --strict --json` **once**, before any task-list resolution, freeze — before `task list`
+pseudo-list, `feature:<id>[,<id>]`, or `ready`; `--feature <id>[,<id>]` is sugar for `feature:<id>[,<id>]`. Validate and deduplicate every ID, and resolve one union of task WBS IDs. When the effective selector is feature-derived, run `spur feature check <id> --fix --json` then `spur feature check <id> --strict --json` **once per selected feature**, before any task-list resolution, freeze — before `task list`
 — and before any task pipeline action (task 0510 R2). A non-zero strict check aborts the batch with verdict `aborted` and the structured findings (`--fix` repairs land in the report's `autoRepairs`).
 `L4.scenario-unverified` and `L4.verifying-incomplete-tasks` — the expected pre-run states of a
 not-yet-run or reopened feature — are reported verbatim but do not abort (the non-aborting set is
@@ -80,6 +78,10 @@ in-batch dependents and continue independents; `--auto` implies `--keep-going`).
 interrupted batch against its frozen identity — persisted plan membership, worktree marker,
 identity-filtered checkpoints as hints (`execution-batch-continuation.md`, task 0919). `--next`
 chains each task to terminal status plus the batch-once wrap.
+
+**Integrated deferred gate.** For sequential `--all --defer-gate`, pass `deferQualityGate=true` and `deferFeatureSync=true` to each task leg, keep the scoped checks, and certify the final integrated execution tree once before any success claim, feature sync or worktree landing. A failed gate retains evidence and prevents successful batch completion. After PASS, sync each affected feature once; use the feature-specific strict certification for `--next`. The batch must never infer full PASS from `DEFERRED`.
+
+**Implementation context and risk.** The engine captures a compact planning-section artifact on each implement visit. The safety lane covers public contracts, persistence, authentication and test assertion edits/deletions; functional traceability remains mandatory on all lanes. Reuse the existing coder session and failure evidence during repair.
 
 **Corpus visibility.** While the batch runs in a worktree, corpus writes (task statuses, kanban) land
 in the worktree copy; the invoking tree keeps the pre-run statuses until the FF-merge on success.
