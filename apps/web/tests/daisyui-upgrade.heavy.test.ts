@@ -169,12 +169,18 @@ test.skipIf(availableBrowserBinary() === undefined)(
                     );
                     // The Board pins `html, body { overflow: hidden }` (board-layout.css), so the
                     // lock is judged against its own baseline: unchanged before open, still held after.
+                    const baseline = await run<string>('getComputedStyle(document.documentElement).overflow');
                     await browser.click('[data-testid="files-search-button"]', page);
                     await wait('Boolean(document.querySelector("[data-testid=search-dialog]"))', 'search dialog');
                     await run(`document.documentElement.setAttribute('data-theme', ${JSON.stringify(theme)})`);
+                    await wait(
+                        `getComputedStyle(document.querySelector('[data-testid=search-dialog]').closest('.modal')).opacity === '1'`,
+                        'search dialog fully visible',
+                    );
                     const modal = await run<{
                         activeId: string;
                         overflow: string;
+                        opacity: string;
                         selectPaddingLeft: string;
                         selectFontSize: string;
                     }>(`(() => {
@@ -183,12 +189,13 @@ test.skipIf(availableBrowserBinary() === undefined)(
                         return {
                             activeId: document.activeElement?.id ?? '',
                             overflow: getComputedStyle(document.documentElement).overflow,
+                            opacity: getComputedStyle(document.querySelector('[data-testid=search-dialog]').closest('.modal')).opacity,
                             selectPaddingLeft: style?.paddingLeft ?? '',
                             selectFontSize: style?.fontSize ?? '',
                             selectWidth: select ? Math.round(select.getBoundingClientRect().width * 10) / 10 : 0,
                         };
                     })()`);
-                    record('modal', theme, modal);
+                    record('modal', theme, { ...modal, baseline });
                     await screenshot(`files-${theme}.png`);
 
                     await run(
@@ -309,20 +316,24 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 rows.find((row) => row.check === check && row.theme === theme)?.value as T;
             expect(layerPresent).toBe(true);
             for (const theme of ['light', 'dark'] as const) {
-                const modal = valueAt<{ activeId: string; overflow: string; selectPaddingLeft: string }>(
-                    'modal',
-                    theme,
-                );
+                const modal = valueAt<{
+                    activeId: string;
+                    overflow: string;
+                    baseline: string;
+                    opacity: string;
+                    selectPaddingLeft: string;
+                }>('modal', theme);
                 const folderSelect = valueAt<{ fontSize: string; paddingLeft: string }>('folder-select', theme);
                 expect(folderSelect.fontSize).toBe('12px');
                 expect(folderSelect.paddingLeft).toBe('12px');
                 expect(modal.activeId).toBe('search-query');
                 expect(modal.overflow).toBe('hidden');
+                expect(modal.opacity).toBe('1');
                 expect(modal.selectPaddingLeft).toBe('12px');
                 expect(valueAt<{ overflow: string; activeTestId: string }>('escape', theme).activeTestId).toBe(
                     'files-search-button',
                 );
-                expect(valueAt<{ overflow: string }>('escape', theme).overflow).toBe(modal.overflow);
+                expect(valueAt<{ overflow: string }>('escape', theme).overflow).toBe(modal.baseline);
                 const tooltip = valueAt<{ fontSize: string; textAlign: string; whiteSpace: string }>('tooltip', theme);
                 expect(tooltip.fontSize).toBe('11px');
                 expect(tooltip.textAlign).toBe('left');

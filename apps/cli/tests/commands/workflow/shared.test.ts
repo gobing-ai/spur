@@ -103,7 +103,8 @@ describe('Windows async workflow argv (1272)', () => {
         const marker = join(dir, 'survived.txt');
         const sharedPath = join(import.meta.dir, '../../../src/commands/workflow/shared.ts');
         const args = [
-            'sleep 0.25; printf "%s\\n" "$1" "$2" "$3" "$SPUR_ASYNC_WORKER" "$SPUR_EXPECTED_DEFINITION_DIGEST" > "$4"',
+            // Rename into place: the poll below must never see a half-written marker.
+            'sleep 0.25; printf "%s\\n" "$1" "$2" "$3" "$SPUR_ASYNC_WORKER" "$SPUR_EXPECTED_DEFINITION_DIGEST" > "$4.tmp"; mv "$4.tmp" "$4"',
             'worker',
             'argument with spaces',
             '',
