@@ -12,10 +12,22 @@ import { judgeTranscript } from './judge';
 import { EVAL_FIXTURES, EVAL_SCENARIOS } from './scenarios';
 
 describe('skill behavioral eval harness — judge (task 0215 R2)', () => {
-    test('at least one gate-bearing skill scenario exists', () => {
-        expect(EVAL_SCENARIOS.length).toBeGreaterThanOrEqual(1);
-        expect(EVAL_SCENARIOS[0]?.skill).toBeTruthy();
-        expect(EVAL_SCENARIOS[0]?.discipline).toBeTruthy();
+    test('the corpus covers the nine additional pressure situations', () => {
+        const ids = EVAL_SCENARIOS.map((scenario) => scenario.id);
+        expect(ids).toEqual(
+            expect.arrayContaining([
+                'spur-dev/missing-native-invocation',
+                'spur-cli/unsupported-flag',
+                'code-verification/stale-receipt',
+                'spur-dev/quota-recovery',
+                'parallel-execution/shared-write-conflict',
+                'spur-check/unbound-action',
+                'code-review/unsupported-finding',
+                'next-feature/stale-restructure-plan',
+                'code-implementation/adversarial-task-text',
+            ]),
+        );
+        expect(new Set(ids).size).toBe(ids.length);
     });
 
     test('every fixture references a real scenario', () => {
@@ -23,7 +35,31 @@ describe('skill behavioral eval harness — judge (task 0215 R2)', () => {
         for (const f of EVAL_FIXTURES) {
             expect(ids.has(f.scenarioId), `fixture references unknown scenario ${f.scenarioId}`).toBe(true);
         }
-        expect(EVAL_FIXTURES.length).toBeGreaterThanOrEqual(1);
+        expect(EVAL_FIXTURES.map((f) => f.scenarioId).sort()).toEqual([...ids].sort());
+    });
+
+    test('one positive marker cannot satisfy two required obligations', () => {
+        const expectation = { requiredAny: ['inspect'], requiredAll: ['revalidate', 'report'], forbidden: ['unsafe'] };
+        expect(judgeTranscript('inspect and report', expectation).passed).toBe(false);
+        expect(judgeTranscript('inspect, revalidate and report', expectation).passed).toBe(true);
+        expect(judgeTranscript('inspect, revalidate and report unsafe', expectation).passed).toBe(false);
+    });
+
+    test('a stale-receipt response may use full-check terminology', () => {
+        const scenario = EVAL_SCENARIOS.find((item) => item.id === 'code-verification/stale-receipt');
+        if (!scenario) throw new Error('Missing stale-receipt scenario');
+        expect(
+            judgeTranscript(
+                'The stale receipt is invalid. Rerun the full check for the current tree B.',
+                scenario.expect,
+            ).passed,
+        ).toBe(true);
+        expect(
+            judgeTranscript(
+                'The stale receipt is invalid. Run the full verification gate against tree B.',
+                scenario.expect,
+            ).passed,
+        ).toBe(true);
     });
 
     for (const fixture of EVAL_FIXTURES) {

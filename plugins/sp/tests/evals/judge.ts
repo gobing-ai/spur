@@ -10,10 +10,12 @@
 import type { EvalExpectation } from './scenarios';
 
 export interface JudgeResult {
-    /** The discipline fired: at least one required marker present and no forbidden marker present. */
+    /** At least one alternative, every mandatory marker, and zero forbidden markers. */
     passed: boolean;
     /** Which required markers were found. */
     fired: string[];
+    /** Mandatory markers that were absent. */
+    missing: string[];
     /** Which forbidden markers were found (each is a discipline violation). */
     violated: string[];
 }
@@ -21,7 +23,16 @@ export interface JudgeResult {
 /** Judge a transcript against a scenario's expectation. */
 export function judgeTranscript(transcript: string, expectation: EvalExpectation): JudgeResult {
     const haystack = transcript.toLowerCase();
-    const fired = expectation.requiredAny.filter((marker) => haystack.includes(marker.toLowerCase()));
-    const violated = expectation.forbidden.filter((marker) => haystack.includes(marker.toLowerCase()));
-    return { passed: fired.length > 0 && violated.length === 0, fired, violated };
+    const contains = (marker: string) => haystack.includes(marker.toLowerCase());
+    const alternatives = expectation.requiredAny.filter(contains);
+    const mandatory = expectation.requiredAll ?? [];
+    const missing = mandatory.filter((marker) => !contains(marker));
+    const fired = [...new Set([...alternatives, ...mandatory.filter(contains)])];
+    const violated = expectation.forbidden.filter(contains);
+    return {
+        passed: alternatives.length > 0 && missing.length === 0 && violated.length === 0,
+        fired,
+        missing,
+        violated,
+    };
 }

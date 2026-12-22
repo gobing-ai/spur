@@ -76,6 +76,22 @@ describe('skill-eval — unavailable executor versus broken run (task 1175 R3)',
         expect(spawn.calls[0]?.args).toEqual(['agent', 'run', SCENARIO.prompt]);
     });
 
+    test('a targeted live run pins both the scenario and executor', () => {
+        const spawn = fakeSpawn({ status: 0, stdout: FIXTURE.disciplined });
+        const result = runCli(['--scenario', SCENARIO.id, '--agent', 'codex'], { spawn });
+        expect(result.exitCode).toBe(0);
+        expect(spawn.calls).toHaveLength(1);
+        expect(spawn.calls[0]?.args).toEqual(['agent', 'run', '--agent', 'codex', SCENARIO.prompt]);
+        expect(result.stdout).toContain('codex');
+    });
+
+    test('an unknown scenario fails before agent dispatch', () => {
+        const spawn = fakeSpawn({ status: 0, stdout: FIXTURE.disciplined });
+        const result = runCli(['--scenario', 'nonexistent'], { spawn });
+        expect(result.exitCode).toBe(1);
+        expect(spawn.calls).toHaveLength(0);
+    });
+
     test('sanitizeDetail collapses whitespace and caps the cell', () => {
         expect(sanitizeDetail('a\n\n b\tc')).toBe('a b c');
         expect(sanitizeDetail('x'.repeat(500)).length).toBe(300);

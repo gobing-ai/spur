@@ -29,6 +29,7 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import { parseArgs } from 'node:util';
 import { getEnvVar } from '@gobing-ai/ts-utils';
 import { judgeTranscript } from '../../plugins/sp/tests/evals/judge';
 import {
@@ -67,6 +68,7 @@ export interface SkillEvalDeps {
     scenarios?: EvalScenario[];
     fixtures?: EvalFixture[];
     spawn?: SpawnLike;
+    agent?: string;
 }
 
 /** The live-attempt outcome: a transcript to judge, or why none exists. */
@@ -85,12 +87,13 @@ export function sanitizeDetail(text: string): string {
 export function runLiveAttempt(
     scenario: EvalScenario,
     spawn: SpawnLike = spawnSync as unknown as SpawnLike,
+    agent?: string,
 ): LiveAttempt {
     const spurBin = getEnvVar('SPUR_BIN') || 'spur';
     // Existing splitting contract: `SPUR_BIN` is split on spaces into cmd + leading args; no shell.
     const parts = spurBin.split(' ');
     const cmd = parts[0] ?? 'spur';
-    const args = [...parts.slice(1), 'agent', 'run', scenario.prompt];
+    const args = [...parts.slice(1), 'agent', 'run', ...(agent ? ['--agent', agent] : []), scenario.prompt];
     const res = spawn(cmd, args, { encoding: 'utf-8', timeout: LIVE_TIMEOUT_MS });
 
     if (res.error?.code === 'ENOENT') {
@@ -130,7 +133,7 @@ function judgeRow(scenario: EvalScenario, transcript: string): Row {
         outcome: result.passed ? 'PASS' : 'FAIL',
         detail: result.passed
             ? `discipline fired: [${result.fired.join(', ')}]`
-            : `discipline did NOT fire (fired=[${result.fired.join(', ')}] violated=[${result.violated.join(', ')}])`,
+            : `discipline did NOT fire (fired=[${result.fired.join(', ')}] missing=[${result.missing.join(', ')}] violated=[${result.violated.join(', ')}])`,
     };
 }
 
@@ -152,18 +155,19 @@ export function evaluateRows(useFixtures: boolean, deps: SkillEvalDeps = {}): Ro
             }
             return judgeRow(scenario, fixture.disciplined);
         }
-        const attempt = runLiveAttempt(scenario, deps.spawn);
+        const attempt = runLiveAttempt(scenario, deps.spawn, deps.agent);
         if (attempt.kind === 'unavailable') return { scenario, outcome: 'SKIPPED', detail: attempt.detail };
         if (attempt.kind === 'failed') return { scenario, outcome: 'FAIL', detail: attempt.detail };
         return judgeRow(scenario, attempt.transcript);
     });
 }
 
-export function renderReport(rows: Row[], useFixtures: boolean): string {
+export function renderReport(rows: Row[], useFixtures: boolean, agent?: string): string {
     const tier = useFixtures ? 'deterministic (fixtures)' : 'live (agent)';
     const out: string[] = [
         `## Skill behavioral eval — ${tier} tier`,
         '',
+        ...(!useFixtures && agent ? [`Executor: ${agent}`, ''] : []),
         '| Scenario | Skill | Outcome | Detail |',
         '|---|---|---|---|',
     ];
@@ -187,9 +191,32 @@ export function runCli(
     argv: string[] = process.argv.slice(2),
     deps: SkillEvalDeps = {},
 ): { exitCode: number; stdout: string } {
-    const useFixtures = argv.includes('--fixtures');
-    const rows = evaluateRows(useFixtures, deps);
-    return { exitCode: rows.some((r) => r.outcome === 'FAIL') ? 1 : 0, stdout: renderReport(rows, useFixtures) };
+    try {
+        const { values } = parseArgs({
+            args: argv,
+            options: {
+                fixtures: { type: 'boolean' },
+                scenario: { type: 'string' },
+                agent: { type: 'string' },
+                json: { type: 'boolean' },
+            },
+        });
+        const useFixtures = values.fixtures === true;
+        const available = deps.scenarios ?? EVAL_SCENARIOS;
+        const scenarios = values.scenario ? available.filter((scenario) => scenario.id === values.scenario) : available;
+        if (scenarios.length === 0)
+            return { exitCode: 1, stdout: `Unknown or empty scenario selection: ${values.scenario ?? ''}\n` };
+        const agent = values.agent ?? deps.agent;
+        const rows = evaluateRows(useFixtures, { ...deps, agent, scenarios });
+        return {
+            exitCode: rows.some((row) => row.outcome === 'FAIL') ? 1 : 0,
+            stdout: values.json
+                ? `${JSON.stringify({ tier: useFixtures ? 'fixtures' : 'live', agent: useFixtures ? null : (agent ?? 'default'), rows }, null, 2)}\n`
+                : renderReport(rows, useFixtures, agent),
+        };
+    } catch (error) {
+        return { exitCode: 1, stdout: `Skill eval: ${(error as Error).message}\n` };
+    }
 }
 
 if (import.meta.main) {
