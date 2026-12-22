@@ -32,6 +32,9 @@ report must contain, plus the rubrics its `enrich` and `validate` operations fol
 launches a workflow, never reprocesses raw history files, and never mutates the corpus, docs, or sources —
 all orchestration lives in `history-anatomy.yaml` (0660), not here.
 
+The workflow is the typed artifact producer: every current and baseline result has an explicit run-scoped artifact path and source, selector, and artifact provenance. Reports cite those exact
+paths; they never use `latest.json` as evidence identity.
+
 This body routes to the three references; the procedure lives there (the BODY_BUDGET shape — a
 fresh skill cannot be added to the BASELINE exemption map).
 

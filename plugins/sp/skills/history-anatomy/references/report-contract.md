@@ -22,6 +22,14 @@ rules, comparison semantics, recurrence classes, and the positive-pattern / reme
 These names are consumed verbatim by 0659's structure gate and 0660's validation stage. Do not
 rename, reorder, omit, or restate them.
 
+### Scope and provenance
+
+Section 1 names the exact current and baseline artifact paths (the baseline may be `not available`),
+the normalized mode/window and source selector, and the run, binary, schema, and import-coverage
+identity used to produce them. The path is the evidence identity: a report must not substitute the
+mutable `latest.json` pointer or silently widen a selector. If the artifact does not carry a
+dimension, render `not available` rather than reconstructing it from raw history files.
+
 ## Closed category vocabulary (frozen)
 
 - Categories: `reliability` | `repetition` | `workflow` | `performance` | `coverage` |

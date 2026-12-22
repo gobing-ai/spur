@@ -63,7 +63,10 @@ spur history import --source codex --file session.jsonl --mode force-file --json
 `analyze` performs SQL aggregation over imported history and writes a stable, versioned
 `HistoryArtifact`. Selectors combine with AND. `--top` bounds leaderboards, not totals. `--out`
 overrides the dated report path; otherwise the service writes under `.spur/reports/history/` and
-updates `latest.json`. Human mode renders a summary; `--json` emits the artifact.
+updates `latest.json`. Human mode renders a summary; `--json` emits the artifact. Diagnostic
+consumers should pass a unique run-scoped `--out` path and give that same path to `report`; the
+pointer is a convenience resolver, not evidence identity. Retain the artifact's `selector`,
+`spurVersion`, `schemaVersion`, `coverage`, and import provenance with the report.
 
 ## `report` - pure artifact renderer
 

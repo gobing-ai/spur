@@ -47,7 +47,7 @@ The daily-summary skill:
 3. Prompts user for learnings, issues fixed, and pending tasks
 4. Generates a timestamped markdown summary
 5. Outputs to `docs/daily/summary_yyyymmdd.md`
-6. Surfaces the newest history report path when a nightly `spur history daily` artifact exists (R7)
+6. Surfaces the newest history report's resolved source artifact path when a nightly `spur history daily` artifact exists (R7)
 
 ## Quick Start
 
@@ -130,7 +130,7 @@ Assemble sections into `docs/daily/summary_yyyymmdd.md`
 | Issues Fixed | If provided | User input |
 | Learnings | If provided | User input |
 | Pending | If provided | User input |
-| History Report | If a nightly history artifact exists | `.spur/reports/history/latest.json` pointer (R7) |
+| History Report | If a nightly history artifact exists | Resolved artifact path; `.spur/reports/history/latest.json` is only a resolver (R7) |
 
 ## Data Sources
 
@@ -170,5 +170,7 @@ Read the skill file and follow the workflow manually.
 ## Additional Resources
 
 - **CLI:** `spur history summary [--date d] [--dry-run] [--output p] [--all-projects] [--no-git] [--no-ccusage]` — see `sp:spur-cli` (history reference). `--all-projects` renders the cross-project **Projects** section through the gateway (`ok` / `stopped` / `unreachable` / `gateway-down` / `remote-not-proxied`); it is today-only, never starts a stopped project, and a past `--date` with it is a usage error.
+- **History artifact identity:** when the nightly artifact is present, print its resolved source path, not the mutable pointer. When it is absent, omit the optional section or render `not available`; never invent a path.
+- `.spur/reports/history/latest.json` is only a resolver; the report's evidence identity is the resolved artifact path.
 - **Related skills:** `sp:dev-handover` (blocker handoff), `sp:dev-changelog` (commit-based changelog), `sp:spur-cli` (task management)
 - **Upstream CLI:** [ccusage](https://github.com/ryoppippi/ccusage) — AI agent token usage reporter

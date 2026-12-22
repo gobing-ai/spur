@@ -22,7 +22,7 @@ map**; two maps that can disagree is the defect closed by 0553 R5.
 
 | `--source` | Default root (expand `~`) | History import source |
 |------------|---------------------------|----------------------|
-| `omp` | `~/.omp/agent/sessions/-<project-slug>/` | *(not a history source name)* |
+| `omp` | `~/.omp/agent/sessions/-<project-slug>/` | `omp` |
 | `claude` | `~/.claude/projects/` | `claude` |
 | `codex` | `~/.codex/sessions/` | `codex` |
 | `gemini` | `~/.gemini/sessions/` | `gemini` |
@@ -86,12 +86,14 @@ analyze per key:
 ```bash
 # Reuse SPUR_BIN resolved in SKILL.md Phase 1.
 $SPUR_BIN history import --source omp --file <absolute-file> --mode force-file --json
-$SPUR_BIN history analyze --session <filename-stem> --out <artifact> --json
+$SPUR_BIN history analyze --session <filename-stem> --source omp --out <artifact> --json
 $SPUR_BIN history report <artifact> --mode forensics
 ```
 
 ETL owns token/cost/message/tool/loop/assistant-duration aggregates; raw JSONL stays authoritative
 for command text, compactions, test/guard retries, and tool execution duration/status/errors.
+The report reads the explicit artifact and never the latest.json pointer; retain the source,
+session selector, binary/schema provenance, and exact artifact path alongside any interpretation.
 
 ## OMP tool-call block shapes (task 0564 R5)
 

@@ -26,8 +26,11 @@ compact, evidence-backed report of outcomes, resolved issues, remaining risks, a
 Use this skill immediately after focused operations when the operator asks what happened, what was
 resolved, or how the session could improve. Use imported-history analysis for ended sessions,
 cross-agent windows, recurrence, trends, or quantitative performance forensics: on pi, run
-`spur history analyze --source pi --session <file-stem>` where `<file-stem>` is the transcript
-basename without `.jsonl` (e.g. `2026-10-07T22-44-33-625Z_01a1188a-…`), not the bare uuid.
+`spur history analyze --source pi --session <file-stem> --out <artifact> --json` followed by
+`spur history report <artifact> --mode forensics` where `<file-stem>` is the transcript basename
+without `.jsonl` (e.g. `2026-10-07T22-44-33-625Z_01a1188a-…`), not the bare uuid. Retain the
+resolved source, selector, binary/schema provenance, and exact artifact path in the ended-session
+report; never use `latest.json` as its evidence identity.
 
 ## Arguments
 
@@ -39,7 +42,8 @@ basename without `.jsonl` (e.g. `2026-10-07T22-44-33-625Z_01a1188a-…`), not th
 
 ## Evidence boundary
 
-- Treat the active conversation as the primary evidence plane.
+- Treat the active conversation as the primary evidence plane; active-session evidence remains the
+  primary plane and does not launch history import or parse raw history files.
 - Verify each material claim with source evidence from the conversation or a read-only repository
   check, and cite the exact result or path in the report.
 - Use read-only repository checks only when they confirm a material claim; prefer existing tool
@@ -207,7 +211,7 @@ improvement. Use `None` when the session is complete and no follow-up is justifi
 ## Boundaries
 
 - Stay in the active host session. Do not delegate; a fresh context loses the evidence being reviewed.
-- Do not launch a workflow, import history, append indexed-context memory, perform baseline
+- Do not launch a workflow, import history, parse raw history files, append indexed-context memory, perform baseline
   comparison or recurrence classification, or emit a twelve-section forensic report; those belong
   to imported-history analysis.
 - Report-only by default: do not create or update corpus items or edit files, apart from the

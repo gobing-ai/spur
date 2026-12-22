@@ -2,7 +2,7 @@
 description: "Generate a daily summary report from agent usage data, git history, and notes"
 requires: [cli:spur, local-fs]
 role: scribe
-argument-hint: "[--date <YYYY-MM-DD>] [--dry-run] [--output <path>] [--no-git] [--no-ccusage]"
+argument-hint: "[--date <YYYY-MM-DD>] [--dry-run] [--output <path>] [--all-projects] [--no-git] [--no-ccusage]"
 allowed-tools: ["Bash", "Read"]
 ---
 
@@ -17,6 +17,7 @@ Runs the daily-summary generator — see [daily-summary/SKILL.md](../skills/dail
 | `--date` `<YYYY-MM-DD>` | Report date. | today |
 | `--dry-run` | Render without writing files. | off |
 | `--output` `<path>` | Output directory for the report. | configured |
+| `--all-projects` | Add registered-project status and today's event counts. | off |
 | `--no-git` | Skip git-history aggregation. | off |
 | `--no-ccusage` | Skip ccusage aggregation. | off |
 

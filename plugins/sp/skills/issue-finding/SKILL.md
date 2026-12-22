@@ -40,8 +40,9 @@ interpretation on top. It codifies the forensic analysis performed after the J4 
 
 **Honesty contract:** install-time skill packaging works on all declared platforms. **Native
 session forensics depth varies by agent** — OMP is the deepest documented adapter; other sources
-are best-effort path discovery + format notes. Prefer `--sessions` when the default root is wrong.
-See [references/session-formats.md](references/session-formats.md).
+are best-effort path discovery + format notes. Prefer the typed `--source` path; use `--sessions`
+only when the operator explicitly pins raw files or the typed source root cannot be resolved. See
+[references/session-formats.md](references/session-formats.md).
 
 ## When to Use
 
@@ -152,7 +153,9 @@ $SPUR_BIN history report <artifact> --mode forensics
 **Artifact-size discipline:** analyze one selected session per invocation or a bounded source/date
 range (`--since` / `--until`). For multiple selected sessions, use distinct artifact paths and
 aggregate the reports with their session identities intact. Choose unique output paths in the run
-directory; report reads the explicit artifact, so another analysis cannot change its input.
+directory (for example `.spur/run/<run-id>-issue-finding-<session>.json`); report reads the explicit
+artifact, so another analysis cannot change its input. The report header must retain the resolved
+binary version, source, selector, schema version, and exact artifact path as source provenance.
 
 The forensics renderer emits **8 CLI-derivable sections**: Session Data Summary, Tool Breakdown,
 Token Profile (tokens + cache-hit ratio — never prices), Time Decomposition, Per-Phase, Per-Tool

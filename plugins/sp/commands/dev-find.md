@@ -2,7 +2,7 @@
 description: "Find things — one routing command for four lenses: conflict (authority-aware semantic audit across source, tasks, features and authority docs), issue (daily or ad-hoc history-anatomy diagnostic report over imported history), next (prompt-first feature frontier prioritizer — which feature to work on now), way (Wayfinder — chart a multi-session investigation map, always inside an isolated git worktree + branch). Triggers: find conflict, conflict audit, semantic conflict, authority mismatch, stale projection, find historical issues, post-mortem, performance analysis, history-anatomy, run the daily report, ad-hoc diagnosis, find next, which feature, feature ranking, frontier priority, what should I work on, wayfind, chart a course, multi-session investigation."
 requires: [cli:spur, local-fs]
 role: planner
-argument-hint: "[--lens <conflict|issue|next|way>] [conflict: --tasks <selector> | --feature <id>[,<id>] | --scope <path>[,<path>] --pillar <source|tasks|features|authority|all> --mode <adaptive|full> --resolve] [issue: [<focus>] --date <YYYY-MM-DD> --since <RFC3339> --until <RFC3339> --recompute --output <path>] [next: --task [<feature-id>]] [way: <idea> | <feature-id> [<wbs>]] [--agent <inline|auto|name>] [--auto] [--json] [--worktree [<name>]] [--wrap]"
+argument-hint: "[--lens <conflict|issue|next|way>] [conflict: --tasks <selector> | --feature <id>[,<id>] | --scope <path>[,<path>] --pillar <source|tasks|features|authority|all> --mode <adaptive|full> --resolve] [issue: [<focus>] --mode <daily|ad-hoc> --date <YYYY-MM-DD> --since <RFC3339> --until <RFC3339> --recompute --output <path>] [next: --task [<feature-id>]] [way: <idea> | <feature-id> [<wbs>]] [--agent <inline|auto|name>] [--auto] [--json] [--worktree [<name>]] [--wrap]"
 allowed-tools: ["Bash", "Read", "Write", "Grep", "Glob", "Edit", "Skill", "AskUserQuestion"]
 ---
 
@@ -29,6 +29,7 @@ Pick a lens, get one answer. This command only routes; each lens skill owns its 
 | `--mode` `<adaptive\|full>` | Conflict: `adaptive` reuses fresh indexed context, `full` forces a cold scan. (The issue lens has its own `--mode <daily\|ad-hoc>`.) | adaptive |
 | `--resolve` | Conflict: propose repairs and apply the confirmed ones through their owners. Without it the audit is read-only. | off |
 | `<focus>` | Issue: topic or area the report focuses on. | — |
+| `--mode` `<daily\|ad-hoc>` | Issue: select the daily local-day or bounded ad-hoc history-anatomy contract. | daily |
 | `--date` `<YYYY-MM-DD>` | Issue: report day. | today |
 | `--since` `<RFC3339>` | Issue: window start. | — |
 | `--until` `<RFC3339>` | Issue: window end. | — |
