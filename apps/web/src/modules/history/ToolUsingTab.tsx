@@ -5,6 +5,7 @@ import type {
 } from '@gobing-ai/spur-contracts';
 import type React from 'react';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router';
 import { AgentIcon } from './AgentIcon';
 import { AgentBadge, CATEGORY_COLOR, formatTokens, formatToolDisplayValue, ToolItemTagTooltip } from './ToolCallDetail';
 
@@ -47,6 +48,35 @@ export {
 } from './ToolCallDetail';
 
 const fmtTokens = formatTokens;
+
+/** Board URL for local MCP server operational telemetry (J95 R4). */
+export function mcpOperationalHref(): string {
+    return '/board/observability?tab=mcp';
+}
+
+/**
+ * 1666 R4: imported agent tool usage and local MCP server counts are separate populations.
+ * Mirrors the TaskRunEvidenceLink deep-link pattern: Enter and Space navigate once.
+ */
+const McpOperationalLink: React.FC = () => {
+    const navigate = useNavigate();
+    const href = mcpOperationalHref();
+    return (
+        <Link
+            to={href}
+            data-testid="history-tool-using-mcp-link"
+            className="inline-flex items-center gap-1.5 text-xs font-mono text-spur-accent hover:underline"
+            onKeyDown={(event) => {
+                if (event.key !== 'Enter' && event.key !== ' ') return;
+                event.preventDefault();
+                navigate(href);
+            }}
+        >
+            Imported agent tool usage and local MCP server counts stay separate populations — open Observability MCP
+        </Link>
+    );
+};
+
 const INITIAL_VISIBLE_ITEMS = 100;
 const VISIBLE_ITEMS_STEP = 100;
 const EMPTY_ITEMS: HistoryToolCallItem[] = [];
@@ -187,6 +217,13 @@ export const ToolUsingTab: React.FC<ToolUsingTabProps> = memo(
 
         return (
             <div className="flex flex-col gap-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-base-content/10 bg-base-200/40 px-3 py-2">
+                    <span className="text-[11px] font-mono text-base-content/60">
+                        This view covers imported agent sessions, not local MCP server calls.
+                    </span>
+                    <McpOperationalLink />
+                </div>
+
                 {/* Top Control Bar & Scope Summary */}
                 <div className="bg-base-200 rounded-xl p-4 border border-base-content/10 flex flex-col gap-4 shadow-xs">
                     {/* Mode & Session Switcher Row */}

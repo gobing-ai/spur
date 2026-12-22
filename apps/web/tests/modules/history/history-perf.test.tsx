@@ -2,6 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import type { HistorySummaryResponse, HistoryToolCallItem } from '@gobing-ai/spur-contracts';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { createElement } from 'react';
+import { MemoryRouter } from 'react-router';
 import { resetFetchForTesting, setFetchForTesting } from '../../../src/lib/rpc-fetch';
 import HistoryShell from '../../../src/modules/history/HistoryShell';
 import SummaryTab from '../../../src/modules/history/SummaryTab';
@@ -143,35 +144,39 @@ describe('History Board performance regressions', () => {
     test('ToolUsingTab renders at most 100 rows initially and expands on Show more', () => {
         const items = Array.from({ length: 250 }, (_, i) => makeToolItem(i + 1));
         const view = render(
-            createElement(ToolUsingTab, {
-                data: {
-                    mode: 'consolidated',
-                    truncated: false,
-                    scope: {
-                        sessionId: null,
-                        source: null,
-                        model: 'claude-sonnet-4',
-                        start: '2026-12-21T10:00:00Z',
-                        end: '2026-12-21T10:10:00Z',
-                        totalCalls: 250,
-                        uniqueTools: 1,
-                        errorCount: 0,
-                        errorRate: 0,
-                        totalDurationMs: 3000,
-                        meanDurationMs: 12,
-                        durationUnmeasured: 0,
-                        sessionCount: 1,
-                        tokens: {
-                            billedTokens: 25000,
-                            cacheSavedTokens: 12500,
-                            cacheReadTokens: 12500,
-                            freshInputTokens: 20000,
-                            outputTokens: 5000,
+            createElement(
+                MemoryRouter,
+                null,
+                createElement(ToolUsingTab, {
+                    data: {
+                        mode: 'consolidated',
+                        truncated: false,
+                        scope: {
+                            sessionId: null,
+                            source: null,
+                            model: 'claude-sonnet-4',
+                            start: '2026-12-21T10:00:00Z',
+                            end: '2026-12-21T10:10:00Z',
+                            totalCalls: 250,
+                            uniqueTools: 1,
+                            errorCount: 0,
+                            errorRate: 0,
+                            totalDurationMs: 3000,
+                            meanDurationMs: 12,
+                            durationUnmeasured: 0,
+                            sessionCount: 1,
+                            tokens: {
+                                billedTokens: 25000,
+                                cacheSavedTokens: 12500,
+                                cacheReadTokens: 12500,
+                                freshInputTokens: 20000,
+                                outputTokens: 5000,
+                            },
                         },
+                        items,
                     },
-                    items,
-                },
-            }),
+                }),
+            ),
         );
 
         expect(view.container.querySelectorAll('[data-testid^="tool-item-"]').length).toBe(100);

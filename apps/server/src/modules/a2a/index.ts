@@ -187,6 +187,9 @@ function taskService(ctx: ServerContext) {
         getDb,
         env: bearerEnv(ctx),
         cardRefs: envProjectCardRefResolver({ env: bearerEnv(ctx) }),
+        // 1667 R2: outbound A2A calls from the listener's own continuation are counted on the
+        // server bus (already tapped to the ledger), so inbound and outbound both reach it.
+        ...(typeof ctx.eventBus === 'function' ? { events: ctx.eventBus() } : {}),
     });
     const productionContinuation = createA2aContinuationReceiver({
         getDb,
@@ -346,24 +349,84 @@ export const a2aModule: ServerModule = {
         const authorize = authorizeA2a;
         const { tasks, runnableMembers, writeFenced } = taskService(ctx);
 
-        app.get(`/a2a/members/:member/${CARD_SUFFIX}`, async (c) => {
-            // 1421 R3: public by design (the one route with no `authorize`). It exposes only
-            // declared identity — never a token value, a run state or a message body.
-            const segment = c.req.param('member');
-            const member = await tasks.resolveMember(segment);
-            if (member === null) return notFoundMember(segment);
-            const origin = cardOrigin(
-                {
-                    host: c.req.header('x-forwarded-host'),
-                    prefix: c.req.header('x-forwarded-prefix'),
-                    proto: c.req.header('x-forwarded-proto'),
-                },
-                localCardOrigin(ctx) ?? new URL(c.req.url).origin,
-            );
-            return c.json(tasks.card(member, origin, await writeFenced(member.instanceId), authenticated));
-        });
+        type InboundA2aOperation = 'card' | 'send' | 'get' | 'cancel';
+        type A2aRequestOutcome = 'success' | 'failed' | 'refused' | 'cancelled' | 'unknown';
+        /** Bounded safe member label: member ids/instanceIds only, never a URL or free text. */
+        const safeMemberLabel = (value: string | undefined): string | undefined =>
+            value !== undefined && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value) ? value : undefined;
+        const outcomeForStatus = (status: number): A2aRequestOutcome => {
+            if (status >= 200 && status < 300) return 'success';
+            if (status === 401 || status === 403) return 'refused';
+            return 'failed';
+        };
+        /**
+         * 1667 R1: one cataloged `a2a.request.completed` per supported inbound route completion,
+         * including authorization refusals (401/403 -> refused). Best-effort: a missing or throwing
+         * bus never changes the HTTP response. Worker pull-lane extension routes stay outside this
+         * wrapper (they are not A2A protocol operations).
+         */
+        const observed = (
+            operation: InboundA2aOperation,
+            handler: (c: Context, noteMember: (member: string) => void) => Promise<Response>,
+        ) => {
+            return async (c: Context): Promise<Response> => {
+                const startedAt = performance.now();
+                let memberLabel = safeMemberLabel(c.req.param('member'));
+                let statusCode: number | undefined;
+                let outcome: A2aRequestOutcome = 'unknown';
+                try {
+                    const response = await handler(c, (member) => {
+                        memberLabel = safeMemberLabel(member) ?? memberLabel;
+                    });
+                    statusCode = response.status;
+                    outcome = outcomeForStatus(response.status);
+                    return response;
+                } catch (error) {
+                    outcome = c.req.raw.signal.aborted ? 'cancelled' : 'failed';
+                    throw error;
+                } finally {
+                    const payload: Record<string, unknown> = {
+                        direction: 'inbound',
+                        operation,
+                        outcome,
+                        durationMs: Math.round(performance.now() - startedAt),
+                        ...(memberLabel === undefined ? {} : { member: memberLabel }),
+                        ...(statusCode === undefined ? {} : { statusCode }),
+                    };
+                    try {
+                        await ctx.eventBus?.()?.emit('a2a.request.completed', payload);
+                    } catch (error) {
+                        ctx.logger.warn('a2a event emit failed', {
+                            name: 'a2a.request.completed',
+                            error: error instanceof Error ? error.message : String(error),
+                        });
+                    }
+                }
+            };
+        };
 
-        const send = async (c: Context) => {
+        app.get(
+            `/a2a/members/:member/${CARD_SUFFIX}`,
+            observed('card', async (c, noteMember) => {
+                // 1421 R3: public by design (the one route with no `authorize`). It exposes only
+                // declared identity — never a token value, a run state or a message body.
+                const segment = c.req.param('member');
+                const member = await tasks.resolveMember(segment);
+                if (member === null) return notFoundMember(segment);
+                noteMember(member.instanceId);
+                const origin = cardOrigin(
+                    {
+                        host: c.req.header('x-forwarded-host'),
+                        prefix: c.req.header('x-forwarded-prefix'),
+                        proto: c.req.header('x-forwarded-proto'),
+                    },
+                    localCardOrigin(ctx) ?? new URL(c.req.url).origin,
+                );
+                return c.json(tasks.card(member, origin, await writeFenced(member.instanceId), authenticated));
+            }),
+        );
+
+        const send = async (c: Context, noteMember: (member: string) => void): Promise<Response> => {
             const denied = authorize(c);
             if (denied !== null) return denied;
             // 1656 R2: attribution comes from the verified principal, never a request header/body.
@@ -372,6 +435,7 @@ export const a2aModule: ServerModule = {
             const segment = c.req.param('member');
             let member = await tasks.resolveMember(segment);
             if (segment !== undefined && member === null) return notFoundMember(segment);
+            if (member !== null) noteMember(member.instanceId);
             const body = await readJson(c);
             const message = body?.message as Record<string, unknown> | undefined;
             const messageId = typeof message?.messageId === 'string' ? message.messageId.trim() : '';
@@ -442,6 +506,7 @@ export const a2aModule: ServerModule = {
                     );
                 }
                 member = target;
+                noteMember(member.instanceId);
             }
             const work = internalRow === undefined ? undefined : workForRow(internalRow);
             const skipped: Array<{ member: string; reason: string }> = [];
@@ -463,6 +528,7 @@ export const a2aModule: ServerModule = {
                         continue;
                     }
                     member = candidate;
+                    noteMember(member.instanceId);
                     break;
                 }
             }
@@ -546,65 +612,74 @@ export const a2aModule: ServerModule = {
                 throw error;
             }
         };
-        app.post(`/a2a/${SEND_PATH}`, send);
-        app.post(`/a2a/members/:member/${SEND_PATH}`, send);
+        app.post(`/a2a/${SEND_PATH}`, observed('send', send));
+        app.post(`/a2a/members/:member/${SEND_PATH}`, observed('send', send));
 
-        app.get('/a2a/members/:member/tasks/:id', async (c) => {
-            const denied = authorize(c);
-            if (denied !== null) return denied;
-            const segment = c.req.param('member');
-            const member = await tasks.resolveMember(segment);
-            if (member === null) return notFoundMember(segment);
-            const outcome = await tasks.get(member, c.req.param('id'));
-            if (outcome?.task === undefined) return notFoundTask(c.req.param('id'));
-            return c.json(outcome.task);
-        });
+        app.get(
+            '/a2a/members/:member/tasks/:id',
+            observed('get', async (c, noteMember) => {
+                const denied = authorize(c);
+                if (denied !== null) return denied;
+                const segment = c.req.param('member');
+                const member = await tasks.resolveMember(segment);
+                if (member === null) return notFoundMember(segment);
+                noteMember(member.instanceId);
+                const id = c.req.param('id') ?? '';
+                const outcome = await tasks.get(member, id);
+                if (outcome?.task === undefined) return notFoundTask(id);
+                return c.json(outcome.task);
+            }),
+        );
 
         // `POST /tasks/{id}:cancel` — the trailing `:cancel` is a literal of the A2A binding, so
         // the whole `{id}:cancel` token arrives as one segment.
-        app.post('/a2a/members/:member/tasks/:target', async (c) => {
-            const denied = authorize(c);
-            if (denied !== null) return denied;
-            const segment = c.req.param('member');
-            const member = await tasks.resolveMember(segment);
-            if (member === null) return notFoundMember(segment);
-            const target = c.req.param('target');
-            if (!target.endsWith(CANCEL_SUFFIX)) return notFoundTask(target);
-            const taskId = target.slice(0, -CANCEL_SUFFIX.length);
-            const canceled = await tasks.cancel(member, taskId);
-            if (!canceled.ok) {
-                // Only a RUNNING run can be stopped (1422 R1). A queued request has no child to
-                // signal, and the member loop owns claiming it — recording a cancel intent would
-                // promise a stop we cannot deliver, so it is refused instead of faked.
-                if (canceled.refusal.state === 'TASK_STATE_UNSPECIFIED') return notFoundTask(taskId);
-                return c.json(
-                    a2aError(
+        app.post(
+            '/a2a/members/:member/tasks/:target',
+            observed('cancel', async (c, noteMember) => {
+                const denied = authorize(c);
+                if (denied !== null) return denied;
+                const segment = c.req.param('member');
+                const member = await tasks.resolveMember(segment);
+                if (member === null) return notFoundMember(segment);
+                noteMember(member.instanceId);
+                const target = c.req.param('target') ?? '';
+                if (!target.endsWith(CANCEL_SUFFIX)) return notFoundTask(target);
+                const taskId = target.slice(0, -CANCEL_SUFFIX.length);
+                const canceled = await tasks.cancel(member, taskId);
+                if (!canceled.ok) {
+                    // Only a RUNNING run can be stopped (1422 R1). A queued request has no child to
+                    // signal, and the member loop owns claiming it — recording a cancel intent would
+                    // promise a stop we cannot deliver, so it is refused instead of faked.
+                    if (canceled.refusal.state === 'TASK_STATE_UNSPECIFIED') return notFoundTask(taskId);
+                    return c.json(
+                        a2aError(
+                            400,
+                            'FAILED_PRECONDITION',
+                            `task ${taskId} has no run in progress (${canceled.refusal.state})`,
+                            {
+                                reason: 'TASK_NOT_CANCELABLE',
+                                metadata: { taskId, state: canceled.refusal.state },
+                            },
+                        ),
                         400,
-                        'FAILED_PRECONDITION',
-                        `task ${taskId} has no run in progress (${canceled.refusal.state})`,
-                        {
-                            reason: 'TASK_NOT_CANCELABLE',
-                            metadata: { taskId, state: canceled.refusal.state },
-                        },
-                    ),
-                    400,
-                );
-            }
-            // 1377 R3 / 1422 R4: `runStopped` separates "intent recorded" from "child actually
-            // stopped", and `runId` names the run the Board has to look up.
-            ctx.eventBus().emit('a2a.task.cancelled', {
-                member: member.instanceId,
-                taskId,
-                runId: canceled.outcome.metadata.runId ?? null,
-                runStopped: canceled.outcome.metadata.runStopped === true,
-            });
-            const task = canceled.outcome.task;
-            if (task === undefined) return notFoundTask(taskId);
-            return c.json({
-                ...task,
-                metadata: { ...task.metadata, runStopped: canceled.outcome.metadata.runStopped },
-            });
-        });
+                    );
+                }
+                // 1377 R3 / 1422 R4: `runStopped` separates "intent recorded" from "child actually
+                // stopped", and `runId` names the run the Board has to look up.
+                ctx.eventBus().emit('a2a.task.cancelled', {
+                    member: member.instanceId,
+                    taskId,
+                    runId: canceled.outcome.metadata.runId ?? null,
+                    runStopped: canceled.outcome.metadata.runStopped === true,
+                });
+                const task = canceled.outcome.task;
+                if (task === undefined) return notFoundTask(taskId);
+                return c.json({
+                    ...task,
+                    metadata: { ...task.metadata, runStopped: canceled.outcome.metadata.runStopped },
+                });
+            }),
+        );
 
         // ── 1656 R3: Spur pull-lane worker extension (not standard A2A methods) ──
         // The worker identity derives from the verified bearer plus its exact member binding;

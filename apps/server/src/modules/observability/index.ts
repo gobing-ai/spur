@@ -10,6 +10,9 @@ import type { ObservabilitySummaryResponse } from '@gobing-ai/spur-contracts';
 import {
     CoordinationRunDao,
     DecisionLogDao,
+    operationalA2aSummary,
+    operationalMcpSummary,
+    operationalWorkflowSummary,
     queueJobKpis,
     type RoutingSummaryQuery,
     RunDao,
@@ -325,58 +328,74 @@ function handleRoutingSummary(ctx: ServerContext) {
     };
 }
 
+/** Shared parsed query window for the summary and operational MCP routes (task 1666 R2). */
+interface ObservabilityWindowQuery {
+    /** Parsed `since`, or null when the route leaves `since` omitted (domain resolves retained rows). */
+    sinceMs: number | null;
+    untilMs: number;
+    bucketMs: number | undefined;
+}
+
+interface ObservabilityWindowError {
+    error: string;
+    code: 'MALFORMED_TIMESTAMP' | 'MALFORMED_RANGE';
+}
+
+function parseObservabilityWindow(
+    c: Context,
+    defaultSince: (untilMs: number) => number | null,
+): ObservabilityWindowQuery | ObservabilityWindowError {
+    const sinceParam = c.req.query('since');
+    const untilParam = c.req.query('until');
+    const bucketParam = c.req.query('bucket');
+
+    let untilMs = Date.now();
+    if (untilParam !== undefined && untilParam !== '') {
+        untilMs = Date.parse(untilParam);
+        if (Number.isNaN(untilMs)) {
+            return {
+                error: `malformed until: "${untilParam}" is not a valid ISO timestamp`,
+                code: 'MALFORMED_TIMESTAMP',
+            };
+        }
+    }
+
+    let sinceMs: number | null = defaultSince(untilMs);
+    if (sinceParam !== undefined && sinceParam !== '') {
+        sinceMs = Date.parse(sinceParam);
+        if (Number.isNaN(sinceMs)) {
+            return {
+                error: `malformed since: "${sinceParam}" is not a valid ISO timestamp`,
+                code: 'MALFORMED_TIMESTAMP',
+            };
+        }
+    }
+
+    if (sinceMs !== null && untilMs < sinceMs) {
+        return {
+            error: 'until timestamp must not precede since timestamp',
+            code: 'MALFORMED_RANGE',
+        };
+    }
+
+    let bucketMs: number | undefined;
+    if (bucketParam !== undefined && bucketParam !== '') {
+        const parsed = Number(bucketParam);
+        if (!Number.isNaN(parsed) && parsed > 0) {
+            bucketMs = parsed;
+        }
+    }
+
+    return { sinceMs, untilMs, bucketMs };
+}
+
 function handleObservabilitySummary(ctx: ServerContext) {
     return async (c: Context) => {
         try {
-            const sinceParam = c.req.query('since');
-            const untilParam = c.req.query('until');
-            const bucketParam = c.req.query('bucket');
-
-            let untilMs = Date.now();
-            if (untilParam !== undefined && untilParam !== '') {
-                untilMs = Date.parse(untilParam);
-                if (Number.isNaN(untilMs)) {
-                    return c.json(
-                        {
-                            error: `malformed until: "${untilParam}" is not a valid ISO timestamp`,
-                            code: 'MALFORMED_TIMESTAMP',
-                        },
-                        400,
-                    );
-                }
-            }
-
-            let sinceMs = untilMs - 4 * 60 * 60_000;
-            if (sinceParam !== undefined && sinceParam !== '') {
-                sinceMs = Date.parse(sinceParam);
-                if (Number.isNaN(sinceMs)) {
-                    return c.json(
-                        {
-                            error: `malformed since: "${sinceParam}" is not a valid ISO timestamp`,
-                            code: 'MALFORMED_TIMESTAMP',
-                        },
-                        400,
-                    );
-                }
-            }
-
-            if (untilMs < sinceMs) {
-                return c.json(
-                    {
-                        error: 'until timestamp must not precede since timestamp',
-                        code: 'MALFORMED_RANGE',
-                    },
-                    400,
-                );
-            }
-
-            let bucketMs: number | undefined;
-            if (bucketParam !== undefined && bucketParam !== '') {
-                const parsed = Number(bucketParam);
-                if (!Number.isNaN(parsed) && parsed > 0) {
-                    bucketMs = parsed;
-                }
-            }
+            const windowQuery = parseObservabilityWindow(c, (untilMs) => untilMs - 4 * 60 * 60_000);
+            if ('error' in windowQuery) return c.json(windowQuery, 400);
+            const { untilMs, bucketMs } = windowQuery;
+            const sinceMs = windowQuery.sinceMs ?? untilMs;
 
             const since = new Date(sinceMs).toISOString();
             const until = new Date(untilMs).toISOString();
@@ -508,6 +527,9 @@ function handleObservabilitySummary(ctx: ServerContext) {
  * - GET /api/observability/tool-use/stream — SSE live appends (fs.watch)
  * - GET /api/observability/routing-summary — routing aggregate + per-role token totals (0552)
  * - GET /api/observability/summary — summary aggregations, KPIs, volume buckets (0789)
+ * - GET /api/observability/mcp — operational MCP tool-call outcomes and latency over a retained window (1666)
+ * - GET /api/observability/a2a — directional operational A2A request outcomes and latency over a retained window (1667)
+ * - GET /api/observability/workflow — unique durable workflow run outcomes and latency over a window (1668)
  * - GET /api/observability/decisions — decision-log list: rows, KPI strip, facets, cursor `before` (1100)
  * - GET /api/observability/decisions/:id — one decision-log row incl. redacted input and phases (1100)
  */
@@ -550,6 +572,66 @@ export function projectAgentTrace(
     };
 }
 
+function handleOperationalMcpSummary(ctx: ServerContext) {
+    return async (c: Context) => {
+        try {
+            const parsed = parseObservabilityWindow(c, () => null);
+            if ('error' in parsed) return c.json(parsed, 400);
+            const until = new Date(parsed.untilMs).toISOString();
+            const since = parsed.sinceMs === null ? undefined : new Date(parsed.sinceMs).toISOString();
+            const summary = await operationalMcpSummary(await ctx.getDb(), {
+                ...(since === undefined ? {} : { since }),
+                until,
+                ...(parsed.bucketMs === undefined ? {} : { bucketMs: parsed.bucketMs }),
+            });
+            return c.json(summary);
+        } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            return c.json({ error: message }, 500);
+        }
+    };
+}
+
+function handleOperationalA2aSummary(ctx: ServerContext) {
+    return async (c: Context) => {
+        try {
+            const parsed = parseObservabilityWindow(c, () => null);
+            if ('error' in parsed) return c.json(parsed, 400);
+            const until = new Date(parsed.untilMs).toISOString();
+            const since = parsed.sinceMs === null ? undefined : new Date(parsed.sinceMs).toISOString();
+            const summary = await operationalA2aSummary(await ctx.getDb(), {
+                ...(since === undefined ? {} : { since }),
+                until,
+                ...(parsed.bucketMs === undefined ? {} : { bucketMs: parsed.bucketMs }),
+            });
+            return c.json(summary);
+        } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            return c.json({ error: message }, 500);
+        }
+    };
+}
+
+function handleOperationalWorkflowSummary(ctx: ServerContext) {
+    return async (c: Context) => {
+        try {
+            const parsed = parseObservabilityWindow(c, () => null);
+            if ('error' in parsed) return c.json(parsed, 400);
+            const until = new Date(parsed.untilMs).toISOString();
+            const since = parsed.sinceMs === null ? undefined : new Date(parsed.sinceMs).toISOString();
+            const summary = await operationalWorkflowSummary(await ctx.getDb(), {
+                ...(since === undefined ? {} : { since }),
+                until,
+                ...(parsed.bucketMs === undefined ? {} : { bucketMs: parsed.bucketMs }),
+            });
+            return c.json(summary);
+        } catch (err) {
+            const message = err instanceof Error ? err.message : String(err);
+            return c.json({ error: message }, 500);
+        }
+    };
+}
+
 /** The observability module: read-only process/tool-use/decision/run-record and exact-run trace routes. */
 export const observabilityModule: ServerModule = {
     name: 'observability',
@@ -566,6 +648,9 @@ export const observabilityModule: ServerModule = {
         app.get('/api/observability/decisions', handleDecisionLogs(ctx));
         app.get('/api/observability/decisions/:id', handleDecisionLogDetail(ctx));
         app.get('/api/observability/summary', handleObservabilitySummary(ctx));
+        app.get('/api/observability/mcp', handleOperationalMcpSummary(ctx));
+        app.get('/api/observability/a2a', handleOperationalA2aSummary(ctx));
+        app.get('/api/observability/workflow', handleOperationalWorkflowSummary(ctx));
         // GET /api/observability/run-record/:runId — bounded, confined run-record
         // inspection for the Tasks run detail (0929 R1/R2). Read-only; text is
         // re-redacted and capped in the application layer before it is served.

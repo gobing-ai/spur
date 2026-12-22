@@ -1,7 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import {
     type ObservabilitySummaryResponse,
+    type OperationalA2aSummary,
+    type OperationalWorkflowSummary,
     observabilitySummaryResponseSchema,
+    operationalA2aSummarySchema,
+    operationalMcpSummarySchema,
+    operationalWorkflowSummarySchema,
     type QueueJobListResponse,
     queueJobListResponseSchema,
     type SchedulerSchedulesResponse,
@@ -133,6 +138,262 @@ describe('observability contracts', () => {
         });
         expect(parsed.outcomes?.measuredUsd).toBe(0.25);
         expect(parsed.outcomes?.verified?.verifiedResults).toBe(1);
+    });
+
+    test('operationalMcpSummarySchema validates dense buckets, tool rows and retention', () => {
+        const fixture = {
+            window: {
+                since: '2026-11-17T10:00:00.000Z',
+                until: '2026-11-17T10:05:00.000Z',
+                bucketMs: 60000,
+            },
+            totals: {
+                success: 3,
+                failed: 1,
+                refused: 1,
+                total: 5,
+                avgDurationMs: 12.5,
+                p95DurationMs: 30,
+                durationUnmeasured: 1,
+            },
+            buckets: [
+                {
+                    timestamp: '2026-11-17T10:00:00.000Z',
+                    success: 2,
+                    failed: 0,
+                    refused: 1,
+                    total: 3,
+                },
+                {
+                    timestamp: '2026-11-17T10:01:00.000Z',
+                    success: 0,
+                    failed: 0,
+                    refused: 0,
+                    total: 0,
+                },
+            ],
+            tools: [
+                {
+                    tool: 'sp_task_show',
+                    success: 2,
+                    failed: 1,
+                    refused: 0,
+                    total: 3,
+                    avgDurationMs: 10,
+                    p95DurationMs: 20,
+                    durationUnmeasured: 0,
+                    lastCalledAt: '2026-11-17T10:03:00.000Z',
+                },
+                {
+                    tool: 'sp_task_update',
+                    success: 0,
+                    failed: 0,
+                    refused: 1,
+                    total: 1,
+                    avgDurationMs: null,
+                    p95DurationMs: null,
+                    durationUnmeasured: 1,
+                    lastCalledAt: null,
+                },
+            ],
+            retention: {
+                label: 'Retention: counts reflect retained system_events ledger rows only',
+                notes: ['Rows without a measured duration are excluded from latency.'],
+            },
+        };
+        const parsed = operationalMcpSummarySchema.parse(fixture);
+        expect(parsed).toEqual(fixture);
+        expect(parsed.totals.avgDurationMs).toBe(12.5);
+        expect(parsed.tools[1]?.p95DurationMs).toBeNull();
+    });
+
+    test('operationalA2aSummarySchema validates directional buckets, rows, legacy coverage and retention', () => {
+        const counts = { success: 0, failed: 0, refused: 0, cancelled: 0, unknown: 0, total: 0 };
+        const fixture: OperationalA2aSummary = {
+            window: {
+                since: '2026-11-17T10:00:00.000Z',
+                until: '2026-11-17T10:05:00.000Z',
+                bucketMs: 60000,
+            },
+            totals: {
+                inbound: {
+                    success: 2,
+                    failed: 1,
+                    refused: 1,
+                    cancelled: 0,
+                    unknown: 0,
+                    total: 4,
+                    avgDurationMs: 12.5,
+                    p95DurationMs: 30,
+                    durationUnmeasured: 1,
+                },
+                outbound: {
+                    ...counts,
+                    total: 0,
+                    avgDurationMs: null,
+                    p95DurationMs: null,
+                    durationUnmeasured: 0,
+                },
+            },
+            buckets: [
+                {
+                    timestamp: '2026-11-17T10:00:00.000Z',
+                    inbound: { ...counts, success: 2, total: 2 },
+                    outbound: counts,
+                },
+            ],
+            rows: [
+                {
+                    direction: 'inbound',
+                    operation: 'send',
+                    outcome: 'success',
+                    member: 'proj-coder',
+                    total: 2,
+                    avgDurationMs: 12.5,
+                    p95DurationMs: 30,
+                    durationUnmeasured: 0,
+                    lastRecordedAt: '2026-11-17T10:03:00.000Z',
+                },
+                {
+                    direction: 'outbound',
+                    operation: 'subscribe',
+                    outcome: 'cancelled',
+                    member: null,
+                    total: 1,
+                    avgDurationMs: null,
+                    p95DurationMs: null,
+                    durationUnmeasured: 1,
+                    lastRecordedAt: null,
+                },
+            ],
+            legacy: { messageReceived: 2, taskCancelled: 1 },
+            coverage: {
+                label: 'Coverage: A2A request counts cover directional a2a.request.completed telemetry only',
+                notes: ['Legacy a2a.message.received and a2a.task.cancelled rows are partial coverage.'],
+            },
+            retention: {
+                label: 'Retention: counts reflect retained system_events ledger rows only',
+                notes: ['Rows without a measured duration are excluded from latency.'],
+            },
+        };
+        const parsed = operationalA2aSummarySchema.parse(fixture);
+        expect(parsed).toEqual(fixture);
+        expect(parsed.rows[1]?.p95DurationMs).toBeNull();
+        expect(parsed.legacy.taskCancelled).toBe(1);
+    });
+
+    test('operationalWorkflowSummarySchema validates outcome totals, dense buckets, workflow rows and recent runs', () => {
+        const fixture: OperationalWorkflowSummary = {
+            window: {
+                since: '2026-11-17T10:00:00.000Z',
+                until: '2026-11-17T10:05:00.000Z',
+                bucketMs: 60000,
+            },
+            totals: {
+                done: 4,
+                failed: 2,
+                cancelled: 1,
+                nonterminal: 3,
+                total: 10,
+                nonterminalStates: { running: 1, paused: 1, interrupted: 1, pending: 0, unknown: 0 },
+                avgDurationMs: 1250.5,
+                p95DurationMs: 4000,
+                durationUnmeasured: 3,
+            },
+            buckets: [
+                {
+                    timestamp: '2026-11-17T10:00:00.000Z',
+                    done: 3,
+                    failed: 1,
+                    cancelled: 0,
+                    nonterminal: 1,
+                    total: 5,
+                },
+                {
+                    timestamp: '2026-11-17T10:01:00.000Z',
+                    done: 0,
+                    failed: 0,
+                    cancelled: 0,
+                    nonterminal: 0,
+                    total: 0,
+                },
+            ],
+            workflows: [
+                {
+                    workflowName: 'task-pipeline',
+                    done: 3,
+                    failed: 1,
+                    cancelled: 0,
+                    nonterminal: 1,
+                    total: 5,
+                    avgDurationMs: 1250.5,
+                    p95DurationMs: 4000,
+                    durationUnmeasured: 1,
+                    lastStartedAt: '2026-11-17T10:03:00.000Z',
+                },
+                {
+                    workflowName: 'unknown',
+                    done: 0,
+                    failed: 0,
+                    cancelled: 0,
+                    nonterminal: 2,
+                    total: 2,
+                    avgDurationMs: null,
+                    p95DurationMs: null,
+                    durationUnmeasured: 2,
+                    lastStartedAt: null,
+                },
+            ],
+            recentRuns: [
+                {
+                    id: 'run-1',
+                    workflowName: 'task-pipeline',
+                    status: 'done',
+                    outcome: 'success',
+                    startedAt: '2026-11-17T10:03:00.000Z',
+                    completedAt: '2026-11-17T10:03:02.000Z',
+                    durationMs: 2000,
+                },
+                {
+                    id: 'run-2',
+                    workflowName: 'unknown',
+                    status: 'paused',
+                    outcome: 'nonterminal',
+                    startedAt: '2026-11-17T10:04:00.000Z',
+                    completedAt: null,
+                    durationMs: null,
+                },
+                {
+                    id: 'run-3',
+                    workflowName: 'unknown',
+                    status: 'mystery',
+                    outcome: 'unknown',
+                    startedAt: '2026-11-17T10:04:30.000Z',
+                    completedAt: null,
+                    durationMs: null,
+                },
+            ],
+            coverage: {
+                label: 'Coverage: workflow volume counts come from durable runs rows (one per run id, current status)',
+                notes: ['Workflow lifecycle events are not counted as run volume.'],
+            },
+            retention: {
+                label: 'Retention: counts reflect durable runs rows retained in the local project database',
+                notes: ['Duration is completed_at minus started_at only for terminal rows.'],
+            },
+        };
+        const parsed = operationalWorkflowSummarySchema.parse(fixture);
+        expect(parsed).toEqual(fixture);
+        expect(parsed.totals.avgDurationMs).toBe(1250.5);
+        expect(parsed.workflows[1]?.p95DurationMs).toBeNull();
+        expect(parsed.recentRuns[1]?.durationMs).toBeNull();
+
+        expect(() =>
+            operationalWorkflowSummarySchema.parse({
+                ...fixture,
+                recentRuns: [{ ...fixture.recentRuns[0], outcome: 'bogus' }],
+            }),
+        ).toThrow();
     });
 
     test('queueJobListResponseSchema validates null timing and payload handling', () => {

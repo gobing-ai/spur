@@ -580,6 +580,55 @@ describe('scheduler.job.misfire catalog entry (task 1616)', () => {
     });
 });
 
+describe('a2a.request.completed catalog entry (task 1667 R1/R2/R4)', () => {
+    test('is a live metadata-only catalog name with a bounded directional presenter', () => {
+        expect(SYSTEM_EVENT_NAMES).toContain('a2a.request.completed');
+        const entry = requireEntry('a2a.request.completed');
+        expect(entry.source).toBe('a2a');
+        expect(entry.tier).toBe('default');
+        expect(entry.payloadPolicy).toBe('metadata-only');
+        expect(entry.metadataFields.map((meta) => meta.path)).toEqual([
+            'direction',
+            'operation',
+            'outcome',
+            'durationMs',
+            'member',
+            'statusCode',
+        ]);
+        const presenter = SYSTEM_EVENT_PRESENTERS['a2a.request.completed' as keyof typeof SYSTEM_EVENT_PRESENTERS];
+        expect(
+            presenter.summary({
+                data: { direction: 'inbound', operation: 'send', outcome: 'success', durationMs: 42 },
+                correlation: {},
+            }),
+        ).toBe('[a2a] inbound send ok 42ms');
+        if (presenter.outcome.support !== 'derived') throw new Error('expected a derived outcome');
+        expect(presenter.outcome.derive({ data: { outcome: 'refused' }, correlation: {} })).toBe('refused');
+    });
+
+    test('metadata-only projection keeps structural fields and drops body, token and URL keys', () => {
+        const normalized = normalizeSystemEventPayload(requireEntry('a2a.request.completed'), {
+            direction: 'outbound',
+            operation: 'send',
+            outcome: 'failed',
+            durationMs: 12,
+            member: 'proj-remote',
+            statusCode: 500,
+            body: 'secret message body',
+            url: 'http://remote.example/a2a',
+            token: 'bearer-secret',
+        });
+        expect(normalized).toEqual({
+            direction: 'outbound',
+            operation: 'send',
+            outcome: 'failed',
+            durationMs: 12,
+            member: 'proj-remote',
+            statusCode: 500,
+        });
+    });
+});
+
 describe('SYSTEM_EVENT_PRESENTERS two-sided semantic gate (R1/R8/R10)', () => {
     const docPath = join(import.meta.dir, '..', '..', '..', '..', 'docs', 'design', 'event-tracking.md');
     const doc = readFileSync(docPath, 'utf8');

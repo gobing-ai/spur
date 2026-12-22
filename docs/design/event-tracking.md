@@ -3,7 +3,7 @@ kind: design
 title: "Event tracking — System Event 5W1H SSOT"
 status: implemented
 created_at: 2026-08-18
-updated_at: 2026-12-14
+updated_at: 2026-12-21
 related: [I6, J9, "0597", "0601", "0602", "0605", "0806", "0807", "1080"]
 tags: [contract, I6, J9, observability]
 ---
@@ -384,6 +384,7 @@ The following matrix fixes summary behavior, retained facts, and outcome support
 | `auth.denied` | `surface`, `reason`, `path` | `[auth] {surface} denied ({reason})` | `reason` |
 | `a2a.message.received` | `member`, `messageId`, `requestKey`, `outcome`, `inboxMessageId` | `[a2a] {member} received {messageId} ({outcome})` | `outcome` |
 | `a2a.task.cancelled` | `member`, `taskId`, `runStopped` | `[a2a] {member} cancelled {taskId} ({runStopped})` | `taskId` |
+| `a2a.request.completed` | `direction` (`inbound`/`outbound`), `operation` (`card`/`send`/`get`/`cancel`/`subscribe`/`other`), `outcome` (`success`/`failed`/`refused`/`cancelled`/`unknown`), `durationMs`, `member`, `statusCode` | `[a2a] {direction} {operation} ok {durationMs}ms` | `outcome` |
 | `decision.success` | `decisionId`, `value`, `confidence`, `maker` | `[decision] {decisionId} answered {value}` | `value` |
 | `decision.failure` | `decisionId`, `reason`, `fallbackValue`, `confidence`, `maker`, error | `[decision] {decisionId} fell back ({reason})` | `reason` |
 | `decision.end` | `decisionId`, `durationMs`, `value`, `source`, `reason`, `maker`, `confidence` | `[decision] {decisionId} finished via {source}` | `reason` |

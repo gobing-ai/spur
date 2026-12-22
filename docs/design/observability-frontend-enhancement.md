@@ -2,7 +2,7 @@
 kind: design
 title: "Observability Board module — Frontend Enhancement & Tab Consolidation"
 created_at: 2026-08-24
-updated_at: 2026-08-24
+updated_at: 2026-12-21
 related: [J92, "0651", "0652", "0653", "0654"]
 tags: [system, J92, observability, web]
 doc: design/observability-frontend-enhancement
@@ -73,13 +73,21 @@ export interface ObservabilityTab {
 }
 
 export const OBSERVABILITY_TABS: readonly ObservabilityTab[] = [
+    { id: 'summary', label: 'Summary', component: SummaryTab },
+    { id: 'mcp', label: 'MCP', component: McpTab },
+    { id: 'a2a', label: 'A2A', component: A2aTab },
+    { id: 'workflow', label: 'Workflow', component: WorkflowTab },
     { id: 'system-events', label: 'System Events', component: SystemEventsTab },
     { id: 'jobs', label: 'Jobs', component: JobsTab },
+    { id: 'trace', label: 'Trace', component: TraceTab },
     { id: 'routing', label: 'Routing', component: RoutingTab },
+    { id: 'decisions', label: 'Decisions', component: DecisionsTab },
+    { id: 'external-jobs', label: 'External jobs', component: ExternalJobsTab },
 ];
 ```
 
-*Note: Legacy tabs `tasks` and `tool-using` are removed from the active tab list.*
+*Note: Legacy tabs `tasks` and `tool-using` are removed from the active tab list. Tasks 1666–1668 (J95)
+add the operational MCP, A2A and Workflow tabs after Summary; the live registry is `apps/web/src/modules/observability/tabs.ts`.*
 
 ---
 

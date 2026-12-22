@@ -316,6 +316,28 @@ function unknownTurn(
     };
 }
 
+/** Outcome vocabulary for one outbound A2A request (task 1667 R2). */
+export type A2aRequestOutcome = 'success' | 'failed' | 'refused' | 'cancelled' | 'unknown';
+
+/** Normalized outbound operation token (paths never leak into telemetry). */
+export type A2aRequestOperation = 'card' | 'send' | 'get' | 'cancel' | 'subscribe';
+
+/** Optional structural events sink for outbound A2A telemetry; best-effort, never protocol-fatal. */
+export interface A2aEventSink {
+    emit(name: string, payload: Record<string, unknown>): unknown;
+}
+
+/** Bounded safe member label: member ids/instanceIds only, never a URL or free text. */
+function safeMemberLabel(value: string | undefined): string | undefined {
+    return value !== undefined && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(value) ? value : undefined;
+}
+
+function outcomeForStatus(status: number): A2aRequestOutcome {
+    if (status >= 200 && status < 300) return 'success';
+    if (status === 401 || status === 403) return 'refused';
+    return 'failed';
+}
+
 /**
  * The A2A v1.0 HTTP+JSON client (G82 1546). It speaks the protocol directly with Bun's `fetch`, so
  * no external `a2a` binary is required: card discovery, `message:send`, `tasks/<id>` and
@@ -330,6 +352,7 @@ export class A2aHttpClient implements A2aClient {
     private readonly env: Record<string, string | undefined>;
     private readonly fetchImpl: typeof fetch;
     private readonly now: () => number;
+    private readonly events: A2aEventSink | undefined;
     private readonly cache = new Map<string, { token: string; expiresAt: number }>();
 
     constructor(
@@ -338,12 +361,41 @@ export class A2aHttpClient implements A2aClient {
             process?: ProcessExecutor;
             fetch?: typeof fetch;
             now?: () => number;
+            events?: A2aEventSink;
         } = {},
     ) {
         this.process = options.process ?? new NodeProcessExecutor();
         this.env = options.env ?? getEnvVars();
         this.fetchImpl = options.fetch ?? fetch;
         this.now = options.now ?? (() => Date.now());
+        this.events = options.events;
+    }
+
+    /**
+     * 1667 R2: record one logical outbound operation. Best-effort — a throwing or absent sink never
+     * changes the protocol outcome; the payload stays structural (no URL, token, path or body).
+     */
+    private async recordRequest(
+        operation: A2aRequestOperation,
+        member: A2aMemberRef,
+        startedAt: number,
+        outcome: A2aRequestOutcome,
+        statusCode: number | undefined,
+    ): Promise<void> {
+        if (this.events === undefined) return;
+        const label = safeMemberLabel(member.instanceId);
+        try {
+            await this.events.emit('a2a.request.completed', {
+                direction: 'outbound',
+                operation,
+                outcome,
+                durationMs: Math.round(this.now() - startedAt),
+                ...(label === undefined ? {} : { member: label }),
+                ...(statusCode === undefined ? {} : { statusCode }),
+            });
+        } catch {
+            /* best-effort: observability must never change the protocol outcome (1667 R2). */
+        }
     }
 
     /**
@@ -416,7 +468,8 @@ export class A2aHttpClient implements A2aClient {
         return member.a2a;
     }
 
-    private async request(
+    private async request<T>(
+        operation: A2aRequestOperation,
         member: A2aMemberRef,
         path: string,
         init: {
@@ -426,7 +479,8 @@ export class A2aHttpClient implements A2aClient {
             signal?: AbortSignal;
             timeoutMs?: number;
         } = { method: 'GET' },
-    ): Promise<unknown> {
+        parse: (raw: unknown) => T = (raw) => raw as T,
+    ): Promise<T> {
         const localController =
             init.signal === undefined && init.timeoutMs !== undefined && Number.isFinite(init.timeoutMs)
                 ? new AbortController()
@@ -445,6 +499,8 @@ export class A2aHttpClient implements A2aClient {
             localController === undefined || deadline === Number.POSITIVE_INFINITY
                 ? undefined
                 : setTimeout(() => localController.abort(), Math.max(0, deadline - this.now()));
+        let statusCode: number | undefined;
+        let outcome: A2aRequestOutcome = 'failed';
         try {
             const send = async (token: string | undefined): Promise<Response> =>
                 await this.fetchImpl(`${this.baseUrl(member)}${path}`, {
@@ -465,82 +521,115 @@ export class A2aHttpClient implements A2aClient {
                 token = init.authenticated === false ? undefined : await this.token(member, remaining());
                 response = await send(token);
                 if (response.status === 401 && token !== undefined && member.tokenCommand !== undefined) {
-                    // One refresh per request: an OIDC token can expire mid-turn (R3).
+                    // One refresh per request: an OIDC token can expire mid-turn (R3). The refresh
+                    // belongs to this logical call and emits no separate telemetry (1667 R2).
                     token = await this.token(member, { ...remaining(), refresh: true });
                     response = await send(token);
                 }
             } catch (error) {
+                outcome = signal?.aborted === true ? 'cancelled' : 'failed';
                 throw new Error(
                     `A2A ${init.method} ${path} to "${member.instanceId}" failed: ${errorText(error, token)}`,
                 );
             }
+            statusCode = response.status;
             if (!response.ok) {
                 const body = await response.text().catch(() => '');
                 const rawMessage = errorEnvelopeMessage(body);
                 const message = rawMessage === undefined ? undefined : errorText(rawMessage, token);
+                outcome = outcomeForStatus(response.status);
                 throw new Error(
                     `A2A ${init.method} ${path} to "${member.instanceId}" answered ${response.status}${
                         message === undefined ? '' : `: ${message}`
                     }`,
                 );
             }
+            let raw: unknown;
             try {
-                return (await response.json()) as unknown;
+                raw = await response.json();
             } catch {
+                outcome = signal?.aborted === true ? 'cancelled' : 'failed';
                 throw new Error(`A2A ${init.method} ${path} to "${member.instanceId}" returned a non-JSON body`);
             }
+            // 1667 R2: parsing and validation run inside the measured call, so a malformed body is
+            // a failed request, not a silent success.
+            const parsed = parse(raw);
+            outcome = 'success';
+            return parsed;
+        } catch (error) {
+            if (outcome !== 'success' && statusCode !== undefined && statusCode >= 200 && statusCode < 300) {
+                outcome = signal?.aborted === true ? 'cancelled' : 'failed';
+            }
+            throw error;
         } finally {
             if (timer !== undefined) clearTimeout(timer);
+            await this.recordRequest(operation, member, startedAt, outcome, statusCode);
         }
     }
 
     async card(member: A2aMemberRef, budget: A2aCallBudget = {}): Promise<A2aCard> {
-        const raw = (await this.request(member, '/.well-known/agent-card.json', {
-            method: 'GET',
-            authenticated: false,
-            ...budget,
-        })) as {
-            supportedInterfaces?: Array<{ protocolVersion?: unknown }>;
-            protocolVersion?: unknown;
-            capabilities?: { extensions?: Array<{ uri?: unknown; description?: unknown }>; streaming?: unknown };
-            skills?: unknown;
-        };
-        const protocolVersion =
-            raw.supportedInterfaces?.find((entry) => typeof entry.protocolVersion === 'string')?.protocolVersion ??
-            (typeof raw.protocolVersion === 'string' ? raw.protocolVersion : undefined);
-        if (typeof protocolVersion !== 'string') throw new Error('A2A card returned no supported protocol version');
-        const extensions = (raw.capabilities?.extensions ?? []).flatMap((extension) =>
-            typeof extension.uri === 'string'
-                ? [
-                      {
-                          uri: extension.uri,
-                          ...(typeof extension.description === 'string' ? { description: extension.description } : {}),
-                      },
-                  ]
-                : [],
-        );
-        const rawSkills = Array.isArray(raw.skills) ? raw.skills : [];
-        const skills = rawSkills.flatMap((skill: unknown) => {
-            if (skill === null || typeof skill !== 'object') return [];
-            const entry = skill as { id?: unknown; tags?: unknown };
-            const tags = Array.isArray(entry.tags)
-                ? entry.tags.filter((tag): tag is string => typeof tag === 'string' && tag !== '')
-                : [];
-            return [
-                {
-                    ...(typeof entry.id === 'string' && entry.id !== '' ? { id: entry.id } : {}),
-                    ...(tags.length === 0 ? {} : { tags }),
-                },
-            ];
-        });
-        return {
-            protocolVersion,
-            capabilities: {
-                extensions,
-                ...(raw.capabilities?.streaming === true ? { streaming: true } : {}),
+        return await this.request(
+            'card',
+            member,
+            '/.well-known/agent-card.json',
+            {
+                method: 'GET',
+                authenticated: false,
+                ...budget,
             },
-            ...(skills.length === 0 ? {} : { skills }),
-        };
+            (raw): A2aCard => {
+                const body = raw as {
+                    supportedInterfaces?: Array<{ protocolVersion?: unknown }>;
+                    protocolVersion?: unknown;
+                    capabilities?: {
+                        extensions?: Array<{ uri?: unknown; description?: unknown }>;
+                        streaming?: unknown;
+                    };
+                    skills?: unknown;
+                };
+                const protocolVersion =
+                    body.supportedInterfaces?.find((entry) => typeof entry.protocolVersion === 'string')
+                        ?.protocolVersion ??
+                    (typeof body.protocolVersion === 'string' ? body.protocolVersion : undefined);
+                if (typeof protocolVersion !== 'string') {
+                    throw new Error('A2A card returned no supported protocol version');
+                }
+                const extensions = (body.capabilities?.extensions ?? []).flatMap((extension) =>
+                    typeof extension.uri === 'string'
+                        ? [
+                              {
+                                  uri: extension.uri,
+                                  ...(typeof extension.description === 'string'
+                                      ? { description: extension.description }
+                                      : {}),
+                              },
+                          ]
+                        : [],
+                );
+                const rawSkills = Array.isArray(body.skills) ? body.skills : [];
+                const skills = rawSkills.flatMap((skill: unknown) => {
+                    if (skill === null || typeof skill !== 'object') return [];
+                    const entry = skill as { id?: unknown; tags?: unknown };
+                    const tags = Array.isArray(entry.tags)
+                        ? entry.tags.filter((tag): tag is string => typeof tag === 'string' && tag !== '')
+                        : [];
+                    return [
+                        {
+                            ...(typeof entry.id === 'string' && entry.id !== '' ? { id: entry.id } : {}),
+                            ...(tags.length === 0 ? {} : { tags }),
+                        },
+                    ];
+                });
+                return {
+                    protocolVersion,
+                    capabilities: {
+                        extensions,
+                        ...(body.capabilities?.streaming === true ? { streaming: true } : {}),
+                    },
+                    ...(skills.length === 0 ? {} : { skills }),
+                };
+            },
+        );
     }
 
     async send(
@@ -549,42 +638,54 @@ export class A2aHttpClient implements A2aClient {
         messageId: string,
         options: { taskId?: string; contextId?: string; op?: SpurOp } & A2aCallBudget = {},
     ): Promise<{ taskId: string; contextId: string }> {
-        const raw = (await this.request(member, '/message:send', {
-            method: 'POST',
-            ...budgetOf(options),
-            body: {
-                message: {
-                    messageId,
-                    role: 'user',
-                    // 1580 R4: the typed op rides beside the rendered text, so a peer that reads
-                    // parts executes the same row and a peer that reads text still shows the work.
-                    parts: [
-                        { text },
-                        ...(options.op === undefined
-                            ? []
-                            : [
-                                  {
-                                      data: options.op as unknown as Record<string, unknown>,
-                                      mediaType: SPUR_OP_MEDIA_TYPE,
-                                  },
-                              ]),
-                    ],
-                    // A resume continues the SAME conversation the member asked its question in.
-                    ...(options.contextId === undefined ? {} : { contextId: options.contextId }),
-                    ...(options.taskId === undefined ? {} : { taskId: options.taskId }),
+        return await this.request(
+            'send',
+            member,
+            '/message:send',
+            {
+                method: 'POST',
+                ...budgetOf(options),
+                body: {
+                    message: {
+                        messageId,
+                        role: 'user',
+                        // 1580 R4: the typed op rides beside the rendered text, so a peer that reads
+                        // parts executes the same row and a peer that reads text still shows the work.
+                        parts: [
+                            { text },
+                            ...(options.op === undefined
+                                ? []
+                                : [
+                                      {
+                                          data: options.op as unknown as Record<string, unknown>,
+                                          mediaType: SPUR_OP_MEDIA_TYPE,
+                                      },
+                                  ]),
+                        ],
+                        // A resume continues the SAME conversation the member asked its question in.
+                        ...(options.contextId === undefined ? {} : { contextId: options.contextId }),
+                        ...(options.taskId === undefined ? {} : { taskId: options.taskId }),
+                    },
+                    configuration: { returnImmediately: true },
                 },
-                configuration: { returnImmediately: true },
             },
-        })) as { task?: { id?: unknown; contextId?: unknown } };
-        if (typeof raw.task?.id !== 'string' || typeof raw.task.contextId !== 'string') {
-            throw new Error('A2A message:send returned no task id/context id');
-        }
-        return { taskId: raw.task.id, contextId: raw.task.contextId };
+            (raw): { taskId: string; contextId: string } => {
+                const body = raw as { task?: { id?: unknown; contextId?: unknown } };
+                if (typeof body.task?.id !== 'string' || typeof body.task.contextId !== 'string') {
+                    throw new Error('A2A message:send returned no task id/context id');
+                }
+                return { taskId: body.task.id, contextId: body.task.contextId };
+            },
+        );
     }
 
     async get(member: A2aMemberRef, taskId: string, budget: A2aCallBudget = {}): Promise<A2aClientTask> {
-        return parseClientTask(
-            await this.request(member, `/tasks/${encodeURIComponent(taskId)}`, { method: 'GET', ...budget }),
+        return await this.request(
+            'get',
+            member,
+            `/tasks/${encodeURIComponent(taskId)}`,
+            { method: 'GET', ...budget },
+            parseClientTask,
         );
     }
 
@@ -594,20 +695,43 @@ export class A2aHttpClient implements A2aClient {
      * caller falls back to polling — a stream is an optimisation, never the only way to observe work.
      */
     async *subscribe(member: A2aMemberRef, taskId: string, signal?: AbortSignal): AsyncGenerator<A2aClientTask> {
-        const token = await this.token(member, signal === undefined ? {} : { signal });
-        const response = await this.fetchImpl(`${this.baseUrl(member)}/tasks/${encodeURIComponent(taskId)}:subscribe`, {
-            method: 'POST',
-            headers: {
-                accept: 'text/event-stream',
-                'content-type': 'application/json',
-                ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
-            },
-            body: JSON.stringify({}),
-            ...(signal === undefined ? {} : { signal }),
-        });
+        const startedAt = this.now();
+        let token: string | undefined;
+        let response: Response;
+        try {
+            token = await this.token(member, signal === undefined ? {} : { signal });
+            response = await this.fetchImpl(`${this.baseUrl(member)}/tasks/${encodeURIComponent(taskId)}:subscribe`, {
+                method: 'POST',
+                headers: {
+                    accept: 'text/event-stream',
+                    'content-type': 'application/json',
+                    ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+                },
+                body: JSON.stringify({}),
+                ...(signal === undefined ? {} : { signal }),
+            });
+        } catch (error) {
+            await this.recordRequest(
+                'subscribe',
+                member,
+                startedAt,
+                signal?.aborted === true ? 'cancelled' : 'failed',
+                undefined,
+            );
+            throw error;
+        }
         if (!response.ok || response.body === null) {
+            await this.recordRequest(
+                'subscribe',
+                member,
+                startedAt,
+                response.ok ? 'failed' : outcomeForStatus(response.status),
+                response.status,
+            );
             throw new Error(`A2A subscribe to "${member.instanceId}" answered ${response.status}`);
         }
+        // 1667 R2: connection establishment only — frames and later task outcomes emit nothing.
+        await this.recordRequest('subscribe', member, startedAt, 'success', response.status);
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
         let buffer = '';
@@ -644,11 +768,17 @@ export class A2aHttpClient implements A2aClient {
     }
 
     async cancel(member: A2aMemberRef, taskId: string, budget: A2aCallBudget = {}): Promise<void> {
-        await this.request(member, `/tasks/${encodeURIComponent(taskId)}:cancel`, {
-            method: 'POST',
-            body: {},
-            ...budget,
-        });
+        await this.request(
+            'cancel',
+            member,
+            `/tasks/${encodeURIComponent(taskId)}:cancel`,
+            {
+                method: 'POST',
+                body: {},
+                ...budget,
+            },
+            () => undefined,
+        );
     }
 }
 
@@ -699,6 +829,8 @@ export interface A2aMemberTransportDeps {
     cardRefs?: (member: A2aMemberRef) => Promise<string>;
     /** The declared members by instance id, so a receipt can be refreshed from its `spec_id` (1396). */
     members?: () => Promise<ResolvedFleetMember[]>;
+    /** 1667 R2: optional durable events sink for outbound A2A request telemetry (best-effort). */
+    events?: A2aEventSink;
 }
 
 /** Options for an in-process dispatch from `spur agent run` or a workflow stage. */
@@ -734,6 +866,7 @@ export class A2aMemberTransport {
             new A2aHttpClient({
                 env: deps.env ?? getEnvVars(),
                 ...(deps.process !== undefined ? { process: deps.process } : {}),
+                ...(deps.events !== undefined ? { events: deps.events } : {}),
             });
         this.fs = deps.fs ?? createNodeFileSystem(deps.cwd);
         this.env = deps.env ?? getEnvVars();

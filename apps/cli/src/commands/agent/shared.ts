@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { dirname, join, resolve } from 'node:path';
 import {
+    type A2aEventSink,
     A2aMemberTransport,
     A2aTaskService,
     type AgentLoopDeps,
@@ -29,11 +30,13 @@ import {
     SPUR_OP_SCHEMA_ID,
     StrategyRuntime,
     SUPERVISOR_RUN_MARKER,
+    type SystemEventBus,
 } from '@gobing-ai/spur-app';
 import { buildConfigFromEnv, ExecutorDisabledError, getEnvVars, resolveExecutor } from '@gobing-ai/spur-config';
 import { isLocalHost, type ProjectEntry, resolveProjectGatewayUrl } from '@gobing-ai/spur-config/loader';
 import { CoordinationRunDao, type MemberSessionObservation } from '@gobing-ai/spur-domain';
 import { type AgentSpec, isAgentName } from '@gobing-ai/ts-ai-runner';
+import { EventBus } from '@gobing-ai/ts-infra';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, writeJsonError } from '../../output';
 import { attachSystemEventLedger } from '../../system-event-ledger';
@@ -473,13 +476,34 @@ export function projectCardRefs(
 }
 
 /**
+ * 1667 R2: CLI-local events bus tapped to the system_events ledger for outbound A2A telemetry.
+ * Callers hand `events` to the transport and `await flush()` in a finally so the row persists
+ * before the CLI exits.
+ */
+export async function cliA2aEvents(context: CliContext): Promise<{ events: A2aEventSink; flush: () => Promise<void> }> {
+    // SAFETY: one structural ts-infra EventBus behind the nominal SystemEventBus name (ADR-044).
+    const bus = new EventBus() as unknown as SystemEventBus;
+    const ledger = await attachSystemEventLedger(bus, context);
+    return {
+        events: bus,
+        flush: async () => {
+            try {
+                await ledger.flush();
+            } finally {
+                ledger.unsubscribe();
+            }
+        },
+    };
+}
+
+/**
  * The declaration + liveness + dispatch seams behind a named-member dispatch (1333, ADR-148).
  *
  * Liveness is read from `spur self serve` (`GET /api/processes`) — the same probe `spur agent
  * status` uses, so "no daemon" reads as "not live" instead of an error, and the ladder simply
  * takes the cold rung. Nothing here starts a server.
  */
-export async function memberDispatchDeps(context: CliContext): Promise<MemberDispatchDeps> {
+export async function memberDispatchDeps(context: CliContext, events?: A2aEventSink): Promise<MemberDispatchDeps> {
     const fleet = new FleetService({ ...context, openDb: () => context.getDb() });
     const workflow = makeWorkflowService(context, true);
     const a2aTransport = new A2aMemberTransport({
@@ -487,6 +511,7 @@ export async function memberDispatchDeps(context: CliContext): Promise<MemberDis
         getDb: () => context.getDb(),
         env: context.env,
         cardRefs: projectCardRefs(context),
+        ...(events === undefined ? {} : { events }),
     });
     const continuation = createA2aContinuationReceiver({
         getDb: () => context.getDb(),
@@ -550,13 +575,23 @@ export interface MemberDeliveryRow {
 
 /** `spur agent doctor` member block: every declared member, its delivery and the reason. */
 export async function memberDeliveryRows(context: CliContext): Promise<MemberDeliveryRow[]> {
-    const deps = await memberDispatchDeps(context);
+    const a2aEvents = await cliA2aEvents(context);
+    try {
+        return await memberDeliveryRowsWith(context, a2aEvents.events);
+    } finally {
+        await a2aEvents.flush();
+    }
+}
+
+async function memberDeliveryRowsWith(context: CliContext, events: A2aEventSink): Promise<MemberDeliveryRow[]> {
+    const deps = await memberDispatchDeps(context, events);
     const members = await deps.members();
     const a2aTransport = new A2aMemberTransport({
         cwd: context.cwd,
         getDb: () => context.getDb(),
         env: context.env,
         cardRefs: projectCardRefs(context),
+        events,
     });
     const rows: MemberDeliveryRow[] = [];
     for (const member of members) {
@@ -599,6 +634,7 @@ export async function memberDeliveryRows(context: CliContext): Promise<MemberDel
 export async function makeFleetRuntime(
     context: CliContext,
     emitPhase?: import('@gobing-ai/spur-app').FleetPhaseEmit,
+    events?: A2aEventSink,
 ): Promise<StrategyRuntime> {
     const getDb = () => context.getDb();
     const featureService = await makeFeatureService(context);
@@ -619,6 +655,7 @@ export async function makeFleetRuntime(
         env: context.env,
         cardRefs: projectCardRefs(context),
         members: () => fleet.listFleetMembers(context.cwd),
+        ...(events === undefined ? {} : { events }),
     });
     const localContinuation = createA2aLocalContinuationReceiver({
         fs: context.fs,
@@ -783,6 +820,7 @@ export async function runAgentLoop(
         openDb: () => context.getDb(),
     });
     const workflow = makeWorkflowService(context, true);
+    const a2aEvents = await cliA2aEvents(context);
     // 1558 R1/R6: an ordinary supervised loop composes NO warm pool — the member loop runs the
     // installed-agent CLI/resume executor. The pool seam stays available to callers that inject
     // `AgentLoopDeps.warmPool` explicitly (exported helpers + `agent.fleet.warmIdleTtlMs` retained).
@@ -796,7 +834,7 @@ export async function runAgentLoop(
         memberWorkflow: workflow.memberContinuation(),
         // 1076 R2: a supervised loop is a child process, so the run tag crosses as a stdout control line.
         setSupervisorRun: (_agentId, runId) => context.output.write(`${SUPERVISOR_RUN_MARKER}${runId ?? ''}`),
-        makeStrategyRuntime: (emitPhase) => makeFleetRuntime(context, emitPhase),
+        makeStrategyRuntime: (emitPhase) => makeFleetRuntime(context, emitPhase, a2aEvents.events),
         listAgentSpecs: () => fleet.listAgentSpecs(),
         reconciler: new DeliveryReconciler(context),
         drain: (drainFlags) => drainIntoPrompt(undefined, context, { ...drainFlags, drain: true }),
@@ -816,6 +854,7 @@ export async function runAgentLoop(
                 getDb: () => context.getDb(),
                 env: context.env,
                 cardRefs: projectCardRefs(context),
+                events: a2aEvents.events,
             }).runClaimed(member, claimed, options);
         },
         memberSession: {
@@ -825,12 +864,16 @@ export async function runAgentLoop(
             warn: (message) => context.output.error(message),
         },
     };
-    return runAgentLoopCore(loopDeps, {
-        recipient,
-        pollMs,
-        flags,
-        ...(messageId !== undefined ? { messageId } : {}),
-        runtime,
-        runDeps: deps,
-    });
+    try {
+        return await runAgentLoopCore(loopDeps, {
+            recipient,
+            pollMs,
+            flags,
+            ...(messageId !== undefined ? { messageId } : {}),
+            runtime,
+            runDeps: deps,
+        });
+    } finally {
+        await a2aEvents.flush();
+    }
 }

@@ -13,6 +13,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+    issueCaller,
     loadSectionMatrix,
     MCP_BUILTIN_TOOL_NAMES,
     registerSystemEventTap,
@@ -591,6 +592,112 @@ describe('1376: mcp events reach the system_events ledger', () => {
         expect(mcpRow.payload.reason).toBe('missing');
         expect(mcpRow.payload.path).toBe('/mcp');
         expect(mcpRow.raw).not.toContain(TOKEN);
+    });
+});
+
+/**
+ * 1666 R1 — every completed MCP tool attempt is counted exactly once by tool name and outcome,
+ * including a scope refusal inside the measured attempt, without persisting argument values.
+ */
+describe('1666 R1: MCP tool attempts counted once by tool and outcome', () => {
+    test('success emits one mcp.tool.called with outcome ok and no failure row', async () => {
+        const calledBefore = new Set((await rowsFor('mcp.tool.called')).map((row) => row.id));
+        const failedBefore = new Set((await rowsFor('mcp.tool.failed')).map((row) => row.id));
+        const res = await mcpPost(
+            rpc('tools/call', { name: 'sp_task_show', arguments: { wbs: '9001' } }),
+            authHeaders(),
+        );
+        expect(res.status).toBe(200);
+        const called = (await rowsFor('mcp.tool.called')).filter(
+            (row) => !calledBefore.has(row.id) && row.payload.tool === 'sp_task_show',
+        );
+        expect(called).toHaveLength(1);
+        expect(called[0]?.payload).toMatchObject({ tool: 'sp_task_show', outcome: 'ok' });
+        expect(typeof called[0]?.payload.durationMs).toBe('number');
+        const failed = (await rowsFor('mcp.tool.failed')).filter(
+            (row) => !failedBefore.has(row.id) && row.payload.tool === 'sp_task_show',
+        );
+        expect(failed).toHaveLength(0);
+    });
+
+    test('an unknown tool emits one mcp.tool.failed with outcome error', async () => {
+        const calledBefore = new Set((await rowsFor('mcp.tool.called')).map((row) => row.id));
+        const failedBefore = new Set((await rowsFor('mcp.tool.failed')).map((row) => row.id));
+        const res = await mcpPost(rpc('tools/call', { name: 'no_such_tool_1666', arguments: {} }), authHeaders());
+        expect(res.status).toBe(500);
+        // Filter to this attempt's tool: the suite shares one in-memory ledger, so an unrelated
+        // emitter flushing in the same window must not be charged to this attempt.
+        const failed = (await rowsFor('mcp.tool.failed')).filter(
+            (row) => !failedBefore.has(row.id) && row.payload.tool === 'no_such_tool_1666',
+        );
+        expect(failed).toHaveLength(1);
+        expect(failed[0]?.payload).toMatchObject({
+            tool: 'no_such_tool_1666',
+            outcome: 'error',
+            errorCode: 'unknown_tool',
+        });
+        const called = (await rowsFor('mcp.tool.called')).filter(
+            (row) => !calledBefore.has(row.id) && row.payload.tool === 'no_such_tool_1666',
+        );
+        expect(called).toHaveLength(0);
+    });
+
+    test('a scope refusal emits one refused mcp.tool.failed and still answers 403 FORBIDDEN without leaking arguments', async () => {
+        const registryPath = join(root, 'callers-1666.json');
+        const previous = getEnvVars().SPUR_CALLERS_FILE;
+        setEnvVar('SPUR_CALLERS_FILE', registryPath);
+        try {
+            const reader = issueCaller({ callerId: 'reader-1666', scopes: ['mcp:read'], registryPath }).token;
+            const calledBefore = new Set((await rowsFor('mcp.tool.called')).map((row) => row.id));
+            const failedBefore = new Set((await rowsFor('mcp.tool.failed')).map((row) => row.id));
+            const secretValue = 'SECRET_ARGUMENT_VALUE_1666';
+            const res = await mcpPost(
+                { name: 'sp_task_update', arguments: { wbs: '9001', title: secretValue } },
+                {
+                    ...authHeaders({ Authorization: `Bearer ${reader}` }),
+                    'Mcp-Method': 'tools/call',
+                    'Mcp-Name': 'sp_task_update',
+                    'X-Spur-Actor': 'spoofed',
+                },
+            );
+            expect(res.status).toBe(403);
+            const body = (await res.json()) as { error: { code: string; message: string } };
+            expect(body.error.code).toBe('FORBIDDEN');
+            expect(body.error.message).toContain('mcp:write');
+
+            const failed = (await rowsFor('mcp.tool.failed')).filter(
+                (row) =>
+                    !failedBefore.has(row.id) &&
+                    row.payload.tool === 'sp_task_update' &&
+                    row.payload.outcome === 'refused',
+            );
+            expect(failed).toHaveLength(1);
+            const row = failed[0];
+            if (row === undefined) throw new Error('expected one refused mcp.tool.failed row');
+            expect(row.payload).toMatchObject({
+                tool: 'sp_task_update',
+                outcome: 'refused',
+                errorCode: 'forbidden_scope',
+                origin: 'built-in',
+                access: 'write',
+                via: 'direct',
+                actor: 'reader-1666',
+                argKeys: ['title', 'wbs'],
+            });
+            expect(typeof row.payload.durationMs).toBe('number');
+            expect(row.raw).not.toContain(secretValue);
+            expect(row.raw).not.toContain('spoofed');
+            const called = (await rowsFor('mcp.tool.called')).filter(
+                (row) =>
+                    !calledBefore.has(row.id) &&
+                    row.payload.tool === 'sp_task_update' &&
+                    row.payload.actor === 'reader-1666',
+            );
+            expect(called).toHaveLength(0);
+        } finally {
+            if (previous === undefined) setEnvVar('SPUR_CALLERS_FILE', undefined);
+            else setEnvVar('SPUR_CALLERS_FILE', previous);
+        }
     });
 });
 

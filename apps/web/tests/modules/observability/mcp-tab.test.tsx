@@ -1,0 +1,235 @@
+import { afterAll, afterEach, describe, expect, test } from 'bun:test';
+import type { OperationalMcpSummary } from '@gobing-ai/spur-contracts';
+import { cleanup, render, waitFor } from '@testing-library/react';
+import { resetFetchForTesting, setFetchForTesting } from '../../../src/lib/rpc-client';
+import McpTab, {
+    formatMcpLatency,
+    MCP_OUTCOME_SERIES,
+    toMcpChartBuckets,
+} from '../../../src/modules/observability/McpTab';
+import { registerHappyDom, teardownHappyDom } from '../../happy-dom';
+
+registerHappyDom();
+afterEach(() => {
+    cleanup();
+    resetFetchForTesting();
+});
+afterAll(teardownHappyDom);
+
+const WINDOW = {
+    since: '2026-11-17T10:00:00.000Z',
+    until: '2026-11-17T10:05:00.000Z',
+    bucketMs: 60_000,
+};
+
+function summaryFixture(overrides: Partial<OperationalMcpSummary> = {}): OperationalMcpSummary {
+    return {
+        window: WINDOW,
+        totals: {
+            success: 3,
+            failed: 1,
+            refused: 1,
+            total: 5,
+            avgDurationMs: 40,
+            p95DurationMs: 200,
+            durationUnmeasured: 1,
+        },
+        buckets: [
+            {
+                timestamp: '2026-11-17T10:00:00.000Z',
+                success: 2,
+                failed: 1,
+                refused: 0,
+                total: 3,
+            },
+            {
+                timestamp: '2026-11-17T10:01:00.000Z',
+                success: 1,
+                failed: 0,
+                refused: 1,
+                total: 2,
+            },
+        ],
+        tools: [
+            {
+                tool: 'sp_task_show',
+                success: 3,
+                failed: 1,
+                refused: 0,
+                total: 4,
+                avgDurationMs: 40,
+                p95DurationMs: 200,
+                durationUnmeasured: 0,
+                lastCalledAt: '2026-11-17T10:03:00.000Z',
+            },
+            {
+                tool: 'sp_task_update',
+                success: 0,
+                failed: 0,
+                refused: 1,
+                total: 1,
+                avgDurationMs: null,
+                p95DurationMs: null,
+                durationUnmeasured: 1,
+                lastCalledAt: null,
+            },
+        ],
+        retention: {
+            label: 'Retention: counts reflect retained system_events ledger rows only (default cap 10,000 rows per prefix)',
+            notes: [
+                'MCP counts reflect only retained system_events ledger rows; older rows may have been pruned by the per-prefix cap.',
+                'Rows without a measured duration are counted in outcomes but excluded from average and p95 latency.',
+            ],
+        },
+        ...overrides,
+    };
+}
+
+function mockJsonFetch(requests: string[], response: () => Response): typeof fetch {
+    return Object.assign(
+        async (input: string | URL | Request) => {
+            const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+            requests.push(rawUrl);
+            return response();
+        },
+        { preconnect: () => {} },
+    ) as unknown as typeof fetch;
+}
+
+describe('McpTab (1666 R3/R4)', () => {
+    test('renders loading skeleton, then outcome summary, dense chart, retention and tool detail', async () => {
+        const requests: string[] = [];
+        let resolveFetch: ((res: Response) => void) | undefined;
+        const pending = new Promise<Response>((resolve) => {
+            resolveFetch = resolve;
+        });
+        setFetchForTesting(
+            Object.assign(
+                async (input: string | URL | Request) => {
+                    const rawUrl =
+                        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+                    requests.push(rawUrl);
+                    return pending;
+                },
+                { preconnect: () => {} },
+            ) as unknown as typeof fetch,
+        );
+
+        const view = render(<McpTab timeRange="4h" />);
+        expect(view.getByTestId('observability-mcp-loading')).toBeTruthy();
+
+        resolveFetch?.(new Response(JSON.stringify(summaryFixture()), { status: 200 }));
+
+        await waitFor(() => {
+            expect(view.getByTestId('observability-mcp-outcomes')).toBeTruthy();
+        });
+
+        const url = new URL(requests[0] ?? '', 'http://localhost');
+        expect(url.pathname).toBe('/api/observability/mcp');
+        expect(url.searchParams.get('since')).toBeTruthy();
+        expect(url.searchParams.get('until')).toBeTruthy();
+
+        expect(view.getByTestId('mcp-total-success').textContent).toBe('3');
+        expect(view.getByTestId('mcp-total-failed').textContent).toBe('1');
+        expect(view.getByTestId('mcp-total-refused').textContent).toBe('1');
+        expect(view.getByTestId('mcp-total-all').textContent).toBe('5');
+        expect(view.getByTestId('mcp-avg-duration').textContent).toBe('40ms');
+        expect(view.getByTestId('mcp-p95-duration').textContent).toBe('200ms');
+
+        expect(view.getByTestId('observability-mcp-retention').textContent).toContain('retained system_events');
+        expect(view.getByTestId('observability-mcp-retention').textContent).toContain('excluded from average and p95');
+        expect(view.getByTestId('observability-mcp-volume-chart')).toBeTruthy();
+        expect(view.container.querySelector('[data-testid="observability-mcp-volume-chart"] svg')).not.toBeNull();
+
+        const table = view.getByTestId('observability-mcp-tool-table');
+        expect(table.textContent).toContain('sp_task_show');
+        expect(table.textContent).toContain('sp_task_update');
+        const unmeasuredRow = view.getByTestId('mcp-tool-row-sp_task_update');
+        expect(unmeasuredRow.textContent).toContain('sp_task_update');
+        expect(unmeasuredRow.textContent).toContain('—');
+    });
+
+    test('all time range omits since so the domain resolves retained records', async () => {
+        const requests: string[] = [];
+        setFetchForTesting(
+            mockJsonFetch(requests, () => new Response(JSON.stringify(summaryFixture()), { status: 200 })),
+        );
+
+        const view = render(<McpTab timeRange="all" />);
+        await waitFor(() => {
+            expect(view.getByTestId('observability-mcp-tool-table')).toBeTruthy();
+        });
+        const url = new URL(requests[0] ?? '', 'http://localhost');
+        expect(url.searchParams.has('since')).toBe(false);
+        expect(url.searchParams.get('until')).toBeTruthy();
+    });
+
+    test('shows a distinct error state when the request fails', async () => {
+        setFetchForTesting(
+            mockJsonFetch([], () => new Response('ledger unavailable', { status: 500, statusText: 'Server Error' })),
+        );
+
+        const view = render(<McpTab timeRange="4h" />);
+        await waitFor(() => {
+            expect(view.getByTestId('observability-mcp-error')).toBeTruthy();
+        });
+        const text = view.getByTestId('observability-mcp-error').textContent ?? '';
+        expect(text).toContain('Failed to load operational MCP metrics');
+        expect(text).toContain('HTTP 500');
+        expect(text).toContain('ledger unavailable');
+        expect(view.queryByTestId('observability-mcp-outcomes')).toBeNull();
+        expect(view.queryByTestId('observability-mcp-tool-table')).toBeNull();
+    });
+
+    test('empty totals render an honest empty state with retention and no fabricated chart', async () => {
+        const empty = summaryFixture({
+            totals: {
+                success: 0,
+                failed: 0,
+                refused: 0,
+                total: 0,
+                avgDurationMs: null,
+                p95DurationMs: null,
+                durationUnmeasured: 0,
+            },
+            buckets: [
+                {
+                    timestamp: '2026-11-17T10:00:00.000Z',
+                    success: 0,
+                    failed: 0,
+                    refused: 0,
+                    total: 0,
+                },
+            ],
+            tools: [],
+        });
+        setFetchForTesting(mockJsonFetch([], () => new Response(JSON.stringify(empty), { status: 200 })));
+
+        const view = render(<McpTab timeRange="4h" />);
+        await waitFor(() => {
+            expect(view.getByTestId('observability-mcp-empty')).toBeTruthy();
+        });
+        expect(view.getByTestId('observability-mcp-empty').textContent).toContain('No MCP tool calls recorded');
+        expect(view.getByTestId('observability-mcp-retention').textContent).toContain('Retention:');
+        expect(view.queryByTestId('observability-mcp-volume-chart')).toBeNull();
+        expect(view.queryByTestId('observability-mcp-outcomes')).toBeNull();
+    });
+});
+
+describe('McpTab helpers', () => {
+    test('formatMcpLatency keeps unmeasured values as an em dash, never 0', () => {
+        expect(formatMcpLatency(0)).toBe('0ms');
+        expect(formatMcpLatency(250)).toBe('250ms');
+        expect(formatMcpLatency(null)).toBe('—');
+        expect(formatMcpLatency(undefined)).toBe('—');
+        expect(formatMcpLatency(Number.NaN)).toBe('—');
+    });
+
+    test('toMcpChartBuckets maps dense outcome buckets onto the shared stacked series ids', () => {
+        const buckets = toMcpChartBuckets(summaryFixture().buckets);
+        expect(buckets).toHaveLength(2);
+        expect(buckets[0]?.v).toEqual({ success: 2, failed: 1, refused: 0 });
+        expect(buckets[1]?.v).toEqual({ success: 1, failed: 0, refused: 1 });
+        expect(MCP_OUTCOME_SERIES.map((series) => series.id)).toEqual(['success', 'failed', 'refused']);
+    });
+});

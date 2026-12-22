@@ -89,9 +89,12 @@ export { envProjectCardRefResolver } from './services/a2a-member-address';
 export {
     type A2aClient,
     type A2aClientTask,
+    type A2aEventSink,
     A2aHttpClient,
     type A2aMemberRef,
     A2aMemberTransport,
+    type A2aRequestOperation,
+    type A2aRequestOutcome,
     createA2aContinuationReceiver,
     createA2aLocalContinuationReceiver,
 } from './services/a2a-member-transport';

@@ -31,6 +31,7 @@ import {
     InvalidArgumentsError,
     type McpHandlerOptions,
     type McpHandlerRegistry,
+    McpProtocolError,
     type McpRequestMeta,
     type McpRequestPrincipal,
     type McpResourceDescriptor,
@@ -404,7 +405,6 @@ class McpDispatcher implements McpHandlerRegistry {
         // `origin`/`access`/`via` describe the call itself; the actor is the only header value kept,
         // and it stays omitted while unknown so the ledger's own actor column stays null (R1).
         const { origin, access } = await this.toolIdentity(name);
-        this.authorizeCall(name, origin, access, meta?.principal);
         const identity = {
             origin,
             ...(access !== undefined ? { access } : {}),
@@ -412,6 +412,9 @@ class McpDispatcher implements McpHandlerRegistry {
             ...(meta?.actor != null ? { actor: meta.actor } : {}),
         };
         try {
+            // 1666 R1: authorization sits inside the measured attempt so a scope refusal is counted
+            // once like any other completed attempt, while still preceding any dispatch or mutation.
+            this.authorizeCall(name, origin, access, meta?.principal);
             const result = await this.dispatchTool(name, args, meta?.principal);
             await this.emitEvent('mcp.tool.called', {
                 tool: name,
@@ -424,12 +427,13 @@ class McpDispatcher implements McpHandlerRegistry {
             return result;
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
+            const refused = error instanceof McpProtocolError && error.code === 'FORBIDDEN';
             await this.emitEvent('mcp.tool.failed', {
                 tool: name,
                 argKeys,
                 durationMs: Math.round(performance.now() - startedAt),
-                outcome: 'error',
-                errorCode: toolErrorCode(error),
+                outcome: refused ? 'refused' : 'error',
+                errorCode: refused ? 'forbidden_scope' : toolErrorCode(error),
                 // `redacted` payload policy: the message quotes the dispatcher, never an argument value.
                 error: message,
                 ...identity,

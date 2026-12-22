@@ -2,10 +2,10 @@
 doc: 04_DESIGN
 owns: SURFACE — index of non-UI CLI, API, config, schema and boundary contracts
 authority: derived
-version: 1.118.0
+version: 1.119.0
 derived_from: [03_ARCHITECTURE, codebase]
 owner: Robin Min
-updated_at: 2026-12-20
+updated_at: 2026-12-21
 read_before: changing a command, flag, env var, or schema
 edit_rules: 99 §6.5
 sync: [T3, T9]
@@ -123,7 +123,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Design Satellite: History Board Tool Using Tab | [history-board-tool-using-tab.md](design/history-board-tool-using-tab.md) |
 | Observability Board module — Frontend Enhancement & Tab Consolidation | [observability-frontend-enhancement.md](design/observability-frontend-enhancement.md) |
 | Observability Board Module Refactor: Summary Tab, 4h Default, Truthful Jobs Table, and Schedule Tracing | [observability-module-refactor.md](design/observability-module-refactor.md) |
-| MCP, A2A and workflow operational execution observability (J95, proposed) | [operational-execution-observability.md](design/operational-execution-observability.md) |
+| MCP, A2A and workflow operational execution observability (J95, implemented by 1666–1668) | [operational-execution-observability.md](design/operational-execution-observability.md) |
 | Harness surface governance | [harness-surface-governance.md](design/harness-surface-governance.md) |
 | Stack-neutral SDLC actions — `builder.actions`, `spur self exec`, script-structure layers (A92; implemented) | [sdlc-actions.md](design/sdlc-actions.md) |
 | Features Board layout design | [features-board-layout-refactor.md](design/features-board-layout-refactor.md) |
@@ -454,6 +454,18 @@ See [contract detail](design/observability-contracts.md#78b-tool-use-ledger-obse
 ### 7.8c Observability Summary aggregations
 
 See [contract detail](design/observability-contracts.md#78c-observability-summary-aggregations).
+
+### 7.8d Operational MCP metrics
+
+See [contract detail](design/observability-contracts.md#78d-operational-mcp-metrics).
+
+### 7.8e Operational A2A metrics
+
+See [contract detail](design/observability-contracts.md#78e-operational-a2a-metrics).
+
+### 7.8f Operational workflow metrics
+
+See [contract detail](design/observability-contracts.md#78f-operational-workflow-metrics).
 
 ### 7.9 System Event catalog
 

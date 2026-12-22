@@ -1,6 +1,17 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { InvalidWorkflowRunIdError } from '@gobing-ai/spur-app';
-import { applyCliMigrations, CoordinationRunDao, DecisionLogDao, RunSessionDao } from '@gobing-ai/spur-domain';
+import {
+    operationalA2aSummarySchema,
+    operationalMcpSummarySchema,
+    operationalWorkflowSummarySchema,
+} from '@gobing-ai/spur-contracts';
+import {
+    applyCliMigrations,
+    CoordinationRunDao,
+    DecisionLogDao,
+    RunSessionDao,
+    SystemEventDao,
+} from '@gobing-ai/spur-domain';
 import { createDbAdapter } from '@gobing-ai/ts-db';
 import { Hono } from 'hono';
 import type { ServerContext } from '../../../src/context';
@@ -1462,5 +1473,463 @@ describe('1440 — GET /api/observability/agent-trace/:runId', () => {
         expect(body.rootRunId).toBe(ROOT_RUN);
         expect(body.requestedRunId).toBe(stepRunId);
         db.close();
+    });
+});
+
+describe('GET /api/observability/mcp (task 1666 R2/R3)', () => {
+    const T0 = '2026-11-17T10:00:00.000Z';
+    const T5 = '2026-11-17T10:05:00.000Z';
+
+    function envelope(data: Record<string, unknown>): string {
+        return JSON.stringify({ schemaVersion: 2, data, context: {}, presentation: {} });
+    }
+
+    async function seedEvent(
+        db: Awaited<ReturnType<typeof createDbAdapter>>,
+        id: string,
+        name: string,
+        at: string,
+        data: Record<string, unknown>,
+    ): Promise<void> {
+        await new SystemEventDao(db).insert({
+            id,
+            event_name: name,
+            occurred_at: at,
+            actor: null,
+            payload_json: envelope(data),
+            run_id: null,
+            entity_kind: null,
+            entity_id: null,
+            sequence: null,
+        });
+    }
+
+    function mountWithDb(getDb: () => Promise<unknown>): Hono {
+        const app = new Hono();
+        observabilityModule.mount(app, { getDb } as unknown as ServerContext);
+        return app;
+    }
+
+    test('rejects malformed since/until and a reversed range with the shared summary codes', async () => {
+        const app = mountWithDb(async () => {
+            throw new Error('should not reach the database for an invalid query');
+        });
+        const malformedSince = await app.request('/api/observability/mcp?since=not-a-date');
+        expect(malformedSince.status).toBe(400);
+        expect((await malformedSince.json()) as unknown).toMatchObject({ code: 'MALFORMED_TIMESTAMP' });
+
+        const malformedUntil = await app.request('/api/observability/mcp?since=2026-11-17T10:00:00.000Z&until=invalid');
+        expect(malformedUntil.status).toBe(400);
+        expect((await malformedUntil.json()) as unknown).toMatchObject({ code: 'MALFORMED_TIMESTAMP' });
+
+        const reversed = await app.request(`/api/observability/mcp?since=${T5}&until=${T0}`);
+        expect(reversed.status).toBe(400);
+        expect((await reversed.json()) as unknown).toMatchObject({ code: 'MALFORMED_RANGE' });
+    });
+
+    test('valid window returns 200 with the contract shape, forwarded bucket and seeded outcomes', async () => {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        try {
+            await seedEvent(db, 's1', 'mcp.tool.called', '2026-11-17T10:00:10.000Z', {
+                tool: 'sp_task_show',
+                outcome: 'ok',
+                durationMs: 12,
+            });
+            await seedEvent(db, 's2', 'mcp.tool.failed', '2026-11-17T10:01:10.000Z', {
+                tool: 'sp_task_update',
+                outcome: 'refused',
+                errorCode: 'forbidden_scope',
+                durationMs: 3,
+            });
+            const app = mountWithDb(async () => db);
+            const res = await app.request(`/api/observability/mcp?since=${T0}&until=${T5}&bucket=30000`);
+            expect(res.status).toBe(200);
+            const summary = operationalMcpSummarySchema.parse(await res.json());
+            expect(summary.window).toEqual({ since: T0, until: T5, bucketMs: 30_000 });
+            expect(summary.buckets).toHaveLength(10);
+            expect(summary.totals).toMatchObject({
+                success: 1,
+                failed: 0,
+                refused: 1,
+                total: 2,
+                avgDurationMs: 7.5,
+                p95DurationMs: 12,
+            });
+            expect(summary.tools.map((row) => row.tool)).toEqual(['sp_task_show', 'sp_task_update']);
+            expect(summary.retention.label).toContain('retained');
+        } finally {
+            db.close();
+        }
+    });
+
+    test('since omitted is passed through so the domain resolves the retained window start', async () => {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        try {
+            await seedEvent(db, 'e1', 'mcp.tool.called', '2026-11-17T09:30:00.000Z', {
+                tool: 'sp_task_show',
+                outcome: 'ok',
+                durationMs: 5,
+            });
+            const app = mountWithDb(async () => db);
+            const res = await app.request(`/api/observability/mcp?until=${T5}`);
+            expect(res.status).toBe(200);
+            const summary = operationalMcpSummarySchema.parse(await res.json());
+            expect(summary.window.since).toBe('2026-11-17T09:30:00.000Z');
+            expect(summary.window.until).toBe(T5);
+            expect(summary.totals.total).toBe(1);
+        } finally {
+            db.close();
+        }
+    });
+
+    test('a database failure returns 500 distinctly from an empty 200', async () => {
+        const failing = mountWithDb(async () => {
+            throw new Error('ledger unavailable');
+        });
+        const failed = await failing.request(`/api/observability/mcp?since=${T0}&until=${T5}`);
+        expect(failed.status).toBe(500);
+        expect(((await failed.json()) as { error: string }).error).toContain('ledger unavailable');
+
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        try {
+            const empty = await mountWithDb(async () => db).request(`/api/observability/mcp?since=${T0}&until=${T5}`);
+            expect(empty.status).toBe(200);
+            const summary = operationalMcpSummarySchema.parse(await empty.json());
+            expect(summary.totals.total).toBe(0);
+            expect(summary.buckets).toHaveLength(5);
+            expect(summary.tools).toEqual([]);
+        } finally {
+            db.close();
+        }
+    });
+});
+
+describe('GET /api/observability/a2a (task 1667 R3/R4)', () => {
+    const T0 = '2026-11-17T10:00:00.000Z';
+    const T5 = '2026-11-17T10:05:00.000Z';
+
+    function envelope(data: Record<string, unknown>): string {
+        return JSON.stringify({ schemaVersion: 2, data, context: {}, presentation: {} });
+    }
+
+    async function seedEvent(
+        db: Awaited<ReturnType<typeof createDbAdapter>>,
+        id: string,
+        name: string,
+        at: string,
+        data: Record<string, unknown>,
+    ): Promise<void> {
+        await new SystemEventDao(db).insert({
+            id,
+            event_name: name,
+            occurred_at: at,
+            actor: null,
+            payload_json: envelope(data),
+            run_id: null,
+            entity_kind: null,
+            entity_id: null,
+            sequence: null,
+        });
+    }
+
+    function mountWithDb(getDb: () => Promise<unknown>): Hono {
+        const app = new Hono();
+        observabilityModule.mount(app, { getDb } as unknown as ServerContext);
+        return app;
+    }
+
+    test('rejects malformed since/until and a reversed range with the shared summary codes', async () => {
+        const app = mountWithDb(async () => {
+            throw new Error('should not reach the database for an invalid query');
+        });
+        const malformedSince = await app.request('/api/observability/a2a?since=not-a-date');
+        expect(malformedSince.status).toBe(400);
+        expect((await malformedSince.json()) as unknown).toMatchObject({ code: 'MALFORMED_TIMESTAMP' });
+
+        const malformedUntil = await app.request('/api/observability/a2a?since=2026-11-17T10:00:00.000Z&until=invalid');
+        expect(malformedUntil.status).toBe(400);
+        expect((await malformedUntil.json()) as unknown).toMatchObject({ code: 'MALFORMED_TIMESTAMP' });
+
+        const reversed = await app.request(`/api/observability/a2a?since=${T5}&until=${T0}`);
+        expect(reversed.status).toBe(400);
+        expect((await reversed.json()) as unknown).toMatchObject({ code: 'MALFORMED_RANGE' });
+    });
+
+    test('valid window returns 200 with directional contract shape, forwarded bucket and seeded outcomes', async () => {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        try {
+            await seedEvent(db, 'a1', 'a2a.request.completed', '2026-11-17T10:00:10.000Z', {
+                direction: 'inbound',
+                operation: 'send',
+                outcome: 'success',
+                durationMs: 12,
+                member: 'proj-coder',
+                statusCode: 200,
+            });
+            await seedEvent(db, 'a2', 'a2a.request.completed', '2026-11-17T10:01:10.000Z', {
+                direction: 'outbound',
+                operation: 'get',
+                outcome: 'refused',
+                durationMs: 3,
+                member: 'proj-remote',
+                statusCode: 401,
+            });
+            await seedEvent(db, 'leg', 'a2a.message.received', '2026-11-17T10:00:20.000Z', {
+                member: 'proj-coder',
+                messageId: 'm-1',
+                outcome: 'accepted',
+            });
+            const app = mountWithDb(async () => db);
+            const res = await app.request(`/api/observability/a2a?since=${T0}&until=${T5}&bucket=30000`);
+            expect(res.status).toBe(200);
+            const summary = operationalA2aSummarySchema.parse(await res.json());
+            expect(summary.window).toEqual({ since: T0, until: T5, bucketMs: 30_000 });
+            expect(summary.buckets).toHaveLength(10);
+            expect(summary.totals.inbound).toMatchObject({ success: 1, total: 1, avgDurationMs: 12 });
+            expect(summary.totals.outbound).toMatchObject({ refused: 1, total: 1, avgDurationMs: 3 });
+            expect(summary.rows.map((row) => `${row.direction}:${row.operation}`)).toEqual([
+                'inbound:send',
+                'outbound:get',
+            ]);
+            expect(summary.legacy).toEqual({ messageReceived: 1, taskCancelled: 0 });
+            expect(summary.coverage.notes.join(' ')).toContain('a2a.message.received');
+            expect(summary.retention.label).toContain('retained');
+        } finally {
+            db.close();
+        }
+    });
+
+    test('since omitted is passed through so the domain resolves the retained window start', async () => {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        try {
+            await seedEvent(db, 'e1', 'a2a.request.completed', '2026-11-17T09:30:00.000Z', {
+                direction: 'outbound',
+                operation: 'card',
+                outcome: 'success',
+                durationMs: 5,
+            });
+            const app = mountWithDb(async () => db);
+            const res = await app.request(`/api/observability/a2a?until=${T5}`);
+            expect(res.status).toBe(200);
+            const summary = operationalA2aSummarySchema.parse(await res.json());
+            expect(summary.window.since).toBe('2026-11-17T09:30:00.000Z');
+            expect(summary.window.until).toBe(T5);
+            expect(summary.totals.outbound.total).toBe(1);
+        } finally {
+            db.close();
+        }
+    });
+
+    test('a database failure returns 500 distinctly from an empty 200', async () => {
+        const failing = mountWithDb(async () => {
+            throw new Error('ledger unavailable');
+        });
+        const failed = await failing.request(`/api/observability/a2a?since=${T0}&until=${T5}`);
+        expect(failed.status).toBe(500);
+        expect(((await failed.json()) as { error: string }).error).toContain('ledger unavailable');
+
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        try {
+            const empty = await mountWithDb(async () => db).request(`/api/observability/a2a?since=${T0}&until=${T5}`);
+            expect(empty.status).toBe(200);
+            const summary = operationalA2aSummarySchema.parse(await empty.json());
+            expect(summary.totals.inbound.total).toBe(0);
+            expect(summary.totals.outbound.total).toBe(0);
+            expect(summary.buckets).toHaveLength(5);
+            expect(summary.rows).toEqual([]);
+        } finally {
+            db.close();
+        }
+    });
+});
+
+describe('GET /api/observability/workflow (task 1668 R1/R2/R3/R4)', () => {
+    const T0 = '2026-11-17T10:00:00.000Z';
+    const T5 = '2026-11-17T10:05:00.000Z';
+    const T0_MS = Date.parse(T0);
+
+    async function seedRun(
+        db: Awaited<ReturnType<typeof createDbAdapter>>,
+        id: string,
+        run: {
+            workflowName?: string | null;
+            status: string;
+            startedAt: number | string;
+            completedAt?: number | string | null;
+            metadataJson?: string;
+        },
+    ): Promise<void> {
+        await db.run(
+            `INSERT INTO runs (id, workflow_name, status, started_at, completed_at, metadata_json)
+             VALUES (?, ?, ?, ?, ?, ?)`,
+            id,
+            run.workflowName ?? null,
+            run.status,
+            run.startedAt,
+            run.completedAt ?? null,
+            run.metadataJson ?? '{}',
+        );
+    }
+
+    function mountWithDb(getDb: () => Promise<unknown>): Hono {
+        const app = new Hono();
+        observabilityModule.mount(app, { getDb } as unknown as ServerContext);
+        return app;
+    }
+
+    test('rejects malformed since/until and a reversed range with the shared summary codes', async () => {
+        const app = mountWithDb(async () => {
+            throw new Error('should not reach the database for an invalid query');
+        });
+        const malformedSince = await app.request('/api/observability/workflow?since=not-a-date');
+        expect(malformedSince.status).toBe(400);
+        expect((await malformedSince.json()) as unknown).toMatchObject({ code: 'MALFORMED_TIMESTAMP' });
+
+        const malformedUntil = await app.request(
+            '/api/observability/workflow?since=2026-11-17T10:00:00.000Z&until=invalid',
+        );
+        expect(malformedUntil.status).toBe(400);
+        expect((await malformedUntil.json()) as unknown).toMatchObject({ code: 'MALFORMED_TIMESTAMP' });
+
+        const reversed = await app.request(`/api/observability/workflow?since=${T5}&until=${T0}`);
+        expect(reversed.status).toBe(400);
+        expect((await reversed.json()) as unknown).toMatchObject({ code: 'MALFORMED_RANGE' });
+    });
+
+    test('valid window returns 200 with the workflow contract shape, forwarded bucket and unique runs', async () => {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        try {
+            await seedRun(db, 'run-a', {
+                workflowName: 'task-pipeline',
+                status: 'done',
+                startedAt: T0_MS + 10_000,
+                completedAt: T0_MS + 15_000,
+            });
+            await seedRun(db, 'run-b', {
+                workflowName: 'task-pipeline',
+                status: 'running',
+                startedAt: T0_MS + 20_000,
+            });
+            await seedRun(db, 'run-c', {
+                workflowName: 'task-pipeline',
+                status: 'failed',
+                startedAt: T0_MS + 30_000,
+                completedAt: T0_MS + 32_000,
+            });
+            await seedRun(db, 'run-d', {
+                workflowName: null,
+                status: 'mystery',
+                startedAt: T0_MS + 40_000,
+            });
+            await seedRun(db, 'run-dry', {
+                workflowName: 'task-pipeline',
+                status: 'done',
+                startedAt: T0_MS + 12_000,
+                completedAt: T0_MS + 13_000,
+                metadataJson: JSON.stringify({ dryRun: true }),
+            });
+            await seedRun(db, 'run-outside', {
+                workflowName: 'task-pipeline',
+                status: 'done',
+                startedAt: T0_MS - 3_600_000,
+                completedAt: T0_MS - 3_590_000,
+            });
+
+            const app = mountWithDb(async () => db);
+            const res = await app.request(`/api/observability/workflow?since=${T0}&until=${T5}&bucket=30000`);
+            expect(res.status).toBe(200);
+            const summary = operationalWorkflowSummarySchema.parse(await res.json());
+            expect(summary.window).toEqual({ since: T0, until: T5, bucketMs: 30_000 });
+            expect(summary.buckets).toHaveLength(10);
+            expect(summary.totals).toMatchObject({
+                done: 1,
+                failed: 1,
+                cancelled: 0,
+                nonterminal: 2,
+                total: 4,
+                avgDurationMs: 3500,
+                p95DurationMs: 5000,
+                durationUnmeasured: 2,
+                nonterminalStates: { running: 1, paused: 0, interrupted: 0, pending: 0, unknown: 1 },
+            });
+            expect(summary.workflows.map((row) => row.workflowName)).toEqual(['task-pipeline', 'unknown']);
+            expect(summary.workflows[0]).toMatchObject({ done: 1, failed: 1, nonterminal: 1, total: 3 });
+            expect(summary.recentRuns.map((run) => run.id)).toEqual(['run-d', 'run-c', 'run-b', 'run-a']);
+            expect(summary.recentRuns.find((run) => run.id === 'run-a')).toMatchObject({
+                outcome: 'success',
+                durationMs: 5000,
+            });
+            expect(summary.recentRuns.find((run) => run.id === 'run-d')).toMatchObject({
+                workflowName: 'unknown',
+                outcome: 'unknown',
+                durationMs: null,
+            });
+            expect(summary.coverage.notes.join(' ')).toContain('lifecycle events');
+            expect(summary.retention.label).toContain('runs');
+        } finally {
+            db.close();
+        }
+    });
+
+    test('since omitted is passed through so the domain resolves the earliest retained non-dry run', async () => {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        try {
+            await seedRun(db, 'run-early', {
+                workflowName: 'task-pipeline',
+                status: 'done',
+                startedAt: '2026-11-17T09:30:00.000Z',
+                completedAt: '2026-11-17T09:30:05.000Z',
+            });
+            await seedRun(db, 'run-dry-earlier', {
+                workflowName: 'task-pipeline',
+                status: 'done',
+                startedAt: '2026-11-17T09:00:00.000Z',
+                completedAt: '2026-11-17T09:00:05.000Z',
+                metadataJson: JSON.stringify({ dryRun: 1 }),
+            });
+            const app = mountWithDb(async () => db);
+            const res = await app.request(`/api/observability/workflow?until=${T5}`);
+            expect(res.status).toBe(200);
+            const summary = operationalWorkflowSummarySchema.parse(await res.json());
+            expect(summary.window.since).toBe('2026-11-17T09:30:00.000Z');
+            expect(summary.window.until).toBe(T5);
+            expect(summary.totals.done).toBe(1);
+            expect(summary.totals.total).toBe(1);
+        } finally {
+            db.close();
+        }
+    });
+
+    test('a database failure returns 500 distinctly from an empty 200', async () => {
+        const failing = mountWithDb(async () => {
+            throw new Error('runs unavailable');
+        });
+        const failed = await failing.request(`/api/observability/workflow?since=${T0}&until=${T5}`);
+        expect(failed.status).toBe(500);
+        expect(((await failed.json()) as { error: string }).error).toContain('runs unavailable');
+
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        try {
+            const empty = await mountWithDb(async () => db).request(
+                `/api/observability/workflow?since=${T0}&until=${T5}`,
+            );
+            expect(empty.status).toBe(200);
+            const summary = operationalWorkflowSummarySchema.parse(await empty.json());
+            expect(summary.totals.total).toBe(0);
+            expect(summary.buckets).toHaveLength(5);
+            expect(summary.workflows).toEqual([]);
+            expect(summary.recentRuns).toEqual([]);
+        } finally {
+            db.close();
+        }
     });
 });
