@@ -2091,6 +2091,10 @@ boundary is now a green gate receipt for the tree plus one reviewer verdict.
   keeping the full gate per task with more caching (the fingerprint changes on every task, so
   reuse rarely hits). The coverage floor is unchanged. The review-verdict step also stops
   replaying tests: the gate receipt for the same tree is the test evidence.
+- **Amendment (2026-12-22, operator-directed):** explicit `--defer-gate` also supports sequential
+  batch execution. Keep task-local incremental gates and independent review; defer feature sync
+  until the batch's integrated full gate passes. A failed integrated gate prevents successful
+  landing and feature closure, preserving receipts and the execution tree for repair.
 - **Current reading (ADR-140):** task receipt identity is the git tree the gate computes for itself
   (`captureGateGitTree`), not the caller-supplied `ProofInputFingerprint` described above. Feature
   verification receipts retain their own digest chain (ADR-142). The `proof.fingerprint` /

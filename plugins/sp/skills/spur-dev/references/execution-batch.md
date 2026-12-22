@@ -79,7 +79,7 @@ function normalizeArgs(raw: Args): Args {
 
 **Normalization rules (performed by the command layer before the skill sees $ARGUMENTS, or by the batch resolver):**
 
-- If `--feature FOO` is present and `--tasks` is absent, treat the effective selector as `feature:FOO`.
+- If `--feature <id>[,<id>]` is present and `--tasks` is absent, treat the effective selector as `feature:<id>[,<id>]`. Validate every comma-separated ID and confirm it exists with `spur feature show <id> --json`, deduplicate, and resolve the union once. Apply the same validation to an explicit `--tasks feature:` selector. Abort the entire selection on an unknown ID.
 - If both are present, `--tasks` wins (with a one-line note in the batch report).
 - **Per-command admission filters (I33 1023).** Step 1 is the shared baseline; commands may layer
   stricter grammar on top — e.g. `/sp:dev-review` rejects `ready`/status pseudo-lists and the mixed
@@ -87,8 +87,8 @@ function normalizeArgs(raw: Args): Args {
   caller-level sugar expanded by the command layer before the resolver.
 
 **Feature-derived strict preflight (R2, task 0510).** After normalization, if the **effective
-selector** is `feature:<id>` (whether via `--tasks feature:<id>` or the `--feature <id>` sugar),
-run a source-local strict feature check **once** before any task-list resolution, freeze,
+selector** is a feature union (`feature:<id>[,<id>]` through either selector),
+run a source-local strict feature check **once per distinct feature** before any task-list resolution, freeze,
 dependency resolution, or worktree task execution:
 
 ```bash
@@ -121,10 +121,9 @@ bun run apps/cli/src/index.ts feature check <id> --strict --json
   visible rather than silent. Two producers: the task-level `task check <wbs> --fix` inside the
   task-pipeline precheck guard (its `--json` output is captured at
   `.spur/run/<wbs>-auto-repairs.json`) and the feature-level `feature check <id> --fix` pass above.
-- **Exactly once.** The check runs once per batch, before `task list`; it is not re-run per task.
+- **Exactly once.** The check runs once per selected feature, before `task list`; it is not re-run per task. Any aborting feature stops the entire frozen union.
 - **Non-feature exclusion.** Explicit WBS lists, status pseudo-lists, and `ready` selectors add no
-  feature check — only an effective `feature:<id>` selector is feature-derived. When explicit
-  `--tasks` overrides `--feature`, the effective selector is not feature-derived, so no check runs.
+  feature check — only an effective `feature:<id>[,<id>]` selector is feature-derived. When `--tasks` overrides `--feature`, use the effective selector to decide whether checks apply.
 - **Why.** `FeatureCheckService` emits `L3.scope-delineation` (Scope lacking an In/Out split) as a
   **warning**; feature-scoped batches never ran a strict check before freezing, so the late feature
   transition became the first blocking check. A selector-local strict preflight catches a known
@@ -159,7 +158,7 @@ kickoff** — the driver never re-queries `spur task list` to recompute membersh
 | Selector form | Regex / match | Resolution |
 | --- | --- | --- |
 | Explicit WBS list | `^[0-9, ]+$` | Split on comma; validate each token is a 4-digit WBS; collect the explicit set. (R1.1) |
-| `feature:<id>` (via `--tasks` or `--feature <id>`) | literal `feature:` prefix or `--feature` flag | `spur task list --feature <id> --json`; collect `wbs` from each row. The `--feature` flag is sugar that becomes `--tasks feature:<id>` at the command layer. (R1.3) |
+| `feature:<id>[,<id>]` (via `--tasks` or `--feature`) | literal `feature:` prefix or `--feature` flag | Validate each ID, run `spur task list --feature <id>[,<id>] --json` once, collect and deduplicate WBS across features. Globally topologically order the union; do not run one feature at a time. (R1.3) |
 | `ready` | literal `ready` | Resolve the union of `spur task list --status todo --json` + `spur task list --status backlog --json`, drop tasks with open children (R1.5, umbrella-parent exclusion below), then keep only tasks whose every `dependencies[]` entry resolves to `status == done` (via `spur task show <dep> --json | jq '{wbs, status, dependencies, feature_id}'` — R5 metadata-only). Report each excluded task with its unmet dependency. A `deprecated` dependency is *not* satisfied (ADR-137: a frozen task never reads as `done`), so it keeps its dependents out of the ready set. (R1.4) |
 | Status pseudo-list | `todo` \| `backlog` \| `wip` \| `blocked` \| `testing` | `spur task list --status <value> --json`; collect `wbs` from each row. (R1.2) `deprecated` is deliberately not a selector value: a frozen task has no pipeline hop to drive, so a batch is never built from that status (ADR-137; `/sp:dev-next` row A10 stops the same way). |
 | *(else)* | no match | Error: "unknown selector `<value>`" — list the valid forms and halt before running anything. |
@@ -261,7 +260,7 @@ the § 2.4 schedule, and before any task runs:
 - **Parallel resolution** hands off to the explicit/parallel path as
   `runall --tasks <order as comma WBS list> --schedule parallel` plus the operator's other flags. The
   explicit list carries the frozen membership, so the feature preflight (Step 1) is not re-run.
-- `--defer-gate` survives only a parallel resolution; a sequential one drops it.
+- `--defer-gate` survives either resolution. For sequential mode forward `deferQualityGate=true`, `deferFeatureSync=true`, retain scoped checks per task, and run the full gate on the integrated execution tree before success, wrap, or landing. Reuse eligible current full-gate proof rather than rerunning. After PASS sync each affected feature once; on failure report FAIL and retain recovery evidence.
 - The batch report records `mode: auto → <resolved>` with the script's `reason`, the widest wave,
   and any `overlaps`.
 
@@ -502,7 +501,7 @@ retry suppression lives inside the `FeatureService.syncFeature` implementation:
 
 **Batch driver contract:** the orchestrator does **nothing extra** — the suppression lives inside
 the pipeline's `done` state. The driver still
-launches `task-pipeline.yaml` verbatim (R4.1). Suppression is transparent: the sync emits the same
+launches `task-pipeline.yaml` verbatim (R4.1); explicit batch gate deferral uses its existing `deferFeatureSync` var. Suppression is transparent: the sync emits the same
 `FeatureSyncResult` JSON shape (`suppressed: true` added on replay), so downstream report logic is
 unchanged. The only observable difference is fewer redundant `feature sync` derivations.
 

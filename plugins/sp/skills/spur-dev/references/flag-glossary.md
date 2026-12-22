@@ -180,10 +180,10 @@ halt-on-first-failure. Never silently retried; the failure is still reported.
 unattended batch that stops to wait for a human is the defect it was supposed to avoid. To stop at
 the first failure, run without `--auto`.
 
-### `--defer-gate` — opt-in parallel-batch gate policy (task 1111 / H15)
+### `--defer-gate` — opt-in integrated batch gate policy (task 1111 / H15)
 
-**Applies to:** `/sp-dev-run --all --schedule parallel`, and `--schedule auto` when it resolves to parallel.
-**Default:** off — every task pipeline runs its own FULL project gate inside its worktree.
+**Applies to:** `/sp-dev-run --all` with sequential, parallel, or auto schedule.
+**Default:** off for explicit batch ownership; the task pipeline retains its configured incremental/full policy.
 
 With `--defer-gate`, each task's `gate` state (every visit) runs the **light tier** (changed-scope
 format, per-workspace typecheck, related tests) and writes `DEFERRED` — never `PASS` — to
@@ -202,10 +202,7 @@ Two properties are load-bearing and are asserted structurally:
   guard accepts it only while `deferQualityGate = "true"` (the pipeline default since the
   incremental gate; pass `"false"` for a full gate on every task).
 
-`--defer-gate` with `--schedule sequential` (or omitted `--schedule`) is rejected — the flag exists to move
-one full gate from N worktrees to the one place the integrated tree exists. Under `--schedule auto` it
-applies only if the batch resolves to parallel; a sequential resolution drops it with a report note.
-Sequential and inline batches never set the var. ADR-124 carries the dated clarification.
+Sequential batches use the same scoped per-task feedback with `deferQualityGate=true` and `deferFeatureSync=true`. The controller runs the full gate on the final integrated execution tree before successful landing or feature sync; a failed gate retains the tree and records failure. The flag is rejected for a single-task invocation. ADR-124 carries the dated clarification.
 
 <a id="flag-defer-gate"></a>
 
@@ -278,9 +275,7 @@ or irreversible HITL gates.
 
 **Anchor:** `#flag-feature`.
 
-Scope the operation to all tasks under a feature id (`^[A-Z][1-9]*$`). On `dev-verify --all --fix all --next`, the selected single feature advances through legal lifecycle
-edges after final strict PASS with guards honored. On `dev-review`, `dev-find --lens conflict`, and `dev-gtd` it takes a comma list (`--feature <id>[,<id>]`) —
-sugar for the union of the `feature:<id>` sets, resolved once and frozen.
+Scope the operation to tasks under a feature id (`^[A-Z][1-9]*$`). On `dev-run --all`, `dev-verify --all`, `dev-wrap --all`, `dev-review`, `dev-find --lens conflict`, and `dev-gtd` it takes a comma list (`--feature <id>[,<id>]`) — the union of the feature task sets, resolved once and frozen. Explicit multi-feature verification certifies each selected feature independently after all task legs. With `--next`, advance only after the batch and all selected strict checks PASS.
 
 ### `--check <cmd>` — validation command for iterate-and-check loops
 
@@ -402,12 +397,11 @@ is the contract; divergence between `--dry-run` and the real run is a bug.
 
 **Anchor:** `#flag-tasks`.
 
-Batch operation (`dev-find`, `dev-gtd`, `dev-refine`, `dev-review`, `dev-run`, `dev-verify`). An
-explicit selector — WBS list, status pseudo-list (`todo`, `wip`), `feature:<id>`, or `ready` —
+Batch operation (`dev-find`, `dev-gtd`, `dev-refine`, `dev-review`, `dev-run`, `dev-verify`, `dev-wrap`). An
+explicit selector — WBS list, status pseudo-list (`todo`, `wip`), `feature:<id>[,<id>]`, or `ready` —
 resolving to the set the batch runs over. On `dev-review` and `dev-find --lens conflict` the selector is restricted to the
 review-safe forms: comma WBS list and `feature:<id>` — status pseudo-lists and `ready` are
-rejected (they select work to do, not work to review). Required on `dev-run --all` and
-`dev-verify --all`, where `--feature` is an optional restrictor. On `dev-refine --all` it is instead
+rejected (they select work to do, not work to review). Wrap accepts comma WBS and feature unions. On `dev-run --all` and `dev-verify --all` supply `--tasks` or `--feature`; `--tasks` takes precedence. On `dev-refine --all` it is instead
 one of a required pair — supply exactly one of `--feature` or `--tasks`.
 
 ### `--mode <kind>` — select an execution mode

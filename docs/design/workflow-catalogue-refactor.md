@@ -234,3 +234,21 @@ Post-reconciliation catalogue: 9 definitions. No `fix` decisions — every defec
 surface already carries its measured fix as a D64 promotion candidate (0940/0943/0944/0945), and the
 remaining zero-run workflows show no defect evidence, only measurement gaps. `promotion check`
 confirms no parallel definition and no unrecorded retirement after the delete.
+
+### Delivery context and proof reuse (2026-12-21)
+
+Task implementation receives a refreshed section-filtered task artifact. Triage treats public
+contracts, persistence, command surfaces and test deletions as safety-sensitive. Explicit deferred
+batches preserve scoped task checks and require an integrated full gate before successful landing
+or feature synchronization.
+
+Standalone verification reuses only a full typed PASS bound to the current gate tree, task planning
+digest, dependency state and current full-gate receipt. A stale proof admits a fresh review. Repair
+retries can narrow review using the prior/current evidence tree delta, while the final typed
+certificate must bind every acceptance row to current evidence. Feature unions are frozen once and
+each selected feature must independently satisfy its applicable strict shippability check.
+
+Wrap drift uses recorded Git paths and the committed task base range alongside Solution metadata.
+Learning appends deduplicate identical blocks. A completed wrap receipt binds the task set, task
+records, verdicts, gate tree, configuration, tripwire and learning ledger; changed inputs require
+normal wrap. Merge requests always execute the merge path.
