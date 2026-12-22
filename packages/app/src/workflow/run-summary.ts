@@ -180,7 +180,7 @@ export function promptText(row: Row): string | undefined {
     }
     if (row.type !== 'user' || row.isMeta || row.isCompactSummary) return undefined;
     const content = row.message?.content;
-    if (typeof content === 'string') return content;
+    if (typeof content === 'string') return content.startsWith('<local-command-stdout>') ? undefined : content;
     if (!Array.isArray(content) || (content as Block[]).some((b) => b.type === 'tool_result')) return undefined;
     return (content as Block[]).find((b) => b.type === 'text')?.text;
 }
@@ -213,11 +213,17 @@ export const newAcc = (ts: number): Acc => ({
     compactions: 0,
 });
 
+/** Claude `system` subtypes the host writes outside a turn, so they never extend a segment's work. */
+const IDLE_SUBTYPES = new Set(['away_summary', 'local_command']);
+
 /** Fold one timestamped non-prompt record into a segment or window. */
 export function accumulate(acc: Acc, row: Row, ts: number): void {
     // Claude Code writes a turn's `api-request` row before that turn's prompt row; as activity it
     // would stretch the previous segment's work across the operator's idle gap.
     if (row.type === 'api-request') return;
+    // The same gap is bridged by rows the host writes while the operator is away or returning: recaps,
+    // local commands and their injected (`isMeta`) caveat. None of them is agent activity.
+    if (row.isMeta || (row.subtype !== undefined && IDLE_SUBTYPES.has(row.subtype))) return;
     acc.last = Math.max(acc.last, ts);
     if (row.type === 'PLANNER_RESPONSE') {
         const key = row.step_index !== undefined ? `ag-${row.step_index}` : `ag-${ts}`;

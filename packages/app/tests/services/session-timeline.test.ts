@@ -64,6 +64,10 @@ function sourceText(dir: 'lib' | 'scripts'): string {
  *  F11 the host writes the NEXT turn's `api-request` row (stamped at send time) before that turn's
  *      prompt row → folded into the previous segment, it moves `last` to the next prompt and the
  *      whole idle gap reads as work (observed: a 5:29:09 "work" segment with 6 tool calls).
+ *  F13 host rows written while the operator is away or as they return (`away_summary`, `local_command`,
+ *      the `<local-command-caveat>` meta row before a `/model`) count as activity → the idle gap reads
+ *      as work (observed: 1:20:21 "work" for a turn that ended 71 minutes earlier); and the
+ *      `<local-command-stdout>` row opens a segment although no operator typed it.
  */
 
 const T0 = Date.parse('2026-10-04T03:00:00.000Z');
@@ -200,6 +204,32 @@ describe('buildTimeline', () => {
         const { segments } = buildTimeline(rows);
         expect(segments[0]).toMatchObject({ workMs: 20_000, waitMs: 580_000 });
         expect(segments[1]).toMatchObject({ workMs: 10_000 });
+    });
+
+    test('host rows written across an idle gap stay out of work, and command output opens no segment (F13)', () => {
+        const user = (s: number, content: string, isMeta = false) => ({
+            type: 'user',
+            timestamp: at(s),
+            isMeta,
+            message: { role: 'user', content },
+        });
+        const rows = [
+            user(0, 'first'),
+            { type: 'assistant', timestamp: at(20), message: { id: 'm1', content: [{ type: 'text' }] } },
+            { type: 'system', subtype: 'away_summary', timestamp: at(200) },
+            { type: 'system', subtype: 'local_command', timestamp: at(400) },
+            user(600, '<local-command-caveat>not a request</local-command-caveat>', true),
+            user(600, '<command-name>/model</command-name>'),
+            user(600, '<local-command-stdout>Set model</local-command-stdout>'),
+            user(700, 'second'),
+            { type: 'assistant', timestamp: at(710), message: { id: 'm2', content: [{ type: 'text' }] } },
+        ].map((r) => JSON.stringify(r));
+        const { segments } = buildTimeline(rows);
+        expect(segments.map((s) => [s.prompt, s.workMs, s.waitMs])).toEqual([
+            ['first', 20_000, 580_000],
+            ['<command-name>/model</command-name>', 0, 100_000],
+            ['second', 10_000, 0],
+        ]);
     });
 
     test('tokens are counted once per message id (F1)', () => {
