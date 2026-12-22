@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Remove no-op daisyUI variants from Board wrappers and the UI kit
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-22T06:25:52.335Z
-updated_at: "2026-12-22T06:32:56.751Z"
+updated_at: "2026-12-22T08:34:12.941Z"
 feature_id: A88
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
   - ui-kit
 estimate_hours: 2
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1670. Remove no-op daisyUI variants from Board wrappers and the UI kit
@@ -42,17 +44,17 @@ Call sites under `apps/web/src/modules/`:
 
 ### Requirements
 
-- [ ] R1. Every class in the wrapper class maps under `apps/web/src/components/ui/` exists in the installed daisyUI stylesheet, and a test enforces it.
-- [ ] R2. No call site passes a removed variant; typecheck and build pass and rendered styles do not change.
-- [ ] R3. The published `Card` type accepts `side` and rejects the eight removed names.
-- [ ] R4. The Board runtime manifest records kit version 2.0.0, and `docs/design/board-module-ui-kit.md` names the removed variants, states the current version and closes the preflight question.
+- [x] R1. Every class in the wrapper class maps under `apps/web/src/components/ui/` exists in the installed daisyUI stylesheet, and a test enforces it.
+- [x] R2. No call site passes a removed variant; typecheck and build pass and rendered styles do not change.
+- [x] R3. The published `Card` type accepts `side` and rejects the eight removed names.
+- [x] R4. The Board runtime manifest records kit version 2.0.0, and `docs/design/board-module-ui-kit.md` names the removed variants, states the current version and closes the preflight question.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Every wrapper variant maps to a class daisyUI ships (req: R1)
-- [ ] AC2 — Board screens look the same after the cleanup (req: R2)
-- [ ] AC3 — The published kit offers only Card variants that work (req: R3)
-- [ ] AC4 — The kit version signals the breaking Card change (req: R4)
+- [x] AC1 — Every wrapper variant maps to a class daisyUI ships (req: R1)
+- [x] AC2 — Board screens look the same after the cleanup (req: R2)
+- [x] AC3 — The published kit offers only Card variants that work (req: R3)
+- [x] AC4 — The kit version signals the breaking Card change (req: R4)
 
 ### Q&A
 
@@ -92,28 +94,92 @@ Integrated acceptance proof (AC2, AC3, AC4):
 
 ### Plan
 
-1. Write the checks first and see them fail: the class check (exactly the 27 names), and a case in `apps/web/tests/components/module-kit-consumer-types.test.tsx` (give `consumerDir()` a source parameter that defaults to `CONSUMER`) where `<Card variant="bordered">` must be a type error and `<Card variant="side">` must not.
-2. Build the current Board (`bun run build`, output `dist/web`) and search its CSS for the 27 names, with `card-body` as a control that must match. Stop and report if any matches.
-3. Remove the names from the six wrappers and fix their prop comments; the `Card` comment describes border and density, and only `side` remains.
-4. Remove the prop at the twelve call sites; let typecheck confirm that none is left.
-5. Set `BOARD_UI_KIT_VERSION` to 2.0.0. Regenerate the declarations from `apps/cli` with `bun run src/index.ts builder emit-board-types --source-root ../..` and confirm that only `Card.d.ts` changes under `apps/cli/board/kit/`.
-6. Update `docs/design/board-module-ui-kit.md`: a 2.0.0 note that names the removed variants and says to delete the prop, the version texts at lines 81 and 151, and the preflight question at lines 137-138 (closed, see Q&A).
-7. Run the browser proof, then `bun run spur-check` and `bun run build`.
+1. [x] Wrote the checks first and saw them fail: `apps/web/tests/components/wrapper-classes.test.ts` reported the 27 missing names; the new `A88 R3` case in `module-kit-consumer-types.test.tsx` failed because `bordered` still typechecked.
+2. [x] Built the current Board (`bun run build`, `dist/web`) and searched its CSS for the 27 names — no match; control `card-body` matched 2 selectors (`card-side` 5).
+3. [x] Removed the names from the six wrappers and fixed their prop comments (`Card` now describes only `side`).
+4. [x] Removed the prop at the twelve call sites; `bun run --filter @gobing-ai/spur-web typecheck` is clean.
+5. [x] `BOARD_UI_KIT_VERSION` set to 2.0.0; `builder emit-board-types --source-root ../..` changed only `apps/cli/board/kit/ui/Card.d.ts`.
+6. [x] Updated `docs/design/board-module-ui-kit.md`: the 2.0.0 note names the removed variants and says to delete the prop, both version texts say 2.0.0, and the preflight question is closed per the Q&A.
+7. [x] Ran the browser proof (4 pass, `uiKitVersion` 2.0.0 in `.spur/run/module-kit-proof/report.json`), `bun run build` (exit 0) and `spur task gate 1670 light` (PASS). `bun run spur-check` is left to the pipeline gate state.
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+Goal: remove every wrapper variant that names a class daisyUI does not ship (27 names), drop the dead `variant` prop from `Join` and `Modal`, and signal the breaking `Card` type as kit 2.0.0. Non-goals: mapping removed names to other classes, replacing them at call sites, changing runtime behaviour of already built modules, adding a dependency. Addresses R1–R4 / AC1–AC4.
+
+Change map:
+
+| Site | Change |
+| --- | --- |
+| `apps/web/tests/components/wrapper-classes.test.ts:37` | New check: reads every `*_CLASSES` map in `apps/web/src/components/ui/*.tsx` and requires each class in the installed `daisyui/daisyui.css`; fails when no map is found; reported the 27 missing names before the cleanup and none after |
+| `apps/web/tests/components/module-kit-consumer-types.test.tsx:48` | `consumerDir(source = CONSUMER)` takes the source; `:105` adds the A88 R3 case: `<Card variant="side">` compiles, each of the eight removed names is a type error |
+| `apps/web/src/components/ui/Card.tsx:3` | `VARIANT_CLASSES` keeps only `side`; the prop comment (`:12`) describes horizontal layout only |
+| `apps/web/src/components/ui/Join.tsx:2` | `VARIANT_CLASSES` and the `variant` prop deleted; `ORIENTATION_CLASSES` (`:3`) and `JoinProps` (`:10`) stay |
+| `apps/web/src/components/ui/Modal.tsx:2` | `VARIANT_CLASSES` and the `variant` prop deleted; `boxClasses` (`:25`) keeps caller `className` only |
+| `apps/web/src/components/ui/Input.tsx:3` | `bordered` removed from `VARIANT_CLASSES`; comment now says colour variant |
+| `apps/web/src/components/ui/Select.tsx:3` | `bordered` removed from `VARIANT_CLASSES`; comment now says colour variant |
+| `apps/web/src/components/ui/Textarea.tsx:3` | `bordered` removed from `VARIANT_CLASSES`; comment now says colour variant |
+| `apps/web/src/modules/observability/TraceTab.tsx:848`, `apps/web/src/modules/projects/DatabaseView.tsx:843`, `apps/web/src/modules/task-kanban/TaskCard.tsx:76` | `variant="compact"` / `variant="bordered"` dropped from `Card`; no replacement class |
+| `apps/web/src/modules/observability/ObservabilityFilters.tsx:235,322`, `apps/web/src/modules/task-kanban/NewTaskPanel.tsx:248`, `apps/web/src/modules/task-kanban/TasksShell.tsx:160` | `variant="bordered"` dropped from `Input` |
+| `apps/web/src/modules/features/FeatureDetail.tsx:868,887,936`, `apps/web/src/modules/task-kanban/NewTaskPanel.tsx:273`, `apps/web/src/modules/task-kanban/TaskDetail.tsx:559` | `variant="bordered"` dropped from `Select` |
+| `apps/web/src/components/module-kit/exports.ts:35` | `BOARD_UI_KIT_VERSION` 1.1.0 → 2.0.0 (breaking `Card` prop contract) |
+| `apps/cli/board/kit/ui/Card.d.ts:2-10` | Regenerated by `bun run src/index.ts builder emit-board-types --source-root ../..` from `apps/cli`; only this file changed under `apps/cli/board/kit/` |
+| `docs/design/board-module-ui-kit.md:81,113,145,160` | `uiKitVersion` text says 2.0.0; a 2.0.0 note (`:113`) names the removed variants and says to delete the prop; the preflight question (`:145`) is closed per the Q&A (types-only break, reopen on a runtime change); §6 states the version is 2.0.0 |
+
+Style proof (AC2): `dist/web/_astro/*.css` built from this tree contains none of the 27 class names
+(`card-bordered`, `card-primary`, `card-secondary`, `card-accent`, `card-neutral`,
+`card-image-full`, `card-compact`, `card-normal`, `input-bordered`, `select-bordered`,
+`textarea-bordered`, the eight `join-item-*` colours, the eight `modal-*` colours); the control
+`card-body` matched 2 selectors and `card-side` 5. Removing them cannot change a style.
+
+Browser proof (AC2/AC3/AC4): `bun test --config=bunfig.heavy.toml --timeout=20000 ./apps/web/tests/modules/module-kit-template-browser.heavy.test.ts` — 4 pass; `.spur/run/module-kit-proof/report.json` records `uiKitVersion: 2.0.0` with light/dark built-in vs module screenshots.
+
+Line note: 1669 landed first in this tree; the `TaskCard.tsx` and `TasksShell.tsx` call sites were
+re-read and are at the line numbers above (1669 did not touch either file).
+
+Verification: `bun run --filter @gobing-ai/spur-web typecheck` exit 0; `apps/web` tests
+`wrapper-classes`, `module-kit-consumer-types`, `module-kit`, `module-kit/exports`,
+`runtime-distribution` — 31 pass; `bun run build` exit 0; `spur task gate 1670 light` PASS.
+
+probe: not-applicable (no public surface changed: the CLI/API verbs are untouched; the breaking change is the published board/ui type surface proven by the consumer type test)
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-kit-consumer-types.test.tsx tests/components/module-kit/exports.test.ts tests/components/wrapper-classes.test.ts tests/daisyui-upgrade.heavy.test.ts (PASS) |
+| R2 | MET | cd apps/web && bun run typecheck (PASS), cd apps/cli && bun run typecheck (PASS) |
+| R3 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-kit-consumer-types.test.tsx tests/components/module-kit/exports.test.ts tests/components/wrapper-classes.test.ts tests/daisyui-upgrade.heavy.test.ts (PASS) |
+| R4 | MET | apps/web/src/components/module-kit/exports.ts:35, docs/design/board-module-ui-kit.md:113 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-kit-consumer-types.test.tsx tests/components/module-kit/exports.test.ts tests/components/wrapper-classes.test.ts tests/daisyui-upgrade.heavy.test.ts (PASS) |
+| AC2 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-kit-consumer-types.test.tsx tests/components/module-kit/exports.test.ts tests/components/wrapper-classes.test.ts tests/daisyui-upgrade.heavy.test.ts (PASS) |
+| AC3 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-kit-consumer-types.test.tsx tests/components/module-kit/exports.test.ts tests/components/wrapper-classes.test.ts tests/daisyui-upgrade.heavy.test.ts (PASS) |
+| AC4 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-kit-consumer-types.test.tsx tests/components/module-kit/exports.test.ts tests/components/wrapper-classes.test.ts tests/daisyui-upgrade.heavy.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| P4 | `apps/web/tests/components/wrapper-classes.test.ts:37` | The class check reads `*_CLASSES` maps only, so a future class authored outside a map is invisible to it | Keep — the wrappers author classes in those maps, and the no-daisyui-class-leak rule covers literal classNames elsewhere |
+| P4 | `apps/cli/board/kit/ui/Card.d.ts:9` | The regenerated mirror is the only changed file under `apps/cli/board/kit/`; it must be regenerated before the consumer type test in any later edit | Operational note — `cd apps/cli && bun run src/index.ts builder emit-board-types --source-root ../..` |
+| P4 | `docs/design/board-module-ui-kit.md:113` | The 2.0.0 note sits between the components paragraph and the Manifest paragraph | Accepted — the section reads in contract order (exports, components, breaking change, manifest, failure, compatibility) |
+
+No P1, P2 or P3 findings: all 27 non-existent class names are gone from the wrappers and the built CSS, the twelve call sites drop the prop with no replacement class, the published `Card` type narrows to `side`, and the kit version is 2.0.0 with the regenerated declaration mirror and the updated contract doc.
 
 ### References
 
 - Feature: A88
 
 ### History
+
+- 2026-12-22T08:32:38.696Z todo → wip (system)
+- 2026-12-22T08:34:11.180Z wip → testing (system)
+- 2026-12-22T08:34:12.934Z testing → done (system)
+

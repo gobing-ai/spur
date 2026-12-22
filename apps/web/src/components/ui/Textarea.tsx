@@ -1,7 +1,6 @@
 import type React from 'react';
 
 const VARIANT_CLASSES = {
-    bordered: 'textarea-bordered',
     ghost: 'textarea-ghost',
     primary: 'textarea-primary',
     secondary: 'textarea-secondary',
@@ -24,7 +23,7 @@ type TextareaVariant = keyof typeof VARIANT_CLASSES;
 type TextareaSize = keyof typeof SIZE_CLASSES;
 
 export interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
-    /** daisyUI border/color variant. Default: no variant (bare textarea). */
+    /** daisyUI color variant. Default: no variant (bare textarea). */
     variant?: TextareaVariant;
     /** daisyUI size preset. Default: md (no explicit size class). */
     size?: TextareaSize;

@@ -74,7 +74,6 @@ export default function TaskCard({ task, onClick }: Props) {
 
     return (
         <Card
-            variant="compact"
             asChild
             className={`group bg-spur-surface-2 hover:bg-spur-surface-3 rounded-xl border border-spur-border hover:border-spur-accent/60 shadow-xs hover:shadow-md cursor-pointer transition-all duration-150 w-full text-left ${
                 isDragging ? 'opacity-30' : ''

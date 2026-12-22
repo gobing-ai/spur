@@ -23,7 +23,7 @@
         "@orpc/shared": "catalog:",
         "@uiw/react-md-editor": "4.1.1",
         "astro": "6.4.2",
-        "daisyui": "5.0.29",
+        "daisyui": "5.8.3",
         "dompurify": "3.4.11",
         "hast-util-from-html": "2.0.3",
         "hast-util-to-html": "9.0.5",

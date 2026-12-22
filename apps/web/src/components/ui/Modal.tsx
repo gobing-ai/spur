@@ -1,21 +1,6 @@
 import type React from 'react';
 
-const VARIANT_CLASSES = {
-    primary: 'modal-primary',
-    secondary: 'modal-secondary',
-    accent: 'modal-accent',
-    neutral: 'modal-neutral',
-    success: 'modal-success',
-    warning: 'modal-warning',
-    error: 'modal-error',
-    info: 'modal-info',
-} as const;
-
-type ModalVariant = keyof typeof VARIANT_CLASSES;
-
 export interface ModalProps extends React.HTMLAttributes<HTMLDivElement> {
-    /** daisyUI color variant for the modal box. Default: no variant. */
-    variant?: ModalVariant;
     /** Controls visibility. When false, renders nothing. */
     open: boolean;
     /** Called when the user requests dismissal (backdrop click or Escape). */
@@ -34,10 +19,10 @@ export interface ModalProps extends React.HTMLAttributes<HTMLDivElement> {
  *
  * Follows the wrapper conventions established in `Button`.
  */
-export function Modal({ variant, open: isOpen, onClose, className, children, ...rest }: ModalProps) {
+export function Modal({ open: isOpen, onClose, className, children, ...rest }: ModalProps) {
     if (!isOpen) return null;
 
-    const boxClasses = ['modal-box', variant && VARIANT_CLASSES[variant], className].filter(Boolean).join(' ');
+    const boxClasses = ['modal-box', className].filter(Boolean).join(' ');
 
     return (
         <div

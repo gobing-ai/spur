@@ -845,7 +845,7 @@ const TraceRunRow = memo(function TraceRunRow({
 }) {
     return (
         <li>
-            <Card variant="compact" className="bg-base-200 border border-base-content/10">
+            <Card className="bg-base-200 border border-base-content/10">
                 <CardBody className="p-2 gap-1">
                     <RunExpandButton expanded={expanded} runId={run.id} onToggle={onToggle}>
                         <span aria-hidden="true">{expanded ? '▼' : '▶'}</span>

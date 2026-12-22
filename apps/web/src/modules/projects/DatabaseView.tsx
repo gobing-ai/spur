@@ -840,7 +840,7 @@ export default function DatabaseView() {
 
     return (
         <div className="flex flex-col h-full min-h-0" data-database-view>
-            <Card variant="bordered" className="min-w-0 flex-1 overflow-hidden">
+            <Card className="min-w-0 flex-1 overflow-hidden">
                 <CardBody className="p-0 min-h-0 flex flex-col h-full">
                     {/* Top control bar: table selector dropdown + filter controls */}
                     <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-base-content/10 px-3 py-2 bg-base-100/60 shrink-0">

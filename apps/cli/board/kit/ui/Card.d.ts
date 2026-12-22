@@ -1,20 +1,12 @@
 import type React from 'react';
 declare const VARIANT_CLASSES: {
-    readonly bordered: "card-bordered";
-    readonly primary: "card-primary";
-    readonly secondary: "card-secondary";
-    readonly accent: "card-accent";
-    readonly neutral: "card-neutral";
-    readonly imagefull: "card-image-full";
-    readonly compact: "card-compact";
-    readonly normal: "card-normal";
     readonly side: "card-side";
 };
 type CardVariant = keyof typeof VARIANT_CLASSES;
 export interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
     /** Card content — React 19 no longer implies a `children` prop. */
     children?: React.ReactNode;
-    /** daisyUI variant (border style, layout density, orientation). */
+    /** daisyUI layout variant. `side` lays the card out horizontally (image and body side by side). */
     variant?: CardVariant;
     /** Render the assembled `card` classes onto a single child element instead of a `<div>`. */
     asChild?: boolean;

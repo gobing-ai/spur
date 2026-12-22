@@ -1,7 +1,6 @@
 import type React from 'react';
 
 const VARIANT_CLASSES = {
-    bordered: 'select-bordered',
     ghost: 'select-ghost',
     primary: 'select-primary',
     secondary: 'select-secondary',
@@ -23,7 +22,7 @@ type SelectVariant = keyof typeof VARIANT_CLASSES;
 type SelectSize = keyof typeof SIZE_CLASSES;
 
 export interface SelectProps extends Omit<React.SelectHTMLAttributes<HTMLSelectElement>, 'size'> {
-    /** daisyUI border/color variant. Default: no variant (bare select). */
+    /** daisyUI color variant. Default: no variant (bare select). */
     variant?: SelectVariant;
     /** daisyUI size preset. Default: md (no explicit size class). */
     size?: SelectSize;

@@ -78,7 +78,7 @@ map. A contribution lists it as a Vite external alongside the React/router keys.
 **Shipped facts (tasks 1348/1349).** `BOARD_UI_KIT_SPECIFIER` in
 `apps/web/src/modules/runtime/manifest.ts` is the one name; the client build emits the facade chunk
 `board-facade-@gobing-ai-spur-board-ui` from the same graph as the renderer, and
-`buildRuntimeManifest` records `uiKitVersion` (currently `1.0.0`, from
+`buildRuntimeManifest` records `uiKitVersion` (currently `2.0.0`, from
 `apps/web/src/components/module-kit/exports.ts`). The facade's re-export list is the frozen
 `MODULE_KIT_EXPORTS` (the build cannot `require` a TSX barrel), and a unit test keeps it equal to
 the barrel's runtime exports.
@@ -110,6 +110,13 @@ Components are controlled and side-effect free; URL synchronization stays in the
 (built-ins keep their `useSearchParams` wiring). Props are the public contract; class names and DOM
 structure are not.
 
+**Kit 2.0.0 (breaking).** The wrapper class maps carry only classes daisyUI ships. Removed:
+`Card` `bordered`, `primary`, `secondary`, `accent`, `neutral`, `imagefull`, `compact`, `normal`
+(`side` remains); `Input`, `Select`, `Textarea` `bordered`; and the whole `variant` prop of `Join`
+and `Modal`. Delete the prop at the call site — no replacement class is added. A module already
+built against 1.x keeps rendering, because an unknown variant adds no class; only its typecheck
+against the new declarations fails.
+
 **Manifest.** `board-runtime.json` `imports` gains the specifier; `manifestVersion`,
 `catalogVersion` and `contributionApiVersion` stay `1` (additive). The manifest records a
 `uiKitVersion` (semver of the kit's prop contract). Breaking a prop is a major `uiKitVersion` bump;
@@ -134,8 +141,10 @@ build (ADR-128 fallback; heavy for downstream projects).
 
 Resolved: the starter template ships as a plugin skill asset at
 `plugins/sp/skills/spur-composer/templates/board-module/` (ADR-130 placement; `sp-plugin-standalone`
-scopes hooks/scripts/lib, so the template's React imports are out of its scope). Still open: whether
-`uiKitVersion` also gates at preflight, deferred until a second kit major exists.
+scopes hooks/scripts/lib, so the template's React imports are out of its scope). Closed
+(2026-12-22 Q&A, kit 2.0.0): `serve` does **not** refuse modules built for an older kit major. The
+2.0.0 break affects types only — an unknown variant adds no class at runtime and the host does not
+inspect downstream bundles. Reopen when a major changes runtime behaviour.
 
 ## 6. Base-path helpers (kit 1.1.0)
 
@@ -148,6 +157,7 @@ inside the same document and must resolve URLs exactly like the host (feature K4
 | `withBase(path)` | `'/x'` → `basePath() + 'x'`; absolute URLs, `//host`, `#fragment`, `?query` and relative paths unchanged. |
 | `resolveApiUrl()` | The API base (`/<prefix>/api` or `/api`), honouring `PUBLIC_API_URL`. |
 
-`BOARD_UI_KIT_VERSION` is **1.1.0** (additive minor). A contribution that builds URLs with these
+`BOARD_UI_KIT_VERSION` is **2.0.0** (major: the Card variant narrowing above; the base-path helpers
+below arrived in 1.1.0 as an additive minor). A contribution that builds URLs with these
 helpers works unchanged behind the gateway and at the root; one that hard-codes `'/api'` keeps
 working only when the Board is served at the origin root.

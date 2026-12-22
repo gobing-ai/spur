@@ -37,11 +37,13 @@ rules:
       token (followed by whitespace or quote) to avoid colliding with Tailwind's
       `select-*` utilities and CSS `user-select` property. `components/ui/` stays
       excluded: it is the sanctioned class-authoring site.
+      daisyUI 5.8.3 adds aura, fab, hover-3d, hover-gallery, megamenu, otp and
+      text-rotate (one components/<name>.css each); none is used in apps/web/src.
     severity: error
     evaluator:
       type: rg
       config:
-        pattern: "className=[\"'][^\"']*\\b(btn|card|badge|modal|menu|navbar|drawer|tabs|alert|dropdown|collapse|join|tooltip|loading|checkbox|toggle)\\b|className=[\"'][^\"']*\\bselect[\\s\"']"
+        pattern: "className=[\"'][^\"']*\\b(btn|card|badge|modal|menu|navbar|drawer|tabs|alert|dropdown|collapse|join|tooltip|loading|checkbox|toggle|aura|fab|hover-3d|hover-gallery|megamenu|otp|text-rotate)\\b|className=[\"'][^\"']*\\bselect[\\s\"']"
     include:
       - "apps/web/src/**/*.tsx"
     exclude:

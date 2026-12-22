@@ -96,6 +96,8 @@ export default function NotesView() {
 
 The view renders into the main workspace and must fill it — use `h-full`.
 Layout/utility Tailwind classes (`flex`, `gap-*`, `p-*`) are fine everywhere.
+Since daisyUI 5.8.3 its component styles sit in nested `daisyui.l1.l2.l3` layers, so a
+Tailwind utility overrides them **without** the important modifier (`flex`, not `flex!`).
 **daisyUI component classes** (`btn`, `card`, `badge`, …) are confined to
 `apps/web/src/components/ui/` by the `no-daisyui-class-leak` rule — import the
 wrapped component from `@/ui` instead of authoring the class yourself.
