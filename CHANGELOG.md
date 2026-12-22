@@ -8,6 +8,32 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.77] - 2026-12-22
+
+### Added
+- create a private `SPUR_MCP_TOKEN` when the seeded global config needs one (b6a0e088b8)
+  <!-- src: packages/app/src/services/global-env.ts:76 · confidence: HIGH -->
+
+### Fixed
+- keep the planning digest stable when verification evidence is recorded (1cbbd6d3bf)
+  <!-- src: packages/app/src/services/task-readiness.ts:422 · confidence: HIGH -->
+- drop corpus paths from the gate's alternate index so a corpus-only commit keeps the tree hash (5f410b4c78)
+  <!-- src: packages/app/src/services/quality-gate.ts:1535 · confidence: HIGH -->
+- filter row-limited sources by name so an MCP or A2A tab labels itself partial (95ace01598)
+  <!-- src: apps/web/src/modules/observability/CoverageInfo.tsx:34 · confidence: HIGH -->
+- stop sending tool descriptors in `server/discover` so a strict Codex client loads Spur's tools (e21c3f9e0d)
+  <!-- src: apps/server/src/modules/mcp/protocol.ts:330 · confidence: HIGH -->
+
+### Changed
+- note that `dev-refine --next` applies to a single task, not `--all` (c96a443c15)
+  <!-- src: plugins/sp/commands/dev-refine.md:47 · confidence: HIGH -->
+- write the async workflow marker by rename so a poll never sees a half-written file (60cd186048)
+  <!-- src: apps/cli/tests/commands/workflow/shared.test.ts:107 · confidence: HIGH -->
+- make the peak-RSS noise test deterministic with a fixture that varies on purpose (888e44f8c6)
+  <!-- src: packages/app/tests/workflow/improvement-code-peak-rss-e2e.heavy.test.ts:92 · confidence: HIGH -->
+- verify tasks 1681 and 1682 and refine task 1683 (d196fe9d4b)
+- add task 1683 to align skill docs with MCP-first tool use (e06238d00b)
+
 ## [0.4.76] - 2026-12-22
 
 ### Added
