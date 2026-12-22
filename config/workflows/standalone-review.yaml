@@ -104,16 +104,16 @@ transitions:
   - from: prepare
     to: failed
     terminalReason: failed-check
-    guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-standalone-review.status 2>/dev/null)" != prepared'}}
+    guard: {kind: shell, options: {command: 'test "$(cat ".spur/run/$__runId-standalone-review.status" 2>/dev/null)" != prepared'}}
   - from: prepare
     to: review
-    guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-standalone-review.status 2>/dev/null)" = prepared'}}
+    guard: {kind: shell, options: {command: 'test "$(cat ".spur/run/$__runId-standalone-review.status" 2>/dev/null)" = prepared'}}
   - from: review
     to: finalize
     guard: {kind: always}
   - from: finalize
     to: done
-    guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-standalone-review.status 2>/dev/null)" = complete'}}
+    guard: {kind: shell, options: {command: 'test "$(cat ".spur/run/$__runId-standalone-review.status" 2>/dev/null)" = complete'}}
   - from: finalize
     to: failed
     terminalReason: failed-check
