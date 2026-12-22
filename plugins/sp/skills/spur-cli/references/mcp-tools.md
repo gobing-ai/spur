@@ -96,6 +96,7 @@ variable named by `server.mcp.authEnv` (one token for the gateway and every proj
 config file. `--gateway` and `--url` are mutually exclusive. A disabled `server.mcp`, a required token
 that is unset or empty, or a gateway that is not answering each fail with the remedy named.
 `server.mcp.allowUnauthenticated: true` permits an unset token; a configured token is still enforced.
+Through the gateway, the `project` argument accepts a registered project's name or its path.
 
 ## When the tools are absent
 

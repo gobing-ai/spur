@@ -257,6 +257,22 @@ export const operationalMcpRetentionSchema = z.object({
 export type OperationalMcpRetention = z.infer<typeof operationalMcpRetentionSchema>;
 
 /**
+ * MCP failures that reached no project schema (unknown project, rejected request, bridge failure).
+ * Machine-wide: read from the gateway event log, never part of a project's totals.
+ */
+export const unattributedMcpFailureSchema = z.object({
+    source: z.enum(['gateway', 'bridge']),
+    tool: z.string().nullable(),
+    reason: z.string(),
+    total: z.number(),
+    lastAt: z.string(),
+});
+/**
+ * MCP failures that reached no project, grouped by source, tool and reason.
+ */
+export type UnattributedMcpFailure = z.infer<typeof unattributedMcpFailureSchema>;
+
+/**
  * Resolved operational MCP summary response schema.
  */
 export const operationalMcpSummarySchema = z.object({
@@ -268,6 +284,8 @@ export const operationalMcpSummarySchema = z.object({
     totals: operationalMcpOutcomeTotalsSchema,
     buckets: z.array(operationalMcpVolumeBucketSchema),
     tools: z.array(operationalMcpToolRowSchema),
+    recordedSince: z.string().nullable(),
+    unattributedFailures: z.array(unattributedMcpFailureSchema),
     retention: operationalMcpRetentionSchema,
 });
 /**
@@ -326,6 +344,7 @@ export const operationalA2aRowSchema = z.object({
     operation: z.enum(['card', 'send', 'get', 'cancel', 'subscribe', 'other']),
     outcome: z.enum(['success', 'failed', 'refused', 'cancelled', 'unknown']),
     member: z.string().nullable(),
+    reason: z.string().nullable(),
     total: z.number(),
     avgDurationMs: z.number().nullable(),
     p95DurationMs: z.number().nullable(),
@@ -348,6 +367,21 @@ export const operationalA2aLegacySchema = z.object({
  * Legacy A2A intake/cancel row counts over the same window.
  */
 export type OperationalA2aLegacy = z.infer<typeof operationalA2aLegacySchema>;
+
+/**
+ * Local inbox messages created in the window by current status schema (deliveries, not A2A requests).
+ */
+export const operationalA2aInboxSchema = z.object({
+    queued: z.number(),
+    claimed: z.number(),
+    delivered: z.number(),
+    failed: z.number(),
+    total: z.number(),
+});
+/**
+ * Local inbox messages created in the window by current status.
+ */
+export type OperationalA2aInbox = z.infer<typeof operationalA2aInboxSchema>;
 
 /**
  * Truthful coverage marking for directional A2A request counts schema.
@@ -389,6 +423,8 @@ export const operationalA2aSummarySchema = z.object({
     buckets: z.array(operationalA2aVolumeBucketSchema),
     rows: z.array(operationalA2aRowSchema),
     legacy: operationalA2aLegacySchema,
+    inbox: operationalA2aInboxSchema,
+    recordedSince: z.string().nullable(),
     coverage: operationalA2aCoverageSchema,
     retention: operationalA2aRetentionSchema,
 });
@@ -531,6 +567,7 @@ export const operationalWorkflowSummarySchema = z.object({
     buckets: z.array(operationalWorkflowVolumeBucketSchema),
     workflows: z.array(operationalWorkflowRowSchema),
     recentRuns: z.array(operationalWorkflowRecentRunSchema),
+    recordedSince: z.string().nullable(),
     coverage: operationalWorkflowCoverageSchema,
     retention: operationalWorkflowRetentionSchema,
 });
@@ -538,6 +575,24 @@ export const operationalWorkflowSummarySchema = z.object({
  * Resolved operational workflow summary response.
  */
 export type OperationalWorkflowSummary = z.infer<typeof operationalWorkflowSummarySchema>;
+
+/**
+ * Row-limited sources that have reached their limit schema: anything older than `oldestAt` was trimmed.
+ */
+export const observabilityRetentionSchema = z.object({
+    trimmed: z.array(
+        z.object({
+            source: z.enum(['events', 'decisions']),
+            name: z.string(),
+            limit: z.number(),
+            oldestAt: z.string(),
+        }),
+    ),
+});
+/**
+ * Row-limited sources that have reached their limit.
+ */
+export type ObservabilityRetention = z.infer<typeof observabilityRetentionSchema>;
 
 /**
  * Valid lifecycle states for a queue job schema.

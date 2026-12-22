@@ -105,7 +105,7 @@ In `apps/web/src/modules/observability/tabs.ts`:
 - Jobs tab header displays status filter chips with counts: `All (N)`, `Failed (N)` (red pill), `Running (N)` (pulsing blue pill), `Completed (N)`.
 - If `failedCount > 0`, a warning banner surfaces: `⚠️ N jobs failed in this window. [Filter to Failed]`.
 - Inline error preview: failed rows display `last_error` inline in a badge with an expandable tooltip.
-- Retention badge in the controls bar: `ℹ️ Retention: events capped at 10,000 rows per prefix · terminal jobs pruned after 30d`.
+- Retention is explained by the shared coverage icon (`CoverageInfo`, task 1681); see `DESIGN.md`.
 
 ---
 

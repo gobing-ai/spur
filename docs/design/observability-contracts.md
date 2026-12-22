@@ -104,13 +104,13 @@ Contract: [`observability-module-refactor.md`](observability-module-refactor.md)
 
 ### 7.8d Operational MCP metrics
 
-Task **1666** (J95 R1/R2/R3). `GET /api/observability/mcp` — retained-window operational MCP
+Task **1666** (J95 R1/R2/R3). `GET /api/observability/mcp` — windowed operational MCP
 counts for the Observabilities Summary card and the dedicated MCP tab.
 
 | Surface                            | Contract                                                                                                                                                                                                                 |
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `GET /api/observability/mcp`       | Query: optional `since`, `until` (ISO), `bucket` (ms). Window is half-open `[since, until)`; `until` defaults to now; an omitted `since` resolves to the earliest retained MCP event ("all" reflects retained rows).        |
-| Success body                       | `{ window: { since, until, bucketMs }, totals, buckets, tools, retention }` — dense zero-filled ≤240 buckets, per-tool outcome rows (`success` \| `failed` \| `refused`) with measured-only `avgDurationMs`/`p95DurationMs` (`null` when unmeasured, never 0), and truthful retention notes. |
+| Success body                       | `{ window: { since, until, bucketMs }, totals, buckets, tools, recordedSince, unattributedFailures, retention }` — dense zero-filled ≤240 buckets, per-tool outcome rows (`success` \| `failed` \| `refused`) with measured-only `avgDurationMs`/`p95DurationMs` (`null` when unmeasured, never 0), and truthful retention notes. |
 | Error responses                    | Malformed `since`/`until` → `400 { error, code: "MALFORMED_TIMESTAMP" }`; `until < since` → `400 { error, code: "MALFORMED_RANGE" }`; ledger/query failure → `500 { error }` (distinct from an empty `200`).                |
 | Event source                       | Retained `system_events` rows named `mcp.tool.called` / `mcp.tool.failed`; outcome from payload `data.outcome` (`ok`/`success` → success, `refused` → refused, `error`/`failed` → failed) with event-name fallback.       |
 | Producing telemetry                | One row per completed MCP tool attempt: success → `mcp.tool.called` (`outcome: ok`); failure → `mcp.tool.failed` (`outcome: error`); scope refusal → `mcp.tool.failed` (`outcome: refused`, `errorCode: forbidden_scope`). |
@@ -127,13 +127,13 @@ before enforcing the 240-bucket cap, including empty windows.
 
 ### 7.8e Operational A2A metrics
 
-Task **1667** (J95 R1/R2/R3/R4). `GET /api/observability/a2a` — retained-window directional A2A
+Task **1667** (J95 R1/R2/R3/R4). `GET /api/observability/a2a` — windowed directional A2A
 request counts for the Observabilities Summary `A2A Volume Over Time` card and the dedicated A2A tab.
 
 | Surface             | Contract                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /api/observability/a2a` | Query: optional `since`, `until` (ISO), `bucket` (ms). Window is half-open `[since, until)`; `until` defaults to now; an omitted `since` resolves to the earliest retained `a2a.request.completed` row ("all" reflects retained rows).                                                                                                                                                                                                                                                               |
-| Success body        | `{ window: { since, until, bucketMs }, totals: { inbound, outbound }, buckets, rows, legacy, coverage, retention }` — dense zero-filled ≤240 buckets split by direction; each direction total is `{ success, failed, refused, cancelled, unknown, total, avgDurationMs, p95DurationMs, durationUnmeasured }` (measured latency only, `null` when unmeasured, never 0); detail rows grouped by `(direction, operation, outcome, member)` sorted total desc then deterministic tie-break; `legacy: { messageReceived, taskCancelled }`; honest coverage and retention notes. |
+| Success body        | `{ window: { since, until, bucketMs }, totals: { inbound, outbound }, buckets, rows, legacy, inbox, recordedSince, coverage, retention }` — dense zero-filled ≤240 buckets split by direction; each direction total is `{ success, failed, refused, cancelled, unknown, total, avgDurationMs, p95DurationMs, durationUnmeasured }` (measured latency only, `null` when unmeasured, never 0); detail rows grouped by `(direction, operation, outcome, member, reason)`, where `reason` is the recorded code or `http_<status>`, sorted total desc then deterministic tie-break; `legacy: { messageReceived, taskCancelled }`; honest coverage and retention notes. |
 | Error responses     | Same shared vocabulary as 7.8d: malformed `since`/`until` → `400 { error, code: "MALFORMED_TIMESTAMP" }`; `until < since` → `400 { error, code: "MALFORMED_RANGE" }`; ledger/query failure → `500 { error }` (distinct from an empty `200`).                                                                                                                                                                                                                                                         |
 | Event source        | Retained `system_events` rows named `a2a.request.completed` (metadata-only: `direction`, `operation`, `outcome`, `durationMs`, optional `member`, optional `statusCode`). Outcome mapping: `2xx` → `success`; `401`/`403` → `refused`; other non-2xx → `failed`; aborted/closed request or aborted fetch → `cancelled`; unrecognized → `unknown`. Operation `card`/`send`/`get`/`cancel`/`subscribe`; anything else → `other`. A row without a recognized direction is not guessed into a denominator. |
 | Producing telemetry | Inbound: one row per supported listener route completion, including authorization refusals (spur pull-lane worker extension routes excluded). Outbound: one row per logical native client public call (`card`/`send`/`get`/`cancel`) and per subscription connection establishment; internal credential refresh and subscription frames emit nothing.                                                                                                                                                    |
@@ -158,7 +158,7 @@ card and the dedicated Workflow tab.
 | Surface | Contract |
 | --- | --- |
 | `GET /api/observability/workflow` | Query: optional `since`, `until` (ISO), `bucket` (ms). Window is half-open `[since, until)` over `runs.started_at`; `until` defaults to now; an omitted `since` resolves to the earliest retained non-dry run start ("all" reflects retained runs). |
-| Success body | `{ window: { since, until, bucketMs }, totals, buckets, workflows, recentRuns, coverage, retention }` — dense zero-filled ≤240 buckets `{ timestamp, done, failed, cancelled, nonterminal, total }`; `totals: { done, failed, cancelled, nonterminal, total, nonterminalStates: { running, paused, interrupted, pending, unknown }, avgDurationMs, p95DurationMs, durationUnmeasured }` (measured latency only, `null` when unmeasured, never 0); per-`workflowName` rows (`'unknown'` when absent/empty) with outcomes, measured latency and `lastStartedAt`, sorted total desc then name asc; bounded `recentRuns` (≤50, newest-first by `started_at DESC, id DESC`) `{ id, workflowName, status, outcome: 'success' \| 'failed' \| 'cancelled' \| 'nonterminal' \| 'unknown', startedAt, completedAt, durationMs }`; honest coverage and retention notes. |
+| Success body | `{ window: { since, until, bucketMs }, totals, buckets, workflows, recentRuns, recordedSince, coverage, retention }` — dense zero-filled ≤240 buckets `{ timestamp, done, failed, cancelled, nonterminal, total }`; `totals: { done, failed, cancelled, nonterminal, total, nonterminalStates: { running, paused, interrupted, pending, unknown }, avgDurationMs, p95DurationMs, durationUnmeasured }` (measured latency only, `null` when unmeasured, never 0); per-`workflowName` rows (`'unknown'` when absent/empty) with outcomes, measured latency and `lastStartedAt`, sorted total desc then name asc; bounded `recentRuns` (≤50, newest-first by `started_at DESC, id DESC`) `{ id, workflowName, status, outcome: 'success' \| 'failed' \| 'cancelled' \| 'nonterminal' \| 'unknown', startedAt, completedAt, durationMs }`; honest coverage and retention notes. |
 | Error responses | Same shared vocabulary as 7.8d: malformed `since`/`until` → `400 { error, code: "MALFORMED_TIMESTAMP" }`; `until < since` → `400 { error, code: "MALFORMED_RANGE" }`; run-store/query failure → `500 { error }` (distinct from an empty `200`). |
 | Run source | Durable `runs` table only, one row per run id (primary key), placed by `started_at` in the window and counted once under its current status: `done` → done/success, `failed` → failed, `cancelled` → cancelled, `running`/`paused`/`interrupted`/`pending` → nonterminal, any other status → nonterminal with `nonterminalStates.unknown`. Dry runs (`metadata_json.dryRun` true/1, `json_valid`-guarded) are excluded like `eventSummary`'s `dry_runs` CTE. Duplicate `workflow.run.started` / `workflow.run.finalized` events are retained for diagnostics and never counted as run volume. |
 | Duration | `completed_at - started_at` only for terminal rows (`done`/`failed`/`cancelled`) with a parseable `completed_at >= started_at`; every other row is `durationUnmeasured`, excluded from average/p95 latency. |
@@ -172,6 +172,22 @@ Contract design: [`operational-execution-observability.md`](operational-executio
 `operationalWorkflowRowSchema`, `operationalWorkflowRunOutcomeSchema`,
 `operationalWorkflowRecentRunSchema`, `operationalWorkflowCoverageSchema`,
 `operationalWorkflowRetentionSchema`) are the wire contract.
+
+### 7.8g Coverage facts
+
+Task **1681**. What each number covers is data, not copy.
+
+- **`recordedSince`** (MCP, A2A, Workflow): ISO time of the first row ever kept, independent of the
+  window; `null` when nothing is recorded.
+- **`unattributedFailures`** (MCP): `{ source, tool, reason, total, lastAt }[]` from the machine-wide
+  gateway log; never added to project totals. An unreadable log logs a warning and returns `[]`.
+- **`inbox`** (A2A): local inbox messages created in the window by current status; never requests.
+- **`GET /api/observability/retention`**: `{ trimmed: [{ source: 'events' | 'decisions', name, limit,
+  oldestAt }] }`, only the sources that have reached their row limit. A view is partial when its range
+  starts before `oldestAt`.
+- **Limits:** `mcp` and `a2a` events are unlimited by default; other event types and decisions keep the
+  newest 10,000 rows. An explicit `events.retention` prefix still applies.
+- **Workflow start times** stored in seconds are read as seconds.
 
 <a id="79-system-event-catalog"></a>
 

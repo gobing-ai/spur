@@ -196,6 +196,8 @@ describe('observability contracts', () => {
                     lastCalledAt: null,
                 },
             ],
+            recordedSince: '2026-11-01T00:00:00.000Z',
+            unattributedFailures: [],
             retention: {
                 label: 'Retention: counts reflect retained system_events ledger rows only',
                 notes: ['Rows without a measured duration are excluded from latency.'],
@@ -248,6 +250,7 @@ describe('observability contracts', () => {
                     operation: 'send',
                     outcome: 'success',
                     member: 'proj-coder',
+                    reason: null,
                     total: 2,
                     avgDurationMs: 12.5,
                     p95DurationMs: 30,
@@ -259,6 +262,7 @@ describe('observability contracts', () => {
                     operation: 'subscribe',
                     outcome: 'cancelled',
                     member: null,
+                    reason: null,
                     total: 1,
                     avgDurationMs: null,
                     p95DurationMs: null,
@@ -271,6 +275,8 @@ describe('observability contracts', () => {
                 label: 'Coverage: A2A request counts cover directional a2a.request.completed telemetry only',
                 notes: ['Legacy a2a.message.received and a2a.task.cancelled rows are partial coverage.'],
             },
+            inbox: { queued: 1, claimed: 0, delivered: 4, failed: 2, total: 7 },
+            recordedSince: '2026-11-01T00:00:00.000Z',
             retention: {
                 label: 'Retention: counts reflect retained system_events ledger rows only',
                 notes: ['Rows without a measured duration are excluded from latency.'],
@@ -377,6 +383,7 @@ describe('observability contracts', () => {
                 label: 'Coverage: workflow volume counts come from durable runs rows (one per run id, current status)',
                 notes: ['Workflow lifecycle events are not counted as run volume.'],
             },
+            recordedSince: '2026-11-01T00:00:00.000Z',
             retention: {
                 label: 'Retention: counts reflect durable runs rows retained in the local project database',
                 notes: ['Duration is completed_at minus started_at only for terminal rows.'],

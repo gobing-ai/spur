@@ -637,7 +637,7 @@ describe('1667 R2: outbound A2A request telemetry', () => {
             { operation: 'get', outcome: 'refused', statusCode: 401 },
             { operation: 'get', outcome: 'refused', statusCode: 403 },
             { operation: 'get', outcome: 'failed', statusCode: 500 },
-            { operation: 'card', outcome: 'failed', statusCode: 200 },
+            { operation: 'card', outcome: 'failed', statusCode: 200, reason: 'invalid_response' },
         ]);
 
         const nonJsonEvents: RecordedTelemetry[] = [];
@@ -672,11 +672,46 @@ describe('1667 R2: outbound A2A request telemetry', () => {
         await client.send(member, 'two', 'msg-2', { signal: controller.signal }).catch(() => undefined);
 
         expect(events.map((event) => event.payload)).toMatchObject([
-            { direction: 'outbound', operation: 'send', outcome: 'failed' },
+            { direction: 'outbound', operation: 'send', outcome: 'failed', reason: 'unreachable' },
             { direction: 'outbound', operation: 'send', outcome: 'cancelled' },
         ]);
         expect(events[0]?.payload.statusCode).toBeUndefined();
         expect(events[1]?.payload.statusCode).toBeUndefined();
+    });
+
+    test('a member with no declared address records no request (1681 R6)', async () => {
+        const events: RecordedTelemetry[] = [];
+        const client = new A2aHttpClient({ env: { REMOTE_TOKEN: 'secret-value' }, events: recordingSink(events) });
+        const member = memberFor('');
+        expect(client.card(member)).rejects.toThrow('no a2a Agent Card declaration');
+        expect(client.subscribe(member, 'task-1').next()).rejects.toThrow('no a2a Agent Card declaration');
+        await Promise.resolve();
+        expect(events).toEqual([]);
+    });
+
+    test('names a missing credential and a spent time budget as the failure reason (1681 R6)', async () => {
+        const events: RecordedTelemetry[] = [];
+        const hanging = ((_url: string, init: RequestInit) =>
+            new Promise((_resolve, reject) => {
+                init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+            })) as unknown as typeof fetch;
+        const noCredential = new A2aHttpClient({ env: {}, fetch: hanging, events: recordingSink(events) });
+        await noCredential.get(memberFor('http://member.test'), 'task-1').catch(() => undefined);
+        await noCredential
+            .subscribe(memberFor('http://member.test'), 'task-1')
+            .next()
+            .catch(() => undefined);
+        const slow = new A2aHttpClient({
+            env: { REMOTE_TOKEN: 'secret-value' },
+            fetch: hanging,
+            events: recordingSink(events),
+        });
+        await slow.get(memberFor('http://member.test'), 'task-1', { timeoutMs: 20 }).catch(() => undefined);
+        expect(events.map((event) => event.payload)).toMatchObject([
+            { operation: 'get', outcome: 'failed', reason: 'credential' },
+            { operation: 'subscribe', outcome: 'failed', reason: 'credential' },
+            { operation: 'get', outcome: 'cancelled', reason: 'timeout' },
+        ]);
     });
 
     test('each polling get counts as its own operation', async () => {

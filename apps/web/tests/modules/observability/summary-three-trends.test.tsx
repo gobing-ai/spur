@@ -66,6 +66,8 @@ function mcpResponse(overrides: Partial<OperationalMcpSummary> = {}): Operationa
             { timestamp: '2026-11-17T10:01:00.000Z', success: 1, failed: 0, refused: 1, total: 2 },
         ],
         tools: [],
+        recordedSince: '2026-11-01T00:00:00.000Z',
+        unattributedFailures: [],
         retention: {
             label: 'Retention: counts reflect retained system_events ledger rows only',
             notes: ['Rows without a measured duration are excluded from latency.'],
@@ -111,6 +113,8 @@ function a2aResponse(overrides: Partial<OperationalA2aSummary> = {}): Operationa
         rows: [],
         legacy: { messageReceived: 0, taskCancelled: 0 },
         coverage: { label: 'Coverage: A2A request counts cover directional telemetry only', notes: [] },
+        inbox: { queued: 1, claimed: 0, delivered: 4, failed: 2, total: 7 },
+        recordedSince: '2026-11-01T00:00:00.000Z',
         retention: { label: 'Retention: counts reflect retained system_events ledger rows only', notes: [] },
         ...overrides,
     };
@@ -171,6 +175,7 @@ function workflowResponse(overrides: Partial<OperationalWorkflowSummary> = {}): 
             label: 'Coverage: workflow volume counts come from durable runs rows (one per run id, current status)',
             notes: ['Workflow lifecycle events are not counted as run volume.'],
         },
+        recordedSince: '2026-11-01T00:00:00.000Z',
         retention: {
             label: 'Retention: counts reflect durable runs rows retained in the local project database',
             notes: ['Duration is completed_at minus started_at only for terminal rows.'],

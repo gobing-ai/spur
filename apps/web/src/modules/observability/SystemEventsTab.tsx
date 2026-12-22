@@ -11,6 +11,7 @@ import ColumnCustomizer, {
     loadVisibleColumns,
     saveVisibleColumns,
 } from './ColumnCustomizer';
+import CoverageInfo, { PartialSourceLines, usePartialSources } from './CoverageInfo';
 import { HISTORY_LIMIT, historyUrl } from './events-history';
 import ObservabilityFilters, {
     type ObservabilityFilterValues,
@@ -792,6 +793,10 @@ export default function SystemEventsTab({ onLivenessChange, timeRange, navIntent
         setDebouncedFilter((prev) => applyNavIntentToFilter(prev, navIntent));
     }, [navIntent]);
 
+    const trimmedEvents = usePartialSources('events', timeRange);
+    const partialEvents =
+        trimmedEvents?.filter(({ name }) => filter.selectedPrefixes.size === 0 || filter.selectedPrefixes.has(name)) ??
+        null;
     const activeFilter = useMemo(() => serializeFilter(debouncedFilter, timeRange), [debouncedFilter, timeRange]);
 
     // Initial + filter-change fetch (resets the page to the newest page).
@@ -1036,6 +1041,13 @@ export default function SystemEventsTab({ onLivenessChange, timeRange, navIntent
                 onToggleLive={handleToggleLive}
                 shownCount={visiblePage.length}
                 totalCount={page.length}
+                coverage={
+                    <CoverageInfo tab="system-events" partial={(partialEvents?.length ?? 0) > 0}>
+                        <p>The newest 10,000 rows of each event type are kept unless the server config sets a limit.</p>
+                        <p>MCP and A2A events have no row limit by default.</p>
+                        <PartialSourceLines partial={partialEvents} />
+                    </CoverageInfo>
+                }
                 actions={
                     <ColumnCustomizer visibleColumns={visibleColumns} onVisibleColumnsChange={setVisibleColumns} />
                 }

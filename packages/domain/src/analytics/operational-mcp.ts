@@ -53,6 +53,8 @@ export interface OperationalMcpSummary {
     totals: OperationalMcpOutcomeTotals;
     buckets: OperationalMcpVolumeBucket[];
     tools: OperationalMcpToolRow[];
+    /** First recorded call over the whole ledger, whatever the window; null when none. */
+    recordedSince: string | null;
     retention: OperationalMcpRetention;
 }
 
@@ -67,10 +69,10 @@ const MCP_EVENT_NAMES = ['mcp.tool.called', 'mcp.tool.failed'] as const;
 const MCP_EVENT_NAMES_SQL = MCP_EVENT_NAMES.map((name) => `'${name}'`).join(', ');
 const MAX_BUCKETS = 240;
 
-const RETENTION_LABEL =
-    'Retention: counts reflect retained system_events ledger rows only (default cap 10,000 rows per prefix)';
+const RETENTION_LABEL = 'Retention: every MCP tool call row is retained; no row limit applies by default';
 const RETENTION_NOTES = [
-    'MCP counts reflect only retained system_events ledger rows; older rows may have been pruned by the per-prefix cap.',
+    'Counts cover calls addressed to this project; every project keeps its own ledger.',
+    'Calls made before recording began, and rows trimmed by older Spur versions, are not recoverable.',
     'Rows without a measured duration are counted in outcomes but excluded from average and p95 latency.',
 ];
 
@@ -161,13 +163,19 @@ function emptyTotals(): OperationalMcpOutcomeTotals {
     };
 }
 
-function emptySummary(since: string, until: string, requestedBucketMs: number | undefined): OperationalMcpSummary {
+function emptySummary(
+    since: string,
+    until: string,
+    requestedBucketMs: number | undefined,
+    recordedSince: string | null = null,
+): OperationalMcpSummary {
     const bucketMs = selectBucketMs(0, requestedBucketMs);
     return {
         window: { since, until, bucketMs },
         totals: emptyTotals(),
         buckets: [],
         tools: [],
+        recordedSince,
         retention: retention(),
     };
 }
@@ -189,20 +197,21 @@ export async function operationalMcpSummary(
         return emptySummary(spec.since ?? until, until, spec.bucketMs);
     }
 
-    let since = spec.since;
-    if (since === undefined) {
-        // "All" reflects retained records: resolve the window start from the earliest matching row.
-        const earliestRows = await db.queryAll<{ earliest: string | null }>(
-            `SELECT MIN(occurred_at) AS earliest
-             FROM system_events
-             WHERE event_name IN (${MCP_EVENT_NAMES_SQL})`,
-        );
-        since = earliestRows[0]?.earliest ?? until;
+    if (spec.since !== undefined && !(Date.parse(spec.since) < untilMs)) {
+        return emptySummary(spec.since, until, spec.bucketMs);
     }
 
+    const earliestRows = await db.queryAll<{ earliest: string | null }>(
+        `SELECT MIN(occurred_at) AS earliest
+         FROM system_events
+         WHERE event_name IN (${MCP_EVENT_NAMES_SQL})`,
+    );
+    const recordedSince = earliestRows[0]?.earliest ?? null;
+    // "All" reflects retained records: the window starts at the earliest matching row.
+    const since = spec.since ?? recordedSince ?? until;
     const sinceMs = Date.parse(since);
     if (Number.isNaN(sinceMs) || untilMs <= sinceMs) {
-        return emptySummary(since, until, spec.bucketMs);
+        return emptySummary(since, until, spec.bucketMs, recordedSince);
     }
 
     const width = untilMs - sinceMs;
@@ -300,6 +309,7 @@ export async function operationalMcpSummary(
         },
         buckets,
         tools,
+        recordedSince,
         retention: retention(),
     };
 }

@@ -102,6 +102,8 @@ export interface OperationalWorkflowSummary {
     buckets: OperationalWorkflowVolumeBucket[];
     workflows: OperationalWorkflowRow[];
     recentRuns: OperationalWorkflowRecentRun[];
+    /** Start of the first kept non-dry run, whatever the window; null when none. */
+    recordedSince: string | null;
     coverage: OperationalWorkflowCoverage;
     retention: OperationalWorkflowRetention;
 }
@@ -123,8 +125,9 @@ const COVERAGE_NOTES = [
     'Rows whose metadata marks dry runs (metadata_json.dryRun true/1) are excluded; malformed metadata is treated as a normal run.',
     'Workflow lifecycle events (workflow.run.started, workflow.run.finalized) remain for diagnostics and are not counted as run volume.',
 ];
-const RETENTION_LABEL = 'Retention: counts reflect durable runs rows retained in the local project database';
+const RETENTION_LABEL = 'Retention: every durable runs row of this project is kept; no row limit applies';
 const RETENTION_NOTES = [
+    'Lifecycle workflows stay open as long as their task or feature, so overall average and p95 can span days; compare latency per workflow.',
     'Workflow counts read the durable runs table of this project database only; runs outside this database are outside this denominator.',
     'Duration is completed_at minus started_at only for terminal rows (done, failed, cancelled) with a parseable completed_at at or after started_at; every other row is durationUnmeasured and excluded from average and p95 latency.',
 ];
@@ -137,11 +140,12 @@ const DRY_RUNS_CTE = `dry_runs AS MATERIALIZED (
 )`;
 
 /**
- * Epoch-ms rendering for one timestamp column: INTEGER epoch ms passes through; ISO-8601 TEXT (and
+ * Epoch-ms rendering for one timestamp column: INTEGER epoch ms passes through, and a value too small
+ * to be one (below 1e11, March 1973) is epoch seconds (1681 R10); ISO-8601 TEXT (and
  * other SQLite time strings) parses via `julianday`; malformed values become NULL and never throw.
  */
 function epochMsSql(column: string): string {
-    return `(CASE WHEN typeof(${column}) IN ('integer', 'real') THEN CAST(${column} AS INTEGER) ELSE CAST(ROUND((julianday(${column}) - 2440587.5) * 86400000.0) AS INTEGER) END)`;
+    return `(CASE WHEN typeof(${column}) IN ('integer', 'real') THEN CAST(${column} * (CASE WHEN ${column} < 100000000000 THEN 1000 ELSE 1 END) AS INTEGER) ELSE CAST(ROUND((julianday(${column}) - 2440587.5) * 86400000.0) AS INTEGER) END)`;
 }
 
 const STARTED_MS_SQL = epochMsSql('r.started_at');
@@ -203,7 +207,12 @@ function emptyCounts(): OperationalWorkflowVolumeBucket {
     return { timestamp: '', done: 0, failed: 0, cancelled: 0, nonterminal: 0, total: 0 };
 }
 
-function emptySummary(since: string, until: string, requestedBucketMs: number | undefined): OperationalWorkflowSummary {
+function emptySummary(
+    since: string,
+    until: string,
+    requestedBucketMs: number | undefined,
+    recordedSince: string | null = null,
+): OperationalWorkflowSummary {
     const bucketMs = selectBucketMs(0, requestedBucketMs);
     return {
         window: { since, until, bucketMs },
@@ -211,6 +220,7 @@ function emptySummary(since: string, until: string, requestedBucketMs: number | 
         buckets: [],
         workflows: [],
         recentRuns: [],
+        recordedSince,
         coverage: { label: COVERAGE_LABEL, notes: [...COVERAGE_NOTES] },
         retention: { label: RETENTION_LABEL, notes: [...RETENTION_NOTES] },
     };
@@ -256,22 +266,23 @@ export async function operationalWorkflowSummary(
         return emptySummary(spec.since ?? until, until, spec.bucketMs);
     }
 
-    let since = spec.since;
-    if (since === undefined) {
-        // "All" reflects retained runs: resolve the window start from the earliest non-dry run.
-        const earliestRows = await db.queryAll<{ earliest: number | null }>(
-            `WITH ${DRY_RUNS_CTE}
-             SELECT MIN(${STARTED_MS_SQL}) AS earliest
-             FROM runs r
-             WHERE r.id NOT IN (SELECT id FROM dry_runs)`,
-        );
-        const earliest = finiteNumber(earliestRows[0]?.earliest ?? null);
-        since = earliest === null ? until : new Date(earliest).toISOString();
+    if (spec.since !== undefined && !(Date.parse(spec.since) < untilMs)) {
+        return emptySummary(spec.since, until, spec.bucketMs);
     }
 
+    const earliestRows = await db.queryAll<{ earliest: number | null }>(
+        `WITH ${DRY_RUNS_CTE}
+         SELECT MIN(${STARTED_MS_SQL}) AS earliest
+         FROM runs r
+         WHERE r.id NOT IN (SELECT id FROM dry_runs)`,
+    );
+    const earliest = finiteNumber(earliestRows[0]?.earliest ?? null);
+    const recordedSince = earliest === null ? null : new Date(earliest).toISOString();
+    // "All" reflects retained runs: the window starts at the earliest non-dry run.
+    const since = spec.since ?? recordedSince ?? until;
     const sinceMs = Date.parse(since);
     if (Number.isNaN(sinceMs) || untilMs <= sinceMs) {
-        return emptySummary(since, until, spec.bucketMs);
+        return emptySummary(since, until, spec.bucketMs, recordedSince);
     }
 
     const width = untilMs - sinceMs;
@@ -395,6 +406,7 @@ export async function operationalWorkflowSummary(
         buckets,
         workflows,
         recentRuns,
+        recordedSince,
         coverage: { label: COVERAGE_LABEL, notes: [...COVERAGE_NOTES] },
         retention: { label: RETENTION_LABEL, notes: [...RETENTION_NOTES] },
     };

@@ -209,6 +209,7 @@ describe('operationalA2aSummary (1667 R3/R4)', () => {
                 operation: 'send',
                 outcome: 'success',
                 member: 'proj-coder',
+                reason: null,
                 total: 2,
                 avgDurationMs: 20,
                 p95DurationMs: 30,
@@ -431,6 +432,7 @@ describe('operationalA2aSummary (1667 R3/R4)', () => {
                     operation: 'other',
                     outcome: 'success',
                     member: null,
+                    reason: null,
                     total: 1,
                     avgDurationMs: 3,
                     p95DurationMs: 3,
@@ -503,5 +505,63 @@ describe('operationalA2aSummary (1667 R3/R4)', () => {
         } as unknown as DbAdapter;
         await expect(operationalA2aSummary(broken, { since: T0, until: T5 })).rejects.toThrow('ledger unavailable');
         await expect(operationalA2aSummary(broken, { until: T5 })).rejects.toThrow('ledger unavailable');
+    });
+});
+
+describe('operationalA2aSummary reasons, inbox and recordedSince (1681 R6-R8)', () => {
+    test('splits rows by recorded reason and derives http_<status> when none was recorded', async () => {
+        const db = await setupDb();
+        try {
+            const base = { direction: 'outbound', operation: 'card', member: 'm' };
+            await emit(db, 'r1', 'a2a.request.completed', T0, { ...base, outcome: 'failed', statusCode: 502 });
+            await emit(db, 'r2', 'a2a.request.completed', T0, { ...base, outcome: 'failed', reason: 'unreachable' });
+            await emit(db, 'r3', 'a2a.request.completed', T0, { ...base, outcome: 'success', statusCode: 200 });
+            await emit(db, 'r4', 'a2a.request.completed', T0, { ...base, outcome: 'failed' });
+            const summary = await operationalA2aSummary(db, { since: T0, until: T5 });
+            expect(summary.rows.map((row) => row.reason).sort()).toEqual(['http_502', null, null, 'unreachable']);
+        } finally {
+            await db.close();
+        }
+    });
+
+    test('counts local inbox messages by status even when no request was ever recorded', async () => {
+        const db = await setupDb();
+        try {
+            for (const [id, status, at] of [
+                ['m1', 'delivered', T0],
+                ['m2', 'failed', T0],
+                ['m3', 'queued', T5],
+                ['m4', 'delivered', BEFORE],
+            ] as const) {
+                await db.run(
+                    `INSERT INTO inbox_messages (id, from_id, to_id, body, status, created_at, updated_at)
+                     VALUES (?, 'a', 'b', 'x', ?, ?, ?)`,
+                    id,
+                    status,
+                    Date.parse(at),
+                    Date.parse(at),
+                );
+            }
+            const windowed = await operationalA2aSummary(db, { since: T0, until: T5 });
+            expect(windowed.inbox).toEqual({ queued: 0, claimed: 0, delivered: 1, failed: 1, total: 2 });
+            expect(windowed.totals.outbound.total).toBe(0);
+            const all = await operationalA2aSummary(db, { until: T20 });
+            expect(all.inbox).toEqual({ queued: 1, claimed: 0, delivered: 2, failed: 1, total: 4 });
+            expect(all.recordedSince).toBeNull();
+        } finally {
+            await db.close();
+        }
+    });
+
+    test('recordedSince is the first request row, whatever the window', async () => {
+        const db = await setupDb();
+        try {
+            await emit(db, 'e1', 'a2a.request.completed', T0, { direction: 'inbound', operation: 'get' });
+            const summary = await operationalA2aSummary(db, { since: T5, until: T20 });
+            expect(summary.recordedSince).toBe(T0);
+            expect(summary.totals.inbound.total).toBe(0);
+        } finally {
+            await db.close();
+        }
     });
 });

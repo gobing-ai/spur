@@ -440,6 +440,10 @@ the shared canvas/surface/hairline/type tokens above.
   `apps/web/src/components/ui/PinnableTooltip.tsx`, which every in-place detail surface
   (`dialog` while pinned, `tooltip` while previewing, one pinned per document) consumes instead of
   re-implementing hover, pin, Escape and outside-click state.
+- Data coverage uses one control on every Observability tab: `CoverageInfo`, a neutral ⓘ beside the
+  title or at the start of the controls row, opening a `PinnableTooltip`. It turns `warning` with a
+  visible "Partial data" label only when rows inside the selected range were removed. Never print
+  retention notes inline.
 - The tooltip title is `eventName · correlator`, using the best available
   entity/run/execution/action/job identity and falling back to the persisted history-row id.
   Copy/pin instructions live in a muted footer; hover and pinned modes use their own guidance.
@@ -466,8 +470,8 @@ new component library.
   time range.
 - **Filters row.** Decision id and maker are selects populated from the response facets. Outcome
   is a segmented toggle (All / Accepted / Fallback / Rejected) reusing `SegmentedToggle`. Caller is
-  a select. Run id is a text input. The row ends with a Refresh button and the retention badge,
-  whose copy reads "Decision logs keep the newest 10,000 invocations". Filters are tab-local; the
+  a select. Run id is a text input. The row starts with the shared coverage icon and ends with
+  a Refresh button. Filters are tab-local; the
   time range stays shell-owned.
 - **Columns:**
   - Time: relative, with the absolute time in a tooltip.
@@ -502,6 +506,7 @@ new component library.
 ## Product UI — Operational execution trends
 
 Observabilities Summary shows MCP, A2A and Workflow volume over the same shell-owned time range.
+Workflow owns a full-width lane; MCP and A2A share the lane below it at `xl` and stack when narrower.
 Each card has an independently rendered loading, empty and error state, a labeled outcome legend,
 and a link to its dedicated tab. A2A labels the inbound and outbound charts separately. Counts use
 integer ticks at low volume and omit percentage axes when there is no rate overlay.

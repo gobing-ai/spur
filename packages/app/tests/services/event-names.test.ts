@@ -594,6 +594,7 @@ describe('a2a.request.completed catalog entry (task 1667 R1/R2/R4)', () => {
             'durationMs',
             'member',
             'statusCode',
+            'reason',
         ]);
         const presenter = SYSTEM_EVENT_PRESENTERS['a2a.request.completed' as keyof typeof SYSTEM_EVENT_PRESENTERS];
         expect(

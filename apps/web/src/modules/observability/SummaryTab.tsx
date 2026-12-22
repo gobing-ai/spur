@@ -647,8 +647,62 @@ export default function SummaryTab(props: ObservabilityTabProps) {
                 )}
             </div>
 
-            {/* Operational protocol volume trends (J95 R2): MCP (1666), A2A (1667), Workflow (1668) */}
-            <div className="grid grid-cols-1 xl:grid-cols-3 gap-4" data-testid="summary-operational-trends">
+            {/* Operational volume trends (J95 R2): Workflow owns a full lane; MCP and A2A share the next */}
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-4" data-testid="summary-operational-trends">
+                {/* Workflow Volume Over Time (1668 R2/R3) */}
+                <div
+                    className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3 xl:col-span-2"
+                    data-testid="summary-workflow-card"
+                >
+                    <div className="flex justify-between items-center">
+                        <div>
+                            <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
+                                Workflow Volume Over Time
+                            </h3>
+                            <p className="text-xs text-base-content/60 mt-0.5">
+                                Unique workflow runs stacked by outcome (done, failed, cancelled, nonterminal)
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={handleNavigateToWorkflow}
+                            className="text-xs font-mono text-spur-accent hover:underline cursor-pointer"
+                            data-testid="summary-workflow-open-tab"
+                        >
+                            Open Workflow tab
+                        </button>
+                    </div>
+                    {workflowLoading ? (
+                        <div
+                            className="h-64 bg-base-200/60 rounded-xl animate-pulse"
+                            data-testid="summary-workflow-loading"
+                        />
+                    ) : workflowError ? (
+                        <div
+                            className="p-4 rounded-lg bg-error/10 border border-error/20 text-error text-xs"
+                            data-testid="summary-workflow-error"
+                        >
+                            Failed to load Workflow volume: {workflowError}
+                        </div>
+                    ) : workflowChartBuckets.length > 0 && (workflowData?.totals?.total ?? 0) > 0 ? (
+                        <div className="mt-2" data-testid="summary-workflow-volume-chart">
+                            <OutcomeLegend series={WORKFLOW_OUTCOME_SERIES} />
+                            <StackedColumnsChart
+                                buckets={workflowChartBuckets}
+                                series={WORKFLOW_OUTCOME_SERIES}
+                                height={240}
+                            />
+                        </div>
+                    ) : (
+                        <div
+                            className="p-8 text-center text-xs text-base-content/50"
+                            data-testid="summary-workflow-empty"
+                        >
+                            No workflow runs recorded in this time range.
+                        </div>
+                    )}
+                </div>
+
                 {/* MCP Volume Trend Stacked Column Chart (1666 R2/R3) */}
                 <div
                     className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3"
@@ -760,60 +814,6 @@ export default function SummaryTab(props: ObservabilityTabProps) {
                     ) : (
                         <div className="p-8 text-center text-xs text-base-content/50" data-testid="summary-a2a-empty">
                             No A2A requests recorded in this time range.
-                        </div>
-                    )}
-                </div>
-
-                {/* Workflow Volume Over Time (1668 R2/R3) */}
-                <div
-                    className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3"
-                    data-testid="summary-workflow-card"
-                >
-                    <div className="flex justify-between items-center">
-                        <div>
-                            <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
-                                Workflow Volume Over Time
-                            </h3>
-                            <p className="text-xs text-base-content/60 mt-0.5">
-                                Unique workflow runs stacked by outcome (done, failed, cancelled, nonterminal)
-                            </p>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={handleNavigateToWorkflow}
-                            className="text-xs font-mono text-spur-accent hover:underline cursor-pointer"
-                            data-testid="summary-workflow-open-tab"
-                        >
-                            Open Workflow tab
-                        </button>
-                    </div>
-                    {workflowLoading ? (
-                        <div
-                            className="h-64 bg-base-200/60 rounded-xl animate-pulse"
-                            data-testid="summary-workflow-loading"
-                        />
-                    ) : workflowError ? (
-                        <div
-                            className="p-4 rounded-lg bg-error/10 border border-error/20 text-error text-xs"
-                            data-testid="summary-workflow-error"
-                        >
-                            Failed to load Workflow volume: {workflowError}
-                        </div>
-                    ) : workflowChartBuckets.length > 0 && (workflowData?.totals?.total ?? 0) > 0 ? (
-                        <div className="mt-2" data-testid="summary-workflow-volume-chart">
-                            <OutcomeLegend series={WORKFLOW_OUTCOME_SERIES} />
-                            <StackedColumnsChart
-                                buckets={workflowChartBuckets}
-                                series={WORKFLOW_OUTCOME_SERIES}
-                                height={240}
-                            />
-                        </div>
-                    ) : (
-                        <div
-                            className="p-8 text-center text-xs text-base-content/50"
-                            data-testid="summary-workflow-empty"
-                        >
-                            No workflow runs recorded in this time range.
                         </div>
                     )}
                 </div>

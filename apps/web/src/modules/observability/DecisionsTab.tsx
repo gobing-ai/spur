@@ -4,8 +4,9 @@ import { useSearchParams } from 'react-router';
 import { Badge, Button, Input, Loading, Select } from '@/ui';
 import { formatDuration } from '../../lib/format';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
+import CoverageInfo, { PartialSourceLines, usePartialSources } from './CoverageInfo';
 import DecisionDetailDrawer from './DecisionDetailDrawer';
-import { DECISION_RETENTION_COPY, RetentionBadge, SegmentedToggle, timeRangeSince } from './ObservabilityFilters';
+import { SegmentedToggle, timeRangeSince } from './ObservabilityFilters';
 import { KpiCard } from './SummaryTab';
 import type { ObservabilityTabProps } from './tabs';
 
@@ -229,12 +230,17 @@ export default function DecisionsTab({ timeRange, onNavigate }: ObservabilityTab
     };
 
     const summary = data?.summary;
+    const partialDecisions = usePartialSources('decisions', timeRange);
 
     return (
         <div className="flex flex-col gap-4" data-testid="observability-decisions-tab">
             {/* Controls bar */}
             <div className="flex items-center justify-between flex-wrap gap-2">
                 <div className="flex items-center gap-2 flex-wrap">
+                    <CoverageInfo tab="decisions" partial={(partialDecisions?.length ?? 0) > 0}>
+                        <p>The newest 10,000 decisions are kept.</p>
+                        <PartialSourceLines partial={partialDecisions} />
+                    </CoverageInfo>
                     <SegmentedToggle
                         label="Outcome"
                         value={outcome}
@@ -274,7 +280,6 @@ export default function DecisionsTab({ timeRange, onNavigate }: ObservabilityTab
                         Refresh
                     </Button>
                 </div>
-                <RetentionBadge copy={DECISION_RETENTION_COPY} />
             </div>
 
             {/* KPI strip */}

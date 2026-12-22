@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import type { OperationalA2aOutcomeCounts, OperationalA2aSummary } from '@gobing-ai/spur-contracts';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { resetFetchForTesting, setFetchForTesting } from '../../../src/lib/rpc-client';
 import A2aTab, {
     A2A_OUTCOME_SERIES,
@@ -61,6 +61,7 @@ function summaryFixture(overrides: Partial<OperationalA2aSummary> = {}): Operati
                 operation: 'send',
                 outcome: 'success',
                 member: 'proj-coder',
+                reason: null,
                 total: 2,
                 avgDurationMs: 20,
                 p95DurationMs: 30,
@@ -72,6 +73,7 @@ function summaryFixture(overrides: Partial<OperationalA2aSummary> = {}): Operati
                 operation: 'subscribe',
                 outcome: 'cancelled',
                 member: null,
+                reason: null,
                 total: 1,
                 avgDurationMs: null,
                 p95DurationMs: null,
@@ -86,6 +88,8 @@ function summaryFixture(overrides: Partial<OperationalA2aSummary> = {}): Operati
                 'A2A request counts cover only directional a2a.request.completed rows; earlier a2a.message.received and a2a.task.cancelled rows are partial legacy coverage and are not request counts.',
             ],
         },
+        inbox: { queued: 1, claimed: 0, delivered: 4, failed: 2, total: 7 },
+        recordedSince: '2026-11-01T00:00:00.000Z',
         retention: {
             label: 'Retention: counts reflect retained system_events ledger rows only (default cap 10,000 rows per prefix)',
             notes: [
@@ -149,9 +153,11 @@ describe('A2aTab (1667 R3/R4)', () => {
         expect(view.getByTestId('a2a-outbound-p95').textContent).toContain('—');
         expect(view.getByTestId('a2a-outbound-unmeasured').textContent).toContain('2 unmeasured');
 
+        fireEvent.focus(view.getByTestId('observability-a2a-coverage-info'));
         expect(view.getByTestId('observability-a2a-coverage').textContent).toContain('a2a.request.completed');
+        fireEvent.focus(view.getByTestId('observability-a2a-coverage-info'));
         expect(view.getByTestId('observability-a2a-coverage').textContent).toContain('legacy coverage');
-        expect(view.getByTestId('observability-a2a-retention').textContent).toContain('retained system_events');
+        expect(view.getByTestId('observability-a2a-retention').textContent).toContain('retained');
         expect(view.getByTestId('observability-a2a-retention').textContent).toContain('excluded from average and p95');
         expect(view.getByTestId('observability-a2a-legacy').textContent).toContain('Legacy partial coverage');
         expect(view.getByTestId('a2a-legacy-message-received').textContent).toContain('a2a.message.received 2');
@@ -222,11 +228,14 @@ describe('A2aTab (1667 R3/R4)', () => {
             expect(view.getByTestId('observability-a2a-empty')).toBeTruthy();
         });
         expect(view.getByTestId('observability-a2a-empty').textContent).toContain('No A2A requests recorded');
+        fireEvent.focus(view.getByTestId('observability-a2a-coverage-info'));
         expect(view.getByTestId('observability-a2a-coverage').textContent).toContain('a2a.request.completed');
         expect(view.getByTestId('observability-a2a-retention').textContent).toContain('Retention:');
         expect(view.getByTestId('a2a-legacy-message-received').textContent).toContain('0');
         expect(view.queryByTestId('observability-a2a-inbound-chart')).toBeNull();
         expect(view.queryByTestId('observability-a2a-totals')).toBeNull();
+        expect(view.getByTestId('a2a-inbox-failed').textContent).toBe('2');
+        expect(view.getByTestId('a2a-inbox-total').textContent).toBe('7');
     });
 });
 

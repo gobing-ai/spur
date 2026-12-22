@@ -365,8 +365,19 @@ async function jsonOf(res: Response): Promise<unknown> {
     return (await res.json()) as unknown;
 }
 
-function envelopeResult(res: Response): Promise<unknown> {
-    return jsonOf(res).then((body) => (body as { result: unknown }).result);
+/** The JSON-RPC result, with a spec CallToolResult / ReadResourceResult unwrapped to its own payload. */
+async function envelopeResult(res: Response): Promise<unknown> {
+    const { result } = (await jsonOf(res)) as {
+        result?: {
+            content?: Array<{ text: string }>;
+            structuredContent?: unknown;
+            contents?: Array<{ mimeType: string; text: string }>;
+        };
+    };
+    const [resource] = result?.contents ?? [];
+    if (resource !== undefined) return resource.mimeType === 'application/json' ? JSON.parse(resource.text) : resource;
+    if (!Array.isArray(result?.content)) return result;
+    return result.structuredContent ?? JSON.parse(result.content[0]?.text ?? 'null');
 }
 
 interface ToolCallOutcome<T> {
@@ -392,10 +403,9 @@ async function callToolWith<T>(
         token: TOKEN,
         body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
     });
-    const body = (await jsonOf(res)) as { result: T };
     return {
         recorder,
-        result: body.result,
+        result: (await envelopeResult(res)) as T,
         status: res.status,
         failures: events.filter((event) => event.name === 'mcp.tool.failed'),
     };
@@ -537,11 +547,14 @@ describe('AC2 — tools delegate to @gobing-ai/spur-app', () => {
 
     test('server/discover advertises the built-in harness tools and the three spur:// resources', async () => {
         const { app } = harness();
-        const result = (await envelopeResult(await post(app, { token: TOKEN }))) as {
-            capabilities: { tools: { name: string }[]; resources: { uri: string }[] };
-        };
+        const discovered = (await envelopeResult(await post(app, { token: TOKEN }))) as { capabilities: unknown };
+        expect(discovered.capabilities).toEqual({ tools: {}, resources: {} });
+        const list = async (method: string) =>
+            envelopeResult(await post(app, { token: TOKEN, body: { jsonrpc: '2.0', id: 1, method } }));
+        const { tools } = (await list('tools/list')) as { tools: { name: string }[] };
+        const { resources } = (await list('resources/list')) as { resources: { uri: string }[] };
         // Order is the descriptor order, which is not the contract; the SET is.
-        expect([...result.capabilities.tools.map((tool) => tool.name)].sort()).toEqual(
+        expect([...tools.map((tool) => tool.name)].sort()).toEqual(
             [
                 'sp_task_show',
                 'sp_task_list',
@@ -595,7 +608,7 @@ describe('AC2 — tools delegate to @gobing-ai/spur-app', () => {
                 'sp_hub_status',
             ].sort(),
         );
-        expect(result.capabilities.resources.map((res) => res.uri)).toEqual([
+        expect(resources.map((res) => res.uri)).toEqual([
             'spur://tasks/{wbs}',
             'spur://features/{id}',
             'spur://context/{name}',
@@ -1675,7 +1688,7 @@ describe('1445 R4 — decision list, show, status and run', () => {
                 params: { name: 'sp_builder_show_branches', arguments: {} },
             },
         });
-        const result = ((await jsonOf(res)) as { result: { base: string; branches: Array<{ name: string }> } }).result;
+        const result = (await envelopeResult(res)) as { base: string; branches: Array<{ name: string }> };
         expect(result.base).toBe('main');
         expect(result.branches.map((branch) => branch.name)).toEqual(['main']);
         expect(readdirSync(tempDir).sort()).toEqual(before);
@@ -2062,7 +2075,7 @@ tools:
                 },
             });
             expect(callRes.status).toBe(200);
-            const body = (await callRes.json()) as { result: { stdout: string } };
+            const body = { result: (await envelopeResult(callRes)) as { stdout: string } };
             expect(body.result).toEqual({ stdout: 'ok-out' });
             expect(spawned).toHaveLength(1);
             expect(spawned[0]?.command).toBe('printf');
@@ -2139,7 +2152,7 @@ tools:
                 body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'zz_json_ok', arguments: {} } },
             });
             expect(okRes.status).toBe(200);
-            expect(((await okRes.json()) as { result: unknown }).result).toEqual({ ok: true, count: 2 });
+            expect(await envelopeResult(okRes)).toEqual({ ok: true, count: 2 });
 
             const failRes = await post(app, {
                 token: 'super-secret-value',
@@ -2184,7 +2197,7 @@ tools:
                 },
             });
             expect(envRes.status).toBe(200);
-            expect(((await envRes.json()) as { result: { stdout: string } }).result).toEqual({ stdout: '' });
+            expect(await envelopeResult(envRes)).toEqual({ stdout: '' });
         } finally {
             if (prevSecret === undefined) delete runtimeEnv.SPUR_TEST_MANIFEST_SECRET;
             else runtimeEnv.SPUR_TEST_MANIFEST_SECRET = prevSecret;

@@ -1,8 +1,15 @@
 import type { Readable } from 'node:stream';
 import type { Command } from '@commander-js/extra-typings';
-import { isGatewayAnswering, normalizeProjectPath, ProjectRegistry } from '@gobing-ai/spur-app';
+import {
+    createJsonlEventSink,
+    gatewayEventLogPath,
+    isGatewayAnswering,
+    normalizeProjectPath,
+    ProjectRegistry,
+} from '@gobing-ai/spur-app';
 import { buildConfigFromEnv, type SpurConfig } from '@gobing-ai/spur-config';
 import { isLocalHost, resolveProjectGatewayUrl } from '@gobing-ai/spur-config/loader';
+import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { bootFree } from '../boot-free-route';
 import { CLI_CONFIG } from '../config';
 import type { CliContext } from '../context';
@@ -81,7 +88,21 @@ export interface McpStdioBridgeOptions {
     input: Readable;
     /** Stdout is the JSON-RPC channel; errors go to `output.error` (stderr) only. */
     output: CommandOutput;
+    /** Told why the bridge gave up; awaited, because the process exits right after. */
+    onFailure?: BridgeFailureSink;
 }
+
+/** Stable reasons a bridge session ends without reaching the endpoint; never the URL or a token. */
+export type BridgeFailureReason = 'endpoint-unreachable' | 'launch-failed';
+type BridgeFailureSink = (reason: BridgeFailureReason) => Promise<void>;
+
+/** Only the agent that spawned the bridge sees its stderr, so the failure is also logged for the Board. */
+const logBridgeFailure: BridgeFailureSink = (reason) =>
+    createJsonlEventSink({ path: gatewayEventLogPath(), fs: createNodeFileSystem() })({
+        ts: new Date().toISOString(),
+        kind: 'mcp.bridge.failed',
+        reason,
+    });
 
 /**
  * Forward newline-delimited JSON-RPC from `input` to `POST url`. Returns 0 on clean EOF, 1 when
@@ -126,6 +147,7 @@ export async function runMcpStdioBridge(options: McpStdioBridgeOptions): Promise
                 });
             } catch (err) {
                 options.output.error(`spur mcp: cannot reach ${options.url}: ${errorMessage(err)}`);
+                await options.onFailure?.('endpoint-unreachable');
                 return 1;
             }
             const response = await res.text();
@@ -261,7 +283,11 @@ function bearerToken(
 export const MCP_COMMAND_NAME = 'mcp';
 
 /** Register `spur mcp [--cwd <path>] [--url <mcpUrl>]` (frozen names, task 1373 Design). */
-export function registerMcpCommand(program: Command, context: McpBridgeContext): void {
+export function registerMcpCommand(
+    program: Command,
+    context: McpBridgeContext,
+    onFailure: BridgeFailureSink = logBridgeFailure,
+): void {
     bootFree(program.command(MCP_COMMAND_NAME, { hidden: true }))
         .summary('bridge stdio MCP clients to the project MCP endpoint (stdio-to-HTTP transport shim)')
         .option(...SHARED_OPTIONS.cwdServe, context.cwd)
@@ -294,11 +320,13 @@ export function registerMcpCommand(program: Command, context: McpBridgeContext):
                     token,
                     input: process.stdin,
                     output: context.output,
+                    onFailure,
                 });
                 if (exit !== 0) context.setExitCode(exit);
             } catch (err) {
                 // stdout is the JSON-RPC channel — failures report on stderr only.
                 context.output.error(errorMessage(err));
+                await onFailure('launch-failed');
                 context.setExitCode(1);
             }
         });

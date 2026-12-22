@@ -29,13 +29,13 @@ describe('OBSERVABILITY_TABS', () => {
         // Task 1100 adds the decision-log Decisions tab.
         const ids = OBSERVABILITY_TABS.map((t) => t.id);
         // Task 1480 (D93) adds the External jobs tab over the recorded `job.await` records.
-        // Task 1666 (J95) adds the operational MCP tab after Summary; 1667 adds A2A; 1668 adds Workflow.
+        // Task 1666 (J95) adds the operational MCP tab after System Events; 1667 adds A2A; 1668 adds Workflow.
         expect(ids).toEqual([
             'summary',
+            'system-events',
             'mcp',
             'a2a',
             'workflow',
-            'system-events',
             'jobs',
             'trace',
             'routing',

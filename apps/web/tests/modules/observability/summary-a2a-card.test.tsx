@@ -59,6 +59,8 @@ function mcpResponse(): unknown {
         },
         buckets: [],
         tools: [],
+        recordedSince: '2026-11-01T00:00:00.000Z',
+        unattributedFailures: [],
         retention: { label: 'Retention: counts reflect retained system_events ledger rows only', notes: [] },
     };
 }
@@ -102,6 +104,8 @@ function a2aResponse(overrides: Partial<OperationalA2aSummary> = {}): Operationa
             label: 'Coverage: A2A request counts cover directional a2a.request.completed telemetry only',
             notes: [],
         },
+        inbox: { queued: 1, claimed: 0, delivered: 4, failed: 2, total: 7 },
+        recordedSince: '2026-11-01T00:00:00.000Z',
         retention: { label: 'Retention: counts reflect retained system_events ledger rows only', notes: [] },
         ...overrides,
     };

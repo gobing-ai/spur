@@ -196,6 +196,13 @@ export const SPUR_ENV_REGISTRY: readonly SpurEnvEntry[] = [
         secret: false,
     },
     {
+        key: 'gatewayEventLog',
+        name: 'SPUR_GATEWAY_EVENT_LOG',
+        category: 'config',
+        purpose: 'Override the gateway and MCP bridge event log path',
+        secret: false,
+    },
+    {
         key: 'corsOrigins',
         name: 'SPUR_CORS_ORIGINS',
         category: 'config',

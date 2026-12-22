@@ -70,6 +70,8 @@ function mcpResponse(overrides: Partial<OperationalMcpSummary> = {}): Operationa
             },
         ],
         tools: [],
+        recordedSince: '2026-11-01T00:00:00.000Z',
+        unattributedFailures: [],
         retention: {
             label: 'Retention: counts reflect retained system_events ledger rows only',
             notes: ['Rows without a measured duration are excluded from latency.'],

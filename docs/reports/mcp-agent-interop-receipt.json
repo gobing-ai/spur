@@ -1,6 +1,6 @@
 {
     "artifact": "mcp-agent-interop",
-    "generatedAt": "2026-12-14T23:33:49.806Z",
+    "generatedAt": "2026-12-22T19:51:01.574Z",
     "serverProtocolFloor": "2026-07-28",
     "completed": true,
     "globalConfigIntegrity": {
@@ -8,7 +8,7 @@
         "unchanged": true
     },
     "context": {
-        "port": 52642,
+        "port": 65215,
         "project": "(removed)"
     },
     "rows": [
@@ -140,8 +140,8 @@
         },
         {
             "agent": "codex",
-            "version": "codex-cli 0.171.0",
-            "observedAt": "2026-11-22T18:44:57.501Z",
+            "version": "codex-cli 0.179.0",
+            "observedAt": "2026-12-22T19:50:59.083Z",
             "transport": "http",
             "installed": true,
             "configMethod": "per-invocation TOML override; native app-server ephemeral thread catalog and tool-call APIs",
@@ -163,12 +163,12 @@
             "toolsSeen": null,
             "callOutcome": "not-attempted",
             "classification": "rejected-legacy-revision",
-            "errorExcerpt": "MCP startup failed: handshaking with MCP server failed: Send message error Transport [codex_rmcp_client::tool_list_changes::ToolListChanges<codex_rmcp_client::event_notification_transport::EventNotificationTransport<rmcp::transport::worker::WorkerTransport<rmcp::transport::streamable_http_client::StreamableHttpClientWorker<codex_rmcp_client::http_client_adapter::StreamableHttpClientAdapter>>>>] error: unexpected server response: HTTP 400: {\"error\":{\"code\":\"PROTOCOL_VERSION_UNSUPPORTED\",\"message\":\"legacy initialize handshake (protocolVersion 2025-06-18, no Mcp-Protocol-Version header); this ser\nponse: HTTP 400: {\"error\":{\"code\":\"PROTOCOL_VERSION_UNSUPPORTED\",\"message\":\"legacy initialize handshake (protocolVersion 2025-06-18, no Mcp-Protocol-Version header); this server accepts 2026-07-28 or newer — pre-2.0 clients connect through the stdio bridge (spur mcp)\"}}, when send initialize request"
+            "errorExcerpt": "MCP startup failed: handshaking with MCP server failed: Send message error Transport [codex_rmcp_client::tool_list_changes::ToolListChanges<codex_rmcp_client::rmcp_client::session_expiry_transport::SessionExpiryTransport<codex_rmcp_client::event_notification_transport::EventNotificationTransport<rmcp::transport::worker::WorkerTransport<rmcp::transport::streamable_http_client::StreamableHttpClientWorker<codex_rmcp_client::http_client_adapter::StreamableHttpClientAdapter>>>>>] error: Client error: unexpected server response: HTTP 400: {\"error\":{\"code\":\"PROTOCOL_VERSION_UNSUPPORTED\",\"message\":\"le\nponse: HTTP 400: {\"error\":{\"code\":\"PROTOCOL_VERSION_UNSUPPORTED\",\"message\":\"legacy initialize handshake (protocolVersion 2025-06-18, no Mcp-Protocol-Version header); this server accepts 2026-07-28 or newer — pre-2.0 clients connect through the stdio bridge (spur mcp)\"}}, when send initialize request"
         },
         {
             "agent": "codex",
-            "version": "codex-cli 0.171.0",
-            "observedAt": "2026-11-22T18:44:57.878Z",
+            "version": "codex-cli 0.179.0",
+            "observedAt": "2026-12-22T19:51:00.325Z",
             "transport": "stdio",
             "installed": true,
             "configMethod": "per-invocation TOML override; native app-server ephemeral thread catalog and tool-call APIs",
@@ -192,7 +192,7 @@
                     "status": 200,
                     "errorCode": null,
                     "toolName": null,
-                    "toolCount": 10,
+                    "toolCount": 45,
                     "responseOk": true
                 },
                 {
@@ -227,10 +227,10 @@
                 }
             ],
             "requestCount": 5,
-            "toolsSeen": 10,
+            "toolsSeen": 45,
             "callOutcome": "pass",
             "classification": "pass",
-            "errorExcerpt": "Codex app-server listed 10 tools and called sp_task_list"
+            "errorExcerpt": "Codex app-server listed 45 tools and called sp_task_list"
         },
         {
             "agent": "gemini",

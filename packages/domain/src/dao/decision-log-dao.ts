@@ -244,6 +244,21 @@ export class DecisionLogDao {
         }
     }
 
+    /** Kept rows and the oldest kept start time, so a caller can tell whether trimming has bitten. */
+    async retained(): Promise<{ count: number; oldestAt: string | number | null }> {
+        try {
+            const row = await this.adapter.queryFirst<{ count: number; oldestAt: string | number | null }>(
+                'SELECT COUNT(*) AS count, MIN(started_at) AS oldestAt FROM decision_logs',
+            );
+            return row ?? { count: 0, oldestAt: null };
+        } catch (error) {
+            if (error instanceof Error && error.message.includes('no such table: decision_logs')) {
+                return { count: 0, oldestAt: null };
+            }
+            throw error;
+        }
+    }
+
     /** Newest-first summary page ({@link DecisionLogSummaryRow} omits input/question/phases). */
     async list(spec: DecisionLogQuery = {}): Promise<DecisionLogListResult> {
         const { clauses, params } = buildWhere(spec);

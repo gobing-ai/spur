@@ -9,6 +9,7 @@ import {
     type StackedColumnBucket,
     StackedColumnsChart,
 } from '../history/charts';
+import CoverageInfo, { RecordedSince } from './CoverageInfo';
 import { timeRangeSince } from './ObservabilityFilters';
 import type { ObservabilityTabProps } from './tabs';
 
@@ -133,48 +134,37 @@ export default function WorkflowTab(props: ObservabilityTabProps) {
         );
     }
 
-    const { totals, workflows, recentRuns, coverage, retention } = data;
+    const { totals, workflows, recentRuns, recordedSince, coverage, retention } = data;
 
     return (
         <div className="flex flex-col gap-6" data-testid="observability-workflow-tab" data-workflow-tab>
             <div className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                        <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
-                            Workflow Runs
-                        </h3>
+                        <div className="flex items-center gap-1">
+                            <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
+                                Workflow Runs
+                            </h3>
+                            <CoverageInfo tab="workflow">
+                                <RecordedSince since={recordedSince} />
+                                <div data-testid="observability-workflow-retention">
+                                    <p>{retention.label}</p>
+                                    {retention.notes.map((note) => (
+                                        <p key={note}>{note}</p>
+                                    ))}
+                                </div>
+                                <div data-testid="observability-workflow-coverage">
+                                    <p>{coverage.label}</p>
+                                    {coverage.notes.map((note) => (
+                                        <p key={note}>{note}</p>
+                                    ))}
+                                </div>
+                            </CoverageInfo>
+                        </div>
                         <p className="text-xs text-base-content/60 mt-0.5">
                             Unique durable workflow runs in the selected window, stacked by outcome
                         </p>
                     </div>
-                    <div
-                        className="flex flex-col gap-1 text-xs text-base-content/70"
-                        data-testid="observability-workflow-retention"
-                    >
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-base-content/15 bg-base-100 whitespace-nowrap">
-                            <span aria-hidden="true">ℹ️</span>
-                            <span>{retention.label}</span>
-                        </span>
-                        {retention.notes.map((note) => (
-                            <span key={note} className="text-[11px] text-base-content/50 font-mono">
-                                {note}
-                            </span>
-                        ))}
-                    </div>
-                </div>
-                <div
-                    className="flex flex-col gap-1 text-xs text-base-content/70"
-                    data-testid="observability-workflow-coverage"
-                >
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-base-content/15 bg-base-100 whitespace-nowrap w-fit">
-                        <span aria-hidden="true">⚠️</span>
-                        <span>{coverage.label}</span>
-                    </span>
-                    {coverage.notes.map((note) => (
-                        <span key={note} className="text-[11px] text-base-content/50 font-mono">
-                            {note}
-                        </span>
-                    ))}
                 </div>
             </div>
 

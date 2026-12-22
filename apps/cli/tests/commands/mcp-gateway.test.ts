@@ -165,7 +165,11 @@ test('the installed stdio entry initializes and calls tools through a CLI-starte
             },
             body: call,
         });
-        expect(await upstreamCall.json()).toEqual({ jsonrpc: '2.0', id: 3, result: [{ arguments: {} }] });
+        expect(await upstreamCall.json()).toEqual({
+            jsonrpc: '2.0',
+            id: 3,
+            result: { resultType: 'complete', content: [{ type: 'text', text: '[{"arguments":{}}]' }] },
+        });
 
         const bridge = Bun.spawn(['bun', entry, 'mcp', '--gateway'], {
             cwd,
@@ -209,9 +213,15 @@ test('the installed stdio entry initializes and calls tools through a CLI-starte
         expect(replies.map(({ id }) => id)).toEqual([1, 2, 3, 4, 5]);
         expect(replies[0]?.result).toMatchObject({ protocolVersion: '2025-11-25', capabilities: { tools: {} } });
         expect(replies[1]).toEqual(catalog);
-        expect(replies[2]?.result).toEqual({ content: [{ type: 'text', text: '[{"arguments":{}}]' }] });
+        expect(replies[2]?.result).toEqual({
+            resultType: 'complete',
+            content: [{ type: 'text', text: '[{"arguments":{}}]' }],
+        });
         expect(replies[3]?.result).toEqual({});
-        expect(replies[4]?.result).toEqual({ content: [{ type: 'text', text: 'already wrapped' }] });
+        expect(replies[4]?.result).toEqual({
+            resultType: 'complete',
+            content: [{ type: 'text', text: 'already wrapped' }],
+        });
         expect(requests).toEqual(Array(3).fill('Bearer mcp-secret'));
     } finally {
         gateway.kill();

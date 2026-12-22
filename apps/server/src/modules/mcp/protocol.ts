@@ -17,6 +17,8 @@
  * (R3 / AC1; policy in ADR-152 as amended by B93 1431).
  */
 
+import serverPackage from '../../../package.json';
+
 /** Oldest protocol version this adapter accepts; `YYYY-MM-DD` versions compare lexicographically. */
 export const MIN_MCP_PROTOCOL_VERSION = '2026-07-28';
 
@@ -72,7 +74,7 @@ export interface McpRequestMeta {
     method: string;
     /** Delivering hop from `X-Spur-Mcp-Via`; absent or invalid is `direct`. */
     via: 'direct' | 'gateway' | 'stdio';
-    /** Verified scoped caller ID, or sanitized legacy `X-Spur-Actor`, or null. */
+    /** Verified scoped caller ID, else sanitized `X-Spur-Actor`, else the `_meta` client name, else null. */
     actor: string | null;
     /** 1656 R2: the verified principal from the mount's bearer guard (never a request header). */
     principal?: McpRequestPrincipal | null;
@@ -106,13 +108,22 @@ export function forbiddenScopeError(message: string): McpProtocolError {
 /** Bound charset for `X-Spur-Actor`: it reaches a ledger row, so control characters never pass. */
 const ACTOR_SHAPE = /^[A-Za-z0-9._:@-]{1,64}$/;
 
-function requestMeta(req: Request, method: string, options: McpHandlerOptions = {}): McpRequestMeta {
+/** `_meta` key a stateless client identifies itself under (2026-07-28 replaces `initialize.clientInfo`). */
+const CLIENT_INFO_META = 'io.modelcontextprotocol/clientInfo';
+
+function clientInfoName(params: Record<string, unknown>): string {
+    const meta = params._meta;
+    const info = isRecord(meta) ? meta[CLIENT_INFO_META] : undefined;
+    return isRecord(info) && typeof info.name === 'string' ? info.name.trim() : '';
+}
+
+function requestMeta(req: Request, call: McpCall, options: McpHandlerOptions = {}): McpRequestMeta {
     const via = req.headers.get('X-Spur-Mcp-Via')?.trim() ?? '';
     const principal = options.principal;
     const scoped = principal != null && principal.legacyOperator !== true && principal.anonymous !== true;
-    const actor = scoped ? principal.callerId : (req.headers.get('X-Spur-Actor')?.trim() ?? '');
+    const actor = scoped ? principal.callerId : req.headers.get('X-Spur-Actor')?.trim() || clientInfoName(call.params);
     return {
-        method,
+        method: call.method,
         via: via === 'gateway' || via === 'stdio' ? via : 'direct',
         actor: ACTOR_SHAPE.test(actor) ? actor : null,
         ...(options.principal !== undefined ? { principal: options.principal } : {}),
@@ -126,13 +137,13 @@ function requestMeta(req: Request, method: string, options: McpHandlerOptions = 
  * implementation; a registry rejection becomes an INTERNAL_ERROR response, not a crash.
  */
 export interface McpHandlerRegistry {
-    /** Tools advertised by `server/discover` and listed by `tools/list`. */
+    /** Tools listed by `tools/list`. */
     listTools(meta?: McpRequestMeta): Promise<McpToolDescriptor[]>;
-    /** Execute one named tool; the value is serialized as the call result verbatim. */
+    /** Execute one named tool; the adapter wraps the value as a `CallToolResult`. */
     callTool(name: string, args: Record<string, unknown>, meta?: McpRequestMeta): Promise<unknown>;
-    /** Resources advertised by `server/discover` and listed by `resources/list`. */
+    /** Resources listed by `resources/list`. */
     listResources(meta?: McpRequestMeta): Promise<McpResourceDescriptor[]>;
-    /** Read one resource body by URI; the value is serialized as the read result verbatim. */
+    /** Read one resource body by URI; the adapter wraps the value as a `ReadResourceResult`. */
     readResource(uri: string, meta?: McpRequestMeta): Promise<unknown>;
     /** Resolved project namespace for tools exposed by this server, or `null` when none applies. */
     namespace(): string | null;
@@ -224,7 +235,7 @@ async function missingVersionDetail(req: Request): Promise<string> {
  * and every refusal is actionable (floor + bridge). `method` lets a header-less legacy `initialize`
  * be named as such instead of reading as a bare missing header.
  */
-async function validateVersion(req: Request): Promise<string> {
+async function validateVersion(req: Request): Promise<void> {
     const version = req.headers.get('Mcp-Protocol-Version')?.trim() ?? '';
     if (version === '') {
         throw versionError(await missingVersionDetail(req));
@@ -235,7 +246,6 @@ async function validateVersion(req: Request): Promise<string> {
     if (version < MIN_MCP_PROTOCOL_VERSION) {
         throw versionError(`protocol version ${version} is below the supported minimum`);
     }
-    return version;
 }
 
 /** Read the body and resolve method/params. The header form and the JSON-RPC form share one shape. */
@@ -271,33 +281,69 @@ async function parseCall(req: Request): Promise<McpCall> {
     };
 }
 
+/** `CacheableResult` fields. Catalogs and reads depend on live state and caller scope: never shared, never cached. */
+const UNCACHED = { resultType: 'complete', ttlMs: 0, cacheScope: 'private' } as const;
+
+/** An upstream already wrapped this value (its blocks are typed); the gateway must not wrap it twice. */
+function isCallToolResult(value: unknown): value is Record<string, unknown> {
+    return (
+        isRecord(value) &&
+        Array.isArray(value.content) &&
+        value.content.length > 0 &&
+        value.content.every((block) => isRecord(block) && typeof block.type === 'string')
+    );
+}
+
+/** `undefined` serializes as `null`: a dropped `result` key reads as a missing answer upstream. */
+function asText(value: unknown): string {
+    return typeof value === 'string' ? value : JSON.stringify(value ?? null);
+}
+
+/** Wrap a registry value as a spec `CallToolResult`; only an object is legal structured content before 2026-07-28. */
+function callToolResult(value: unknown): Record<string, unknown> {
+    if (isCallToolResult(value)) return { resultType: 'complete', ...value };
+    return {
+        resultType: 'complete',
+        content: [{ type: 'text', text: asText(value) }],
+        ...(isRecord(value) ? { structuredContent: value } : {}),
+    };
+}
+
+/** Wrap a registry value as a spec `ReadResourceResult`; a value with its own `text` keeps its media type. */
+function readResourceResult(uri: string, value: unknown): Record<string, unknown> {
+    const contents =
+        isRecord(value) && value.uri === uri && typeof value.text === 'string'
+            ? { uri, ...(typeof value.mimeType === 'string' ? { mimeType: value.mimeType } : {}), text: value.text }
+            : { uri, mimeType: 'application/json', text: asText(value) };
+    return { ...UNCACHED, contents: [contents] };
+}
+
 /** Route one parsed call to the registry. Unknown methods are METHOD_NOT_FOUND, never guessed. */
 async function dispatch(
     registry: McpHandlerRegistry,
     call: McpCall,
     req: Request,
-    version: string,
     meta: McpRequestMeta,
 ): Promise<unknown> {
     switch (call.method) {
         case 'server/discover': {
-            const tools = await registry.listTools(meta);
-            const resources = await registry.listResources(meta);
+            // Listed for the scope check and the discovery event; the descriptors belong to the list methods.
+            await registry.listTools(meta);
+            await registry.listResources(meta);
             const ns = registry.namespace();
             const extras = await registry.discoverExtras?.();
             return {
-                protocolVersion: version,
+                ...UNCACHED,
+                supportedVersions: [MIN_MCP_PROTOCOL_VERSION],
+                capabilities: { tools: {}, resources: {} },
+                _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'spur', version: serverPackage.version } },
                 ...(ns !== null ? { namespace: ns } : {}),
-                capabilities: {
-                    tools,
-                    resources,
-                },
                 // Additive: only a registry that advertises routing (the gateway) supplies these.
                 ...(extras !== undefined ? { projects: extras.projects, diagnostics: extras.diagnostics } : {}),
             };
         }
         case 'tools/list':
-            return { tools: await registry.listTools(meta) };
+            return { ...UNCACHED, tools: await registry.listTools(meta) };
         case 'tools/call': {
             const name = req.headers.get('Mcp-Name')?.trim() || stringParam(call.params, 'name');
             if (name === undefined) {
@@ -308,10 +354,14 @@ async function dispatch(
                     'tools/call needs a tool name: the Mcp-Name header or params.name',
                 );
             }
-            return registry.callTool(name, isRecord(call.params.arguments) ? call.params.arguments : {}, meta);
+            return callToolResult(
+                await registry.callTool(name, isRecord(call.params.arguments) ? call.params.arguments : {}, meta),
+            );
         }
         case 'resources/list':
-            return { resources: await registry.listResources(meta) };
+            return { ...UNCACHED, resources: await registry.listResources(meta) };
+        case 'resources/templates/list':
+            return { ...UNCACHED, resourceTemplates: [] };
         case 'resources/read': {
             const uri = req.headers.get('Mcp-Name')?.trim() || stringParam(call.params, 'uri');
             if (uri === undefined) {
@@ -322,14 +372,14 @@ async function dispatch(
                     'resources/read needs a resource URI: the Mcp-Name header or params.uri',
                 );
             }
-            return registry.readResource(uri, meta);
+            return readResourceResult(uri, await registry.readResource(uri, meta));
         }
         default:
             throw fail(
                 404,
                 'METHOD_NOT_FOUND',
                 -32601,
-                `method "${call.method}" is not supported; supported stateless methods: server/discover, tools/list, tools/call, resources/list, resources/read`,
+                `method "${call.method}" is not supported; supported stateless methods: server/discover, tools/list, tools/call, resources/list, resources/templates/list, resources/read`,
             );
     }
 }
@@ -360,7 +410,8 @@ function errorResponse(
                   error: { code: error.rpcCode, message: error.message, ...classification },
               }
             : { error: { code: error.code, message: error.message, ...classification } };
-    return jsonResponse(payload, error.status, headers);
+    // The gateway logs why a request was rejected; JSON-RPC bodies carry only a shared numeric code.
+    return jsonResponse(payload, error.status, { 'X-Spur-Mcp-Error': error.code.toLowerCase(), ...headers });
 }
 
 /** The client asked for the request-scoped SSE encoding. */
@@ -422,9 +473,9 @@ export async function handleMcpHttpRequest(
     }
     let call: McpCall | undefined;
     try {
-        const version = await validateVersion(req);
+        await validateVersion(req);
         call = await parseCall(req);
-        const payload = await dispatch(registry, call, req, version, requestMeta(req, call.method, options));
+        const payload = await dispatch(registry, call, req, requestMeta(req, call, options));
         // A JSON-RPC request gets the JSON-RPC result envelope; a header-form request gets the bare value.
         const body = call.envelope ? { jsonrpc: '2.0', id: call.id ?? null, result: payload } : payload;
         return wantsSse(req) ? sseResponse(body) : jsonResponse(body, 200);

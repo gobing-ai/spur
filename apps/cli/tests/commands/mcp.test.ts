@@ -229,6 +229,7 @@ describe('runMcpStdioBridge (task 1373 R1/R2)', () => {
 
     test('reports an unreachable upstream on stderr and exits 1', async () => {
         const dead = mockMcpUpstream(() => ({ status: 200, body: '{}' }));
+        const failures: string[] = [];
         dead.stop(); // port is now closed — connection refused
         const { output, stdout, stderr } = captureOutput();
 
@@ -237,8 +238,10 @@ describe('runMcpStdioBridge (task 1373 R1/R2)', () => {
             token: null,
             input: Readable.from(['{}\n']),
             output,
+            onFailure: async (reason) => void failures.push(reason),
         });
 
+        expect(failures).toEqual(['endpoint-unreachable']);
         expect(exit).toBe(1);
         expect(stdout).toEqual([]);
         expect(stderr[0]).toContain('cannot reach');
@@ -325,12 +328,14 @@ describe('registerMcpCommand wiring (task 1373 R2)', () => {
                 return chain;
             },
         };
-        registerMcpCommand({ command: () => chain } as never, context);
+        const failures: string[] = [];
+        registerMcpCommand({ command: () => chain } as never, context, async (reason) => void failures.push(reason));
         if (!action) throw new Error('mcp action not registered');
 
         await action({ cwd: tempDir });
 
         expect(exits).toEqual([1]);
+        expect(failures).toEqual(['launch-failed']);
         expect(stderr[0]).toContain('SPUR_TEST_TOKEN');
         expect(stdout).toEqual([]);
         rmSync(tempDir, { recursive: true, force: true });

@@ -1799,6 +1799,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             ['durationMs', 'Duration (ms)'],
             ['member', 'Member'],
             ['statusCode', 'Status code'],
+            ['reason', 'Reason'],
         ),
         summary: ({ data }) => {
             const direction = s(data, 'direction');

@@ -107,10 +107,13 @@ terminalStates: [done]
                 }),
             );
             expect(response.status).toBe(200);
-            const body = (await response.json()) as { id: number; result: { runId: string; status: string } };
+            const body = (await response.json()) as {
+                id: number;
+                result: { structuredContent: { runId: string; status: string } };
+            };
             expect(body.id).toBe(id);
-            expect(body.result.runId).toBe(runId);
-            return body.result;
+            expect(body.result.structuredContent.runId).toBe(runId);
+            return body.result.structuredContent;
         };
         try {
             expect((await server.workflowService().run(file, { runId, vars: { executor: 'host' } })).status).toBe(

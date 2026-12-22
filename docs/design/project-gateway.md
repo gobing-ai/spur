@@ -117,7 +117,7 @@ every request — no cache, and **listing never starts a project**.
 | Aspect | Contract |
 | --- | --- |
 | `tools/list` | the `sp_*` built-ins exactly once, each input schema extended with a required `project` selector. Workflow tools use the same inventory and argument schemas as the project endpoint. |
-| Resolution | a built-in routes by its `project` argument (stripped before forwarding); a workflow tool routes by the namespace that owns it |
+| Resolution | a built-in routes by its `project` argument, a registered name, prefix or project path (absolute or `~`), stripped before forwarding; a workflow tool routes by the namespace that owns it |
 | Upstream call | the gateway starts the project through the shared `ensureUpstream` (de-duplicated) and POSTs `tools/call` to the project's loopback `/mcp` route with the project's bearer token, `MIN_MCP_PROTOCOL_VERSION`, `X-Spur-Mcp-Via: gateway` and the sanitized inbound `X-Spur-Actor` (1446 R3) — the upstream ledger then records `via: gateway` and the caller. It uses the same loopback family selection as the proxy and returns the upstream `result` unchanged. |
 | Namespace collision | a namespace claimed by 2+ local projects is reported in discover `diagnostics` (`namespace-collision`), its tools are withheld from `tools/list`, and a call to one is refused naming both projects |
 | Refusals | unknown or ambiguous `project`, missing project token, and upstream HTTP errors produce a tool error. JSON-RPC refusals preserve the project's error details and redact its token. |
@@ -131,6 +131,13 @@ a restart resets them, and durable history stays in each project's ledger. A ref
 `upstream-start-failed`, `upstream-unauthorized`, `upstream-refused`, `upstream-error`,
 `upstream-no-result`), never the error text: the text quotes the `project` selector, and an event
 must not carry an argument value.
+
+**Durable failures (task 1681).** Once a project is resolved, a call that fails before reaching its
+server is also written to that project's ledger as `mcp.tool.failed`, so the MCP tab counts it. A
+failure with no project stays in the gateway log only: an unresolved `mcp.call.failed`,
+`mcp.request.rejected`, or `mcp.bridge.failed`. `GET /api/observability/mcp` returns those as
+`unattributedFailures`, machine-wide and outside the project totals. The log rotates, so they are
+recent evidence, not full history.
 
 The gateway forwards the one `server.mcp` token it also checks at its root, and project servers
 started by the gateway inherit those settings. See the
@@ -244,6 +251,11 @@ the stat→rotate→append chain cannot starve rotation.
 | `guard.host` | 421 host-guard refusal, before any upstream contact | `path`, `status` |
 | `guard.csrf` | 403 cross-origin refusal, before any upstream contact | `path`, `status` |
 | `mcp.call.failed` | root `/mcp` `tools/call` refused: missing/unknown/ambiguous `project`, namespace collision, unknown tool, missing gateway token, project start failure, unreachable project, 401, JSON-RPC refusal, or an answer with no `result` | `name` (the tool), `prefix` (the project, once resolved), `reason` (code) |
+| `mcp.request.rejected` | root `/mcp` POST refused before any tool ran (auth, protocol revision, unknown method) | `status`, `reason` (code) |
+| `mcp.bridge.failed` | `spur mcp` could not start or reach its upstream | `reason` (code) |
+
+The log path can be overridden with `SPUR_GATEWAY_EVENT_LOG`; the test preload uses it to keep test
+failures out of the real log.
 
 Every event carries `ts` (ISO-8601). Request data is limited to the URL **pathname** — the event
 log never records request headers, query strings or bodies, so credentials and secrets cannot

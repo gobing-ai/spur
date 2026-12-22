@@ -305,7 +305,9 @@ Failure modes:
 One cataloged metadata-only event, `a2a.request.completed`, records directional A2A traffic:
 `direction` (`inbound`/`outbound`), normalized `operation` (`card`/`send`/`get`/`cancel`/`subscribe` —
 never a path), `outcome` (`success`/`failed`/`refused`/`cancelled`/`unknown`), nonnegative
-`durationMs`, optional safe peer `member` label and optional `statusCode`. Bodies, bearer/token
+`durationMs`, optional safe peer `member` label, optional `statusCode` and, on a failure without a
+status, `reason` (`credential`/`unreachable`/`timeout`/`invalid_response`, task 1681). A member with
+no address fails before measurement and records no request. Bodies, bearer/token
 values, raw URLs and raw paths never enter the payload; existing `a2a.message.received` /
 `a2a.task.cancelled` stay unchanged and are not request counts.
 

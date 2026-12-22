@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import {
     createGatewayHandler,
     type GatewayEvent,
+    type GatewayMcpCallFailure,
     type McpGatewayRegistry,
     type McpGatewayTool,
 } from '../../src/services/project-gateway';
@@ -128,6 +129,22 @@ describe('gateway MCP registry (task 1383)', () => {
             expect(schema.required).toEqual(['project', 'wbs']);
             expect(schema.properties.project).toBeDefined();
             expect(tools.map((tool) => tool.name)).toContain('alphaspace_deploy');
+        } finally {
+            h.dispose();
+        }
+    });
+
+    it('accepts the registered project path, with or without a trailing slash', async () => {
+        const alpha = project('alpha');
+        const h = await captured([alpha]);
+        try {
+            await h.registry.callTool('sp_task_show', { project: alpha, wbs: '1' });
+            await h.registry.callTool('sp_task_show', { project: `${alpha}/`, wbs: '1' });
+            expect(h.calls).toHaveLength(2);
+            expect(h.calls[0]?.body).toMatchObject({ params: { arguments: { wbs: '1' } } });
+            await expect(h.registry.callTool('sp_task_show', { project: `${alpha}-other`, wbs: '1' })).rejects.toThrow(
+                /unknown project/,
+            );
         } finally {
             h.dispose();
         }
@@ -402,6 +419,7 @@ describe('1446 — gateway per-tool telemetry', () => {
      * being told the call was direct instead of gateway.
      */
     interface Deployed {
+        failures: GatewayMcpCallFailure[];
         handler: (req: Request) => Promise<Response>;
         registry: McpGatewayRegistry;
         headers: Array<Record<string, string>>;
@@ -410,6 +428,7 @@ describe('1446 — gateway per-tool telemetry', () => {
 
     async function deploy(paths: { alpha: string; beta: string }): Promise<Deployed> {
         const events: GatewayEvent[] = [];
+        const failures: GatewayMcpCallFailure[] = [];
         const headers: Array<Record<string, string>> = [];
         const holder: { registry?: McpGatewayRegistry } = {};
         const names = (path: string): string => path.split('-').slice(-2).join('-');
@@ -428,6 +447,7 @@ describe('1446 — gateway per-tool telemetry', () => {
             projectMcpToken: () => TOKEN,
             mcpProtocolVersion: '2026-08-01',
             onEvent: (event) => events.push(event),
+            onMcpCallFailed: (failure) => failures.push(failure),
             fetchUpstream: (async (_url: string, init: RequestInit) => {
                 headers.push(init.headers as Record<string, string>);
                 return Response.json({ jsonrpc: '2.0', result: { ok: true } });
@@ -439,7 +459,7 @@ describe('1446 — gateway per-tool telemetry', () => {
         });
         await handler(new Request('http://localhost/mcp', { method: 'POST', body: '{}' }));
         if (holder.registry === undefined) throw new Error('registry not captured');
-        return { handler, registry: holder.registry, headers, events };
+        return { handler, registry: holder.registry, headers, events, failures };
     }
 
     it('counts every routed tools/call, including refusals made before any upstream', async () => {
@@ -471,6 +491,16 @@ describe('1446 — gateway per-tool telemetry', () => {
             expect(counted.calls).toBe(3);
             expect(counted.failures).toBe(2);
             expect(Number.isNaN(Date.parse(counted.lastCall ?? ''))).toBe(false);
+
+            // Only the failure that resolved to a project is that project's to record.
+            expect(deployed.failures).toHaveLength(1);
+            expect(deployed.failures[0]).toMatchObject({
+                entry: { path: beta },
+                tool: 'sp_task_show',
+                argKeys: ['wbs'],
+                reason: 'upstream-start-failed',
+                actor: null,
+            });
 
             // One event per refusal, and neither quotes the selector, a header or an argument value.
             const refusals = deployed.events.filter((event) => event.kind === 'mcp.call.failed');

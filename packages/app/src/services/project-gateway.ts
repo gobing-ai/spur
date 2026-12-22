@@ -20,7 +20,7 @@ import {
     type GatewayIndexRouting,
     renderGatewayIndex,
 } from './project-gateway-html';
-import { isPortLive } from './project-process';
+import { isPortLive, normalizeProjectPath } from './project-process';
 
 /**
  * The one-port project gateway's request handler (feature K4, ADR-151 §4).
@@ -51,6 +51,11 @@ export interface GatewayDeps {
     edge?: GatewayEdgeOptions;
     /** Structured event sink (the CLI composes a JSONL log); omission disables event logging. */
     onEvent?: (event: GatewayEvent) => void;
+    /**
+     * One MCP call that failed before its resolved project could record it. The project's own ledger
+     * is the only place its Board looks, so the CLI composes a best-effort writer here.
+     */
+    onMcpCallFailed?: (failure: GatewayMcpCallFailure) => void;
     /**
      * Gateway-hosted MCP handler for the root `/mcp` route (task 1382). Injected by `apps/server` so
      * this layer stays transport-free; omitted means `/mcp` is a 404, never a proxy attempt. The
@@ -114,6 +119,19 @@ export interface McpGatewayRegistry {
     discoverExtras(): Promise<{ projects: unknown[]; diagnostics: unknown[] }>;
 }
 
+/** What {@link GatewayDeps.onMcpCallFailed} receives; argument values never travel, only their names. */
+export interface GatewayMcpCallFailure {
+    entry: ProjectEntry;
+    tool: string;
+    argKeys: string[];
+    /** The same stable code `mcp.call.failed` carries. */
+    reason: string;
+    message: string;
+    durationMs: number;
+    /** Shape-checked `X-Spur-Actor`, or `null`. */
+    actor: string | null;
+}
+
 /** Structured gateway event kinds (feature K42, task 1384 R1; `upstream.warm`: task 1615). */
 export type GatewayEventKind =
     | 'upstream.ensure'
@@ -124,7 +142,9 @@ export type GatewayEventKind =
     | 'guard.host'
     | 'guard.csrf'
     | 'guard.exposure'
-    | 'mcp.call.failed';
+    | 'mcp.call.failed'
+    | 'mcp.request.rejected'
+    | 'mcp.bridge.failed';
 
 /**
  * One gateway occurrence handed to `GatewayDeps.onEvent`.
@@ -1133,6 +1153,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
             message: string,
             readonly reason: string,
             readonly prefix?: string,
+            readonly entry?: ProjectEntry,
         ) {
             super(message);
             this.name = 'McpCallRefusal';
@@ -1140,9 +1161,12 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
     }
 
     /** A tool error names the cause and the remedy; it never carries a token value (task 1383 R5). */
-    function toolError(message: string, reason: string, prefix?: string): Error {
-        return new McpCallRefusal(message, reason, prefix);
+    function toolError(message: string, reason: string, prefix?: string, entry?: ProjectEntry): Error {
+        return new McpCallRefusal(message, reason, prefix, entry);
     }
+
+    /** The project answered these itself, so its dispatcher already wrote the ledger row. */
+    const PROJECT_RECORDED_REASONS = new Set(['upstream-refused', 'upstream-no-result']);
 
     /** `X-Spur-Actor`'s bound charset, re-checked here before it becomes an upstream header (1446 R3). */
     const ACTOR_SHAPE = /^[A-Za-z0-9._:@-]{1,64}$/;
@@ -1206,8 +1230,13 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                     'missing-project',
                 );
             }
+            // Agents know their cwd, not the registered name, so a filesystem path selects too.
+            const requestedPath = /^[/~]/.test(requested) ? normalizeProjectPath(requested) : null;
             const matches = routes.filter(
-                (route) => route.entry.name === requested || route.prefix === `/${requested.replace(/^\//, '')}`,
+                (route) =>
+                    route.entry.name === requested ||
+                    route.prefix === `/${requested.replace(/^\//, '')}` ||
+                    (requestedPath !== null && normalizeProjectPath(route.entry.path) === requestedPath),
             );
             if (matches.length === 0) {
                 const known = routes.map((route) => route.entry.name).join(', ') || '(none registered)';
@@ -1253,7 +1282,12 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         // Task 1656 R1: a lazily started project is validated before any warm or forward.
         const exposure = await forwardingRefusal(route.entry, 'mcp');
         if (exposure !== null)
-            throw toolError(await exposure.text().then((text) => text.trim()), 'unsafe-exposure', route.prefix);
+            throw toolError(
+                await exposure.text().then((text) => text.trim()),
+                'unsafe-exposure',
+                route.prefix,
+                route.entry,
+            );
 
         // Task 1656 R2: a scoped caller's own bearer travels to the upstream for revalidation;
         // the legacy operator token rewrite applies only to the verified legacy operator and the
@@ -1269,6 +1303,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                 `cannot call project "${route.entry.name}" as caller "${meta?.principal?.callerId ?? ''}": the request carries no bearer to revalidate upstream`,
                 'missing-caller-credential',
                 route.prefix,
+                route.entry,
             );
         }
         const token = deps.projectMcpToken?.();
@@ -1277,6 +1312,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                 `cannot call project "${route.entry.name}": the gateway has no project MCP token; set the variable named by server.mcp.authEnv for this project`,
                 'missing-token',
                 route.prefix,
+                route.entry,
             );
         }
 
@@ -1289,6 +1325,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                 `could not start project "${route.entry.name}" for tool "${name}": ${message}`,
                 'upstream-start-failed',
                 route.prefix,
+                route.entry,
             );
         }
 
@@ -1328,6 +1365,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                 `project "${route.entry.name}" is unreachable for tool "${name}": ${message}`,
                 'upstream-unreachable',
                 route.prefix,
+                route.entry,
             );
         }
 
@@ -1336,6 +1374,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                 `project "${route.entry.name}" refused the gateway's MCP token (401); point the gateway at this project's token variable (server.mcp.authEnv)`,
                 'upstream-unauthorized',
                 route.prefix,
+                route.entry,
             );
         }
         const body = (await response.json().catch(() => null)) as {
@@ -1351,6 +1390,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                 }`,
                 'upstream-refused',
                 route.prefix,
+                route.entry,
             );
         }
         if (!response.ok) {
@@ -1358,6 +1398,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                 `project "${route.entry.name}" failed to answer tool "${name}" (${response.status}); check its serve log`,
                 'upstream-error',
                 route.prefix,
+                route.entry,
             );
         }
         if (body === null || !Object.hasOwn(body, 'result')) {
@@ -1365,6 +1406,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                 `project "${route.entry.name}" returned no result for tool "${name}"`,
                 'upstream-no-result',
                 route.prefix,
+                route.entry,
             );
         }
         // The upstream result travels unchanged (R3): the gateway never reshapes a project's answer.
@@ -1393,7 +1435,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                                 project: {
                                     type: 'string',
                                     description:
-                                        'Registered project name or gateway prefix that should execute this tool',
+                                        'Registered project name, gateway prefix, or absolute project path that should execute this tool',
                                 },
                                 ...(schema.properties ?? {}),
                             },
@@ -1416,6 +1458,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
             counted.calls += 1;
             counted.lastCall = Date.now();
             toolCalls.set(name, counted);
+            const startedAt = performance.now();
             try {
                 return await routeTool(name, args, meta);
             } catch (err) {
@@ -1427,6 +1470,17 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                     ...(refusal?.prefix !== undefined ? { prefix: refusal.prefix } : {}),
                     reason: refusal?.reason ?? 'tool-error',
                 });
+                if (refusal?.entry !== undefined && !PROJECT_RECORDED_REASONS.has(refusal.reason)) {
+                    deps.onMcpCallFailed?.({
+                        entry: refusal.entry,
+                        tool: name,
+                        argKeys: Object.keys(args).filter((key) => key !== 'project'),
+                        reason: refusal.reason,
+                        message: refusal.message,
+                        durationMs: Math.round(performance.now() - startedAt),
+                        actor: meta?.actor != null && ACTOR_SHAPE.test(meta.actor) ? meta.actor : null,
+                    });
+                }
                 throw err;
             }
         },
@@ -1518,9 +1572,26 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         }
         // Before prefix matching: `/mcp` is the gateway's own MCP entry, never a project prefix.
         if (url.pathname === '/mcp') {
-            return deps.mcp === undefined
-                ? new Response('Not Found\n', { status: 404, headers: { 'content-type': 'text/plain' } })
-                : deps.mcp(req, mcpRegistry);
+            if (deps.mcp === undefined) {
+                return new Response('Not Found\n', { status: 404, headers: { 'content-type': 'text/plain' } });
+            }
+            let dispatched = false;
+            const response = await deps.mcp(req, {
+                ...mcpRegistry,
+                callTool: (name, args, meta) => {
+                    dispatched = true;
+                    return mcpRegistry.callTool(name, args, meta);
+                },
+            });
+            // Refused before any tool ran (auth, protocol revision, unknown method): no ledger row exists.
+            if (req.method === 'POST' && response.status >= 400 && !dispatched) {
+                emit({
+                    kind: 'mcp.request.rejected',
+                    status: response.status,
+                    reason: response.headers.get('x-spur-mcp-error') ?? `http_${response.status}`,
+                });
+            }
+            return response;
         }
         if (url.pathname === '/api/projects/remove') {
             return removeProject(req);

@@ -338,6 +338,9 @@ function outcomeForStatus(status: number): A2aRequestOutcome {
     return 'failed';
 }
 
+/** Why an outbound A2A request failed when no HTTP error status explains it (1681 R6). */
+type A2aFailureReason = 'credential' | 'unreachable' | 'timeout' | 'invalid_response';
+
 /**
  * The A2A v1.0 HTTP+JSON client (G82 1546). It speaks the protocol directly with Bun's `fetch`, so
  * no external `a2a` binary is required: card discovery, `message:send`, `tasks/<id>` and
@@ -381,6 +384,7 @@ export class A2aHttpClient implements A2aClient {
         startedAt: number,
         outcome: A2aRequestOutcome,
         statusCode: number | undefined,
+        reason?: A2aFailureReason,
     ): Promise<void> {
         if (this.events === undefined) return;
         const label = safeMemberLabel(member.instanceId);
@@ -392,6 +396,7 @@ export class A2aHttpClient implements A2aClient {
                 durationMs: Math.round(this.now() - startedAt),
                 ...(label === undefined ? {} : { member: label }),
                 ...(statusCode === undefined ? {} : { statusCode }),
+                ...(reason === undefined ? {} : { reason }),
             });
         } catch {
             /* best-effort: observability must never change the protocol outcome (1667 R2). */
@@ -481,6 +486,8 @@ export class A2aHttpClient implements A2aClient {
         } = { method: 'GET' },
         parse: (raw: unknown) => T = (raw) => raw as T,
     ): Promise<T> {
+        // Resolved before the measured call: a member with no address is a local lookup, not a request (1681 R6).
+        const url = `${this.baseUrl(member)}${path}`;
         const localController =
             init.signal === undefined && init.timeoutMs !== undefined && Number.isFinite(init.timeoutMs)
                 ? new AbortController()
@@ -501,9 +508,11 @@ export class A2aHttpClient implements A2aClient {
                 : setTimeout(() => localController.abort(), Math.max(0, deadline - this.now()));
         let statusCode: number | undefined;
         let outcome: A2aRequestOutcome = 'failed';
+        let reason: A2aFailureReason | undefined;
         try {
-            const send = async (token: string | undefined): Promise<Response> =>
-                await this.fetchImpl(`${this.baseUrl(member)}${path}`, {
+            const send = async (token: string | undefined): Promise<Response> => {
+                reason = 'unreachable';
+                return await this.fetchImpl(url, {
                     method: init.method,
                     headers: {
                         accept: 'application/json',
@@ -514,15 +523,18 @@ export class A2aHttpClient implements A2aClient {
                     // 1555 R9: a silent response body is aborted by the same signal that bounds the call.
                     ...(signal === undefined ? {} : { signal }),
                 });
+            };
             // Card discovery is public (ADR-148 §3.5): no credential is minted for it.
             let token: string | undefined;
             let response: Response;
+            reason = 'credential';
             try {
                 token = init.authenticated === false ? undefined : await this.token(member, remaining());
                 response = await send(token);
                 if (response.status === 401 && token !== undefined && member.tokenCommand !== undefined) {
                     // One refresh per request: an OIDC token can expire mid-turn (R3). The refresh
                     // belongs to this logical call and emits no separate telemetry (1667 R2).
+                    reason = 'credential';
                     token = await this.token(member, { ...remaining(), refresh: true });
                     response = await send(token);
                 }
@@ -533,6 +545,8 @@ export class A2aHttpClient implements A2aClient {
                 );
             }
             statusCode = response.status;
+            // A non-2xx status is its own reason; readers derive `http_<status>` from it.
+            reason = response.ok ? 'invalid_response' : undefined;
             if (!response.ok) {
                 const body = await response.text().catch(() => '');
                 const rawMessage = errorEnvelopeMessage(body);
@@ -563,7 +577,9 @@ export class A2aHttpClient implements A2aClient {
             throw error;
         } finally {
             if (timer !== undefined) clearTimeout(timer);
-            await this.recordRequest(operation, member, startedAt, outcome, statusCode);
+            if (outcome === 'success') reason = undefined;
+            if (outcome === 'cancelled') reason = localController?.signal.aborted === true ? 'timeout' : undefined;
+            await this.recordRequest(operation, member, startedAt, outcome, statusCode, reason);
         }
     }
 
@@ -695,12 +711,15 @@ export class A2aHttpClient implements A2aClient {
      * caller falls back to polling — a stream is an optimisation, never the only way to observe work.
      */
     async *subscribe(member: A2aMemberRef, taskId: string, signal?: AbortSignal): AsyncGenerator<A2aClientTask> {
+        const base = this.baseUrl(member);
         const startedAt = this.now();
         let token: string | undefined;
         let response: Response;
+        let reason: A2aFailureReason = 'credential';
         try {
             token = await this.token(member, signal === undefined ? {} : { signal });
-            response = await this.fetchImpl(`${this.baseUrl(member)}/tasks/${encodeURIComponent(taskId)}:subscribe`, {
+            reason = 'unreachable';
+            response = await this.fetchImpl(`${base}/tasks/${encodeURIComponent(taskId)}:subscribe`, {
                 method: 'POST',
                 headers: {
                     accept: 'text/event-stream',
@@ -717,6 +736,7 @@ export class A2aHttpClient implements A2aClient {
                 startedAt,
                 signal?.aborted === true ? 'cancelled' : 'failed',
                 undefined,
+                signal?.aborted === true ? undefined : reason,
             );
             throw error;
         }
@@ -727,6 +747,7 @@ export class A2aHttpClient implements A2aClient {
                 startedAt,
                 response.ok ? 'failed' : outcomeForStatus(response.status),
                 response.status,
+                response.ok ? 'invalid_response' : undefined,
             );
             throw new Error(`A2A subscribe to "${member.instanceId}" answered ${response.status}`);
         }

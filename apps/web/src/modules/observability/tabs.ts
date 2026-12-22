@@ -64,15 +64,15 @@ export interface ObservabilityTab {
  * run-centric Trace tab in place of the removed task-centric TasksTab.
  * Task 1100 adds the Decisions tab over `decision_logs`; task 1480 (D93) adds
  * External jobs over the run-recorded `job.await` records; task 1666 (J95) adds the
- * operational MCP tab after Summary; task 1667 (J95) adds the A2A tab beside it;
+ * operational MCP tab after System Events; task 1667 (J95) adds the A2A tab beside it;
  * task 1668 (J95) adds the Workflow tab beside them.
  */
 export const OBSERVABILITY_TABS: readonly ObservabilityTab[] = [
     { id: 'summary', label: 'Summary', component: SummaryTab },
+    { id: 'system-events', label: 'System Events', component: SystemEventsTab },
     { id: 'mcp', label: 'MCP', component: McpTab },
     { id: 'a2a', label: 'A2A', component: A2aTab },
     { id: 'workflow', label: 'Workflow', component: WorkflowTab },
-    { id: 'system-events', label: 'System Events', component: SystemEventsTab },
     { id: 'jobs', label: 'Jobs', component: JobsTab },
     { id: 'trace', label: 'Trace', component: TraceTab },
     { id: 'routing', label: 'Routing', component: RoutingTab },

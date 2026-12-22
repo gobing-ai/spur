@@ -765,6 +765,16 @@ export class InboxDao extends BaseDao {
         return row?.n ?? 0;
     }
 
+    /** Messages created in `[since, until)` (epoch ms) by current status. */
+    async countByStatus(since: number, until: number): Promise<{ status: string; count: number }[]> {
+        return this.adapter.queryAll<{ status: string; count: number }>(
+            `SELECT status, COUNT(*) AS count FROM inbox_messages
+             WHERE created_at >= ?1 AND created_at < ?2 GROUP BY status`,
+            since,
+            until,
+        );
+    }
+
     /** Every address that owns inbox rows, with its queued and unread counts (one grouped query). */
     async distinctRecipients(): Promise<InboxMemberCounts[]> {
         return this.adapter.queryAll<InboxMemberCounts>(

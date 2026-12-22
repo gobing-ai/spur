@@ -527,3 +527,15 @@ describe('operationalWorkflowSummary (1668 R1/R2/R3/R4)', () => {
         await expect(operationalWorkflowSummary(broken, { until: T5 })).rejects.toThrow('runs unavailable');
     });
 });
+
+test('a start time stored in epoch seconds lands on its real date (1681 R10)', async () => {
+    const db = await setupDb();
+    try {
+        await seedRun(db, { id: 'secs', workflowName: 'wf', status: 'done', startedAt: Math.floor(T0_MS / 1000) });
+        const summary = await operationalWorkflowSummary(db, { until: new Date(T0_MS + 60_000).toISOString() });
+        expect(summary.recordedSince).toBe(new Date(Math.floor(T0_MS / 1000) * 1000).toISOString());
+        expect(summary.totals.total).toBe(1);
+    } finally {
+        await db.close();
+    }
+});

@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { createBufferTarget, setDefaultOutputTargets } from '@gobing-ai/ts-utils';
-import { createJsonlEventSink, GATEWAY_EVENT_LOG_MAX_BYTES } from '../../src/services/gateway-event-log';
+import {
+    createJsonlEventSink,
+    GATEWAY_EVENT_LOG_MAX_BYTES,
+    readUnattributedMcpFailures,
+} from '../../src/services/gateway-event-log';
 
 const fs = createNodeFileSystem();
 
@@ -98,6 +102,47 @@ describe('createJsonlEventSink (1384 R2)', () => {
             expect(stderr.text()).toContain('disk gone');
         } finally {
             restore();
+        }
+    });
+});
+
+describe('readUnattributedMcpFailures (1681)', () => {
+    it('counts only failures no project ledger holds, across the rotated file, inside the window', async () => {
+        const dir = tempDir();
+        try {
+            const path = join(dir, 'gateway.events.jsonl');
+            expect(await readUnattributedMcpFailures({ path, until: '2027-01-01T00:00:00.000Z', fs })).toEqual([]);
+
+            const row = (ts: string, rest: Record<string, unknown>): string => JSON.stringify({ ts, ...rest });
+            const unknown = { kind: 'mcp.call.failed', name: 'sp_task_show', reason: 'unknown-project' };
+            await Bun.write(`${path}.1`, `${row('2026-12-01T00:00:00.000Z', unknown)}\n`);
+            await Bun.write(
+                path,
+                [
+                    row('2026-12-02T00:00:00.000Z', unknown),
+                    // Owned by a project: its own ledger counts it.
+                    row('2026-12-02T00:00:00.000Z', { ...unknown, prefix: '/a', reason: 'upstream-start-failed' }),
+                    row('2026-12-02T00:00:00.000Z', { ...unknown, prefix: '/a', reason: 'namespace-collision' }),
+                    row('2026-12-02T01:00:00.000Z', { kind: 'mcp.request.rejected', status: 400, reason: 'http_400' }),
+                    row('2026-12-02T02:00:00.000Z', { kind: 'mcp.bridge.failed', reason: 'launch-failed' }),
+                    row('2026-12-02T02:00:00.000Z', { kind: 'guard.host' }),
+                    row('2026-12-03T00:00:00.000Z', unknown), // `until` is exclusive
+                    '{"ts":"2026-12-02T00:00:00.000Z","kind":"mcp.call.fai',
+                ].join('\n'),
+            );
+            const until = '2026-12-03T00:00:00.000Z';
+            const all = await readUnattributedMcpFailures({ path, until, fs });
+            expect(all.map((f) => [f.source, f.tool, f.reason, f.total])).toEqual([
+                ['gateway', 'sp_task_show', 'unknown-project', 2],
+                ['gateway', null, 'http_400', 1],
+                ['bridge', null, 'launch-failed', 1],
+                ['gateway', 'sp_task_show', 'namespace-collision', 1],
+            ]);
+            expect(all[0]?.lastAt).toBe('2026-12-02T00:00:00.000Z');
+            const later = await readUnattributedMcpFailures({ path, since: '2026-12-02T00:30:00.000Z', until, fs });
+            expect(later.map((f) => f.reason)).toEqual(['http_400', 'launch-failed']);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
         }
     });
 });

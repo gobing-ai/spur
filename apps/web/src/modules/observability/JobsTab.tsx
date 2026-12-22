@@ -9,8 +9,9 @@ import { type FC, memo, useCallback, useEffect, useMemo, useRef, useState } from
 import { Badge, Button, Checkbox, Loading } from '@/ui';
 import { EmptyState } from '../../components/module-kit/EmptyState';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
+import CoverageInfo from './CoverageInfo';
 import JobDetailDrawer from './JobDetailDrawer';
-import { RetentionBadge, timeRangeSince } from './ObservabilityFilters';
+import { timeRangeSince } from './ObservabilityFilters';
 import type { ObservabilityTabProps } from './tabs';
 
 export type JobStatusFilter = 'all' | 'failed' | 'running' | 'completed';
@@ -600,8 +601,11 @@ export default function JobsTab({ timeRange, onNavigate }: ObservabilityTabProps
 
     return (
         <div className="flex flex-col gap-4" data-jobs-tab data-testid="observability-jobs-tab">
-            {/* Controls Bar: Status Filter Chips & Retention Notice */}
-            <div className="flex items-center justify-between flex-wrap gap-2">
+            {/* Controls Bar: Status Filter Chips & Coverage */}
+            <div className="flex items-center flex-wrap gap-2">
+                <CoverageInfo tab="jobs">
+                    <p>Finished jobs are removed after 30 days. Queued and running jobs are always kept.</p>
+                </CoverageInfo>
                 <div className="flex items-center gap-1.5" data-testid="job-status-chips">
                     {chips.map((chip) => {
                         const active = statusFilter === chip.id;
@@ -631,7 +635,6 @@ export default function JobsTab({ timeRange, onNavigate }: ObservabilityTabProps
                         );
                     })}
                 </div>
-                <RetentionBadge />
             </div>
 
             {/* Failure Warning Banner */}

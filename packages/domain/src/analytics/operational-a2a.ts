@@ -1,4 +1,5 @@
 import type { DbAdapter } from '@gobing-ai/ts-db';
+import { InboxDao } from '../dao/inbox-dao';
 import { average, measuredDuration, nearestRank, selectBucketMs } from './operational-mcp';
 import { buildTimeRangeClauses } from './selector-time-range';
 
@@ -57,6 +58,8 @@ export interface OperationalA2aRow {
     outcome: OperationalA2aOutcome;
     /** Safe peer/member label; null when the emitter did not record one. */
     member: string | null;
+    /** Recorded failure reason, else `http_<status>` for a non-2xx answer; null on success or when unknown. */
+    reason: string | null;
     total: number;
     avgDurationMs: number | null;
     p95DurationMs: number | null;
@@ -69,6 +72,15 @@ export interface OperationalA2aRow {
 export interface OperationalA2aLegacy {
     messageReceived: number;
     taskCancelled: number;
+}
+
+/** Local inbox messages created in the window by current status; deliveries, never A2A requests. */
+export interface OperationalA2aInbox {
+    queued: number;
+    claimed: number;
+    delivered: number;
+    failed: number;
+    total: number;
 }
 
 /** Truthful coverage marking for directional request counts versus legacy rows. */
@@ -90,6 +102,9 @@ export interface OperationalA2aSummary {
     buckets: OperationalA2aVolumeBucket[];
     rows: OperationalA2aRow[];
     legacy: OperationalA2aLegacy;
+    inbox: OperationalA2aInbox;
+    /** First recorded request over the whole ledger, whatever the window; null when none. */
+    recordedSince: string | null;
     coverage: OperationalA2aCoverage;
     retention: OperationalA2aRetention;
 }
@@ -110,10 +125,10 @@ const COVERAGE_NOTES = [
     'A2A request counts cover only directional a2a.request.completed rows; earlier a2a.message.received and a2a.task.cancelled rows are partial legacy coverage and are not request counts.',
     "Inbound counts come from this project's listener and outbound counts from this project's native client; remote peers' private storage is outside this denominator.",
 ];
-const RETENTION_LABEL =
-    'Retention: counts reflect retained system_events ledger rows only (default cap 10,000 rows per prefix)';
+const RETENTION_LABEL = 'Retention: every A2A request row is retained; no row limit applies by default';
 const RETENTION_NOTES = [
-    'A2A counts reflect only retained system_events ledger rows; older rows may have been pruned by the per-prefix cap.',
+    'Requests made before recording began, and rows trimmed by older Spur versions, are not recoverable.',
+    'Members on this machine are reached through the local inbox, which is counted separately from A2A requests.',
     'Rows without a measured duration are counted in outcomes but excluded from average and p95 latency.',
 ];
 
@@ -125,6 +140,8 @@ interface OperationalA2aEventRow {
     outcome: string | null;
     duration_ms: number | null;
     member: string | null;
+    reason: string | null;
+    status_code: number | null;
 }
 
 interface Accumulator {
@@ -200,7 +217,32 @@ function memberLabel(value: string | null): string | null {
     return typeof value === 'string' && value !== '' ? value : null;
 }
 
-function emptySummary(since: string, until: string, requestedBucketMs: number | undefined): OperationalA2aSummary {
+function failureReason(row: OperationalA2aEventRow, outcome: OperationalA2aOutcome): string | null {
+    if (outcome === 'success') return null;
+    if (typeof row.reason === 'string' && row.reason !== '') return row.reason;
+    const status = row.status_code;
+    return typeof status === 'number' && (status < 200 || status >= 300) ? `http_${status}` : null;
+}
+
+async function inboxCounts(db: DbAdapter, sinceMs: number, untilMs: number): Promise<OperationalA2aInbox> {
+    const inbox: OperationalA2aInbox = { queued: 0, claimed: 0, delivered: 0, failed: 0, total: 0 };
+    const rows = await new InboxDao(db).countByStatus(sinceMs, untilMs);
+    for (const { status, count } of rows) {
+        inbox.total += count;
+        if (status === 'queued' || status === 'claimed' || status === 'delivered' || status === 'failed') {
+            inbox[status] += count;
+        }
+    }
+    return inbox;
+}
+
+function emptySummary(
+    since: string,
+    until: string,
+    requestedBucketMs: number | undefined,
+    inbox: OperationalA2aInbox = { queued: 0, claimed: 0, delivered: 0, failed: 0, total: 0 },
+    recordedSince: string | null = null,
+): OperationalA2aSummary {
     const bucketMs = selectBucketMs(0, requestedBucketMs);
     return {
         window: { since, until, bucketMs },
@@ -208,6 +250,8 @@ function emptySummary(since: string, until: string, requestedBucketMs: number | 
         buckets: [],
         rows: [],
         legacy: { messageReceived: 0, taskCancelled: 0 },
+        inbox,
+        recordedSince,
         coverage: { label: COVERAGE_LABEL, notes: [...COVERAGE_NOTES] },
         retention: { label: RETENTION_LABEL, notes: [...RETENTION_NOTES] },
     };
@@ -230,20 +274,22 @@ export async function operationalA2aSummary(
         return emptySummary(spec.since ?? until, until, spec.bucketMs);
     }
 
-    let since = spec.since;
-    if (since === undefined) {
-        // "All" reflects retained records: resolve the window start from the earliest matching row.
-        const earliestRows = await db.queryAll<{ earliest: string | null }>(
-            `SELECT MIN(occurred_at) AS earliest
-             FROM system_events
-             WHERE event_name = '${REQUEST_EVENT}'`,
-        );
-        since = earliestRows[0]?.earliest ?? until;
+    if (spec.since !== undefined && !(Date.parse(spec.since) < untilMs)) {
+        return emptySummary(spec.since, until, spec.bucketMs);
     }
 
+    const earliestRows = await db.queryAll<{ earliest: string | null }>(
+        `SELECT MIN(occurred_at) AS earliest
+         FROM system_events
+         WHERE event_name = '${REQUEST_EVENT}'`,
+    );
+    const recordedSince = earliestRows[0]?.earliest ?? null;
+    const inbox = await inboxCounts(db, spec.since === undefined ? 0 : Date.parse(spec.since), untilMs);
+    // "All" reflects retained records: the window starts at the earliest matching row.
+    const since = spec.since ?? recordedSince ?? until;
     const sinceMs = Date.parse(since);
     if (Number.isNaN(sinceMs) || untilMs <= sinceMs) {
-        return emptySummary(since, until, spec.bucketMs);
+        return emptySummary(since, until, spec.bucketMs, inbox, recordedSince);
     }
 
     const width = untilMs - sinceMs;
@@ -272,7 +318,9 @@ export async function operationalA2aSummary(
                 CASE WHEN json_valid(payload_json) = 1 THEN json_extract(payload_json, '$.data.operation') END AS operation,
                 CASE WHEN json_valid(payload_json) = 1 THEN json_extract(payload_json, '$.data.outcome') END AS outcome,
                 CASE WHEN json_valid(payload_json) = 1 THEN json_extract(payload_json, '$.data.durationMs') END AS duration_ms,
-                CASE WHEN json_valid(payload_json) = 1 THEN json_extract(payload_json, '$.data.member') END AS member
+                CASE WHEN json_valid(payload_json) = 1 THEN json_extract(payload_json, '$.data.member') END AS member,
+                CASE WHEN json_valid(payload_json) = 1 THEN json_extract(payload_json, '$.data.reason') END AS reason,
+                CASE WHEN json_valid(payload_json) = 1 THEN json_extract(payload_json, '$.data.statusCode') END AS status_code
          FROM system_events
          WHERE event_name = '${REQUEST_EVENT}'
            AND ${clauses.join(' AND ')}`,
@@ -306,7 +354,8 @@ export async function operationalA2aSummary(
         const operation = classifyOperation(row.operation);
         const outcome = classifyOutcome(row.outcome);
         const member = memberLabel(row.member);
-        const key = `${direction}|${operation}|${outcome}|${member ?? ''}`;
+        const reason = failureReason(row, outcome);
+        const key = JSON.stringify([direction, operation, outcome, member, reason]);
         let entry = byRow.get(key);
         if (entry === undefined) {
             entry = {
@@ -315,6 +364,7 @@ export async function operationalA2aSummary(
                     operation,
                     outcome,
                     member,
+                    reason,
                     total: 0,
                     avgDurationMs: null,
                     p95DurationMs: null,
@@ -356,6 +406,7 @@ export async function operationalA2aSummary(
             operation: row.operation,
             outcome: row.outcome,
             member: row.member,
+            reason: row.reason,
             total: acc.total,
             avgDurationMs: average(acc.durations),
             p95DurationMs: nearestRank(acc.durations, 95),
@@ -368,7 +419,8 @@ export async function operationalA2aSummary(
                 a.direction.localeCompare(b.direction) ||
                 a.operation.localeCompare(b.operation) ||
                 a.outcome.localeCompare(b.outcome) ||
-                (a.member ?? '').localeCompare(b.member ?? ''),
+                (a.member ?? '').localeCompare(b.member ?? '') ||
+                (a.reason ?? '').localeCompare(b.reason ?? ''),
         );
 
     return {
@@ -377,6 +429,8 @@ export async function operationalA2aSummary(
         buckets,
         rows: detailRows,
         legacy,
+        inbox,
+        recordedSince,
         coverage: { label: COVERAGE_LABEL, notes: [...COVERAGE_NOTES] },
         retention: { label: RETENTION_LABEL, notes: [...RETENTION_NOTES] },
     };

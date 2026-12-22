@@ -123,6 +123,9 @@ const testSlashCommandsFile =
         ? join(launcherRegistryDir, `slash_commands-${process.pid}.json`)
         : (process.env.SPUR_SLASH_COMMANDS_FILE ?? join(testRegistryDir, 'slash_commands.json'));
 process.env.SPUR_SLASH_COMMANDS_FILE = testSlashCommandsFile;
+// Task 1681: the gateway and `spur mcp` log failures here and the Board counts them, so test
+// refusals must not reach the operator's real log.
+process.env.SPUR_GATEWAY_EVENT_LOG = join(dirname(testRegistryFile), `gateway-events-${process.pid}.jsonl`);
 // Task 1127 (restored by D65 1235): ordinary tests must never contend for the host-wide full-gate
 // lock — a real gate on this host may legitimately hold it for many minutes. Point each test
 // process at a per-pid path under `testRegistryDir` (which is cleaned up on exit) instead of

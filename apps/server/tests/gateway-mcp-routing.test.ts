@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { issueCaller, revokeCaller } from '@gobing-ai/spur-app';
+import { type GatewayEvent, issueCaller, revokeCaller } from '@gobing-ai/spur-app';
 import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { Hono } from 'hono';
@@ -93,6 +93,7 @@ async function withGateway(
         projects: string[];
         portFor?: (path: string) => number;
         token?: string | undefined;
+        onEvent?: (event: GatewayEvent) => void;
     },
     run: (call: (method: string, params?: unknown, token?: string) => Promise<Response>) => Promise<void>,
 ): Promise<void> {
@@ -107,6 +108,7 @@ async function withGateway(
         },
         deps: {
             port: 0,
+            ...(options.onEvent === undefined ? {} : { onEvent: options.onEvent }),
             listProjects: async () =>
                 options.projects.map((path) => ({ name: path.split('-').slice(-2).join('-'), path })) as never,
             ensureUpstream: async (entry) => options.portFor?.(entry.path) ?? 0,
@@ -208,6 +210,24 @@ describe('gateway MCP routing (task 1383)', () => {
             const refused = await call('tools/call', { name: 'sharedspace_deploy', arguments: {} });
             const body = (await refused.json()) as { error: { message: string } };
             expect(body.error.message).toContain('namespace');
+        });
+    });
+
+    test('only a request refused before any tool ran emits mcp.request.rejected, with its code (1681)', async () => {
+        const alpha = project('alpha');
+        const events: GatewayEvent[] = [];
+        await withGateway({ projects: [alpha], token: TOKEN, onEvent: (event) => events.push(event) }, async (call) => {
+            const rejected = () => events.filter(({ kind }) => kind === 'mcp.request.rejected');
+            expect((await call('tools/list')).status).toBe(200);
+            await call('tools/call', { name: 'sp_task_show', arguments: { project: 'nope', wbs: '1' } });
+            expect(rejected()).toEqual([]);
+            expect(events.map(({ kind, reason }) => [kind, reason])).toEqual([['mcp.call.failed', 'unknown-project']]);
+
+            expect((await call('tools/list', undefined, 'wrong-token')).status).toBe(401);
+            await call('no/such-method');
+            expect(rejected().map(({ status }) => status)).toEqual([401, expect.any(Number)]);
+            for (const { reason } of rejected()) expect(reason).toMatch(/^[a-z0-9_]+$/);
+            expect(JSON.stringify(events)).not.toContain('wrong-token');
         });
     });
 
@@ -318,7 +338,9 @@ test('1656 AC2: scoped callers are revalidated through root, prefixed and direct
             ] as const) {
                 const res = await call(url, token);
                 expect(res.status).toBe(200);
-                expect((await res.json()) as unknown).toMatchObject({ result: { callerId, scopes } });
+                expect((await res.json()) as unknown).toMatchObject({
+                    result: { structuredContent: { callerId, scopes } },
+                });
                 const event = events.filter((e) => e.name === 'mcp.tool.called').at(-1);
                 expect(event?.payload.actor).toBe(callerId);
             }
@@ -328,7 +350,7 @@ test('1656 AC2: scoped callers are revalidated through root, prefixed and direct
         revokeCaller('reader', registryPath);
         for (const url of urls) expect((await call(url, reader)).status).toBe(401);
         const operator = await call(`${gateway.url}/mcp`, TOKEN);
-        expect(await operator.json()).toMatchObject({ result: { callerId: 'operator' } });
+        expect(await operator.json()).toMatchObject({ result: { structuredContent: { callerId: 'operator' } } });
         expect(JSON.stringify(events)).not.toContain(reader);
         expect(JSON.stringify(events)).not.toContain(sender);
     } finally {

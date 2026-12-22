@@ -2,7 +2,7 @@
 
 Transport verdicts come from the real-agent interoperability receipt. A classification describes this environment and client version; `cli-only` means no completed MCP tool call was observed, not that the agent can never support MCP.
 
-- **Checked:** Claude Code 2026-12-14 (receipt `generatedAt` `2026-12-14T23:33:49.806Z`); every other row still 2026-11-22 (receipt `generatedAt` `2026-11-22T18:47:43.429Z`).
+- **Checked:** Codex CLI 0.179.0 2026-12-22 (receipt `generatedAt` `2026-12-22T19:51:01.574Z`); Claude Code 2026-12-14 (receipt `generatedAt` `2026-12-14T23:33:49.806Z`); every other row still 2026-11-22 (receipt `generatedAt` `2026-11-22T18:47:43.429Z`).
 - **Server policy:** Spur accepts stateless HTTP revisions at or above `2026-07-28`. Legacy clients use `spur mcp`; [ADR-152](../00_ADR.md) owns this Spur policy.
 - **Evidence:** ten agents × two transports. Each row has its own `observedAt`; subset reruns retain earlier observations instead of pretending they were rerun.
 - **Config integrity:** the final native guard checked ten global config paths and found no change. Earlier eight-path runs plus the additional native-path audit also found no change.
@@ -14,7 +14,7 @@ Transport verdicts come from the real-agent interoperability receipt. A classifi
 | Agent | HTTP client | stdio client | Highest revision claimed (observed wire) | Stateless HTTP works | Tools seen (HTTP / stdio) | Receipt outcomes (HTTP / stdio) | Evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | Claude Code | observed | observed | HTTP: `2025-11-25`; bridge upstream: `2026-07-28` | rejected-legacy-revision | — / 38 | `rejected-legacy-revision` / `call-failed` | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-12-14T23:33:49.806Z` |
-| Codex CLI | observed | observed | HTTP: `2025-06-18`; bridge upstream: `2026-07-28` | rejected-legacy-revision | — / 10 | `rejected-legacy-revision` / `pass` | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-11-22T18:47:43.429Z` |
+| Codex CLI | observed | observed | HTTP: `2025-06-18`; bridge upstream: `2026-07-28` | rejected-legacy-revision | — / 45 | `rejected-legacy-revision` / `pass` | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-12-22T19:51:01.574Z` |
 | Gemini CLI | not observed | not observed | not observed | no-request | — / — | `no-request` / `no-request` | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-11-22T18:47:43.429Z` |
 | pi | observed | observed | HTTP: `2025-11-25`; bridge upstream: `2026-07-28` | rejected-legacy-revision | 10 / 10 | `rejected-legacy-revision` / `pass` | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-11-22T18:47:43.429Z` |
 | omp | observed | observed | HTTP: `2026-07-28`; bridge upstream: `2026-07-28` | pass | 10 / 10 | `pass` / `pass` | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-11-22T18:47:43.429Z` |
@@ -43,6 +43,10 @@ workflow through the Superskill-generated stdio entry. Claude Code reported
 2026-12-14 [receipt](../reports/mcp-agent-interop-receipt.json), generated at `2026-12-14T23:33:49.806Z`, records 2.1.346 and 38 tools over the stdio bridge). These checks used
 the stdio bridge and a local gateway.
 
+**Regression fixed 2026-12-22 (task 1682).** Codex CLI 0.179.0 loaded no Spur tools because it rejected
+the old `server/discover` shape (`capabilities.tools[0]: invalid type: map, expected a boolean`). With
+spec-shaped results it lists 45 tools and completes `sp_task_list` over stdio.
+
 ## 2. Verdicts (consumed by 1394)
 
 Rule: `mcp-http` iff HTTP is `pass`; otherwise `mcp-stdio-bridge` iff stdio is `pass`; otherwise `cli-only`. Missing binaries are listed as unobserved. A successful HTTP status alone is insufficient: the proxy requires a successful catalog and `sp_task_list` response, without a JSON-RPC or tool error. A legacy-initialize rejection prevents a later fallback request from promoting the native HTTP verdict.
@@ -50,7 +54,7 @@ Rule: `mcp-http` iff HTTP is `pass`; otherwise `mcp-stdio-bridge` iff stdio is `
 | Agent | Verdict | Evidence |
 | --- | --- | --- |
 | Claude Code | cli-only | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-12-14T23:33:49.806Z` |
-| Codex CLI | mcp-stdio-bridge | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-11-22T18:47:43.429Z` |
+| Codex CLI | mcp-stdio-bridge | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-12-22T19:51:01.574Z` |
 | Gemini CLI | cli-only | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-11-22T18:47:43.429Z` |
 | pi | mcp-stdio-bridge | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-11-22T18:47:43.429Z` |
 | omp | mcp-http | [receipt](../reports/mcp-agent-interop-receipt.json), `2026-11-22T18:47:43.429Z` |

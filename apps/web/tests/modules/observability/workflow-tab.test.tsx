@@ -105,6 +105,7 @@ function workflowFixture(overrides: Partial<OperationalWorkflowSummary> = {}): O
             label: 'Coverage: workflow volume counts come from durable runs rows (one per run id, current status)',
             notes: ['Workflow lifecycle events remain for diagnostics and are not counted as run volume.'],
         },
+        recordedSince: '2026-11-01T00:00:00.000Z',
         retention: {
             label: 'Retention: counts reflect durable runs rows retained in the local project database',
             notes: ['Duration is completed_at minus started_at only for terminal rows.'],
@@ -173,6 +174,7 @@ describe('WorkflowTab (1668 R2/R3/R4)', () => {
         expect(view.getByTestId('workflow-nonterminal-interrupted').textContent).toContain('1');
 
         expect(view.getByTestId('observability-workflow-volume-chart')).toBeTruthy();
+        fireEvent.focus(view.getByTestId('observability-workflow-coverage-info'));
         expect(view.getByTestId('observability-workflow-coverage').textContent).toContain('durable runs');
         expect(view.getByTestId('observability-workflow-retention').textContent).toContain('completed_at');
 
@@ -270,6 +272,7 @@ describe('WorkflowTab (1668 R2/R3/R4)', () => {
         );
         expect(view.queryByTestId('observability-workflow-volume-chart')).toBeNull();
         expect(view.queryByTestId('observability-workflow-outcomes')).toBeNull();
+        fireEvent.focus(view.getByTestId('observability-workflow-coverage-info'));
         expect(view.getByTestId('observability-workflow-coverage')).toBeTruthy();
         expect(view.getByTestId('observability-workflow-retention')).toBeTruthy();
     });

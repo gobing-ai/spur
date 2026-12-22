@@ -153,18 +153,22 @@ function mcpPost(body: unknown, headers: Record<string, string>): Promise<Respon
 
 /** Parse a response body as one JSON-RPC result/error envelope of the given shape. */
 async function jsonBody<T>(res: Response): Promise<T> {
-    return (await res.json()) as T;
+    const body = (await res.json()) as { result?: { content?: unknown; structuredContent?: unknown } };
+    // A tool answer is a spec CallToolResult; the assertions below read the tool's own payload.
+    const content = body.result?.content;
+    if (Array.isArray(content)) {
+        const text = (content[0] as { text: string }).text;
+        return { ...body, result: body.result?.structuredContent ?? JSON.parse(text) } as T;
+    }
+    return body as T;
 }
 
 /** The `server/discover` result envelope the stateless adapter answers with. */
 interface DiscoverBody {
     result: {
-        protocolVersion: string;
+        supportedVersions: string[];
         namespace?: string;
-        capabilities: {
-            tools: Array<{ name: string }>;
-            resources: Array<{ uri: string }>;
-        };
+        capabilities: { tools: object; resources: object };
     };
 }
 
@@ -173,12 +177,19 @@ describe('mcp E2E through the project gateway (task 1374)', () => {
         const res = await mcpPost(rpc('server/discover'), authHeaders());
         expect(res.status).toBe(200);
         const body = await jsonBody<DiscoverBody>(res);
-        expect(body.result.protocolVersion).toBe(MIN_MCP_PROTOCOL_VERSION);
+        expect(body.result.supportedVersions).toEqual([MIN_MCP_PROTOCOL_VERSION]);
+        expect(body.result.capabilities).toEqual({ tools: {}, resources: {} });
         expect('namespace' in body.result).toBe(false);
-        const toolNames = body.result.capabilities.tools.map((tool) => tool.name);
+        const listed = await jsonBody<{ result: { tools: Array<{ name: string }> } }>(
+            await mcpPost(rpc('tools/list'), authHeaders()),
+        );
+        const toolNames = listed.result.tools.map((tool) => tool.name);
         expect(toolNames).toContain('sp_task_show');
         expect(toolNames).toContain('sp_workflow_run');
-        const uris = body.result.capabilities.resources.map((res) => res.uri);
+        const resources = await jsonBody<{ result: { resources: Array<{ uri: string }> } }>(
+            await mcpPost(rpc('resources/list'), authHeaders()),
+        );
+        const uris = resources.result.resources.map((res) => res.uri);
         expect(uris).toContain('spur://tasks/{wbs}');
     });
 
@@ -217,13 +228,16 @@ describe('mcp E2E through the project gateway (task 1374)', () => {
     test('R1: resources/read returns spur://tasks and spur://context bodies through the gateway', async () => {
         const task = await mcpPost(rpc('resources/read', { uri: 'spur://tasks/9001' }), authHeaders());
         expect(task.status).toBe(200);
-        const taskBody = await jsonBody<{ result: { content: string } }>(task);
-        expect(taskBody.result.content).toContain('E2E probe task body');
+        const taskBody = await jsonBody<{ result: { contents: Array<{ text: string }> } }>(task);
+        expect(taskBody.result.contents[0]?.text).toContain('E2E probe task body');
 
         const context = await mcpPost(rpc('resources/read', { uri: 'spur://context/learnings.md' }), authHeaders());
         expect(context.status).toBe(200);
-        const contextBody = await jsonBody<{ result: { text: string } }>(context);
-        expect(contextBody.result.text).toContain('indexed context body');
+        const contextBody = await jsonBody<{ result: { contents: Array<{ text: string; mimeType: string }> } }>(
+            context,
+        );
+        expect(contextBody.result.contents[0]?.text).toContain('indexed context body');
+        expect(contextBody.result.contents[0]?.mimeType).toBe('text/markdown');
     });
 
     test('R1: missing and wrong bearer tokens are 401 with the challenge header', async () => {
@@ -303,7 +317,7 @@ describe('mcp E2E through the project gateway (task 1374)', () => {
         expect(code).toBe(0);
         const answer = JSON.parse(answerLine) as DiscoverBody & { id: number };
         expect(answer.id).toBe(7);
-        expect(answer.result.capabilities.tools.map((tool) => tool.name)).toContain('sp_task_show');
+        expect(answer.result.capabilities).toEqual({ tools: {}, resources: {} });
     }, 60_000);
 
     test('R3 (1380): server/discover reports namespace from plugin manifest and SPUR_MCP_NAMESPACE override', async () => {
@@ -488,9 +502,6 @@ terminalStates:
                 }
             >(await gatewayPost(rpc('server/discover')));
             expect(discovery.result.projects[0]?.namespace).toBe('ops');
-            expect(discovery.result.capabilities.tools.find((tool) => tool.name === 'ops_daily_report')).toEqual(
-                byName.get('ops_daily_report'),
-            );
             expect(starts).toBe(0);
 
             const refused = await post(rpc('tools/call', { name: 'ops_daily_report', arguments: { bogus: 'x' } }));
@@ -711,7 +722,7 @@ describe('1392: guarded corpus write tools', () => {
     /** Call one tool and return its JSON-RPC envelope (result or error). */
     async function call(name: string, args: Record<string, unknown>) {
         const res = await mcpPost(rpc('tools/call', { name, arguments: args }), authHeaders());
-        return { status: res.status, body: (await res.json()) as { result?: unknown; error?: { message: string } } };
+        return { status: res.status, body: await jsonBody<{ result?: unknown; error?: { message: string } }>(res) };
     }
 
     test('tools/list advertises the five write tools with closed schemas (R1, R2, R6)', async () => {
@@ -871,7 +882,7 @@ describe('1445 R7 — expanded built-in tools over POST /mcp', () => {
         const res = await mcpPost(rpc('tools/call', { name, arguments: args }), authHeaders());
         return {
             status: res.status,
-            body: (await res.json()) as { result?: unknown; error?: { code: string; message: string } },
+            body: await jsonBody<{ result?: unknown; error?: { code: string; message: string } }>(res),
         };
     }
 

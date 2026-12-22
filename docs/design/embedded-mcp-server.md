@@ -63,8 +63,15 @@ resolves the project namespace once when `McpDispatcher` constructs:
   `text/event-stream` frame when the request's `Accept` asks for it.
 - **Method/target addressing.** Method comes from the `Mcp-Method` header or a JSON-RPC 2.0 body
   `method`; target name from `Mcp-Name` (or `params.name` / `params.uri`). Supported methods:
-  `server/discover` (negotiated version + capability surface), `tools/list`, `tools/call`,
-  `resources/list`, `resources/read`.
+  `server/discover`, `tools/list`, `tools/call`, `resources/list`, `resources/templates/list`,
+  `resources/read`.
+- **Result shapes (task 1682).** Results follow the `2026-07-28` schema, which typed clients such as
+  Codex validate strictly. `server/discover` returns `supportedVersions`, `capabilities: { tools: {},
+  resources: {} }` and server info; the catalogs come only from the list methods. `tools/call` returns
+  a `CallToolResult`: text `content` plus the raw value in `structuredContent`. Every result carries
+  `resultType`; cacheable results are marked uncached.
+- **Refusal header.** Error responses carry `X-Spur-Mcp-Error: <lowercased error code>`, so the
+  gateway can record why a request was refused without parsing its body.
 - **Auth.** `Authorization: Bearer <token>` where `<token>` is the current value of the environment
   variable `server.mcp.authEnv` names. When a token is set, missing/wrong → `401` with
   `WWW-Authenticate: Bearer realm="spur-mcp"`, even with `allowUnauthenticated: true`.
@@ -216,7 +223,8 @@ stderr can contain argument values and can resemble dispatcher error messages.
 `readOnlyHint`), `via` and `actor` — so `ProtocolUsage.byActor` attributes a caller instead of
 reading `unknown` for every row. `outcome` is `ok` on a completed call and `error` or `refused` on a
 failed row (task 1666), so one completed attempt always yields exactly one row; the operational
-counts are aggregated over retained `system_events` by `GET /api/observability/mcp`. Three diagnostic-tier, metadata-only events record protocol
+counts are aggregated over `system_events` by `GET /api/observability/mcp`; `mcp` rows are kept without a
+row limit (task 1681). Three diagnostic-tier, metadata-only events record protocol
 discovery, once per request and keyed on the request's method: `mcp.server.discovered`
 (`server/discover`), `mcp.tools.listed` (`tools/list`) and `mcp.resources.listed`
 (`resources/list`). A status or Board catalog read (`catalog()`) carries no `meta` and therefore
@@ -241,7 +249,8 @@ Both commands use the same env-derived configuration.
 
 For legacy stdio clients, the bridge verifies access with `server/discover` before accepting
 `initialize`, declares the tools capability, acknowledges pings and consumes
-`notifications/initialized`. It wraps raw tool results as JSON text content for that connection.
+`notifications/initialized`. It wraps a raw tool result as JSON text content only when the upstream is an older server
+that does not return a `CallToolResult`.
 The HTTP endpoint continues to accept stateless requests only.
 
 ## 6. Gateway interaction

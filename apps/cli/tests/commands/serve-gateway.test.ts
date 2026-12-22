@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import type { StartGatewayOptions } from '@gobing-ai/spur-server';
 import { registerServeCommand } from '../../src/commands/self/serve';
-import type { CliContext } from '../../src/context';
+import { type CliContext, createMigratedDbAdapter } from '../../src/context';
 
 type ActionFn = (options: {
     port?: number;
@@ -89,6 +89,9 @@ describe('spur self serve --gateway (K4 R3)', () => {
         expect(await options.deps.listProjects()).toEqual([]);
         expect(await options.deps.removeProject?.(join(tempDir, 'ghost'), 'localhost')).toBe(false);
         expect(options.deps.port).toBe(3312);
+        // Port 0 is a project that is not running: stopping it succeeds without signalling anything.
+        const idle = { name: 'idle', path: tempDir, host: 'localhost', port: 0 };
+        expect(await options.deps.stopProject?.(idle)).toEqual({ stopped: true });
         expect(writes.join('\n')).toContain('Spur gateway listening on http://127.0.0.1:3312');
 
         // The upstream seam goes through the real start path, adopting THIS entry: a path that does
@@ -101,6 +104,34 @@ describe('spur self serve --gateway (K4 R3)', () => {
                 port: 0,
             }),
         ).rejects.toThrow(/Project path does not exist/);
+    });
+
+    test('a failed MCP call lands in the addressed project ledger (task 1681)', async () => {
+        const { ctx, writes } = makeCtx();
+        const { action, launched } = captureGateway(ctx);
+        await (await createMigratedDbAdapter(tempDir, {})).close();
+        await action({ gateway: true, port: 3314, host: '127.0.0.1' });
+
+        launched[0]?.deps.onMcpCallFailed?.({
+            entry: { name: 'alpha', path: tempDir, host: 'localhost', port: 0 },
+            tool: 'sp_task_show',
+            argKeys: ['wbs'],
+            reason: 'upstream-start-failed',
+            message: 'boom',
+            durationMs: 1,
+            actor: 'codex',
+        });
+
+        // The callback is fire-and-forget so it never delays the caller's reply: poll for the row.
+        const db = await createMigratedDbAdapter(tempDir, {});
+        let rows: Array<{ event_name: string; actor: string }> = [];
+        for (let i = 0; i < 100 && rows.length === 0; i++) {
+            await Bun.sleep(20);
+            rows = await db.queryAll('SELECT event_name, actor FROM system_events');
+        }
+        await db.close();
+        expect(rows).toEqual([{ event_name: 'mcp.tool.failed', actor: 'codex' }]);
+        expect(writes.join('\n')).not.toContain('failed to');
     });
 
     test('a rejecting project-config loader still launches the gateway on the explicit port', async () => {

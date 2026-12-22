@@ -273,7 +273,8 @@ export async function probeHubProfile(
         if (response.status === 403) return { status: 'insufficient-scopes', requests, detail: message };
         return { status: 'unreachable', requests, detail: message };
     }
-    const result = body.result ?? {};
+    // A hub older than task 1682 answers with the bare status object.
+    const result = (body.result?.structuredContent ?? body.result ?? {}) as Record<string, unknown>;
     const scopes = Array.isArray(result.scopes)
         ? result.scopes.filter((item): item is string => typeof item === 'string')
         : [];

@@ -92,8 +92,8 @@ export interface SystemEventQuery {
 export interface SystemEventRetentionQuota {
     /** Event-name prefix (e.g. `task`, `queue`) this quota applies to. */
     prefix: string;
-    /** Maximum rows to retain for this prefix; older rows are pruned. */
-    quota: number;
+    /** Maximum rows to retain for this prefix; older rows are pruned. `null` keeps every row. */
+    quota: number | null;
 }
 
 /** Ordered set of per-prefix retention quotas consumed by {@link SystemEventDao.pruneQuotas}. */
@@ -355,6 +355,7 @@ export class SystemEventDao {
             const entries = prefix !== undefined ? quotas.filter((q) => q.prefix === prefix) : quotas;
             let deleted = 0;
             for (const { prefix: p, quota } of entries) {
+                if (quota === null) continue;
                 const escaped = p.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_');
                 const pattern = `${escaped}.%`;
                 const before = await this.db.queryFirst<{ c: number }>(
@@ -486,6 +487,17 @@ export class SystemEventDao {
             if (error instanceof Error && error.message.includes('no such table: system_events')) return [];
             throw error;
         }
+    }
+
+    /** Kept rows and oldest kept timestamp per prefix, so a caller can tell where trimming has bitten. */
+    async retainedByPrefix(): Promise<Array<{ prefix: string; count: number; oldestAt: string }>> {
+        return await this.db.queryAll(
+            `SELECT substr(event_name, 1, instr(event_name, '.') - 1) AS prefix,
+                    COUNT(*) AS count, MIN(occurred_at) AS oldestAt
+             FROM system_events
+             WHERE instr(event_name, '.') > 1
+             GROUP BY prefix ORDER BY prefix`,
+        );
     }
 
     /**

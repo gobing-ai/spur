@@ -133,13 +133,71 @@ describe('stateless dispatch on valid 2026-07-28+ calls', () => {
     test('server/discover reports the negotiated version and both capabilities', async () => {
         const res = await post(registry(), { headers: { 'Mcp-Method': 'server/discover' }, body: {} });
         expect(res.status).toBe(200);
-        const body = (await jsonOf(res)) as {
-            protocolVersion: string;
-            capabilities: { tools: McpToolDescriptor[]; resources: McpResourceDescriptor[] };
+        const body = (await jsonOf(res)) as Record<string, unknown>;
+        // 1682: a strict client (Codex 0.179) rejects descriptor lists inside `capabilities`.
+        expect(body).toMatchObject({
+            resultType: 'complete',
+            supportedVersions: [VERSION],
+            ttlMs: 0,
+            cacheScope: 'private',
+            _meta: { 'io.modelcontextprotocol/serverInfo': { name: 'spur' } },
+        });
+        expect(body.capabilities).toEqual({ tools: {}, resources: {} });
+    });
+
+    test('list and read results carry the required result and cache fields', async () => {
+        for (const method of ['tools/list', 'resources/list', 'resources/read']) {
+            const res = await post(registry(), { headers: { 'Mcp-Method': method, 'Mcp-Name': 'spur://tasks/1371' } });
+            expect(await jsonOf(res)).toMatchObject({ resultType: 'complete', ttlMs: 0, cacheScope: 'private' });
+        }
+    });
+
+    test('tools/call wraps object, array, string and undefined values as one CallToolResult', async () => {
+        const call = async (value: unknown) =>
+            jsonOf(
+                await post(registry({ callTool: async () => value }), {
+                    body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'x' } },
+                }),
+            );
+        const text = (value: string) => ({ resultType: 'complete', content: [{ type: 'text', text: value }] });
+        expect(await call({ a: 1 })).toMatchObject({ result: { ...text('{"a":1}'), structuredContent: { a: 1 } } });
+        // Pre-2026 clients accept only an object as structuredContent, so other values stay text-only.
+        expect(await call([1])).toEqual({ jsonrpc: '2.0', id: 1, result: text('[1]') });
+        expect(await call('hi')).toEqual({ jsonrpc: '2.0', id: 1, result: text('hi') });
+        // An undefined result used to vanish in JSON.stringify, which the gateway read as "no result".
+        expect(await call(undefined)).toEqual({ jsonrpc: '2.0', id: 1, result: text('null') });
+        // A result already wrapped by the project server crosses the gateway unchanged.
+        expect(await call(text('once'))).toEqual({ jsonrpc: '2.0', id: 1, result: text('once') });
+        // A payload that merely has a `content` list is data, not a wrapped result.
+        expect(await call({ content: [] })).toMatchObject({ result: { structuredContent: { content: [] } } });
+    });
+
+    test('a stateless client is attributed by its _meta clientInfo name; the header and a bad name still rule', async () => {
+        const actorOf = async (name: unknown, headers: Record<string, string> = {}) => {
+            let actor: string | null | undefined;
+            await post(
+                registry({
+                    callTool: async (_name, _args, meta) => {
+                        actor = meta?.actor;
+                        return {};
+                    },
+                }),
+                {
+                    headers,
+                    body: {
+                        jsonrpc: '2.0',
+                        id: 1,
+                        method: 'tools/call',
+                        params: { name: 'x', _meta: { 'io.modelcontextprotocol/clientInfo': { name } } },
+                    },
+                },
+            );
+            return actor;
         };
-        expect(body.protocolVersion).toBe(VERSION);
-        expect(body.capabilities.tools[0]?.name).toBe('sp_task_show');
-        expect(body.capabilities.resources[0]?.uri).toBe('spur://tasks/1371');
+        expect(await actorOf('codex-mcp-client')).toBe('codex-mcp-client');
+        expect(await actorOf('codex-mcp-client', { 'X-Spur-Actor': 'pi' })).toBe('pi');
+        expect(await actorOf('bad\nname')).toBeNull();
+        expect(await actorOf(42)).toBeNull();
     });
 
     test('server/discover with an empty body needs no params', async () => {
@@ -194,10 +252,14 @@ describe('stateless dispatch on valid 2026-07-28+ calls', () => {
             },
         });
         expect(res.status).toBe(200);
-        const body = (await jsonOf(res)) as { jsonrpc: string; id: unknown; result: { tool: string; args: unknown } };
+        const body = (await jsonOf(res)) as {
+            jsonrpc: string;
+            id: unknown;
+            result: { structuredContent: { tool: string } };
+        };
         expect(body.jsonrpc).toBe('2.0');
         expect(body.id).toBe(7);
-        expect(body.result.tool).toBe('sp_task_show');
+        expect(body.result.structuredContent.tool).toBe('sp_task_show');
     });
 
     test('tools/call without arguments still calls the tool with an empty object', async () => {
@@ -218,6 +280,12 @@ describe('stateless dispatch on valid 2026-07-28+ calls', () => {
         expect(res.status).toBe(200);
         const body = (await jsonOf(res)) as { resources: McpResourceDescriptor[] };
         expect(body.resources[0]?.uri).toBe('spur://tasks/1371');
+    });
+
+    test('resources/templates/list is an empty list, not an error clients surface as a broken server', async () => {
+        const res = await post(registry(), { headers: { 'Mcp-Method': 'resources/templates/list' } });
+        expect(res.status).toBe(200);
+        expect((await jsonOf(res)) as unknown).toMatchObject({ resultType: 'complete', resourceTemplates: [] });
     });
 
     test('resources/read resolves the URI from the Mcp-Name header', async () => {

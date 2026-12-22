@@ -23,6 +23,8 @@ export interface ObservabilityFiltersProps {
     onToggleLive: () => void;
     shownCount: number;
     totalCount: number;
+    /** Data-coverage control shown beside the result count. */
+    coverage?: ReactNode;
     actions?: ReactNode;
 }
 
@@ -105,29 +107,6 @@ export function SegmentedToggle<T extends string>({
     );
 }
 
-/**
- * Truthful retention policy copy (task 0790; feature J93 R9 / D3):
- * - 10,000 from DEFAULT_SYSTEM_EVENT_RETENTION_QUOTA (packages/app/src/services/system-event-retention.ts:11)
- * - 30 from QUEUE_JOB_RETENTION_DAYS (packages/domain/src/retention.ts:25,221)
- */
-export const RETENTION_COPY = 'Retention: events capped at 10,000 rows per prefix · terminal jobs pruned after 30d';
-
-/** Decision-log retention (task 1100): DECISION_LOG_RETENTION_ROWS (packages/domain/src/dao/decision-log-dao.ts). */
-export const DECISION_RETENTION_COPY = 'Retention: decision logs keep the newest 10,000 invocations';
-
-export function RetentionBadge({ copy = RETENTION_COPY }: { copy?: string } = {}) {
-    return (
-        <span
-            data-testid="observability-retention-badge"
-            className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded-lg border border-base-content/15 bg-base-100 text-base-content/70 whitespace-nowrap"
-            title={copy}
-        >
-            <span aria-hidden="true">ℹ️</span>
-            <span>{copy}</span>
-        </span>
-    );
-}
-
 export default function ObservabilityFilters({
     filters,
     onFiltersChange,
@@ -138,6 +117,7 @@ export default function ObservabilityFilters({
     onToggleLive,
     shownCount,
     totalCount,
+    coverage,
     actions,
 }: ObservabilityFiltersProps) {
     const activeFilterCount = useMemo(() => {
@@ -173,6 +153,7 @@ export default function ObservabilityFilters({
                 >
                     {shownCount} of {totalCount} shown
                 </span>
+                {coverage}
 
                 {/* Filter Disclosure Popover */}
                 <details className="relative inline-block" data-testid="observability-filter-disclosure">
@@ -329,8 +310,6 @@ export default function ObservabilityFilters({
                         </div>
                     </div>
                 </details>
-
-                <RetentionBadge />
 
                 {/* Live Stream Pause/Resume Button */}
                 <button

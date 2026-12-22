@@ -46,6 +46,7 @@ operator's machine settings.
 | `SPUR_SKIP_PROJECT_CONFIG` | config loader | Skip project config resolution (isolation for tests) |
 | `SPUR_PROJECTS_FILE` | packages/app (projects registry) | Override the multi-project registry path |
 | `SPUR_SLASH_COMMANDS_FILE` | apps/cli | Override the slash-command surface file |
+| `SPUR_GATEWAY_EVENT_LOG` | packages/app (gateway, `spur mcp`) | Override the gateway and MCP bridge event log path (isolation for tests) |
 | `SPUR_GLOBAL_RULES_DIR` | apps/cli (`init`), rule service | Override the global rules directory |
 | `SPUR_RULES_PATH` | rule service | Override the per-project rules path |
 

@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import type { OperationalMcpSummary } from '@gobing-ai/spur-contracts';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { resetFetchForTesting, setFetchForTesting } from '../../../src/lib/rpc-client';
 import McpTab, {
     formatMcpLatency,
@@ -74,6 +74,8 @@ function summaryFixture(overrides: Partial<OperationalMcpSummary> = {}): Operati
                 lastCalledAt: null,
             },
         ],
+        recordedSince: '2026-11-01T00:00:00.000Z',
+        unattributedFailures: [],
         retention: {
             label: 'Retention: counts reflect retained system_events ledger rows only (default cap 10,000 rows per prefix)',
             notes: [
@@ -136,7 +138,9 @@ describe('McpTab (1666 R3/R4)', () => {
         expect(view.getByTestId('mcp-avg-duration').textContent).toBe('40ms');
         expect(view.getByTestId('mcp-p95-duration').textContent).toBe('200ms');
 
-        expect(view.getByTestId('observability-mcp-retention').textContent).toContain('retained system_events');
+        fireEvent.focus(view.getByTestId('observability-mcp-coverage-info'));
+        expect(view.getByTestId('observability-mcp-retention').textContent).toContain('retained');
+        fireEvent.focus(view.getByTestId('observability-mcp-coverage-info'));
         expect(view.getByTestId('observability-mcp-retention').textContent).toContain('excluded from average and p95');
         expect(view.getByTestId('observability-mcp-volume-chart')).toBeTruthy();
         expect(view.container.querySelector('[data-testid="observability-mcp-volume-chart"] svg')).not.toBeNull();
@@ -202,6 +206,9 @@ describe('McpTab (1666 R3/R4)', () => {
                 },
             ],
             tools: [],
+            unattributedFailures: [
+                { source: 'gateway', tool: 'sp_task_list', reason: 'unknown-project', total: 4, lastAt: WINDOW.since },
+            ],
         });
         setFetchForTesting(mockJsonFetch([], () => new Response(JSON.stringify(empty), { status: 200 })));
 
@@ -210,8 +217,12 @@ describe('McpTab (1666 R3/R4)', () => {
             expect(view.getByTestId('observability-mcp-empty')).toBeTruthy();
         });
         expect(view.getByTestId('observability-mcp-empty').textContent).toContain('No MCP tool calls recorded');
+        fireEvent.focus(view.getByTestId('observability-mcp-coverage-info'));
         expect(view.getByTestId('observability-mcp-retention').textContent).toContain('Retention:');
         expect(view.queryByTestId('observability-mcp-volume-chart')).toBeNull();
+        const machineWide = view.getByTestId('observability-mcp-unattributed').textContent ?? '';
+        expect(machineWide).toContain('unknown-project');
+        expect(machineWide).toContain('sp_task_list');
         expect(view.queryByTestId('observability-mcp-outcomes')).toBeNull();
     });
 });

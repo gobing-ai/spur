@@ -9,6 +9,7 @@ import {
     type StackedColumnBucket,
     StackedColumnsChart,
 } from '../history/charts';
+import CoverageInfo, { RecordedSince } from './CoverageInfo';
 import { timeRangeSince } from './ObservabilityFilters';
 import type { ObservabilityTabProps } from './tabs';
 
@@ -116,33 +117,30 @@ export default function McpTab(props: ObservabilityTabProps) {
         );
     }
 
-    const { totals, tools, retention } = data;
+    const { totals, tools, recordedSince, unattributedFailures, retention } = data;
 
     return (
         <div className="flex flex-col gap-6" data-testid="observability-mcp-tab" data-mcp-tab>
             <div className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                        <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
-                            MCP Tool Calls
-                        </h3>
+                        <div className="flex items-center gap-1">
+                            <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
+                                MCP Tool Calls
+                            </h3>
+                            <CoverageInfo tab="mcp">
+                                <RecordedSince since={recordedSince} />
+                                <div data-testid="observability-mcp-retention">
+                                    <p>{retention.label}</p>
+                                    {retention.notes.map((note) => (
+                                        <p key={note}>{note}</p>
+                                    ))}
+                                </div>
+                            </CoverageInfo>
+                        </div>
                         <p className="text-xs text-base-content/60 mt-0.5">
                             Local MCP server attempts in the selected window, stacked by outcome
                         </p>
-                    </div>
-                    <div
-                        className="flex flex-col gap-1 text-xs text-base-content/70"
-                        data-testid="observability-mcp-retention"
-                    >
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-base-content/15 bg-base-100 whitespace-nowrap">
-                            <span aria-hidden="true">ℹ️</span>
-                            <span>{retention.label}</span>
-                        </span>
-                        {retention.notes.map((note) => (
-                            <span key={note} className="text-[11px] text-base-content/50 font-mono">
-                                {note}
-                            </span>
-                        ))}
                     </div>
                 </div>
             </div>
@@ -314,6 +312,48 @@ export default function McpTab(props: ObservabilityTabProps) {
                     </div>
                 </>
             )}
+
+            {unattributedFailures.length > 0 ? (
+                <div
+                    className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3"
+                    data-testid="observability-mcp-unattributed"
+                >
+                    <div>
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
+                            Failures That Reached No Project
+                        </h3>
+                        <p className="text-xs text-base-content/60 mt-0.5">
+                            Machine-wide, from the gateway log. Not included in the totals above.
+                        </p>
+                    </div>
+                    <div className="overflow-x-auto">
+                        <table className="table table-xs w-full font-mono text-xs">
+                            <thead>
+                                <tr className="border-b border-base-content/10 text-base-content/60">
+                                    <th>Source</th>
+                                    <th>Tool</th>
+                                    <th>Reason</th>
+                                    <th className="text-right">Total</th>
+                                    <th className="text-right">Last Seen</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {unattributedFailures.map((row) => (
+                                    <tr key={`${row.source}-${row.tool ?? ''}-${row.reason}`}>
+                                        <td>{row.source}</td>
+                                        <td>{row.tool ?? '—'}</td>
+                                        <td className="text-error">{row.reason}</td>
+                                        <td className="text-right tabular-nums">{fmtInt(row.total)}</td>
+                                        <td className="text-right text-base-content/50">
+                                            {new Date(row.lastAt).toLocaleString()}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            ) : null}
         </div>
     );
 }

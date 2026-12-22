@@ -13,6 +13,7 @@ import {
     type StackedColumnBucket,
     StackedColumnsChart,
 } from '../history/charts';
+import CoverageInfo, { RecordedSince } from './CoverageInfo';
 import { timeRangeSince } from './ObservabilityFilters';
 import type { ObservabilityTabProps } from './tabs';
 
@@ -176,7 +177,7 @@ export default function A2aTab(props: ObservabilityTabProps) {
         );
     }
 
-    const { totals, rows, legacy, coverage, retention } = data;
+    const { totals, rows, legacy, inbox, recordedSince, coverage, retention } = data;
     const totalRequests = totals.inbound.total + totals.outbound.total;
 
     return (
@@ -184,53 +185,39 @@ export default function A2aTab(props: ObservabilityTabProps) {
             <div className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
-                        <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
-                            A2A Requests
-                        </h3>
+                        <div className="flex items-center gap-1">
+                            <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
+                                A2A Requests
+                            </h3>
+                            <CoverageInfo tab="a2a">
+                                <RecordedSince since={recordedSince} />
+                                <div data-testid="observability-a2a-retention">
+                                    <p>{retention.label}</p>
+                                    {retention.notes.map((note) => (
+                                        <p key={note}>{note}</p>
+                                    ))}
+                                </div>
+                                <div data-testid="observability-a2a-coverage">
+                                    <p>{coverage.label}</p>
+                                    {coverage.notes.map((note) => (
+                                        <p key={note}>{note}</p>
+                                    ))}
+                                </div>
+                                <div data-testid="observability-a2a-legacy">
+                                    <p>Legacy partial coverage (not counted as requests):</p>
+                                    <p data-testid="a2a-legacy-message-received">
+                                        a2a.message.received {fmtInt(legacy.messageReceived)}
+                                    </p>
+                                    <p data-testid="a2a-legacy-task-cancelled">
+                                        a2a.task.cancelled {fmtInt(legacy.taskCancelled)}
+                                    </p>
+                                </div>
+                            </CoverageInfo>
+                        </div>
                         <p className="text-xs text-base-content/60 mt-0.5">
                             Inbound listener routes and logical outbound client calls in the selected window
                         </p>
                     </div>
-                    <div
-                        className="flex flex-col gap-1 text-xs text-base-content/70"
-                        data-testid="observability-a2a-retention"
-                    >
-                        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-base-content/15 bg-base-100 whitespace-nowrap">
-                            <span aria-hidden="true">ℹ️</span>
-                            <span>{retention.label}</span>
-                        </span>
-                        {retention.notes.map((note) => (
-                            <span key={note} className="text-[11px] text-base-content/50 font-mono">
-                                {note}
-                            </span>
-                        ))}
-                    </div>
-                </div>
-                <div
-                    className="flex flex-col gap-1 text-xs text-base-content/70"
-                    data-testid="observability-a2a-coverage"
-                >
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-base-content/15 bg-base-100 whitespace-nowrap w-fit">
-                        <span aria-hidden="true">⚠️</span>
-                        <span>{coverage.label}</span>
-                    </span>
-                    {coverage.notes.map((note) => (
-                        <span key={note} className="text-[11px] text-base-content/50 font-mono">
-                            {note}
-                        </span>
-                    ))}
-                </div>
-                <div
-                    className="flex flex-wrap gap-3 text-[11px] font-mono text-base-content/60"
-                    data-testid="observability-a2a-legacy"
-                >
-                    <span>Legacy partial coverage (not counted as requests):</span>
-                    <span data-testid="a2a-legacy-message-received">
-                        a2a.message.received {fmtInt(legacy.messageReceived)}
-                    </span>
-                    <span data-testid="a2a-legacy-task-cancelled">
-                        a2a.task.cancelled {fmtInt(legacy.taskCancelled)}
-                    </span>
                 </div>
             </div>
 
@@ -308,6 +295,7 @@ export default function A2aTab(props: ObservabilityTabProps) {
                                         <th>Operation</th>
                                         <th>Outcome</th>
                                         <th>Peer</th>
+                                        <th>Reason</th>
                                         <th className="text-right">Total</th>
                                         <th className="text-right">Avg (ms)</th>
                                         <th className="text-right">p95 (ms)</th>
@@ -317,7 +305,7 @@ export default function A2aTab(props: ObservabilityTabProps) {
                                 <tbody>
                                     {rows.map((row) => (
                                         <tr
-                                            key={`${row.direction}-${row.operation}-${row.outcome}-${row.member ?? 'unknown'}`}
+                                            key={`${row.direction}-${row.operation}-${row.outcome}-${row.member ?? 'unknown'}-${row.reason ?? ''}`}
                                             className="hover:bg-base-300/40"
                                             data-testid={`a2a-row-${row.direction}-${row.operation}-${row.outcome}-${row.member ?? 'unknown'}`}
                                         >
@@ -325,6 +313,7 @@ export default function A2aTab(props: ObservabilityTabProps) {
                                             <td className="font-semibold text-base-content">{row.operation}</td>
                                             <td className="text-base-content/80">{row.outcome}</td>
                                             <td className="text-base-content/80">{row.member ?? '—'}</td>
+                                            <td className="text-base-content/80">{row.reason ?? '—'}</td>
                                             <td className="text-right text-base-content/80 tabular-nums">
                                                 {fmtInt(row.total)}
                                             </td>
@@ -347,6 +336,30 @@ export default function A2aTab(props: ObservabilityTabProps) {
                     </div>
                 </>
             )}
+
+            <div
+                className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3"
+                data-testid="observability-a2a-inbox"
+            >
+                <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
+                        Local Inbox Messages
+                    </h3>
+                    <p className="text-xs text-base-content/60 mt-0.5">
+                        Messages between members on this machine, by current status. Not counted as A2A requests.
+                    </p>
+                </div>
+                <dl className="grid grid-cols-2 sm:grid-cols-5 gap-3 font-mono text-xs">
+                    {(['queued', 'claimed', 'delivered', 'failed', 'total'] as const).map((status) => (
+                        <div key={status}>
+                            <dt className="text-[10px] uppercase tracking-wider text-base-content/60">{status}</dt>
+                            <dd className="text-lg font-bold" data-testid={`a2a-inbox-${status}`}>
+                                {fmtInt(inbox[status])}
+                            </dd>
+                        </div>
+                    ))}
+                </dl>
+            </div>
         </div>
     );
 }

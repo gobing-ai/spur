@@ -1,3 +1,4 @@
+import type { SystemEventRetentionConfig } from '@gobing-ai/spur-app';
 import { buildConfigFromEnv, getAppOptions, SPUR_ENV_VARS, type SpurConfig } from '@gobing-ai/spur-config';
 import type { LoggingOptions } from '@gobing-ai/ts-infra/application';
 
@@ -10,7 +11,7 @@ export interface ServerBootConfig {
     events: {
         enabled: boolean;
         diagnostic: boolean;
-        retention?: { default?: number; prefixes?: Record<string, number> };
+        retention?: SystemEventRetentionConfig;
     };
     jobqueue: { enabled: boolean };
     scheduler: { enabled: boolean };
@@ -65,8 +66,6 @@ export function serverBootstrapConfig(
     spurConfig: Pick<SpurConfig, 'bootstrap' | 'server'> | null | undefined = null,
 ): ServerBootConfig {
     const isTest = env.NODE_ENV === 'test';
-    const retentionDefault = readNonNegativeIntOption(spurConfig, 'eventRetentionDefault');
-    const retentionPrefixes = readRetentionPrefixes(spurConfig);
     const appConfig = buildConfigFromEnv(env, spurConfig);
 
     return {
@@ -75,10 +74,7 @@ export function serverBootstrapConfig(
         events: {
             enabled: true,
             diagnostic: readBooleanOption(spurConfig, 'diagnosticEvents', false),
-            retention: {
-                ...(retentionDefault !== undefined ? { default: retentionDefault } : {}),
-                ...(retentionPrefixes !== undefined ? { prefixes: retentionPrefixes } : {}),
-            },
+            retention: eventRetentionConfig(spurConfig),
         },
         jobqueue: { enabled: !isTest },
         scheduler: { enabled: spurConfig?.bootstrap?.scheduler?.enabled ?? !isTest },
@@ -97,6 +93,18 @@ export function serverBootstrapConfig(
             port: appConfig.server.gateway.port,
             explicit: env[SPUR_ENV_VARS.gatewayPort] !== undefined || spurConfig?.server?.gateway?.port !== undefined,
         },
+    };
+}
+
+/** Ledger quotas configured for the server; empty when the project sets none. */
+export function eventRetentionConfig(
+    spurConfig: Pick<SpurConfig, 'bootstrap'> | null | undefined,
+): SystemEventRetentionConfig {
+    const retentionDefault = readNonNegativeIntOption(spurConfig, 'eventRetentionDefault');
+    const prefixes = readRetentionPrefixes(spurConfig);
+    return {
+        ...(retentionDefault !== undefined ? { default: retentionDefault } : {}),
+        ...(prefixes !== undefined ? { prefixes } : {}),
     };
 }
 

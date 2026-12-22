@@ -481,10 +481,10 @@ export async function runIntegrationsE2e(
             },
         });
         const handoffReply = handoff.json as {
-            result?: { status?: string; runId?: string; reason?: string };
+            result?: { structuredContent?: { status?: string; runId?: string; reason?: string } };
             error?: { message?: string };
         };
-        const handoffRun = handoffReply?.result;
+        const handoffRun = handoffReply?.result?.structuredContent;
         const review = await Bun.file(join(scratch, '.spur/run/handoff-review.txt'))
             .text()
             .catch(() => '');

@@ -16,15 +16,20 @@
 import {
     configuredSecretValues,
     createSystemEventCatchAllSink,
+    type GatewayMcpCallFailure,
     installSystemEventCatchAll,
+    type PlanningEvent,
     registerSystemEventTap,
     type SystemEventBus,
     type SystemEventCatchAll,
+    SystemEventEmitter,
     type SystemEventTap,
     systemEventProjectContext,
 } from '@gobing-ai/spur-app';
 import { SystemEventDao } from '@gobing-ai/spur-domain';
-import type { CliContext } from './context';
+import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import { type CliContext, createMigratedDbAdapter, resolveDatabaseUrl } from './context';
+import { errorMessage } from './errors';
 
 /** Handle returned by {@link attachSystemEventLedger}. */
 export interface CliSystemEventLedger {
@@ -110,4 +115,55 @@ export async function attachSystemEventLedger(
             await catchAll?.flush();
         },
     };
+}
+
+/** Policy refusals; every other gateway reason is a fault. Mirrors the project dispatcher's split. */
+const REFUSAL_REASONS = new Set([
+    'unsafe-exposure',
+    'missing-caller-credential',
+    'missing-token',
+    'upstream-unauthorized',
+]);
+
+/**
+ * Write a gateway-side MCP failure into the ledger of the project it was addressed to, so that
+ * project's Board counts it. Best effort: the caller already has its answer. A project without a
+ * database is skipped — creating one here would resurrect a deleted project directory.
+ */
+export async function recordGatewayMcpFailure(
+    failure: GatewayMcpCallFailure,
+    env: Record<string, string | undefined>,
+    onError: (message: string) => void,
+): Promise<void> {
+    const { entry, tool, argKeys, durationMs, reason, message, actor } = failure;
+    try {
+        const url = resolveDatabaseUrl(entry.path, env);
+        if (!(await createNodeFileSystem().exists(url))) return;
+        const db = await createMigratedDbAdapter(entry.path, env, url);
+        try {
+            await new SystemEventEmitter(
+                new SystemEventDao(db),
+                { warn: (msg, data) => onError(`${msg}${data ? ` ${JSON.stringify(data)}` : ''}`) },
+                {},
+                configuredSecretValues(env),
+                systemEventProjectContext(entry.path),
+            ).emit({
+                event: 'mcp.tool.failed',
+                at: new Date().toISOString(),
+                tool,
+                argKeys,
+                durationMs,
+                outcome: REFUSAL_REASONS.has(reason) ? 'refused' : 'error',
+                errorCode: reason,
+                error: message,
+                via: 'gateway',
+                ...(actor !== null ? { actor } : {}),
+                // The emitter persists any cataloged event; only its parameter type is planning-specific.
+            } as unknown as PlanningEvent);
+        } finally {
+            await db.close();
+        }
+    } catch (error) {
+        onError(`gateway MCP failure for "${entry.name}" was not recorded: ${errorMessage(error)}`);
+    }
 }

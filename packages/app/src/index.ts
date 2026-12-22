@@ -238,7 +238,12 @@ export {
     installGatewayDaemon,
     uninstallGatewayDaemon,
 } from './services/gateway-daemon';
-export { createJsonlEventSink } from './services/gateway-event-log';
+export {
+    createJsonlEventSink,
+    gatewayEventLogPath,
+    readUnattributedMcpFailures,
+    type UnattributedMcpFailure,
+} from './services/gateway-event-log';
 export { type GitContext, gitContext } from './services/git-context';
 export { loadGlobalEnvFile } from './services/global-env';
 export {
@@ -359,6 +364,8 @@ export {
     createGatewayHandler,
     createGatewayRuntime,
     type GatewayDeps,
+    type GatewayEvent,
+    type GatewayMcpCallFailure,
     type GatewayRuntime,
     isGatewayAnswering,
     type McpGatewayRegistry,
@@ -458,7 +465,7 @@ export { createSystemEventCatchAllSink, installSystemEventCatchAll } from './ser
 export { SystemEventEmitter } from './services/system-event-emitter';
 export type { SystemEventProjectContext } from './services/system-event-envelope';
 export { followSystemEventsAfter } from './services/system-event-follow';
-export { resolveRetentionQuotas } from './services/system-event-retention';
+export { resolveRetentionQuotas, type SystemEventRetentionConfig } from './services/system-event-retention';
 export {
     extractSystemEventActor,
     type PlanningEventBus,

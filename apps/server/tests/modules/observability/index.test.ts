@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { InvalidWorkflowRunIdError } from '@gobing-ai/spur-app';
 import {
+    observabilityRetentionSchema,
     operationalA2aSummarySchema,
     operationalMcpSummarySchema,
     operationalWorkflowSummarySchema,
@@ -1928,6 +1929,72 @@ describe('GET /api/observability/workflow (task 1668 R1/R2/R3/R4)', () => {
             expect(summary.buckets).toHaveLength(5);
             expect(summary.workflows).toEqual([]);
             expect(summary.recentRuns).toEqual([]);
+        } finally {
+            db.close();
+        }
+    });
+});
+
+describe('observability coverage facts (task 1681 R5/R9)', () => {
+    const T0 = '2026-11-17T10:00:00.000Z';
+    const T5 = '2026-11-17T10:05:00.000Z';
+
+    test('MCP summary lists machine-wide failures from the gateway log apart from project totals', async () => {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        try {
+            const line = JSON.stringify({ ts: T0, kind: 'mcp.bridge.failed', reason: 'endpoint-unreachable' });
+            const mount = (readFile: () => Promise<string>) => {
+                const app = new Hono();
+                const fs = { exists: async (path: string) => path.endsWith('.jsonl'), readFile };
+                observabilityModule.mount(app, { getDb: async () => db, fs } as unknown as ServerContext);
+                return app;
+            };
+            const url = `/api/observability/mcp?since=${T0}&until=${T5}`;
+            const body = operationalMcpSummarySchema.parse(await (await mount(async () => line).request(url)).json());
+            expect(body.unattributedFailures).toEqual([
+                { source: 'bridge', tool: null, reason: 'endpoint-unreachable', total: 1, lastAt: T0 },
+            ]);
+            expect(body.totals.total).toBe(0);
+            const unreadable = await mount(async () => Promise.reject(new Error('EACCES'))).request(url);
+            expect(unreadable.status).toBe(200);
+        } finally {
+            db.close();
+        }
+    });
+
+    test('retention lists only sources at their limit, honouring configured quotas', async () => {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        try {
+            const dao = new SystemEventDao(db);
+            for (const [id, name, at] of [
+                ['1', 'task.created', T0],
+                ['2', 'task.created', T5],
+                ['3', 'mcp.tool.called', T0],
+                ['4', 'queue.job.enqueued', T0],
+            ] as const) {
+                await dao.insert({
+                    id,
+                    event_name: name,
+                    occurred_at: at,
+                    actor: null,
+                    payload_json: '{}',
+                    run_id: null,
+                    entity_kind: null,
+                    entity_id: null,
+                    sequence: null,
+                });
+            }
+            const app = new Hono();
+            observabilityModule.mount(app, {
+                getDb: async () => db,
+                spurConfig: { bootstrap: { options: { eventRetentionDefault: 2 } } },
+            } as unknown as ServerContext);
+            const res = await app.request('/api/observability/retention');
+            expect(observabilityRetentionSchema.parse(await res.json())).toEqual({
+                trimmed: [{ source: 'events', name: 'task', limit: 2, oldestAt: T0 }],
+            });
         } finally {
             db.close();
         }

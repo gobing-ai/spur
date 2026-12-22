@@ -3,12 +3,19 @@ import {
     DecisionLogQueryService,
     type DecisionLogQuerySpec,
     InvalidWorkflowRunIdError,
+    readUnattributedMcpFailures,
+    resolveRetentionQuotas,
     summarizeProjectOutcome,
     type ToolUseEvent,
 } from '@gobing-ai/spur-app';
-import type { ObservabilitySummaryResponse } from '@gobing-ai/spur-contracts';
+import type {
+    ObservabilityRetention,
+    ObservabilitySummaryResponse,
+    UnattributedMcpFailure,
+} from '@gobing-ai/spur-contracts';
 import {
     CoordinationRunDao,
+    DECISION_LOG_RETENTION_ROWS,
     DecisionLogDao,
     operationalA2aSummary,
     operationalMcpSummary,
@@ -17,9 +24,11 @@ import {
     type RoutingSummaryQuery,
     RunDao,
     roleTokenSummary,
+    SystemEventDao,
 } from '@gobing-ai/spur-domain';
 import type { Context, Hono } from 'hono';
 import type { ServerContext } from '../../context';
+import { eventRetentionConfig } from '../../server-config';
 import { enqueueSseFrame, sendSseKeepalive } from '../sse/stream-helpers';
 import type { ServerModule } from '../types';
 
@@ -572,6 +581,53 @@ export function projectAgentTrace(
     };
 }
 
+/** Best-effort: an unreadable gateway log must not take down the project's own totals. */
+async function unattributedMcpFailures(
+    ctx: ServerContext,
+    since: string | undefined,
+    until: string,
+): Promise<UnattributedMcpFailure[]> {
+    try {
+        return await readUnattributedMcpFailures({ ...(since === undefined ? {} : { since }), until, fs: ctx.fs });
+    } catch (err) {
+        ctx.logger?.warn('gateway event log unreadable; machine-wide MCP failures omitted', {
+            error: err instanceof Error ? err.message : String(err),
+        });
+        return [];
+    }
+}
+
+function handleObservabilityRetention(ctx: ServerContext) {
+    return async (c: Context) => {
+        try {
+            const db = await ctx.getDb();
+            const quotas = new Map(
+                resolveRetentionQuotas(eventRetentionConfig(ctx.spurConfig)).map(({ prefix, quota }) => [
+                    prefix,
+                    quota,
+                ]),
+            );
+            const trimmed: ObservabilityRetention['trimmed'] = [];
+            for (const { prefix, count, oldestAt } of await new SystemEventDao(db).retainedByPrefix()) {
+                const limit = quotas.get(prefix) ?? null;
+                if (limit !== null && count >= limit) trimmed.push({ source: 'events', name: prefix, limit, oldestAt });
+            }
+            const decisions = await new DecisionLogDao(db).retained();
+            if (decisions.count >= DECISION_LOG_RETENTION_ROWS && decisions.oldestAt !== null) {
+                trimmed.push({
+                    source: 'decisions',
+                    name: 'decisions',
+                    limit: DECISION_LOG_RETENTION_ROWS,
+                    oldestAt: new Date(decisions.oldestAt).toISOString(),
+                });
+            }
+            return c.json({ trimmed } satisfies ObservabilityRetention);
+        } catch (err) {
+            return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
+        }
+    };
+}
+
 function handleOperationalMcpSummary(ctx: ServerContext) {
     return async (c: Context) => {
         try {
@@ -584,7 +640,7 @@ function handleOperationalMcpSummary(ctx: ServerContext) {
                 until,
                 ...(parsed.bucketMs === undefined ? {} : { bucketMs: parsed.bucketMs }),
             });
-            return c.json(summary);
+            return c.json({ ...summary, unattributedFailures: await unattributedMcpFailures(ctx, since, until) });
         } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
             return c.json({ error: message }, 500);
@@ -647,6 +703,7 @@ export const observabilityModule: ServerModule = {
         // only — never calls a maker; identical reads tolerate a pre-migration DB via the DAO.
         app.get('/api/observability/decisions', handleDecisionLogs(ctx));
         app.get('/api/observability/decisions/:id', handleDecisionLogDetail(ctx));
+        app.get('/api/observability/retention', handleObservabilityRetention(ctx));
         app.get('/api/observability/summary', handleObservabilitySummary(ctx));
         app.get('/api/observability/mcp', handleOperationalMcpSummary(ctx));
         app.get('/api/observability/a2a', handleOperationalA2aSummary(ctx));

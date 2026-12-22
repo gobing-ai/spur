@@ -1,10 +1,10 @@
 import { statSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Command } from '@commander-js/extra-typings';
 import {
     createJsonlEventSink,
     createPsProcessIdentityReader,
+    gatewayEventLogPath,
     ProjectRegistry,
     startRegisteredProject,
     stopRegisteredProject,
@@ -17,20 +17,9 @@ import { EMBEDDED_SPUR_SCHEMAS } from '../../config/embedded-schemas';
 import type { CliContext } from '../../context';
 import { CommandError, errorMessage } from '../../errors';
 import { toEnvelopeJson, writeJsonError } from '../../output';
+import { recordGatewayMcpFailure } from '../../system-event-ledger';
 import { resolveSpurArgv } from '../../workflow/resolve-spur-bin';
 import { SHARED_OPTIONS } from '../shared-options';
-
-/**
- * Where `serve --gateway` writes its structured event log (task 1384): next to the launchd logs on
- * darwin, under the config dir elsewhere — a foreground `spur self serve --gateway` on any OS has no
- * launchd log directory of its own.
- */
-function gatewayEventLogPath(): string {
-    const home = homedir();
-    return process.platform === 'darwin'
-        ? `${home}/Library/Logs/spur/gateway.events.jsonl`
-        : `${home}/.config/spur/logs/gateway.events.jsonl`;
-}
 
 /** Resolve the database URL used by `spur self serve`, matching normal CLI DB defaults. */
 export function resolveServeDbUrl(cwd: string, env: Record<string, string | undefined>, configuredUrl: string): string {
@@ -168,6 +157,8 @@ export function registerServeCommand(
                             port: gatewayPort,
                             edge: { bindHost: gatewayHost, allowedHosts: gatewayConfig.server.gateway.allowedHosts },
                             onEvent: createJsonlEventSink({ path: gatewayEventLogPath(), fs: createNodeFileSystem() }),
+                            onMcpCallFailed: (failure) =>
+                                void recordGatewayMcpFailure(failure, env, (message) => context.output.error(message)),
                         },
                     });
                     context.output.write(`Spur gateway listening on ${handle.url}`);
