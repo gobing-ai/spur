@@ -30,9 +30,10 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
 
 Follow the inline procedure in [dev-operations.md](../skills/spur-dev/references/dev-operations.md#9-gitmsg) (gitmsg).
 
-One gather call per run (per-file-capped `-U0` diff including untracked content, recent subjects for
-scope vocabulary, secret and partial-staging guards — git + shell only), then at most one commit call.
-Never re-read the diff wider. Neither `--commit` nor `--squash` → messages only. `--commit` → one
+One gather call freezes the scoped Git tree, including non-ignored untracked content under `--all`,
+and emits bounded secret-checked evidence and a capture identity. Before committing, revalidate
+that identity and stop on drift or staged changes outside the explicit scope. Stage only bytes from
+the captured Git tree and retain any unrelated working changes. Neither `--commit` nor `--squash` → messages only. `--commit` → one
 commit per concern, split automatically, so the operator is never asked to re-stage and re-run.
 `--squash` → one commit for everything. An empty index widens to the whole tree only on a
 message-only run, and says so; a committing run stops there and prints the exact `--all` re-run line

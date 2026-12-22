@@ -652,8 +652,35 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
 - **Inputs:** `<file>` (optional positional, e.g. `CHANGELOG.md`; default: stdout), `--since <ref>` (default: last tag), `--until <ref>` (default: `HEAD`), `--version <ver>` (default: auto-detect from latest tag).
 - **Backing:** `inline` — git log + conventional-commit grouping.
 - **Behavior:**
-  1. Resolve `--since`: if not given, use the most recent tag (`git describe --tags --abbrev=0`). If no tags exist, use the repo root commit.
-  2. Run `git log --oneline <since>..<until>`.
+  1. **Gather the frozen range.** Set `SINCE` and `UNTIL` using safe shell quoting for the literal ref arguments. Insert the shared `SECRET_RE` assignment from [gitmsg §9](#9-gitmsg) immediately before the `SINCE` assignment; this prevents historical credential-like subjects from entering the model context. Run this block once:
+
+     ```bash
+     bash <<'EOF'
+     SINCE='' UNTIL='HEAD'
+     : "${SECRET_RE:?Copy the Gitmsg SECRET_RE assignment before running}"
+     set -o pipefail
+     until_sha=$(git rev-parse --verify --end-of-options "$UNTIL^{commit}") || exit 1
+     if [ -z "$SINCE" ]; then
+       SINCE=$(git describe --tags --abbrev=0 "$until_sha" 2>/dev/null || :)
+     fi
+     range="$until_sha"
+     if [ -n "$SINCE" ]; then
+       since_sha=$(git rev-parse --verify --end-of-options "$SINCE^{commit}") || exit 1
+       range="$since_sha..$until_sha"
+     fi
+     git log --format='%H%x09%s' "$range" -- | while IFS=$'\t' read -r hash subject; do
+       printf '%s\n' "$subject" | grep -Eq "$SECRET_RE"
+       case $? in
+         0) subject='[redacted sensitive subject]' ;;
+         1) ;;
+         *) exit 1 ;;
+       esac
+       printf '%s\t%s\n' "$hash" "$subject"
+     done
+     EOF
+     ```
+
+  2. Use the returned full commit IDs for evidence reads. An invalid explicit ref stops before reporting. Without an explicit `since` or reachable tag, the range includes the initial commit. Redacted subjects contribute only their commit identity and redaction marker; do not reopen their bodies or diffs for content.
   3. Parse each commit's conventional-commit prefix (`feat`, `fix`, `refactor`, `docs`, `chore`, `perf`, `test`, `style`, `ci`, `build`). Commits without a recognized prefix go under `Other`.
   4. Group commits by type. Within each group, list one bullet per commit: `- <summary> (<short-hash>)`.
   5. Format as markdown:
@@ -682,27 +709,47 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
      ```bash
      bash <<'EOF'
      ALL=0 COMMIT=0 SCOPE=':/'   # --all → ALL=1 · --commit/--squash → COMMIT=1 · --scope <p> → SCOPE=<p>
+     : "${EXPECTED:=}"           # commit-only probe: digest from the original gather
      EX=(':!*.lock' ':!*lock.json' ':!*.lockb')
      untracked() { git ls-files -o --exclude-standard -- "$SCOPE" "${EX[@]}"; }
+     BASE=$(git rev-parse --verify HEAD 2>/dev/null || git hash-object -t tree --stdin </dev/null) || exit 1
+     staged_hash() { (set -o pipefail; git diff --cached --binary --full-index --no-renames --no-ext-diff --no-textconv -- "$@" | git hash-object --stdin); }
+     INDEX_ALL=$(staged_hash ':/') || { echo "STOP unable to inspect index"; exit 1; }
+     if [ "$COMMIT" = 1 ] && [ "$SCOPE" != ':/' ]; then
+       INDEX_SCOPED=$(staged_hash "$SCOPE") || exit 1
+       [ "$INDEX_ALL" = "$INDEX_SCOPED" ] || { echo "STOP staged changes outside scope"; exit 1; }
+     fi
      if [ "$ALL" = 0 ] && git diff --cached --quiet -- "$SCOPE"; then
-       t=$(git diff --name-only HEAD -- "$SCOPE" | wc -l | tr -d ' '); u=$(untracked | wc -l | tr -d ' ')
-       [ "$COMMIT" = 1 ] && { echo "STOP index empty ($t tracked, $u untracked changed) — re-run with --all"; exit; }
+       t=$(git diff --name-only "$BASE" -- "$SCOPE" | wc -l | tr -d ' '); u=$(untracked | wc -l | tr -d ' ')
+       [ "$COMMIT" = 1 ] && { echo "STOP index empty ($t tracked, $u untracked changed) — re-run with --all"; exit 1; }
        echo "NOTE index empty — reading the whole tree instead"; ALL=1
      fi
-     [ "$ALL" = 1 ] && R=HEAD || R=--cached
-     stream() {
-       git diff $R -U0 --diff-filter=d -- "$SCOPE" "${EX[@]}" || return
+     tmp=$(mktemp -d) || exit 1
+     capture="$tmp/diff"; snapshot_index="$tmp/index"
+     trap 'find "$tmp" -depth -delete' EXIT
+     repo_objects=$(cd "$(git rev-parse --git-path objects)" && pwd -P) || exit 1
+     mkdir "$tmp/objects" || exit 1
+     snapshot_git() {
        if [ "$ALL" = 1 ]; then
-         while IFS= read -r f; do
-           git diff --no-index -U0 -- /dev/null "$f"; rc=$?
-           [ "$rc" -le 1 ] || return "$rc"
-         done < <(untracked)
+         GIT_OBJECT_DIRECTORY="$tmp/objects" GIT_ALTERNATE_OBJECT_DIRECTORIES="$repo_objects${GIT_ALTERNATE_OBJECT_DIRECTORIES:+:$GIT_ALTERNATE_OBJECT_DIRECTORIES}" git "$@"
+       else
+         git "$@"
        fi
      }
-     capture=$(mktemp) || exit 1
-     trap 'rm -f -- "$capture"' EXIT
-     stream > "$capture" || { echo "STOP diff capture failed"; exit 1; }
+     INDEX_TREE=$(git write-tree) || { echo "STOP unable to snapshot index"; exit 1; }
+     TARGET_TREE="$INDEX_TREE"
+     if [ "$ALL" = 1 ]; then
+       GIT_INDEX_FILE="$snapshot_index" snapshot_git read-tree "$BASE" &&
+       GIT_INDEX_FILE="$snapshot_index" snapshot_git add -A -- "$SCOPE" &&
+       TARGET_TREE=$(GIT_INDEX_FILE="$snapshot_index" snapshot_git write-tree) || { echo "STOP unable to snapshot scoped working changes"; exit 1; }
+     fi
+     snapshot_git diff "$BASE" "$TARGET_TREE" -U0 --binary --full-index --no-renames --no-ext-diff --no-textconv -- "$SCOPE" > "$capture" || { echo "STOP diff capture failed"; exit 1; }
      [ ! -s "$capture" ] && { echo "STOP no changes in $SCOPE"; exit; }
+     WORKING=$( (set -o pipefail; git diff --binary --no-ext-diff --no-textconv -- "$SCOPE" | git hash-object --stdin) ) || exit 1
+     identity=$(printf '%s\n' "$BASE" "$INDEX_TREE" "$TARGET_TREE" "$WORKING" | git hash-object --stdin) || exit 1
+     if [ -n "$EXPECTED" ] && [ "$identity" != "$EXPECTED" ]; then
+       echo "STOP change set changed since capture"; exit 1
+     fi
      SECRET_RE='(password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'][^"'"'"'[:space:]]{12,}|BEGIN [A-Z ]*PRIVATE KEY|(^|[^A-Za-z0-9_-])(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})'
      secret_paths=$(awk '/^diff --git /{f="diff metadata"} /^\+\+\+ /{f=substr($0,7)} /^[+-]/{print f "\t" $0}' "$capture" \
        | grep -E "$SECRET_RE" | cut -f1 | sort -u | head -5)
@@ -711,19 +758,26 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
        printf '%s\n' "$secret_paths" | grep -Ev "$SECRET_RE" | sed 's/$/: [redacted]/'
        exit 1
      fi
+     if [ "$ALL" = 1 ] && [ "$COMMIT" = 1 ]; then
+       (set -o pipefail; printf '%s\n^%s\n' "$TARGET_TREE" "$BASE" | snapshot_git pack-objects --revs --stdout | git unpack-objects -q) || { echo "STOP unable to retain checked capture tree"; exit 1; }
+     fi
+     echo "capture identity: $identity"
+     echo "capture base: $BASE"
+     echo "capture tree: $TARGET_TREE"
+     [ -n "$EXPECTED" ] && exit 0
      echo "## context"; git rev-parse --abbrev-ref HEAD --git-dir --git-common-dir --show-superproject-working-tree
      echo "## recent subjects"; git log -12 --format=%s | grep -Ev "$SECRET_RE"
-     echo "## stat"; git diff $R --stat=100 --compact-summary -- "$SCOPE"
-     [ "$ALL" = 1 ] && untracked | sed 's/^/ (untracked) /'
-     [ "$ALL" = 0 ] && { echo "## partially staged"; comm -12 <(git diff --cached --name-only | sort) <(git diff --name-only | sort); }
+     echo "## stat"; snapshot_git diff "$BASE" "$TARGET_TREE" --stat=100 --compact-summary -- "$SCOPE"
+     [ "$ALL" = 0 ] && { echo "## partially staged"; comm -12 <(git diff --cached --name-only -- "$SCOPE" | sort) <(git diff --name-only -- "$SCOPE" | sort) | grep -Ev "$SECRET_RE"; }
      echo "## diff (-U0, ≤80 lines/file, ≤40 KB)"
-     awk '/^diff --git/{n=0} n++<80' "$capture" | head -c 40000
+     awk '/^diff --git/{n=0;skip=($0 ~ /(\.lock|lock\.json|\.lockb)"?$/)} /^GIT binary patch|^deleted file mode/{skip=1} !skip && n++<80' "$capture" | head -c 40000
      EOF
      ```
 
      What the block guarantees:
-     - **Untracked files are read, not just named** — under `--all` each one is diffed against `/dev/null`, so a new file (often the main change) shapes the message.
-     - **Every file gets a share** — the per-file 80-line cap runs before the 40 KB total cap, so one large file cannot starve the rest. Deleted files contribute only their `(gone)` stat line; lockfiles are excluded.
+     - **Untracked files are read, not just named** — under `--all` a private temporary index and object store capture the scoped working tree, including non-ignored untracked files. Detected secrets never enter the repository object store. Only a clean committing capture transfers the scoped target tree into the repository for immutable staging.
+     - **Bounded model input** — each file has an 80-line cap before the 40 KB total cap. Lockfile, binary patch and deleted-file bodies are withheld from the model diff; the full capture stays subject to the secret scan and identity.
+     - **Capture identity** — HEAD, the original index tree, the captured target tree and scoped unstaged state are bound before message generation. The immutable target tree includes binary and untracked changes. Only tree identities and bounded redacted evidence are emitted.
      - **Empty index, no `--all`:** a message-only run widens to the whole tree and says so (`NOTE`); a committing run prints `STOP` with the counts — re-print the exact re-run line (`/sp:dev-gitmsg <same flags> --all`) and stop. Committing untracked files is never inferred.
      - **`STOP`** → report the reason and stop. A possible secret withholds the entire diff before context and stats are emitted; only redacted paths are shown.
 
@@ -748,11 +802,21 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
      - the gather returned `STOP` or failed → commit nothing;
      - `--commit` would split (more than one group) and `## partially staged` is non-empty → splitting would widen those `git add -p` stagings to whole files; print the paths and commit nothing (`--squash` is allowed — it commits the index as staged).
 
-     Otherwise run the commits in one heredoc — `--all` first stages the scope (`git add -f -A -- "$SCOPE"`; `-f` so a tracked path matched by an ignore rule does not make `git add` exit 1); a single group or `--squash` is one `git commit -F -`; multiple groups commit in dependency order:
+     Immediately before any index mutation, run the identical gather block in the commit call with
+     `COMMIT=1`, the original `ALL` and `SCOPE`, and `EXPECTED=<capture identity>`. It is a digest-only
+     probe; a changed tree/index, secret, or staged path outside scope stops the commit. Preserve
+     the original capture identity across an optional `--check`.
+
+     Stage only bytes from the original `capture tree` (use that verified Git tree hash, never
+     restage the current working files). For `--all` with a single group or `--squash`,
+     `git read-tree <capture tree>` stages those captured changes while leaving the working tree
+     alone. In staged-only mode a single group commits the verified existing index as-is.
+     For multiple groups, start with `git read-tree <capture-base>` and restore each group's exact captured
+     paths to the index, then commit in dependency order:
 
      ```bash
      bash <<'EOF'
-     git reset -q -- :/ && git add -f -A -- <group-1 paths> && git commit -q -F - <<'MSG'
+     git read-tree <capture-base> && git restore --source=<capture-tree> --staged -- <group-1 paths> && git commit -q -F - <<'MSG'
      <group-1 message>
      MSG
      # …repeat per group…
@@ -760,7 +824,9 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
      EOF
      ```
 
-     Hooks stay enabled; a failing hook stops the run with its output — never `--no-verify`.
+     Group both paths of a rename together and ensure the groups cover the complete captured change
+     set exactly once. Hooks stay enabled. A failing hook stops the run with its output; restore remaining untouched
+     groups from the captured tree to the index and retain the working tree and any hook edits.
 
 - **Invariants:** Git and Bash only — no helper script. Capture once in a private temporary file, removed on exit, and scan the same bytes that would be emitted. At most two Bash calls: gather, then (only when committing) commit — three with `--check`. No quality gate (`spur self exec autofix|check|lint`, typecheck, tests) unless `--check` names one. With neither `--commit` nor `--squash`, never runs `git commit` — message only. Neither flag commits across a secret hit, and `--commit` never splits across a partial staging. Without `--all` the change set is the index, so plain `/sp:dev-gitmsg` keeps pre-commit semantics; only `--all` reaches unstaged and untracked files, and only a committing run stages them. The empty-index widen is read-only and always announced — a committing run never widens its own scope. An explicit `--scope <path>` always bounds the change set, with or without `--all`. One bounded, context-free capture per run — never a second, wider read.
 
