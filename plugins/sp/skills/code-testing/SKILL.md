@@ -1,6 +1,6 @@
 ---
 name: code-testing
-description: "The testing competency — run tests, measure coverage, categorize gaps, extend the suite with targeted tests across Bun/TS, Python, Go. Triggers: \"write tests\", \"measure coverage\", \"what's untested\", \"coverage gap\", \"extend the test suite\", \"run the tests\"."
+description: "Run tests, measure coverage, categorize gaps and extend suites across Bun/TS, Python, Go, Rust and Java. Triggers: \"write tests\", \"measure coverage\", \"what's untested\", \"coverage gap\", \"extend the test suite\", \"run the tests\"."
 requires: [cli:spur, local-fs]
 license: Apache-2.0
 metadata:
@@ -44,7 +44,7 @@ goal: it favors behavior-meaningful tests over line-chasing.
 Full procedure: **[references/unit-testing.md](references/unit-testing.md)** — file-focused vs
 task-scoped workflows, gap categorization, coverage-vs-quality rules, escalation. Per-stack
 mechanics (commands, coverage parsing, idioms, gotchas) live in the adapters:
-[references/stacks/](references/stacks/) — `bun-ts.md`, `python.md`, `go.md`.
+[references/stacks/](references/stacks/) — `bun-ts.md`, `python.md`, `go.md`, `rust.md`, `java.md`.
 
 When a test is red, apply the **[test-loop breaker](references/test-loop-breaker.md)** before
 re-running it. Keep command output bounded without hiding the exit status by following

@@ -45,11 +45,14 @@ specifics:
 | `package.json` with `vitest` / `jest`, no bun lock | Node + TypeScript/JS | [stacks/bun-ts.md](stacks/bun-ts.md) (Node section) |
 | `pyproject.toml` / `pytest` | Python | [stacks/python.md](stacks/python.md) |
 | `go.mod` | Go | [stacks/go.md](stacks/go.md) |
-| `Cargo.toml` | Rust | *adapter not yet authored — see [stacks/](stacks/)* |
-| other | — | author a new adapter following the existing pattern |
+| `Cargo.toml` | Rust | [stacks/rust.md](stacks/rust.md) |
+| `pom.xml` / `build.gradle` / `build.gradle.kts` | Java/JVM | [stacks/java.md](stacks/java.md) |
+| other | project-native | Discover declared test/coverage commands from manifests and project docs |
 
-If no adapter exists for the detected stack, author one (≈40–60 lines: test command, coverage
-command + report parsing, framework idioms, known gotchas) rather than inlining stack specifics here.
+For mixed-language roots, resolve each target's owning module and select its adapter from that
+module's manifest. Prefer the project's configured SDLC actions and existing test conventions.
+If no adapter or coverage tool is available, run the documented project-native tests and report unavailable coverage.
+Keep the installed plugin files intact and avoid installing a coverage dependency without authorization.
 
 ## Two workflows
 
