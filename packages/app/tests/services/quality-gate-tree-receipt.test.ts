@@ -141,6 +141,10 @@ describe('captureGateGitTree', () => {
             writeFileSync(join(dir, 'docs/features/D65_foundation.md'), '# D65\n\nmore\n');
             expect(treeOf(dir)).toBe(base);
 
+            git(dir, 'add', '-A');
+            git(dir, 'commit', '-qm', 'record corpus progress');
+            expect(treeOf(dir)).toBe(base);
+
             // Any other tracked change does.
             writeFileSync(join(dir, 'src/app.ts'), 'export const one = 2;\n');
             const moved = treeOf(dir);

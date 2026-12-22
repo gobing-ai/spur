@@ -29,8 +29,8 @@
  *
  * Check receipts (task 0939, ADR-124; D65 1234): `run` and `recheck` write
  * `.spur/run/<wbs>-check-receipt.json` keyed by the gate's OWN git tree hash —
- * {@link captureGateGitTree}: `git read-tree HEAD`, `git add -A` minus `docs/tasks*` /
- * `docs/features*` through a throwaway alternate index, `git write-tree`. A later invocation whose
+ * {@link captureGateGitTree}: `git read-tree HEAD`, remove the corpus from the alternate index,
+ * `git add -A` minus `docs/tasks*` / `docs/features*`, `git write-tree`. A later invocation whose
  * tree hash equals the receipt's reuses it instead of re-running the full suite, so a corpus-only
  * edit (task/feature prose) keeps the PASS while any other tracked or untracked change drops it.
  * The hash is computed here and never supplied by a caller: ADR-140 retires the `proofDigest`
@@ -1507,9 +1507,9 @@ export function acquireGateLock(env: QualityGateEnv, logLine: (line: string) => 
  * real index, HEAD and working tree are untouched.
  *
  * - `git read-tree HEAD` seeds the alternate index from the committed tree;
+ * - Remove corpus paths from the alternate index so a corpus-only commit keeps the hash.
  * - `git add -A -- . :(exclude)docs/tasks* :(exclude)docs/features*` folds in every tracked
- *   change plus untracked files outside the carve-outs (a corpus edit therefore keeps the hash —
- *   task/feature prose does not change what the gate certifies);
+ *   change plus untracked files outside the carve-outs;
  * - `git write-tree` prints the hash, which IS the receipt key: no hashing of a composed value,
  *   no caller-supplied digest ({@link GitTreeCapture}).
  *
@@ -1528,6 +1528,15 @@ export function captureGateGitTree(cwd: string): GitTreeCapture {
         const readRes = spawnSync('git', ['read-tree', 'HEAD'], opts);
         if (readRes.status !== 0) {
             return { ok: false, error: `git read-tree HEAD failed: ${readRes.stderr?.toString() || readRes.status}` };
+        }
+
+        const removeRes = spawnSync(
+            'git',
+            ['rm', '-r', '--cached', '--ignore-unmatch', '--', ...DEFAULT_EXCLUDE_GLOBS],
+            opts,
+        );
+        if (removeRes.status !== 0) {
+            return { ok: false, error: `git rm --cached failed: ${removeRes.stderr?.toString() || removeRes.status}` };
         }
 
         const excludes = DEFAULT_EXCLUDE_GLOBS.map((glob) => `:(exclude)${glob}`);

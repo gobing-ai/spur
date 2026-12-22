@@ -85,7 +85,7 @@ One check primitive with two tiers, replacing ad-hoc gate invocations across sta
 **Receipt.** `.spur/run/<wbs>-check-receipt.json`, schema `check-receipt/v1`:
 `{schemaVersion, wbs, runId, tier, inputDigest, checks:[{id, cmd, status, durationMs, logPath}], status, completedAt}`.
 `inputDigest` is the git tree the gate computes for itself with `captureGateGitTree` (a throwaway
-index excluding `docs/tasks*` and `docs/features*`). ADR-140 retired the caller-supplied
+index with `docs/tasks*` and `docs/features*` removed from both its committed seed and working-tree overlay). ADR-140 retired the caller-supplied
 `proofDigest` chain: the plugin never computes this value and no caller supplies it, so a corpus
 edit cannot invalidate a code PASS.
 
