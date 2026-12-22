@@ -4,7 +4,7 @@ name: Make testing guidance portable across Rust, Java, and unknown stacks
 status: testing
 template: standard
 created_at: 2026-12-22T08:26:06.372Z
-updated_at: "2026-12-22T08:31:22.081Z"
+updated_at: "2026-12-22T08:31:47.697Z"
 feature_id: I34
 
 ---
@@ -52,6 +52,8 @@ Use the existing language-agnostic testing spine, project SDLC action resolver a
 - PASS: 98 CLI self init/exec tests for minimal and existing projects, Bun, JS, Python, Go, Cargo and unbound action handling.
 - PASS: command validation, 40 commands all five gates.
 - Coverage N/A (skill reference changes); Java adapter is structurally verified, Maven/Gradle are absent on the host so a live JVM test was not run.
+
+- PASS: plugin typecheck and scoped Biome after explicitly typing the manifest/adapter fixture tuples; 98 CLI fixture tests also passed using the declared Bun 1.4.3 runtime.
 
 ### Review
 

@@ -13,7 +13,7 @@ test('downstream stack detection loads installed adapters without authoring plug
         ['Cargo.toml', 'rust.md'],
         ['pom.xml', 'java.md'],
         ['build.gradle', 'java.md'],
-    ]) {
+    ] as const) {
         const row = workflow.split('\n').find((line) => line.startsWith('|') && line.includes(manifest));
         expect(row).toContain(`stacks/${adapter}`);
         expect(existsSync(join(references, 'stacks', adapter))).toBe(true);
