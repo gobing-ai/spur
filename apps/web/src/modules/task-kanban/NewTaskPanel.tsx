@@ -246,7 +246,6 @@ export default function NewTaskPanel({ open, onClose, onCreated, folder, feature
                             <Input
                                 id="new-task-name"
                                 type="text"
-                                variant="bordered"
                                 size="sm"
                                 error={!!nameError}
                                 className="w-full bg-spur-bg text-spur-text"
@@ -272,7 +271,6 @@ export default function NewTaskPanel({ open, onClose, onCreated, folder, feature
                             </label>
                             <Select
                                 id="new-task-template"
-                                variant="bordered"
                                 size="sm"
                                 className="w-full bg-spur-bg text-spur-text"
                                 value={template}

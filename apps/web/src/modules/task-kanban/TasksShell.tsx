@@ -158,7 +158,6 @@ export default function TasksShell() {
                                 aria-label="Filter by WBS or feature"
                                 type="text"
                                 placeholder="WBS or feature"
-                                variant="bordered"
                                 size="xs"
                                 className="w-36 bg-spur-surface-2 border-spur-border text-spur-text"
                                 value={query}

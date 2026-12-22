@@ -1,7 +1,6 @@
 import type React from 'react';
 
 const VARIANT_CLASSES = {
-    bordered: 'input-bordered',
     ghost: 'input-ghost',
     primary: 'input-primary',
     secondary: 'input-secondary',
@@ -24,7 +23,7 @@ type InputVariant = keyof typeof VARIANT_CLASSES;
 type InputSize = keyof typeof SIZE_CLASSES;
 
 export interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'size'> {
-    /** daisyUI border/color variant. Default: no variant (bare input). */
+    /** daisyUI color variant. Default: no variant (bare input). */
     variant?: InputVariant;
     /** daisyUI size preset. Default: md (no explicit size class). */
     size?: InputSize;

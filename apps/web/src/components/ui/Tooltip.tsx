@@ -23,8 +23,9 @@ export interface TooltipProps extends React.HTMLAttributes<HTMLSpanElement> {
  * apps/web imports from `@/ui`, never writes `className="tooltip …"` directly.
  *
  * The wrapper is a presentational `<span>` host: callers compose layout utilities
- * (e.g. `flex! w-4 shrink-0`) on it to override daisyUI's default `display:inline-block`
- * when wrapping non-inline content. The accessible name is NOT carried by the
+ * (e.g. `flex w-4 shrink-0`) on it to override daisyUI's default `display:inline-block`
+ * when wrapping non-inline content. daisyUI 5.8.3 nests its component styles in
+ * `daisyui.l1.l2.l3` layers, so a Tailwind utility wins without the important modifier. The accessible name is NOT carried by the
  * tooltip — daisyUI's `content: attr(data-tip)` is CSS-only and contributes no
  * accessible name; the wrapped element must name itself (e.g. an inner `role="img"`
  * with `aria-label`), as required by ADR-034 and task 0336's contract.

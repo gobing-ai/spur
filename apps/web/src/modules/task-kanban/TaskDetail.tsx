@@ -557,7 +557,6 @@ export default function TaskDetail({ task, onTransition, onClose }: Props) {
                         </h4>
                         <div className="space-y-3">
                             <Select
-                                variant="bordered"
                                 size="sm"
                                 className="w-full bg-spur-bg text-spur-text"
                                 value={selectedChannel}

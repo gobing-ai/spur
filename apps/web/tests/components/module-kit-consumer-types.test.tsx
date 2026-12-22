@@ -45,7 +45,7 @@ afterAll(() => {
 });
 
 /** A consumer directory whose `node_modules` is the workspace install. */
-function consumerDir(): string {
+function consumerDir(source: string = CONSUMER): string {
     const dir = mkdtempSync(join(tmpdir(), 'spur-kit-consumer-'));
     dirs.push(dir);
     const modules = join(dir, 'node_modules');
@@ -57,7 +57,7 @@ function consumerDir(): string {
     for (const name of ['react', 'react-dom', '@types']) {
         symlinkSync(join(WEB_ROOT, 'node_modules', name), join(modules, name), 'dir');
     }
-    writeFileSync(join(dir, 'consumer.tsx'), CONSUMER, 'utf-8');
+    writeFileSync(join(dir, 'consumer.tsx'), source, 'utf-8');
     return dir;
 }
 
@@ -101,5 +101,25 @@ describe('installed-package kit types (R4)', () => {
         expect(pkg.exports?.['./board/ui']?.types).toBe('./board/kit/module-kit/index.d.ts');
         // The declaration mirror ships with the package (the `board` directory is in `files`).
         expect(pkg.files).toContain('board');
+    });
+
+    test('A88 R3: the published Card type accepts side and rejects the removed variants', () => {
+        const withVariant = (variant: string): string =>
+            `import { Card } from '@gobing-ai/spur/board/ui';\n\nexport const entry = () => <Card variant="${variant}">x</Card>;\n`;
+        expect(diagnosticsFor(consumerDir(withVariant('side')))).toEqual([]);
+        for (const removed of [
+            'bordered',
+            'primary',
+            'secondary',
+            'accent',
+            'neutral',
+            'imagefull',
+            'compact',
+            'normal',
+        ]) {
+            const diagnostics = diagnosticsFor(consumerDir(withVariant(removed)));
+            expect(diagnostics.length).toBeGreaterThan(0);
+            expect(diagnostics.join('\n')).toContain(removed);
+        }
     });
 });

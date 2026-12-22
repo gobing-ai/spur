@@ -866,7 +866,6 @@ export default function FeatureDetail({
                                 <h4 className="text-sm font-semibold text-spur-text mb-3">Sync Status — Direction</h4>
                                 <div className="space-y-3">
                                     <Select
-                                        variant="bordered"
                                         size="sm"
                                         className="w-full bg-spur-bg text-spur-text"
                                         value={syncDirection}
@@ -886,7 +885,6 @@ export default function FeatureDetail({
                                 </h4>
                                 <div className="space-y-3">
                                     <Select
-                                        variant="bordered"
                                         size="sm"
                                         className="w-full bg-spur-bg text-spur-text"
                                         value={selectedChannel}
@@ -936,7 +934,6 @@ export default function FeatureDetail({
                         </h4>
                         {inlineModal === 'link-task' ? (
                             <Select
-                                variant="bordered"
                                 size="sm"
                                 className="w-full bg-spur-bg text-spur-text"
                                 value={inlineValue}

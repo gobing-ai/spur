@@ -812,6 +812,12 @@
             "reason": "Spawns the CLI to render the graph and asserts layout geometry, not duration (apps/web/tests/branch-topology-graph.heavy.test.ts:103,193,354); no port, db or timing floor."
         },
         {
+            "path": "apps/web/tests/daisyui-upgrade.heavy.test.ts",
+            "lane": "concurrent",
+            "shares": ["browser", "board-build"],
+            "reason": "Built Board and Chromium use a temporary build directory, port 0 and a per-launch browser profile (apps/web/tests/daisyui-upgrade.heavy.test.ts:26-27)."
+        },
+        {
             "path": "apps/web/tests/modules/board-frames-browser.heavy.test.ts",
             "lane": "concurrent",
             "shares": ["browser"],

@@ -233,7 +233,6 @@ export default function ObservabilityFilters({
                                 <Input
                                     id="filter-search-input"
                                     size="sm"
-                                    variant="bordered"
                                     placeholder={`Search ${filters.searchScope}…`}
                                     value={filters.searchQuery}
                                     onChange={(e) =>
@@ -321,7 +320,6 @@ export default function ObservabilityFilters({
                             <Input
                                 id="filter-run-id-input"
                                 size="sm"
-                                variant="bordered"
                                 placeholder="Filter by run id…"
                                 value={filters.runId}
                                 onChange={(e) => onFiltersChange((prev) => ({ ...prev, runId: e.target.value }))}

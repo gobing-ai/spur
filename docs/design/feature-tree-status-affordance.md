@@ -57,8 +57,10 @@ Per ADR-034 (3), the name lives in the markup, not in a tooltip.
   `apps/web/src/components/ui/Tooltip.tsx` exported from `@/ui`, so no component writes
   `className="tooltip …"` by hand. Because daisyUI renders the tip via `content: attr(data-tip)`,
   it contributes **no** accessible name — the inner `role="img"` SVG names itself, per (2) above.
-  Callers compose layout utilities on the wrapper (`flex! w-4 shrink-0`) to override daisyUI's
-  default `display:inline-block`. Deleting the tooltip leaves the accessible name intact — asserted
+  Callers compose layout utilities on the wrapper (`flex w-4 shrink-0`) to override daisyUI's
+  default `display:inline-block`. Since daisyUI 5.8.3 nests component styles in
+  `daisyui.l1.l2.l3` layers, that override needs no important modifier (`flex!` still works).
+  Deleting the tooltip leaves the accessible name intact — asserted
   by `components.test.tsx:313`.
 
 ## 3. Vocabulary import
