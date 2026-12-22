@@ -267,6 +267,33 @@ describe('collectNounStatuses (feature A861)', () => {
         }
     });
 
+    test('propagates caller cancellation to an active noun reader', async () => {
+        const { cwd, env, cleanup } = fixture();
+        const controller = new AbortController();
+        try {
+            const pending = collectNounStatus(
+                baseContext(cwd, env, {
+                    readers: {
+                        agent: (signal) =>
+                            new Promise((_resolve, reject) => {
+                                signal.addEventListener('abort', () => reject(new Error('reader cancelled')), {
+                                    once: true,
+                                });
+                            }),
+                    },
+                }),
+                'agent',
+                { signal: controller.signal },
+            );
+            controller.abort();
+            const card = await pending;
+            expect(card.state).toBe('unavailable');
+            expect(card.summary).toContain('reader cancelled');
+        } finally {
+            cleanup();
+        }
+    });
+
     test('unreadable registry reports projects unavailable without fabricated counts', async () => {
         const { cwd, env, cleanup } = fixture();
         try {

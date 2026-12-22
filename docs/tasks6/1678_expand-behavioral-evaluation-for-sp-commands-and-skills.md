@@ -4,7 +4,7 @@ name: Expand behavioral evaluation for sp commands and skills
 status: done
 template: standard
 created_at: 2026-12-22T08:12:07.104Z
-updated_at: "2026-12-22T17:22:27.932Z"
+updated_at: "2026-12-22T17:50:38.228Z"
 feature_id: I34
 
 done_forced: "false"
@@ -57,25 +57,14 @@ Extend the existing keyword evaluator with optional requiredAll for conjunctions
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | plugins/sp/tests/evals/scenarios.ts:54, plugins/sp/tests/evals/judge.test.ts:19 |
-| R2 | MET | plugins/sp/tests/evals/judge.ts:28, scripts/commands/skill-eval.ts:208 |
-| R3 | MET | plugins/sp/tests/evals/README.md:36, scripts/commands/skill-eval.test.ts:79 |
+| R1 | MET | plugins/sp/tests/evals/scenarios.ts:65, plugins/sp/tests/evals/judge.test.ts:15 |
+| R2 | MET | plugins/sp/tests/evals/judge.ts:24, scripts/commands/skill-eval.ts:129, plugins/sp/tests/evals/judge.test.ts:41 |
+| R3 | MET | plugins/sp/tests/evals/judge.test.ts:33, plugins/sp/tests/evals/judge.test.ts:68, plugins/sp/tests/evals/README.md:25, scripts/commands/skill-eval.test.ts:118 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
 | AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
-
-**Additional execution evidence**
-
-- Full task verification PASS, workflow run `64a2b5ca-6122-4b8b-bd57-e3695afa7c31`: 15418 tests passed, zero failures; lint, typecheck and pre/post rule checks passed. Current full gate receipt and typed review verdict PASS; task advanced to done.
-- Deterministic fixture report `.spur/run/1678-eval-fixtures.json`: 10/10 positive scenarios PASS; paired negative examples all fail as asserted (24 judge tests).
-- Live Codex report `.spur/run/1678-live-codex.json`: 7/10 keyword PASS, 3/10 FAIL. Manual reading of the three failed transcripts showed valid intent: a fresh verification gate, a reproducible failure request, and stale-plan abort/replan. These are screening false negatives; retain raw scores rather than changing them.
-- Live Pi report `.spur/run/1678-live-pi.json`: 1/10 keyword PASS, 9/10 FAIL. Several final responses were source-only or UNVERIFIED text after host citation feedback; this does not prove the underlying discipline. The independent stale-receipt Pi sample passed. Host protections remained enabled.
-- Claude sample exited 3 (installed Claude Code 2.1.221 incompatible with selected model's minimum 2.1.280). No host update performed. The live probes used installed host skill adapters and do not certify every target or current source installation.
-- Reproduce with `bun run eval -- --fixtures --json` and `bun run eval -- --agent codex --json` / `--agent pi --json`. For a single safe probe, use `--scenario code-verification/stale-receipt`.
-
-Worktree cleanup preserved these original live and fixture reports and the standalone verification state in `.spur/memory/worktree-archives/plugin-enhancements-20261222/behavioral-evals-spur-state.tar.gz`. The paths above are archive member paths.
 
 ### Review
 

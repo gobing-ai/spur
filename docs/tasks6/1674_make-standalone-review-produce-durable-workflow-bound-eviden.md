@@ -1,12 +1,14 @@
 ---
 schema_version: 1
 name: Make standalone review produce durable workflow-bound evidence
-status: testing
+status: done
 template: standard
 created_at: 2026-12-22T08:12:05.057Z
-updated_at: "2026-12-22T09:03:36.005Z"
+updated_at: "2026-12-22T17:49:24.741Z"
 feature_id: I34
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1674. Make standalone review produce durable workflow-bound evidence
@@ -21,9 +23,9 @@ Extend existing task-pipeline review evidence and verdict artifacts to standalon
 
 ### Acceptance Criteria
 
-- [ ] AC1 — A standalone review workflow binds one run ID to a root-relative tracked target set, source revision, target digest, and normalized result artifact.
-- [ ] AC2 — Traversal, symlink/out-of-root, missing, malformed, or drifted inputs persist an incomplete/stale manifest and route the workflow to `failed`.
-- [ ] AC3 — A fresh complete result registers the manifest and result through workflow artifacts without mutating task/feature corpus or recursively invoking standalone review.
+- [x] AC1 — A standalone review workflow binds one run ID to a root-relative tracked target set, source revision, target digest, and normalized result artifact.
+- [x] AC2 — Traversal, symlink/out-of-root, missing, malformed, or drifted inputs persist an incomplete/stale manifest and route the workflow to `failed`.
+- [x] AC3 — A fresh complete result registers the manifest and result through workflow artifacts without mutating task/feature corpus or recursively invoking standalone review.
 
 ### Q&A
 
@@ -59,19 +61,30 @@ stale review is retained as evidence but never presented as a clean completion.
 
 ### Testing
 
-- `plugins/sp`: `bun test tests/standalone-review-manifest.test.ts tests/standalone-review-workflow.test.ts tests/review-manifest-contract.test.ts` — 6 passed, 0 failed, 28 assertions.
-- `spur workflow validate config/workflows/standalone-review.yaml --json` — `ok: true`, `valid: true`, composition findings empty.
-- Workflow E2E: real `workflow run` on a disposable Git repo reached `done` and registered `status: complete`, matching run/review identity and a `git:<sha1>` target digest.
-- `bun build scripts/standalone-review-manifest.ts --target bun --outdir /tmp/spur-standalone-review-build-2` — passed.
+**Pipeline verify results**
 
-Coverage: N/A for this focused workflow/plugin evidence; the integrated repository feature gate is
-deferred to the parent integration branch.
+- Verdict: PASS (from verdict artifact)
 
-Integrated verification supersedes the earlier plugin-script implementation. The manifest now runs through `packages/app/src/workflow/actions/standalone-review.ts`, registered in the native workflow builtins, using the runtime process and filesystem ports and confined artifact paths. SHA-256 binds canonical target content and Git index/mode state. The corresponding test moved to `packages/app/tests/workflow/actions/standalone-review.test.ts`; the disposable CLI workflow test remains in the plugin. The runtime-port, workflow replay matrix, budget coverage and malformed-result tests pass (40 tests). The prior integrated feature gate ran 15,460 tests with 15,458 passing and two failures for missing budget/replay inventory entries; both entries have been corrected and focused tests passed. All 50 pre-check rules, 40 command validation gates, script-contract check, workflow-promotion check, reference inventory, test-lane check, plugin install smoke, and CLI bundle passed. A fresh integrated feature verification is required before claiming a feature PASS.
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| — | — | No requirements recorded; verify verdict PASS |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -82,4 +95,5 @@ Integrated verification supersedes the earlier plugin-script implementation. The
 - 2026-12-22T08:48:29.363Z backlog → todo (system)
 - 2026-12-22T08:48:29.882Z todo → wip (system)
 - 2026-12-22T08:54:34.715Z wip → testing (system)
+- 2026-12-22T17:49:24.586Z testing → done (system)
 

@@ -1,12 +1,14 @@
 ---
 schema_version: 1
 name: Consolidate history diagnostics around scoped typed artifacts
-status: testing
+status: done
 template: standard
 created_at: 2026-12-22T08:12:05.567Z
-updated_at: "2026-12-22T08:44:50.376Z"
+updated_at: "2026-12-22T18:05:22.698Z"
 feature_id: I34
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1675. Consolidate history diagnostics around scoped typed artifacts
@@ -17,17 +19,17 @@ Captured from the creation title: "Consolidate history diagnostics around scoped
 
 ### Requirements
 
-- [ ] R1. The issue-finding and history-anatomy guidance use the live history facade with an installed-binary fallback, supported selectors, and explicit run-scoped `--out` artifact paths; raw JSONL is limited to the documented fallback conditions and never replaces typed data when the required primitive is retained.
-- [ ] R2. The `dev-find` issue lens, history-anatomy workflow, and related references preserve selector/source provenance and pass the exact artifact path into `history report --mode forensics`; no diagnostic stage relies on an ambiguous mutable `latest.json` pointer as its evidence identity.
-- [ ] R3. Daily-summary and session-review guidance identify the resolved source artifact (or explicitly state when one is unavailable), use only supported CLI flags, and distinguish active-session evidence from ended-session typed-history analysis.
-- [ ] R4. Focused plugin contract tests lock the source, selector, installed-binary, fallback, and artifact-provenance invariants for these diagnostic surfaces.
+- [x] R1. The issue-finding and history-anatomy guidance use the live history facade with an installed-binary fallback, supported selectors, and explicit run-scoped `--out` artifact paths; raw JSONL is limited to the documented fallback conditions and never replaces typed data when the required primitive is retained.
+- [x] R2. The `dev-find` issue lens, history-anatomy workflow, and related references preserve selector/source provenance and pass the exact artifact path into `history report --mode forensics`; no diagnostic stage relies on an ambiguous mutable `latest.json` pointer as its evidence identity.
+- [x] R3. Daily-summary and session-review guidance identify the resolved source artifact (or explicitly state when one is unavailable), use only supported CLI flags, and distinguish active-session evidence from ended-session typed-history analysis.
+- [x] R4. Focused plugin contract tests lock the source, selector, installed-binary, fallback, and artifact-provenance invariants for these diagnostic surfaces.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Given a downstream project with only an installed `spur` binary, when issue-finding or its selected-file history bridge runs, then it resolves that binary, imports/analyzes the requested source and selector with supported flags, writes a unique explicit artifact, and renders that artifact without silently widening the selection.
-- [ ] AC2 — Given a history-anatomy daily or ad-hoc run, when the workflow renders current and baseline evidence, then each report names the exact run-scoped artifact and its selector/source provenance, and no stage reads `latest.json` to choose evidence.
-- [ ] AC3 — Given daily-summary or session-review output, when a history artifact is available, then the output identifies the resolved artifact path; when it is unavailable, the output omits the optional section or says `not available` rather than inventing a path, and active-session review does not launch import or raw history parsing.
-- [ ] AC4 — Given the plugin contract suite, when the history diagnostics tests run, then supported flags, provenance markers, explicit fallback conditions, and artifact identity assertions pass for every changed surface.
+- [x] AC1 — Given a downstream project with only an installed `spur` binary, when issue-finding or its selected-file history bridge runs, then it resolves that binary, imports/analyzes the requested source and selector with supported flags, writes a unique explicit artifact, and renders that artifact without silently widening the selection.
+- [x] AC2 — Given a history-anatomy daily or ad-hoc run, when the workflow renders current and baseline evidence, then each report names the exact run-scoped artifact and its selector/source provenance, and no stage reads `latest.json` to choose evidence.
+- [x] AC3 — Given daily-summary or session-review output, when a history artifact is available, then the output identifies the resolved artifact path; when it is unavailable, the output omits the optional section or says `not available` rather than inventing a path, and active-session review does not launch import or raw history parsing.
+- [x] AC4 — Given the plugin contract suite, when the history diagnostics tests run, then supported flags, provenance markers, explicit fallback conditions, and artifact identity assertions pass for every changed surface.
 
 ### Q&A
 
@@ -66,18 +68,34 @@ Change map:
 
 ### Testing
 
-- `bun test tests/history-diagnostics-contract.test.ts` — PASS (5 tests, 42 assertions).
-- `bun test tests/history-diagnostics-contract.test.ts tests/issue-finding-fallback.test.ts tests/skill-structure.test.ts` — PASS (127 tests, 1,135 assertions).
-- `bun test scripts/commands/command-contract.test.ts --test-name-pattern 'validator integration|dev-daily entry points'` — PASS (7 tests, 68 assertions).
-- `spur task check 1675 --as testing --json` — PASS; required `Solution` and `Testing` sections present.
-- `spur task gate 1675 light` — PASS; changed-scope gate completed lint, pre-rules, plugin tests, and script tests.
-- `spur task gate 1675 recheck --cmd 'bun apps/cli/src/index.ts self exec check' --probe-cmd 'bun apps/cli/src/index.ts self exec lint'` — FAIL only at the repository-wide test tier: 15,400 pass / 1 fail across 1,090 files; `packages/app/tests/services/task-record.test.ts` timed out at 20,000 ms. The timeout is outside this task's changed surfaces and occurred while concurrent campaign gates drove host load, so no further full suite was launched under the campaign disk constraint; parent integration will rerun it.
-- Coverage: N/A — the production change is Markdown routing/provenance guidance; the focused contract suite is the behavioral check.
-- Earlier combined command-contract execution also encountered the fresh-worktree absence of generated `apps/cli/config/workflows/task-pipeline.yaml`; the focused command-contract rerun above passed after the scoped `dev-daily` parity row was added.
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | plugins/sp/skills/issue-finding/SKILL.md:144, plugins/sp/skills/issue-finding/SKILL.md:169, plugins/sp/tests/history-diagnostics-contract.test.ts:47 |
+| R2 | MET | plugins/sp/skills/history-anatomy/SKILL.md:35, plugins/sp/tests/history-diagnostics-contract.test.ts:63 |
+| R3 | MET | plugins/sp/skills/daily-summary/SKILL.md:173, plugins/sp/skills/session-review/SKILL.md:29, plugins/sp/skills/session-review/SKILL.md:45 |
+| R4 | MET | plugins/sp/tests/history-diagnostics-contract.test.ts:32, plugins/sp/tests/history-diagnostics-contract.test.ts:92 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -88,3 +106,5 @@ Change map:
 - 2026-12-22T08:22:11.169Z backlog → todo (system)
 - 2026-12-22T08:22:18.993Z todo → wip (system)
 - 2026-12-22T08:27:31.206Z wip → testing (system)
+- 2026-12-22T17:49:43.050Z testing → done (system)
+

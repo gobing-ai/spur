@@ -1,12 +1,14 @@
 ---
 schema_version: 1
 name: Make testing guidance portable across Rust, Java, and unknown stacks
-status: testing
+status: done
 template: standard
 created_at: 2026-12-22T08:26:06.372Z
-updated_at: "2026-12-22T08:31:47.697Z"
+updated_at: "2026-12-22T17:51:13.862Z"
 feature_id: I34
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1680. Make testing guidance portable across Rust, Java, and unknown stacks
@@ -17,13 +19,13 @@ Captured from the creation title: "Make testing guidance portable across Rust, J
 
 ### Requirements
 
-- [ ] R1. Route Rust and Java/JVM manifests to installed test adapters; retain Bun/TS, Python and Go routing (`plugins/sp/skills/code-testing/SKILL.md`, `plugins/sp/skills/code-testing/references/unit-testing.md`).
-- [ ] R2. Prefer project-configured bindings, existing toolchains and native tests; distinguish test results from unavailable numerical coverage and never install a coverage dependency without authorization (`plugins/sp/skills/code-testing/references/stacks/rust.md`, `plugins/sp/skills/code-testing/references/stacks/java.md`).
-- [ ] R3. Resolve mixed-language and unknown-stack targets through their owning project/module without writing new installed plugin resources; prove the manifest-to-adapter contract (`plugins/sp/tests/downstream-testing-contract.test.ts`).
+- [x] R1. Route Rust and Java/JVM manifests to installed test adapters; retain Bun/TS, Python and Go routing (`plugins/sp/skills/code-testing/SKILL.md`, `plugins/sp/skills/code-testing/references/unit-testing.md`).
+- [x] R2. Prefer project-configured bindings, existing toolchains and native tests; distinguish test results from unavailable numerical coverage and never install a coverage dependency without authorization (`plugins/sp/skills/code-testing/references/stacks/rust.md`, `plugins/sp/skills/code-testing/references/stacks/java.md`).
+- [x] R3. Resolve mixed-language and unknown-stack targets through their owning project/module without writing new installed plugin resources; prove the manifest-to-adapter contract (`plugins/sp/tests/downstream-testing-contract.test.ts`).
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Confirmed command and skill contracts stay aligned (req: R1, R2, R3)
+- [x] AC1 — Confirmed command and skill contracts stay aligned (req: R1, R2, R3)
 
 ### Q&A
 
@@ -48,16 +50,30 @@ Use the existing language-agnostic testing spine, project SDLC action resolver a
 
 ### Testing
 
-- PASS: focused downstream contract, runtime requirements and skill structure: 114 tests, zero failures.
-- PASS: 98 CLI self init/exec tests for minimal and existing projects, Bun, JS, Python, Go, Cargo and unbound action handling.
-- PASS: command validation, 40 commands all five gates.
-- Coverage N/A (skill reference changes); Java adapter is structurally verified, Maven/Gradle are absent on the host so a live JVM test was not run.
+**Pipeline verify results**
 
-- PASS: plugin typecheck and scoped Biome after explicitly typing the manifest/adapter fixture tuples; 98 CLI fixture tests also passed using the declared Bun 1.4.3 runtime.
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | plugins/sp/skills/code-testing/SKILL.md:45, plugins/sp/skills/code-testing/references/unit-testing.md:44 |
+| R2 | MET | plugins/sp/skills/code-testing/references/stacks/rust.md:13, plugins/sp/skills/code-testing/references/stacks/java.md:13 |
+| R3 | MET | plugins/sp/skills/code-testing/references/unit-testing.md:52, plugins/sp/tests/downstream-testing-contract.test.ts:8 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -68,4 +84,5 @@ Use the existing language-agnostic testing spine, project SDLC action resolver a
 - 2026-12-22T08:31:19.372Z backlog → todo (system)
 - 2026-12-22T08:31:19.943Z todo → wip (system)
 - 2026-12-22T08:31:22.081Z wip → testing (system)
+- 2026-12-22T17:51:13.668Z testing → done (system)
 

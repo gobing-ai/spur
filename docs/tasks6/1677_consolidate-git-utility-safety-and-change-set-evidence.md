@@ -1,12 +1,14 @@
 ---
 schema_version: 1
 name: Consolidate Git utility safety and change-set evidence
-status: testing
+status: done
 template: standard
 created_at: 2026-12-22T08:12:06.598Z
-updated_at: "2026-12-22T08:41:15.402Z"
+updated_at: "2026-12-22T17:50:22.841Z"
 feature_id: I34
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1677. Consolidate Git utility safety and change-set evidence
@@ -17,13 +19,13 @@ Captured from the creation title: "Consolidate Git utility safety and change-set
 
 ### Requirements
 
-- [ ] R1. Freeze Gitmsg HEAD, index, scoped working state and target tree; stop before mutation on stale capture or staged paths outside an explicit scope; preserve partial staging and original scoped bytes (`plugins/sp/skills/spur-dev/references/dev-operations.md`, `plugins/sp/commands/dev-gitmsg.md`).
-- [ ] R2. Include non-ignored untracked, rename, binary and lockfile data in the checked capture without leaking detected credentials or persisting their new objects to the real repository; stage only the immutable clean target tree (`plugins/sp/skills/spur-dev/references/dev-operations.md`, `plugins/sp/tests/gitmsg-secret-capture.test.ts`).
-- [ ] R3. Changelog freezes commit IDs, handles untagged and historical ranges, rejects invalid explicit refs, screens subjects using the same Gitmsg secret pattern, and validates claim anchors locally in downstream projects (`plugins/sp/commands/dev-changelog.md`, `plugins/sp/skills/spur-dev/references/dev-operations.md`, `plugins/sp/tests/changelog-capture.test.ts`).
+- [x] R1. Freeze Gitmsg HEAD, index, scoped working state and target tree; stop before mutation on stale capture or staged paths outside an explicit scope; preserve partial staging and original scoped bytes (`plugins/sp/skills/spur-dev/references/dev-operations.md`, `plugins/sp/commands/dev-gitmsg.md`).
+- [x] R2. Include non-ignored untracked, rename, binary and lockfile data in the checked capture without leaking detected credentials or persisting their new objects to the real repository; stage only the immutable clean target tree (`plugins/sp/skills/spur-dev/references/dev-operations.md`, `plugins/sp/tests/gitmsg-secret-capture.test.ts`).
+- [x] R3. Changelog freezes commit IDs, handles untagged and historical ranges, rejects invalid explicit refs, screens subjects using the same Gitmsg secret pattern, and validates claim anchors locally in downstream projects (`plugins/sp/commands/dev-changelog.md`, `plugins/sp/skills/spur-dev/references/dev-operations.md`, `plugins/sp/tests/changelog-capture.test.ts`).
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Confirmed command and skill contracts stay aligned (req: R1, R2, R3)
+- [x] AC1 — Confirmed command and skill contracts stay aligned (req: R1, R2, R3)
 
 ### Q&A
 
@@ -48,14 +50,30 @@ Reuse standard Git tree/index primitives and the existing inline Git utility con
 
 ### Testing
 
-- PASS: 221 focused tests including four Git/changelog E2E cases, command flag parity, runtime requirements and skill structure.
-- PASS: 40 command validations, plugin TypeScript and scoped Biome.
-- Failures were reproduced before fixes; verified detected untracked credential blobs are absent in the real object store after a stopped capture.
-- Coverage N/A (documented shell procedure E2E). Credential matching remains heuristic, and normal Git hooks remain enabled. Full integrated gate pending.
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | plugins/sp/skills/spur-dev/references/dev-operations.md:736, plugins/sp/skills/spur-dev/references/dev-operations.md:765, plugins/sp/tests/gitmsg-secret-capture.test.ts:48 |
+| R2 | MET | plugins/sp/skills/spur-dev/references/dev-operations.md:750, plugins/sp/skills/spur-dev/references/dev-operations.md:773, plugins/sp/tests/gitmsg-secret-capture.test.ts:98 |
+| R3 | MET | plugins/sp/skills/spur-dev/references/dev-operations.md:671, plugins/sp/skills/spur-dev/references/dev-operations.md:707, plugins/sp/tests/changelog-capture.test.ts:11 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -66,4 +84,5 @@ Reuse standard Git tree/index primitives and the existing inline Git utility con
 - 2026-12-22T08:41:12.784Z backlog → todo (system)
 - 2026-12-22T08:41:13.716Z todo → wip (system)
 - 2026-12-22T08:41:15.402Z wip → testing (system)
+- 2026-12-22T17:50:22.331Z testing → done (system)
 

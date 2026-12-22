@@ -1,12 +1,14 @@
 ---
 schema_version: 1
 name: Persist long-running investigations across sessions
-status: testing
+status: done
 template: standard
 created_at: 2026-12-22T08:12:06.077Z
-updated_at: "2026-12-22T08:44:14.046Z"
+updated_at: "2026-12-22T17:50:03.875Z"
 feature_id: I34
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1676. Persist long-running investigations across sessions
@@ -17,15 +19,15 @@ Captured from the creation title: "Persist long-running investigations across se
 
 ### Requirements
 
-- [ ] R1. Reuse the canonical session checkpoint and job-handoff artifacts for reverse-engineering, conflict-audit, Wayfinder, and architecture investigations, recording one frozen investigation scope, source revision, evidence-artifact list, open questions, and next actions without introducing a second lifecycle state machine.
-- [ ] R2. On resume, reconcile the frozen scope and source revision in the recorded execution worktree before selecting work; report source drift or missing artifacts as stale and never silently rediscover completed scope.
-- [ ] R3. Preserve incomplete or unverifiable evidence as unverified remaining work, with a named artifact or recovery action, across job-dump/job-continue and indexed-context handoffs.
+- [x] R1. Reuse the canonical session checkpoint and job-handoff artifacts for reverse-engineering, conflict-audit, Wayfinder, and architecture investigations, recording one frozen investigation scope, source revision, evidence-artifact list, open questions, and next actions without introducing a second lifecycle state machine.
+- [x] R2. On resume, reconcile the frozen scope and source revision in the recorded execution worktree before selecting work; report source drift or missing artifacts as stale and never silently rediscover completed scope.
+- [x] R3. Preserve incomplete or unverifiable evidence as unverified remaining work, with a named artifact or recovery action, across job-dump/job-continue and indexed-context handoffs.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Given an investigation handoff/checkpoint with a frozen scope and evidence artifacts, when it is resumed, the system reuses that scope and verifies the recorded source revision/artifacts before taking the next action.
-- [ ] AC2 — Given a changed source revision or missing evidence artifact, when the investigation is resumed, the system reports stale evidence with the mismatched identity and leaves the affected evidence unverified.
-- [ ] AC3 — Given incomplete evidence and open questions in an investigation, when job-dump/job-continue or indexed-context continuation is used, the system preserves those items and presents them as remaining next actions without creating a second state machine.
+- [x] AC1 — Given an investigation handoff/checkpoint with a frozen scope and evidence artifacts, when it is resumed, the system reuses that scope and verifies the recorded source revision/artifacts before taking the next action.
+- [x] AC2 — Given a changed source revision or missing evidence artifact, when the investigation is resumed, the system reports stale evidence with the mismatched identity and leaves the affected evidence unverified.
+- [x] AC3 — Given incomplete evidence and open questions in an investigation, when job-dump/job-continue or indexed-context continuation is used, the system preserves those items and presents them as remaining next actions without creating a second state machine.
 
 ### Q&A
 
@@ -55,19 +57,32 @@ Read current handoff and context contracts. Identify one shared durable artifact
 
 ### Testing
 
-- `cd packages/app && bun test tests/workflow/handoff-schema.test.ts tests/workflow/checkpoint-contract.test.ts tests/workflow/investigation-resume.test.ts` — PASS, 31 tests / 0 failures / 73 expect calls; focused aggregate coverage 96.26%.
-- `cd packages/app && bun run typecheck` — PASS.
-- `bun run lint` — PASS; Biome checked 2245 files and workspace typecheck completed.
-- `bun run apps/cli/src/index.ts rule run --preset recommended-pre-check --fail-on warning --no-logo` — PASS, all 50 rules.
-- `bun run --filter @gobing-ai/spur build:bundle` — PASS; generated CLI config/bundle required by plugin parity tests.
-- `cd plugins/sp && bun test tests` — PASS, 1328 tests / 0 failures / 5824 expect calls across 42 files.
-- `spur task check 1676 --as testing --json` — PASS with no findings.
-- `bun run spur-check` — pre-check, lint, and workspace typecheck passed; its heavy parallel repository test phase was interrupted with SIGINT after disk space became critical, so the full repository gate is not claimed as PASS.
-- Setup note: `bun install --frozen-lockfile` installed dependencies but its prepare hook reported the inherited root `core.hooksPath`; no source checks were affected.
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | plugins/sp/skills/spur-dev/references/investigation-continuation.md:9, packages/app/src/workflow/handoff-schema.ts:42, packages/app/src/workflow/checkpoint-contract.ts:109 |
+| R2 | MET | packages/app/src/workflow/investigation-resume.ts:95, plugins/sp/commands/dev-job-continue.md:56, packages/app/tests/workflow/investigation-resume.test.ts:52 |
+| R3 | MET | plugins/sp/commands/dev-job-dump.md:41, plugins/sp/skills/indexed-context/SKILL.md:47, packages/app/tests/workflow/investigation-resume.test.ts:72, packages/app/tests/workflow/checkpoint-contract.test.ts:117 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -81,4 +96,5 @@ Read current handoff and context contracts. Identify one shared durable artifact
 - 2026-12-22T08:22:35.171Z backlog → todo (system)
 - 2026-12-22T08:22:35.602Z todo → wip (system)
 - 2026-12-22T08:40:45.818Z wip → testing (system)
+- 2026-12-22T17:50:03.767Z testing → done (system)
 

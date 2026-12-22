@@ -1,12 +1,14 @@
 ---
 schema_version: 1
 name: Validate feature-tree restructure plans before application
-status: testing
+status: done
 template: standard
 created_at: 2026-12-22T08:12:04.020Z
-updated_at: "2026-12-22T08:54:00.882Z"
+updated_at: "2026-12-22T17:48:50.125Z"
 feature_id: I34
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1672. Validate feature-tree restructure plans before application
@@ -17,14 +19,14 @@ Captured from the creation title: "Validate feature-tree restructure plans befor
 
 ### Requirements
 
-- [ ] R1. Validate an ordered batch's source/parent IDs, overlapping subtrees, hierarchy cycles, reserved child slots, descendant mapping and every affected task edge before any mutation using the existing feature allocation lock (`packages/app/src/services/feature-service.ts`).
-- [ ] R2. Bind batch application to a reviewed plan digest covering the exact ordered rows, feature/task source and resolved mapping; reject stale or conflicting source before writes. Reuse one shared cascade rollback boundary and report incomplete rollback explicitly.
-- [ ] R3. Expose batch via existing `spur feature move --plan <path>`, preserving single-move behavior, --expected-digest compatibility and existing refresh/check (`apps/cli/src/commands/feature/move.ts`, `plugins/sp/commands/dev-feature-change.md`).
-- [ ] R4. Verify actual batch allocation, affected task edges, changed plan rejection, unavailable approval, all-row validation and mid-wave rollback. Synchronize CLI/help/design references (`apps/cli/tests/commands/feature/move.test.ts`, `packages/app/tests/services/feature-service.test.ts`, `plugins/sp/tests/feature-change-contract.test.ts`, `docs/design/planning-record-contracts.md`, `docs/help/cmd_feature.md`, `docs/help2/feature.md`, `plugins/sp/skills/spur-cli/references/features.md`, `plugins/sp/skills/spur-cli/references/features/verbs.md`).
+- [x] R1. Validate an ordered batch's source/parent IDs, overlapping subtrees, hierarchy cycles, reserved child slots, descendant mapping and every affected task edge before any mutation using the existing feature allocation lock (`packages/app/src/services/feature-service.ts`).
+- [x] R2. Bind batch application to a reviewed plan digest covering the exact ordered rows, feature/task source and resolved mapping; reject stale or conflicting source before writes. Reuse one shared cascade rollback boundary and report incomplete rollback explicitly.
+- [x] R3. Expose batch via existing `spur feature move --plan <path>`, preserving single-move behavior, --expected-digest compatibility and existing refresh/check (`apps/cli/src/commands/feature/move.ts`, `plugins/sp/commands/dev-feature-change.md`).
+- [x] R4. Verify actual batch allocation, affected task edges, changed plan rejection, unavailable approval, all-row validation and mid-wave rollback. Synchronize CLI/help/design references (`apps/cli/tests/commands/feature/move.test.ts`, `packages/app/tests/services/feature-service.test.ts`, `plugins/sp/tests/feature-change-contract.test.ts`, `docs/design/planning-record-contracts.md`, `docs/help/cmd_feature.md`, `docs/help2/feature.md`, `plugins/sp/skills/spur-cli/references/features.md`, `plugins/sp/skills/spur-cli/references/features/verbs.md`).
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Confirmed command and skill contracts stay aligned (req: R1, R2, R3, R4)
+- [x] AC1 — Confirmed command and skill contracts stay aligned (req: R1, R2, R3, R4)
 
 ### Q&A
 
@@ -50,14 +52,31 @@ Reuse the existing feature allocation lock, allocateId and applyMove cascade. Ba
 
 ### Testing
 
-- PASS: feature CLI suite 5 tests, 0 failures, 33 assertions (includes complete batch plan/edge and stale/invalid rejection).
-- PASS: FeatureService suite 80 tests, 0 failures, 1466 assertions (includes whole-wave rollback after earlier cascade and incomplete restoration).
-- PASS: focused plugin feature contract, structure, help and CLI surface tests 148 passed, zero failures; scoped Biome and CLI typecheck passed.
-- Full integrated gate pending. Batch apply is one lock-held plan and best-effort rollback; persistent filesystem failures and process crashes can still require recovery, explicitly reported where detectable.
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | packages/app/src/services/feature-service.ts:1083, packages/app/src/services/feature-service.ts:1120 |
+| R2 | MET | packages/app/src/services/feature-service.ts:1138, packages/app/src/services/feature-service.ts:1231 |
+| R3 | MET | apps/cli/src/commands/feature/move.ts:13, plugins/sp/commands/dev-feature-change.md:91 |
+| R4 | MET | apps/cli/tests/commands/feature/move.test.ts:59, packages/app/tests/services/feature-service.test.ts:999, packages/app/tests/services/feature-service.test.ts:1037, plugins/sp/tests/feature-change-contract.test.ts:7 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -68,4 +87,5 @@ Reuse the existing feature allocation lock, allocateId and applyMove cascade. Ba
 - 2026-12-22T08:12:18.048Z backlog → todo (system)
 - 2026-12-22T08:12:26.989Z todo → wip (system)
 - 2026-12-22T08:54:00.882Z wip → testing (system)
+- 2026-12-22T17:48:49.883Z testing → done (system)
 
