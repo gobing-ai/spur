@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ActionRunContext } from '@gobing-ai/ts-dual-workflow-engine';
-import { StandaloneReviewActionRunner } from '../../../packages/app/src/workflow/actions/standalone-review';
+import { StandaloneReviewActionRunner } from '../../../src/workflow/actions/standalone-review';
 
 let cwd = '';
 let outside = '';
@@ -65,7 +65,7 @@ test('standalone review manifest captures and rejects target drift', async () =>
     const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as {
         targetDigest: string;
     };
-    expect(manifest.targetDigest).toMatch(/^git:[0-9a-f]{40}$/);
+    expect(manifest.targetDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
     writeFileSync(
         join(cwd, '.spur', 'run', 'review-1-standalone-review-result.json'),
         JSON.stringify({

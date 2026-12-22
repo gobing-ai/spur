@@ -18,7 +18,10 @@ test('changelog freezes the selected revision, includes untagged root, and redac
     };
     const capture = (until = 'HEAD') => {
         if (!block || !secretRule) throw new Error('Missing changelog capture/shared secret rule');
-        const script = block.replace("SINCE='' UNTIL='HEAD'", `${secretRule}\nSINCE='' UNTIL='${until}'`);
+        const script = block.replace(
+            "CHANGELOG_FROM='' UNTIL='HEAD'",
+            `${secretRule}\nCHANGELOG_FROM='' UNTIL='${until}'`,
+        );
         return Bun.spawnSync(['bash', '-c', script], { cwd, stdout: 'pipe', stderr: 'pipe' });
     };
     try {

@@ -7,7 +7,7 @@ const command = readFileSync(join(root, 'commands', 'dev-review.md'), 'utf8');
 const verification = readFileSync(join(root, 'skills', 'code-verification', 'SKILL.md'), 'utf8');
 
 test('standalone review freezes scope and persists a revision-bound manifest', () => {
-    expect(command).toContain('config/workflows/standalone-review.yaml');
+    expect(command).toContain('standalone-review.yaml');
     expect(command).toContain('.spur/run/reviews/<runId>.json');
     expect(command).toContain('schemaVersion: "review-manifest/v1"');
     expect(command).toContain('normalized selector');

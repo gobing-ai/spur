@@ -46,6 +46,7 @@ export function recoveryHint(status: TaskStatus, wbs: string): { command: string
     }
 }
 
+/** Minimal task row used to resolve the next lifecycle action. */
 export interface NextRouteTask {
     wbs: string;
     status: string;

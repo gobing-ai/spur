@@ -1,7 +1,14 @@
-import { spawnSync } from 'node:child_process';
-import { lstatSync, mkdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join, relative, resolve, sep } from 'node:path';
 import type { ActionResult, ActionRunContext, ActionRunner } from '@gobing-ai/ts-dual-workflow-engine';
+import {
+    atomicWriteJson,
+    createNodeFileSystem,
+    type FileSystem,
+    NodeProcessExecutor,
+    type ProcessExecutor,
+} from '@gobing-ai/ts-runtime';
+import { resolveRunArtifactPath } from './run-path';
 
 type JsonObject = Record<string, unknown>;
 
@@ -15,16 +22,9 @@ function safeRunId(raw: string): string {
     return raw;
 }
 
-function runGit(workdir: string, args: string[], input?: string): string {
-    const result = spawnSync('git', args, {
-        cwd: workdir,
-        input,
-        encoding: 'utf8',
-        timeout: 30_000,
-    });
-    if (result.error || result.status !== 0) {
-        throw new Error(`git ${args[0] ?? 'command'} failed${result.stderr ? `: ${result.stderr.trim()}` : ''}`);
-    }
+async function runGit(executor: ProcessExecutor, workdir: string, args: string[]): Promise<string> {
+    const result = await executor.run({ command: 'git', args, cwd: workdir, timeout: 30_000 });
+    if (result.exitCode !== 0) throw new Error(`git ${args[0]} failed: ${result.stderr.trim()}`);
     return result.stdout.trim();
 }
 
@@ -45,7 +45,12 @@ function parseStringArray(raw: string, name: string, nonEmpty = true): string[] 
     return [...new Set(value as string[])];
 }
 
-function validateTargetPath(workdir: string, raw: string): string {
+async function validateTargetPath(
+    fs: FileSystem,
+    executor: ProcessExecutor,
+    workdir: string,
+    raw: string,
+): Promise<string> {
     const normalized = raw.replaceAll('\\', '/');
     if (normalized.includes('\0') || normalized.includes('\n') || normalized.includes('\r')) {
         throw new Error(`target path contains a line delimiter: ${raw}`);
@@ -56,42 +61,45 @@ function validateTargetPath(workdir: string, raw: string): string {
     if (rel === '' || rel === '..' || rel.startsWith('../') || rel.startsWith('/') || rel !== normalized) {
         throw new Error(`target path is not a root-relative path: ${raw}`);
     }
-    let stat: ReturnType<typeof lstatSync>;
-    try {
-        stat = lstatSync(absolute);
-    } catch {
-        throw new Error(`target path is missing or not a regular file: ${raw}`);
-    }
-    if (!stat.isFile()) throw new Error(`target path is missing or not a regular file: ${raw}`);
-    if (stat.isSymbolicLink()) throw new Error(`target path must not be a symlink: ${raw}`);
-    let realRoot: string;
-    let realTarget: string;
-    try {
-        realRoot = realpathSync(root);
-        realTarget = realpathSync(absolute);
-    } catch {
-        throw new Error(`target path cannot be resolved safely: ${raw}`);
-    }
-    const realRel = relative(realRoot, realTarget).split(sep).join('/');
+    const stat = await fs.stat(absolute);
+    if (!stat?.isFile()) throw new Error(`target path is missing or not a regular file: ${raw}`);
+    if (!fs.realPath) throw new Error('physical file validation unavailable');
+    const realRel = relative(fs.realPath(root), fs.realPath(absolute)).split(sep).join('/');
     if (realRel === '' || realRel === '..' || realRel.startsWith('../') || realRel.startsWith('/')) {
         throw new Error(`target path resolves outside the workspace: ${raw}`);
     }
-    const tracked = runGit(workdir, ['ls-files', '--error-unmatch', '--', rel]);
+    if (realRel !== rel) throw new Error(`target path must not be a symlink: ${raw}`);
+    const tracked = await runGit(executor, workdir, ['--literal-pathspecs', 'ls-files', '--error-unmatch', '--', rel]);
     if (tracked !== rel) throw new Error(`target path is not tracked: ${raw}`);
     return rel;
 }
 
-function targetDigest(workdir: string, paths: string[]): string {
-    const normalized = [...new Set(paths)].sort((a, b) => a.localeCompare(b));
-    const records = normalized.map((path) => {
-        const safePath = validateTargetPath(workdir, path);
-        const stat = lstatSync(resolve(workdir, safePath));
-        const mode = (stat.mode & 0o111) !== 0 ? 'executable' : 'regular';
-        const hash = runGit(workdir, ['hash-object', '--', safePath]);
-        return `${safePath}\t${mode}\t${hash}`;
-    });
-    if (records.length === 0) throw new Error('target digest is empty');
-    return `git:${runGit(workdir, ['hash-object', '--stdin'], `${records.join('\n')}\n`)}`;
+async function targetDigest(
+    fs: FileSystem,
+    executor: ProcessExecutor,
+    workdir: string,
+    paths: string[],
+): Promise<string> {
+    const normalized = [...new Set(paths)].sort();
+    const records = [];
+    for (const path of normalized) {
+        const safePath = await validateTargetPath(fs, executor, workdir, path);
+        const index = await runGit(executor, workdir, ['--literal-pathspecs', 'ls-files', '--stage', '--', safePath]);
+        const change = await runGit(executor, workdir, [
+            '--literal-pathspecs',
+            '-c',
+            'core.filemode=true',
+            'diff',
+            '--raw',
+            '--no-abbrev',
+            '--',
+            safePath,
+        ]);
+        const hash = await runGit(executor, workdir, ['hash-object', '--no-filters', '--', safePath]);
+        records.push([safePath, index, change, hash]);
+    }
+    if (!records.length) throw new Error('target digest is empty');
+    return `sha256:${createHash('sha256').update(JSON.stringify(records)).digest('hex')}`;
 }
 
 function runPaths(
@@ -109,34 +117,28 @@ function runPaths(
     };
 }
 
-function writeJson(path: string, value: JsonObject): void {
-    const temp = `${path}.tmp`;
-    writeFileSync(temp, `${JSON.stringify(value, null, 2)}\n`);
-    renameSync(temp, path);
+async function writeStatus(fs: FileSystem, path: string, status: string): Promise<void> {
+    await fs.writeFile(path, `${status}\n`);
 }
 
-function writeStatus(path: string, status: string): void {
-    writeFileSync(path, `${status}\n`);
-}
-
-function failManifest(paths: ReturnType<typeof runPaths>, manifest: JsonObject, reason: string): void {
-    const finishedAt = new Date().toISOString();
-    writeJson(paths.manifest, { ...manifest, status: 'incomplete', reason, finishedAt });
-    writeStatus(paths.status, 'incomplete');
-}
-
-async function prepare(workdir: string, runId: string, vars: Record<string, string>): Promise<void> {
+async function prepare(
+    fs: FileSystem,
+    executor: ProcessExecutor,
+    workdir: string,
+    runId: string,
+    vars: Record<string, string>,
+): Promise<void> {
     const paths = runPaths(workdir, runId);
-    mkdirSync(join(paths.dir, 'reviews'), { recursive: true });
+    await fs.ensureDir(join(paths.dir, 'reviews'));
     const selector = vars.selector ?? '';
     const focus = vars.focus ?? 'all';
     const manifest: JsonObject = {
         schemaVersion: 'review-manifest/v1',
         reviewId: runId,
         runId,
-        sourceRevision: (() => {
+        sourceRevision: await (async () => {
             try {
-                return runGit(workdir, ['rev-parse', 'HEAD']);
+                return await runGit(executor, workdir, ['rev-parse', 'HEAD']);
             } catch {
                 return 'unavailable';
             }
@@ -148,30 +150,40 @@ async function prepare(workdir: string, runId: string, vars: Record<string, stri
         startedAt: new Date().toISOString(),
         status: 'running',
     };
-    writeJson(paths.manifest, manifest);
-    writeFileSync(join(paths.dir, `${runId}-standalone-review-manifest.path`), `${paths.manifest}\n`);
-    writeFileSync(join(paths.dir, `${runId}-standalone-review-result.path`), `${paths.result}\n`);
+    await atomicWriteJson(paths.manifest, manifest, fs);
+    await fs.writeFile(join(paths.dir, `${runId}-standalone-review-manifest.path`), `${paths.manifest}\n`);
+    await fs.writeFile(join(paths.dir, `${runId}-standalone-review-result.path`), `${paths.result}\n`);
 
     try {
         const targets = parseStringArray(required(vars.targetsJson, 'targetsJson'), 'targetsJson');
         const targetPaths = parseStringArray(required(vars.targetPathsJson, 'targetPathsJson'), 'targetPathsJson');
-        const normalizedPaths = [...new Set(targetPaths.map((path) => validateTargetPath(workdir, path)))].sort(
-            (a, b) => a.localeCompare(b),
+        const normalizedPaths = [...new Set(targetPaths)].sort();
+        const digest = await targetDigest(fs, executor, workdir, normalizedPaths);
+        await atomicWriteJson(
+            paths.manifest,
+            { ...manifest, targets, targetPaths: normalizedPaths, targetDigest: digest },
+            fs,
         );
-        const digest = targetDigest(workdir, normalizedPaths);
-        writeJson(paths.manifest, { ...manifest, targets, targetPaths: normalizedPaths, targetDigest: digest });
-        await Bun.write(paths.paths, `${normalizedPaths.join('\n')}\n`);
-        writeStatus(paths.status, 'prepared');
+        await fs.writeFile(paths.paths, `${normalizedPaths.join('\n')}\n`);
+        await writeStatus(fs, paths.status, 'prepared');
     } catch (error) {
-        failManifest(paths, manifest, String(error instanceof Error ? error.message : error));
+        await atomicWriteJson(
+            paths.manifest,
+            {
+                ...manifest,
+                status: 'incomplete',
+                reason: String(error instanceof Error ? error.message : error),
+                finishedAt: new Date().toISOString(),
+            },
+            fs,
+        );
+        await writeStatus(fs, paths.status, 'incomplete');
     }
 }
 
-async function finalize(workdir: string, runId: string): Promise<void> {
+async function finalize(fs: FileSystem, executor: ProcessExecutor, workdir: string, runId: string): Promise<void> {
     const paths = runPaths(workdir, runId);
-    const raw = Bun.file(paths.manifest);
-    if (!(await raw.exists())) throw new Error(`review manifest is missing: ${paths.manifest}`);
-    const manifest = JSON.parse(await raw.text()) as JsonObject;
+    const manifest = JSON.parse(await fs.readFile(paths.manifest)) as JsonObject;
     const resultPath = paths.result;
     let status = 'complete';
     let reason = '';
@@ -188,11 +200,11 @@ async function finalize(workdir: string, runId: string): Promise<void> {
         reason = 'missing or malformed review manifest identity';
     } else {
         try {
-            const frozen = (await Bun.file(paths.paths).text()).split(/\r?\n/).filter(Boolean);
+            const frozen = (await fs.readFile(paths.paths)).split(/\r?\n/).filter(Boolean);
             const declared = [...new Set(manifestPaths as string[])].sort((a, b) => a.localeCompare(b));
             const actual = [...new Set(frozen)].sort((a, b) => a.localeCompare(b));
-            const currentDigest = targetDigest(workdir, actual);
-            const currentRevision = runGit(workdir, ['rev-parse', 'HEAD']);
+            const currentDigest = await targetDigest(fs, executor, workdir, actual);
+            const currentRevision = await runGit(executor, workdir, ['rev-parse', 'HEAD']);
             if (
                 JSON.stringify(declared) !== JSON.stringify(actual) ||
                 manifest.sourceRevision !== currentRevision ||
@@ -208,7 +220,7 @@ async function finalize(workdir: string, runId: string): Promise<void> {
     }
     let result: JsonObject = {};
     try {
-        result = JSON.parse(await Bun.file(resultPath).text()) as JsonObject;
+        result = JSON.parse(await fs.readFile(resultPath)) as JsonObject;
     } catch {
         if (status === 'complete') {
             status = 'incomplete';
@@ -229,28 +241,55 @@ async function finalize(workdir: string, runId: string): Promise<void> {
             reason = 'missing or malformed standalone review result';
         }
     }
-    writeJson(paths.manifest, {
-        ...manifest,
-        status,
-        reason,
-        finishedAt: new Date().toISOString(),
-        findings: Array.isArray(result.findings) ? result.findings : [],
-        evidenceRefs: Array.isArray(result.evidenceRefs) ? result.evidenceRefs : [],
-        checks: Array.isArray(result.checks) ? result.checks : [],
-    });
-    writeStatus(paths.status, status);
+    await atomicWriteJson(
+        paths.manifest,
+        {
+            ...manifest,
+            status,
+            reason,
+            finishedAt: new Date().toISOString(),
+            findings: Array.isArray(result.findings) ? result.findings : [],
+            evidenceRefs: Array.isArray(result.evidenceRefs) ? result.evidenceRefs : [],
+            checks: Array.isArray(result.checks) ? result.checks : [],
+        },
+        fs,
+    );
+    await writeStatus(fs, paths.status, status);
 }
 
+/** Capture and validate review evidence using the workflow runtime ports. */
 export class StandaloneReviewActionRunner implements ActionRunner {
     readonly kind = 'standalone-review';
+
+    constructor(
+        private readonly fs: FileSystem = createNodeFileSystem(),
+        private readonly executor: ProcessExecutor = new NodeProcessExecutor(),
+    ) {}
 
     async execute(options: Record<string, unknown>, context: ActionRunContext): Promise<ActionResult> {
         const workdir = context.workdir ?? process.cwd();
         try {
+            const paths = runPaths(workdir, context.runId);
+            for (const path of [
+                paths.manifest,
+                paths.status,
+                paths.result,
+                paths.paths,
+                join(paths.dir, `${context.runId}-standalone-review-manifest.path`),
+                join(paths.dir, `${context.runId}-standalone-review-result.path`),
+            ]) {
+                await resolveRunArtifactPath(this.fs, workdir, path);
+            }
             if (options.operation === 'prepare') {
-                await prepare(workdir, context.runId, (context.vars ?? {}) as Record<string, string>);
+                await prepare(
+                    this.fs,
+                    this.executor,
+                    workdir,
+                    context.runId,
+                    (context.vars ?? {}) as Record<string, string>,
+                );
             } else if (options.operation === 'finalize') {
-                await finalize(workdir, context.runId);
+                await finalize(this.fs, this.executor, workdir, context.runId);
             } else {
                 return { ok: false, error: 'Unknown standalone-review operation' };
             }

@@ -220,7 +220,7 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
         }),
         'builtin',
     );
-    host.registerAction(new StandaloneReviewActionRunner(), 'builtin');
+    host.registerAction(new StandaloneReviewActionRunner(fileSystem, options.processExecutor), 'builtin');
     host.registerAction(new FixghaPipelineActionRunner(options.processExecutor), 'builtin');
     host.registerAction(new RuleCheckActionRunner(options.ruleService), 'builtin');
     host.registerAction(new FileExistsActionRunner(fileSystem), 'builtin');

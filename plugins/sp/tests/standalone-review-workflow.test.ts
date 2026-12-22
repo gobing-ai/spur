@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadSpurConfig } from '@gobing-ai/spur-config/loader';
 import { main } from '../../../apps/cli/src/index';
+import { getEnvVar, getEnvVars, setEnvVar } from '../lib/env';
 
 const REPO_ROOT = join(import.meta.dir, '..', '..', '..');
 const WORKFLOW = join(REPO_ROOT, 'config', 'workflows', 'standalone-review.yaml');
@@ -15,7 +16,7 @@ function git(cwd: string, args: string[]): void {
         cwd,
         stdio: 'pipe',
         env: {
-            ...process.env,
+            ...getEnvVars(),
             GIT_AUTHOR_NAME: 'Spur Test',
             GIT_AUTHOR_EMAIL: 'spur@example.test',
             GIT_COMMITTER_NAME: 'Spur Test',
@@ -73,8 +74,8 @@ test('standalone-review workflow completes and registers its manifest on a dispo
         });
         const messages: string[] = [];
         const errors: string[] = [];
-        const previousPath = process.env.PATH;
-        process.env.PATH = `${FIXTURE_BIN}:${previousPath ?? ''}`;
+        const previousPath = getEnvVar('PATH');
+        setEnvVar('PATH', `${FIXTURE_BIN}:${previousPath ?? ''}`);
         let exitCode: number;
         try {
             exitCode = await main(
@@ -82,13 +83,12 @@ test('standalone-review workflow completes and registers its manifest on a dispo
                 {
                     cwd,
                     dbUrl: join(cwd, '.spur', 'spur.db'),
-                    env: { ...process.env, SPUR_SKIP_GLOBAL_CONFIG: 'true' },
+                    env: { ...getEnvVars(), SPUR_SKIP_GLOBAL_CONFIG: 'true' },
                     output: { write: (message) => messages.push(message), error: (message) => errors.push(message) },
                 },
             );
         } finally {
-            if (previousPath === undefined) delete process.env.PATH;
-            else process.env.PATH = previousPath;
+            setEnvVar('PATH', previousPath);
         }
         const output = `${messages.join('\n')}\n${errors.join('\n')}`;
         expect(exitCode, output).toBe(0);
@@ -113,7 +113,7 @@ test('standalone-review workflow completes and registers its manifest on a dispo
             reviewId: runId,
             targetPaths: ['review-target.md'],
         });
-        expect(manifest.targetDigest).toMatch(/^git:[0-9a-f]{40}$/);
+        expect(manifest.targetDigest).toMatch(/^sha256:[0-9a-f]{64}$/);
     } finally {
         rmSync(cwd, { recursive: true, force: true });
     }
