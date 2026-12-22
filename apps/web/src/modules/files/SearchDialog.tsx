@@ -91,11 +91,18 @@ function HitRow(props: { hit: SearchHit; onSelect: (path: string) => void }) {
     const dir = lastSlash >= 0 ? hit.path.slice(0, lastSlash + 1) : '';
     const file = lastSlash >= 0 ? hit.path.slice(lastSlash + 1) : hit.path;
     const boardLink = resolveBoardHref(hit.path);
-    const content = hit.lines ? hit.lines.map((line) => line.text).join('\n') : hit.snippet;
-    const startLine = hit.lines?.[0]?.n ?? hit.startLine;
-    const matchLines = hit.lines
-        ? new Set(hit.lines.filter((line) => line.match).map((line) => line.n))
-        : new Set(Array.from({ length: hit.endLine - hit.startLine + 1 }, (_, index) => hit.startLine + index));
+    const lines = hit.lines?.length ? hit.lines : undefined;
+    // Terminate the context window so its final blank source line retains its gutter row.
+    const content = lines ? `${lines.map((line) => line.text).join('\n')}\n` : hit.snippet;
+    const startLine = lines?.[0]?.n ?? hit.startLine;
+    const matchLines = lines
+        ? new Set(lines.filter((line) => line.match).map((line) => line.n))
+        : new Set(
+              Array.from(
+                  { length: Math.min(hit.snippet.split('\n').length, hit.endLine - hit.startLine + 1) },
+                  (_, index) => hit.startLine + index,
+              ),
+          );
 
     return (
         <li className="bg-base-100 rounded-lg border border-base-content/10 p-3 text-sm transition-colors hover:border-base-content/25">

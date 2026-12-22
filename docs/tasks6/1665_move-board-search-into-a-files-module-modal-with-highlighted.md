@@ -4,7 +4,7 @@ name: Move Board search into a Files-module modal with highlighted, line-numbere
 status: done
 template: feature-impl
 created_at: 2026-12-21T22:48:28.874Z
-updated_at: "2026-12-21T23:33:28.761Z"
+updated_at: "2026-12-22T01:24:02.411Z"
 feature_id: A341
 priority: P2
 tags:
@@ -111,21 +111,21 @@ Tests: targeted web unit tests 42 pass (search-dialog, files-filter, module-icon
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-icon.test.tsx tests/modules/board-maturity-browser.heavy.test.ts tests/modules/files-browser.heavy.test.ts tests/modules/files/search-dialog.test.ts tests/modules/registry.test.ts (PASS) |
-| R2 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-icon.test.tsx tests/modules/board-maturity-browser.heavy.test.ts tests/modules/files-browser.heavy.test.ts tests/modules/files/search-dialog.test.ts tests/modules/registry.test.ts (PASS) |
-| R3 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-icon.test.tsx tests/modules/board-maturity-browser.heavy.test.ts tests/modules/files-browser.heavy.test.ts tests/modules/files/search-dialog.test.ts tests/modules/registry.test.ts (PASS) |
-| R4 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-icon.test.tsx tests/modules/board-maturity-browser.heavy.test.ts tests/modules/files-browser.heavy.test.ts tests/modules/files/search-dialog.test.ts tests/modules/registry.test.ts (PASS) |
-| R5 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-icon.test.tsx tests/modules/board-maturity-browser.heavy.test.ts tests/modules/files-browser.heavy.test.ts tests/modules/files/search-dialog.test.ts tests/modules/registry.test.ts (PASS) |
-| R6 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-icon.test.tsx tests/modules/board-maturity-browser.heavy.test.ts tests/modules/files-browser.heavy.test.ts tests/modules/files/search-dialog.test.ts tests/modules/registry.test.ts (PASS) |
+| R1 | MET | singleton registry instance > enabled modules are the surviving modules plus settings, in declared order (pass), Board maturity (browser) > every built-in module renders the kit shell with a vector icon, and the run leaves a receipt (pass) |
+| R2 | MET | FilesShell search entry (feature A341) > the Project root header magnifier opens the dialog, Escape returns focus, and a hit selects the file preview (pass), SearchDialog (feature A341) > focuses the query input on open and returns focus to the trigger on close/Escape/backdrop (pass) |
+| R3 | MET | SearchDialog (feature A341) > keeps mode/scope/regex controls and sends them with the query (pass), SearchDialog (feature A341) > renders grouped results with inline skipped hint, never an error state (pass), SearchDialog (feature A341) > keeps the task/feature board deep link in the hit row (pass) |
+| R4 | MET | Files opens from the Board and previews highlighted source from the serving project (pass) |
+| R5 | MET | SearchDialog (feature A341) > shows real line numbers from hit.lines and emphasizes match lines (pass), SearchDialog (feature A341) > falls back to the snippet numbered from startLine when lines are absent (pass) |
+| R6 | MET | FilesShell search entry (feature A341) > the Project root header magnifier opens the dialog, Escape returns focus, and a hit selects the file preview (pass), Files opens from the Board and previews highlighted source from the serving project (pass) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-icon.test.tsx tests/modules/board-maturity-browser.heavy.test.ts tests/modules/files-browser.heavy.test.ts tests/modules/files/search-dialog.test.ts tests/modules/registry.test.ts (PASS) |
-| AC2 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-icon.test.tsx tests/modules/board-maturity-browser.heavy.test.ts tests/modules/files-browser.heavy.test.ts tests/modules/files/search-dialog.test.ts tests/modules/registry.test.ts (PASS) |
-| AC3 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-icon.test.tsx tests/modules/board-maturity-browser.heavy.test.ts tests/modules/files-browser.heavy.test.ts tests/modules/files/search-dialog.test.ts tests/modules/registry.test.ts (PASS) |
-| AC4 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-icon.test.tsx tests/modules/board-maturity-browser.heavy.test.ts tests/modules/files-browser.heavy.test.ts tests/modules/files/search-dialog.test.ts tests/modules/registry.test.ts (PASS) |
-| AC5 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-icon.test.tsx tests/modules/board-maturity-browser.heavy.test.ts tests/modules/files-browser.heavy.test.ts tests/modules/files/search-dialog.test.ts tests/modules/registry.test.ts (PASS) |
-| AC6 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-icon.test.tsx tests/modules/board-maturity-browser.heavy.test.ts tests/modules/files-browser.heavy.test.ts tests/modules/files/search-dialog.test.ts tests/modules/registry.test.ts (PASS) |
+| AC1 | MET | test | singleton registry instance > enabled modules are the surviving modules plus settings, in declared order (pass), Board maturity (browser) > every built-in module renders the kit shell with a vector icon, and the run leaves a receipt (pass) |
+| AC2 | MET | test | FilesShell search entry (feature A341) > the Project root header magnifier opens the dialog, Escape returns focus, and a hit selects the file preview (pass), SearchDialog (feature A341) > focuses the query input on open and returns focus to the trigger on close/Escape/backdrop (pass) |
+| AC3 | MET | test | SearchDialog (feature A341) > keeps mode/scope/regex controls and sends them with the query (pass), SearchDialog (feature A341) > renders grouped results with inline skipped hint, never an error state (pass), SearchDialog (feature A341) > keeps the task/feature board deep link in the hit row (pass) |
+| AC4 | MET | test | Files opens from the Board and previews highlighted source from the serving project (pass) |
+| AC5 | MET | test | SearchDialog (feature A341) > shows real line numbers from hit.lines and emphasizes match lines (pass), SearchDialog (feature A341) > falls back to the snippet numbered from startLine when lines are absent (pass) |
+| AC6 | MET | test | FilesShell search entry (feature A341) > the Project root header magnifier opens the dialog, Escape returns focus, and a hit selects the file preview (pass), Files opens from the Board and previews highlighted source from the serving project (pass) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

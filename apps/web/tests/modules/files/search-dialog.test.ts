@@ -42,7 +42,7 @@ function makeHit(overrides?: Partial<SearchHit>): SearchHit {
         lines: [
             { n: 1, text: 'line one', match: false },
             { n: 2, text: 'export const alpha = 1;', match: true },
-            { n: 3, text: 'line three', match: false },
+            { n: 3, text: '', match: false },
         ],
         ...overrides,
     };
@@ -189,7 +189,14 @@ describe('SearchDialog (feature A341)', () => {
             makeResponse({
                 skipped: [],
                 groups: {
-                    exact: [makeHit({ lines: undefined, startLine: 5, endLine: 6, snippet: 'first hit\nsecond hit' })],
+                    exact: [
+                        makeHit({
+                            lines: undefined,
+                            startLine: 5,
+                            endLine: 5_000_000_000,
+                            snippet: 'first hit\nsecond hit',
+                        }),
+                    ],
                     fuzzy: null,
                 },
             }),
