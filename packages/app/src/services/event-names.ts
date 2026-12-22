@@ -548,6 +548,9 @@ const BASE_CATALOG = [
     // the inbox's own dedup outcome are recorded.
     baseEvent('a2a.message.received', 'a2a', 'a2a'),
     baseEvent('a2a.task.cancelled', 'a2a', 'a2a'),
+    // 1667 R1/R2: one directional completed A2A request (listener route or native client call),
+    // metadata only — operation, outcome, duration, peer member, status code; never body/token/URL.
+    baseEvent('a2a.request.completed', 'a2a', 'a2a'),
     baseEvent('bus.emit.done', 'bus', 'bus', 'metadata-only', 'diagnostic'),
     baseEvent('bus.emit.noop', 'bus', 'bus', 'metadata-only', 'diagnostic'),
     baseEvent('bus.handler.error', 'bus', 'bus', 'metadata-only', 'diagnostic'),
@@ -1630,11 +1633,12 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     // ── mcp / auth (task 1376 — embedded MCP protocol surfaces) ──────────
     'mcp.tool.called': {
         description:
-            'An embedded MCP tool call completed, naming the tool, its argument keys (never values) and duration.',
+            'An embedded MCP tool call completed: tool, argument keys (never values), outcome (ok | success) and duration.',
         fields: [
             field('tool', 'Tool'),
             field('argKeys', 'Argument keys'),
             field('durationMs', 'Duration (ms)'),
+            field('outcome', 'Outcome (ok | success | refused | error | failed)'),
             field('origin', 'Origin'),
             field('access', 'Access'),
             field('via', 'Delivered via'),
@@ -1652,7 +1656,7 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
     },
     'mcp.tool.failed': {
         description:
-            'An embedded MCP tool call threw: the derived error code and the redacted message, never argument values.',
+            'An embedded MCP tool call did not complete: outcome (error | refused), derived error code and redacted message, never argument values.',
         fields: [
             field('tool', 'Tool'),
             field('argKeys', 'Argument keys'),
@@ -1784,6 +1788,29 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
                 : `[a2a] task cancelled (${stopped})`;
         },
         outcome: derivedFrom('taskId'),
+    },
+    'a2a.request.completed': {
+        description:
+            'One A2A listener request or logical native client operation completed, naming direction, normalized operation, outcome, duration and optional peer member.',
+        fields: f(
+            ['direction', 'Direction'],
+            ['operation', 'Operation'],
+            ['outcome', 'Outcome'],
+            ['durationMs', 'Duration (ms)'],
+            ['member', 'Member'],
+            ['statusCode', 'Status code'],
+        ),
+        summary: ({ data }) => {
+            const direction = s(data, 'direction');
+            const operation = s(data, 'operation');
+            const rawOutcome = s(data, 'outcome');
+            const outcome = rawOutcome === 'success' ? 'ok' : rawOutcome;
+            const duration = n(data, 'durationMs');
+            return direction !== undefined && operation !== undefined && outcome !== undefined
+                ? `[a2a] ${direction} ${operation} ${outcome}${duration !== undefined ? ` ${duration}ms` : ''}`
+                : '[a2a] request completed';
+        },
+        outcome: derivedFrom('outcome'),
     },
 } satisfies Record<SystemEventName, SystemEventPresenterSpec>;
 

@@ -17,6 +17,7 @@ import { toEnvelopeJson, writeJsonError } from '../../output';
 import { attachSystemEventLedger } from '../../system-event-ledger';
 import { SHARED_OPTIONS } from '../shared-options';
 import {
+    cliA2aEvents,
     commanderOptionsToFlags,
     DEFAULT_TRACE_FOLLOW_TIMEOUT_MS,
     drainIntoPrompt,
@@ -75,12 +76,14 @@ async function dispatchToMemberSelector(
     const onSigint = () => abort.abort();
     process.once('SIGINT', onSigint);
     let result: Awaited<ReturnType<typeof dispatchToNamedMember>>;
+    const a2aEvents = await cliA2aEvents(context);
     try {
-        result = await dispatchToNamedMember(raw, prompt, await memberDispatchDeps(context), {
+        result = await dispatchToNamedMember(raw, prompt, await memberDispatchDeps(context, a2aEvents.events), {
             timeoutMs: DEFAULT_TRACE_FOLLOW_TIMEOUT_MS,
             signal: abort.signal,
         });
     } finally {
+        await a2aEvents.flush();
         process.off('SIGINT', onSigint);
     }
     if (result.route === 'unavailable') {

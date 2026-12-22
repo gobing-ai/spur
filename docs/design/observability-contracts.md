@@ -100,6 +100,76 @@ repeated owning end never emits a second `session_end`.
 `outcomes`: verified task counts, measured USD, unknown cost, gate duration, and evidence links.
 Contract: [`observability-module-refactor.md`](observability-module-refactor.md) §3.1.
 
+<a id="78d-operational-mcp-metrics"></a>
+
+### 7.8d Operational MCP metrics
+
+Task **1666** (J95 R1/R2/R3). `GET /api/observability/mcp` — retained-window operational MCP
+counts for the Observabilities Summary card and the dedicated MCP tab.
+
+| Surface                            | Contract                                                                                                                                                                                                                 |
+| ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `GET /api/observability/mcp`       | Query: optional `since`, `until` (ISO), `bucket` (ms). Window is half-open `[since, until)`; `until` defaults to now; an omitted `since` resolves to the earliest retained MCP event ("all" reflects retained rows).        |
+| Success body                       | `{ window: { since, until, bucketMs }, totals, buckets, tools, retention }` — dense zero-filled ≤240 buckets, per-tool outcome rows (`success` \| `failed` \| `refused`) with measured-only `avgDurationMs`/`p95DurationMs` (`null` when unmeasured, never 0), and truthful retention notes. |
+| Error responses                    | Malformed `since`/`until` → `400 { error, code: "MALFORMED_TIMESTAMP" }`; `until < since` → `400 { error, code: "MALFORMED_RANGE" }`; ledger/query failure → `500 { error }` (distinct from an empty `200`).                |
+| Event source                       | Retained `system_events` rows named `mcp.tool.called` / `mcp.tool.failed`; outcome from payload `data.outcome` (`ok`/`success` → success, `refused` → refused, `error`/`failed` → failed) with event-name fallback.       |
+| Producing telemetry                | One row per completed MCP tool attempt: success → `mcp.tool.called` (`outcome: ok`); failure → `mcp.tool.failed` (`outcome: error`); scope refusal → `mcp.tool.failed` (`outcome: refused`, `errorCode: forbidden_scope`). |
+| Consumers                          | Observabilities Summary `MCP Volume Over Time` card and the **MCP** tab (shared shell time range); Histories Tool Using deep-links to `/board/observability?tab=mcp` while keeping imported agent usage separate.     |
+
+Contract design: [`operational-execution-observability.md`](operational-execution-observability.md)
+(J95). The additive `packages/contracts/src/observability.ts` schemas (`operationalMcpSummarySchema`)
+are the wire contract; the existing `protocolUsageSummary` fold and its consumers are unchanged.
+
+<a id="78e-operational-a2a-metrics"></a>
+
+### 7.8e Operational A2A metrics
+
+Task **1667** (J95 R1/R2/R3/R4). `GET /api/observability/a2a` — retained-window directional A2A
+request counts for the Observabilities Summary `A2A Volume Over Time` card and the dedicated A2A tab.
+
+| Surface             | Contract                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/observability/a2a` | Query: optional `since`, `until` (ISO), `bucket` (ms). Window is half-open `[since, until)`; `until` defaults to now; an omitted `since` resolves to the earliest retained `a2a.request.completed` row ("all" reflects retained rows).                                                                                                                                                                                                                                                               |
+| Success body        | `{ window: { since, until, bucketMs }, totals: { inbound, outbound }, buckets, rows, legacy, coverage, retention }` — dense zero-filled ≤240 buckets split by direction; each direction total is `{ success, failed, refused, cancelled, unknown, total, avgDurationMs, p95DurationMs, durationUnmeasured }` (measured latency only, `null` when unmeasured, never 0); detail rows grouped by `(direction, operation, outcome, member)` sorted total desc then deterministic tie-break; `legacy: { messageReceived, taskCancelled }`; honest coverage and retention notes. |
+| Error responses     | Same shared vocabulary as 7.8d: malformed `since`/`until` → `400 { error, code: "MALFORMED_TIMESTAMP" }`; `until < since` → `400 { error, code: "MALFORMED_RANGE" }`; ledger/query failure → `500 { error }` (distinct from an empty `200`).                                                                                                                                                                                                                                                         |
+| Event source        | Retained `system_events` rows named `a2a.request.completed` (metadata-only: `direction`, `operation`, `outcome`, `durationMs`, optional `member`, optional `statusCode`). Outcome mapping: `2xx` → `success`; `401`/`403` → `refused`; other non-2xx → `failed`; aborted/closed request or aborted fetch → `cancelled`; unrecognized → `unknown`. Operation `card`/`send`/`get`/`cancel`/`subscribe`; anything else → `other`. A row without a recognized direction is not guessed into a denominator. |
+| Producing telemetry | Inbound: one row per supported listener route completion, including authorization refusals (spur pull-lane worker extension routes excluded). Outbound: one row per logical native client public call (`card`/`send`/`get`/`cancel`) and per subscription connection establishment; internal credential refresh and subscription frames emit nothing.                                                                                                                                                    |
+| Legacy coverage     | Existing `a2a.message.received` and `a2a.task.cancelled` rows stay unchanged and are counted only under `legacy`; they are partial legacy coverage and never request counts. The existing `protocolUsageSummary` fold is untouched.                                                                                                                                                                                                                                                                        |
+| Consumers           | Observabilities Summary `A2A Volume Over Time` card and the **A2A** tab (shared shell time range); both consume the same aggregation semantics.                                                                                                                                                                                                                                                                                                                                                          |
+
+Contract design: [`operational-execution-observability.md`](operational-execution-observability.md)
+(J95). The additive `packages/contracts/src/observability.ts` schemas
+(`operationalA2aSummarySchema`, `operationalA2aOutcomeCountsSchema`,
+`operationalA2aDirectionTotalsSchema`, `operationalA2aVolumeBucketSchema`, `operationalA2aRowSchema`,
+`operationalA2aLegacySchema`, `operationalA2aCoverageSchema`, `operationalA2aRetentionSchema`) are the
+wire contract.
+
+<a id="78f-operational-workflow-metrics"></a>
+
+### 7.8f Operational workflow metrics
+
+Task **1668** (J95 R1/R2/R3/R4). `GET /api/observability/workflow` — unique durable workflow run
+outcomes and measured terminal latency for the Observabilities Summary `Workflow Volume Over Time`
+card and the dedicated Workflow tab.
+
+| Surface | Contract |
+| --- | --- |
+| `GET /api/observability/workflow` | Query: optional `since`, `until` (ISO), `bucket` (ms). Window is half-open `[since, until)` over `runs.started_at`; `until` defaults to now; an omitted `since` resolves to the earliest retained non-dry run start ("all" reflects retained runs). |
+| Success body | `{ window: { since, until, bucketMs }, totals, buckets, workflows, recentRuns, coverage, retention }` — dense zero-filled ≤240 buckets `{ timestamp, done, failed, cancelled, nonterminal, total }`; `totals: { done, failed, cancelled, nonterminal, total, nonterminalStates: { running, paused, interrupted, pending, unknown }, avgDurationMs, p95DurationMs, durationUnmeasured }` (measured latency only, `null` when unmeasured, never 0); per-`workflowName` rows (`'unknown'` when absent/empty) with outcomes, measured latency and `lastStartedAt`, sorted total desc then name asc; bounded `recentRuns` (≤50, newest-first by `started_at DESC, id DESC`) `{ id, workflowName, status, outcome: 'success' \| 'failed' \| 'cancelled' \| 'nonterminal' \| 'unknown', startedAt, completedAt, durationMs }`; honest coverage and retention notes. |
+| Error responses | Same shared vocabulary as 7.8d: malformed `since`/`until` → `400 { error, code: "MALFORMED_TIMESTAMP" }`; `until < since` → `400 { error, code: "MALFORMED_RANGE" }`; run-store/query failure → `500 { error }` (distinct from an empty `200`). |
+| Run source | Durable `runs` table only, one row per run id (primary key), placed by `started_at` in the window and counted once under its current status: `done` → done/success, `failed` → failed, `cancelled` → cancelled, `running`/`paused`/`interrupted`/`pending` → nonterminal, any other status → nonterminal with `nonterminalStates.unknown`. Dry runs (`metadata_json.dryRun` true/1, `json_valid`-guarded) are excluded like `eventSummary`'s `dry_runs` CTE. Duplicate `workflow.run.started` / `workflow.run.finalized` events are retained for diagnostics and never counted as run volume. |
+| Duration | `completed_at - started_at` only for terminal rows (`done`/`failed`/`cancelled`) with a parseable `completed_at >= started_at`; every other row is `durationUnmeasured`, excluded from average/p95 latency. |
+| Trace navigation | Each recent run's `id` is a durable run id: the Workflow tab's Trace action emits `{ tab: 'trace', runId }`, and the Trace tab opens that exact run lineage the same way `?runId=` does. |
+| Consumers | Observabilities Summary `Workflow Volume Over Time` card and the **Workflow** tab (shared shell time range); both consume the same aggregation semantics. |
+
+Contract design: [`operational-execution-observability.md`](operational-execution-observability.md)
+(J95). The additive `packages/contracts/src/observability.ts` schemas
+(`operationalWorkflowSummarySchema`, `operationalWorkflowNonterminalStatesSchema`,
+`operationalWorkflowTotalsSchema`, `operationalWorkflowVolumeBucketSchema`,
+`operationalWorkflowRowSchema`, `operationalWorkflowRunOutcomeSchema`,
+`operationalWorkflowRecentRunSchema`, `operationalWorkflowCoverageSchema`,
+`operationalWorkflowRetentionSchema`) are the wire contract.
+
 <a id="79-system-event-catalog"></a>
 
 ### 7.9 System Event catalog

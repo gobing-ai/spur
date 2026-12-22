@@ -195,19 +195,24 @@ and workflow-derived tools are `{false, false, false}` — cancel stops a run bu
 the pair stays two-valued. No tool deletes, so `destructiveHint` is always `false` but always
 present — a client renderer never has to guess a missing hint.
 
-**Error codes (task 1421 R1).** The `mcp.tool.failed` event carries one of three codes. Every
-argument-validation failure is `invalid_arguments`, and the classification is a CLASS, not a message
-shape: the validators, `requiredString`, the map-of-strings and array checks, the declared-schema
-violation and the workflow-tool argument checks all throw `InvalidArgumentsError`
-(`apps/server/src/modules/mcp/protocol.ts`, raised from `tools-shared.ts` and
-`index.ts`), and the emit site maps `instanceof` to the code. A new
-validator message therefore cannot silently degrade to `tool_error`. An unknown or renamed tool name
-stays `unknown_tool`, and a service's own failure stays `tool_error`.
+**Error codes (task 1421 R1; refusal outcome task 1666).** The `mcp.tool.failed` event carries one of
+four codes. Every argument-validation failure is `invalid_arguments`, and the classification is a
+CLASS, not a message shape: the validators, `requiredString`, the map-of-strings and array checks,
+the declared-schema violation and the workflow-tool argument checks all throw
+`InvalidArgumentsError` (`apps/server/src/modules/mcp/protocol.ts`, raised from `tools-shared.ts`
+and `index.ts`), and the emit site maps `instanceof` to the code. A new validator message therefore
+cannot silently degrade to `tool_error`. An unknown or renamed tool name stays `unknown_tool`, and a
+service's own failure stays `tool_error`. A tool-level scope refusal (task 1666) is counted inside
+the measured attempt with `outcome: 'refused'` and `errorCode: 'forbidden_scope'` — the HTTP
+response stays `403 FORBIDDEN`, and bearer denials remain the separate `auth.denied` event because a
+tool name may never have been identified.
 
 **Call telemetry (task 1446 R1/R2; extended with `'manifest'` in task 1447).** `mcp.tool.called` and `mcp.tool.failed` add `origin`
 (`built-in` | `workflow` | `manifest` | `unknown`), `access` (`read` | `write`, from the descriptor's
 `readOnlyHint`), `via` and `actor` — so `ProtocolUsage.byActor` attributes a caller instead of
-reading `unknown` for every row. Three diagnostic-tier, metadata-only events record protocol
+reading `unknown` for every row. `outcome` is `ok` on a completed call and `error` or `refused` on a
+failed row (task 1666), so one completed attempt always yields exactly one row; the operational
+counts are aggregated over retained `system_events` by `GET /api/observability/mcp`. Three diagnostic-tier, metadata-only events record protocol
 discovery, once per request and keyed on the request's method: `mcp.server.discovered`
 (`server/discover`), `mcp.tools.listed` (`tools/list`) and `mcp.resources.listed`
 (`resources/list`). A status or Board catalog read (`catalog()`) carries no `meta` and therefore

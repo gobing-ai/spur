@@ -23,13 +23,25 @@ describe('OBSERVABILITY_TABS', () => {
         expect(new Set(ids).size).toBe(ids.length);
     });
 
-    test('contains exactly the consolidated telemetry tabs (J92 R4, E72 R1, task 1100)', () => {
+    test('contains exactly the consolidated telemetry tabs (J92 R4, E72 R1, task 1100, tasks 1666–1668)', () => {
         // J92 consolidation: Observability registers exactly system-events, jobs, and routing.
         // Legacy tasks and tool-using are removed. E72 adds the run-centric Trace tab.
         // Task 1100 adds the decision-log Decisions tab.
         const ids = OBSERVABILITY_TABS.map((t) => t.id);
         // Task 1480 (D93) adds the External jobs tab over the recorded `job.await` records.
-        expect(ids).toEqual(['summary', 'system-events', 'jobs', 'trace', 'routing', 'decisions', 'external-jobs']);
+        // Task 1666 (J95) adds the operational MCP tab after Summary; 1667 adds A2A; 1668 adds Workflow.
+        expect(ids).toEqual([
+            'summary',
+            'mcp',
+            'a2a',
+            'workflow',
+            'system-events',
+            'jobs',
+            'trace',
+            'routing',
+            'decisions',
+            'external-jobs',
+        ]);
         expect(ids).not.toContain('tasks');
         expect(ids).not.toContain('tool-using');
         expect(ids).not.toContain('inbox');

@@ -863,3 +863,65 @@ describe('1555 R7: an answer reaches the conversation that asked', () => {
         expect((await h.inbox.thread(original.id)).some((row) => row.body === 'finished')).toBe(true);
     });
 });
+
+/**
+ * 1667 R2 — the transport deps events sink reaches the default native client; credential
+ * resolution stays part of the measured call and a throwing sink never changes the outcome.
+ */
+describe('1667 R2: A2aMemberTransport deps.events wiring', () => {
+    test('doctor card resolution records one outbound card event and a throwing sink keeps the outcome', async () => {
+        const server = Bun.serve({
+            hostname: '127.0.0.1',
+            port: 0,
+            fetch(request) {
+                if (new URL(request.url).pathname.endsWith('.well-known/agent-card.json')) {
+                    return Response.json({ supportedInterfaces: [{ protocolVersion: '1.0' }] });
+                }
+                return new Response('{}', { status: 404 });
+            },
+        });
+        const cwd = mkdtempSync(join(tmpdir(), 'spur-a2a-transport-'));
+        workspaces.push(cwd);
+        try {
+            const events: Array<{ name: string; payload: Record<string, unknown> }> = [];
+            let db: DbAdapter | undefined;
+            const getDb = async () => (db ??= await createMigratedDb({ url: ':memory:' }));
+            const member = { ...MEMBER, a2a: `http://127.0.0.1:${server.port}` };
+            const transport = new A2aMemberTransport({
+                cwd,
+                getDb,
+                env: { REMOTE_TOKEN: 'secret-value' },
+                events: {
+                    emit: (name, payload) => {
+                        events.push({ name, payload });
+                    },
+                },
+            });
+            const readiness = await transport.doctor(member);
+            expect(readiness.cardReachable).toBe(true);
+            expect(events).toHaveLength(1);
+            expect(events[0]?.name).toBe('a2a.request.completed');
+            expect(events[0]?.payload).toMatchObject({
+                direction: 'outbound',
+                operation: 'card',
+                outcome: 'success',
+                statusCode: 200,
+                member: 'proj-remote',
+            });
+
+            const throwing = new A2aMemberTransport({
+                cwd,
+                getDb,
+                env: { REMOTE_TOKEN: 'secret-value' },
+                events: {
+                    emit: () => {
+                        throw new Error('sink down');
+                    },
+                },
+            });
+            expect((await throwing.doctor(member)).cardReachable).toBe(true);
+        } finally {
+            await server.stop(true);
+        }
+    });
+});

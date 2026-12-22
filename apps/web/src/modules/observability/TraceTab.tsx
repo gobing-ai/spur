@@ -389,12 +389,15 @@ function ExactRunLineage({ runId }: { runId: string }) {
     );
 }
 
-export default function TraceTab({ timeRange, onNavigate }: ObservabilityTabProps) {
+export default function TraceTab({ timeRange, onNavigate, navIntent }: ObservabilityTabProps) {
     const [params] = useSearchParams();
     const linkedParam = params.get('wbs');
     const linkedWbs = linkedParam !== null && linkedParam !== '' ? linkedParam : null;
     const exactParam = params.get('runId');
-    const exactRunId = exactParam !== null && exactParam !== '' ? exactParam : null;
+    // 1668 R2/R3: the Workflow tab's Trace action lands here with a `{ tab: 'trace', runId }` intent;
+    // it selects the same exact-run lineage the `?runId=` deep link opens.
+    const intentRunId = navIntent?.tab === 'trace' && navIntent.runId !== '' ? navIntent.runId : null;
+    const exactRunId = exactParam !== null && exactParam !== '' ? exactParam : intentRunId;
     const [statusFilter, setStatusFilter] = useState<TraceStatusFilter>('all');
     const [workflowFilter, setWorkflowFilter] = useState('');
     const [runs, setRuns] = useState<TraceRunEntry[]>([]);

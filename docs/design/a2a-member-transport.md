@@ -300,6 +300,45 @@ Failure modes:
 - A write-shaped task sent to a card without fencing is refused before enqueue.
 - An unreachable remote card gives `not-started`, and nothing is persisted.
 
+### 3.7 Operational A2A measurement boundary (task 1667, J95 R1/R2)
+
+One cataloged metadata-only event, `a2a.request.completed`, records directional A2A traffic:
+`direction` (`inbound`/`outbound`), normalized `operation` (`card`/`send`/`get`/`cancel`/`subscribe` —
+never a path), `outcome` (`success`/`failed`/`refused`/`cancelled`/`unknown`), nonnegative
+`durationMs`, optional safe peer `member` label and optional `statusCode`. Bodies, bearer/token
+values, raw URLs and raw paths never enter the payload; existing `a2a.message.received` /
+`a2a.task.cancelled` stay unchanged and are not request counts.
+
+**Outbound boundary (native client).** `A2aHttpClient` measures one event per logical public call —
+`card`, `send`, `get` and `cancel` — through the single `request()` funnel, including JSON parsing
+and response validation. The 401 `tokenCommand` refresh and `this.token()` minting belong to the
+same logical call and emit nothing. `subscribe` measures connection establishment only: one event
+when the stream opens or fails; frames and later task outcomes are telemetry-free. Each polling
+`get()` is its own call = one event. Outcome mapping: response ok and parsed → `success`; `401`/`403`
+→ `refused`; other non-2xx → `failed`; thrown network/timeout/parse error with an aborted signal →
+`cancelled`, otherwise `failed` (status code captured when a response existed). The events sink is
+optional and best-effort: absent (tests, embeddings without events) produces nothing, and a throwing
+sink never changes the protocol outcome.
+
+**Construction roots.** The server listener constructs its continuation transport with
+`ctx.eventBus()` (already tapped to the ledger); `WorkflowEngineFactory.buildFleetDispatchDeps`
+passes the workflow run's observability bus; CLI roots (`apps/cli/src/commands/agent/shared.ts`
+`memberDispatchDeps` / `memberDeliveryRows` / `makeFleetRuntime` / `runAgentLoop`, and
+`apps/cli/src/commands/agent/trace.ts`) create a CLI-local `EventBus`, attach it with
+`attachSystemEventLedger`, pass it as the sink, and `flush()` + `unsubscribe()` in a `finally` so the
+row persists before process exit.
+
+**Inbound counting unit (listener).** Each supported listener route completion records one
+`inbound` event: `GET .../agent-card.json` → `card`, `POST /a2a/message:send` and
+`POST /a2a/members/:member/message:send` → `send`, `GET .../tasks/:id` → `get`,
+`POST .../tasks/:target` (`:cancel`) → `cancel`. Authorization/refusal results are included: `2xx` →
+`success`, `401`/`403` → `refused`, other 4xx/5xx → `failed`, aborted without a response →
+`cancelled`, otherwise `unknown`, with `statusCode` when a response exists. Emit is awaited and
+best-effort (a missing or throwing bus never changes the HTTP response). Spur pull-lane extension
+routes (`/a2a/members/:member/worker/{claim,heartbeat,complete}`) are not A2A protocol operations
+and emit no request rows. A round-trip may appear twice (outbound on the caller, inbound on the
+peer); remote peers' private storage is outside the local denominator.
+
 ## 4. Contract and compatibility
 
 ### 4.1 Config

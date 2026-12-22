@@ -30,7 +30,12 @@ import { ObservableWorkflowAdapter, type WorkflowObservabilityBus } from '../wor
 import { loadRunCorrelation } from '../workflow/run-correlation';
 import type { WorkflowSteeringController } from '../workflow/steering';
 import { envProjectCardRefResolver } from './a2a-member-address';
-import { type A2aContinuationRequest, A2aMemberTransport, createA2aContinuationReceiver } from './a2a-member-transport';
+import {
+    type A2aContinuationRequest,
+    type A2aEventSink,
+    A2aMemberTransport,
+    createA2aContinuationReceiver,
+} from './a2a-member-transport';
 import { A2aTaskService } from './a2a-task-service';
 import { withWorkflowIdentity } from './event-bridge';
 import { type CoordinationEventBus, FleetService } from './fleet-service';
@@ -243,6 +248,8 @@ export class WorkflowEngineFactory {
             env: getEnvVars(),
             // 1395 R2: a project-addressed member resolves through the gateway on every dispatch.
             cardRefs: envProjectCardRefResolver({ env: getEnvVars() }),
+            // 1667 R2: the workflow run's observability bus is already tapped to the ledger.
+            ...(bus !== undefined ? { events: bus as unknown as A2aEventSink } : {}),
         });
         const fleet = new FleetService({
             output: {

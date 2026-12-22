@@ -493,3 +493,275 @@ describe('1555 R9: one bounded dispatch budget', () => {
         expect(process.runs[1]?.signal).toBe(controller.signal);
     });
 });
+
+/**
+ * 1667 R2 — the native client records one logical outbound operation per public call, including
+ * parsing/validation, with a structural-only payload; internal credential refresh and subscription
+ * frames add nothing and a missing or throwing sink never changes the protocol outcome.
+ */
+describe('1667 R2: outbound A2A request telemetry', () => {
+    interface RecordedTelemetry {
+        name: string;
+        payload: Record<string, unknown>;
+    }
+
+    function recordingSink(events: RecordedTelemetry[]): {
+        emit: (name: string, payload: Record<string, unknown>) => void;
+    } {
+        return {
+            emit: (name, payload) => {
+                events.push({ name, payload });
+            },
+        };
+    }
+
+    test('card, send, get and cancel each record one directional success with a structural payload', async () => {
+        const s = server();
+        s.respond('/.well-known/agent-card.json', { body: CARD });
+        s.respond('/message:send', { body: { task: { id: 'task-1', contextId: 'ctx-1' } } });
+        s.respond('/tasks/task-1', { body: COMPLETED_TASK });
+        s.respond('/tasks/task-1:cancel', { body: {} });
+        const events: RecordedTelemetry[] = [];
+        let clock = 0;
+        const fetcher = Object.assign(
+            async (input: string | URL | Request, init?: RequestInit) => {
+                clock += 42;
+                return await fetch(input, init);
+            },
+            { preconnect: () => {} },
+        ) as unknown as typeof fetch;
+        const client = new A2aHttpClient({
+            env: { REMOTE_TOKEN: 'secret-value' },
+            fetch: fetcher,
+            now: () => clock,
+            events: recordingSink(events),
+        });
+        const member = memberFor(s.url);
+        await client.card(member);
+        await client.send(member, 'secret message body', 'msg-1');
+        await client.get(member, 'task-1');
+        await client.cancel(member, 'task-1');
+
+        expect(events.map((event) => event.name)).toEqual([
+            'a2a.request.completed',
+            'a2a.request.completed',
+            'a2a.request.completed',
+            'a2a.request.completed',
+        ]);
+        expect(events.map((event) => event.payload)).toEqual([
+            {
+                direction: 'outbound',
+                operation: 'card',
+                outcome: 'success',
+                durationMs: 42,
+                member: 'proj-remote',
+                statusCode: 200,
+            },
+            {
+                direction: 'outbound',
+                operation: 'send',
+                outcome: 'success',
+                durationMs: 42,
+                member: 'proj-remote',
+                statusCode: 200,
+            },
+            {
+                direction: 'outbound',
+                operation: 'get',
+                outcome: 'success',
+                durationMs: 42,
+                member: 'proj-remote',
+                statusCode: 200,
+            },
+            {
+                direction: 'outbound',
+                operation: 'cancel',
+                outcome: 'success',
+                durationMs: 42,
+                member: 'proj-remote',
+                statusCode: 200,
+            },
+        ]);
+        const raw = JSON.stringify(events);
+        expect(raw).not.toContain(s.url);
+        expect(raw).not.toContain('secret-value');
+        expect(raw).not.toContain('secret message body');
+        expect(raw).not.toContain('/tasks/');
+        expect(raw).not.toContain('/message:send');
+    });
+
+    test('credentials refresh on a 401 belongs to the same single call and emits no extra event', async () => {
+        const s = server();
+        s.respond('/message:send', { status: 401, body: { error: { status: 'UNAUTHENTICATED' } } });
+        s.respond('/message:send', { body: { task: { id: 'task-1', contextId: 'ctx-1' } } });
+        const events: RecordedTelemetry[] = [];
+        const process = new FakeProcess(processResult({ stdout: 'token-1\n' }));
+        const client = new A2aHttpClient({
+            env: {},
+            process,
+            events: recordingSink(events),
+        });
+        const sent = await client.send(
+            memberFor(s.url, { authEnv: undefined, tokenCommand: ['mint'] }),
+            'answer',
+            'msg-1',
+        );
+        expect(sent).toEqual({ taskId: 'task-1', contextId: 'ctx-1' });
+        expect(process.runs).toHaveLength(2);
+        expect(events).toHaveLength(1);
+        expect(events[0]?.payload).toMatchObject({
+            direction: 'outbound',
+            operation: 'send',
+            outcome: 'success',
+            statusCode: 200,
+            member: 'proj-remote',
+        });
+    });
+
+    test('maps 401/403 to refused, other non-2xx and non-JSON to failed, validation to failed', async () => {
+        const s = server();
+        s.respond('/tasks/refused-401', { status: 401, body: { error: { status: 'UNAUTHENTICATED' } } });
+        s.respond('/tasks/refused-403', { status: 403, body: { error: { status: 'PERMISSION_DENIED' } } });
+        s.respond('/tasks/failed-500', { status: 500, body: { error: { status: 'INTERNAL', message: 'boom' } } });
+        s.respond('/.well-known/agent-card.json', { body: { capabilities: {} } });
+        const events: RecordedTelemetry[] = [];
+        const client = new A2aHttpClient({ env: { REMOTE_TOKEN: 'secret-value' }, events: recordingSink(events) });
+        const member = memberFor(s.url);
+
+        for (const taskId of ['refused-401', 'refused-403', 'failed-500']) {
+            await client.get(member, taskId).catch(() => undefined);
+        }
+        await client.card(member).catch(() => undefined);
+
+        expect(events.map((event) => event.payload)).toMatchObject([
+            { operation: 'get', outcome: 'refused', statusCode: 401 },
+            { operation: 'get', outcome: 'refused', statusCode: 403 },
+            { operation: 'get', outcome: 'failed', statusCode: 500 },
+            { operation: 'card', outcome: 'failed', statusCode: 200 },
+        ]);
+
+        const nonJsonEvents: RecordedTelemetry[] = [];
+        const nonJsonClient = new A2aHttpClient({
+            env: { REMOTE_TOKEN: 'secret-value' },
+            fetch: (async () => new Response('not-json', { status: 200 })) as unknown as typeof fetch,
+            events: recordingSink(nonJsonEvents),
+        });
+        await nonJsonClient.get(memberFor('http://member.test'), 'task-1').catch(() => undefined);
+        expect(nonJsonEvents).toHaveLength(1);
+        expect(nonJsonEvents[0]?.payload).toMatchObject({
+            operation: 'get',
+            outcome: 'failed',
+            statusCode: 200,
+        });
+    });
+
+    test('a thrown fetch error is failed unless the call signal is aborted (cancelled)', async () => {
+        const events: RecordedTelemetry[] = [];
+        const networkDown = (async () => {
+            throw new Error('network down');
+        }) as unknown as typeof fetch;
+        const client = new A2aHttpClient({
+            env: { REMOTE_TOKEN: 'secret-value' },
+            fetch: networkDown,
+            events: recordingSink(events),
+        });
+        const member = memberFor('http://member.test');
+        await client.send(member, 'one', 'msg-1').catch(() => undefined);
+        const controller = new AbortController();
+        controller.abort();
+        await client.send(member, 'two', 'msg-2', { signal: controller.signal }).catch(() => undefined);
+
+        expect(events.map((event) => event.payload)).toMatchObject([
+            { direction: 'outbound', operation: 'send', outcome: 'failed' },
+            { direction: 'outbound', operation: 'send', outcome: 'cancelled' },
+        ]);
+        expect(events[0]?.payload.statusCode).toBeUndefined();
+        expect(events[1]?.payload.statusCode).toBeUndefined();
+    });
+
+    test('each polling get counts as its own operation', async () => {
+        const s = server();
+        s.respond('/tasks/task-1', { body: COMPLETED_TASK });
+        const events: RecordedTelemetry[] = [];
+        const client = new A2aHttpClient({ env: { REMOTE_TOKEN: 'secret-value' }, events: recordingSink(events) });
+        await client.get(memberFor(s.url), 'task-1');
+        await client.get(memberFor(s.url), 'task-1');
+        await client.get(memberFor(s.url), 'task-1');
+        expect(events).toHaveLength(3);
+        expect(events.every((event) => event.payload.operation === 'get' && event.payload.outcome === 'success')).toBe(
+            true,
+        );
+    });
+
+    test('subscribe records establishment only: frames add nothing and a refusal maps to refused', async () => {
+        const s = server();
+        const frame = (state: string) =>
+            `data: ${JSON.stringify({ task: { id: 'task-1', contextId: 'ctx-1', status: { state } } })}\n\n`;
+        s.respondStream('/tasks/task-1:subscribe', `${frame('TASK_STATE_WORKING')}${frame('TASK_STATE_COMPLETED')}`);
+        s.respond('/tasks/task-refused:subscribe', { status: 403, body: { error: { status: 'PERMISSION_DENIED' } } });
+        const events: RecordedTelemetry[] = [];
+        const client = new A2aHttpClient({ env: { REMOTE_TOKEN: 'secret-value' }, events: recordingSink(events) });
+        const member = memberFor(s.url);
+        for await (const _task of client.subscribe(member, 'task-1')) {
+            // two frames, still one establishment event
+        }
+        expect(events).toHaveLength(1);
+        expect(events[0]?.payload).toMatchObject({
+            direction: 'outbound',
+            operation: 'subscribe',
+            outcome: 'success',
+            statusCode: 200,
+            member: 'proj-remote',
+        });
+
+        await (async () => {
+            for await (const _task of client.subscribe(member, 'task-refused')) return null;
+            return null;
+        })().catch(() => undefined);
+        expect(events).toHaveLength(2);
+        expect(events[1]?.payload).toMatchObject({ operation: 'subscribe', outcome: 'refused', statusCode: 403 });
+
+        const aborted: RecordedTelemetry[] = [];
+        const controller = new AbortController();
+        controller.abort();
+        const abortedClient = new A2aHttpClient({
+            env: {},
+            fetch: (async () => {
+                throw new Error('aborted');
+            }) as unknown as typeof fetch,
+            events: recordingSink(aborted),
+        });
+        await (async () => {
+            for await (const _task of abortedClient.subscribe(
+                memberFor('http://member.test', { authEnv: undefined }),
+                'task-1',
+                controller.signal,
+            )) {
+                return null;
+            }
+            return null;
+        })().catch(() => undefined);
+        expect(aborted).toHaveLength(1);
+        expect(aborted[0]?.payload).toMatchObject({ operation: 'subscribe', outcome: 'cancelled' });
+    });
+
+    test('a throwing sink never changes the protocol outcome, and no sink produces no events', async () => {
+        const s = server();
+        s.respond('/message:send', { body: { task: { id: 'task-1', contextId: 'ctx-1' } } });
+        s.respond('/tasks/task-1', { body: COMPLETED_TASK });
+        const throwing = new A2aHttpClient({
+            env: { REMOTE_TOKEN: 'secret-value' },
+            events: {
+                emit: () => {
+                    throw new Error('sink down');
+                },
+            },
+        });
+        const member = memberFor(s.url);
+        expect(await throwing.send(member, 'answer', 'msg-1')).toEqual({ taskId: 'task-1', contextId: 'ctx-1' });
+        expect((await throwing.get(member, 'task-1')).state).toBe('TASK_STATE_COMPLETED');
+
+        const silent = new A2aHttpClient({ env: { REMOTE_TOKEN: 'secret-value' } });
+        expect(await silent.send(member, 'answer', 'msg-2')).toEqual({ taskId: 'task-1', contextId: 'ctx-1' });
+    });
+});

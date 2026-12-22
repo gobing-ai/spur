@@ -1,7 +1,7 @@
 ---
 kind: design
 title: MCP, A2A and workflow operational execution observability
-status: proposed
+status: implemented
 created_at: 2026-12-21
 updated_at: 2026-12-21
 related: [J95, J94, J93, E72]

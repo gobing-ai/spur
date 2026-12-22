@@ -200,6 +200,346 @@ export const observabilitySummaryResponseSchema = z.object({
 export type ObservabilitySummaryResponse = z.infer<typeof observabilitySummaryResponseSchema>;
 
 /**
+ * Single dense time bucket of operational MCP tool-call outcomes schema.
+ */
+export const operationalMcpVolumeBucketSchema = z.object({
+    timestamp: z.string(),
+    success: z.number(),
+    failed: z.number(),
+    refused: z.number(),
+    total: z.number(),
+});
+/**
+ * Single dense time bucket of operational MCP tool-call outcomes.
+ */
+export type OperationalMcpVolumeBucket = z.infer<typeof operationalMcpVolumeBucketSchema>;
+
+/**
+ * Outcome counts and measured latency for a window or one tool schema.
+ * `avgDurationMs` and `p95DurationMs` are null when nothing was measured.
+ */
+export const operationalMcpOutcomeTotalsSchema = z.object({
+    success: z.number(),
+    failed: z.number(),
+    refused: z.number(),
+    total: z.number(),
+    avgDurationMs: z.number().nullable(),
+    p95DurationMs: z.number().nullable(),
+    durationUnmeasured: z.number(),
+});
+/**
+ * Outcome counts and measured latency for a window or one tool.
+ */
+export type OperationalMcpOutcomeTotals = z.infer<typeof operationalMcpOutcomeTotalsSchema>;
+
+/**
+ * Per-tool MCP outcome breakdown with measured latency and last call time schema.
+ */
+export const operationalMcpToolRowSchema = operationalMcpOutcomeTotalsSchema.extend({
+    tool: z.string(),
+    lastCalledAt: z.string().nullable(),
+});
+/**
+ * Per-tool MCP outcome breakdown with measured latency and last call time.
+ */
+export type OperationalMcpToolRow = z.infer<typeof operationalMcpToolRowSchema>;
+
+/**
+ * Retention and measurement notes for operational MCP counts schema.
+ */
+export const operationalMcpRetentionSchema = z.object({
+    label: z.string(),
+    notes: z.array(z.string()),
+});
+/**
+ * Retention and measurement notes for operational MCP counts.
+ */
+export type OperationalMcpRetention = z.infer<typeof operationalMcpRetentionSchema>;
+
+/**
+ * Resolved operational MCP summary response schema.
+ */
+export const operationalMcpSummarySchema = z.object({
+    window: z.object({
+        since: z.string(),
+        until: z.string(),
+        bucketMs: z.number(),
+    }),
+    totals: operationalMcpOutcomeTotalsSchema,
+    buckets: z.array(operationalMcpVolumeBucketSchema),
+    tools: z.array(operationalMcpToolRowSchema),
+    retention: operationalMcpRetentionSchema,
+});
+/**
+ * Resolved operational MCP summary response.
+ */
+export type OperationalMcpSummary = z.infer<typeof operationalMcpSummarySchema>;
+
+/**
+ * Dense per-direction A2A outcome counts schema (zero-filled when quiet).
+ */
+export const operationalA2aOutcomeCountsSchema = z.object({
+    success: z.number(),
+    failed: z.number(),
+    refused: z.number(),
+    cancelled: z.number(),
+    unknown: z.number(),
+    total: z.number(),
+});
+/**
+ * Dense per-direction A2A outcome counts.
+ */
+export type OperationalA2aOutcomeCounts = z.infer<typeof operationalA2aOutcomeCountsSchema>;
+
+/**
+ * Directional A2A outcome totals with measured latency schema.
+ * `avgDurationMs` and `p95DurationMs` are null when nothing was measured.
+ */
+export const operationalA2aDirectionTotalsSchema = operationalA2aOutcomeCountsSchema.extend({
+    avgDurationMs: z.number().nullable(),
+    p95DurationMs: z.number().nullable(),
+    durationUnmeasured: z.number(),
+});
+/**
+ * Directional A2A outcome totals with measured latency.
+ */
+export type OperationalA2aDirectionTotals = z.infer<typeof operationalA2aDirectionTotalsSchema>;
+
+/**
+ * One dense time bucket of A2A outcomes split by direction schema.
+ */
+export const operationalA2aVolumeBucketSchema = z.object({
+    timestamp: z.string(),
+    inbound: operationalA2aOutcomeCountsSchema,
+    outbound: operationalA2aOutcomeCountsSchema,
+});
+/**
+ * One dense time bucket of A2A outcomes split by direction.
+ */
+export type OperationalA2aVolumeBucket = z.infer<typeof operationalA2aVolumeBucketSchema>;
+
+/**
+ * One A2A detail row grouped by direction, operation, outcome and optional member schema.
+ */
+export const operationalA2aRowSchema = z.object({
+    direction: z.enum(['inbound', 'outbound']),
+    operation: z.enum(['card', 'send', 'get', 'cancel', 'subscribe', 'other']),
+    outcome: z.enum(['success', 'failed', 'refused', 'cancelled', 'unknown']),
+    member: z.string().nullable(),
+    total: z.number(),
+    avgDurationMs: z.number().nullable(),
+    p95DurationMs: z.number().nullable(),
+    durationUnmeasured: z.number(),
+    lastRecordedAt: z.string().nullable(),
+});
+/**
+ * One A2A detail row grouped by direction, operation, outcome and optional member.
+ */
+export type OperationalA2aRow = z.infer<typeof operationalA2aRowSchema>;
+
+/**
+ * Legacy A2A intake/cancel row counts over the same window schema (partial coverage).
+ */
+export const operationalA2aLegacySchema = z.object({
+    messageReceived: z.number(),
+    taskCancelled: z.number(),
+});
+/**
+ * Legacy A2A intake/cancel row counts over the same window.
+ */
+export type OperationalA2aLegacy = z.infer<typeof operationalA2aLegacySchema>;
+
+/**
+ * Truthful coverage marking for directional A2A request counts schema.
+ */
+export const operationalA2aCoverageSchema = z.object({
+    label: z.string(),
+    notes: z.array(z.string()),
+});
+/**
+ * Truthful coverage marking for directional A2A request counts.
+ */
+export type OperationalA2aCoverage = z.infer<typeof operationalA2aCoverageSchema>;
+
+/**
+ * Retention and measurement notes for operational A2A counts schema.
+ */
+export const operationalA2aRetentionSchema = z.object({
+    label: z.string(),
+    notes: z.array(z.string()),
+});
+/**
+ * Retention and measurement notes for operational A2A counts.
+ */
+export type OperationalA2aRetention = z.infer<typeof operationalA2aRetentionSchema>;
+
+/**
+ * Resolved operational A2A summary response schema.
+ */
+export const operationalA2aSummarySchema = z.object({
+    window: z.object({
+        since: z.string(),
+        until: z.string(),
+        bucketMs: z.number(),
+    }),
+    totals: z.object({
+        inbound: operationalA2aDirectionTotalsSchema,
+        outbound: operationalA2aDirectionTotalsSchema,
+    }),
+    buckets: z.array(operationalA2aVolumeBucketSchema),
+    rows: z.array(operationalA2aRowSchema),
+    legacy: operationalA2aLegacySchema,
+    coverage: operationalA2aCoverageSchema,
+    retention: operationalA2aRetentionSchema,
+});
+/**
+ * Resolved operational A2A summary response.
+ */
+export type OperationalA2aSummary = z.infer<typeof operationalA2aSummarySchema>;
+
+/**
+ * Nonterminal workflow run status breakdown schema; `unknown` holds unrecognized statuses.
+ */
+export const operationalWorkflowNonterminalStatesSchema = z.object({
+    running: z.number(),
+    paused: z.number(),
+    interrupted: z.number(),
+    pending: z.number(),
+    unknown: z.number(),
+});
+/**
+ * Nonterminal workflow run status breakdown.
+ */
+export type OperationalWorkflowNonterminalStates = z.infer<typeof operationalWorkflowNonterminalStatesSchema>;
+
+/**
+ * Dense time-bucketed workflow run outcome counts schema (zero-filled when quiet).
+ */
+export const operationalWorkflowVolumeBucketSchema = z.object({
+    timestamp: z.string(),
+    done: z.number(),
+    failed: z.number(),
+    cancelled: z.number(),
+    nonterminal: z.number(),
+    total: z.number(),
+});
+/**
+ * Dense time-bucketed workflow run outcome counts.
+ */
+export type OperationalWorkflowVolumeBucket = z.infer<typeof operationalWorkflowVolumeBucketSchema>;
+
+/**
+ * Workflow outcome totals with measured terminal latency schema.
+ * `avgDurationMs` and `p95DurationMs` are null when nothing was measured.
+ */
+export const operationalWorkflowTotalsSchema = z.object({
+    done: z.number(),
+    failed: z.number(),
+    cancelled: z.number(),
+    nonterminal: z.number(),
+    total: z.number(),
+    nonterminalStates: operationalWorkflowNonterminalStatesSchema,
+    avgDurationMs: z.number().nullable(),
+    p95DurationMs: z.number().nullable(),
+    durationUnmeasured: z.number(),
+});
+/**
+ * Workflow outcome totals with measured terminal latency.
+ */
+export type OperationalWorkflowTotals = z.infer<typeof operationalWorkflowTotalsSchema>;
+
+/**
+ * Per-workflow-name outcome breakdown with measured latency and latest start time schema.
+ */
+export const operationalWorkflowRowSchema = z.object({
+    workflowName: z.string(),
+    done: z.number(),
+    failed: z.number(),
+    cancelled: z.number(),
+    nonterminal: z.number(),
+    total: z.number(),
+    avgDurationMs: z.number().nullable(),
+    p95DurationMs: z.number().nullable(),
+    durationUnmeasured: z.number(),
+    lastStartedAt: z.string().nullable(),
+});
+/**
+ * Per-workflow-name outcome breakdown with measured latency and latest start time.
+ */
+export type OperationalWorkflowRow = z.infer<typeof operationalWorkflowRowSchema>;
+
+/**
+ * Outcome shown on one recent run row schema (`unknown` is an unrecognized status).
+ */
+export const operationalWorkflowRunOutcomeSchema = z.enum(['success', 'failed', 'cancelled', 'nonterminal', 'unknown']);
+/**
+ * Outcome shown on one recent run row.
+ */
+export type OperationalWorkflowRunOutcome = z.infer<typeof operationalWorkflowRunOutcomeSchema>;
+
+/**
+ * One bounded recent durable run row schema; `id` feeds Trace navigation.
+ */
+export const operationalWorkflowRecentRunSchema = z.object({
+    id: z.string(),
+    workflowName: z.string(),
+    status: z.string(),
+    outcome: operationalWorkflowRunOutcomeSchema,
+    startedAt: z.string(),
+    completedAt: z.string().nullable(),
+    durationMs: z.number().nullable(),
+});
+/**
+ * One bounded recent durable run row.
+ */
+export type OperationalWorkflowRecentRun = z.infer<typeof operationalWorkflowRecentRunSchema>;
+
+/**
+ * Truthful coverage marking for durable-run workflow volume schema.
+ */
+export const operationalWorkflowCoverageSchema = z.object({
+    label: z.string(),
+    notes: z.array(z.string()),
+});
+/**
+ * Truthful coverage marking for durable-run workflow volume.
+ */
+export type OperationalWorkflowCoverage = z.infer<typeof operationalWorkflowCoverageSchema>;
+
+/**
+ * Retention and duration-measurement notes for operational workflow counts schema.
+ */
+export const operationalWorkflowRetentionSchema = z.object({
+    label: z.string(),
+    notes: z.array(z.string()),
+});
+/**
+ * Retention and duration-measurement notes for operational workflow counts.
+ */
+export type OperationalWorkflowRetention = z.infer<typeof operationalWorkflowRetentionSchema>;
+
+/**
+ * Resolved operational workflow summary response schema.
+ */
+export const operationalWorkflowSummarySchema = z.object({
+    window: z.object({
+        since: z.string(),
+        until: z.string(),
+        bucketMs: z.number(),
+    }),
+    totals: operationalWorkflowTotalsSchema,
+    buckets: z.array(operationalWorkflowVolumeBucketSchema),
+    workflows: z.array(operationalWorkflowRowSchema),
+    recentRuns: z.array(operationalWorkflowRecentRunSchema),
+    coverage: operationalWorkflowCoverageSchema,
+    retention: operationalWorkflowRetentionSchema,
+});
+/**
+ * Resolved operational workflow summary response.
+ */
+export type OperationalWorkflowSummary = z.infer<typeof operationalWorkflowSummarySchema>;
+
+/**
  * Valid lifecycle states for a queue job schema.
  */
 export const queueJobStatusSchema = z.enum(['pending', 'processing', 'completed', 'failed']);

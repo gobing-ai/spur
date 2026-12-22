@@ -11,6 +11,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+    issueCaller,
     lanePath,
     ProjectRegistry,
     registerSystemEventTap,
@@ -18,7 +19,7 @@ import {
     SPUR_OP_MEDIA_TYPE,
     SPUR_OP_SCHEMA_ID,
 } from '@gobing-ai/spur-app';
-import { removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
+import { getEnvVars, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { SystemEventDao } from '@gobing-ai/spur-domain';
 import { EventBus } from '@gobing-ai/ts-infra';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
@@ -69,6 +70,8 @@ async function makeHarness(
         /** 1421 R5: lane mode is on, which is what `agent.fleet.maxWriters` presence means. */
         laneMode?: boolean;
         continueTask?: (request: unknown) => Promise<void>;
+        /** 1667 R1: event bus emit throws, proving telemetry failure never changes the response. */
+        eventBusThrows?: boolean;
     } = {},
 ): Promise<Harness> {
     const db = await createMigratedDb({ url: ':memory:' });
@@ -115,6 +118,9 @@ async function makeHarness(
         eventBus: () => ({
             emit: (name: string, payload: Record<string, unknown>) => {
                 events.push({ name, payload });
+                if (options.eventBusThrows === true && name === 'a2a.request.completed') {
+                    throw new Error('event bus down');
+                }
                 return bus.emit(name, payload);
             },
         }),
@@ -922,5 +928,161 @@ describe('gateway → card round trip (1395 R2/R3/R4)', () => {
         expect(res.status).toBe(200);
         const card = (await res.json()) as { supportedInterfaces: Array<{ url: string }> };
         expect(card.supportedInterfaces[0]?.url).toBe(`http://localhost:3000/tslibs/a2a/members/${MEMBER}`);
+    });
+});
+
+/**
+ * 1667 R1/R4 — every supported inbound listener route records exactly one directional
+ * `a2a.request.completed`, including authorization refusals; payloads stay structural, legacy
+ * events remain separate, worker-extension routes emit none, and telemetry failure never changes
+ * the HTTP response.
+ */
+describe('a2a module — inbound request telemetry (1667 R1/R4)', () => {
+    function requestRows() {
+        return harness.rows('a2a.request.completed').then((rows) => rows.map((row) => row.data));
+    }
+
+    test('successful card, send, get and cancel each record one directional request with a safe payload', async () => {
+        const card = await harness.app.request(cardUrl());
+        expect(card.status).toBe(200);
+        const sent = await sendMessage('tlm-1', 'secret telemetry body');
+        expect(sent.status).toBe(200);
+        const sentBody = (await sent.json()) as { task: { id: string } };
+        const got = await harness.app.request(memberUrl(`tasks/${sentBody.task.id}`), authed());
+        expect(got.status).toBe(200);
+        const canceled = await harness.app.request(
+            memberUrl(`tasks/${sentBody.task.id}:cancel`),
+            authed({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }),
+        );
+        expect(canceled.status).toBe(200);
+
+        const rows = await harness.rows('a2a.request.completed');
+        expect(rows).toHaveLength(4);
+        expect(rows.map((row) => row.data.operation).sort()).toEqual(['cancel', 'card', 'get', 'send']);
+        for (const row of rows) {
+            expect(row.data).toMatchObject({
+                direction: 'inbound',
+                outcome: 'success',
+                statusCode: 200,
+                member: MEMBER,
+            });
+            expect(Number.isInteger(row.data.durationMs)).toBe(true);
+            expect(Number(row.data.durationMs)).toBeGreaterThanOrEqual(0);
+            // R4: no body, bearer token, raw URL or raw path (with task ids) survives.
+            expect(row.raw).not.toContain('secret telemetry body');
+            expect(row.raw).not.toContain(TOKEN);
+            expect(row.raw).not.toContain('http://');
+            expect(row.raw).not.toContain('/a2a/');
+            expect(row.raw).not.toContain(sentBody.task.id);
+        }
+        // Legacy intake/cancel rows stay distinct and unchanged beside the request rows.
+        expect(await harness.rows('a2a.message.received')).toHaveLength(1);
+        expect(await harness.rows('a2a.task.cancelled')).toHaveLength(1);
+    });
+
+    test('401 and 403 authorization refusals record refused; 400 and 404 map to failed', async () => {
+        // 401: missing bearer on send.
+        const unauthorized = await harness.app.request(memberUrl('message:send'), {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ message: { messageId: 'tlm-401', parts: [{ text: 'hi' }] } }),
+        });
+        expect(unauthorized.status).toBe(401);
+        // 403: scoped caller without a2a:send.
+        const callersFile = join(tempDir, 'callers-1667.json');
+        const previousCallers = getEnvVars().SPUR_CALLERS_FILE;
+        setEnvVar('SPUR_CALLERS_FILE', callersFile);
+        try {
+            const reader = issueCaller({
+                callerId: 'reader-1667',
+                scopes: ['mcp:read'],
+                registryPath: callersFile,
+            }).token;
+            const forbidden = await harness.app.request(memberUrl('message:send'), {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${reader}` },
+                body: JSON.stringify({ message: { messageId: 'tlm-403', parts: [{ text: 'hi' }] } }),
+            });
+            expect(forbidden.status).toBe(403);
+        } finally {
+            if (previousCallers === undefined) removeEnvVar('SPUR_CALLERS_FILE');
+            else setEnvVar('SPUR_CALLERS_FILE', previousCallers);
+        }
+        // 400: send with no message id.
+        const malformed = await harness.app.request(
+            memberUrl('message:send'),
+            authed({
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ message: { parts: [{ text: 'hi' }] } }),
+            }),
+        );
+        expect(malformed.status).toBe(400);
+        // 404: unknown member card and unknown task get.
+        const unknownCard = await harness.app.request(cardUrl('nobody'), authed());
+        expect(unknownCard.status).toBe(404);
+        const unknownTask = await harness.app.request(memberUrl('tasks/missing-task'), authed());
+        expect(unknownTask.status).toBe(404);
+
+        const rows = await harness.rows('a2a.request.completed');
+        expect(rows).toHaveLength(5);
+        const byKey = new Map(rows.map((row) => [`${row.data.operation}:${row.data.statusCode}`, row.data]));
+        expect(byKey.get('send:401')).toMatchObject({
+            direction: 'inbound',
+            operation: 'send',
+            outcome: 'refused',
+            statusCode: 401,
+            member: MEMBER,
+        });
+        expect(byKey.get('send:403')).toMatchObject({
+            direction: 'inbound',
+            operation: 'send',
+            outcome: 'refused',
+            statusCode: 403,
+            member: MEMBER,
+        });
+        expect(byKey.get('send:400')).toMatchObject({
+            direction: 'inbound',
+            operation: 'send',
+            outcome: 'failed',
+            statusCode: 400,
+            member: MEMBER,
+        });
+        expect(byKey.get('card:404')).toMatchObject({
+            direction: 'inbound',
+            operation: 'card',
+            outcome: 'failed',
+            statusCode: 404,
+            member: 'nobody',
+        });
+        expect(byKey.get('get:404')).toMatchObject({
+            direction: 'inbound',
+            operation: 'get',
+            outcome: 'failed',
+            statusCode: 404,
+            member: MEMBER,
+        });
+    });
+
+    test('a throwing event bus never changes the HTTP response', async () => {
+        await harness.close();
+        harness = await makeHarness({ eventBusThrows: true });
+        const res = await sendMessage('tlm-throw', 'work survives telemetry failure');
+        expect(res.status).toBe(200);
+        const body = (await res.json()) as { task: { id: string } };
+        expect(typeof body.task.id).toBe('string');
+        expect((await harness.inbox.list(MEMBER, 'in')).messages).toHaveLength(1);
+        const recorded = harness.events.filter((event) => event.name === 'a2a.request.completed');
+        expect(recorded).toHaveLength(1);
+        expect(recorded[0]?.payload).toMatchObject({ direction: 'inbound', operation: 'send', outcome: 'success' });
+    });
+
+    test('worker pull-lane extension routes emit no request rows', async () => {
+        const res = await harness.app.request(
+            memberUrl('worker/claim'),
+            authed({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }),
+        );
+        expect([200, 403]).toContain(res.status);
+        expect(await requestRows()).toEqual([]);
     });
 });

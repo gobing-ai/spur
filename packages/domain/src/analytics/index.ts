@@ -216,6 +216,42 @@ export {
     type ArtifactNarrowResult,
     narrowArtifact,
 } from './narrow-artifact';
+export {
+    type OperationalA2aCoverage,
+    type OperationalA2aDirection,
+    type OperationalA2aDirectionTotals,
+    type OperationalA2aOperation,
+    type OperationalA2aOutcome,
+    type OperationalA2aOutcomeCounts,
+    type OperationalA2aRow,
+    type OperationalA2aSummary,
+    type OperationalA2aSummarySpec,
+    type OperationalA2aVolumeBucket,
+    operationalA2aSummary,
+} from './operational-a2a';
+export {
+    type OperationalMcpOutcomeTotals,
+    type OperationalMcpRetention,
+    type OperationalMcpSummary,
+    type OperationalMcpSummarySpec,
+    type OperationalMcpToolRow,
+    type OperationalMcpVolumeBucket,
+    operationalMcpSummary,
+} from './operational-mcp';
+export {
+    type OperationalWorkflowCoverage,
+    type OperationalWorkflowNonterminalState,
+    type OperationalWorkflowNonterminalStates,
+    type OperationalWorkflowRecentRun,
+    type OperationalWorkflowRetention,
+    type OperationalWorkflowRow,
+    type OperationalWorkflowRunOutcome,
+    type OperationalWorkflowSummary,
+    type OperationalWorkflowSummarySpec,
+    type OperationalWorkflowTotals,
+    type OperationalWorkflowVolumeBucket,
+    operationalWorkflowSummary,
+} from './operational-workflow';
 export { type PairingStat, type PairingSummaryOptions, pairingSummary } from './pairings';
 export {
     type ProtocolA2aUsage,

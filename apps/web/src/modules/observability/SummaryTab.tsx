@@ -1,4 +1,9 @@
-import type { ObservabilitySummaryResponse } from '@gobing-ai/spur-contracts';
+import type {
+    ObservabilitySummaryResponse,
+    OperationalA2aSummary,
+    OperationalMcpSummary,
+    OperationalWorkflowSummary,
+} from '@gobing-ai/spur-contracts';
 import { type FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/ui';
 import { DeltaBadge as SharedDeltaBadge, KpiCard as SharedKpiCard } from '../../components/ui/KpiCard';
@@ -10,8 +15,11 @@ import {
     type StackedColumnBucket,
     StackedColumnsChart,
 } from '../history/charts';
+import { A2A_OUTCOME_SERIES, toA2aChartBuckets } from './A2aTab';
+import { MCP_OUTCOME_SERIES, toMcpChartBuckets } from './McpTab';
 import { timeRangeSince } from './ObservabilityFilters';
 import type { ObservabilityTabProps } from './tabs';
+import { toWorkflowChartBuckets, WORKFLOW_OUTCOME_SERIES } from './WorkflowTab';
 
 // ─── Color Palettes ──────────────────────────────────────────────────────────
 
@@ -136,6 +144,15 @@ export default function SummaryTab(props: ObservabilityTabProps) {
     const [prevData, setPrevData] = useState<ObservabilitySummaryResponse | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+    const [mcpData, setMcpData] = useState<OperationalMcpSummary | null>(null);
+    const [mcpLoading, setMcpLoading] = useState(true);
+    const [mcpError, setMcpError] = useState<string | null>(null);
+    const [a2aData, setA2aData] = useState<OperationalA2aSummary | null>(null);
+    const [a2aLoading, setA2aLoading] = useState(true);
+    const [a2aError, setA2aError] = useState<string | null>(null);
+    const [workflowData, setWorkflowData] = useState<OperationalWorkflowSummary | null>(null);
+    const [workflowLoading, setWorkflowLoading] = useState(true);
+    const [workflowError, setWorkflowError] = useState<string | null>(null);
 
     const timeRange = props.timeRange ?? '4h';
 
@@ -144,12 +161,105 @@ export default function SummaryTab(props: ObservabilityTabProps) {
         const controller = new AbortController();
         setLoading(true);
         setError(null);
+        setMcpLoading(true);
+        setMcpError(null);
+        setMcpData(null);
+        setA2aLoading(true);
+        setA2aError(null);
+        setA2aData(null);
+        setWorkflowLoading(true);
+        setWorkflowError(null);
+        setWorkflowData(null);
 
         async function fetchSummary() {
             try {
                 const nowMs = Date.now();
                 const sinceIso = timeRangeSince(timeRange, nowMs);
                 const untilIso = new Date(nowMs).toISOString();
+
+                // 1666 R3: the MCP card shares this window but fetches independently; a failure is
+                // shown inside the card and never breaks the summary.
+                const mcpParams = new URLSearchParams();
+                if (sinceIso) mcpParams.set('since', sinceIso);
+                mcpParams.set('until', untilIso);
+                const mcpUrl = `${resolveApiUrl()}/observability/mcp?${mcpParams.toString()}`;
+                void fetchWithTimeout(new Request(mcpUrl, { signal: controller.signal }), 10_000)
+                    .then(async (res) => {
+                        if (!res.ok) {
+                            const errText = await res.text();
+                            throw new Error(`HTTP ${res.status}: ${errText || res.statusText}`);
+                        }
+                        return (await res.json()) as OperationalMcpSummary;
+                    })
+                    .then((summary) => {
+                        if (fetchId !== fetchIdRef.current) return;
+                        setMcpData(summary);
+                        setMcpError(null);
+                    })
+                    .catch((err: unknown) => {
+                        if (controller.signal.aborted || fetchId !== fetchIdRef.current) return;
+                        setMcpData(null);
+                        setMcpError(err instanceof Error ? err.message : String(err));
+                    })
+                    .finally(() => {
+                        if (fetchId === fetchIdRef.current) setMcpLoading(false);
+                    });
+
+                // 1667 R2: the A2A card shares this window but fetches independently; a failure is
+                // shown inside the card and never breaks the summary.
+                const a2aParams = new URLSearchParams();
+                if (sinceIso) a2aParams.set('since', sinceIso);
+                a2aParams.set('until', untilIso);
+                const a2aUrl = `${resolveApiUrl()}/observability/a2a?${a2aParams.toString()}`;
+                void fetchWithTimeout(new Request(a2aUrl, { signal: controller.signal }), 10_000)
+                    .then(async (res) => {
+                        if (!res.ok) {
+                            const errText = await res.text();
+                            throw new Error(`HTTP ${res.status}: ${errText || res.statusText}`);
+                        }
+                        return (await res.json()) as OperationalA2aSummary;
+                    })
+                    .then((summary) => {
+                        if (fetchId !== fetchIdRef.current) return;
+                        setA2aData(summary);
+                        setA2aError(null);
+                    })
+                    .catch((err: unknown) => {
+                        if (controller.signal.aborted || fetchId !== fetchIdRef.current) return;
+                        setA2aData(null);
+                        setA2aError(err instanceof Error ? err.message : String(err));
+                    })
+                    .finally(() => {
+                        if (fetchId === fetchIdRef.current) setA2aLoading(false);
+                    });
+
+                // 1668 R2: the Workflow card shares this window but fetches independently; a failure
+                // is shown inside the card and never breaks the summary.
+                const workflowParams = new URLSearchParams();
+                if (sinceIso) workflowParams.set('since', sinceIso);
+                workflowParams.set('until', untilIso);
+                const workflowUrl = `${resolveApiUrl()}/observability/workflow?${workflowParams.toString()}`;
+                void fetchWithTimeout(new Request(workflowUrl, { signal: controller.signal }), 10_000)
+                    .then(async (res) => {
+                        if (!res.ok) {
+                            const errText = await res.text();
+                            throw new Error(`HTTP ${res.status}: ${errText || res.statusText}`);
+                        }
+                        return (await res.json()) as OperationalWorkflowSummary;
+                    })
+                    .then((summary) => {
+                        if (fetchId !== fetchIdRef.current) return;
+                        setWorkflowData(summary);
+                        setWorkflowError(null);
+                    })
+                    .catch((err: unknown) => {
+                        if (controller.signal.aborted || fetchId !== fetchIdRef.current) return;
+                        setWorkflowData(null);
+                        setWorkflowError(err instanceof Error ? err.message : String(err));
+                    })
+                    .finally(() => {
+                        if (fetchId === fetchIdRef.current) setWorkflowLoading(false);
+                    });
 
                 let currentUrl = `${resolveApiUrl()}/observability/summary`;
                 if (sinceIso) {
@@ -236,6 +346,23 @@ export default function SummaryTab(props: ObservabilityTabProps) {
         [data?.decisionVolumeBuckets],
     );
 
+    // Dense MCP outcome buckets → shared stacked-column chart shape.
+    const mcpChartBuckets = useMemo(
+        () => toMcpChartBuckets(Array.isArray(mcpData?.buckets) ? mcpData.buckets : []),
+        [mcpData?.buckets],
+    );
+
+    // Dense A2A directional buckets → shared stacked-column chart shape (1667 R2/R3).
+    const a2aBuckets = Array.isArray(a2aData?.buckets) ? a2aData.buckets : [];
+    const a2aInboundBuckets = useMemo(() => toA2aChartBuckets(a2aBuckets, 'inbound'), [a2aBuckets]);
+    const a2aOutboundBuckets = useMemo(() => toA2aChartBuckets(a2aBuckets, 'outbound'), [a2aBuckets]);
+
+    // Dense workflow outcome buckets → shared stacked-column chart shape (1668 R2/R3).
+    const workflowChartBuckets = useMemo(
+        () => toWorkflowChartBuckets(Array.isArray(workflowData?.buckets) ? workflowData.buckets : []),
+        [workflowData?.buckets],
+    );
+
     // Severity distribution aggregates
     const totalSeverity = useMemo(() => {
         const counts = { info: 0, warning: 0, error: 0, unknown: 0 };
@@ -263,6 +390,18 @@ export default function SummaryTab(props: ObservabilityTabProps) {
         },
         [onNavigate],
     );
+
+    const handleNavigateToMcp = useCallback(() => {
+        onNavigate?.({ tab: 'mcp' });
+    }, [onNavigate]);
+
+    const handleNavigateToA2a = useCallback(() => {
+        onNavigate?.({ tab: 'a2a' });
+    }, [onNavigate]);
+
+    const handleNavigateToWorkflow = useCallback(() => {
+        onNavigate?.({ tab: 'workflow' });
+    }, [onNavigate]);
 
     if (loading) {
         return (
@@ -493,6 +632,171 @@ export default function SummaryTab(props: ObservabilityTabProps) {
                         No decision activity recorded in this time range.
                     </div>
                 )}
+            </div>
+
+            {/* Operational protocol volume trends (J95 R2): MCP (1666), A2A (1667), Workflow (1668) */}
+            <div className="grid grid-cols-1 xl:grid-cols-3 gap-4" data-testid="summary-operational-trends">
+                {/* MCP Volume Trend Stacked Column Chart (1666 R2/R3) */}
+                <div
+                    className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3"
+                    data-testid="summary-mcp-card"
+                >
+                    <div className="flex justify-between items-center">
+                        <div>
+                            <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
+                                MCP Volume Over Time
+                            </h3>
+                            <p className="text-xs text-base-content/60 mt-0.5">
+                                Local MCP tool calls stacked by outcome (success, failed, refused)
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={handleNavigateToMcp}
+                            className="text-xs font-mono text-spur-accent hover:underline cursor-pointer"
+                            data-testid="summary-mcp-open-tab"
+                        >
+                            Open MCP tab
+                        </button>
+                    </div>
+                    {mcpLoading ? (
+                        <div
+                            className="h-64 bg-base-200/60 rounded-xl animate-pulse"
+                            data-testid="summary-mcp-loading"
+                        />
+                    ) : mcpError ? (
+                        <div
+                            className="p-4 rounded-lg bg-error/10 border border-error/20 text-error text-xs"
+                            data-testid="summary-mcp-error"
+                        >
+                            Failed to load MCP volume: {mcpError}
+                        </div>
+                    ) : mcpChartBuckets.length > 0 && (mcpData?.totals?.total ?? 0) > 0 ? (
+                        <div className="mt-2" data-testid="summary-mcp-volume-chart">
+                            <StackedColumnsChart buckets={mcpChartBuckets} series={MCP_OUTCOME_SERIES} height={240} />
+                        </div>
+                    ) : (
+                        <div className="p-8 text-center text-xs text-base-content/50" data-testid="summary-mcp-empty">
+                            No MCP tool calls recorded in this time range.
+                        </div>
+                    )}
+                </div>
+
+                {/* A2A Volume Over Time (1667 R2/R3) */}
+                <div
+                    className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3"
+                    data-testid="summary-a2a-card"
+                >
+                    <div className="flex justify-between items-center">
+                        <div>
+                            <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
+                                A2A Volume Over Time
+                            </h3>
+                            <p className="text-xs text-base-content/60 mt-0.5">
+                                Inbound and outbound A2A requests stacked by outcome
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={handleNavigateToA2a}
+                            className="text-xs font-mono text-spur-accent hover:underline cursor-pointer"
+                            data-testid="summary-a2a-open-tab"
+                        >
+                            Open A2A tab
+                        </button>
+                    </div>
+                    {a2aLoading ? (
+                        <div
+                            className="h-64 bg-base-200/60 rounded-xl animate-pulse"
+                            data-testid="summary-a2a-loading"
+                        />
+                    ) : a2aError ? (
+                        <div
+                            className="p-4 rounded-lg bg-error/10 border border-error/20 text-error text-xs"
+                            data-testid="summary-a2a-error"
+                        >
+                            Failed to load A2A volume: {a2aError}
+                        </div>
+                    ) : a2aInboundBuckets.length > 0 &&
+                      ((a2aData?.totals?.inbound?.total ?? 0) > 0 || (a2aData?.totals?.outbound?.total ?? 0) > 0) ? (
+                        <div
+                            className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-2"
+                            data-testid="summary-a2a-volume-chart"
+                        >
+                            <div data-testid="summary-a2a-inbound-chart">
+                                <StackedColumnsChart
+                                    buckets={a2aInboundBuckets}
+                                    series={A2A_OUTCOME_SERIES}
+                                    height={200}
+                                />
+                            </div>
+                            <div data-testid="summary-a2a-outbound-chart">
+                                <StackedColumnsChart
+                                    buckets={a2aOutboundBuckets}
+                                    series={A2A_OUTCOME_SERIES}
+                                    height={200}
+                                />
+                            </div>
+                        </div>
+                    ) : (
+                        <div className="p-8 text-center text-xs text-base-content/50" data-testid="summary-a2a-empty">
+                            No A2A requests recorded in this time range.
+                        </div>
+                    )}
+                </div>
+
+                {/* Workflow Volume Over Time (1668 R2/R3) */}
+                <div
+                    className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3"
+                    data-testid="summary-workflow-card"
+                >
+                    <div className="flex justify-between items-center">
+                        <div>
+                            <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
+                                Workflow Volume Over Time
+                            </h3>
+                            <p className="text-xs text-base-content/60 mt-0.5">
+                                Unique workflow runs stacked by outcome (done, failed, cancelled, nonterminal)
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={handleNavigateToWorkflow}
+                            className="text-xs font-mono text-spur-accent hover:underline cursor-pointer"
+                            data-testid="summary-workflow-open-tab"
+                        >
+                            Open Workflow tab
+                        </button>
+                    </div>
+                    {workflowLoading ? (
+                        <div
+                            className="h-64 bg-base-200/60 rounded-xl animate-pulse"
+                            data-testid="summary-workflow-loading"
+                        />
+                    ) : workflowError ? (
+                        <div
+                            className="p-4 rounded-lg bg-error/10 border border-error/20 text-error text-xs"
+                            data-testid="summary-workflow-error"
+                        >
+                            Failed to load Workflow volume: {workflowError}
+                        </div>
+                    ) : workflowChartBuckets.length > 0 && (workflowData?.totals?.total ?? 0) > 0 ? (
+                        <div className="mt-2" data-testid="summary-workflow-volume-chart">
+                            <StackedColumnsChart
+                                buckets={workflowChartBuckets}
+                                series={WORKFLOW_OUTCOME_SERIES}
+                                height={240}
+                            />
+                        </div>
+                    ) : (
+                        <div
+                            className="p-8 text-center text-xs text-base-content/50"
+                            data-testid="summary-workflow-empty"
+                        >
+                            No workflow runs recorded in this time range.
+                        </div>
+                    )}
+                </div>
             </div>
 
             {/* Hotspots: Top Event Types & Recent Failures */}
