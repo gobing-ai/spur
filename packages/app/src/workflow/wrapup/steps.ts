@@ -36,6 +36,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } fr
 import { join } from 'node:path';
 import { DEFAULT_FEATURES_DIR, DEFAULT_TASKS_DIR } from '@gobing-ai/spur-config';
 import { echoError } from '@gobing-ai/ts-utils';
+import { reusableWrapReceipt, wrapReceiptInput, writeWrapReceipt } from './drift-probe';
 import { childEnv, spurCommand } from './spur-command';
 
 /** Env the wrapup workflow passes to the wrapup steps (run id, task ids, spur override). */
@@ -240,9 +241,12 @@ export function writeRouteReason(env: WrapupStepsEnv, options: WrapupStepsOption
         // treated as uncountable below
     }
     let probeClean = false;
+    let reusedFrom: string | undefined;
     try {
         const probe: unknown = JSON.parse(readFileSync(abs(join('.spur', 'run', `${runId}-drift-probe.json`)), 'utf8'));
         probeClean = (probe as { clean?: unknown } | null)?.clean === true;
+        const reused = (probe as { reusedFrom?: unknown } | null)?.reusedFrom;
+        if (typeof reused === 'string') reusedFrom = reused;
     } catch {
         // no probe verdict — the map decides
     }
@@ -252,7 +256,7 @@ export function writeRouteReason(env: WrapupStepsEnv, options: WrapupStepsOption
     if (taskCount === 0) {
         reason = 'skipped:empty task list';
     } else if (mode === 'fast' && probeClean) {
-        reason = 'fast:drift-probe-clean';
+        reason = reusedFrom ? `fast:wrap-receipt-reused (${reusedFrom})` : 'fast:drift-probe-clean';
     } else {
         reason = ROUTE_REASON_TABLE[mode] ?? `safety:unrecognized evidence (mode=${mode})`;
     }
@@ -349,9 +353,31 @@ export function runMetrics(env: WrapupStepsEnv, options: WrapupStepsOptions = {}
         return fail();
     }
 
+    const results = (captured as string[]).map((wbs) => ({
+        wbs,
+        shown: spur(env, ['task', 'show', wbs, '--json'], { cwd, spurArgv: options.spurArgv }),
+    }));
+    const records = new Map(
+        results.filter(({ shown }) => shown.status === 0).map(({ wbs, shown }) => [wbs, shown.stdout]),
+    );
+    let drift: { clean?: boolean; reusedFrom?: string } = {};
+    try {
+        drift = JSON.parse(readFileSync(abs(join('.spur/run', `${runId}-drift-probe.json`)), 'utf8'));
+    } catch {
+        /* legacy flow */
+    }
+    if (drift.reusedFrom && env.mode === 'fast') {
+        const current =
+            records.size === results.length
+                ? reusableWrapReceipt(wrapReceiptInput(cwd ?? process.cwd(), records, env.docTripwireCmd))
+                : undefined;
+        if (current !== drift.reusedFrom) return fail();
+        writeFileSync(abs(relStatusFile), 'PASS\n');
+        return { status: 'PASS', statusFile: relStatusFile };
+    }
+
     let metricsRc = 0;
-    for (const wbs of captured as string[]) {
-        const shown = spur(env, ['task', 'show', wbs, '--json'], { cwd, spurArgv: options.spurArgv });
+    for (const { wbs, shown } of results) {
         const lookup = shown.status === 0 ? taskStatusOf(shown.stdout) : { resolved: null, present: false };
         if (!lookup.present) {
             echoError(
@@ -399,6 +425,20 @@ export function runMetrics(env: WrapupStepsEnv, options: WrapupStepsOptions = {}
     }
     const status: 'PASS' | 'FAIL' = metricsRc === 0 ? 'PASS' : 'FAIL';
     writeFileSync(abs(relStatusFile), `${status}\n`);
+    if (
+        status === 'PASS' &&
+        env.merge !== 'true' &&
+        records.size === results.length &&
+        !existsSync(abs(join('.spur/run', `${runId}-wrapup-repair.status`))) &&
+        ((env.mode === 'fast' && drift.clean) ||
+            readFileSyncSafe(abs(join('.spur/run', `${runId}-wrapup-doc-tripwire.status`)))?.trim() === 'PASS')
+    ) {
+        writeWrapReceipt(
+            cwd ?? process.cwd(),
+            wrapReceiptInput(cwd ?? process.cwd(), records, env.docTripwireCmd),
+            runId,
+        );
+    }
     return { status, statusFile: relStatusFile };
 }
 

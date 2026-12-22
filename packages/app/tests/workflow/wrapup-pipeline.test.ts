@@ -799,6 +799,8 @@ describe('wrapup-pipeline truthfulness (task 0770, feature R8; task 0783, R1-R5)
                 );
                 expect(runShell(appendCmd(), cwd, { __runId: runId }).status).toBe(0);
                 expect(readFileSync(join(cwd, '.spur/memory/learnings.md'), 'utf8')).toBe(`${capture}\n`);
+                expect(runShell(appendCmd(), cwd, { __runId: runId }).status).toBe(0);
+                expect(readFileSync(join(cwd, '.spur/memory/learnings.md'), 'utf8')).toBe(`${capture}\n`);
             } finally {
                 cleanup(cwd);
             }

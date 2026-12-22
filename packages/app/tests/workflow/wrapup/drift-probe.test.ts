@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -72,6 +73,43 @@ function capturingStderr<T>(body: () => T): { result: T; stderr: string } {
 }
 
 describe('wrapup-drift-probe 0944', () => {
+    test('committed contract edit omitted from Solution still routes to doc-sync', () => {
+        const cwd = newCwd();
+        try {
+            const git = (...args: string[]) => {
+                const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
+                expect(result.status).toBe(0);
+                return result.stdout.trim();
+            };
+            git('init', '-q');
+            git('config', 'user.name', 'test');
+            git('config', 'user.email', 'test@example.com');
+            writeFileSync(join(cwd, '.gitignore'), '.spur/\n');
+            mkdirSync(join(cwd, 'packages/contracts/src'), { recursive: true });
+            writeFileSync(join(cwd, 'packages/contracts/src/proof.ts'), 'export const a = 1;\n');
+            git('add', '.');
+            git('commit', '-qm', 'base');
+            writeCapture(cwd, 'r-proof', ['0944']);
+            writeFileSync(join(cwd, '.spur/run/0944-base.sha'), git('rev-parse', 'HEAD'));
+            writeFileSync(join(cwd, 'packages/contracts/src/proof.ts'), 'export const a = 2;\n');
+            git('add', '.');
+            git('commit', '-qm', 'task 0944');
+            const result = probe(
+                cwd,
+                'r-proof',
+                fakeSpur({
+                    'task show 0944 --json': {
+                        status: 0,
+                        stdout: JSON.stringify({ content: solutionWith(['packages/app/src/internal.ts']) }),
+                    },
+                }),
+            );
+            expect(result.clean).toBe(false);
+            expect(result.paths).toContain('packages/contracts/src/proof.ts');
+        } finally {
+            cleanup(cwd);
+        }
+    });
     test('one case per doc-owned surface glob — a changed path under each is dirty', () => {
         const representative: Record<(typeof DOC_OWNED_SURFACES)[number], string> = {
             'packages/contracts/**': 'packages/contracts/src/wrapup.ts',

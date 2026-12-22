@@ -4,6 +4,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync 
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { getEnvVar, getEnvVars, setEnvVar } from '@gobing-ai/ts-utils';
+import { runDriftProbe } from '../../../src/workflow/wrapup/drift-probe';
 import {
     isWrapupStepOp,
     runWrapupStep,
@@ -73,6 +74,43 @@ function onlyMetricsRow(cwd: string): Record<string, string> {
     const raw = readFileSync(join(cwd, '.spur/memory/wrapup-metrics.jsonl'), 'utf8').trim();
     return JSON.parse(raw.split('\n')[0] ?? '') as Record<string, string>;
 }
+
+test('a completed wrap receipt suppresses duplicate metrics and model work until inputs change', () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'wrapup-receipt-'));
+    try {
+        writeFileSync(join(cwd, '.gitignore'), '.spur/\n');
+        const spurBin = writeTaskShowStub(cwd, {
+            status: 'done',
+            content: '### Solution\n\n- `packages/app/src/app.ts:1`\n\n### Testing\n\nVerdict: PASS\n',
+        });
+        mkdirSync(join(cwd, '.spur/run'), { recursive: true });
+        writeFileSync(join(cwd, '.spur/run/0770-verdict.json'), '{"wbs":"0770","verdict":"PASS"}');
+        for (const args of [
+            ['init', '-q'],
+            ['add', '.'],
+            ['-c', 'user.name=test', '-c', 'user.email=test@example.com', 'commit', '-qm', 'base'],
+        ]) {
+            expect(spawnSync('git', args, { cwd }).status).toBe(0);
+        }
+        for (const runId of ['first', 'second']) {
+            const env = { __runId: runId, spurBin, tasks: '["0770"]' };
+            expect(runSteps(['resolve'], env, cwd).code).toBe(0);
+            expect(runDriftProbe(env, { cwd }).clean).toBe(true);
+            expect(runSteps(['metrics'], { ...env, mode: 'fast' }, cwd).code).toBe(0);
+        }
+        const rows = readFileSync(join(cwd, '.spur/memory/wrapup-metrics.jsonl'), 'utf8').trim().split('\n');
+        expect(rows).toHaveLength(1);
+        writeFileSync(join(cwd, 'new-code.ts'), 'export const x = 1;\n');
+        const env = { __runId: 'third', spurBin, tasks: '["0770"]' };
+        expect(runSteps(['resolve'], env, cwd).code).toBe(0);
+        runDriftProbe(env, { cwd });
+        expect(
+            JSON.parse(readFileSync(join(cwd, '.spur/run/third-drift-probe.json'), 'utf8')).reusedFrom,
+        ).toBeUndefined();
+    } finally {
+        cleanup(cwd);
+    }
+});
 
 /** Runs one step with a temp cwd plus a stub-first PATH (for the superskill probe). */
 function runSteps(argv: string[], env: WrapupStepsEnv, cwd: string): { code: number; out: string; err: string } {

@@ -103,14 +103,14 @@ states:
               processSpawn: available
           agent: ${vars.agent}
           input: >-
-            First run Skill(skill="sp:doc-evolve", args="wrapup") to repair drift in docs/00_ADR.md, docs/03_ARCHITECTURE.md,
-            docs/04_DESIGN.md, docs/design/* per constitution edit rules; do not write task/feature corpus. Write ONLY inside
-            docs/ (never docs/tasks* or docs/features*) — any other changed path fails the wrap step with a scope violation.
-            A row absent from docs/04_DESIGN.md for a superseded satellite is intentional: do NOT re-add it. The batch task
-            list is the normalized, validated capture at .spur/run/${vars.__runId}-wrapup-tasks.json — read it for the WBS
-            ids; never re-parse raw input. THEN extract working learnings from those tasks — conventions, errors fixed,
-            patterns, gotchas, grouped by date and task WBS — as raw markdown (no fences) and END your final message with that
-            markdown (it is captured to the run-scoped .spur/run/${vars.__runId}-wrapup-learnings.md).
+            Run Skill(skill="sp:doc-evolve", args="wrapup") for docs/00_ADR.md, docs/03_ARCHITECTURE.md,
+            docs/04_DESIGN.md and docs/design/* per constitution. Read .spur/run/${vars.__runId}-wrapup-tasks.json
+            and, when present, .spur/run/${vars.__runId}-drift-probe.json. Use Git paths and Solution maps to
+            identify owning docs for this validated task set. Write ONLY inside docs/ (never docs/tasks* or docs/features*);
+            A delinked superseded satellite is intentional; do not re-add its row. Search .spur/memory/learnings.md by relevant
+            terms; retain only new or materially updated lessons with source WBS references. Consolidate repeated
+            lessons instead of restating them. END your final message with raw markdown learnings (no fences),
+            grouped by date and task WBS; captured to .spur/run/${vars.__runId}-wrapup-learnings.md.
           role: coder
           answerFile: .spur/run/${vars.__runId}-wrapup-learnings.md
           expectFile: .spur/run/${vars.__runId}-wrapup-learnings.md
@@ -143,7 +143,7 @@ states:
       - kind: shell
         options:
           command: >-
-            mkdir -p .spur/run .spur/memory; if test -s ".spur/run/$__runId-wrapup-learnings.md"; then awk '{print} END{print ""}' ".spur/run/$__runId-wrapup-learnings.md" >> .spur/memory/learnings.md; else echo "wrapup: learning capture missing or empty at $PWD/.spur/run/$__runId-wrapup-learnings.md - append skipped" >&2; fi; exit 0
+            mkdir -p .spur/run .spur/memory; C=".spur/run/$__runId-wrapup-learnings.md"; M=.spur/memory/learnings.md; if test -s "$C"; then if ! test -f "$M" || ! awk 'FILENAME==ARGV[1]{a=a $0 "\n";next} {b=b $0 "\n"} END{exit !(index(b,a)>0)}' "$C" "$M"; then awk '{print} END{print ""}' "$C" >> "$M"; fi; else echo "wrapup: learning capture missing or empty at $PWD/.spur/run/$__runId-wrapup-learnings.md - append skipped" >&2; fi; exit 0
 
       - kind: run.artifact
         options:

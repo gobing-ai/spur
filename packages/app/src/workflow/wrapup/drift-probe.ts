@@ -26,9 +26,12 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { atomicWriteFileSync } from '@gobing-ai/spur-domain';
 import { echoError } from '@gobing-ai/ts-utils';
+import { captureGateGitTree } from '../../services/quality-gate';
 import { childEnv, spurCommand } from './spur-command';
 
 /** Env the wrapup workflow passes to the drift probe (`__runId` is required; `spurBin` overrides the spur resolution). */
@@ -221,6 +224,7 @@ export function runDriftProbe(
 
     const reasons: string[] = [];
     const allPaths = new Set<string>();
+    const taskRecords = new Map<string, string>();
     for (const wbs of tasks as string[]) {
         const shown = spur(['task', 'show', wbs, '--json']);
         if (shown.status !== 0) {
@@ -237,17 +241,135 @@ export function runDriftProbe(
             reasons.push(`${wbs}: task show output unparseable`);
             continue;
         }
+        taskRecords.set(wbs, shown.stdout);
         const changedPaths = changedPathsOf(solutionSectionOf(content));
         if (changedPaths.length === 0) {
             reasons.push(`${wbs}: Solution empty or unparseable`);
-            continue;
         }
-        for (const path of changedPaths) {
+        const paths = new Set(changedPaths);
+        // The gate's captured diff is task-attributed; a committed range also catches omitted paths.
+        try {
+            const captured = JSON.parse(readFileSync(abs(join('.spur/run', `${wbs}-diffstat.json`)), 'utf8'));
+            if (!Array.isArray(captured.paths) || !captured.paths.every((path: unknown) => typeof path === 'string')) {
+                reasons.push(`${wbs}: malformed captured diff`);
+            } else {
+                for (const path of captured.paths) paths.add(path);
+            }
+        } catch {
+            // Older task records may predate the diffstat artifact.
+        }
+        try {
+            const base = readFileSync(abs(join('.spur/run', `${wbs}-base.sha`)), 'utf8').trim();
+            if (
+                !/^[0-9a-f]{7,64}$/i.test(base) ||
+                spawnSync('git', ['merge-base', '--is-ancestor', base, 'HEAD'], { cwd }).status !== 0
+            ) {
+                reasons.push(`${wbs}: committed diff base is invalid or not an ancestor`);
+            } else {
+                const diff = spawnSync('git', ['diff', '--name-only', '--no-renames', '-z', base, 'HEAD', '--'], {
+                    cwd,
+                    encoding: 'utf8',
+                });
+                if (diff.status !== 0) reasons.push(`${wbs}: committed diff unavailable`);
+                else for (const path of diff.stdout.split('\0').filter(Boolean)) paths.add(path);
+            }
+        } catch {
+            // A legacy task with no base still uses the Solution and captured diff.
+        }
+        for (const path of paths) {
             if (CORPUS_PREFIXES.some((prefix) => path.startsWith(prefix))) continue;
             allPaths.add(path);
             const drift = driftReasonForPath(path);
             if (drift) reasons.push(`${wbs}: ${path} ${drift}`);
         }
     }
+    if (env.merge !== 'true' && taskRecords.size === tasks.length) {
+        const reusedFrom = reusableWrapReceipt(wrapReceiptInput(cwd ?? process.cwd(), taskRecords, env.docTripwireCmd));
+        if (reusedFrom !== undefined) {
+            const result = finish(true, [], [...allPaths].sort());
+            writeFileSync(
+                abs(relProbeFile),
+                `${JSON.stringify({ clean: true, reasons: [], paths: result.paths, reusedFrom })}\n`,
+            );
+            return result;
+        }
+    }
     return finish(reasons.length === 0, reasons, [...allPaths].sort());
+}
+
+const hash = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+function text(path: string): string | null {
+    try {
+        return readFileSync(path, 'utf8');
+    } catch {
+        return null;
+    }
+}
+
+/** Current wrap proof includes the exact task records, verdict artifacts, docs/code tree and learnings. */
+export function wrapReceiptInput(
+    cwd: string,
+    tasks: Map<string, string>,
+    tripwire: string | undefined,
+): { path: string; key: string } | null {
+    if (tasks.size === 0) return null;
+    try {
+        const tree = captureGateGitTree(cwd);
+        if (!tree.ok) return null;
+        const rows = [...tasks.entries()]
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([wbs, task]) => {
+                const parsed = JSON.parse(task);
+                const verdict = text(join(cwd, '.spur/run', `${wbs}-verdict.json`));
+                const durable = text(join(cwd, '.spur/memory/evidence', `${wbs}-verdict.json`));
+                const proof = JSON.parse(durable ?? verdict ?? 'null');
+                if (
+                    (parsed.frontmatter?.status ?? parsed.status) !== 'done' ||
+                    proof?.wbs !== wbs ||
+                    proof?.verdict !== 'PASS'
+                )
+                    throw new Error('uncertified');
+                return { wbs, task, verdict, durable };
+            });
+        const key = hash({
+            schema: 1,
+            tree: tree.tree,
+            rows,
+            tripwire,
+            config: text(join(cwd, '.spur/config.yaml')),
+            learnings: text(join(cwd, '.spur/memory/learnings.md')),
+        });
+        return { key, path: join(cwd, '.spur/memory', `wrapup-receipt-${hash(rows.map((row) => row.wbs))}.json`) };
+    } catch {
+        return null;
+    }
+}
+
+/** Return the producing wrap run only when the complete receipt binds to the current inputs. */
+export function reusableWrapReceipt(input: ReturnType<typeof wrapReceiptInput>): string | undefined {
+    if (input === null) return;
+    try {
+        const receipt = JSON.parse(text(input.path) ?? 'null');
+        if (
+            receipt?.schemaVersion === 1 &&
+            receipt.key === input.key &&
+            receipt.status === 'PASS' &&
+            typeof receipt.runId === 'string' &&
+            receipt.runId
+        )
+            return receipt.runId;
+    } catch {
+        /* Missing or invalid proof requires normal wrap. */
+    }
+}
+
+/** Persist a completed deterministic closeout; callers establish the final gate/metrics result. */
+export function writeWrapReceipt(cwd: string, input: ReturnType<typeof wrapReceiptInput>, runId: string): void {
+    if (input === null) return;
+    mkdirSync(join(cwd, '.spur/memory'), { recursive: true });
+    atomicWriteFileSync(
+        input.path,
+        `${JSON.stringify({ schemaVersion: 1, status: 'PASS', key: input.key, runId, completedAt: new Date().toISOString() }, null, 2)}\n`,
+    );
 }

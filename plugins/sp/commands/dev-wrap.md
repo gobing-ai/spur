@@ -2,7 +2,7 @@
 description: Wrap up a single completed task — learnings, metrics, doc-sync, optional branch cleanup
 requires: [cli:spur, local-fs]
 role: coder
-argument-hint: "[<wbs>] [--all] [--since <iso>] [--feature <id>] [--status <s>] [--agent <inline|auto|name>] [--auto] [--merge] [--dry-run] | --worktree <path> [--dry-run]"
+argument-hint: "[<wbs>] [--all] [--tasks <selector>] [--since <iso>] [--feature <id>[,<id>]] [--status <s>] [--agent <inline|auto|name>] [--auto] [--merge] [--dry-run] | --worktree <path> [--dry-run]"
 allowed-tools: ["Bash", "Read", "AskUserQuestion"]
 ---
 
@@ -16,8 +16,9 @@ Wraps the **wrapup-pipeline.yaml** workflow.
 | --- | --- | --- |
 | `<wbs>` | Task WBS to wrap. Exclusive with `--all`. | required unless `--all` |
 | `--all` | Batch scope: wrap every completed task in the resolved set (the former `/sp:dev-wrap --all`). Exclusive with `<wbs>`. | off |
+| `--tasks <selector>` | Explicit comma-separated WBS set, or `feature:<id>[,<id>]`; wins over `--feature`. Requires `--all`. | — |
 | `--since` `<iso>` | Batch filter: tasks completed since this instant. Requires `--all`. | — |
-| `--feature` `<id>` | Batch filter by feature. Requires `--all`. | omitted |
+| `--feature` `<id>[,<id>]` | Batch filter by comma-separated feature IDs (union). Requires `--all`. | omitted |
 | `--status` `<s>` | Batch filter by task status. Requires `--all`. | — |
 | `--agent` `<inline\|auto\|name>` | Who runs the wrap's model-bearing steps. Wrap is workflow-backed (headless): `omit` and `--agent inline` resolve identically per task 0687 — tier substitution under objective trigger 3 (durable auditable run record required) with a warning naming the substituted executor; `auto` tier-resolves an executor; a name pins that executor into `vars.agent`. | inline |
 | `--auto` | Skip objective HITL gates. | off |
@@ -29,7 +30,7 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
 
 ## Usage
 
-/sp:dev-wrap <wbs> [--agent <inline|auto|name>] [--auto] [--merge] [--dry-run]
+/sp:dev-wrap [<wbs> | --all [--tasks <selector>] [--feature <id>[,<id>]]] [--agent <inline|auto|name>] [--auto] [--merge] [--dry-run]
 
 ## Implementation
 
@@ -58,7 +59,8 @@ paths. Never force cleanup or push. A retry reconciles the actual refs before ea
 - **Batch scope (`--all`, task 1390):** `--all` selects the former `dev-wrap --all` set (no `<wbs>`), and the
   same workflow runs over it — the batch and single-task forms are one implementation (`wrapup-pipeline.yaml`
   takes the resolved task set). `--all` and `<wbs>` are mutually exclusive; `--since`/`--status` narrow the
-  batch set.
+  batch set. Resolve `--tasks` or the `--feature` union once, validate every selected feature exists before resolving tasks, validate and deduplicate WBS, and pass the JSON-encoded task list into the workflow.
+- A current wrap receipt skips repeated doc-sync and metrics on the same task set, tree, verdicts and learnings. Changed inputs run normal drift detection. The drift probe augments the Solution map with captured/committed Git paths; only the owning documents should change. The learning capture consolidates existing lessons and exact repeat blocks are not appended.
 - Task wrap stays **workflow-backed** — `spur workflow run wrapup-pipeline.yaml` is the only implementation; there is no inline wrap driver.
 - Resolve the executor **before** launching the workflow:
   - `--agent <name>` → pass the name unchanged into `vars.agent`.
