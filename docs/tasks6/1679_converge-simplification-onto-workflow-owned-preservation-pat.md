@@ -4,7 +4,7 @@ name: Converge simplification onto workflow-owned preservation paths
 status: testing
 template: standard
 created_at: 2026-12-22T08:25:39.227Z
-updated_at: "2026-12-22T08:30:38.478Z"
+updated_at: "2026-12-22T08:32:11.348Z"
 feature_id: I34
 
 ---
@@ -52,6 +52,8 @@ Reuse the existing refactor-pipeline workflow through its code-refactoring skill
 - PASS: focused simplification contract, runtime requirements and skill structure: 114 tests, zero failures.
 - PASS: command validation, 40 commands all five gates.
 - Coverage N/A (prompt/doc contract changes). Live model behavior is not established by static route checks.
+
+- PASS: existing refactor pipeline/action/service suites under the declared Bun 1.4.3 runtime — 35 tests, zero failures. Plugin typecheck and scoped Biome passed. This checks the reused backend rather than claiming a live simplification session was performed.
 
 ### Review
 
