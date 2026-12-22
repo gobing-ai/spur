@@ -4,7 +4,7 @@ name: Fix confirmed plugin command and skill contract defects
 status: testing
 template: standard
 created_at: 2026-12-22T08:10:59.103Z
-updated_at: "2026-12-22T08:21:46.436Z"
+updated_at: "2026-12-22T08:48:07.041Z"
 feature_id: I34
 
 ---
@@ -74,11 +74,10 @@ Reuse existing Git and shell capture, history analyze/report operands and action
 | AC1 | PARTIAL | command |  |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
-#### Additional observed checks
+**Additional observed checks**
 
-- Plugin workspace: 1328 tests passed, 0 failed across 42 files.
-- Command validation: 40 commands passed all five gates. Plugin typecheck and scoped Biome passed.
-- Full repository gate: run a10a91ad-528b-4eda-b9cc-15400c73afe7 executed 15396 tests with zero assertion failures; Bun exited nonzero on function coverage at `packages/app/src/settings/noun-status.ts:283` (89.93%, required 90%). This file is unchanged by task 1671. Gate log: `.spur/run/1671-test-gate.log`; no current PASS receipt. The task remains testing.
+- Plugin workspace: 1328 passed, 0 failed; 40 thin-wrapper checks, scoped Biome and plugin TSC passed.
+- Both full verification attempts, `a10a91ad-528b-4eda-b9cc-15400c73afe7` and `bbd8eccd-a6cb-434e-a4f9-639fd1d9c370`, reached repository coverage failure at unchanged `packages/app/src/settings/noun-status.ts:283`: 89.93% functions versus 90% threshold. First run had 15396 passing tests and zero assertion failures. The independent 1678 branch later passed its full gate without a change in that settings file; the original result is intermittent. Current task receipt FAIL, task stays testing; no bypass.
 
 ### Review
 
