@@ -33,7 +33,7 @@ spur self init [options]
 | `--name <name>` | Project name (default: current directory name) |
 | `--force` | Recreate files that already exist |
 | `--minimal` | Only write the minimal `.spur` scaffold |
-| `--adopt-global-config` | Also rewrite `~/.config/spur/config.yaml` from the shipped global default (backed up first) |
+| `--adopt-global-config` | Also rewrite `~/.config/spur/config.yaml` from the shipped global default (backed up first); creates `SPUR_MCP_TOKEN` in `~/.config/spur/.env` when none exists |
 | `--json` | Output machine-readable JSON |
 | `--json-envelope` | With `--json`, wrap output in the standard `{ok, data\|error}` envelope |
 
@@ -43,6 +43,7 @@ spur self init [options]
 | --- | --- |
 | `.spur/config.yaml` | Project config (single config surface) |
 | `~/.config/spur/config.yaml` | Global user config (seeded from the bundled `config.global.yaml` on first run; never overwritten once it exists) |
+| `~/.config/spur/.env` | Machine env file; gains a generated `SPUR_MCP_TOKEN` (mode 600) when the global config is seeded and no token exists |
 | `.spur/agents/` | Team agent specs directory |
 | `.spur/rules/` | Constraint rule presets (project layer) |
 | `.spur/tasks/` | Task corpus directory (planning/feature/task files) |

@@ -210,12 +210,14 @@ decisions:
 #   and the gateway-root `/mcp` (multi-project hub with a `project` selector), which forwards `tools/call` to the
 #   project's loopback `/mcp` with the same token.
 # - `authEnv` names the environment variable holding the bearer token — never the token value.
+# - Writing this file on a fresh machine also creates SPUR_MCP_TOKEN in `~/.config/spur/.env` when none exists.
+# - The gateway never forwards to a project whose effective config sets `allowUnauthenticated: true` (ADR-162).
 # - Both settings are read at server/gateway startup (restart running processes after editing); process env vars (`SPUR_MCP_ENABLED`, etc.) override.
 server:
     mcp:
         enabled: true
         authEnv: SPUR_MCP_TOKEN
-        allowUnauthenticated: true
+        allowUnauthenticated: false
     # Enable the peer-facing A2A endpoint only on installs that receive fleet work.
     a2a:
         enabled: false

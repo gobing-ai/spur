@@ -1,6 +1,7 @@
 import { join, sep } from 'node:path';
 import type { Command } from '@commander-js/extra-typings';
 import {
+    ensureMcpToken,
     GLOBAL_CONFIG_DIR,
     GLOBAL_RULES_DIR,
     resolveGlobalConfigDir,
@@ -458,6 +459,8 @@ export function registerInitCommand(program: Command, context: CliContext, optio
                     const bundledRoot = bundledConfigRoot();
                     const examplePath = bundledRoot !== null ? join(bundledRoot, GLOBAL_CONFIG_EXAMPLE) : null;
                     if (examplePath !== null && (await context.fs.exists(examplePath))) {
+                        const envFile = await ensureMcpToken(context, context.fs);
+                        if (envFile !== null) result.created.push(envFile);
                         await context.fs.writeFile(globalConfigPath, await context.fs.readFile(examplePath));
                         adoptedGlobal = true;
                     }

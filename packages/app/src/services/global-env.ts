@@ -1,5 +1,7 @@
+import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { setEnvVar } from '@gobing-ai/spur-config';
+import { writePrivateFileAtomic } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { resolveGlobalConfigDir, type SeedContext } from './global-seed';
 
@@ -59,6 +61,35 @@ function unquote(value: string): string {
     const first = value[0];
     const quoted = value.length >= 2 && (first === '"' || first === "'") && value.endsWith(first);
     return quoted ? value.slice(1, -1) : value;
+}
+
+/** Variable the shipped global config names in `server.mcp.authEnv`. */
+const MCP_TOKEN_ENV = 'SPUR_MCP_TOKEN';
+
+/**
+ * Generate the MCP bearer token the shipped config requires, unless one is already exported or in
+ * the env file. Call it before writing that config: a failure then leaves no config behind, so the
+ * next run retries. Every other line is kept and the file ends up mode 0600.
+ *
+ * Returns the env file path when a token was written, else `null`. The value is never returned.
+ */
+export async function ensureMcpToken(
+    ctx: SeedContext,
+    fs: Pick<FileSystem, 'exists' | 'readFile'>,
+): Promise<string | null> {
+    if (ctx.env[MCP_TOKEN_ENV]) return null;
+    const path = globalEnvFilePath(ctx);
+    const text = (await fs.exists(path)) ? await fs.readFile(path) : '';
+    const current = parseEnvFile(text)[MCP_TOKEN_ENV];
+    if (current) return null;
+
+    const token = randomBytes(32).toString('hex');
+    const next =
+        current === undefined
+            ? `${text}${text === '' || text.endsWith('\n') ? '' : '\n'}${MCP_TOKEN_ENV}=${token}\n`
+            : text.replace(/^([ \t]*(?:export[ \t]+)?SPUR_MCP_TOKEN[ \t]*=)[^\r\n]*/gm, `$1${token}`);
+    writePrivateFileAtomic(path, next);
+    return path;
 }
 
 /**

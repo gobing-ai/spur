@@ -3,6 +3,8 @@ import { existsSync } from 'node:fs';
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { forwardingExposureViolation } from '@gobing-ai/spur-app';
+import type { SpurConfig } from '@gobing-ai/spur-config';
 import { runMain as runCli } from '../../helpers';
 
 /**
@@ -135,6 +137,136 @@ describe('spur self install — bare invocation', () => {
             const result = await runCli(['self', 'install', '--json'], fx.cwd, fx.env);
             expect(result.code).toBe(0);
             expect(await readFile(join(configRoot(fx), 'config.yaml'), 'utf-8')).toBe(custom);
+        } finally {
+            await fx.cleanup();
+        }
+    });
+});
+
+/**
+ * A fresh config requires an MCP token, so the seed that writes the config also creates the token.
+ *
+ * Failure modes, each of which would lock MCP out or leak/replace a secret:
+ *   - a fresh config lands without a token, or with a default the gateway refuses to forward for
+ *   - an existing config gains a token it never asked for
+ *   - an existing token (in the env file or exported) is replaced
+ *   - an empty `SPUR_MCP_TOKEN=` line, or any unrelated line, is duplicated or lost
+ *   - an unreadable env file is overwritten, or the config lands anyway and blocks the retry
+ *   - the env file is readable by other users
+ *   - the token value reaches the command output
+ *   - `--adopt-global-config` installs the token-requiring default without a token
+ */
+describe('spur self install — MCP token', () => {
+    const envFile = (fx: Fixture): string => join(configRoot(fx), '.env');
+    const token = (text: string): string => /^SPUR_MCP_TOKEN=([0-9a-f]{64})$/m.exec(text)?.[1] ?? '';
+
+    test('a fresh install yields a private token and a config the gateway will forward for', async () => {
+        const fx = await fixture();
+        try {
+            const env = { ...fx.env, SPUR_MCP_TOKEN: undefined };
+            const result = await runCli(['self', 'install', '--json'], fx.cwd, env);
+            expect(result.code).toBe(0);
+            const text = await readFile(envFile(fx), 'utf-8');
+            expect(token(text)).not.toBe('');
+            expect((await stat(envFile(fx))).mode & 0o777).toBe(0o600);
+            expect(result.stdout + result.stderr).not.toContain(token(text));
+
+            const config = Bun.YAML.parse(await readFile(join(configRoot(fx), 'config.yaml'), 'utf-8')) as SpurConfig;
+            const verdict = (value?: string) =>
+                forwardingExposureViolation({
+                    surface: 'mcp',
+                    projectName: 'alpha',
+                    config,
+                    env: { SPUR_MCP_TOKEN: value },
+                });
+            expect(verdict(token(text))).toBeNull();
+            expect(verdict()).toContain('SPUR_MCP_TOKEN is unset or empty');
+
+            expect((await runCli(['self', 'install', '--json'], fx.cwd, env)).code).toBe(0);
+            expect(await readFile(envFile(fx), 'utf-8')).toBe(text);
+        } finally {
+            await fx.cleanup();
+        }
+    });
+
+    test('an empty token line is filled in place and every other line survives', async () => {
+        const fx = await fixture();
+        try {
+            await mkdir(configRoot(fx), { recursive: true });
+            const original = '# mine\nSPUR_MCP_TOKEN=\nSPUR_GATEWAY_PORT=3100';
+            await writeFile(envFile(fx), original);
+            await chmod(envFile(fx), 0o644);
+            const env = { ...fx.env, SPUR_MCP_TOKEN: undefined };
+            expect((await runCli(['self', 'install', '--json'], fx.cwd, env)).code).toBe(0);
+            const text = await readFile(envFile(fx), 'utf-8');
+            expect(token(text)).not.toBe('');
+            expect(text.replace(token(text), '')).toBe(original);
+            expect((await stat(envFile(fx))).mode & 0o777).toBe(0o600);
+        } finally {
+            await fx.cleanup();
+        }
+    });
+
+    test('an env file without the variable gets one appended line', async () => {
+        const fx = await fixture();
+        try {
+            await mkdir(configRoot(fx), { recursive: true });
+            await writeFile(envFile(fx), 'SPUR_GATEWAY_PORT=3100');
+            const env = { ...fx.env, SPUR_MCP_TOKEN: undefined };
+            expect((await runCli(['self', 'install', '--json'], fx.cwd, env)).code).toBe(0);
+            const text = await readFile(envFile(fx), 'utf-8');
+            expect(token(text)).not.toBe('');
+            expect(text).toBe(`SPUR_GATEWAY_PORT=3100\nSPUR_MCP_TOKEN=${token(text)}\n`);
+        } finally {
+            await fx.cleanup();
+        }
+    });
+
+    test('an unreadable env file fails the step before the config is written', async () => {
+        const fx = await fixture();
+        try {
+            await mkdir(envFile(fx), { recursive: true });
+            const env = { ...fx.env, SPUR_MCP_TOKEN: undefined };
+            const result = await runCli(['self', 'install', '--json'], fx.cwd, env);
+            expect(result.code).toBe(1);
+            expect((result.json as InstallJson).steps.find((step) => step.name === 'config')?.state).toBe('failed');
+            expect(existsSync(join(configRoot(fx), 'config.yaml'))).toBe(false);
+        } finally {
+            await fx.cleanup();
+        }
+    });
+
+    test.each([
+        ['an existing config', 'config.yaml', 'project: mine\n', undefined],
+        ['a token already in the env file', '.env', "export SPUR_MCP_TOKEN='kept'\n", undefined],
+        ['an exported token', null, '', 'exported'],
+    ])('%s means no token is generated', async (_name, file, body, exported) => {
+        const fx = await fixture();
+        try {
+            await mkdir(configRoot(fx), { recursive: true });
+            if (file !== null) await writeFile(join(configRoot(fx), file), body);
+            const env = { ...fx.env, SPUR_MCP_TOKEN: exported };
+            expect((await runCli(['self', 'install', '--json'], fx.cwd, env)).code).toBe(0);
+            if (file === '.env') expect(await readFile(envFile(fx), 'utf-8')).toBe(body);
+            else expect(existsSync(envFile(fx))).toBe(false);
+        } finally {
+            await fx.cleanup();
+        }
+    });
+
+    test('adopting the shipped config over an existing one also creates the token', async () => {
+        const fx = await fixture();
+        try {
+            const env = { ...fx.env, SPUR_MCP_TOKEN: undefined };
+            await mkdir(configRoot(fx), { recursive: true });
+            await writeFile(join(configRoot(fx), 'config.yaml'), 'workflows: {}\n');
+            expect((await runCli(['self', 'init', '--minimal', '--json'], fx.cwd, env)).code).toBe(0);
+            expect(existsSync(envFile(fx))).toBe(false);
+            const adopt = await runCli(['self', 'init', '--adopt-global-config', '--json'], fx.cwd, env);
+            expect(adopt.code).toBe(0);
+            const text = await readFile(envFile(fx), 'utf-8');
+            expect(token(text)).not.toBe('');
+            expect(adopt.stdout + adopt.stderr).not.toContain(token(text));
         } finally {
             await fx.cleanup();
         }

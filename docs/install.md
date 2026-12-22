@@ -108,8 +108,9 @@ to each agent you use (2.3).
 ### 2.1 Machine config
 
 `spur self install` seeds `~/.config/spur/config.yaml` from the shipped default when the file is
-absent. That default already enables MCP and admits loopback callers without a token, so a fresh
-machine needs no exports. If the file predates this, add (or compare against) the `server` block
+absent. That default enables MCP and requires a token, so the same run generates `SPUR_MCP_TOKEN` in
+`~/.config/spur/.env` (mode 600) unless one is already there or exported. A fresh machine needs no
+exports. If the file predates this, add (or compare against) the `server` block
 from [`config/config.global.yaml`](../config/config.global.yaml):
 
 ```yaml
@@ -117,7 +118,7 @@ server:
     mcp:                         # drives the gateway root /mcp AND each project's /<prefix>/mcp
         enabled: true
         authEnv: SPUR_MCP_TOKEN   # the NAME of a variable, never the token
-        allowUnauthenticated: true
+        allowUnauthenticated: false
     a2a:                         # enable for installs that receive fleet work
         enabled: false
         authEnv: SPUR_A2A_TOKEN   # the NAME of a variable, never the token
@@ -136,8 +137,11 @@ release is ignored; delete it.
 SpurOp work to a member's inbox over HTTP+JSON. It is a separate listener with its own token, and it
 is **off unless the block enables it**.
 
-To require a token instead, set `allowUnauthenticated: false` and put the token in
-`~/.config/spur/.env` — the machine-wide env file the CLI and the LaunchAgent gateway both read:
+Existing configs are never changed. If yours still has `server.mcp.allowUnauthenticated: true` (the
+default before this one), the gateway refuses to forward MCP calls to your projects
+([project gateway](design/project-gateway.md)). Set it to `false`, put a token in
+`~/.config/spur/.env` (the machine-wide env file the CLI and the LaunchAgent gateway both read), and
+restart the gateway:
 
 ```sh
 openssl rand -hex 32
@@ -146,13 +150,11 @@ openssl rand -hex 32
 chmod 600 ~/.config/spur/.env
 ```
 
-With `allowUnauthenticated: true` (the shipped MCP default), any local process can call
-the endpoint. MCP can drive an agent, and an enabled A2A endpoint can enqueue work into a project's
-inbox. Loopback binding is then the only barrier, and every local user or process shares it. Setting
-`allowUnauthenticated: false` plus a token closes that: an enabled endpoint without a token variable
-fails the config load rather than accepting everyone
-([`packages/config/src/index.ts`](../packages/config/src/index.ts)). The default is deliberately left
-as-is — flipping it is an operator decision, not an upgrade side effect.
+With `allowUnauthenticated: true` and no token set, any local process can call the endpoint. MCP can
+drive an agent, and an enabled A2A endpoint can enqueue work into a project's inbox, with loopback
+binding as the only barrier. With `false`, an enabled endpoint that names no token variable fails the
+config load rather than accepting everyone
+([`packages/config/src/index.ts`](../packages/config/src/index.ts)).
 
 An explicit shell export still wins over the file, which is handy for a one-off session.
 

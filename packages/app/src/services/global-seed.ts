@@ -3,6 +3,7 @@ import { join, resolve } from 'node:path';
 import { BUNDLED_GLOBAL_CONFIG, bundledConfigRoot, listBundledConfigFiles } from '@gobing-ai/spur-config/loader';
 import { bundledRulesRoot, listBundledRuleFiles } from '@gobing-ai/ts-rule-engine';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
+import { ensureMcpToken } from './global-env';
 
 /**
  * Machine-wide seed ownership (A93 1353 R2), extracted from `spur self init` so `spur self install`
@@ -93,6 +94,7 @@ export async function seedGlobalRules(fs: FileSystem, ctx: SeedContext): Promise
  * Copy the default config assets bundled with the CLI package into the user's global config
  * directory. Existing files are never overwritten; the shipped `config.example.yaml` is seeded
  * under its canonical name so a fresh machine has a working global layer without manual renaming.
+ * That config requires an MCP token, so writing it also creates one when none exists.
  */
 export async function seedGlobalConfig(fs: FileSystem, ctx: SeedContext): Promise<SeedOutcome> {
     const source = bundledConfigRoot();
@@ -113,6 +115,8 @@ export async function seedGlobalConfig(fs: FileSystem, ctx: SeedContext): Promis
     const globalConfigPath = join(target, GLOBAL_CONFIG_FILE);
     if ((await fs.exists(examplePath)) && !(await fs.exists(globalConfigPath))) {
         await fs.ensureDir(target);
+        const envFile = await ensureMcpToken(ctx, fs);
+        if (envFile !== null) created.push(envFile);
         await fs.writeFile(globalConfigPath, await fs.readFile(examplePath));
         created.push(globalConfigPath);
     }

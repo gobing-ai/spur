@@ -216,7 +216,7 @@ workflows:
 #   mcp:
 #     enabled: true
 #     authEnv: SPUR_MCP_TOKEN
-#     allowUnauthenticated: true
+#     allowUnauthenticated: false
 #   a2a:
 #     enabled: false
 #     authEnv: SPUR_A2A_TOKEN

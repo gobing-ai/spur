@@ -245,7 +245,7 @@ export {
     type UnattributedMcpFailure,
 } from './services/gateway-event-log';
 export { type GitContext, gitContext } from './services/git-context';
-export { loadGlobalEnvFile } from './services/global-env';
+export { ensureMcpToken, loadGlobalEnvFile } from './services/global-env';
 export {
     GLOBAL_CONFIG_DIR,
     GLOBAL_RULES_DIR,
