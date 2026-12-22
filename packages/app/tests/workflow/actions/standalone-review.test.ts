@@ -154,3 +154,24 @@ test('standalone review manifest rejects symlink-resolved targets outside the wo
     expect(manifest.status).toBe('incomplete');
     expect(manifest.reason).toContain('outside the workspace');
 });
+
+test('malformed null result retains incomplete manifest evidence', async () => {
+    const runId = 'review-null';
+    expect(
+        (
+            await run([
+                'prepare',
+                '--run-id',
+                runId,
+                '--targets-json',
+                '["review-target.md"]',
+                '--target-paths-json',
+                '["review-target.md"]',
+            ])
+        ).exitCode,
+    ).toBe(0);
+    writeFileSync(join(cwd, '.spur', 'run', `${runId}-standalone-review-result.json`), 'null');
+    expect((await run(['finalize', '--run-id', runId])).exitCode).toBe(0);
+    const manifest = JSON.parse(readFileSync(join(cwd, '.spur', 'run', 'reviews', `${runId}.json`), 'utf8'));
+    expect(manifest.status).toBe('incomplete');
+});

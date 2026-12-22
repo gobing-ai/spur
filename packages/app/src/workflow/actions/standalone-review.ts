@@ -220,7 +220,11 @@ async function finalize(fs: FileSystem, executor: ProcessExecutor, workdir: stri
     }
     let result: JsonObject = {};
     try {
-        result = JSON.parse(await fs.readFile(resultPath)) as JsonObject;
+        const parsed: unknown = JSON.parse(await fs.readFile(resultPath));
+        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+            throw new Error('review result must be an object');
+        }
+        result = parsed as JsonObject;
     } catch {
         if (status === 'complete') {
             status = 'incomplete';

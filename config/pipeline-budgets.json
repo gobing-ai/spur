@@ -115,6 +115,13 @@
             "source": "New workflow-owned refactor pipeline (D97 1652): modelQueries counts the two agent.run states (analyze consolidated lens, prepare-patch scratch author) extracted from config/workflows/refactor-pipeline.yaml by extractResolvedWorkflowFacts; prepare-patch dispatches once per actionable frozen finding, bounded by the finite cursor and the definition iterationBound. wallClockMs and tokenCostUsd are null (unmeasured) until real terminal runs anchor them \u2014 null is unenforced, never zero.",
             "decision": null
         },
+        "standalone-review": {
+            "modelQueries": 1,
+            "wallClockMs": null,
+            "tokenCostUsd": null,
+            "source": "I34 1674: one bounded report-only review work item; modelQueries counts the one agent.run state. Wall-clock and token cost remain unmeasured.",
+            "decision": null
+        },
         "fixgha-pipeline": {
             "modelQueries": 1,
             "wallClockMs": null,

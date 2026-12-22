@@ -85,6 +85,8 @@ const MATRIX: Record<string, StateMatrixRow> = {
     // resumeRerun or pause.
     // CI commit/push/rerun intents need explicit readback; engine refuses interrupted-entry replay.
     'fixgha-pipeline': { resumeRerunStates: [], pauseGates: [], entryClass: 'reconciliation-required' },
+    // A partially prepared review may already have frozen its target identity; recover explicitly.
+    'standalone-review': { resumeRerunStates: [], pauseGates: [], entryClass: 'reconciliation-required' },
     'refactor-pipeline': { resumeRerunStates: [], pauseGates: [], entryClass: 'reconciliation-required' },
 };
 

@@ -4,7 +4,7 @@ name: Make standalone review produce durable workflow-bound evidence
 status: testing
 template: standard
 created_at: 2026-12-22T08:12:05.057Z
-updated_at: "2026-12-22T08:54:34.715Z"
+updated_at: "2026-12-22T09:03:36.005Z"
 feature_id: I34
 
 ---
@@ -66,6 +66,8 @@ stale review is retained as evidence but never presented as a clean completion.
 
 Coverage: N/A for this focused workflow/plugin evidence; the integrated repository feature gate is
 deferred to the parent integration branch.
+
+Integrated verification supersedes the earlier plugin-script implementation. The manifest now runs through `packages/app/src/workflow/actions/standalone-review.ts`, registered in the native workflow builtins, using the runtime process and filesystem ports and confined artifact paths. SHA-256 binds canonical target content and Git index/mode state. The corresponding test moved to `packages/app/tests/workflow/actions/standalone-review.test.ts`; the disposable CLI workflow test remains in the plugin. The runtime-port, workflow replay matrix, budget coverage and malformed-result tests pass (40 tests). The prior integrated feature gate ran 15,460 tests with 15,458 passing and two failures for missing budget/replay inventory entries; both entries have been corrected and focused tests passed. All 50 pre-check rules, 40 command validation gates, script-contract check, workflow-promotion check, reference inventory, test-lane check, plugin install smoke, and CLI bundle passed. A fresh integrated feature verification is required before claiming a feature PASS.
 
 ### Review
 
