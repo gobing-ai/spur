@@ -377,6 +377,35 @@ describe('collectNounStatuses (feature A861)', () => {
         }
     });
 
+    test('the serving server reports its own project running without a self-probe', async () => {
+        const { cwd, env, cleanup } = fixture();
+        // A closed port would probe as `unreachable`; the live server answering this collection
+        // knows it is serving `cwd`, so the card must not depend on a loopback HTTP round trip.
+        const closed = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response('ok') });
+        const port = closed.port ?? 0;
+        closed.stop(true);
+        try {
+            const card = await collectNounStatus(
+                baseContext(cwd, env, {
+                    servingSelf: true,
+                    registry: () => ({
+                        projects: [{ name: 'local', path: cwd, host: 'localhost', port }],
+                        unreadable: false,
+                    }),
+                }),
+                'projects',
+            );
+            expect(card.state).toBe('ready');
+            expect(card.details).toMatchObject({
+                kind: 'projects',
+                running: 1,
+                selected: { state: 'running' },
+            });
+        } finally {
+            cleanup();
+        }
+    });
+
     test('history with a seeded checkpoint reports sources; absent DB reports unavailable', async () => {
         const { cwd, env, cleanup } = fixture();
         const db = await createMigratedDb(':memory:');

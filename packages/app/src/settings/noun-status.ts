@@ -127,6 +127,12 @@ export interface NounStatusContext {
     git?: { root: string | null; branch: string | null; dirty: boolean };
     daemon?: () => Promise<GatewayStatusResult | null>;
     registry?: () => { projects: ProjectRegistryEntrySummary[]; unreadable: boolean };
+    /**
+     * True when this collection runs inside the live server answering for `cwd`. The server's own
+     * project is running by construction — probing itself over HTTP is redundant and fails under
+     * a loaded event loop (a 1.5 s loopback self-probe times out and misreports `degraded`).
+     */
+    servingSelf?: boolean;
     /** Full noun override seam (tests inject hung/throwing/partial schemas here). */
     readers?: Partial<Record<StatusNoun, (signal: AbortSignal) => Promise<NounDraft>>>;
 }
@@ -888,9 +894,11 @@ async function collectProjectsDraft(ctx: NounStatusContext): Promise<NounDraft> 
     );
     const remoteEntries = snapshot.projects.filter((project) => !localEntries.includes(project));
     // Local liveness only: a remote entry is counted from the registry and never probed.
+    const servingSelf = ctx.servingSelf === true;
     const probeLocal = async (
         entry: (typeof snapshot.projects)[number],
     ): Promise<'running' | 'stopped' | 'unreachable'> => {
+        if (servingSelf && normalizeProjectPath(entry.path) === normalizeProjectPath(ctx.cwd)) return 'running';
         const port = entry.port ?? 0;
         if (port <= 0) return 'stopped';
         const response = await probeLocalHealth(port, entry.host);
