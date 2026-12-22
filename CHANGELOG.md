@@ -8,6 +8,81 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.76] - 2026-12-22
+
+### Added
+- apply a reviewed feature restructure plan as one validated batch (0ea8a95f01)
+  <!-- src: packages/app/src/services/feature-service.ts:1061, apps/cli/src/commands/feature/move.ts:15 · confidence: HIGH -->
+- persist standalone review evidence as a revision-bound manifest (89225f17cf)
+  <!-- src: config/workflows/standalone-review.yaml:12, packages/app/src/workflow/actions/standalone-review.ts:265 · confidence: HIGH -->
+- persist investigation resume identity on checkpoints and handoffs (7b2aa60798)
+  <!-- src: packages/app/src/workflow/investigation-resume.ts:38, packages/app/src/workflow/checkpoint-contract.ts:44 · confidence: HIGH -->
+- resolve a deterministic primary task route and frozen feature frontier (e7907da5f0)
+  <!-- src: packages/app/src/services/planning-preflight.ts:57, apps/cli/src/commands/task/preflight.ts:43 · confidence: HIGH -->
+- admit next-router routes from the deterministic preflight source (30dd355f7c)
+  <!-- src: plugins/sp/skills/next-router/SKILL.md:67, plugins/sp/tests/next-router-contract.test.ts:9 · confidence: HIGH -->
+- reject feature move plans whose source digest drifted (38e1f4a1f9)
+  <!-- src: packages/app/src/services/feature-service.ts:1111, apps/cli/tests/commands/feature/move.test.ts:185 · confidence: HIGH -->
+- expand behavioral eval scenarios and target a named host executor (52b9c80432)
+  <!-- src: scripts/commands/skill-eval.ts:96, plugins/sp/tests/evals/scenarios.ts:38 · confidence: HIGH -->
+- ship Rust and Java stack adapters for downstream testing guidance (4a24a8b167)
+  <!-- src: plugins/sp/skills/code-testing/references/stacks/rust.md:6, plugins/sp/skills/code-testing/references/stacks/java.md:6 · confidence: HIGH -->
+- route simplification through the sealed refactor workflow (0a0c473d86)
+  <!-- src: plugins/sp/commands/dev-simplify.md:37, plugins/sp/tests/simplification-workflow-contract.test.ts:9 · confidence: HIGH -->
+- upgrade the Board to daisyUI 5.8.3 and clean up the kit 2.0.0 wrappers (ae94407d98)
+  <!-- src: apps/web/package.json:26 · confidence: HIGH -->
+- plan the remaining plugin enhancement feature and its tasks (8786b040dd)
+
+### Fixed
+- keep host idle rows out of session timeline work (f17a659e00)
+  <!-- src: packages/app/src/workflow/run-summary.ts:217, packages/app/tests/services/session-timeline.test.ts:209 · confidence: HIGH -->
+- withhold the gitmsg diff when the capture finds a secret (f2c13e45bc)
+  <!-- src: plugins/sp/skills/spur-dev/references/dev-operations.md:798, plugins/sp/tests/gitmsg-secret-capture.test.ts:10 · confidence: HIGH -->
+- bind gitmsg and changelog evidence to an immutable captured change set (063cc79c4b)
+  <!-- src: plugins/sp/skills/spur-dev/references/dev-operations.md:767, plugins/sp/tests/changelog-capture.test.ts:11 · confidence: HIGH -->
+- scope history diagnostics to run-scoped typed artifacts (1abe0aded1)
+  <!-- src: plugins/sp/skills/issue-finding/SKILL.md:149, plugins/sp/tests/history-diagnostics-contract.test.ts:63 · confidence: HIGH -->
+- quote standalone review status paths in the workflow guards (e05a44ed96)
+  <!-- src: config/workflows/standalone-review.yaml:101 · confidence: HIGH -->
+- run standalone review in the native workflow backend (d769b3a7a7)
+  <!-- src: packages/app/src/workflow/builtins.ts:223, packages/app/src/workflow/actions/standalone-review.ts:265 · confidence: HIGH -->
+- capture review evidence through the workflow runtime ports (ebf72c5f30)
+  <!-- src: packages/app/src/workflow/actions/standalone-review.ts:264 · confidence: HIGH -->
+- complete the standalone review replay, budget and incomplete-evidence proofs (901b07c904)
+  <!-- src: config/pipeline-budgets.json:118, packages/app/tests/workflow/replay-matrix.test.ts:89, packages/app/tests/workflow/actions/standalone-review.test.ts:158 · confidence: HIGH -->
+- drop --all from the delegated runall dispatch args (4301b288e0)
+  <!-- src: plugins/sp/commands/dev-run.md:101 · confidence: HIGH -->
+- retain review evidence and tighten the session workflow gate checks (32b87ae939)
+  <!-- src: plugins/sp/commands/dev-review-session.md:21, plugins/sp/skills/spur-dev/references/gate-checklists.md:182 · confidence: HIGH -->
+
+### Changed
+- type the downstream stack fixture pairs (175d183936)
+  <!-- src: plugins/sp/tests/downstream-testing-contract.test.ts:13 · confidence: HIGH -->
+- register the enhancement subprocess fixtures in the test lanes (3909ff2e6f)
+  <!-- src: config/test-lanes.json:646 · confidence: HIGH -->
+- check lane drift before the repository suite in the feature gate (a521b73f56)
+  <!-- src: repo-wide-tests/test-lanes-manifest.test.ts:29, plugins/sp/skills/spur-dev/references/gate-checklists.md:188 · confidence: HIGH -->
+- drop --all from the delegated batch args in the command notes (386f7262f9)
+  <!-- src: plugins/sp/commands/dev-verify.md:62, plugins/sp/commands/dev-refine.md:86 · confidence: HIGH -->
+- update task records after verification (aac8565f0f)
+- close I34 tasks 1671-1680 and mark the feature done (10735538ed)
+- order the kit manifest note before the 2.0.0 breaking change (f69f0e3ca0)
+- clarify non-activity rows in session review (2330a3f278)
+- record the integrated I34 feature verification pass (fcdad8c0e4)
+- move verified standalone review checks to testing (ffe9841938)
+- record standalone review evidence (bebd3f7703)
+- retain confirmed-fix repeat verification evidence (4b3f08e51e)
+- record deterministic router evidence (fe23205212)
+- record feature move guard evidence (f366841086)
+- record behavioral eval and verified task results (b5a9739013)
+- record confirmed-fix verification evidence (8b84e796ce)
+- record reused refactor workflow proof (54d189663a)
+- plan the simplification and portability tasks (f205d68a05)
+- plan the remaining plugin enhancement tasks (f702304aef)
+
+### Other
+- merge main into the plugin-enhancements integration branch (f92cb973c4)
+
 ## [0.4.74] - 2026-12-21
 
 ### Added
