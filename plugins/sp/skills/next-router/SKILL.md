@@ -65,6 +65,15 @@ silently (that is a HITL stop).
 3. **Load signals (corpus first)** — `spur task show <wbs> --json` (status, `dependencies[]`),
    dep statuses, `spur feature show <id> --json` when invoked by feature. Light gates only when
    the matched row sets `probe=yes`.
+   For a task route, call `spur task preflight <wbs> --operation <refine|run|verify> --json` when
+   the selected child is a command-aware lifecycle hop; use the no-operation form only for the
+   batch TABLE-A launch admission. Treat its action, reason code, and unmet dependency list as the
+   deterministic admission result. Do not reconstruct a second readiness predicate in prose. For a
+   feature route, resolve the full candidate set once with `spur task list --feature <id> --json`,
+   select the operation from each candidate's TABLE-A status (`refine` for backlog, `run` for
+   todo/wip, `verify` for testing, and no operation for stop rows), then apply that preflight result
+   to each candidate before the stable WBS sort. The selected WBS, operation, and preflight payload
+   are part of the plan block so a resumed caller can verify the route identity.
 4. **Table lookup** — TABLE A (task) or TABLE B (feature-level). Apply TABLE C **sequential
    short-circuit** probes in order C1→C5; first hit replaces the dispatch.
 5. **Cardinality** — 0 candidates → stop **U3**; 1 → continue; >1 → HITL stop **U-HITL**

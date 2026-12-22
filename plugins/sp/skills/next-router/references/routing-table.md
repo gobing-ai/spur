@@ -35,6 +35,9 @@ OUTPUT: printed plan; optionally invoke one /sp:dev-* or spur verb; optionally c
    - task:  spur task show <wbs> --json
    - feature (if any): spur feature show <id> --json
    - deps: for each dependencies[] entry, spur task show <dep> --json → status
+   - admission: for a lifecycle hop, use `spur task preflight <wbs> --operation <refine|run|verify> --json`
+     (the no-operation form is reserved for TABLE-A batch launch admission); preserve its
+     action/reason/unmet-deps payload in P1 and use it as the only readiness predicate
 3. Primary route = TABLE A (task) or TABLE B (feature-level when no frontier task)
 4. Light gates — ONLY if the matched row sets probe=yes
    - Run TABLE C probes in listed short-circuit order; first hit replaces dispatch
