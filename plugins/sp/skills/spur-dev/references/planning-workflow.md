@@ -264,6 +264,10 @@ an id outside the inventory. The handoff report then lists every filed follow-up
 `## Operator feedback`, and `## Reconciliation`:
 
 - **First pass:** system-design writes the proposed design under `## Proposed design`.
+  For feature ACs requiring integrated acceptance proof, specify a repeatable command or fixture,
+  expected observations, evidence artifact and safe execution environment. UI interaction ACs
+  require a real browser exercise; cross-service ACs use the actual entry point. Decomposition
+  assigns the proof to an owning task and schedules it on the integrated tree before certification.
 - **Rejection:** before answering `no` at the design-approval gate, the operator edits
   `## Operator feedback` with the concrete issue(s).
 - **Retry:** system-design reads that feedback, revises the design/ADR artifacts, records the
@@ -299,7 +303,10 @@ missing title match. After batch creation, `handoff-finalize`:
 design, plan, acceptance criteria, decisions, dependencies and premises present and
 non-placeholder so `spur task check <wbs> --json` exits 0. Write planning sections only, through
 `spur task update <wbs> --section <Name> --from-file <file>` — never Solution, Testing, Review
-or History. Record one checklist row per id, with concrete evidence of how you verified it.
+or History. Preserve each planned integrated acceptance proof in the owning task Design/Plan,
+including the AC IDs, repeatable command or fixture, expected observations and evidence artifact;
+for UI interactions require a real browser exercise after integration. Record one checklist row
+per id, with concrete evidence of how you verified it.
 The `premises` row passes only when each material premise was read against the current tree:
 identify each material premise in the task Background, open the cited file at the cited line and
 confirm the claim, then record the evidence as verified `path:line` citations — handoff-finalize

@@ -110,5 +110,12 @@ Flag → vars: `--auto` sets `profile=auto`, `idea_approved=true`, `design_appro
 For `--auto` without `--skip-run`, set the existing workflow var `handoffMode=manual`
 **before starting** the idea engine. This command owns delivery after terminal handoff.
 Follow [daily delivery](../skills/spur-dev/references/daily-delivery.md) in the invoking
-session. Cancellation, denial, or failed planning ends the chain. With `--skip-run`, also set `handoffMode=manual` and stop at the handoff.
+session. Complete its delivery preflight before dispatch, run the planned integrated acceptance
+proof on the landed tree, and reuse only current eligible full-gate evidence. Cancellation, denial,
+or failed planning ends the chain. With `--skip-run`, also set `handoffMode=manual` and stop at the
+handoff.
 Interactive invocations without either flag preserve the existing handoff policy.
+
+Publish the structured [delivery report](../skills/spur-dev/references/daily-delivery.md#delivery-report)
+alongside the handoff, including planning-only, blocked and cancelled outcomes. Report actual task
+executors, verification provenance, and the final shippability verdict when delivery ran.

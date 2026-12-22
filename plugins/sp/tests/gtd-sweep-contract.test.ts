@@ -91,6 +91,24 @@ describe('dev-gtd sweep and closeout contract (G68 / 1566)', () => {
         expect(GTD_SWEEP).toContain('[managed GTD admission](daily-delivery.md#managed-gtd-admission)');
     });
 
+    test('idea delivery preflights the actual dispatch checkout and certifies integrated acceptance before reporting', () => {
+        const preflight = DAILY_DELIVERY.indexOf('## Delivery preflight');
+        expect(preflight).toBeGreaterThan(-1);
+        const contract = DAILY_DELIVERY.slice(preflight);
+        for (const evidence of [
+            'git status --porcelain',
+            'git worktree list --porcelain',
+            'spur task preflight',
+            'frozen scope',
+        ]) {
+            expect(contract).toContain(evidence);
+        }
+        expect(DAILY_DELIVERY).toContain('integrated acceptance proof');
+        expect(DAILY_DELIVERY).toContain('delivery-report.json');
+        expect(DAILY_DELIVERY).toContain('reusedFrom');
+        expect(DAILY_DELIVERY).toContain('shippable');
+    });
+
     test('no active command or guide retains stale /sp:dev-gtd --no-push references', () => {
         const checkedPaths = [
             join(PLUGIN_ROOT, 'commands', 'dev-gitmsg.md'),

@@ -52,6 +52,17 @@ function edgeIndex(from: string, to: string): number {
 }
 
 describe('idea-pipeline definition — pre-approval bypass ordering (R4/R5 of 0366)', () => {
+    test('design and decomposition identify integrated acceptance proofs before implementation', () => {
+        for (const id of ['system-design', 'decompose']) {
+            const prompt = DEF.states
+                .find((state) => state.id === id)
+                ?.onEnter?.find((action) => action.kind === 'agent.run')?.options?.input;
+            expect(prompt).toContain('integrated acceptance proof');
+            expect(prompt).toContain('browser');
+            expect(prompt).toContain('repeatable');
+        }
+    });
+
     // D65 1241: gates are decision points, not pause declarations — an evidence binding cannot
     // live in a paused state (0911 D2), so the bypass is what spares the operator the question.
     test('idea taste gates are decision points, so the bypass is what avoids the question', () => {
