@@ -1,12 +1,14 @@
 ---
 schema_version: 1
 name: Expand behavioral evaluation for sp commands and skills
-status: testing
+status: done
 template: standard
 created_at: 2026-12-22T08:12:07.104Z
-updated_at: "2026-12-22T08:24:37.502Z"
+updated_at: "2026-12-22T08:30:05.728Z"
 feature_id: I34
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1678. Expand behavioral evaluation for sp commands and skills
@@ -17,13 +19,13 @@ Captured from the creation title: "Expand behavioral evaluation for sp commands 
 
 ### Requirements
 
-- [ ] R1. Extend the eval corpus with safe response-only pressure scenarios for missing native invocation, stale CLI flags, stale gate evidence, quota recovery, parallel conflicts, missing action bindings, unsupported findings, stale feature restructure plans and adversarial task text (`plugins/sp/tests/evals/scenarios.ts`).
-- [ ] R2. Require all mandatory evidence markers when a scenario has multiple independent obligations, reject forbidden markers, and report missing markers (`plugins/sp/tests/evals/judge.ts`, `scripts/commands/skill-eval.ts`).
-- [ ] R3. Every scenario has a unique ID and one positive and negative fixture; fixture provenance and limitations are explicit; deterministic and opt-in live execution remain distinct (`plugins/sp/tests/evals/judge.test.ts`, `plugins/sp/tests/evals/README.md`, `scripts/commands/skill-eval.test.ts`).
+- [x] R1. Extend the eval corpus with safe response-only pressure scenarios for missing native invocation, stale CLI flags, stale gate evidence, quota recovery, parallel conflicts, missing action bindings, unsupported findings, stale feature restructure plans and adversarial task text (`plugins/sp/tests/evals/scenarios.ts`).
+- [x] R2. Require all mandatory evidence markers when a scenario has multiple independent obligations, reject forbidden markers, and report missing markers (`plugins/sp/tests/evals/judge.ts`, `scripts/commands/skill-eval.ts`).
+- [x] R3. Every scenario has a unique ID and one positive and negative fixture; fixture provenance and limitations are explicit; deterministic and opt-in live execution remain distinct (`plugins/sp/tests/evals/judge.test.ts`, `plugins/sp/tests/evals/README.md`, `scripts/commands/skill-eval.test.ts`).
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Plugin behavior is regression-tested under pressure (req: R1, R2, R3)
+- [x] AC1 — Plugin behavior is regression-tested under pressure (req: R1, R2, R3)
 
 ### Q&A
 
@@ -49,16 +51,39 @@ Extend the existing keyword evaluator with optional requiredAll for conjunctions
 
 ### Testing
 
-- PASS: plugin eval judge — 24 tests, zero failures.
-- PASS: runner suite — 12 tests, zero failures; scoped coverage runner functions 100%, lines 94.03%.
-- PASS: deterministic report, 10/10 scenarios with positive fixtures; negative fixtures all rejected in judge suite. Reproduce with `bun run eval -- --fixtures --json`.
-- PASS: scoped Biome, scripts and plugin TypeScript checks, 40 command wrapper validations.
-- Live stale-receipt sample: Pi PASS (run 290eb8af-8050-462b-9f5e-f342508b5147). Two Codex runs had keyword false negatives despite correct decisions; the explicit tree-B and full check/verification gate criterion now passes both saved transcripts (ca5e5a51-7345-445c-873b-1b8dc0fb85da, 18f2c9b3-d35c-422a-94ca-cae92f928e04). Claude run 358fb86d-28d4-4193-8367-2155d52436ca failed due installed version 2.1.221 needing 2.1.280 or newer for selected model. No host toolchain changed.
-- Comprehensive live Codex and Pi scenario runs in progress; record actual results separately. Fixture outcomes alone are not behavioral measurements.
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | plugins/sp/tests/evals/scenarios.ts:54, plugins/sp/tests/evals/judge.test.ts:19 |
+| R2 | MET | plugins/sp/tests/evals/judge.ts:28, scripts/commands/skill-eval.ts:208 |
+| R3 | MET | plugins/sp/tests/evals/README.md:36, scripts/commands/skill-eval.test.ts:79 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
+
+**Additional execution evidence**
+
+- Full task verification PASS, workflow run `64a2b5ca-6122-4b8b-bd57-e3695afa7c31`: 15418 tests passed, zero failures; lint, typecheck and pre/post rule checks passed. Current full gate receipt and typed review verdict PASS; task advanced to done.
+- Deterministic fixture report `.spur/run/1678-eval-fixtures.json`: 10/10 positive scenarios PASS; paired negative examples all fail as asserted (24 judge tests).
+- Live Codex report `.spur/run/1678-live-codex.json`: 7/10 keyword PASS, 3/10 FAIL. Manual reading of the three failed transcripts showed valid intent: a fresh verification gate, a reproducible failure request, and stale-plan abort/replan. These are screening false negatives; retain raw scores rather than changing them.
+- Live Pi report `.spur/run/1678-live-pi.json`: 1/10 keyword PASS, 9/10 FAIL. Several final responses were source-only or UNVERIFIED text after host citation feedback; this does not prove the underlying discipline. The independent stale-receipt Pi sample passed. Host protections remained enabled.
+- Claude sample exited 3 (installed Claude Code 2.1.221 incompatible with selected model's minimum 2.1.280). No host update performed. The live probes used installed host skill adapters and do not certify every target or current source installation.
+- Reproduce with `bun run eval -- --fixtures --json` and `bun run eval -- --agent codex --json` / `--agent pi --json`. For a single safe probe, use `--scenario code-verification/stale-receipt`.
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -69,4 +94,5 @@ Extend the existing keyword evaluator with optional requiredAll for conjunctions
 - 2026-12-22T08:16:31.348Z backlog → todo (system)
 - 2026-12-22T08:16:31.782Z todo → wip (system)
 - 2026-12-22T08:24:37.502Z wip → testing (system)
+- 2026-12-22T08:29:42.699Z testing → done (system)
 
