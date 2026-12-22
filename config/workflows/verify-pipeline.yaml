@@ -124,6 +124,8 @@ states:
       Run the trusted project quality gate for the current tree (`run` on the first visit,
       `recheck` after a repair) and compute the tree+findings progress fingerprint so an
       identical repeated red gate stops the repair loop. Only the full tier writes PASS.
+      Batch-deferred verification may reuse a stable matching canonical project-wide full gate
+      from another WBS; each receiving task still runs its own semantic review and certification.
     onEnter:
       - kind: shell
         options:

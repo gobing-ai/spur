@@ -378,12 +378,14 @@ async function readReceipt(
     try {
         const parsed = JSON.parse(text) as {
             runId?: unknown;
+            reusedFrom?: { runId?: unknown };
             tier?: unknown;
             checks?: { id?: unknown; cmd?: unknown; status?: unknown }[];
         };
         const rows = Array.isArray(parsed.checks) ? parsed.checks : [];
+        const originRunId = parsed.reusedFrom?.runId ?? parsed.runId;
         return {
-            ...(typeof parsed.runId === 'string' ? { runId: parsed.runId } : {}),
+            ...(typeof originRunId === 'string' ? { runId: originRunId } : {}),
             ...(typeof parsed.tier === 'string' ? { tier: parsed.tier } : {}),
             checks: rows.map((row) => ({
                 id: String(row.id ?? ''),

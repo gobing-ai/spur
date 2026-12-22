@@ -17,6 +17,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { getEnvVar, setEnvVar } from '@gobing-ai/ts-utils';
 import {
     type CheckReceipt,
     captureGateGitTree,
@@ -166,6 +167,42 @@ describe('captureGateGitTree', () => {
 });
 
 describe('receipt reuse identity (AC2)', () => {
+    test('batch verification reuses a stable canonical full gate across WBS with explicit provenance', () => {
+        const { dir, cleanup } = gitRepo();
+        const previous = getEnvVar('spurBin');
+        const shim = join(dir, '.spur', 'gate-shim');
+        try {
+            mkdirSync(join(dir, '.spur'), { recursive: true });
+            writeFileSync(shim, '#!/bin/sh\nprintf "(pass) integrated test\\n"\n', { mode: 0o755 });
+            setEnvVar('spurBin', shim);
+            const batch = { shipMode: 'batch-deferred', qualityGateCmd: `\${spurBin:-spur} self exec check` };
+            const first = gate('run', dir, { ...batch, runId: 'first-batch-leg' });
+            expect(first.status).toBe('PASS');
+            expect(first.attempts).toBe(1);
+            const second = gate('run', dir, { ...batch, wbs: '2000', runId: 'second-batch-leg' });
+            expect(second.status).toBe('PASS');
+            expect(second.attempts).toBe(0);
+            const receipt = JSON.parse(readFileSync(join(dir, '.spur/run/2000-check-receipt.json'), 'utf8'));
+            expect(receipt).toMatchObject({
+                wbs: '2000',
+                runId: 'second-batch-leg',
+                reusedFrom: { wbs: WBS, runId: 'first-batch-leg' },
+            });
+            expect(readFileSync(join(dir, second.logFile), 'utf8')).toContain('(pass) integrated test');
+
+            // A standalone invocation cannot acquire another task's proof.
+            expect(gate('run', dir, { ...batch, shipMode: 'single', wbs: '2001' }).attempts).toBe(1);
+            // A source edit invalidates all earlier proofs.
+            writeFileSync(join(dir, 'src/app.ts'), 'export const one = 4;\n');
+            expect(gate('run', dir, { ...batch, wbs: '2002' }).attempts).toBe(1);
+            // A custom command may depend on task-specific inputs.
+            expect(gate('run', dir, { ...batch, wbs: '2003', qualityGateCmd: 'exit 0' }).attempts).toBe(1);
+        } finally {
+            setEnvVar('spurBin', previous);
+            cleanup();
+        }
+    });
+
     test('run keys the receipt by the computed tree, and an unchanged tree reuses it', () => {
         const { dir, cleanup } = gitRepo();
         const sentinel = join(dir, '.spur', 'run', 'gate-ran');

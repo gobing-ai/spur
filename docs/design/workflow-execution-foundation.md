@@ -162,6 +162,13 @@ the graph still refuses an illegal hop through that verb's own exit code.
 WBS; a caller-supplied digest no longer exists on either the action or the verb, so a corpus edit
 cannot silently invalidate a code PASS and a code edit cannot ride one.
 
+Batch-deferred standalone verification may rebind an eligible project-wide full gate to a
+different WBS on the same captured tree. The source must carry a stable pre/post-tree proof for
+the canonical preset check and matching executor/builder configuration. The receiving task gets
+its own receipt with `reusedFrom` identifying the original WBS/run, the captured gate log, and its
+own independent semantic review. Custom commands, standalone gates, failed/light receipts,
+changed inputs and transitive copies cannot supply a shared proof.
+
 A further kind would be an ADR-051 consent item.
 
 ### 3.4 Operator gates as decision points

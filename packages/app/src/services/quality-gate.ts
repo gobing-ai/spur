@@ -42,7 +42,7 @@
  * stream order, which a captured-stdout+stderr seam cannot reproduce.
  */
 import { spawnSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
     appendFileSync,
     closeSync,
@@ -310,6 +310,10 @@ export interface CheckReceipt {
     queueWaitMs?: number;
     /** Wall time of the gate command itself, excluding lock wait and probe (1127 R3). */
     gateRuntimeMs?: number;
+    /** Stable project-wide gate proof available to another batch verification leg. */
+    sharedGateKey?: string;
+    /** The original full gate behind this task-bound receipt, when reused across WBS. */
+    reusedFrom?: { wbs: string; runId: string; completedAt: string };
 }
 
 /** How an existing receipt compares to the current input digest (0939 R2/R3). */
@@ -358,6 +362,56 @@ function readReceipt(receiptPath: string): CheckReceipt | null {
     } catch {
         return null;
     }
+}
+
+const BATCH_CHECK_COMMAND = `\${spurBin:-spur} self exec check`;
+
+/** Only the standard project-wide check is shareable; arbitrary and configured commands may be task-scoped. */
+function batchGateKey(env: QualityGateEnv, builder: BuilderConfig | undefined): string | undefined {
+    if (env.shipMode !== 'batch-deferred' || env.qualityGateCmd !== BATCH_CHECK_COMMAND) return;
+    const check = resolveAction(builder, 'check');
+    if (check.source !== 'preset' || check.kind !== 'command') return;
+    return createHash('sha256')
+        .update(JSON.stringify([env.qualityGateCmd, getEnvVar('spurBin'), getEnvVar('PATH'), builder, check]))
+        .digest('hex');
+}
+
+/** Find a real, stable full gate from another WBS, never a copied or transitively reused receipt. */
+function findSharedGate(
+    runDir: string,
+    wbs: string,
+    tree: string,
+    key: string,
+): { receipt: CheckReceipt; log: string } | undefined {
+    for (const name of readdirSync(runDir).sort()) {
+        const owner = /^(\d+)-check-receipt\.json$/.exec(name)?.[1];
+        if (owner === undefined || owner === wbs) continue;
+        const path = join(runDir, name);
+        const receipt = readReceipt(path);
+        if (
+            receipt?.sharedGateKey !== key ||
+            receipt.reusedFrom !== undefined ||
+            !receiptVerdict(receipt, tree, owner, true).reuse ||
+            receipt.checks.length !== 1 ||
+            receipt.checks[0]?.cmd !== BATCH_CHECK_COMMAND ||
+            !receipt.runId ||
+            !Number.isFinite(Date.parse(receipt.completedAt))
+        )
+            continue;
+        // Use only the gate's own WBS log, never a path supplied in the source receipt.
+        const logPath = join(runDir, `${owner}-test-gate.log`);
+        try {
+            const log = readFileSync(logPath, 'utf8');
+            const marker = `\ngit-tree: ${tree}\n`;
+            const end = log.lastIndexOf(marker);
+            if (end >= 0 && readFileSync(join(runDir, `${owner}-test-gate.status`), 'utf8').trim() === 'PASS') {
+                return { receipt, log: log.slice(0, end + marker.length) };
+            }
+        } catch {
+            // An incomplete proof must run the gate again.
+        }
+    }
+    return undefined;
 }
 
 /**
@@ -422,7 +476,7 @@ function readContendedRetryDigest(markerPath: string): string {
  * (1234).
  */
 export function readReceiptStatus(receiptPath: string, currentDigest: string, wbs: string): ReceiptReadStatus {
-    return receiptVerdict(receiptPath, currentDigest, wbs, true);
+    return receiptVerdict(readReceipt(receiptPath), currentDigest, wbs, true);
 }
 
 /**
@@ -437,17 +491,16 @@ export function readReceiptStatus(receiptPath: string, currentDigest: string, wb
  * flips a reuse (0939).
  */
 export function readReceiptEvidenceStatus(receiptPath: string, currentDigest: string, wbs: string): ReceiptReadStatus {
-    return receiptVerdict(receiptPath, currentDigest, wbs, false);
+    return receiptVerdict(readReceipt(receiptPath), currentDigest, wbs, false);
 }
 
 /** The one binding rule behind both verdicts; `requireFullTier` is the only difference. */
 function receiptVerdict(
-    receiptPath: string,
+    receipt: CheckReceipt | null,
     currentDigest: string,
     wbs: string,
     requireFullTier: boolean,
 ): ReceiptReadStatus {
-    const receipt = readReceipt(receiptPath);
     if (receipt === null || receipt.schemaVersion !== RECEIPT_SCHEMA_VERSION) {
         return { reuse: false, reason: 'missing' };
     }
@@ -1552,6 +1605,7 @@ export function runQualityGate(
         ? (options.captureGitTree ?? captureGateGitTree)(abs('.'))
         : { ok: false, error: 'gate command missing' };
     const treeKey = tree.ok ? tree.tree : '';
+    const sharedKey = batchGateKey(env, options.builder);
 
     // 1016 R1 — PASS receipt reuse, next to the 0940 no-progress skip: a full-tier PASS receipt
     // bound to this tree means these exact inputs already passed the full gate, so re-entry (run
@@ -1578,6 +1632,42 @@ export function runQualityGate(
         writeFileSync(abs(findingsFile), extractFindings(readFileSync(abs(logFile), 'utf8')));
         writeFileSync(abs(statusFile), 'PASS\n');
         return { status: 'PASS', attempts: 0, logFile, findingsFile, statusFile, attemptFile };
+    }
+
+    if (
+        mode === 'run' &&
+        tree.ok &&
+        sharedKey !== undefined &&
+        !receiptFailsAtDigest(readReceipt(receiptPath), treeKey)
+    ) {
+        const shared = findSharedGate(abs(runDir), env.wbs, treeKey, sharedKey);
+        if (shared !== undefined) {
+            const source = shared.receipt;
+            const line = `check.reused — batch full-tier PASS from WBS ${source.wbs} run ${source.runId} at git tree ${treeKey}\n`;
+            writeFileSync(abs(logFile), shared.log + line);
+            process.stdout.write(line);
+            writeFileSync(abs(findingsFile), extractFindings(shared.log));
+            writeFileSync(abs(statusFile), 'PASS\n');
+            const receipt = buildReceipt({
+                wbs: env.wbs,
+                runId: receiptRunId(env),
+                tier: 'full',
+                inputDigest: treeKey,
+                checks: source.checks.map((row) => ({ ...row, durationMs: 0, logPath: logFile })),
+                completedAt: new Date().toISOString(),
+            });
+            receipt.reusedFrom = { wbs: source.wbs, runId: source.runId, completedAt: source.completedAt };
+            atomicWriteFileSync(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`);
+            return {
+                status: 'PASS',
+                attempts: 0,
+                logFile,
+                findingsFile,
+                statusFile,
+                attemptFile,
+                receiptFile: rel('-check-receipt.json'),
+            };
+        }
     }
 
     // 0940 R2 — no-progress skip, before the probe: a full-tier FAIL receipt at the current
@@ -1794,6 +1884,10 @@ export function runQualityGate(
                 queueWaitMs,
                 gateRuntimeMs,
             });
+            if (status === 'PASS' && sharedKey !== undefined) {
+                const after = (options.captureGitTree ?? captureGateGitTree)(abs('.'));
+                if (after.ok && after.tree === tree.tree) receipt.sharedGateKey = sharedKey;
+            }
             writeFileSync(abs(receiptFile), `${JSON.stringify(receipt, null, 2)}\n`);
         } else {
             appendFileSync(abs(logFile), `check-receipt: not written — git tree capture failed (${tree.error})\n`);
