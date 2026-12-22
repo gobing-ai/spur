@@ -88,6 +88,12 @@ const HEAVY_SOURCE = source(allocate(HEAVY_ELEMENTS));
 const WRONG_SOURCE = source(noAllocation, 'total + 1');
 /** A module that cannot even load: a crash is a failure, never an improvement. */
 const CRASH_SOURCE = "throw new Error('fixture crash');\n";
+/** Allocates only in the first sample's process: identical real peaks would make a noise test pass or fail by luck. */
+const NOISY_SOURCE = `import { existsSync, writeFileSync } from 'node:fs';
+const marker = new URL('./noisy.marker', import.meta.url);
+const elements = existsSync(marker) ? 1001 : ${HIGH_CONTROL_ELEMENTS};
+writeFileSync(marker, '');
+${source(allocate(HIGH_CONTROL_ELEMENTS).replace(String(HIGH_CONTROL_ELEMENTS), 'elements'))}`;
 const CONTROL_LOW_SOURCE = source(noAllocation);
 const CONTROL_HIGH_SOURCE = source(allocate(HIGH_CONTROL_ELEMENTS));
 const CONTROL_WRONG_SOURCE = source(noAllocation, 'total - 1');
@@ -453,7 +459,8 @@ describe('code-peak-rss profile (task 1535)', () => {
     test('refuses a noisy measurement instead of reporting a stable gain', async () => {
         const project = createProject('noisy');
         try {
-            const result = runAdapter(project, fixtureBindings({ maxRelativeSpread: 0.000001 }), TUNING_CASES);
+            writeFile(project.root, 'src/noisy.mjs', NOISY_SOURCE);
+            const result = runAdapter(project, fixtureBindings({ targetPath: 'src/noisy.mjs' }), TUNING_CASES);
             expect(result.exitCode).toBe(1);
             expect(result.envelope.error).toBe('unavailable-measurement');
             expect(result.envelope.reason).toBe('relative-spread-exceeded');
