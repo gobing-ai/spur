@@ -110,17 +110,17 @@ Components are controlled and side-effect free; URL synchronization stays in the
 (built-ins keep their `useSearchParams` wiring). Props are the public contract; class names and DOM
 structure are not.
 
+**Manifest.** `board-runtime.json` `imports` gains the specifier; `manifestVersion`,
+`catalogVersion` and `contributionApiVersion` stay `1` (additive). The manifest records a
+`uiKitVersion` (semver of the kit's prop contract). Breaking a prop is a major `uiKitVersion` bump;
+removing the specifier is a contribution API change and out of scope.
+
 **Kit 2.0.0 (breaking).** The wrapper class maps carry only classes daisyUI ships. Removed:
 `Card` `bordered`, `primary`, `secondary`, `accent`, `neutral`, `imagefull`, `compact`, `normal`
 (`side` remains); `Input`, `Select`, `Textarea` `bordered`; and the whole `variant` prop of `Join`
 and `Modal`. Delete the prop at the call site — no replacement class is added. A module already
 built against 1.x keeps rendering, because an unknown variant adds no class; only its typecheck
 against the new declarations fails.
-
-**Manifest.** `board-runtime.json` `imports` gains the specifier; `manifestVersion`,
-`catalogVersion` and `contributionApiVersion` stay `1` (additive). The manifest records a
-`uiKitVersion` (semver of the kit's prop contract). Breaking a prop is a major `uiKitVersion` bump;
-removing the specifier is a contribution API change and out of scope.
 
 **Failure.** A module importing the specifier on a Board whose manifest lacks it fails module
 import; the existing module error boundary shows a diagnostic on that route naming the unresolved
