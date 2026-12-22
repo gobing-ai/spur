@@ -86,6 +86,10 @@ declared `expectFile` (`.spur/run/<runId>-refactor-findings.candidate.json`). Pe
 3. Write the bare findings array to the declared `expectFile`. Findings enter with `status: open`;
    `evidence` is `{file,line}` inside the frozen scope; `verify` is descriptive metadata only —
    never execute it. `cutting`/`breaking` is never below P2 and never `fix_eligibility: auto`.
+   For simplification intent, apply the [code-simplification technique](../code-simplification/SKILL.md)
+   to each proposal: any cutting or breaking finding has `fix_eligibility: suggest`, and
+   over-engineering removal or cross-file consolidation has `fix_eligibility: confirm` even when
+   preserving. Use the existing workflow approval and rollback for eligible preserving changes.
 4. Never edit the live tree, never merge/rank/validate/gate/apply on model authority, never dispatch
    another workflow or lens recursively, and never claim host receipts or statuses. The host
    validator is the only authority for schema/anchor/scope/staleness/merge/eligibility and owns all

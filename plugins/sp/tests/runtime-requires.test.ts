@@ -223,11 +223,12 @@ describe('runtime-requires (task 1291 / feature I14 R1, R2)', () => {
         // G68/1566: dev-gtd repurposed from gh push wrapper to spur GTD sweep controller.
         // D68 1644: dev-fixall now requires cli:spur,local-fs and quality-gate-remediation adds one.
         // 1671: code-testing and dev-unit use the project SDLC action bindings.
+        // 1679: dev-simplify dispatches the workflow-backed code-refactoring skill.
         expect(groups).toEqual({
-            'cli:spur,local-fs': 73,
+            'cli:spur,local-fs': 74,
             // D69 1648: fixgha also dispatches spur; ci-repair is scratch-only.
             'cli:gh,cli:spur,local-fs': 4,
-            'local-fs': 12,
+            'local-fs': 11,
         });
     });
 

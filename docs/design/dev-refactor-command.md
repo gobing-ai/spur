@@ -33,6 +33,14 @@ generic. There is no safe "refactor this path and keep every feature" entry poin
 
 **Thin command → `refactor-pipeline.yaml` → semantic work items supplied by `sp:code-refactoring` and the four lens skills (D97).** The workflow owns everything deterministic (frozen scope/focus, one trusted baseline check, finding validation/merge/ranking, objective and taste gates, sealed approval, guarded apply, independent trusted check, verified own-hunk rollback and report). The coordinator supplies only the semantic `analyze` and `prepare-patch` work items, and each lens keeps its principles and native output with a short `## Spur contract`. Rejected: logic in the command body (breaks ADR-032 / `validate-commands.ts`); prose-only gating (D97 pre-migration baseline); extending `sp:code-improvement` (review-only inside `dev-review`; `super-reviewer` never edits).
 
+The `dev-simplify` command reuses this workflow for initialized projects with a trusted check.
+It maps recent scope to the default changed paths, all scope to the repository root, and an explicit
+path to the same frozen path selector. Simplification supplies a behavior-preserving intent and
+`fixPolicy=all`. The semantic coordinator keeps cutting/breaking proposals as suggestions and
+requires taste confirmation for removal of speculative abstractions or cross-file consolidation.
+The independent `code-simplification` technique remains available for focused implementation and
+standalone repositories with a trusted native check.
+
 ```text
 /sp:dev-refactor [<description>] [--scope <path>] [--focus …] [--fix …] [--check <cmd>] [--agent …] [--auto]
   └─ refactor-pipeline.yaml (host executor by default; --agent auto|name is the subprocess runner)

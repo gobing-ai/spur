@@ -146,7 +146,7 @@ removed after their one release (task 1476).
 | `dev-review-session` | Review the active coding-agent session inline — compact outcome, resolved/open issues with evidence, proposal-only improvements, and next actions; forwards to sp:session-review                                                                                  |
 | `dev-fixall`        | Fix all lint, type, and test errors systematically across the working tree                                                                                                                        |
 | `dev-fixgha`        | Persisted CI diagnosis and repair — frozen run scope, trusted local gate, guarded commit/push and SHA-bound verification; optional context/filter argument                                        |
-| `dev-simplify`      | Simplify recently-changed code for clarity without changing behavior — incremental, test-after-each, revert on regression                                                                         |
+| `dev-simplify`      | Simplify code for clarity with strict behavior preservation — reuse the verified refactoring workflow when a trusted project gate is available |
 | `dev-refactor`      | Workflow-owned lens-routed refactoring with a preservation contract — `refactor-pipeline.yaml` owns validation, gates, sealed approval, guarded apply/check/rollback and report; `sp:code-refactoring` supplies semantic lens and scoped patch-proposal work items |
 | `dev-arch`          | Survey a codebase (or module tree) for shallow modules and deepening opportunities — emit a ranked MARKDOWN candidate report that feeds the planning half; never auto-refactors                   |
 | `dev-reverse`       | Reverse-engineer a codebase — analyze unfamiliar repos, generate HLD/architecture docs, audit quality/security, and produce onboarding documentation                                              |
@@ -737,8 +737,8 @@ The declared set intentionally equals the union of direct invocations and the tr
 of every dispatch target, so the set stays self-maintaining:
 `plugins/sp/tests/runtime-requires.test.ts` derives the expected set from each entity body,
 compares it to the annotation (missing tokens fail on undeclared use, direct or inherited; extra
-stale tokens fail too), and pins the group snapshot: 73 entities
-`[cli:spur, local-fs]`, 4 `[cli:gh, cli:spur, local-fs]`, 12 `[local-fs]`.
+stale tokens fail too), and pins the group snapshot: 74 entities
+`[cli:spur, local-fs]`, 4 `[cli:gh, cli:spur, local-fs]`, 11 `[local-fs]`.
 Consumers (e.g. `superskill skill validate`) read the same line, declaring what a skill needs
 before it runs instead of discovering it at invocation time.
 

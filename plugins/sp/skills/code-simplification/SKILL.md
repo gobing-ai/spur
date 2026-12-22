@@ -31,6 +31,11 @@ This is a **technique** skill: it guides edits to source, it does not write task
 simplification lands inside a task, the `## Solution` change-map and status transitions stay with the
 spine and `sp:code-implementation` — this skill owns *how to simplify well*.
 
+The standalone `dev-simplify` command reuses the preservation workflow when a trusted project gate
+is available. When that workflow requests analysis or a patch proposal, apply this technique to the
+scoped artifact without editing the live tree or launching another workflow. Its host owns apply,
+verification, and rollback.
+
 ## When to use
 
 - A feature works and tests pass, but the implementation reads heavier than it needs to.
