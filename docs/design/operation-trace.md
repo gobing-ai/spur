@@ -30,43 +30,46 @@ views read it, so they cannot disagree.
 
 | Field | Source | When absent |
 | --- | --- | --- |
-| `operationId`, `op`, `target`, `origin`, `caller`, `parentOperationId` | `runs.metadata_json.$.operation`, else `inbox_messages.op` and message id | `null` |
+| `operationId`, `op`, `target`, `origin`, `caller`, `parentOperationId` | `runs.metadata_json.$.operation`, else `inbox_messages.op` with the message id as `operationId`; never the `op` payload | `null` |
 | `workflow`, `stage` | `runs.workflow_name`, `action_runs.node` | `null` |
 | `executor` | action result `surface`, `agent`, `memberId` | `null` |
-| `messageId` | action result, else `coordination_runs.message_ids_json` | `null`; always `null` for host work |
-| `turn` | `coordination_runs.status`, else the action or run status | `not-recorded` |
+| `message` (`id`, `threadId`, `createdAt`) | action result, else `coordination_runs.message_ids_json` | `null`; always `null` for host work |
+| `turn` | `coordination_runs.status`, else the action or run status, mapped below | `not-recorded` |
 | `work`, `workDetail` | §3 | `not-recorded` |
 | `cause` | §4 | `null` |
 | `startedAt`, `durationMs` | action duration, else coordination timestamps | `null` |
 | `evidence` | run id, log path, session ids, artifact names | empty list |
 
-`turn` is `running`, `input-required`, `completed`, `failed`, `cancelled` or `not-recorded`. An
+`turn` maps `exited`, `completed`, `done` → `completed`; `errored`, `failed`, `interrupted` → `failed`;
+`running`, `pending` → `running`; `paused` → `input-required`; `cancelled` → `cancelled`; anything else →
+`not-recorded`. An
 absent value stays absent in the response; the UI labels it "not recorded". Nothing derives success
 from a missing value.
 
 One operation is one `operationId`. A run without one is shown as a run with no operation, not given
-a synthetic id.
+a synthetic id. A run that shares or descends from an operation id already in the tree joins it under the
+earliest run with that id, because a pipeline started by an agent turn has no stored parent run.
 
 ## 3. Work
 
 - `task.*` and `feature.*`: `evaluateSpurOpDone`, the evaluator A2A already uses. Result `done` or
   `not-done`, with its detail as the unmet condition.
 - `stage.run`: the parent stage's action result, because a stage has no corpus condition.
-- Any other or unknown operation: `not-recorded`.
+- Any other or unknown operation, or an evaluation that throws: `not-recorded`.
 
 The corpus condition is evaluated when read, so the UI labels it "Work (now)". A turn still running
 shows its work as `not-done`, never as failed. One response evaluates each target once.
 
 ## 4. Failure cause
 
-`executeFleetWorkItem` replaces the member's error with "Fleet work-item contract failed; inspect
-member run …" and drops `stderrTail` (`fleet-work-item.ts:524`). The projected result gains one
-field, `cause`: the member error followed by its stderr tail, through `redactAndBound`, at most
-2,000 characters. The existing error text, outcome and exit handling do not change.
+The parent's stored error only says "Fleet work-item contract failed; inspect member run …". A supervised
+member run keeps the real one in its own failed `action_runs` row: `error` and a redacted `stderrTail`.
+The cause is read, not stored again, so older failures have one too and no write path changes.
 
-Read order: the stored `cause`; then the stderr lines of the member's run record through the existing
-confined, redacted `inspectRunRecord`; then `null`. The second step gives runs recorded before this
-change a cause when their log still exists. The member run id is always linked.
+Read order: the failed action of the member run, or of the step itself when it has no member run
+(`stderrTail`, else `error`); then the stderr lines of the member's run record through the existing
+confined, redacted `inspectRunRecord`; then `null`. The generic text is never returned as a cause. The value
+is redacted again and limited to 2,000 characters, keeping both ends. The member run is always linked.
 
 ## 5. API
 
@@ -74,7 +77,7 @@ Both changes add fields to existing responses.
 
 | Route | Addition |
 | --- | --- |
-| `GET /api/observability/agent-trace/:runId` | Per node: the §2 fields. Stage steps are nested by `parentRunId` |
+| `GET /api/observability/agent-trace/:runId` | Per node: `steps`, one per `agent.run` or failed action, each with the §2 fields and `childRunIds` |
 | `GET /api/observability/a2a?operations=1` | `operations: { rows, truncated }`, newest first, at most 100, half-open window on start time |
 
 `operations=1` keeps the Summary tab, which reads the same route, free of the per-row corpus reads.
@@ -90,10 +93,11 @@ never returned.
   links to the member run and, when present, the message.
 - **Operations list.** A table in the Observability A2A tab: operation, target, executor, turn, work,
   duration, parent run. A row's operation is a link that opens Trace at its run. Loading, empty, error
-  and truncated states are separate. Below 640 px it stacks like the other Observability tables.
+  and truncated states are separate. It has its own request, so its failure leaves the totals visible, and
+  it shows even when there were no transport requests. At 639 px and below it stacks like System Events.
 - **Message link.** Trace links to the A2A sequence with the existing `a2a.threadId` and `a2a.since`
   filters plus one new `a2a.messageId`, which focuses and opens that message. The sequence already
-  links a message to Trace through `traceLink`; it gains the operation name. An unknown message id
+  links a message to Trace through `traceLink`; its receipt gains an optional `op` name and target. An unknown message id
   shows "message not found", not an empty view.
 
 ## 7. Acceptance proof

@@ -342,3 +342,27 @@ difference. The live GTD run (R12) is separate, because it needs the real fleet.
   remote A2A peer, receives none and keeps only its message ID.
 - **No key on CLI, REST or MCP:** a repeated call there starts a new operation. Existing claims
   prevent two writers on one task.
+
+### 6.7 Remaining duplication (G86)
+
+Checked against the code on 2026-12-22, after the two pilots were chosen. Only shown duplication migrates.
+
+| Operation | Finding | Action |
+| --- | --- | --- |
+| `feature.transition` | Two enforcers of one graph: in-process on the server, lifecycle adapter on the CLI. Server sync uses neither | Migrate |
+| Task claim (`todo → wip`) | The CLI applies the `wip` check; the server does not. Of its three wirings, one claims and two only check claims | One server wiring |
+| `task record --transition` | CLI only. It checks the claim token and requires PASS for `done` | Keep |
+| Task and feature create | Every surface calls the same service. Only the CLI starts ready preparation, by design | Keep |
+| `plan`, `decompose`, `brainstorm` | One caller each (Board) | Keep |
+
+`feature.transition` is a direct row for `cli`, `rest` and `mcp`. Its handler receives one enforcer:
+
+- **CLI:** the lifecycle adapter already inside the write service, which also runs verification on
+  entering `verifying`. The handler only requires that it exists and commits once; calling it directly
+  would run verification twice.
+- **Server:** the in-process guard, which refuses `verifying` and names the CLI command (ADR-021).
+
+An unresolved graph is a refusal on both. Every feature sync hop uses the handler, so a REST or MCP
+sync can no longer write `verifying`. Server sync validates receipts with the same run port as the
+server transition. A claim stays outside the catalog: it is one guarded
+`task.transition` hop with a lease, and it is refused when the readiness check is unavailable.
