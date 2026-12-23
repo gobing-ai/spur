@@ -12,7 +12,7 @@ tags: [contract, rules, security, plugin]
 
 ## 1. Issue and scope
 
-**Status:** implemented (feature C5; the Spur-side change-set rule, preset and gather blocks in §3.1–3.5 shipped by task 1693; engine reporting §3.6–3.7 is tracked separately by tasks 1694–1695).
+**Status:** implemented (feature C5; the Spur-side change-set rule, preset and gather blocks in §3.1–3.5 shipped by task 1693; uppercase and mixed-case credential keys added by C6, task 1696; engine reporting §3.6–3.7 is tracked separately by tasks 1694–1695).
 
 - `/sp:dev-gitmsg` detects secrets with a `SECRET_RE` shell pattern, and `/sp:dev-changelog` copies it
   by hand. Secret policy therefore lives outside the rule engine that owns it elsewhere.
@@ -20,7 +20,7 @@ tags: [contract, rules, security, plugin]
   report, so a secrets rule can pass content it never read.
 
 Out of scope: redaction code (`scrubSecrets` and similar), `spur builder pr-check` hygiene patterns,
-new public verbs or flags, and widening what the patterns match (feature C6).
+and new public verbs or flags.
 
 ## 2. Context and constraints
 
@@ -52,6 +52,8 @@ config:
       pattern: 'BEGIN [A-Z ]*PRIVATE KEY'
     - name: assigned-credential
       pattern: '(password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)["'']?\s*[:=]\s*["''][^"''\s]{12,}'
+    - name: assigned-credential-any-case
+      pattern: '(?i)(password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)["'']?\s*[:=]\s*["''](?!(?:[a-z]+|\d{1,4})(?:[-_.](?:[a-z]+|\d{1,4}))+["''])[^"''\s]{12,}'
   scope:
     exclude: [".spur/"]     # the run's own scratch database
 ```
@@ -178,5 +180,12 @@ output recorded in the owning tasks.
   repository like any other rule.
 - **No ADR.** This restores existing ownership (rules own constraint policy) and completes a specified
   diagnostic; it sets no new cross-module boundary (constitution §6.1).
-- **Uppercase credential keys** such as `PASSWORD="…"` stay unmatched. C6 calibrates them; a fully
-  case-insensitive pattern would raise stops from 4 to 8 per 300 commits.
+- **Uppercase credential keys:** `assigned-credential-any-case` (C6, task 1696) reports quoted values
+  of 12 or more characters under `password`, `passwd`, `secret`, `api[_-]?key`, `access[_-]?token` and
+  `auth[_-]?token` in any case, while skipping values made only of words or up to four-digit numbers
+  joined by `-`, `_` or `.` (such as `API_KEY: "test-key-not-real"`). `assigned-credential` stays
+  unchanged, so lowercase-key passphrases (word-only quoted values) are still reported; the
+  exclusion applies only to the new pattern. Known limits: word-only passphrases under uppercase or
+  mixed-case keys and unquoted values stay unmatched. Stops over the last 2000 non-merge commits: 17
+  before and 17 after (measured 2026-12-23; a fully case-insensitive pattern was rejected at 32 stops
+  over 2000 commits).

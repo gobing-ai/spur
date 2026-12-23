@@ -123,6 +123,11 @@ const tokenPrefix = ['gh', 'p_'].join('');
 const providerToken = (): string => `${tokenPrefix}${'a'.repeat(36)}`;
 const privateKeyLine = (): string => ['BEGIN', 'RSA', 'PRIVATE', 'KEY'].join(' ');
 const assignedCredentialLine = (): string => `${['pass', 'word'].join('')}="${'q'.repeat(12)}"`;
+const randomValue = (): string => ['a7', 'c2', 'e9', 'g4', 'i1', 'k5'].join('');
+const wordPassphrase = (): string =>
+    `${['pass', 'word'].join('')}="${['correct', 'horse', 'battery', 'staple'].join('-')}"`;
+const placeholderValue = (): string => `${['API', 'KEY'].join('_')}: "${['test', 'key', 'not', 'real'].join('-')}"`;
+const shortValue = (): string => `${['SEC', 'RET'].join('')}="${'short'}"`;
 
 test('the change-set-secrets preset owns the rule and standing presets exclude it', () => {
     const cwd = initRepo('spur-changeset-rule-');
@@ -201,6 +206,53 @@ test('gitmsg detects each ported secret pattern in an added line without printin
         expect(output.stdout, fixture.name).toContain('secret.txt: [redacted]');
         expect(output.stdout, fixture.name).not.toContain(fixture.secret);
         expect(output.stderr, fixture.name).not.toContain(fixture.secret);
+    }
+});
+
+test('gitmsg reports secrets under uppercase and mixed-case credential keys', () => {
+    const cases = [
+        { name: 'uppercase key', line: `${['PASS', 'WORD'].join('')}="${randomValue()}"` },
+        { name: 'mixed-case key', line: `${['api', 'Key'].join('')}: "${randomValue()}"` },
+    ];
+    for (const fixture of cases) {
+        const cwd = initRepo('spur-gitmsg-anycase-');
+        writeFileSync(join(cwd, 'secret.txt'), `${fixture.line}\n`);
+        gitMust(cwd, 'add', 'secret.txt');
+        const output = runCapture(requireBlock(), cwd);
+        expect(output.exitCode, fixture.name).not.toBe(0);
+        expect(output.stdout, fixture.name).toContain('STOP');
+        expect(output.stdout, fixture.name).toContain('secret.txt: [redacted]');
+        expect(output.stdout, fixture.name).not.toContain(fixture.line);
+        expect(output.stderr, fixture.name).not.toContain(fixture.line);
+    }
+});
+
+test('gitmsg reports a lowercase-key word-separated passphrase', () => {
+    const cwd = initRepo('spur-gitmsg-passphrase-');
+    const line = wordPassphrase();
+    writeFileSync(join(cwd, 'secret.txt'), `${line}\n`);
+    gitMust(cwd, 'add', 'secret.txt');
+    const output = runCapture(requireBlock(), cwd);
+    expect(output.exitCode).not.toBe(0);
+    expect(output.stdout).toContain('STOP');
+    expect(output.stdout).toContain('secret.txt: [redacted]');
+    expect(output.stdout).not.toContain(line);
+    expect(output.stderr).not.toContain(line);
+});
+
+test('gitmsg does not stop on word-only placeholders or short values under uppercase keys', () => {
+    const cases = [
+        { name: 'word-only placeholder', line: placeholderValue() },
+        { name: 'short value', line: shortValue() },
+    ];
+    for (const fixture of cases) {
+        const cwd = initRepo('spur-gitmsg-anycase-clean-');
+        writeFileSync(join(cwd, 'safe.txt'), `${fixture.line}\n`);
+        gitMust(cwd, 'add', 'safe.txt');
+        const output = runCapture(requireBlock(), cwd);
+        expect(output.exitCode, fixture.name).toBe(0);
+        expect(output.stdout, fixture.name).not.toContain('STOP');
+        expect(output.stdout, fixture.name).toContain(fixture.line);
     }
 });
 
