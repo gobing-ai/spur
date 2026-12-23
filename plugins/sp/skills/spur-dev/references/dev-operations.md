@@ -740,7 +740,7 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
        [ "$COMMIT" = 1 ] && { echo "STOP index empty ($t tracked, $u untracked changed) — re-run with --all"; exit 1; }
        echo "NOTE index empty — reading the whole tree instead"; ALL=1
      fi
-     tmp=$(mktemp -d) || exit 1
+     tmp=$(mktemp -d "${TMPDIR:-/tmp}/spur.XXXXXX") || exit 1
      capture="$tmp/diff"; snapshot_index="$tmp/index"
      trap 'find "$tmp" -depth -delete' EXIT
      repo_objects=$(cd "$(git rev-parse --git-path objects)" && pwd -P) || exit 1

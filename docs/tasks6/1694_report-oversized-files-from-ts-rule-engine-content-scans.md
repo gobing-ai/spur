@@ -4,7 +4,7 @@ name: Report oversized files from ts-rule-engine content scans
 status: todo
 template: feature-impl
 created_at: 2026-12-23T06:05:37.522Z
-updated_at: "2026-12-23T06:06:02.234Z"
+updated_at: "2026-12-23T06:35:15.962Z"
 feature_id: C5
 priority: P1
 tags:
@@ -21,7 +21,7 @@ estimate_hours: 4
 
 `scanFiles` in `@gobing-ai/ts-rule-engine` skips any file over 2,000,000 bytes with a bare `continue`. A `secrets-scanner` rule therefore passes on content it never read: a token after 1.15 MB is found, the same token in a 3.15 MB file gives no finding and exit 0. ts-libs task 0060 R15 asked for "skip + diagnostic"; only the skip shipped, and `file-discovery.test.ts` asserts the silence.
 
-**The code is in the sibling repository `/Users/robin/xprojects/ts-libs`, package `packages/rule-engine`.** Follow that repository's `AGENTS.md` and gate. No Spur file changes here. The release is cut by the operator; "Adopt the reporting rule engine and exclude oversized generated files" needs it.
+**The code is in the sibling repository `/Users/robin/xprojects/ts-libs`, package `packages/rule-engine`.** Follow that repository's `AGENTS.md` and gate. Run this task from a session in ts-libs, not with `/sp:dev-run` from spur-new: the pipeline gate checks the repository it runs in, so it would not test this change. No Spur file changes here. The release is cut by the operator; "Adopt the reporting rule engine and exclude oversized generated files" needs it.
 
 Covers feature scenarios R9 and R10. Contract: `docs/design/change-set-secret-scan.md`. See §3.6.
 
