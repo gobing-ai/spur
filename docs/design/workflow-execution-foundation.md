@@ -337,6 +337,9 @@ recheck probe). Release runs in a `finally`, so failure and throw release too; a
 leaves a dead-pid claim the next gate reclaims. An unclaimed non-empty directory is reported, never
 destroyed.
 
+A canonical test-run ownership refusal is transient contention. After the owning run finishes,
+the existing once-per-tree contention retry admits a recheck on unchanged inputs.
+
 **Worktree owner.** For `task-pipeline` in a Git worktree, the engine claims the canonical
 worktree path in `project_claims` under slot `worktree`, held by its run id. Execution heartbeats
 the fenced claim; host pauses retain it until that run continues or is cancelled. A competing

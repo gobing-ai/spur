@@ -1690,20 +1690,25 @@ export function runQualityGate(
         mode === 'recheck' &&
         receiptFailsAtDigest(readReceipt(abs(rel('-check-receipt.json'))), treeKey);
     // 1198 R1/R2 — contended retry: a receipt FAIL at the current tree whose prior gate log is
-    // timeout-shaped is host contention, not a deterministic defect, so the recheck re-runs the
+    // timeout-shaped or refused by an active canonical test run is host contention, so the recheck re-runs the
     // chain once per tree instead of taking the sticky no-progress skip. The used tree is
     // recorded in `.spur/run/<wbs>-contended-retry` (one line) so a second recheck at that tree
     // skips exactly as today. `gateRc` stays 0, so the normal probe → full path runs: a green chain
     // earns PASS through the existing path and a red one writes FAIL there — no verdict is minted.
+    const canonicalRunRefused =
+        /^run-tests: refused — canonical run [0-9a-f]+ \(pid \d+, started [^)]+\) is already running in this workspace;/m.test(
+            priorLog,
+        );
     const retryContended =
         receiptFailsNow &&
-        isTimeoutShapedLog(priorLog) &&
+        (isTimeoutShapedLog(priorLog) || canonicalRunRefused) &&
         readContendedRetryDigest(abs(rel('-contended-retry'))) !== treeKey;
     const noProgressSkip = receiptFailsNow && !retryContended;
     if (retryContended) {
         writeFileSync(abs(rel('-contended-retry')), `${treeKey}\n`);
         const fails = countTimeoutShapedFailures(priorLog).fails;
-        const line = `check.retry-contended — ${fails} timeout-shaped failure(s) at git tree ${treeKey}; retry 1/1\n`;
+        const reason = canonicalRunRefused ? 'canonical test run was occupied' : `${fails} timeout-shaped failure(s)`;
+        const line = `check.retry-contended — ${reason} at git tree ${treeKey}; retry 1/1\n`;
         process.stdout.write(line); // tee: stdout and the log
         appendFileSync(abs(logFile), line);
     } else if (noProgressSkip) {

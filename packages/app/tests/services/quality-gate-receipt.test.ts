@@ -914,14 +914,17 @@ describe('recheck no-progress skip (0940 R2)', () => {
 
     // 1198 R3 (AC3): a green retry earns PASS through the normal chain — the recovery never
     // fabricates a verdict; it only lets a contended FAIL be re-run once.
-    test('AC3/R3: a green retry writes PASS status and receipt and names check.retry-contended', () => {
+    test.each([
+        ['test timeout', '(fail) suite > times out [60000ms]\n^ this test timed out after 60000ms.\n'],
+        [
+            'canonical run refusal',
+            'run-tests: refused — canonical run 4c1ec76e (pid 52694, started 2026-12-23T04:45:50.490Z) is already running in this workspace; wait for it to finish or set SPUR_FORCE_CANONICAL_RUN=1 to supersede it\n',
+        ],
+    ])('AC3/R3: a green retry after %s writes PASS status and receipt', (_kind, priorLog) => {
         const dir = mkdtempSync(join(tmpdir(), 'spur-1198-green-'));
         try {
             writeReceipt(dir, receipt({ status: 'FAIL' }));
-            writeFileSync(
-                join(dir, '.spur/run/0939-test-gate.log'),
-                ['(fail) suite > times out [60000ms]', '^ this test timed out after 60000ms.', ''].join('\n'),
-            );
+            writeFileSync(join(dir, '.spur/run/0939-test-gate.log'), priorLog);
             const { out, value } = captureStdout(() =>
                 runQualityGate(
                     'recheck',

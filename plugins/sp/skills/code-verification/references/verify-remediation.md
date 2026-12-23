@@ -33,6 +33,9 @@ to the owning gate/recheck hop; do not launch a duplicate full gate or overrule 
 
 **Diagnose, repair, recheck.** Apply the [fixall procedure](../../spur-dev/references/dev-operations.md#10-fixall)
 and the [targeted-test-first loop](../../spur-dev/references/cross-cutting.md#targeted-test-first-verification-loop).
+If the canonical test runner refuses admission because another run is active, wait for the named
+process to finish before returning the repair receipt. The unchanged tree is eligible for one
+contention recheck. Preserve the active run and avoid source edits made solely to invalidate receipts.
 Read the complete failure log, exit code, coverage table/certification and all failing checks before
 retrying, including the case where every test passes but coverage fails. Batch discovered fixes,
 run their narrow checks, then run the required gate against the repaired tree. If it discovers a
