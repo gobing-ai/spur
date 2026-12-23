@@ -19,13 +19,13 @@ Feature **E8** introduces a dedicated `History` module in the Spur Board (`apps/
 
 ## 1. Prototype Reference Assets
 
-The UI prototype has been fully implemented, styled, and verified using `open-design`. All source prototype assets are committed directly in the repository for offline, self-contained reference by coding agents:
+The UI prototype has been fully implemented, styled, and verified using `open-design`. The prototype assets were local-only (`/docs/design/prototypes/` is gitignored) and are not in the repository; the shipped module in `apps/web/src/modules/history/` is the reference. The original files were:
 
-- **HTML Skeleton & Markup:** [`docs/design/prototypes/history-module/spur-board-history.html`](prototypes/history-module/spur-board-history.html)
-- **Theme & Stylesheet:** [`docs/design/prototypes/history-module/history.css`](prototypes/history-module/history.css)
-- **App Controller & UI Interactions:** [`docs/design/prototypes/history-module/history-app.js`](prototypes/history-module/history-app.js)
-- **Dual-Axis & SVG Chart Engines:** [`docs/design/prototypes/history-module/history-charts.js`](prototypes/history-module/history-charts.js)
-- **Dataset Generators & Schema Models:** [`docs/design/prototypes/history-module/history-data.js`](prototypes/history-module/history-data.js)
+- **HTML Skeleton & Markup:** `docs/design/prototypes/history-module/spur-board-history.html`
+- **Theme & Stylesheet:** `docs/design/prototypes/history-module/history.css`
+- **App Controller & UI Interactions:** `docs/design/prototypes/history-module/history-app.js`
+- **Dual-Axis & SVG Chart Engines:** `docs/design/prototypes/history-module/history-charts.js`
+- **Dataset Generators & Schema Models:** `docs/design/prototypes/history-module/history-data.js`
 
 ---
 
@@ -211,7 +211,7 @@ tasks and the doc agree:
 
 | Task | Title | Surfaces | Implementation Reference |
 | :--- | :--- | :--- | :--- |
-| **0626** | Pure UI Implementation | `apps/web/src/modules/history/` | [`prototypes/history-module/`](prototypes/history-module/) |
+| **0626** | Pure UI Implementation | `apps/web/src/modules/history/` | `prototypes/history-module/` |
 | **0627** | oRPC Contracts & Mock Router | `packages/contracts/src/history.ts`, `apps/server/src/modules/history/` | Section 4 & `history-data.js` |
 | **0628** | Live DB Access & Query Layer | `packages/domain/src/analytics/forensic-query.ts`, `packages/app/src/services/history-board-service.ts` | Extend the existing analytics queries; indexes via `migrations.ts` + `drizzle/` |
 | **0629** | Analytics Pre-Computation | `packages/app/src/services/history-analysis-service.ts`, `packages/domain/src/analytics/history-board-rollup.ts`, `drizzle/0021_spur_cli_history_board_rollups.sql` | `HistoryService.analyze()` refresh; no CLI surface change |

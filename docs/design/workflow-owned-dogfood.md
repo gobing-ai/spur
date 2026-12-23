@@ -1,9 +1,9 @@
 ---
 kind: design
 title: Workflow-owned dogfood execution, mutation admission and evidence publication
-status: proposed
+status: implemented
 created_at: 2026-12-20
-updated_at: 2026-12-20
+updated_at: 2026-12-23
 related: [H41, D67, D65, D66]
 tags: [contract, workflow, dogfood]
 ---
@@ -20,9 +20,9 @@ The agent derives steps, manages retry and ledger state, mirrors reports, and is
 | Deterministic service only | Good for isolated operations; lacks full durable execution and recovery. |
 | Dedicated workflow with shared operations (selected) | Explicit states and guards, existing executor and receipts; additional integration cost. |
 
-This design applies ADR-140 and ADR-115. No new engine or new public CLI verb is assumed. D67 is a prerequisite for shared operation decisions; do not duplicate its in-progress implementation.
+This design applies ADR-140 and ADR-115. No new engine or new public CLI verb is assumed. Shared operation decisions come from D67 (done).
 
-## 2. Current evidence
+## 2. Evidence before H41
 
 - `plugins/sp/skills/dogfood-testing/SKILL.md:97`
 - `plugins/sp/skills/dogfood-testing/SKILL.md:152`
@@ -30,7 +30,7 @@ This design applies ADR-140 and ADR-115. No new engine or new public CLI verb is
 - `apps/cli/src/commands/agent/dogfood.ts:28`
 - `packages/app/src/services/dogfood/report.ts:223`
 
-## 3. Proposed lifecycle and ownership
+## 3. Lifecycle and ownership
 
 Keep the driver/testee authority boundary and execute the actual user-facing testee. Use a persisted dogfood-pipeline.yaml with dynamic step cursor and bounded per-step retry. Plan/derive semantic steps in one work item, freeze actual invocation/args and gate classification; testee execution/repair may be model work where necessary. The workflow driver uses the host executor exclusively. Its host work item pauses and returns control before running an actual testee as an independent top-level invocation, then resumes on an identity-pinned receipt. The nested-run guard in apps/cli/src/commands/workflow/run.ts:61-69 rejects descendant workflow launches. Testee --agent selects the testee executor only; omit it when unspecified or unsupported. No nested workflow run or automatic dispatch recursion; support existing safe step-split/observe semantics. Keep raw output/exit status, write run-scoped ledger after each step attempt, guard workspace drift, freeze tracked mirror during proof windows, stage and certify final report content before per-file atomic replacement, then record a terminal receipt only after both live and tracked report paths read back with matching digests; incomplete publication remains resumable. A complete report can contain unresolved testee failures. Preserve default 2, explicit retry for mutating/pipeline testees, --max-retry 0 driver-only and every current flag. Broaden command-aware mutation classification for verified omitted modes and aliases (dev-unit, dev-simplify, dev-debug, dev-gtd, dev-run, dev-verify, dev-feature-change --apply, dev-gitmsg --commit and dev-pr-review fix). Baseline confirms actual flag-dependent behavior; unknown shell operations require acknowledgement when mutation cannot be ruled out. Preserve task 1655 and legacy gate diagnostics; classify heavyweight advisories independently. Optimize by reusing actual gate/trace evidence and not driving implement-heavy testees repeatedly.
 

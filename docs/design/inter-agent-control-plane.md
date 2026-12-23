@@ -241,7 +241,7 @@ Board SSE (roadmap S6/W6) is **not** a prerequisite. CLI wait may poll the ledge
 ## 10. Files likely to change (implementers)
 
 - `packages/app/src/services/agent-service.ts` — mint/retain occupant; emit invoke events with pin
-- `packages/app/src/services/agent-coordination-service.ts` — send-wait snapshot; do not add a third store
+- `packages/app/src/services/inbox-service.ts` — message ledger (the send-wait snapshot retired with G81/G82); do not add a third store
 - `packages/app/src/services/supervisor-service.ts` — env injection; generation bump on replace
 - `apps/cli/src/commands/agent/` — drain rewrite (`shared.ts`); wait verb (`wait.ts`, Wave 2)
 - `apps/cli/src/commands/message/send.ts` — removed with the noun (G82 1551); `--wait` retired in 1544

@@ -73,8 +73,8 @@ Scores are family-uniform **by construction** — the defect from §2.1 means pr
 | 13 | `queue.job.retrying` | `context.ts:411` → ts-infra `JobQueue` | – | ~ | P | ~ | P | P |
 | 14 | `queue.stats` | `context.ts:411` → ts-infra `QueueConsumer` | – | ~ | P | ~ | – | ~ |
 | 15 | `scheduler.job.executed` | `context.ts:411` → ts-infra scheduler | – | ~ | P | ~ | – | P |
-| 16 | `message.sent` | `agent-coordination-service.ts:314` | ~ | ~ | P | ~ | – | – |
-| 17 | `message.replied` | `agent-coordination-service.ts:314` | ~ | ~ | P | ~ | – | – |
+| 16 | `message.sent` | `inbox-service.ts:335` | ~ | ~ | P | ~ | – | – |
+| 17 | `message.replied` | `inbox-service.ts:413` | ~ | ~ | P | ~ | – | – |
 | 18 | `process.spawned` | `supervisor-service.ts:244` | ~ | ~ | ~ | – | – | ~ |
 | 19 | `process.exited` | `supervisor-service.ts:263` | ~ | ~ | ~ | – | P | P |
 | 20 | `process.stopped` | `supervisor-service.ts:353` | ~ | ~ | ~ | – | P | P |
@@ -86,7 +86,7 @@ Scores are family-uniform **by construction** — the defect from §2.1 means pr
 | 26 | `agent.started` | `context.ts:460` → ts-ai-runner | ~ | ~ | P | ~ | – | ~ |
 | 27 | `agent.stopped` | `context.ts:460` → ts-ai-runner | ~ | ~ | P | ~ | – | ~ |
 | 28 | `agent.message.sent` | `context.ts:460` → ts-ai-runner | ~ | ~ | P | ~ | – | ~ |
-| 31 | `task.assigned` | `agent-coordination-service.ts:509` | ~ | ~ | P | ~ | – | ~ |
+| 31 | `task.assigned` | `fleet-service.ts:1077` | ~ | ~ | P | ~ | – | ~ |
 | 34 | `history.import.completed` | `apps/cli/src/commands/history/daily.ts:149` | – | ~ | P | ~ | ~ | P |
 | 35 | `history.analyze.completed` | `apps/cli/src/commands/history/daily.ts:163` | – | ~ | P | ~ | ~ | P |
 | 36 | `history.daily.failed` | `apps/cli/src/commands/history/daily.ts:121` / `:175` | – | ~ | P | ~ | P | P |
@@ -135,7 +135,7 @@ Scores are family-uniform **by construction** — the defect from §2.1 means pr
 | 79 | `decision.end` *(added 1095)* | `decision-events.ts:238` (`invocation.end` ← `decision-service.ts` `finally`) | ~ | ~ | P | ~ | ~ | P |
 | 80 | `decision.rejected` *(added 1095)* | `decision-events.ts:156` (`decision-service.ts:236,243,262,279,285` / `commands/decision.ts:173,197,205`) | – | ~ | P | ~ | P | – |
 | 81 | `decision.outcome` *(added 1263)* | `decision-outcome.ts:73` (`recordDecisionOutcome` → `SystemEventDao.insert`, on the `decision.end` run) | ~ | P | P | P | ~ | – |
-| 82 | `message.read` *(added 0204)* | `agent-coordination-service.ts:299` (first read only) | ~ | ~ | P | ~ | – | – |
+| 82 | `message.read` *(added 0204)* | `inbox-service.ts:547` (first read only) | ~ | ~ | P | ~ | – | – |
 | 83 | `evolution.promoted` *(added 1495)* | `evolution/canary-watch.ts:158` (`settleCanaries` → settle record + emit) | ~ | P | P | P | ~ | – |
 | 84 | `evolution.rollback` *(added 1495)* | `evolution/canary-watch.ts:118` (`settleCanaries` rollback → restore, then emit) | ~ | P | P | P | P | – |
 

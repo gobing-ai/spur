@@ -1,9 +1,9 @@
 ---
 kind: design
 title: Operation execution paths and results in Trace
-status: proposed
+status: implemented
 created_at: 2026-12-22
-updated_at: 2026-12-22
+updated_at: 2026-12-23
 related:
   - docs/features/E722_operation-execution-paths-and-results-in-trace.md
   - docs/features/G85_one-operation-core-behind-cli-rest-mcp-a2a-and-gtd.md
@@ -16,10 +16,7 @@ tags: [E722, observability, trace, a2a]
 
 # Operation execution paths and results in Trace
 
-> **Landing status (2026-12-22).** Tasks 1688–1690 build this design. Landed by 1688: §2 read model
-> (`OperationTraceService.trace` / `.list`), §3 work, §4 cause, §5 both API additions
-> (`agent-trace/:runId` steps + lineage; `a2a?operations=1` bounded list) and the `unreadable` flag
-> on `evaluateSpurOpDone`. Board (§6) and the Chromium proof (§7) land with 1689–1690.
+> **Landing status.** Implemented by tasks 1688–1690 (feature E722).
 
 ## 1. Issue and scope
 

@@ -75,7 +75,7 @@ decision point (§3.5).
   The operator's global config today carries an absolute path,
   `/Users/robin/node_modules/@gobing-ai/spur/config/workflows/`. It goes stale on reinstall or
   relocation, and the shared layer already makes it unnecessary.
-- **Bundling:** `scripts/commands/bundle-config.ts` copies all of `config/` into the package.
+- **Bundling:** `packages/app/src/builder/bundle-config.ts` copies all of `config/` into the package.
   `apps/cli/package.json` already ships `config` and `schemas`.
 
 ## 3. Solution

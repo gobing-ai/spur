@@ -43,7 +43,7 @@ spur/
 ├── plugins/sp/      Agent-facing layer: Fat Skills + thin command/subagent wrappers (ADR-016/023)
 ├── config/          Spur-owned default config SSOT — rules/, workflows/, plugins/ (ADR-015)
 ├── tooling/typescript/   Shared tsconfig presets (base/server/react); workspace and standalone TypeScript configs extend them
-└── drizzle/         0000_spur_cli_foundation.sql + incremental _spur_cli_ migrations + _legacy_reference/ (inert)
+└── drizzle/         0000_spur_cli_foundation.sql + incremental _spur_cli_ migrations
 ```
 
 The root `typecheck` gate covers workspace projects plus the standalone `scripts/` and `plugins/sp/`
@@ -258,12 +258,12 @@ configuration — adding one edits YAML, not code. Flags and surface: `04 §1.1`
 
 **Workflow-owned CI repair (D69).** `fixgha-pipeline.yaml` drives `/sp:dev-fixgha` through a persisted native host operation, freezing repository, branch, SHA and expected workflow/check identities. The focused `ci-repair` skill proposes scoped content in scratch; the graph owns local validation, guarded commit, ordinary push/rerun, bounded SHA-bound observation and residual reporting. See [CI repair design](design/workflow-owned-fixgha.md).
 
-**Planned external workflow measurements (I68 / ADR-159; not implemented).** The measured loop
-will pause on an immutable request; an explicit top-level comparator will publish a bound receipt.
-Typed native continuation will re-enter that measurement without nested eval or skipped validation.
+**External workflow measurements (I68 / ADR-159).** The measured loop
+pauses on an immutable request; an explicit top-level comparator publishes a bound receipt.
+Typed native continuation re-enters that measurement without nested eval or skipped validation.
 Contract: [workflow-eval improvement](design/workflow-eval-improvement.md).
 
-**Planned campaigns (I67 / ADR-158; not implemented).** Explicit finite activations will reserve
+**Campaigns (I67 / ADR-158).** Explicit finite activations reserve
 aggregate credits, proposal claims and child run identity in the existing project DB before native
 workflow dispatch. Existing scheduler/queue owners supply opt-in ticks; lease expiry cannot reset
 admission state. Contract: [measured-improvement campaigns](design/measured-improvement-campaigns.md).
@@ -520,7 +520,7 @@ is the [goal-first satellite](design/goal-first-measured-improvement.md).
 | ------ | ------------ |
 | Contract/handler drift | `implement(contract)` makes it a compile error |
 | Schema drift across engines | Each package owns its schema SQL; CLI composes (ADR-007) |
-| Old migrations reactivated | Inert under `_legacy_reference/`; loader filters `_spur_cli_` marker |
+| Old migrations reactivated | Removed from the tree; loader filters `_spur_cli_` marker |
 | Engine MVP gaps mistaken for parity | Roadmap Phase 3 tracks the depth restore explicitly |
 | History raw bloat / parse errors | Raw stays in files; only validated ETL persisted (ADR-008) |
 | Long-lived-run recovery drifting from the engine contract (pause/continue, interruption, HITL) | Interruption/resume contract shipped upstream in engine 0.5.0 (0902, upstream ADR-025; Spur ADR-122); Spur claims via CAS at its own boundary — no local FSM fallback (ADR-122); lifecycle waves still track ADR-022 |
@@ -986,7 +986,7 @@ fresh, distinct-profile reviewer exists. Detail:
 remote identity persisted on the coordination row while the proxy retains its local identity.
 Answers resume the accepted delivery without member or subprocess fallback. Durable answer digests
 allow the same answer to reattach after a lost terminal response. The
-[G82/G83 review](reports/2026-12-07-g82-g83-post-release-review.md) preserves the original findings;
+The G82/G83 review (pruned; `git show fb7aa4581b^:docs/reports/2026-12-07-g82-g83-post-release-review.md`) preserves the original findings;
 task 1555 owns implementation and current verification evidence. Contract:
 [A2A member transport](design/a2a-member-transport.md).
 
@@ -1499,7 +1499,7 @@ facade mechanism, rendered by built-in shells and native contributions alike. Th
 its facade chunk is emitted from the renderer's client graph like the React facades, with the export
 list frozen in `module-kit/exports.ts` because a TSX barrel cannot be measured by `createRequire`.
 `board-runtime.json` adds `uiKitVersion` (protocol versions stay 1). The CLI package publishes
-declaration-only types: `scripts/commands/emit-board-types.ts` mirrors `apps/web/src/components` into
+declaration-only types: `packages/app/src/builder/emit-board-types.ts` mirrors `apps/web/src/components` into
 `apps/cli/board/kit/`, and `./board/ui` maps to that mirror, so the authoring types resolve from the
 installed package while no React value import enters the CLI surface. A starter template ships at
 `plugins/sp/skills/spur-composer/templates/board-module/`. Shell rules: root `DESIGN.md`;

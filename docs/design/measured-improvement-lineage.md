@@ -1,9 +1,9 @@
 ---
 kind: design
 title: Measured improvement proposal and memory lineage
-status: proposed
+status: implemented
 created_at: 2026-12-04
-updated_at: 2026-12-05
+updated_at: 2026-12-23
 related: [I66, I64, I622, I625]
 tags: [contract, I66, workflow]
 ---
@@ -13,7 +13,7 @@ tags: [contract, I66, workflow]
 ## 1. Issue and scope
 
 I66 connects [I64 preparation](goal-first-measured-improvement.md) to the existing
-[proposal/SIM ledger](rsi-proposal-queue-and-sim.md). This is proposed behavior. Preparation and
+[proposal/SIM ledger](rsi-proposal-queue-and-sim.md). Implemented by tasks 1537–1538. Preparation and
 experimentation remain optional; outcome recording is a distinct explicit operation after an
 experiment. Accepted candidates are not adopted improvements. No new database, migration,
 dependency, public CLI noun/verb, autonomous adoption, campaign or retired mutation loop is needed.

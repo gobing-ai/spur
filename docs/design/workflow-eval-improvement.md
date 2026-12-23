@@ -3,7 +3,7 @@ kind: design
 title: Workflow evaluation through an external measurement boundary
 status: implemented
 created_at: 2026-12-04
-updated_at: 2026-12-05
+updated_at: 2026-12-23
 related: [I68, I64, I621]
 tags: [contract, I68, workflow]
 ---
@@ -18,12 +18,12 @@ inside a running pipeline evaluator. The parent pauses with an immutable measure
 explicit clean top-level invocation services it and publishes a bound receipt. Native continuation
 consumes that receipt at the exact pending operation. ADR-159 owns this execution boundary.
 
-This is proposed behavior. It depends on the current I64 preparation seam. I65/I66/I67 are not prerequisites. Unattended
+Implemented by tasks 1542–1543. It depends on the current I64 preparation seam. I65/I66/I67 are not prerequisites. Unattended
 campaign servicing, new comparator engines, guard-marker removal, recursive pipelines, cost-based
 optimization and automatic adoption are outside v1. No model provider SDK, daemon, migration or
 second job platform is added. No comparator/model run occurs during planning.
 
-## 2. Verified current behavior
+## 2. Behavior before I68
 
 - `packages/app/src/workflow/pipeline-eval.ts:845` refuses when
   `SPUR_EVAL_PIPELINE_ACTIVE=1`; this is a concrete eval-descendant marker, not proof that every
@@ -47,7 +47,7 @@ receipt schemas. Application modules live under
 creation, worktree lifecycle, pipeline invocation and native verdict/gate reads in existing
 `pipeline-eval.ts`; add narrow optional request context rather than copying those engines.
 
-The existing public `spur workflow eval` gains proposed `--improvement-request <path>`. It is
+The existing public `spur workflow eval` has `--improvement-request <path>`. It is
 exclusive with pipeline operands, fixtures/split/runs/label/keep and dry-run switches: the sealed
 request supplies these values. The ordinary eval route keeps its current grammar/output. The
 request route still calls the same nesting guard and capability preflight, then returns one JSON

@@ -439,7 +439,7 @@ degraded states and concrete next actions; JSON changes are additive.
 run twelve authored labels through the real CLI/hub/persistence path with controlled wire answers, a
 declared-fallback baseline on the same cases and an exported `schemaVersion: 1`
 `report.{json,md}` (set `P2_DECISION_EVAL_DIR` to keep it).
-[The evidence report](../reports/P2-decision-evaluation.md) records the current run and the
+The evidence report (pruned; `git show fb7aa4581b^:docs/reports/P2-decision-evaluation.md`) records the current run and the
 unmeasured live candidates. Report fields: `provenance {libraryVersion, fixtureDigest, mode}`,
 `cases[]` (`role`, served value/source/reason/confidence/duration, `primaryInvocationId` for primary
 rows only, nullable attempt metadata and shadow-specific latency with unknown shadow model),

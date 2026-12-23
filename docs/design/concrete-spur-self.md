@@ -96,6 +96,9 @@ Source builds must work before dist/spur.js/config exist: package scripts may in
 
 ## 6. Exhaustive initial script disposition
 
+> **Superseded in part.** The bundle, declaration and SQL emitters planned as retained scripts have since
+> moved to `packages/app/src/builder/`; the table below records the initial plan.
+
 All names below are relative to scripts/commands unless a full path is shown. Companions (*.test.ts, *.heavy.test.ts) follow the listed owner. Test-only files with no subject module remain repository contract fixtures unless their subject moves. Implementation re-enumerates the tree and records exact file:line callers before removal; the run's script-caller-inventory.json provides the planning baseline.
 
 | Modules | Destination / action | Reason and verification |

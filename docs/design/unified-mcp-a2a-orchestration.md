@@ -53,7 +53,7 @@ The phases below specify the intended contract. The 0.4.58 review found remainin
 in busy-session protection, doctor synthesis, automatic chaining, handoff settlement, input
 recovery, failover, conversation identity, receipt validation, and performance qualification.
 Do not infer end-to-end completion from a helper or a feature's done status; see the
-[post-release review and triage](../reports/2026-12-07-g82-g83-post-release-review.md).
+post-release review and triage (pruned; `git show fb7aa4581b^:docs/reports/2026-12-07-g82-g83-post-release-review.md`).
 
 ### Phase 1 — Immediate Cleanup & A2A Kernel Convergence (landed: 1544, 1545)
 - Deleted `packages/app/src/services/attached-turn-dispatch.ts`, `packages/app/src/services/occupant-wait.ts`, their unit tests, their barrel exports in `packages/app/src/index.ts`, the stale `'member-busy'` hold reason, and `spur message send`'s occupant wait (the last live consumer; task 1544).

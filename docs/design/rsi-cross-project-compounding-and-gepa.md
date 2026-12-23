@@ -15,6 +15,9 @@ tags: [system, rsi, gepa, gateway, projects, skills, I624]
 **Tasks:** 1497 (§1), 1498 (§2), 1499 (§3).
 **Status:** §1–§3 are implemented as library seams (1497–1499): `cross-project-aggregator.ts`, `gepa-skill-optimizer.ts`, the `tier-promotion.ts` extension and the `cross-project-ingest` step in `rsi-loop.yaml`. `WorkflowEngineFactory` supplies `EvolutionActionsDeps` through `production-deps.ts`, including the GEPA optimizer and `SPUR_EVAL_PLUGIN_DIR` propagation, so the loop's `evolution.*` builtins have a real production composition.
 
+> **Current state.** I626 retired the mutation cycle: `rsi-loop.yaml`, the GEPA optimizer and tier
+> promotion are deleted, and no optional workflow layer ships. The cross-project aggregator remains.
+
 ---
 
 ## 1. Cross-Project Failure-Signature Aggregator (`packages/app/src/evolution/cross-project-aggregator.ts`, task 1497)

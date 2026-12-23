@@ -1,9 +1,9 @@
 ---
 kind: design
 title: Workflow-owned standalone verification and bounded remediation
-status: proposed
+status: implemented
 created_at: 2026-12-20
-updated_at: 2026-12-20
+updated_at: 2026-12-23
 related: [D67, D65, F97, D96113, I68]
 tags: [contract, workflow, verification]
 ---
@@ -12,7 +12,7 @@ tags: [contract, workflow, verification]
 
 ## 1. Decision and scope
 
-Feature D67 applies ADR-140's single interpreter to the standalone verification command. The existing task pipeline continues to own its own review and completion hops. Reuse its operations and receipt contracts across both callers. No new engine or public CLI verb is assumed. This is proposed until implemented and measured.
+Feature D67 applies ADR-140's single interpreter to the standalone verification command. The existing task pipeline continues to own its own review and completion hops. Reuse its operations and receipt contracts across both callers. No new engine or public CLI verb is assumed. Implemented by D67 as `config/workflows/verify-pipeline.yaml`.
 
 Alternatives considered:
 
@@ -32,7 +32,7 @@ Alternatives considered:
 - `packages/app/src/workflow/receipt.ts:53` defines host receipts; ADR-140 and [workflow execution foundation](workflow-execution-foundation.md) govern host/subprocess/fleet dispatch, work items and replay.
 - [Workflow evaluation](workflow-eval-improvement.md) and [workflow composition budgets](workflow-composition-contract.md) govern measurements; avoid new evaluator infrastructure.
 
-## 3. Proposed lifecycle
+## 3. Lifecycle
 
 1. Preflight resolves frozen task/feature targets, flags, executor, scope, terminal status and pinned tree; no mutations on invalid input. Reuse existing selector and scope resolution. Capture exact task criteria and evidence identity.
 2. Resolve gate status and current proof with existing quality-gate operation. Reuse valid WBS/current-tree full PASS receipts only; known red findings enter policy-specific recovery. Long deterministic work runs outside model calls. The batch owns the distinct feature-wide check once after task work; the parent pipeline retains its gate/recheck ownership. Evidence-only light receipts do not establish standalone full-gate PASS.

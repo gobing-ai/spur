@@ -23,7 +23,7 @@ when no remote server is configured.
 
 ```bash
 spur self serve                          # default: localhost:3000, opens browser
-spur self serve --port 8080 --host 0.0.0.0
+spur self serve --port 8080 --host 0.0.0.0  # all interfaces; needs server.allowUnauthenticatedApi: true
 spur self serve --no-open                # skip browser
 spur self serve --json                   # dry probe: print { port, url, pid, running } and exit
 ```

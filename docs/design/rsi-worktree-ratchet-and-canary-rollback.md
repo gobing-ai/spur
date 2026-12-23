@@ -14,6 +14,9 @@ tags: [system, rsi, worktree, canary, rollback, workflow, I623]
 **Surface constraint:** No new CLI nouns and no new public verbs (ADR-130, A35). Loop steps are builtin workflow actions registered in `packages/app/src/workflow/builtins.ts`.
 **Tasks:** 1493 (§1), 1494 (§2), 1495 (§3), 1496 (§4). The tasks own detail; this document owns the shape.
 
+> **Historical.** I626 retired the mutation cycle: `rsi-loop.yaml` and the autonomy-policy and ratchet
+> modules are deleted. Canary watch, cohort and snapshot remain in `packages/app/src/evolution/`.
+
 ---
 
 ## 1. Tier 0–3 Autonomy & Blast-Radius Policy (`packages/app/src/evolution/autonomy-policy.ts`, task 1493)

@@ -103,7 +103,7 @@ names that only `spur self exec` runs.
 The `bun` preset bindings are exactly today's commands (legacy script names), so superskill and
 knowledge-kit keep working with no config change. `rules-pre`/`rules-post` stay on the
 `test-pre-check`/`test-post-check` scripts under `bun` because spur-new's `test-post-check` also runs
-`coverage-provenance-check` first (`package.json:82`); the stack-neutral `spur rule run` bodies are
+`coverage-provenance-check` first (`package.json:82`) and `test-pre-check` runs `test-lanes --check` first; the stack-neutral `spur rule run` bodies are
 the `none`-preset defaults. The reserved set is closed in code
 (`packages/config`); adding a reserved action is a schema change with a consumer.
 

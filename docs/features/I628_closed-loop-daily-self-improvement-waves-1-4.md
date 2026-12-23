@@ -132,10 +132,12 @@ Feature: Closed-Loop Daily Self-Improvement (Waves 1-4)
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 1622 | Wave 3: Add multi-producer verifier-grounded signal funnel and SQL failure-clustering fold | done |
-| 1663 | Make daily improvement review contract-aware and close recurring findings through task lineage | todo |
+| 1703 | Resolve low-severity code and design leftovers from the conflict audit | todo |
+| 1663 | Make daily improvement review contract-aware and close recurring findings through task lineage | done |
 | 1620 | Wave 1: Stabilize history-anatomy arithmetic gate, active key reuse, and Phase 1 Option A E2E | done |
 | 1621 | Wave 2: Close SIM feedback loop from improvement-review and 7-day recurrence attribution | done |
 | 1623 | Wave 4: Attach /sp:dev-improve replay-eval contract skeleton to accepted Tier-2 tasks | done |
+| 1702 | Close feature verification receipts and parent status drift from the conflict audit | todo |
 <!-- END AUTO-GENERATED -->
 
 ## Notes

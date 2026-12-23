@@ -36,7 +36,7 @@ Every `plugins/sp/commands/dev-*.md` file has this body order:
 | `<positional>` | <command-local meaning> | `required` or deterministic fallback |
 | `--flag <value>` | <command-local effect> | <literal, `off`, or `omitted`> |
 
-For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag-glossary.md).
+For shared semantics, see the [flag glossary](../../plugins/sp/skills/spur-dev/references/flag-glossary.md).
 
 ## Usage
 

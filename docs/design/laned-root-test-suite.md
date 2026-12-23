@@ -1,9 +1,9 @@
 ---
 kind: design
 title: Laned root test suite — subprocess lane plus full-parallel in-process lane
-status: proposed
+status: implemented
 created_at: 2026-11-26
-updated_at: 2026-11-27
+updated_at: 2026-12-23
 related: [feature H161, feature H16, task 1203, commit c8d5ca0f2]
 tags: [testing, coverage, performance]
 ---

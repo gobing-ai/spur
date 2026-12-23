@@ -225,6 +225,10 @@ record against its prepared identity before committing. Duplicate poll chains (a
 after a lease expiry, a re-entry re-enqueue) are harmless — every poll ends `stale` once the run is
 no longer paused.
 
+A poll row keeps the queue's default retries, so a crash mid-poll is polled again. If the job succeeded
+but the child resume was refused, the retry does not resume again: it fails with `was not resumed`, so
+the stranded run stays visible as a failed queue row.
+
 ### 6.5 Visibility
 
 The progress projection carries `waitingOn: 'external-job'` when a PAUSED run's current node holds a

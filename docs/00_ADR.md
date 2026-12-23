@@ -2758,7 +2758,7 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
 
 ## ADR-147: zg Is an Optional External Search Dependency Behind One Adapter
 
-- **Status:** Proposed · **Date:** 2026-11-03 · **Feature:** A34 · **Extends:** ADR-021, ADR-051
+- **Status:** Accepted (implemented by A34, A341) · **Date:** 2026-11-03 · **Feature:** A34 · **Extends:** ADR-021, ADR-051
 - **Decision:**
   - Semantic (vector) search is delegated to the operator-installed `zg` (`@zvec/zvec-grep`) CLI,
     resolved on PATH like `rg` and `sg`; Spur never bundles, installs, indexes for, or reimplements it.
@@ -3134,7 +3134,7 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
 
 ## ADR-158: Improvement Campaigns Reserve Lifetime Credits and Child Identity Before Dispatch
 
-- **Status:** Accepted design; implementation pending · **Date:** 2026-12-04
+- **Status:** Accepted (implemented by I67) · **Date:** 2026-12-04
 - **Context:** Scheduler job-name deduplication and expiring execution leases cannot protect a
   recurring controller's aggregate budget or bridge the gap between child launch and its receipt.
 - **Decision:** A recurring improvement activation owns immutable finite lifetime limits and
@@ -3152,7 +3152,7 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
 
 ## ADR-159: Workflow Comparison Crosses an Explicit Measurement Request and Receipt Boundary
 
-- **Status:** Accepted design; implementation pending · **Date:** 2026-12-04
+- **Status:** Accepted (implemented by I68) · **Date:** 2026-12-04
 - **Context:** The fixture comparator owns full pipeline runs and refuses eval descendants. Calling
   it as an ordinary evaluator inside a measured loop risks recursive execution; generic resume
   also cannot safely skip a pending measurement action.
@@ -3241,7 +3241,7 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
 
 ## ADR-163: One Operation Catalog Behind Every Surface, with Direct and Agent-Work Execution
 
-- **Status:** Accepted (design; not yet implemented) · **Date:** 2026-12-22
+- **Status:** Accepted (implemented by G85, G86) · **Date:** 2026-12-22
 - **Context:** ADR-021 put logic in `packages/app`, but nothing defines an operation once for all
   callers. Agent work has a SpurOp registry for the fleet (ADR-161) and separate task and feature
   action maps for the Board queue, and the two already render `verify` differently. Transitions share

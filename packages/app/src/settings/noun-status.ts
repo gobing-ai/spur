@@ -534,7 +534,7 @@ async function collectAgentDraft(ctx: NounStatusContext): Promise<NounDraft> {
             },
         ],
         details,
-        remedy: specs.length === 0 ? { command: 'spur agent list --specs' } : null,
+        remedy: specs.length === 0 ? { command: 'spur agent status' } : null,
         partial: !observed,
     };
 }
@@ -1363,7 +1363,7 @@ export function agentSpecsToNounStatus(specs: readonly AgentSpecSummary[]): Noun
             { label: 'specs', value: String(specs.length), tone: 'neutral' },
             ...specs.slice(0, 3).map((spec) => ({ label: 'spec', value: spec.id, tone: 'neutral' as const })),
         ],
-        remedy: specs.length === 0 ? { command: 'spur agent list --specs' } : null,
+        remedy: specs.length === 0 ? { command: 'spur agent status' } : null,
         link: LEGACY_SELF_LINKS.agent ?? null,
         source: 'services/fleet-service.ts',
         durationMs: null,

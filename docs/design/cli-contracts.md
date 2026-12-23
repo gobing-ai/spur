@@ -832,82 +832,13 @@ through `spur agent status` (`spur agent list --specs` is a hidden alias since A
 
 <a id="spur-agent-report---state-workingidleblocked---seq-ns---spec-id---json--spur-agent-join---role-name---id-id---session-id-sid---pid-n---executor-name---json--spur-agent-leave-id---session-id-sid---json"></a>
 
-#### `spur agent report --state <working|idle|blocked> --seq <ns> [--spec <id>] [--json]` · `spur agent join --role <name> [--id <id>] [--session-id <sid>] [--pid <n>] [--executor <name>] [--json]` · `spur agent leave [<id>] [--session-id <sid>] [--json]`
-
-Member lifecycle reporting and guest occupancy (1080/1081; ADR-057 A1, ADR-121 A2).
-
-`agent report` is the lifecycle hook's only CLI call. The `sp` plugin's Claude hooks call it in the
-background **only when `SPUR_SPEC_ID` is set** (outside a fleet they make no call), so the strategy
-sees a member waiting on a human and the Board can show `needs human`.
-
-- `--state` is required and restricted to `working | idle | blocked`; `--seq` is a required
-  nanosecond sequence. A report whose `seq` is not strictly greater than the last accepted one is
-  ignored (prints `ignored stale report`); either way the verb exits 0.
-- The member id is `--spec` or `SPUR_SPEC_ID`; neither → exit 2 (`no member id (set SPUR_SPEC_ID or --spec)`).
-  An unknown `--state` or a non-numeric `--seq` is also exit 2.
-- An accepted report writes the `agent.lifecycle.changed` ledger row (`system_events`, no new table);
-  the highest-seq accepted row for the actor (racing reports cannot regress it) is the member's current state. `--json` returns
-  `{ member, state, seq, accepted, observation }`.
-- A **bound** member's report (task 1282) requires `--pin <ownerEpoch>:<occupancyGeneration>`: a
-  pinless or malformed pin and a stale pin are both exit 2 before any lifecycle write. The first
-  matching report writes `handshakeAt` once (earliest kept) and sets `stageEligible`, completing the
-  attached handshake. A plain guest's report path is unchanged.
-
-`agent join` makes a live interactive session a **guest occupant** that pulls its own work instead of
-being dispatched to; `agent leave` retires it. Identity is a `coordination_runs` row plus a
-`.spur/run/guests/<id>.json` record; the lease is a `ProjectClaimDao` claim on slot `guest:<id>` with
-the shared claim TTL. `join --member <id>` binds a **declared** member instead of registering a plain
-guest (task 1281): the roster validates role and executor, a capability proof gates the binding, and
-it takes the member's occupancy generation plus the `guest:<member-id>` claim, so the record id is the
-member's inbox address. Boundary shapes: [verified attached occupants](fleet-attached-occupants.md) §4.
-
-- `join` validates a known Layer-1 role (`scribe | coder | reviewer | planner`), allocates
-  `<role>-g<n>` when `--id` is absent, and runs an expiry sweep first. An id colliding with a declared
-  member or a live guest, or an unknown role, exits 2. Output: `guest <id> joined as <role>`.
-- `leave` defaults to the guest whose record matches `CLAUDE_CODE_SESSION_ID` / `--session-id`; no
-  match or an unknown id exits 2. Leaving releases the lease, returns claimed messages to `queued`,
-  marks the occupant `exited`, then deletes the record.
-- A bound member's leave drains first (task 1282): it stops new assignment and waits up to
-  `--drain-timeout <ms>` (default `ATTACHED_DRAIN_GRACE_MS`, one claim TTL = 30 s) for the in-flight
-  turn to settle, then retires the occupant; `--json` adds `drained`. An unsettled turn stays
-  resumable, and no process is ever signalled.
-- A guest is never supervised and never a stage target: role resolution counts declared members only,
-  and `spur agent run --spec <guest>` is refused (no executor attestation for a `requiresCapabilities`
-  stage). Guests are addressed by message (`--to <guest-id>`); the `fleet-join` skill loops
-  `spur agent wait --inbox <id>`.
-
 <a id="spur-agent-wait-specid---role-name---run-runid---until-state---timeout-ms---json--spur-message-send---to-id--role-name-body---from-id---json"></a>
 
-#### `spur agent wait [<specId>] [--role <name>] [--run <runId>] [--until <state>...] [--inbox <id>] [--timeout <ms>] [--json]`
+#### `spur agent report` · `join` · `leave` · `wait` — retired (G81 1512)
 
-Identity-pinned wait on an occupant run (ADR-057 wave 2 / G4 R4–R5; role-addressed selector per the
-ADR-075 amendment, 0685). Addressing is by spec id **or** `--role` — never both: `--role` resolves
-against the declared fleet's members (`FleetService.resolve`; vocabulary = `AGENT_ROLE_NAMES` ∪ configured
-executor names — the retired `AgentInstanceStore` over spec files is gone, G72 R1) and MUST match
-exactly one enabled member. Zero matches → exit 1
-(`selector_unmatched`, `count=0`, candidates `none`); multiple → exit 1
-(`selector_ambiguous`) naming `count=N` + candidates;
-unknown name → exit 2 naming the accepted vocabulary. The resolution collapses onto the SAME
-spec-id path below; wait-bearing commands snapshot the same identity pin — pinning semantics are unchanged.
-`agent wait` pins the occupant
-(`specId`+`runId`+`generation`) and resolves when the first `--until` (OR) is satisfied; default
-`idle`. `--run` pins an explicit run (default: latest). Replacement / generation bump / disappearance
-fails fast. `message send` carries no wait (G82 1544 retired the occupant wait with the
-`occupant-wait` module): it enqueues and returns. Wave 3 (0531)
-replaced the 100 ms poll with `followSystemEventsAfter` over the shared ledger — snapshot
-`sequence`, then follow `sequence > snapshot` (global monotonic cursor auto-assigned at persist
-in `SystemEventDao.insert`).
-
-`--inbox <id>` (1081) is the **guest pull** primitive instead of an occupant wait: it returns 0 as
-soon as queued inbox work exists for the joined guest, heartbeating the guest lease on every tick
-and retiring an expired guest; exit 1 when the guest is not joined, its lease was released, or
-`--timeout` elapses — it never hangs. It is exclusive with a spec id / `--role`.
-
-`--json` errors: `{ error: { code, message } }` with codes `occupant_gone | run_replaced |
-wait_stalled | timeout` (exit 1); `--inbox` adds `not-joined | lease-released | timeout`. Member
-`blocked` is first-class since 1080 (`agent.lifecycle.changed` via `spur agent report`), but this
-projector derives from `agent.invoke.*` only, so `--until blocked` still exits 2 (wave-2 contract
-unchanged). No oRPC wait path.
+The four guest and occupant verbs are removed from the CLI; invoking one exits 1 with
+`unknown command`. Operator conversations use A2A `contextId` threads, and member liveness comes
+from `spur agent status`. See [architecture](../03_ARCHITECTURE.md) for the current coordination model.
 
 <a id="spur-message-retired-g82-1551"></a>
 

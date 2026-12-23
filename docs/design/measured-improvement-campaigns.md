@@ -1,9 +1,9 @@
 ---
 kind: design
 title: Opt-in bounded measured improvement campaigns
-status: proposed
+status: implemented
 created_at: 2026-12-04
-updated_at: 2026-12-05
+updated_at: 2026-12-23
 related: [I67, I64, I66]
 tags: [contract, I67, workflow]
 ---
@@ -13,11 +13,10 @@ tags: [contract, I67, workflow]
 ## 1. Issue and scope
 
 I67 adds explicitly activated recurring coordination over [I64 experiments](goal-first-measured-improvement.md)
-and [I66 lineage](measured-improvement-lineage.md). This is a proposed design; no campaign or
-scheduler is activated by planning. Campaigns own aggregate admission and recovery, not optimization,
+and [I66 lineage](measured-improvement-lineage.md). No campaign or
+scheduler is activated by default. Campaigns own aggregate admission and recovery, not optimization,
 adoption, SIM recording, canary settlement or a second scheduler. ADR-158 establishes the durable
-admission boundary. Implementation waits for task 1538 and its prerequisites. The I64 preparation
-seam it consumes is current.
+admission boundary.
 
 Discovery v1 is bounded selection from retained proposals. Fresh history analysis, a reflective
 model discovery loop, universal cost guarantees and the retired RSI cycle are outside this delivery.
@@ -37,9 +36,9 @@ the existing run/trace/cancel owners; repeated creation is not assumed idempoten
 ResourceLeaseDao admission is useful for short controller ownership, but expired leases do not
 prove a child is dead and must never reset durable reservations.
 
-`packages/config/src/improvement-campaign.ts` will own strict manifest/operation schemas, exported
+`packages/config/src/improvement-campaign.ts` owns strict manifest/operation schemas, exported
 through the config facade. `packages/app/src/improvement-campaign/{service,dispatch,monitor}.ts`
-will own validation/admission, child dispatch and monitoring. A narrow domain
+own validation/admission, child dispatch and monitoring. A narrow domain
 `ImprovementCampaignDao` owns SQL and is exported through the domain facade. Register campaign
 workflow actions through existing builtins and lazy project DB composition. No CLI noun/verb or
 new dependency is introduced. Keep app transports thin and plugin assets standalone.

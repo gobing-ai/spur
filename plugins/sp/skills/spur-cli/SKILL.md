@@ -1,6 +1,6 @@
 ---
 name: spur-cli
-description: "Reference and operate the complete `spur` CLI surface: task, feature, rule, workflow, builder, agent, message, decision, self, history, and projects. Use for verb or flag lookup, machine-readable output and exit contracts, or CLI-gated corpus writes. Triggers: \"spur task\", \"spur history\", \"spur projects\", \"spur decision\", \"spur agent join\", \"create a task\", \"task check\", and any Spur CLI convention. Not for planning or execution lifecycle orchestration (`sp:spur-dev`)."
+description: "Reference and operate the complete `spur` CLI surface: task, feature, rule, workflow, builder, agent, decision, self, history, and projects. Use for verb or flag lookup, machine-readable output and exit contracts, or CLI-gated corpus writes. Triggers: \"spur task\", \"spur history\", \"spur projects\", \"spur decision\", \"spur agent run\", \"create a task\", \"task check\", and any Spur CLI convention. Not for planning or execution lifecycle orchestration (`sp:spur-dev`)."
 requires: [cli:spur, local-fs]
 license: Apache-2.0
 metadata:
@@ -17,7 +17,6 @@ metadata:
     - workflow
     - builder
     - agent
-    - message
     - decision
     - self
     - history
@@ -46,7 +45,7 @@ Pick the noun, read its reference. Each Tier A and Tier B reference owns that no
 | **Tier A** | **rule** | Constraint quality gate: run presets, author rules, fine-tune, validate rule files/presets, extend engine | [references/rules.md](references/rules.md) |
 | **Tier A** | **workflow** | Dual-mode workflow runtime: author state-machine / transition-flow workflows, validate, run, read traces | [references/workflows.md](references/workflows.md) |
 | **Tier A** | **builder** | Release/PR plumbing: `bump-ver` (including read-only `--check`), `drop-tags`, `publish`, the four flat PR verbs (`pr-status`, `pr-check`, `pr-open`, `pr-review`), and the read-only `show-branches` topology report | [references/builder.md](references/builder.md) |
-| **Tier B** | **agent** | Coding-agent execution surface: run prompts via detected/named agents, list agent specs (incl. `agent.fleet` members), start/stop supervised processes, fleet `report`/`join`/`leave`/`wait`/`trace`, readiness check | [references/agent.md](references/agent.md) |
+| **Tier B** | **agent** | Coding-agent execution surface: run prompts via detected/named agents, list agent specs (incl. `agent.fleet` members), start/stop supervised processes, dispatch lineage (`trace`), readiness check | [references/agent.md](references/agent.md) |
 | **Tier B** | **self** | Self-management verbs: project SDLC actions (`exec`), scaffold (`init`), machine setup (`install`), database maintenance (`maintain`), schema migrations (`migrate`), hybrid search (`search`), local web server / gateway (`serve`), status overview (`status`), machine-artifact removal (`uninstall`); `self init` runs post-scaffold validation probes & layout classification | [references/self.md](references/self.md) |
 | **Tier B** | **history** | Import agent histories, aggregate forensic artifacts, render reports, and run the checkpoint-resumed daily pipeline | [references/history.md](references/history.md) |
 | **Tier B** | **projects** | Manage the local multi-project registry and start/stop project servers | [references/projects.md](references/projects.md) |
@@ -95,7 +94,7 @@ restates them.
 | agent spec | [references/agent.md](references/agent.md#lifecycle-playbook-agent-specs) |
 | decision | [references/decision/lifecycle.md](references/decision/lifecycle.md) |
 
-Operational nouns (builder, message, self, history, projects) run verbs rather than author
+Operational nouns (builder, self, history, projects) run verbs rather than author
 artifacts, so they have no playbook. Cross-noun selection and composition live in
 `sp:spur-composer`; read-only evaluation reports in `sp:spur-doctor`.
 

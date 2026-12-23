@@ -1,6 +1,6 @@
 ---
 name: spur-cli-agent
-description: "spur-cli noun reference: operate `spur agent` as the coding-agent execution surface - run prompts, wait on pinned occupants, list agent specs, start/stop supervised processes, and check readiness."
+description: "spur-cli noun reference: operate `spur agent` as the coding-agent execution surface - run prompts, list agent specs, start/stop supervised processes, and check readiness."
 see_also:
   - spur-cli
 ---
@@ -9,7 +9,7 @@ see_also:
 
 `spur agent` is the CLI for **running and inspecting coding agents**. It wraps the agents the
 operator already has installed (Claude Code, Codex, omp, OpenCode, Antigravity, etc.) behind a
-uniform run, wait, and supervision surface, so the rest of the harness can dispatch work without
+uniform run and supervision surface, so the rest of the harness can dispatch work without
 hard-coding a specific agent.
 
 This is a **companion reference**, not an orchestrator. It documents *what each verb is and how to
@@ -107,45 +107,6 @@ the hold reason instead of dispatching; with no wake event it still drains every
 the parent is re-read each poll and a change aborts the loop, so a `SIGKILL`ed serve leaves no
 orphan loop (1088 R2).
 
-## `wait` - identity-pinned occupant wait (G4 wave 2)
-
-```bash
-spur agent wait reviewer                          # default --until idle
-spur agent wait reviewer --run R3 --until invoke-exit
-spur agent wait reviewer --until working --until invoke-exit --timeout 30000 --json
-spur agent wait --role reviewer                   # role-addressed: resolves to exactly one instance
-```
-
-`wait` pins an occupant's identity (`specId` + `runId` + `generation`) from the snapshot at wait
-start, then polls until the first satisfied `--until` (OR). `--run` pins an explicit run; default
-is the spec's latest run. Replacement, generation bump, or disappearance fails fast; a non-working
-occupant that makes no progress inside the stall budget fails `wait_stalled`.
-Addressing takes `<specId>` **or** `--role` — never both. `--role` resolves against materialized
-instances (vocabulary = `AGENT_ROLE_NAMES` ∪ executor names); zero/multi matches are hard errors
-naming `count=0` + candidates `none` or `count=N` + candidate ids
-(`selector_unmatched` / `selector_ambiguous`, exit 1), an unknown name
-exits 2 naming the accepted vocabulary. Resolution collapses onto the same identity pin.
-
-### Flags
-
-| Flag | Purpose |
-| ------ | --------- |
-| `--role <name>` | Resolve a Layer-1 role or executor name to exactly one materialized instance; mutually exclusive with `[specId]`. |
-| `--run <runId>` | Pin a specific run id (default: the spec's latest run). |
-| `--until <state>` | Lifecycle state to wait for (repeatable OR): `idle` \| `working` \| `invoke-exit` \| `blocked`. Default `idle`. |
-| `--timeout <ms>` | Caller deadline. Undefined = no deadline (stall budget still applies). |
-| `--json` | `{ satisfied, pin }` on success; `{ error: { code, message } }` on failure. |
-
-### Exit codes + error envelope
-
-| Code | Exit | Meaning |
-| ------ | ------ | --------- |
-| `occupant_gone` | 1 | No occupant for the specId, or it disappeared mid-wait. |
-| `run_replaced` | 1 | The pinned run was replaced or its generation bumped. |
-| `wait_stalled` | 1 | Non-working occupant, no progress within `min(timeout, 5000)ms`. |
-| `timeout` | 1 | Caller `--timeout` elapsed (or aborted via SIGINT). |
-| `usage` | 2 | Invalid flags, or `--until blocked` as the sole target (no first-class signal in wave 2). |
-
 ## `list` - detected coding agents
 
 ```bash
@@ -191,82 +152,6 @@ unreachable server reports every spec `stopped` with no session. `--server <url>
 `http://localhost:<gateway.port><prefix>/api`; direct `http://localhost:<server.port>/api` only for
 an unregistered project — 1088 R1, amended by 1444) targets it. See
 [Member sessions](#member-sessions-g66) for what the modes mean.
-
-## `report` - fleet lifecycle state from a host hook (G73, task 1080)
-
-```bash
-spur agent report --state working --seq 1759665600000000000
-spur agent report --state blocked --seq 1759665600000000000 --spec myapp-coder-1 --json
-```
-
-| Flag | Description |
-| --- | --- |
-| `--state <state>` | Lifecycle state: `working` \| `idle` \| `blocked` (required) |
-| `--seq <ns>` | Monotonic report sequence in nanoseconds (required); not greater than the last accepted one → ignored |
-| `--spec <id>` | Member spec id; defaults to `SPUR_SPEC_ID` |
-| `--json` | Machine-readable result (`accepted`, `observation`) |
-| `--json-envelope` | Wrap the JSON in the standard output envelope |
-
-An accepted report writes the cataloged `agent.lifecycle.changed` ledger row — the newest
-accepted row for the member is its current state, so there is no separate state store. The
-dispatch strategy treats `blocked` as unavailable (hold reason `member-blocked`), and the Board
-shows `needs human` on that member.
-
-Exit `2` when `--state`/`--seq` is missing or malformed, or when no member id resolves
-(`SPUR_SPEC_ID` unset and no `--spec`). The `sp` plugin's `agent-lifecycle` host hook calls this
-in the background on `SessionStart` (idle), `UserPromptSubmit` (working), `Notification`
-(`permission_prompt` → blocked) and `Stop` (idle); outside a fleet it makes no call at all.
-
-## `join` / `leave` - guest occupancy (G73 R2/R5, task 1081)
-
-```bash
-spur agent join --role reviewer --json          # id defaults to <role>-g<n>
-spur agent join --role coder --id my-session --json
-spur agent leave --json                          # the guest joined by this session
-```
-
-A guest is a live session that **pulls** work: never supervised, never restarted, addressable by
-concrete id only (role/executor selectors count declared members, so a guest is invisible to them).
-`join` writes an occupant row in `coordination_runs`, claims a `guest:<id>` lease on the shared
-claim table (same TTL/heartbeat semantics as the write slot — R5) and writes
-`.spur/run/guests/<id>.json` so a host Stop hook can recognize its own session without a CLI call.
-`leave`, or lease expiry in the reconciler pass, releases the lease, marks the occupant exited,
-returns its claimed messages to `queued` and removes the record.
-
-| Flag | Description |
-| --- | --- |
-| `--role <name>` | Layer-1 role (`scribe` \| `coder` \| `reviewer` \| `planner`); required for `join` |
-| `--id <id>` | Guest id (defaults to `<role>-g<n>`); colliding with a declared member or a joined guest exits 2 |
-| `--session-id <sid>` | Host session id (defaults to `CLAUDE_CODE_SESSION_ID`) |
-| `--pid <n>` | Process id to record |
-| `--executor <name>` | Executor name to record (informational — a guest is never dispatched to) |
-| `--member <id>` | Bind a **declared member** instead of joining as a guest (G75 R3, task 1281): resolves the enabled member, checks role/executor, requires a capability proof, and takes the fenced occupant of `guest:<member-id>`. The record id becomes the member id, so `wait --inbox <member-id>` addresses the declared member's inbox. Exits 2 with `unknown-member`, `disabled-member`, `role-mismatch`, `capability-unattested`, `live-occupant` or `collision`. Without it, `join` is unchanged |
-| `--json` | Machine-readable result |
-
-A guest carrying no executor attestation is never a stage target: `spur agent run --spec <guest-id>`
-is refused (R3), and `requiresCapabilities` stages therefore can never reach one.
-
-`--member <id>` inverts that for exactly one declared id: the binding takes the member's occupant row
-at generation `max+1` and the `guest:<member-id>` claim, so a supervised spawn or strategy dispatch
-sees the member busy through the same `hasRunning` check it already uses — no dual writers. Every
-renew re-checks both the claim epoch and that generation, so a taken-over member refuses the stale
-binder's claim/accept. `memberBinding.stageEligible` is `false` when the binder's host has only the
-`pull-only` wake channel (the repository fleet E2E's `--host-probe` lane), i.e. it may receive messages but no stage.
-
-## `wait --inbox <id>` - the guest pull primitive (G73 R4)
-
-```bash
-spur agent wait --inbox reviewer-g1 --timeout 540000 --json
-```
-
-Returns `0` after handing off up to five queued messages, with `{ id, pending, messages }` in JSON;
-`pending` is the handed-off batch count. Exact claims settle as delivered after output succeeds and
-release for retry if output fails; further queued work stays for the next pull. Returns `1` on timeout
-or when the id is not a joined guest. Every call heartbeats the guest's lease, so a session that keeps
-looping stays joined; the timeout stays under the Bash tool's ~10-minute limit. The
-`fleet-join` skill loops it (wait → work from returned requests → reply through the A2A task plane),
-and the `fleet-guest-stop` plugin hook delivers the same messages at a turn boundary on hosts that
-support a blocking Stop hook.
 
 ## `doctor` - readiness check
 
@@ -431,11 +316,11 @@ one never re-sends settled work; only never-started deliveries release and redel
 | --- | --- | --- |
 | **Create** | Prefer an `agent.fleet.members` entry; hand-author `.spur/agents/<id>.yaml` only for a spec the fleet cannot express | `spur agent status --json` shows the row with the intended `source` |
 | **Evaluate** | `spur agent doctor [agent] --json` for the executor; `spur agent status --json` for the live process and member session | Executor ready; spec resolves |
-| **Triage** | Run failed → `spur agent trace <runId> --json`; stuck occupant → `spur agent wait <specId> --until <state> --timeout <ms>`; supervisor unreachable → `spur self serve` | Lineage names the failing dispatch |
+| **Triage** | Run failed → `spur agent trace <runId> --json`; stuck occupant → `spur agent status --json`; supervisor unreachable → `spur self serve` | Lineage names the failing dispatch |
 | **Enhance** | Change one field (executor, model, role) and re-run the same prompt | Compare the two `trace` records |
 
 - The fleet declaration wins on an id clash; do not keep a same-id file "as a backup".
-- Coordinate through the A2A task plane (`a2a.threads.send`) / `spur agent wait`, never terminal scraping.
+- Coordinate through the A2A task plane (`a2a.threads.send`), never terminal scraping.
 
 ## What this skill is NOT
 

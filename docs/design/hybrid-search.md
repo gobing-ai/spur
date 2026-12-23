@@ -1,9 +1,9 @@
 ---
 kind: design
 title: Local-first hybrid search — exact (rg) and semantic (zg) over docs and code
-status: proposed
+status: implemented
 created_at: 2026-11-03
-updated_at: 2026-12-21
+updated_at: 2026-12-23
 related: [docs/features/A34_local-first-hybrid-search-exact-rg-and-semantic-zg-over-docs-and-code.md, docs/00_ADR.md#adr-147, feature A341]
 tags: [search, external-dependency, zg, rg, board, cli]
 ---
@@ -16,7 +16,7 @@ Feature A34 (under A3, the `spur self` capability family). Downstream projects h
 way to search docs and code: agents call `rg` ad hoc, the Board has per-module filters only, and
 nothing offers fuzzy/semantic retrieval. The operator installs `zg` (`@zvec/zvec-grep`) and builds
 the index (`zg --index --embedding local/potion-code-16m-v2`); Spur consumes that and does not own
-vector search. Status: **proposed**.
+vector search. Status: **implemented** (A34, A341).
 
 In scope: zg/rg detection, one app search service with `exact` / `fuzzy` / `auto` modes, a zg
 adapter, graceful degradation, `spur self search`, an oRPC search contract served by the local Bun

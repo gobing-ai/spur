@@ -256,7 +256,7 @@ Payloads drop `teamId`. Persisted `system_events` rows keep their old names (his
 
 | Today | After |
 | --- | --- |
-| `TeamService` messaging (`getInbox`, `drainPending`, `releasePending`, `settleDelivered`, `settleFailed`, `countPending`, `listRecent`, `replyToMessage`), `assignTask`, `listAgentSpecs`, `createAgentSpec`, `buildIdentity` | `AgentCoordinationService` (`agent-coordination-service.ts`) |
+| `TeamService` messaging (`getInbox`, `drainPending`, `releasePending`, `settleDelivered`, `settleFailed`, `countPending`, `listRecent`, `replyToMessage`), `assignTask`, `listAgentSpecs`, `createAgentSpec`, `buildIdentity` | `InboxService` (`inbox-service.ts`) and `FleetService` (`fleet-service.ts`); originally `AgentCoordinationService`, since folded into them |
 | `materializeRoster`, `resolveMemberExecutor`, `FleetService.specs`, `mergeAgentSpecs` | `fleet-service.ts` (sole consumer; `teamId` field dropped) |
 | `listTeams`, `materializeTeam`, `teardownTeam`, team `getStatus`, `resolveAutostartSet` | deleted |
 | supervisor `team:` tag → `teamId`, `SPUR_TEAM_ID` env | deleted (no producer tags `team:` any more) |

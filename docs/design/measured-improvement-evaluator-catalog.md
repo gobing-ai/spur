@@ -1,9 +1,9 @@
 ---
 kind: design
 title: Qualified process-memory and loaded-skill evaluator profiles
-status: proposed
+status: implemented
 created_at: 2026-12-04
-updated_at: 2026-12-05
+updated_at: 2026-12-23
 related: [I64, I65]
 tags: [measured-improvement, evaluator, qualification]
 ---
@@ -13,8 +13,8 @@ tags: [measured-improvement, evaluator, qualification]
 ## 1. Issue and scope
 
 I65 extends the [I64 catalog and preparation contract](goal-first-measured-improvement.md#8-ready-depth-contract-freeze-2026-12-04)
-with `code-peak-rss` and `loaded-skill-behavior`. This is an implementation plan; neither profile
-exists yet. The scope is two qualified experiments through the existing bounded improvement loop.
+with `code-peak-rss` and `loaded-skill-behavior`. Both profiles shipped with
+tasks 1535–1536. The scope is two qualified experiments through the existing bounded improvement loop.
 Profile readiness means ready for calibration, not a claim that a runtime or model has passed.
 
 Memory means process-local peak resident memory, including runtime startup. Skill behavior means
@@ -59,7 +59,7 @@ serialize implementation in one tree. Task dependencies on I64 keep implementati
 delivered preparation interface. Do not create a separate horizontal integration task.
 
 The current `measured-improvement` workflow and `/sp:dev-improve` will consume both profiles through
-the I64 preparation seam. Neither profile exists yet.
+the I64 preparation seam. Both profiles have since shipped (I65).
 Missing bindings produce `needs-input`; unsupported declared capability produces `unavailable`;
 invalid shapes produce `invalid`. Preparation does file/schema checks only, with no child, model or
 live capability probes. Baseline evaluation performs calibration within the engine's deadline.

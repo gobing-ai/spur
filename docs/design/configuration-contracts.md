@@ -130,6 +130,7 @@ Env-derived config (`ln(env)`), consumed by both the CLI context and the server 
 | `database.url`       | `DATABASE_URL`            | `.spur/spur.db`                                                                                                      |
 | `server.port`        | `PORT`                    | `3000`                                                                                                               |
 | `server.host`        | `HOST`                    | `localhost`                                                                                                          |
+| `server.allowUnauthenticatedApi` | — | `false` (`/api/*` has no authentication; a non-loopback `server.host` is refused unless this is `true`) |
 | `server.openBrowser` | —                         | `true` (spur self serve only)                                                                                             |
 | `server.webDistPath` | —                         | `null` (auto-resolve: cwd `dist/web`, package `web/` next to `spur.js`, binary-adjacent `web/`, monorepo `dist/web`) |
 | `server.a2a.enabled` | `SPUR_A2A_ENABLED`        | `false` (A2A listener in `spur self serve`; off mounts no route)                                                          |

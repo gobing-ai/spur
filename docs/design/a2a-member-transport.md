@@ -171,7 +171,7 @@ receipt passes.
   output and artifacts across repeated questions; only persisted remote members use HTTP.
   `TASK_STATE_AUTH_REQUIRED` still fails closed.
 
-Historical findings: [G82/G83 review](../reports/2026-12-07-g82-g83-post-release-review.md).
+Historical findings: G82/G83 review (pruned; `git show fb7aa4581b^:docs/reports/2026-12-07-g82-g83-post-release-review.md`).
 
 **Native HTTP+JSON client (G82 1546).** The transport speaks A2A v1.0 directly through Bun `fetch` —
 `GET /.well-known/agent-card.json`, `POST /message:send`, `GET /tasks/<id>`,

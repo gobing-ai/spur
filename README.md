@@ -150,7 +150,7 @@ packages/
   domain/       DAOs, SQLite schema, analytics, migrations (sole `@gobing-ai/ts-db` consumer)
 plugins/sp/     Agent-facing plugin: Fat Skills, slash commands, subagents, hooks
 config/         Default rules, workflows, and templates SSOT (bundled into `apps/cli/config/`)
-drizzle/        Active SQLite migrations (`_legacy_reference/` is inert)
+drizzle/        Active SQLite migrations
 tooling/        Shared TypeScript presets (`base`, `server`, `react`)
 docs/           Authority docs (`00_ADR`–`05_FEATURES`, `99_PROJECT_CONSTITUTION`), satellites
 ```
@@ -212,7 +212,7 @@ Key contributor rules (full guide in [`AGENTS.md`](AGENTS.md)):
 - **Dependencies:** shared packages live once in root `workspaces.catalog` and are referenced as
   `"catalog:"`. Cross-workspace imports use `@gobing-ai/*`.
 - **Commits & tests:** Conventional Commits (`cog` hook); per-file coverage thresholds live in
-  [`bunfig.toml`](bunfig.toml). Never modify `vendors/` or `drizzle/_legacy_reference/`.
+  [`bunfig.toml`](bunfig.toml). Never modify `vendors/`.
 
 ---
 

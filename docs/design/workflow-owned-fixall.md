@@ -1,9 +1,9 @@
 ---
 kind: design
 title: Workflow-owned standalone quality-gate remediation and focused repair skills
-status: proposed
+status: implemented
 created_at: 2026-12-20
-updated_at: 2026-12-20
+updated_at: 2026-12-23
 related: [D68, D67, D65, D66]
 tags: [contract, workflow, fixall]
 ---
@@ -20,9 +20,9 @@ Standalone fixall is prose-driven: captured log versus discovery, formatter scop
 | Deterministic service only | Good for isolated operations; lacks full durable execution and recovery. |
 | Dedicated workflow with shared operations (selected) | Explicit states and guards, existing executor and receipts; additional integration cost. |
 
-This design applies ADR-140 and ADR-115. No new engine or new public CLI verb is assumed. D67 is a prerequisite for shared operation decisions; do not duplicate its in-progress implementation.
+This design applies ADR-140 and ADR-115. No new engine or new public CLI verb is assumed. Shared operation decisions come from D67 (done).
 
-## 2. Current evidence
+## 2. Evidence before D68
 
 - `plugins/sp/commands/dev-fixall.md:31`
 - `plugins/sp/skills/spur-dev/references/dev-operations.md:741`
@@ -30,7 +30,7 @@ This design applies ADR-140 and ADR-115. No new engine or new public CLI verb is
 - `config/workflows/task-pipeline.yaml:457`
 - `packages/app/src/services/quality-gate.ts:1512`
 
-## 3. Proposed lifecycle and ownership
+## 3. Lifecycle and ownership
 
 Use `config/workflows/fixall-pipeline.yaml` for standalone invocation. Only `--gate-log` selects the existing repair-only work item; `--findings` alone seeds standalone diagnosis and retains the final gate. The parent can present empty findings or a previously green gate log containing appended non-PASS review evidence. A declared unreadable log blocks the repair-only invocation. No leaf starts a separate workflow or full gate.
 

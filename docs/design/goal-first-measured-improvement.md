@@ -3,7 +3,7 @@ kind: design
 title: Goal-first measured improvement and scenario resolution
 status: implemented
 created_at: 2026-12-04
-updated_at: 2026-12-05
+updated_at: 2026-12-23
 related: [I64, I63, I622, I625, I65, I66, I67, I68]
 tags: [contract, profiles, measured-improvement]
 ---
@@ -18,7 +18,7 @@ without replacing its state machine. The approved plan is
 [goal-first improvement brainstorm](../plans/2026-12-04-goal-first-improvement-brainstorm.md).
 This satellite is the current contract for code-latency and structured-prompt preparation and
 goal entry. [measured improvement](measured-improvement.md) remains the experiment state machine.
-I65–I68 stay proposed.
+I65–I68 have since landed under their own satellites.
 
 First delivery supports code-latency and structured-prompt scenarios. I65 expands scenarios, I66
 connects proposal/SIM outcomes, I67 adds opt-in campaigns and I68 composes workflow evaluation.

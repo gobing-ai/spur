@@ -1420,7 +1420,7 @@ command handler — see the precedence chain below.
 # These map to configSchema.server; PORT / HOST env override; CLI flags override both.
 server:
   port: 3000          # ${PORT} env overrides
-  host: localhost     # ${HOST} env; 0.0.0.0 for LAN access
+  host: localhost     # ${HOST} env; 0.0.0.0 for LAN access also needs allowUnauthenticatedApi: true
   openBrowser: true   # open board on start (spur self serve only)
   webDistPath: null   # null = bundled web build; path = custom build location
 ```

@@ -1,9 +1,9 @@
 ---
 kind: design
 title: Closed-Loop Daily Self-Improvement (Waves 1-4)
-status: proposed
+status: implemented
 created_at: 2026-12-18
-updated_at: 2026-12-18
+updated_at: 2026-12-23
 related: [I628, I627, I622, I624, I63]
 tags: [contract, workflow, improvement, sim, history-anatomy]
 ---

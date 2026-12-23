@@ -209,7 +209,7 @@ spur history   report [path] [--json] [--mode <name>] [--task <wbs>] [--top <n>]
 spur history   daily [--since <iso>] [--until <iso>] [--source-timeout <ms|none>] [--root <path>] [--json] [--mode <name>]
 
 # Inter-agent messaging
-the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
+# the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
 
 # Multi-project registry
 spur projects  add <path> [--name <name>] [--json]
@@ -562,31 +562,23 @@ spur task update 0089 --assignee reviewer
 
 # List agent specs and their run status
 spur agent status
-
-# Send a message to an agent
-the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
-
-# Check an agent's inbox
-the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
-
-# Reply to a message (threads the conversation)
-the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
 ```
 
-> **Fleet:** `task update <wbs> --assignee <spec-id>` + `message send` + `agent run --spec <id> --drain`
+Agent messages and replies use A2A `contextId` threads (`a2a.threads.send`); the legacy message noun
+retired in G82 1551.
+
+> **Fleet:** `task update <wbs> --assignee <spec-id>` + `agent run --spec <id> --drain`
 > folds the spec's inbox into the prompt and resolves the spec's executor before dispatch.
 > `agent start|stop` manage supervised members through `spur self serve` (the supervisor-internal
 > loop is not a public verb). With `agent.fleet.strategy: gtd`, todo tasks tagged `fleet:auto`
-> auto-dispatch by priority; pipelines target the fleet with `--agent fleet`. A live session can
-> occupy a role as a guest: `spur agent join --role coder`, then `spur agent wait --inbox <id>`;
-> `spur agent leave` returns claimed messages to `queued`. Full surface: [spur agent](./cmd_agent.md).
+> auto-dispatch by priority; pipelines target the fleet with `--agent fleet`. Full surface: [spur agent](./cmd_agent.md).
 
 ### 5.7 Serving the Web UI
 
 ```bash
 # Start the Spur web server (local fallback)
 spur self serve                         # default: localhost:3000, opens browser
-spur self serve --port 8080 --host 0.0.0.0
+spur self serve --port 8080 --host 0.0.0.0  # all interfaces; needs server.allowUnauthenticatedApi: true
 spur self serve --no-open               # skip opening the browser
 spur self serve --json                  # output { port, url, pid } and exit
 ```
@@ -788,7 +780,7 @@ spur agent doctor --json     # → { agents: [{agent, installed, authenticated, 
 spur agent run ... --json    # → { exitCode, stdout, stderr, durationMs }
 spur self status --json           # → { ok, packageJson, spurConfig, git: {root, branch, dirty}, agentSpecs, path? }
 spur agent status --json   # → { specs: [{id, status, pid?, ...}] }
-the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
+# the legacy message noun retired in G82 1551 — use the A2A `contextId` thread surface (`a2a.threads.send`).
 ```
 
 Use `--json` for scripting, CI integration, and when piping to other tools.

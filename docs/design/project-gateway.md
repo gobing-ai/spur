@@ -245,7 +245,7 @@ outside the gate keeps the first-request start.
 ### 4.3 Structured gateway events (task 1384, feature K42)
 
 The handler takes `GatewayDeps.onEvent?: (event) => void` and emits one event per occurrence;
-the handler itself stays IO-free (ADR-151). `apps/cli/src/commands/serve.ts` composes
+the handler itself stays IO-free (ADR-151). `apps/cli/src/commands/self/serve.ts` composes
 `createJsonlEventSink` (`packages/app/src/services/gateway-event-log.ts`) as the sink, writing
 JSONL to `~/Library/Logs/spur/gateway.events.jsonl` on darwin (next to the launchd logs) and
 `~/.config/spur/logs/gateway.events.jsonl` elsewhere. Cap 5 MiB (`GATEWAY_EVENT_LOG_MAX_BYTES`);
@@ -425,9 +425,9 @@ Requirement: the gateway is always on. Surface: `spur self install --daemon`, `s
 | Concern | Owner |
 | --- | --- |
 | `prefix` schema, slug/reserved/unique validation | `packages/config/src/projects.ts` + `ProjectRegistry` |
-| Gateway routing, start coalescing, proxy, HTML/Location rebasing | `packages/app/src/services/project-gateway.ts` (pure `Request → Response` handler); `apps/server` Bun listener; `apps/cli/src/commands/serve.ts` `--gateway` |
+| Gateway routing, start coalescing, proxy, HTML/Location rebasing | `packages/app/src/services/project-gateway.ts` (pure `Request → Response` handler); `apps/server` Bun listener; `apps/cli/src/commands/self/serve.ts` `--gateway` |
 | Board `basePath()` / `withBase()` / `scopedKey()` | `apps/web/src/lib/base-path.ts` |
-| LaunchAgent render/install/status | `packages/app/src/services/gateway-daemon.ts` over `ProcessExecutor`; `apps/cli/src/commands/self/daemon.ts` |
+| LaunchAgent render/install/status | `packages/app/src/services/gateway-daemon.ts` over `ProcessExecutor`; `apps/cli/src/commands/self/{shared,uninstall}.ts` |
 
 ## 10. Registry hygiene
 
@@ -503,6 +503,10 @@ Buttons carry `aria-label="<Action> <name>"`, are disabled with a busy indicator
 render the endpoint error inline on the card, and re-read state on success (no page reload).
 
 ## Exposure and caller validation (task 1656 R1/R2)
+
+`/api/*` has no authentication, on the project listener or behind the gateway, so both refuse any
+non-loopback bind unless `server.allowUnauthenticatedApi: true` accepts that. An MCP/A2A token does
+not cover it.
 
 External exposure refuses closed: the gateway listener (`startGateway`) and the project listener
 (`startServer`) refuse an external bind when an enabled MCP or A2A surface has an unset/empty token

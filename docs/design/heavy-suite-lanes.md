@@ -1,9 +1,9 @@
 ---
 kind: design
 title: Heavy-suite lanes — shared Board build plus concurrent-safe and serial heavy phases
-status: proposed
+status: implemented
 created_at: 2026-11-26
-updated_at: 2026-11-27
+updated_at: 2026-12-23
 related: [feature H162, feature H161, feature H16, task 0988]
 tags: [testing, performance]
 ---
