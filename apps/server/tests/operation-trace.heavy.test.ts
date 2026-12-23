@@ -85,7 +85,10 @@ async function seedAction(
         options.kind,
         options.status,
         options.ok ?? null,
-        options.result === undefined ? null : JSON.stringify(options.result),
+        options.result === undefined
+            ? null
+            : // The engine's stored envelope: everything but `error` sits under `data`.
+              JSON.stringify({ ok: options.ok === 1, error: options.result.error, data: options.result }),
     );
 }
 

@@ -5,6 +5,7 @@ import { withBase } from '../../components/base-path';
 import { Button, Diagnostic, EmptyState, Loading, PinnableTooltip } from '../../components/module-kit';
 import { subscribePlanningEvents } from '../../lib/planning-events';
 import { type ApiClient, api, fetchWithTimeout } from '../../lib/rpc-client';
+import { useMediaQuery } from '../../lib/use-media-query';
 import {
     type A2aFilters,
     type A2aTimelineInput,
@@ -294,24 +295,6 @@ function useA2aTimeline(input: A2aTimelineInput, client: SequenceClient) {
     }, [client, state.nextCursor, state.loadingMore]);
 
     return { ...state, retry: load, loadMore };
-}
-
-/** True when the viewport is at or below the compact breakpoint (≤639 px). SSR renders the grid. */
-function useCompactLayout(): boolean {
-    const query = '(max-width: 639px)';
-    const [compact, setCompact] = useState(() => {
-        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-        return window.matchMedia(query).matches;
-    });
-    useEffect(() => {
-        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-        const list = window.matchMedia(query);
-        const onChange = (event: MediaQueryListEvent) => setCompact(event.matches);
-        list.addEventListener('change', onChange);
-        setCompact(list.matches);
-        return () => list.removeEventListener('change', onChange);
-    }, []);
-    return compact;
 }
 
 /** One filter patch merged into the current filters, with emptied values removed rather than stored. */
@@ -791,7 +774,7 @@ export function A2aSequence({
     const [expandLanes, setExpandLanes] = useState(false);
     const input = useMemo(() => a2aTimelineInput(filters, range), [filters, range]);
     const { rows, nextCursor, loading, loadingMore, error, retry, loadMore } = useA2aTimeline(input, client);
-    const compact = useCompactLayout();
+    const compact = useMediaQuery('(max-width: 639px)');
 
     // Reads are cached per address/message: a tooltip body mounts on every open, and re-reading a card
     // the operator has already seen is wasted work.

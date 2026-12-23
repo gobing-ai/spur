@@ -32,6 +32,9 @@ export interface OperationActionRow {
 /** One `coordination_runs` row the operation trace needs. */
 export interface OperationCoordinationRow {
     run_id: string;
+    /** The member that ran the turn. */
+    spec_id: string | null;
+    parent_run_id: string | null;
     status: string;
     started_at: string | null;
     completed_at: string | null;
@@ -46,12 +49,13 @@ const ACTION_COLUMNS = 'id, node, kind, status, ok, duration_ms, result_json, st
 export class OperationTraceDao {
     constructor(private readonly db: DbAdapter) {}
 
-    /** Runs carrying an `$.operation` identity. */
+    /** Runs carrying an `$.operation` identity, earliest first (the earliest run represents an id). */
     runsWithOperation(): Promise<OperationRunRow[]> {
         return this.db.queryAll<OperationRunRow>(
             `SELECT ${RUN_COLUMNS} FROM runs
              WHERE json_valid(COALESCE(NULLIF(metadata_json, ''), '{}')) = 1
-               AND json_type(COALESCE(NULLIF(metadata_json, ''), '{}'), '$.operation') IS NOT NULL`,
+               AND json_type(COALESCE(NULLIF(metadata_json, ''), '{}'), '$.operation') IS NOT NULL
+             ORDER BY started_at ASC, id ASC`,
         );
     }
 
@@ -68,27 +72,10 @@ export class OperationTraceDao {
         );
     }
 
-    /** One action row by id. */
-    actionById(actionId: string): Promise<OperationActionRow | undefined> {
-        return this.db.queryFirst<OperationActionRow>(
-            `SELECT ${ACTION_COLUMNS} FROM action_runs WHERE id = ?`,
-            actionId,
-        );
-    }
-
-    /** The earliest failed action row of one run. */
-    firstFailedAction(runId: string): Promise<OperationActionRow | undefined> {
-        return this.db.queryFirst<OperationActionRow>(
-            `SELECT ${ACTION_COLUMNS} FROM action_runs WHERE run_id = ? AND status = 'failed'
-             ORDER BY created_at ASC LIMIT 1`,
-            runId,
-        );
-    }
-
     /** Every coordination run row (message linkage and turn status). */
     coordinationRows(): Promise<OperationCoordinationRow[]> {
         return this.db.queryAll<OperationCoordinationRow>(
-            'SELECT run_id, status, started_at, completed_at, message_ids_json, artifact_refs_json FROM coordination_runs',
+            'SELECT run_id, spec_id, parent_run_id, status, started_at, completed_at, message_ids_json, artifact_refs_json FROM coordination_runs',
         );
     }
 }

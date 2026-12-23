@@ -1,8 +1,8 @@
-import type { OperationalA2aSummary } from '@gobing-ai/spur-contracts';
-import { useEffect, useRef, useState } from 'react';
-import { formatDuration } from '../../lib/format';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
+import { useMediaQuery } from '../../lib/use-media-query';
 import { timeRangeSince } from './ObservabilityFilters';
+import { formatDuration, recorded, shortId, TurnText, workText } from './OperationTree';
 import type { ObservabilityNavIntent } from './tabs';
 
 /**
@@ -14,6 +14,7 @@ import type { ObservabilityNavIntent } from './tabs';
 
 export interface OperationListRow {
     runId?: string | null;
+    parentRunId?: string | null;
     operationId?: string | null;
     op?: string | null;
     target?: string | null;
@@ -22,15 +23,12 @@ export interface OperationListRow {
     work?: string;
     workDetail?: string | null;
     durationMs?: number | null;
-    parentOperationId?: string | null;
 }
 
 export interface OperationsListProps {
     timeRange?: Parameters<typeof timeRangeSince>[0];
     onNavigate?: (intent: ObservabilityNavIntent) => void;
 }
-
-const NOT_RECORDED = 'not recorded';
 
 /** Parse the `operations` slice of a `?operations=1` response and drop malformed rows. */
 export function parseOperationsList(raw: unknown): { rows: OperationListRow[]; truncated: boolean } | null {
@@ -46,15 +44,15 @@ export function parseOperationsList(raw: unknown): { rows: OperationListRow[]; t
         return [
             {
                 runId: str(row.runId),
+                parentRunId: str(row.parentRunId),
                 operationId: str(row.operationId),
                 op: str(row.op),
                 target: str(row.target),
                 executor: str(row.executor),
-                turn: typeof row.turn === 'string' ? row.turn : NOT_RECORDED,
-                work: typeof row.work === 'string' ? row.work : NOT_RECORDED,
+                turn: typeof row.turn === 'string' ? row.turn : 'not-recorded',
+                work: typeof row.work === 'string' ? row.work : 'not-recorded',
                 workDetail: str(row.workDetail),
                 durationMs: typeof row.durationMs === 'number' ? row.durationMs : null,
-                parentOperationId: str(row.parentOperationId),
             },
         ];
     });
@@ -72,20 +70,44 @@ function listKeys(rows: OperationListRow[]): Array<{ key: string; row: Operation
     });
 }
 
-/** The run a row opens: its own run, its parent's when it has none, else null. */
-export function operationRunTarget(row: OperationListRow): ObservableRunTarget | null {
-    const runId = row.runId ?? null;
-    if (runId === null || runId === '') return null;
-    return { tab: 'trace', runId };
+/** The run a row opens: the parent run for a stage, so it is seen in context, else its own run. */
+export function operationRunTarget(row: OperationListRow): { tab: 'trace'; runId: string } | null {
+    const runId = (row.op === 'stage.run' ? row.parentRunId : null) ?? row.runId;
+    return runId ? { tab: 'trace', runId } : null;
 }
 
-interface ObservableRunTarget {
-    tab: 'trace';
-    runId: string;
+/** The columns after the operation name; the table and the stacked layout both render these. */
+const COLUMNS: ReadonlyArray<{ label: string; cell: (row: OperationListRow) => ReactNode }> = [
+    { label: 'Target', cell: (row) => recorded(row.target) },
+    { label: 'Executor', cell: (row) => recorded(row.executor) },
+    { label: 'Turn', cell: (row) => <TurnText turn={row.turn} /> },
+    { label: 'Work (now)', cell: workText },
+    { label: 'Duration', cell: (row) => formatDuration(row.durationMs) },
+    {
+        label: 'Parent run',
+        cell: (row) =>
+            row.parentRunId ? <span title={row.parentRunId}>{shortId(row.parentRunId)}</span> : recorded(null),
+    },
+];
+
+function OperationName({ row, onNavigate }: { row: OperationListRow } & Pick<OperationsListProps, 'onNavigate'>) {
+    const target = operationRunTarget(row);
+    if (target === null || onNavigate === undefined) return <span>{recorded(row.op)}</span>;
+    return (
+        <button
+            type="button"
+            className="link text-left"
+            data-testid="observability-operations-open"
+            onClick={() => onNavigate(target)}
+        >
+            {recorded(row.op)}
+        </button>
+    );
 }
 
 export function OperationsList({ timeRange, onNavigate }: OperationsListProps) {
     const fetchIdRef = useRef(0);
+    const isCompact = useMediaQuery('(max-width: 639px)');
     const [state, setState] = useState<{
         status: 'loading' | 'ready' | 'error';
         rows: OperationListRow[];
@@ -160,7 +182,28 @@ export function OperationsList({ timeRange, onNavigate }: OperationsListProps) {
                     No operations recorded in this time range.
                 </p>
             ) : null}
-            {state.status === 'ready' && state.rows.length > 0 ? (
+            {state.status === 'ready' && state.rows.length > 0 && isCompact ? (
+                <ul className="flex flex-col gap-3 font-mono text-xs" data-testid="observability-operations-stacked">
+                    {listKeys(state.rows).map(({ key, row }) => (
+                        <li
+                            key={key}
+                            className="flex flex-col gap-0.5 border-t border-base-content/10 pt-2"
+                            data-testid="observability-operations-row"
+                        >
+                            <OperationName row={row} onNavigate={onNavigate} />
+                            <dl className="grid grid-cols-[auto_1fr] gap-x-3">
+                                {COLUMNS.map(({ label, cell }) => (
+                                    <div key={label} className="contents">
+                                        <dt className="text-spur-text-muted">{label}</dt>
+                                        <dd className="break-words min-w-0">{cell(row)}</dd>
+                                    </div>
+                                ))}
+                            </dl>
+                        </li>
+                    ))}
+                </ul>
+            ) : null}
+            {state.status === 'ready' && state.rows.length > 0 && !isCompact ? (
                 <div className="overflow-x-auto">
                     <table
                         className="table table-xs w-full font-mono text-xs"
@@ -169,52 +212,22 @@ export function OperationsList({ timeRange, onNavigate }: OperationsListProps) {
                         <thead>
                             <tr>
                                 <th>Operation</th>
-                                <th>Target</th>
-                                <th>Executor</th>
-                                <th>Turn</th>
-                                <th>Work (now)</th>
-                                <th>Duration</th>
-                                <th>Parent operation</th>
+                                {COLUMNS.map(({ label }) => (
+                                    <th key={label}>{label}</th>
+                                ))}
                             </tr>
                         </thead>
                         <tbody>
-                            {listKeys(state.rows).map(({ key, row }) => {
-                                const target = operationRunTarget(row);
-                                return (
-                                    <tr key={key} data-testid="observability-operations-row">
-                                        <td>
-                                            {target !== null && onNavigate !== undefined ? (
-                                                <button
-                                                    type="button"
-                                                    className="link text-left"
-                                                    data-testid="observability-operations-open"
-                                                    onClick={() => onNavigate(target)}
-                                                >
-                                                    {row.op ?? NOT_RECORDED}
-                                                </button>
-                                            ) : (
-                                                <span>{row.op ?? NOT_RECORDED}</span>
-                                            )}
-                                        </td>
-                                        <td>{row.target ?? NOT_RECORDED}</td>
-                                        <td>{row.executor ?? NOT_RECORDED}</td>
-                                        <td>{row.turn ?? NOT_RECORDED}</td>
-                                        <td>
-                                            {row.work === 'done'
-                                                ? 'done'
-                                                : row.work === 'not-done'
-                                                  ? `not done — ${row.workDetail ?? NOT_RECORDED}`
-                                                  : NOT_RECORDED}
-                                        </td>
-                                        <td>
-                                            {row.durationMs === null || row.durationMs === undefined
-                                                ? NOT_RECORDED
-                                                : formatDuration(row.durationMs)}
-                                        </td>
-                                        <td>{row.parentOperationId ?? NOT_RECORDED}</td>
-                                    </tr>
-                                );
-                            })}
+                            {listKeys(state.rows).map(({ key, row }) => (
+                                <tr key={key} data-testid="observability-operations-row">
+                                    <td>
+                                        <OperationName row={row} onNavigate={onNavigate} />
+                                    </td>
+                                    {COLUMNS.map(({ label, cell }) => (
+                                        <td key={label}>{cell(row)}</td>
+                                    ))}
+                                </tr>
+                            ))}
                         </tbody>
                     </table>
                 </div>
@@ -222,5 +235,3 @@ export function OperationsList({ timeRange, onNavigate }: OperationsListProps) {
         </div>
     );
 }
-
-void (null as unknown as OperationalA2aSummary);

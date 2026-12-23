@@ -4,6 +4,7 @@ import { PinnableTooltip } from '../../components/ui/PinnableTooltip';
 import { formatLocalTime, formatDuration as sharedFormatDuration } from '../../lib/format';
 import { subscribePlanningConnection, subscribePlanningEvents } from '../../lib/planning-events';
 import { fetchWithTimeout } from '../../lib/rpc-client';
+import { useMediaQuery } from '../../lib/use-media-query';
 import ColumnCustomizer, {
     ALL_COLUMNS,
     DEFAULT_VISIBLE_COLUMNS,
@@ -1086,29 +1087,6 @@ export default function SystemEventsTab({ onLivenessChange, timeRange, navIntent
             </div>
         </div>
     );
-}
-
-/**
- * useMediaQuery - narrow-viewport detection for the responsive table
- * collapse (task 0225 R1). SSR-safe: defaults to `false` so the server
- * render and the first client render match; updates after mount.
- */
-function useMediaQuery(query: string): boolean {
-    const [matches, setMatches] = useState(() => {
-        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
-        return window.matchMedia(query).matches;
-    });
-
-    useEffect(() => {
-        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-        const mql = window.matchMedia(query);
-        const onChange = (e: MediaQueryListEvent) => setMatches(e.matches);
-        mql.addEventListener('change', onChange);
-        setMatches(mql.matches);
-        return () => mql.removeEventListener('change', onChange);
-    }, [query]);
-
-    return matches;
 }
 
 /**

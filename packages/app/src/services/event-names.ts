@@ -645,6 +645,8 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             [`${kind}.transitioned`]: {
                 description: `A ${kind} moved between lifecycle states, naming both the previous and new status.`,
                 fields: f(['entity.kind', 'Entity kind'], ['entity.id', 'Entity'], ['from', 'From'], ['to', 'To']),
+                // Only listed paths reach the stored row: without this the ledger loses who moved it.
+                retain: f(['data.operation', 'Operation']),
                 summary: ({ data, correlation }: SystemEventPresentationInput) => {
                     const id = entityId({ data, correlation });
                     const from = s(data, 'from');

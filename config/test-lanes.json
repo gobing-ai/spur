@@ -748,6 +748,12 @@
             "reason": "happy-dom component render of the operation tree (apps/web/tests/operation-trace.heavy.test.ts); no browser, no port, no spawn, no elapsed assertion."
         },
         {
+            "path": "apps/web/tests/operation-trace-browser.heavy.test.ts",
+            "lane": "concurrent",
+            "shares": ["browser", "board-build", "sqlite"],
+            "reason": "Board build, the real server app over its own temp project and db file, and CDP (apps/web/tests/operation-trace-browser.heavy.test.ts); server and CDP use port 0, no elapsed assertion."
+        },
+        {
             "path": "apps/server/tests/operation-trace.heavy.test.ts",
             "lane": "concurrent",
             "shares": ["sqlite"],

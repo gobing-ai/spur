@@ -91,15 +91,17 @@ async function insertAction(
 async function insertCoord(
     db: Awaited<ReturnType<typeof createMigratedDb>>,
     runId: string,
-    opts: { status?: string; messageIds?: string[]; started?: string } = {},
+    opts: { status?: string; messageIds?: string[]; started?: string; parent?: string; artifacts?: string } = {},
 ) {
     await db.run(
-        `INSERT INTO coordination_runs (spec_id, agent_kind, run_id, generation, status, started_at, message_ids_json)
-         VALUES ('coder-1', 'a2a', ?, 1, ?, ?, ?)`,
+        `INSERT INTO coordination_runs (spec_id, agent_kind, run_id, generation, status, started_at, message_ids_json, parent_run_id, artifact_refs_json)
+         VALUES ('coder-1', 'a2a', ?, 1, ?, ?, ?, ?, ?)`,
         runId,
         opts.status ?? 'exited',
         opts.started ?? '2026-12-22T00:00:00.000Z',
         JSON.stringify(opts.messageIds ?? []),
+        opts.parent ?? null,
+        opts.artifacts ?? '[]',
     );
 }
 
@@ -155,19 +157,15 @@ describe('1688 — trace: steps, identities, cause and lineage', () => {
                 completed: 1_700_000_005_000,
             });
             await insertCoord(k.db, 'member-run', { status: 'exited', messageIds: [MESSAGE] });
-            await insertCoord(k.db, CHILD, { status: 'failed', messageIds: [MESSAGE] });
+            await insertCoord(k.db, CHILD, { status: 'exited', messageIds: [MESSAGE], parent: 'member-run' });
             await insertAction(k.db, 'a-ok', 'member-run', {
                 kind: 'agent.run',
                 status: 'done',
                 ok: 1,
                 created: 1,
                 result: JSON.stringify({
-                    messageId: MESSAGE,
-                    surface: 'fleet',
-                    memberId: 'coder-1',
-                    sessionIds: ['s1'],
-                    logPath: '/tmp/log',
-                    artifacts: ['a.json'],
+                    ok: true,
+                    data: { messageId: MESSAGE, surface: 'fleet', memberId: 'coder-1' },
                 }),
             });
             const oversized = `start ${SECRET} ${'z'.repeat(4000)} end`;
@@ -177,13 +175,13 @@ describe('1688 — trace: steps, identities, cause and lineage', () => {
                 status: 'failed',
                 ok: 0,
                 created: 2,
-                result: JSON.stringify({ stderrTail: oversized }),
+                result: JSON.stringify({ ok: false, data: { stderrTail: oversized } }),
             });
             await insertAction(k.db, 'a-shell', 'member-run', {
                 kind: 'shell',
                 status: 'done',
                 created: 3,
-                result: JSON.stringify({ stderrTail: 'not selected' }),
+                result: JSON.stringify({ ok: true, data: { stderrTail: 'not selected' } }),
             });
             const trace = await k.service().trace('member-run');
             const node = trace.nodes.find((entry) => entry.runId === 'member-run');
@@ -199,8 +197,11 @@ describe('1688 — trace: steps, identities, cause and lineage', () => {
             expect(step?.work).toBe('done');
             expect(step?.childRunIds).toEqual([CHILD]);
             expect(step?.evidence).toContain('run:member-run');
-            expect(String(step?.cause)).toContain('[REDACTED]');
-            expect(String(step?.cause)).not.toContain(SECRET);
+            // The step that succeeded has no cause; the one that failed names its own, redacted.
+            expect(step?.cause).toBeNull();
+            const failed = node?.steps?.[1];
+            expect(String(failed?.cause)).toContain('[REDACTED]');
+            expect(String(failed?.cause)).not.toContain(SECRET);
             expect(step?.durationMs).toBe(100);
             // Lineage: the nested run shares/descends from the tree's operation id and joins it.
             expect(trace.nodes.some((entry) => entry.runId === CHILD)).toBe(true);
@@ -327,7 +328,7 @@ describe('1688 — trace: steps, identities, cause and lineage', () => {
             await insertAction(k.db, 'b2', 'no-op-meta', {
                 status: 'done',
                 ok: 1,
-                result: JSON.stringify({ messageId: 'm' }),
+                result: JSON.stringify({ ok: true, data: { messageId: 'm' } }),
             });
             const second = await k.service().trace('no-op-meta');
             expect(second.nodes[0]?.steps?.[0]?.operationId).toBeNull();
@@ -356,7 +357,7 @@ describe('1688 — list: windowing, dedupe, truncation and inbox rows', () => {
                 metadata: JSON.stringify({ operation: { ...OP, operationId: 'op-old' } }),
                 started: 10,
             });
-            await insertCoord(k.db, 'run-a', { status: 'exited', messageIds: [MESSAGE] });
+            await insertCoord(k.db, 'run-a', { status: 'exited', messageIds: ['msg-run-a'] });
             await insertAction(k.db, 'la1', 'run-a', { status: 'done', ok: 1 });
 
             await k.db.run(
@@ -377,7 +378,7 @@ describe('1688 — list: windowing, dedupe, truncation and inbox rows', () => {
             expect(all.truncated).toBe(false);
             const runRow = all.rows.find((row) => row.operationId === 'op-1');
             expect(runRow?.runId).toBe('run-a');
-            expect(runRow?.message?.id).toBe(MESSAGE);
+            expect(runRow?.message?.id).toBe('msg-run-a');
             expect(runRow?.durationMs).toBe(1000);
             const inboxRow = all.rows.find((row) => row.operationId === MESSAGE);
             expect(inboxRow?.op).toBe('task.run');
@@ -416,6 +417,216 @@ describe('1688 — list: windowing, dedupe, truncation and inbox rows', () => {
             expect(row?.message).toBeNull();
             expect(row?.durationMs).toBe(1500);
             expect(row?.startedAt).toBe(new Date(2000).toISOString());
+        } finally {
+            await k.close();
+        }
+    });
+});
+
+/**
+ * Rows in the shape the engine really stores: `{ ok, error, data: { surface, memberId, messageId,
+ * stderrTail, … } }`. A flat fixture hid that no production field was being read.
+ */
+describe('1688 — stored action rows (the `data` envelope)', () => {
+    const op = (over: Record<string, unknown>) => JSON.stringify({ operation: { ...OP, origin: 'cli', ...over } });
+
+    async function seedFleetFailure(db: Awaited<ReturnType<typeof createMigratedDb>>) {
+        await insertRun(db, 'parent', { metadata: op({ operationId: 'op-parent' }), status: 'failed' });
+        await insertAction(db, 'p-ok', 'parent', {
+            node: 'precheck',
+            ok: 1,
+            created: 1,
+            result: JSON.stringify({ ok: true, data: { surface: 'host', stderrTail: 'harmless warning' } }),
+        });
+        await insertAction(db, 'p-other', 'parent', {
+            node: 'gate',
+            kind: 'command.gate',
+            status: 'failed',
+            ok: 0,
+            created: 2,
+            result: JSON.stringify({ ok: false, error: 'gate failure, recovered later' }),
+        });
+        await insertAction(db, 'p-fleet', 'parent', {
+            node: 'implement',
+            status: 'failed',
+            ok: 0,
+            created: 3,
+            result: JSON.stringify({
+                ok: false,
+                error: 'Fleet work-item contract failed; inspect member run member',
+                data: { surface: 'fleet', agent: 'coder-1', memberId: 'coder-1', messageId: MESSAGE },
+            }),
+        });
+        await insertRun(db, 'member', {
+            metadata: op({
+                operationId: MESSAGE,
+                op: 'stage.run',
+                target: 'implement',
+                parentOperationId: 'op-parent',
+            }),
+            status: 'failed',
+            started: 1_700_000_001_000,
+        });
+        await insertCoord(db, 'member', {
+            status: 'errored',
+            messageIds: [MESSAGE],
+            parent: 'parent',
+            artifacts: JSON.stringify([{ kind: 'log', path: '.spur/run/member.log' }]),
+        });
+        await insertAction(db, 'm-exec', 'member', {
+            node: 'execute',
+            status: 'failed',
+            ok: 0,
+            result: JSON.stringify({
+                ok: false,
+                error: 'exited with code 3',
+                data: { exitCode: 3, agent: 'agy', stderrTail: `invalid model ${SECRET}` },
+            }),
+        });
+        await db.run(
+            `INSERT INTO inbox_messages (id, from_id, to_id, body, kind, status, op, thread_id, created_at, updated_at)
+             VALUES (?, 'operator', 'coder-1', 'body', 'request', 'delivered', ?, 'thread-9', 2500, 2500)`,
+            MESSAGE,
+            JSON.stringify({ schema: 'spur.op/v1', type: 'stage', id: 'implement', action: 'run' }),
+        );
+    }
+
+    test('a failed fleet step reads the member run: cause, turn, message, artifacts; other steps keep their own', async () => {
+        const k = await kit({ inspectRunRecord: () => ({ status: 'legacy', content: 'stderr| wrong record' }) });
+        try {
+            await seedFleetFailure(k.db);
+            const trace = await k.service().trace('parent');
+            const steps = trace.nodes.find((node) => node.runId === 'parent')?.steps ?? [];
+            const [ok, gate, fleet] = steps;
+            expect(ok?.executor).toBe('host');
+            expect(ok?.cause).toBeNull();
+            expect(ok?.message).toBeNull();
+            expect(ok?.turn).toBe('completed');
+            expect(gate?.cause).toBe('gate failure, recovered later');
+            expect(fleet?.executor).toBe('coder-1');
+            expect(fleet?.cause).toBe('invalid model [REDACTED]');
+            expect(fleet?.turn).toBe('failed');
+            expect(fleet?.childRunIds).toEqual(['member']);
+            expect(fleet?.message).toEqual({
+                id: MESSAGE,
+                threadId: 'thread-9',
+                createdAt: new Date(2500).toISOString(),
+            });
+            expect(fleet?.evidence).toContain('artifact:.spur/run/member.log');
+        } finally {
+            await k.close();
+        }
+    });
+
+    test('the list names executor, parent run, message and the last failure; a stage is judged by its parent action', async () => {
+        const k = await kit();
+        try {
+            await seedFleetFailure(k.db);
+            const rows = (await k.service().list()).rows;
+            const parent = rows.find((row) => row.operationId === 'op-parent');
+            expect(parent?.executor).toBe('host, coder-1');
+            expect(parent?.parentRunId).toBeNull();
+            expect(parent?.cause).toBe('invalid model [REDACTED]');
+            const stage = rows.find((row) => row.operationId === MESSAGE);
+            expect(stage?.executor).toBe('coder-1');
+            expect(stage?.parentRunId).toBe('parent');
+            expect(stage?.message?.threadId).toBe('thread-9');
+            expect(stage?.work).toBe('not-done');
+            await k.db.run("UPDATE action_runs SET status = 'done', ok = 1 WHERE id = 'p-fleet'");
+            await k.db.run("UPDATE runs SET status = 'done' WHERE id = 'parent'");
+            const after = (await k.service().list()).rows;
+            expect(after.find((row) => row.operationId === MESSAGE)?.work).toBe('done');
+            // A run that recovered from an earlier failure did not fail: it has no cause.
+            expect(after.find((row) => row.operationId === 'op-parent')?.cause).toBeNull();
+        } finally {
+            await k.close();
+        }
+    });
+
+    test('an inbox-only operation reads its member run through the message', async () => {
+        const k = await kit();
+        try {
+            await seedFleetFailure(k.db);
+            await k.db.run("UPDATE runs SET metadata_json = '{}' WHERE id = 'member'");
+            const row = (await k.service().list()).rows.find((entry) => entry.operationId === MESSAGE);
+            expect(row).toMatchObject({
+                runId: 'member',
+                parentRunId: 'parent',
+                executor: 'coder-1',
+                turn: 'failed',
+                work: 'not-done',
+                cause: 'invalid model [REDACTED]',
+            });
+        } finally {
+            await k.close();
+        }
+    });
+
+    test('lineage joins under the earliest run and reaches a grandchild inserted before its parent', async () => {
+        const k = await kit();
+        try {
+            await insertRun(k.db, 'grandchild', {
+                metadata: op({ operationId: 'op-c', parentOperationId: 'op-b' }),
+                started: 1000,
+            });
+            await insertRun(k.db, 'root', { metadata: op({ operationId: 'op-a' }), started: 2000 });
+            await insertRun(k.db, 'child', {
+                metadata: op({ operationId: 'op-b', parentOperationId: 'op-a' }),
+                started: 3000,
+            });
+            await insertRun(k.db, 'retry', { metadata: op({ operationId: 'op-b' }), started: 4000 });
+            const nodes = (await k.service().trace('root')).nodes;
+            const parents = Object.fromEntries(nodes.map((node) => [node.runId, node.parentRunId]));
+            expect(parents).toEqual({ root: null, child: 'root', retry: 'child', grandchild: 'child' });
+        } finally {
+            await k.close();
+        }
+    });
+
+    test('the list represents an operation by its earliest run even when a later one was stored first', async () => {
+        const k = await kit();
+        try {
+            await insertRun(k.db, 'later', { metadata: op({ operationId: 'op-x' }), started: 5000 });
+            await insertRun(k.db, 'first', { metadata: op({ operationId: 'op-x' }), started: 1000 });
+            expect((await k.service().list()).rows.map((row) => row.runId)).toEqual(['first']);
+            // The operation started before the window, so its later run does not re-enter as a new one.
+            expect((await k.service().list({ since: new Date(4000).toISOString() })).rows).toEqual([]);
+        } finally {
+            await k.close();
+        }
+    });
+
+    test('one response evaluates each target once, and only for returned rows', async () => {
+        const asked: string[] = [];
+        const k = await kit({
+            opDoneDeps: () => ({
+                ...DONE_DEPS,
+                taskStatus: async (wbs) => {
+                    asked.push(wbs);
+                    return 'done';
+                },
+            }),
+        });
+        try {
+            for (const [id, target, started] of [
+                ['r1', '0401', 1000],
+                ['r2', '0402', 2000],
+                ['r3', '0402', 3000],
+            ] as const) {
+                await insertRun(k.db, id, { metadata: op({ operationId: `op-${id}`, target }), started });
+            }
+            expect((await k.service().list({ limit: 2 })).truncated).toBe(true);
+            expect(asked).toEqual(['0402']);
+        } finally {
+            await k.close();
+        }
+    });
+
+    test('an operation with no done condition is not-recorded, not not-done', async () => {
+        const k = await kit();
+        try {
+            await insertRun(k.db, 'r', { metadata: op({ op: 'task.transition' }) });
+            expect((await k.service().list()).rows[0]?.work).toBe('not-recorded');
         } finally {
             await k.close();
         }

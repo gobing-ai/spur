@@ -1,4 +1,5 @@
-import { traceLink } from '../integrations/helpers';
+import type { ReactNode } from 'react';
+import { messageLink, traceLink } from '../integrations/helpers';
 
 /**
  * Operation execution tree (E722, docs/design/operation-trace.md §6).
@@ -69,9 +70,6 @@ export function formatDuration(durationMs: number | null | undefined): string {
     return durationMs < 1000 ? `${durationMs} ms` : `${(durationMs / 1000).toFixed(1)} s`;
 }
 
-/** The text one absent value shows. */
-export const NOT_RECORDED_LABEL = NOT_RECORDED;
-
 interface TreeLayout {
     roots: string[];
     /** Runs a step claims, keyed by the claimed run id. */
@@ -83,20 +81,28 @@ interface TreeLayout {
     requestedRunId: string;
 }
 
-/** Lay out the tree: fold `<parent>:<action>` duplicates, claim children by step, keep order. */
-export function layoutTraceTree(nodes: TraceTreeNode[], requestedRunId: string): TreeLayout {
-    const byId = new Map<string, TraceTreeNode>();
-    for (const node of nodes) byId.set(node.runId, node);
-    const folded = new Set<string>();
-    const parentOfRequested = (id: string): string => {
-        const node = byId.get(id);
-        if (node?.parentRunId === null || node?.parentRunId === undefined) return id;
-        if (id.startsWith(`${node.parentRunId}:`)) return node.parentRunId;
-        return id;
-    };
-    for (const node of nodes) {
-        if (node.parentRunId !== null && node.runId.startsWith(`${node.parentRunId}:`)) folded.add(node.runId);
+/**
+ * Lay out the tree: fold `<parent>:<action>` duplicates into their parent (steps and children
+ * included), claim children by step, keep order.
+ */
+export function layoutTraceTree(rawNodes: TraceTreeNode[], requestedRunId: string): TreeLayout {
+    const foldedInto = new Map<string, string>();
+    for (const node of rawNodes) {
+        if (node.parentRunId !== null && node.runId.startsWith(`${node.parentRunId}:`)) {
+            foldedInto.set(node.runId, node.parentRunId);
+        }
     }
+    const kept = (id: string): string => foldedInto.get(id) ?? id;
+    const byId = new Map<string, TraceTreeNode>();
+    for (const node of rawNodes) {
+        if (foldedInto.has(node.runId)) continue;
+        byId.set(node.runId, { ...node, parentRunId: node.parentRunId === null ? null : kept(node.parentRunId) });
+    }
+    for (const node of rawNodes) {
+        const parent = byId.get(foldedInto.get(node.runId) ?? '');
+        if (parent !== undefined && node.steps !== undefined) parent.steps = [...(parent.steps ?? []), ...node.steps];
+    }
+    const nodes = [...byId.values()];
     const claimedBy = new Map<string, TraceStep>();
     const claimedIds = new Set<string>();
     for (const node of nodes) {
@@ -111,8 +117,7 @@ export function layoutTraceTree(nodes: TraceTreeNode[], requestedRunId: string):
     const unclaimed = new Map<string, string[]>();
     const roots: string[] = [];
     for (const node of nodes) {
-        if (folded.has(node.runId)) continue;
-        if (node.parentRunId === null || !byId.has(node.parentRunId) || folded.has(node.parentRunId)) {
+        if (node.parentRunId === null || !byId.has(node.parentRunId)) {
             if (!claimedIds.has(node.runId)) roots.push(node.runId);
             continue;
         }
@@ -126,7 +131,7 @@ export function layoutTraceTree(nodes: TraceTreeNode[], requestedRunId: string):
         claimedBy,
         unclaimed,
         byId,
-        requestedRunId: parentOfRequested(requestedRunId),
+        requestedRunId: kept(requestedRunId),
     };
 }
 
@@ -151,7 +156,32 @@ function IdLabel({ id, label }: { id: string; label?: string }) {
     );
 }
 
-function ValueRow({ term, value }: { term: string; value: string }) {
+/** A recorded value, or the "not recorded" text for an absent one (the API spells it `not-recorded`). */
+export function recorded(value: string | null | undefined): string {
+    return value === null || value === undefined || value === 'not-recorded' ? NOT_RECORDED : value;
+}
+
+/** The current work condition as text, naming the unmet condition. */
+export function workText(view: Pick<TraceOperationView, 'work' | 'workDetail'>): string {
+    return view.work === 'not-done' ? `not done — ${recorded(view.workDetail)}` : recorded(view.work);
+}
+
+/** A turn as icon and text; an unrecorded one has no icon. */
+export function TurnText({ turn }: { turn: string | undefined }) {
+    const text = recorded(turn);
+    if (text === NOT_RECORDED) return <span className="text-spur-text-muted">{NOT_RECORDED}</span>;
+    const mark = statusMark(text);
+    return (
+        <>
+            <span className={mark.tone} aria-hidden="true">
+                {mark.icon}
+            </span>{' '}
+            {text}
+        </>
+    );
+}
+
+function ValueRow({ term, value }: { term: string; value: ReactNode }) {
     return (
         <div className="flex flex-wrap gap-x-2">
             <dt className="text-spur-text-muted">{term}</dt>
@@ -160,44 +190,42 @@ function ValueRow({ term, value }: { term: string; value: string }) {
     );
 }
 
-function StepRow({ step, onOpenRun }: { step: TraceStep; onOpenRun?: (runId: string) => void }) {
-    const turn = step.turn ?? NOT_RECORDED;
-    const work = step.work ?? NOT_RECORDED;
-    const executor = step.executor ?? NOT_RECORDED;
-    const opName = step.op ?? NOT_RECORDED;
-    const target = step.target ?? null;
-    const failed = turn === 'failed' || step.cause !== null;
+function StepRow({ step }: { step: TraceStep }) {
+    const opName = recorded(step.op);
+    const failed = step.turn === 'failed' || typeof step.cause === 'string';
     const memberRunId = step.childRunIds?.[0];
+    const memberHref = traceLink(memberRunId);
+    const messageHref = step.message ? messageLink(step.message) : null;
     return (
         <li className="flex flex-col gap-1 pl-2 border-l border-base-content/10" data-trace-step={opName}>
             <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[10px] font-semibold uppercase text-spur-text-muted">
-                    {step.stage ?? NOT_RECORDED}
-                </span>
+                <span className="text-[10px] font-semibold uppercase text-spur-text-muted">{recorded(step.stage)}</span>
                 <span>
                     {opName}
-                    {target === null ? null : (
+                    {step.target ? (
                         <>
                             {' · '}
-                            <span className="font-mono text-[10px]">{target}</span>
+                            <span className="font-mono text-[10px]">{step.target}</span>
                         </>
-                    )}
+                    ) : null}
                 </span>
-                <span className="text-spur-text-muted">{executor}</span>
                 <span className="text-spur-text-muted">{formatDuration(step.durationMs)}</span>
             </div>
             <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-0.5 text-[11px]">
-                <ValueRow term="Turn" value={turn} />
-                <ValueRow
-                    term="Work (now)"
-                    value={
-                        work === 'done'
-                            ? 'done'
-                            : work === 'not-done'
-                              ? `not done — ${step.workDetail ?? NOT_RECORDED}`
-                              : NOT_RECORDED
-                    }
-                />
+                <ValueRow term="Origin" value={recorded(step.origin)} />
+                <ValueRow term="Executor" value={recorded(step.executor)} />
+                <ValueRow term="Turn" value={<TurnText turn={step.turn} />} />
+                <ValueRow term="Work (now)" value={workText(step)} />
+                {step.message && messageHref !== null ? (
+                    <ValueRow
+                        term="Message"
+                        value={
+                            <a className="link" href={messageHref} data-testid="trace-step-message">
+                                <span className="font-mono text-[10px]">{shortId(step.message.id)}</span>
+                            </a>
+                        }
+                    />
+                ) : null}
                 {failed ? (
                     <div className="flex flex-col sm:col-span-2">
                         <dt className="text-spur-text-muted">Cause</dt>
@@ -206,20 +234,14 @@ function StepRow({ step, onOpenRun }: { step: TraceStep; onOpenRun?: (runId: str
                         </dd>
                         {memberRunId === undefined ? null : (
                             <dd className="pt-0.5">
-                                <a
-                                    className="link"
-                                    href={traceLink(memberRunId) ?? '#'}
-                                    onClick={
-                                        onOpenRun === undefined
-                                            ? undefined
-                                            : (event) => {
-                                                  event.preventDefault();
-                                                  onOpenRun(memberRunId);
-                                              }
-                                    }
-                                >
-                                    Member run <span className="font-mono text-[10px]">{shortId(memberRunId)}</span>
-                                </a>
+                                Member run{' '}
+                                {memberHref === null ? (
+                                    <span className="font-mono text-[10px]">{shortId(memberRunId)}</span>
+                                ) : (
+                                    <a className="link" href={memberHref}>
+                                        <span className="font-mono text-[10px]">{shortId(memberRunId)}</span>
+                                    </a>
+                                )}
                             </dd>
                         )}
                     </div>
@@ -252,15 +274,7 @@ function stepKeys(steps: TraceStep[], runId: string): Array<{ key: string; step:
     });
 }
 
-function RunNode({
-    node,
-    layout,
-    onOpenRun,
-}: {
-    node: TraceTreeNode;
-    layout: TreeLayout;
-    onOpenRun?: (runId: string) => void;
-}) {
+function RunNode({ node, layout }: { node: TraceTreeNode; layout: TreeLayout }) {
     const mark = statusMark(node.status);
     const isRequested = layout.requestedRunId === node.runId;
     const steps = node.steps ?? [];
@@ -283,13 +297,11 @@ function RunNode({
             {steps.length > 0 || direct.length > 0 ? (
                 <ul className="flex flex-col gap-1 pl-2 sm:pl-4 border-l border-base-content/10">
                     {stepKeys(steps, node.runId).map(({ key, step }) => (
-                        <FragmentStep key={key} step={step} layout={layout} onOpenRun={onOpenRun} />
+                        <FragmentStep key={key} step={step} layout={layout} />
                     ))}
                     {direct.map((childId) => {
                         const child = layout.byId.get(childId);
-                        return child === undefined ? null : (
-                            <RunNode key={childId} node={child} layout={layout} onOpenRun={onOpenRun} />
-                        );
+                        return child === undefined ? null : <RunNode key={childId} node={child} layout={layout} />;
                     })}
                 </ul>
             ) : null}
@@ -297,29 +309,19 @@ function RunNode({
     );
 }
 
-function FragmentStep({
-    step,
-    layout,
-    onOpenRun,
-}: {
-    step: TraceStep;
-    layout: TreeLayout;
-    onOpenRun?: (runId: string) => void;
-}) {
+function FragmentStep({ step, layout }: { step: TraceStep; layout: TreeLayout }) {
     const children = (step.childRunIds ?? []).filter(
         (childId) => layout.claimedBy.get(childId) === step && layout.byId.has(childId),
     );
     return (
         <>
-            <StepRow step={step} onOpenRun={onOpenRun} />
+            <StepRow step={step} />
             {children.length > 0 ? (
                 <li>
                     <ul className="flex flex-col gap-1 pl-2 sm:pl-4 border-l border-base-content/10">
                         {children.map((childId) => {
                             const child = layout.byId.get(childId);
-                            return child === undefined ? null : (
-                                <RunNode key={childId} node={child} layout={layout} onOpenRun={onOpenRun} />
-                            );
+                            return child === undefined ? null : <RunNode key={childId} node={child} layout={layout} />;
                         })}
                     </ul>
                 </li>
@@ -332,24 +334,14 @@ function FragmentStep({
  * Render one run's lineage as a nested tree: run → step → member run. An old server response
  * without steps renders the run rows only.
  */
-export function OperationTree({
-    tree,
-    runId,
-    onOpenRun,
-}: {
-    tree: { rootRunId: string; nodes: TraceTreeNode[] };
-    runId: string;
-    onOpenRun?: (runId: string) => void;
-}) {
+export function OperationTree({ tree, runId }: { tree: { rootRunId: string; nodes: TraceTreeNode[] }; runId: string }) {
     const layout = layoutTraceTree(tree.nodes, runId);
     if (layout.roots.length === 0) return <p className="text-xs text-spur-text-muted">{NOT_RECORDED}</p>;
     return (
         <ul className="flex flex-col gap-1 text-xs" data-testid="trace-exact-run-nodes">
             {layout.roots.map((rootId) => {
                 const node = layout.byId.get(rootId);
-                return node === undefined ? null : (
-                    <RunNode key={rootId} node={node} layout={layout} onOpenRun={onOpenRun} />
-                );
+                return node === undefined ? null : <RunNode key={rootId} node={node} layout={layout} />;
             })}
         </ul>
     );

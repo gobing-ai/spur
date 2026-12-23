@@ -21,13 +21,15 @@ describe('OperationTraceDao', () => {
                 `INSERT INTO action_runs (id, run_id, node, kind, status, ok, created_at, updated_at)
                  VALUES ('a2', 'r-op', 'gate', 'shell', 'failed', 0, 6, 6)`,
             );
+            await db.run(
+                `INSERT INTO runs (id, workflow_name, status, started_at, completed_at, metadata_json, created_at, updated_at)
+                 VALUES ('r-first', 'task-pipeline', 'done', 5, 20, '{"operation":{"operationId":"op-1"}}', 1, 1)`,
+            );
             const dao = new OperationTraceDao(db);
             const runs = await dao.runsWithOperation();
-            expect(runs.map((row) => row.id)).toEqual(['r-op']);
+            expect(runs.map((row) => row.id)).toEqual(['r-first', 'r-op']);
             expect((await dao.runById('r-old'))?.status).toBe('done');
             expect((await dao.actionRowsByRunId('r-op')).map((row) => row.id)).toEqual(['a1', 'a2']);
-            expect((await dao.firstFailedAction('r-op'))?.id).toBe('a2');
-            expect(await dao.actionById('missing')).toBeUndefined();
             expect(await dao.coordinationRows()).toEqual([]);
             expect(await new InboxDao(db).rowsWithOperation()).toEqual([]);
         } finally {

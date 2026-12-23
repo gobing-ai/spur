@@ -1,6 +1,6 @@
 import type { DbAdapter } from '@gobing-ai/spur-domain';
 import {
-    CoordinationRunDao,
+    type OperationActionRow,
     type OperationCoordinationRow,
     type OperationRunRow,
     OperationTraceDao,
@@ -10,7 +10,7 @@ import type { WorkflowRunRecordInspection } from '../workflow/run-record';
 import { AgentTraceService, type TraceNode } from './agent-trace-service';
 import { InboxService } from './inbox-service';
 import type { OperationContext } from './operation-context';
-import { evaluateSpurOpDone, parseStoredSpurOp, type SpurOp, type SpurOpDoneDeps } from './spur-op';
+import { evaluateSpurOpDone, findSpurOpRow, parseStoredSpurOp, type SpurOp, type SpurOpDoneDeps } from './spur-op';
 
 /**
  * The operation read model (feature E722, docs/design/operation-trace.md §2–§5).
@@ -30,6 +30,8 @@ export type OperationWork = 'done' | 'not-done' | 'not-recorded';
 export interface OperationView {
     /** The run this row links to; null/absent for a bare inbox row. */
     runId?: string | null;
+    /** The run that dispatched this one, when it was dispatched. */
+    parentRunId?: string | null;
     operationId: string | null;
     op: string | null;
     target: string | null;
@@ -152,18 +154,17 @@ function metadataOperation(metadataJson: string | null): OperationContext | null
     }
 }
 
-/** Empty operation fields. */
-function emptyOperationView(): Pick<
-    OperationView,
-    'operationId' | 'op' | 'target' | 'origin' | 'caller' | 'parentOperationId'
-> {
+/** The identity fields of a view; an absent operation is null in every field. */
+function identityFields(
+    operation: OperationContext | null,
+): Pick<OperationView, 'operationId' | 'op' | 'target' | 'origin' | 'caller' | 'parentOperationId'> {
     return {
-        operationId: null,
-        op: null,
-        target: null,
-        origin: null,
-        caller: null,
-        parentOperationId: null,
+        operationId: operation?.operationId ?? null,
+        op: operation?.op ?? null,
+        target: operation?.target ?? null,
+        origin: operation?.origin ?? null,
+        caller: operation?.caller ?? null,
+        parentOperationId: operation?.parentOperationId ?? null,
     };
 }
 
@@ -177,164 +178,141 @@ export class OperationTraceService {
     /** Build the trace with per-run steps and operation lineage joined. */
     async trace(runId: string): Promise<OperationTraceResult> {
         const db = await this.deps.openDb(this.deps.projectPath);
+        const reader = await OperationReader.open(db, this.deps);
         const agentTrace = new AgentTraceService({
             projectPath: this.deps.projectPath,
             openDb: () => this.deps.openDb(this.deps.projectPath),
-            ...(this.deps.inspectRunRecord === undefined ? {} : {}),
         });
         const tree = await agentTrace.trace(runId);
-        const nodes: OperationTraceNode[] = [];
-        for (const node of tree.nodes) {
-            nodes.push(await this.nodeWithSteps(db, node));
-        }
-        const forward = tree.nodes.filter((node) => node.parentRunId !== null);
-        for (const node of forward) {
-            if (node.parentRunId === null) continue;
-            if (!nodes.some((existing) => existing.runId === node.runId)) {
-                nodes.push(await this.nodeWithSteps(db, node));
-            }
-        }
-        // Lineage: runs whose operation id or parent id names an identity already in the tree join
-        // it as children of the earliest run carrying that id.
-        const identities = new Map<string, string>();
-        for (const node of nodes) {
-            const row = await this.runRow(db, node.runId);
-            const operation = metadataOperation(row?.metadata_json ?? null);
-            if (operation !== null && !identities.has(operation.operationId)) {
-                identities.set(operation.operationId, node.runId);
-            }
-        }
-        const runs = await new OperationTraceDao(db).runsWithOperation();
-        for (const row of runs) {
-            if (nodes.some((existing) => existing.runId === row.id)) continue;
+        const nodes = new Map<string, TraceNode>(tree.nodes.map((node) => [node.runId, node]));
+
+        // Lineage: a run whose operation id or parent id names an identity already in the tree joins
+        // it under the earliest run carrying that id. `runs` is earliest first; a joined run can
+        // itself be a parent, so repeat until nothing joins.
+        const runs = (await reader.dao.runsWithOperation()).flatMap((row) => {
             const operation = metadataOperation(row.metadata_json);
-            if (operation === null) continue;
-            const parentRunId =
-                identities.get(operation.operationId) ??
-                (operation.parentOperationId === undefined ? undefined : identities.get(operation.parentOperationId));
-            if (parentRunId === undefined) continue;
-            const node: TraceNode = {
-                runId: row.id,
-                kind: 'workflow',
-                status: row.status,
-                parentRunId,
-                sessionIds: [],
-                logPath: null,
-            };
-            identities.set(operation.operationId, parentRunId);
-            nodes.push(await this.nodeWithSteps(db, node));
+            return operation === null ? [] : [{ id: row.id, operation }];
+        });
+        const identities = new Map<string, string>();
+        for (let joined = true; joined; ) {
+            joined = false;
+            for (const { id, operation } of runs) {
+                if (nodes.has(id) && !identities.has(operation.operationId)) {
+                    identities.set(operation.operationId, id);
+                }
+            }
+            for (const { id, operation } of runs) {
+                if (nodes.has(id)) continue;
+                const parentRunId =
+                    identities.get(operation.operationId) ?? identities.get(operation.parentOperationId ?? '');
+                if (parentRunId === undefined) continue;
+                for (const node of (await agentTrace.trace(id)).nodes) {
+                    if (nodes.has(node.runId)) continue;
+                    nodes.set(node.runId, { ...node, parentRunId: node.parentRunId ?? parentRunId });
+                }
+                joined = true;
+            }
         }
-        return { rootRunId: tree.rootRunId, requestedRunId: runId, nodes };
+
+        const result: OperationTraceNode[] = [];
+        for (const node of nodes.values()) result.push(await reader.nodeWithSteps(node));
+        return { rootRunId: tree.rootRunId, requestedRunId: runId, nodes: result };
     }
 
     /**
      * List operations in `[since, until)`, newest first: runs carrying an operation identity plus
-     * inbox rows carrying an `op` (with the message id as operation id), one row per id.
+     * inbox rows carrying an `op` (with the message id as operation id), one row per id. Only the
+     * returned rows are joined and evaluated.
      */
     async list(filter: OperationListFilter = {}): Promise<OperationListResult> {
         const db = await this.deps.openDb(this.deps.projectPath);
-        const sinceMs = filter.since === undefined ? null : toMs(filter.since);
-        const untilMs = filter.until === undefined ? null : toMs(filter.until);
+        const sinceMs = toMs(filter.since) ?? Number.NEGATIVE_INFINITY;
+        const untilMs = toMs(filter.until) ?? Number.POSITIVE_INFINITY;
         const limit = filter.limit ?? DEFAULT_LIST_LIMIT;
-        const inWindow = (ms: number | null): boolean => {
-            if (ms === null) return false;
-            if (sinceMs !== null && ms < sinceMs) return false;
-            if (untilMs !== null && ms >= untilMs) return false;
-            return true;
-        };
+        const reader = await OperationReader.open(db, this.deps);
 
-        interface Candidate {
-            operationId: string;
-            startMs: number | null;
-            view: OperationView;
-        }
-        const candidates: Candidate[] = [];
+        const candidates: Array<{ startMs: number; view: () => Promise<OperationView> }> = [];
         const seen = new Set<string>();
-
-        const runs = await new OperationTraceDao(db).runsWithOperation();
-        for (const row of runs) {
+        const add = (operationId: string, start: number | string | null, view: () => Promise<OperationView>) => {
+            if (seen.has(operationId)) return;
+            seen.add(operationId);
+            const startMs = toMs(start);
+            if (startMs !== null && startMs >= sinceMs && startMs < untilMs) candidates.push({ startMs, view });
+        };
+        for (const row of await reader.dao.runsWithOperation()) {
             const operation = metadataOperation(row.metadata_json);
-            if (operation === null) continue;
-            if (seen.has(operation.operationId)) continue;
-            const startMs = toMs(row.started_at);
-            if (!inWindow(startMs)) continue;
-            seen.add(operation.operationId);
-            const view = await this.viewForRun(db, row, operation);
-            candidates.push({ operationId: operation.operationId, startMs, view });
+            if (operation !== null) add(operation.operationId, row.started_at, () => reader.viewForRun(row, operation));
         }
-
-        const inboxRows = await new InboxService({ getDb: async () => db }).operationRows();
-        for (const row of inboxRows) {
-            if (seen.has(row.id)) continue;
+        for (const row of reader.messages.values()) {
             const op = parseStoredSpurOp(row.op);
-            if (op === null) continue;
-            const startMs = toMs(row.created_at);
-            if (!inWindow(startMs)) continue;
-            seen.add(row.id);
-            const view = await this.viewForInbox(db, row, op);
-            candidates.push({ operationId: row.id, startMs, view });
+            if (op !== null) add(row.id, row.created_at, () => reader.viewForInbox(row, op));
         }
 
-        candidates.sort((a, b) => (b.startMs ?? 0) - (a.startMs ?? 0));
-        const rows = candidates.slice(0, limit).map((candidate) => candidate.view);
+        candidates.sort((a, b) => b.startMs - a.startMs);
+        const rows: OperationView[] = [];
+        for (const candidate of candidates.slice(0, limit)) rows.push(await candidate.view());
         return { rows, truncated: candidates.length > limit };
+    }
+}
+
+type InboxOperationRow = Awaited<ReturnType<InboxService['operationRows']>>[number];
+
+/** The joins of one response: linkage is loaded once and each target is evaluated once (§3). */
+class OperationReader {
+    private readonly work = new Map<string, Promise<{ work: OperationWork; detail: string | null }>>();
+    private readonly byRun = new Map<string, OperationCoordinationRow>();
+
+    private constructor(
+        private readonly deps: OperationTraceDeps,
+        readonly dao: OperationTraceDao,
+        private readonly coordination: readonly OperationCoordinationRow[],
+        readonly messages: ReadonlyMap<string, InboxOperationRow>,
+    ) {
+        for (const row of coordination) this.byRun.set(row.run_id, row);
+    }
+
+    static async open(db: DbAdapter, deps: OperationTraceDeps): Promise<OperationReader> {
+        const dao = new OperationTraceDao(db);
+        const messages = await new InboxService({ getDb: async () => db }).operationRows();
+        return new OperationReader(
+            deps,
+            dao,
+            await dao.coordinationRows(),
+            new Map(messages.map((row) => [row.id, row])),
+        );
     }
 
     /** One trace node with its steps (agent.run actions and any failed action). */
-    private async nodeWithSteps(db: DbAdapter, node: TraceNode): Promise<OperationTraceNode> {
-        const row = await this.runRow(db, node.runId);
-        const coordination = await new CoordinationRunDao(db).getByRunId(node.runId);
-        const actions = await new OperationTraceDao(db).actionRowsByRunId(node.runId);
-        const selected = actions.filter((action) => action.kind === 'agent.run' || action.status === 'failed');
-        const coordinationRows: OperationCoordinationRow[] = await new OperationTraceDao(db).coordinationRows();
+    async nodeWithSteps(node: TraceNode): Promise<OperationTraceNode> {
+        const row = await this.dao.runById(node.runId);
+        const operation = metadataOperation(row?.metadata_json ?? null);
+        const actions = await this.dao.actionRowsByRunId(node.runId);
         const steps: TraceStep[] = [];
-        for (const action of selected) {
-            const stageNode = action.node;
-            const baseOperation =
-                metadataOperation(row?.metadata_json ?? null) ?? (node.parentRunId === null ? null : null);
+        for (const action of actions) {
+            if (action.kind !== 'agent.run' && action.status !== 'failed') continue;
             const result = parseResult(action.result_json);
-            const messageId = result.messageId ?? result.message?.id ?? null;
-            const childRunIds =
-                messageId === null
-                    ? []
-                    : coordinationRows
-                          .filter(
-                              (candidate) =>
-                                  candidate.run_id !== node.runId &&
-                                  Array.isArray(parseJsonArray(candidate.message_ids_json)) &&
-                                  (parseJsonArray(candidate.message_ids_json) as unknown[]).includes(messageId),
-                          )
-                          .map((candidate) => candidate.run_id);
-            const work = await this.workFor({
-                operation: baseOperation,
-                stageNode,
-                actionStatus: action.status,
-                actionOk: action.ok,
-            });
+            const members = this.membersOf(result.messageId, node.runId);
+            const member = members[0];
+            const work = await this.workFor(operation, action);
             steps.push({
-                ...emptyOperationView(),
-                ...(baseOperation === null
-                    ? {}
-                    : {
-                          operationId: baseOperation.operationId,
-                          op: baseOperation.op,
-                          target: baseOperation.target,
-                          origin: baseOperation.origin,
-                          caller: baseOperation.caller,
-                          parentOperationId: baseOperation.parentOperationId ?? null,
-                      }),
+                ...identityFields(operation),
                 workflow: row?.workflow_name ?? null,
-                stage: stageNode,
+                stage: action.node,
                 executor: executorOf(result),
-                message: messageOf(messageId, result),
-                turn: mapTurn(coordination?.status ?? action.status ?? row?.status ?? null),
+                message: this.messageOf(result.messageId),
+                turn: mapTurn(member?.status ?? action.status),
                 work: work.work,
                 workDetail: work.detail,
-                cause: await this.causeFor(db, node.runId, coordination?.run_id ?? null, action.id),
+                cause: action.status === 'failed' ? await this.causeOfAction(action, node.runId) : null,
                 startedAt: action.started_at ?? isoOrNull(action.created_at),
-                durationMs: action.duration_ms ?? null,
-                evidence: evidenceOf(row?.id ?? node.runId, result),
-                childRunIds,
+                durationMs: action.duration_ms,
+                evidence: [
+                    `run:${node.runId}`,
+                    ...(node.logPath === null ? [] : [node.logPath]),
+                    ...node.sessionIds.map((id) => `session:${id}`),
+                    ...artifactsOf(member),
+                ],
+                childRunIds: members.map((candidate) => candidate.run_id),
             });
         }
         return {
@@ -346,163 +324,156 @@ export class OperationTraceService {
         };
     }
 
-    private async runRow(db: DbAdapter, runId: string): Promise<OperationRunRow | null> {
-        return (await new OperationTraceDao(db).runById(runId)) ?? null;
-    }
-
-    private async viewForRun(db: DbAdapter, row: OperationRunRow, operation: OperationContext): Promise<OperationView> {
-        const coordination = await new CoordinationRunDao(db).getByRunId(row.id);
-        const work = await this.workFor({
-            operation,
-            stageNode: null,
-            actionStatus: coordination?.status ?? row.status,
-            actionOk: null,
-        });
-        const startedAt = toMs(row.started_at);
-        const completedAt = toMs(row.completed_at);
-        const messageIds = parseJsonArray(coordination?.message_ids_json ?? null) as string[] | null;
-        const messageId = messageIds?.[0] ?? null;
+    /** The list row of an operation that has a run. */
+    async viewForRun(row: OperationRunRow, operation: OperationContext): Promise<OperationView> {
+        const coordination = this.byRun.get(row.id);
+        const messageId = stringArray(coordination?.message_ids_json)[0];
+        const turn = mapTurn(coordination?.status ?? row.status);
+        const parent = await this.dispatchingAction(coordination, messageId);
+        const work = await this.workFor(operation, parent);
+        const failed = turn === 'failed' || mapTurn(row.status) === 'failed';
         return {
             runId: row.id,
-            operationId: operation.operationId,
-            op: operation.op,
-            target: operation.target,
-            origin: operation.origin,
-            caller: operation.caller,
-            parentOperationId: operation.parentOperationId ?? null,
+            parentRunId: coordination?.parent_run_id ?? null,
+            ...identityFields(operation),
             workflow: row.workflow_name,
-            stage: null,
-            executor: null,
-            message:
-                messageId === null
-                    ? null
-                    : {
-                          id: messageId,
-                          threadId: null,
-                          createdAt: coordination?.started_at ?? null,
-                      },
-            turn: mapTurn(coordination?.status ?? row.status),
+            stage: parent?.node ?? null,
+            executor: coordination?.spec_id ?? (await this.executorsOf(row.id)),
+            message: this.messageOf(messageId),
+            turn,
             work: work.work,
             workDetail: work.detail,
-            cause: await this.causeFromRun(db, row.id),
-            startedAt: startedAt === null ? null : new Date(startedAt).toISOString(),
-            durationMs: startedAt !== null && completedAt !== null ? completedAt - startedAt : null,
-            evidence: [`run:${row.id}`],
+            cause: failed ? await this.causeOfRun(row.id) : null,
+            startedAt: isoOrNull(row.started_at),
+            durationMs: elapsed(row),
+            evidence: [`run:${row.id}`, ...artifactsOf(coordination)],
         };
     }
 
-    private async viewForInbox(
-        _db: DbAdapter,
-        row: { id: string; op: string | null; thread_id: string | null; created_at: number | null },
-        op: SpurOp,
-    ): Promise<OperationView> {
-        const operation: OperationContext = {
-            operationId: row.id,
-            op: `${op.type}.${op.action}`,
-            target: op.id,
-            origin: 'a2a',
-            caller: 'a2a',
-        };
-        const work = await this.workFor({ operation, stageNode: null, actionStatus: 'pending', actionOk: null });
+    /** The list row of a message whose run, if any, carries no operation identity. */
+    async viewForInbox(row: InboxOperationRow, op: SpurOp): Promise<OperationView> {
+        const member = this.membersOf(row.id, null)[0];
+        const parent = await this.dispatchingAction(member, row.id);
+        const identity = { operationId: row.id, op: `${op.type}.${op.action}`, target: op.id };
+        const work = await this.workFor({ ...identity, origin: 'a2a', caller: 'a2a' }, parent);
+        const turn = mapTurn(member?.status);
         return {
-            runId: null,
-            operationId: row.id,
-            op: operation.op,
-            target: operation.target,
-            origin: null,
-            caller: null,
-            parentOperationId: null,
+            ...identityFields(null),
+            ...identity,
+            runId: member?.run_id ?? null,
+            parentRunId: member?.parent_run_id ?? null,
             workflow: null,
-            stage: null,
-            executor: null,
-            message: {
-                id: row.id,
-                threadId: row.thread_id,
-                createdAt:
-                    toMs(row.created_at) === null ? null : new Date(toMs(row.created_at) as number).toISOString(),
-            },
-            turn: 'not-recorded',
+            stage: parent?.node ?? null,
+            executor: member?.spec_id ?? null,
+            message: this.messageOf(row.id),
+            turn,
             work: work.work,
             workDetail: work.detail,
-            cause: null,
-            startedAt: toMs(row.created_at) === null ? null : new Date(toMs(row.created_at) as number).toISOString(),
-            durationMs: null,
-            evidence: [`message:${row.id}`],
+            cause: member !== undefined && turn === 'failed' ? await this.causeOfRun(member.run_id) : null,
+            startedAt: isoOrNull(row.created_at),
+            durationMs: member === undefined ? null : elapsed(member),
+            evidence: [
+                `message:${row.id}`,
+                ...(member === undefined ? [] : [`run:${member.run_id}`]),
+                ...artifactsOf(member),
+            ],
         };
+    }
+
+    /** The member runs a message started, other than the run that sent it. */
+    private membersOf(messageId: string | undefined, senderRunId: string | null): OperationCoordinationRow[] {
+        if (messageId === undefined) return [];
+        return this.coordination.filter(
+            (row) => row.run_id !== senderRunId && stringArray(row.message_ids_json).includes(messageId),
+        );
+    }
+
+    /** The parent run's action that sent `messageId`: the stage a `stage.run` stands for. */
+    private async dispatchingAction(
+        member: OperationCoordinationRow | undefined,
+        messageId: string | undefined,
+    ): Promise<OperationActionRow | undefined> {
+        if (member === undefined || member.parent_run_id === null || messageId === undefined) return undefined;
+        return (await this.dao.actionRowsByRunId(member.parent_run_id)).findLast(
+            (action) => parseResult(action.result_json).messageId === messageId,
+        );
+    }
+
+    /** Every executor the run's agent steps used, in first-use order. */
+    private async executorsOf(runId: string): Promise<string | null> {
+        const names = (await this.dao.actionRowsByRunId(runId))
+            .filter((action) => action.kind === 'agent.run')
+            .flatMap((action) => executorOf(parseResult(action.result_json)) ?? []);
+        return names.length === 0 ? null : [...new Set(names)].join(', ');
+    }
+
+    private messageOf(messageId: string | undefined): OperationView['message'] {
+        if (messageId === undefined) return null;
+        const row = this.messages.get(messageId);
+        return { id: messageId, threadId: row?.thread_id ?? null, createdAt: isoOrNull(row?.created_at) };
     }
 
     /** Work condition (§3): stage result for stage.run, corpus evaluator for task/feature, else not-recorded. */
-    private async workFor(input: {
-        operation: OperationContext | null;
-        stageNode: string | null;
-        actionStatus: string | null;
-        actionOk: number | null;
-    }): Promise<{ work: OperationWork; detail: string | null }> {
-        const operation = input.operation;
-        if (operation === null) return { work: 'not-recorded', detail: null };
+    private workFor(
+        operation: OperationContext | null,
+        action: OperationActionRow | undefined,
+    ): Promise<{ work: OperationWork; detail: string | null }> {
+        const missing = Promise.resolve({ work: 'not-recorded' as const, detail: null });
+        if (operation === null) return missing;
         if (operation.op === 'stage.run') {
-            const status = (input.actionStatus ?? '').toLowerCase();
-            if (status === 'done' && input.actionOk === 1) return { work: 'done', detail: null };
-            if (status === 'done' || status === 'failed' || status === 'running' || status === 'paused') {
-                return { work: 'not-done', detail: input.stageNode };
+            if (action === undefined || !['done', 'failed', 'running', 'paused'].includes(action.status)) {
+                return missing;
             }
-            return { work: 'not-recorded', detail: null };
+            const done = action.status === 'done' && action.ok === 1;
+            return Promise.resolve({ work: done ? 'done' : 'not-done', detail: done ? null : action.node });
         }
-        if (!operation.op.startsWith('task.') && !operation.op.startsWith('feature.')) {
-            return { work: 'not-recorded', detail: null };
-        }
-        const parts = operation.op.split('.');
-        const op: SpurOp = {
-            schema: 'spur.op/v1',
-            type: parts[0] ?? '',
-            action: parts[1] ?? '',
-            id: operation.target,
-        } as SpurOp;
+        const [type = '', verb = ''] = operation.op.split('.');
+        if (findSpurOpRow(type, verb) === undefined) return missing;
+        const key = `${operation.op} ${operation.target}`;
+        const cached = this.work.get(key);
+        if (cached !== undefined) return cached;
         const deps = this.deps.opDoneDeps?.();
-        if (deps === undefined) return { work: 'not-recorded', detail: null };
-        const result = await evaluateSpurOpDone(op, deps);
-        if (result.unreadable === true) return { work: 'not-recorded', detail: result.detail };
-        return { work: result.done ? 'done' : 'not-done', detail: result.detail };
+        if (deps === undefined) return missing;
+        const op = { schema: 'spur.op/v1', type, action: verb, id: operation.target } as SpurOp;
+        const evaluated = evaluateSpurOpDone(op, deps).then(({ done, detail, unreadable }) => {
+            const work: OperationWork = unreadable === true ? 'not-recorded' : done ? 'done' : 'not-done';
+            return { work, detail };
+        });
+        this.work.set(key, evaluated);
+        return evaluated;
     }
 
-    /** Cause (§4): failed action of the member run or the step itself, then the run record, else null. */
-    private async causeFor(
-        db: DbAdapter,
-        _nodeRunId: string,
-        _coordinationRunId: string | null,
-        actionId: string,
-    ): Promise<string | null> {
-        const row = await new OperationTraceDao(db).actionById(actionId);
-        if (row === undefined) return null;
-        const result = parseResult(row.result_json);
-        const candidate = result.stderrTail ?? result.error ?? null;
-        if (candidate !== null && !isGenericContractText(candidate)) {
-            return boundAndRedactCause(candidate, this.deps.secrets ?? []);
-        }
-        return this.causeFromRun(db, _nodeRunId);
+    /**
+     * Cause of one failed action (§4): the member run's own failure when it dispatched one, else the
+     * action's stderr or error, else the run record's stderr lines, else null.
+     */
+    private async causeOfAction(action: OperationActionRow, runId: string): Promise<string | null> {
+        const result = parseResult(action.result_json);
+        const member = this.membersOf(result.messageId, runId)[0];
+        const memberCause = member === undefined ? null : await this.causeOfRun(member.run_id);
+        if (memberCause !== null) return memberCause;
+        const own = [result.stderrTail, result.error].find((text) => text && !isGenericContractText(text));
+        if (own) return boundAndRedactCause(own, this.deps.secrets ?? []);
+        return member === undefined ? this.recordedStderr(runId) : null;
     }
 
-    private async causeFromRun(db: DbAdapter, runId: string): Promise<string | null> {
-        const failedAction = await new OperationTraceDao(db).firstFailedAction(runId);
-        if (failedAction !== undefined) {
-            const result = parseResult(failedAction.result_json);
-            const candidate = result.stderrTail ?? result.error ?? null;
-            if (candidate !== null && !isGenericContractText(candidate)) {
-                return boundAndRedactCause(candidate, this.deps.secrets ?? []);
-            }
-        }
-        if (this.deps.inspectRunRecord === undefined) return null;
+    /** Cause of a failed run: its last failed action (an earlier one was recovered from), else its record. */
+    private async causeOfRun(runId: string): Promise<string | null> {
+        const failed = (await this.dao.actionRowsByRunId(runId)).findLast((action) => action.status === 'failed');
+        return failed === undefined ? this.recordedStderr(runId) : this.causeOfAction(failed, runId);
+    }
+
+    /** The stderr lines of the run record, through the confined inspector. */
+    private recordedStderr(runId: string): string | null {
         try {
-            const inspected = this.deps.inspectRunRecord(runId);
-            const text =
-                'markdown' in inspected ? inspected.markdown : 'content' in inspected ? inspected.content : null;
-            if (text === null) return null;
+            const inspected = this.deps.inspectRunRecord?.(runId);
+            if (inspected === undefined) return null;
+            const text = 'markdown' in inspected ? inspected.markdown : 'content' in inspected ? inspected.content : '';
             const lines = text
                 .split('\n')
                 .filter((line) => /^\s*stderr\s*\|/.test(line))
                 .map((line) => line.replace(/^\s*stderr\s*\|/, '').trim());
-            if (lines.length === 0) return null;
-            return boundAndRedactCause(lines.join('\n'), this.deps.secrets ?? []);
+            return lines.length === 0 ? null : boundAndRedactCause(lines.join('\n'), this.deps.secrets ?? []);
         } catch {
             return null;
         }
@@ -514,78 +485,57 @@ function isGenericContractText(value: string): boolean {
     return value.includes('Fleet work-item contract failed');
 }
 
-function parseResult(resultJson: string | null): Record<string, unknown> & {
-    stderrTail?: string;
+/** The action result fields the view reads. The engine stores them under `data`, beside `error`. */
+interface ActionResultFields {
     error?: string;
+    stderrTail?: string;
     messageId?: string;
-    message?: { id?: string; threadId?: string; createdAt?: string };
     surface?: string;
     agent?: string;
     memberId?: string;
-    sessionIds?: string[];
-    logPath?: string;
-    artifacts?: string[];
-} {
+}
+
+function parseResult(resultJson: string | null): ActionResultFields {
     if (resultJson === null || resultJson === '') return {};
     try {
-        const parsed = JSON.parse(resultJson) as Record<string, unknown>;
-        return parsed as Record<string, unknown> & {
-            stderrTail?: string;
-            error?: string;
-            messageId?: string;
-            message?: { id?: string; threadId?: string; createdAt?: string };
-            surface?: string;
-            agent?: string;
-            memberId?: string;
-            sessionIds?: string[];
-            logPath?: string;
-            artifacts?: string[];
-        };
+        const parsed = JSON.parse(resultJson) as ActionResultFields & { data?: ActionResultFields };
+        return { ...parsed.data, ...parsed };
     } catch {
         return {};
     }
 }
 
-function parseJsonArray(raw: string | null): unknown[] | null {
-    if (raw === null || raw === '') return null;
+function parseArray(raw: string | null | undefined): unknown[] {
     try {
-        const parsed = JSON.parse(raw);
-
-        return Array.isArray(parsed) ? parsed : null;
+        const parsed: unknown = JSON.parse(raw ?? '[]');
+        return Array.isArray(parsed) ? parsed : [];
     } catch {
-        return null;
+        return [];
     }
 }
 
-function executorOf(result: { surface?: string; agent?: string; memberId?: string }): string | null {
+function stringArray(raw: string | null | undefined): string[] {
+    return parseArray(raw).filter((item): item is string => typeof item === 'string');
+}
+
+function artifactsOf(row: OperationCoordinationRow | undefined): string[] {
+    return parseArray(row?.artifact_refs_json).flatMap((ref) => {
+        const path = (ref as { path?: unknown } | null)?.path;
+        return typeof path === 'string' ? [`artifact:${path}`] : [];
+    });
+}
+
+function executorOf(result: ActionResultFields): string | null {
     return result.memberId ?? result.agent ?? result.surface ?? null;
 }
 
-function messageOf(
-    messageId: string | null,
-    result: { message?: { id?: string; threadId?: string; createdAt?: string } },
-): OperationView['message'] {
-    if (messageId === null) return null;
-    return {
-        id: messageId,
-        threadId: result.message?.threadId ?? null,
-        createdAt: result.message?.createdAt ?? null,
-    };
+function elapsed(row: { started_at: number | string | null; completed_at: number | string | null }): number | null {
+    const start = toMs(row.started_at);
+    const end = toMs(row.completed_at);
+    return start === null || end === null ? null : end - start;
 }
 
-function evidenceOf(
-    runId: string | null,
-    result: { logPath?: string; sessionIds?: string[]; artifacts?: string[] },
-): string[] {
-    const evidence: string[] = [];
-    if (runId !== null) evidence.push(`run:${runId}`);
-    if (result.logPath !== undefined) evidence.push(result.logPath);
-    for (const sessionId of result.sessionIds ?? []) evidence.push(`session:${sessionId}`);
-    for (const artifact of result.artifacts ?? []) evidence.push(`artifact:${artifact}`);
-    return evidence;
-}
-
-function isoOrNull(epochMs: number | null): string | null {
-    const ms = toMs(epochMs);
+function isoOrNull(value: number | string | null | undefined): string | null {
+    const ms = toMs(value);
     return ms === null ? null : new Date(ms).toISOString();
 }

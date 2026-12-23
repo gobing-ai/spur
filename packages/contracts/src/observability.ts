@@ -811,6 +811,8 @@ export const operationWorkSchema = z.enum(['done', 'not-done', 'not-recorded']);
 export const operationViewSchema = z.object({
     /** The run this row links to (the operation's own run; absent for a bare inbox row). */
     runId: z.string().nullable().optional(),
+    /** The run that dispatched this one, when it was dispatched. */
+    parentRunId: z.string().nullable().optional(),
     operationId: z.string().nullable(),
     op: z.string().nullable(),
     target: z.string().nullable(),

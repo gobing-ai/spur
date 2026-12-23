@@ -36,8 +36,9 @@ views read it, so they cannot disagree.
 | Field | Source | When absent |
 | --- | --- | --- |
 | `operationId`, `op`, `target`, `origin`, `caller`, `parentOperationId` | `runs.metadata_json.$.operation`, else `inbox_messages.op` with the message id as `operationId`; never the `op` payload | `null` |
+| `parentRunId` | `coordination_runs.parent_run_id` | `null` |
 | `workflow`, `stage` | `runs.workflow_name`, `action_runs.node` | `null` |
-| `executor` | action result `surface`, `agent`, `memberId` | `null` |
+| `executor` | action result `data.surface`, `data.agent`, `data.memberId` | `null` |
 | `message` (`id`, `threadId`, `createdAt`) | action result, else `coordination_runs.message_ids_json` | `null`; always `null` for host work |
 | `turn` | `coordination_runs.status`, else the action or run status, mapped below | `not-recorded` |
 | `work`, `workDetail` | §3 | `not-recorded` |
@@ -92,7 +93,7 @@ never returned.
 
 ## 6. Board
 
-Landed (task 1690): `OperationsList.tsx` (own `operations=1` request, separate states, row → Trace), `messageLink` + `a2a.messageId` focus (dropped on filter change), `PinnableTooltip.defaultPinned`, receipt `missing` vs `error` with "message not found", `?tab=` tab init, receipt `op` label. Open limit: the R6 Chromium proof (§7) was not completed; R1–R5 are component-tested.
+Landed (task 1690): `OperationsList.tsx` (own `operations=1` request, separate states, row → Trace), `messageLink` + `a2a.messageId` focus (dropped on filter change), `PinnableTooltip.defaultPinned`, receipt `missing` vs `error` with "message not found", `?tab=` tab init, receipt `op` label. Trace steps link to their message. The Chromium proof (§7) covers R1–R6.
 
 Landed (task 1689): the Trace operation tree (`OperationTree.tsx`, `TraceTab.tsx` ExactRunLineage + `parseAgentTrace`): nested runs → steps → member runs with `<runId>:<action>` folding, Turn/Work (now)/cause/evidence as a `<dl>`, inline cause with member-run link, icon+text status marks, "not recorded" for missing values and the 639 px wrap rules. The Operations list and message links are task 1690.
 
@@ -111,11 +112,12 @@ Landed (task 1689): the Trace operation tree (`OperationTree.tsx`, `TraceTab.tsx
 
 ## 7. Acceptance proof
 
-`apps/web/tests/operation-trace.heavy.test.ts`, run by `bun run test:heavy`, builds the Board, serves
+`apps/web/tests/operation-trace-browser.heavy.test.ts`, run by `bun run test:heavy`, builds the Board, serves
 it from the real server over a seeded temporary project and database, and drives Chromium. Seeds:
 one host `task.run`, one fleet `task.run` with an ended turn and an unfinished task, one failed fleet
 stage carrying a fake secret, and one old run without identity. It covers R1–R8, including row counts
-before and after, and writes `.spur/run/operation-trace.json` plus screenshots.
+before and after, and writes `.spur/run/operation-trace.json` plus screenshots at 1280 and 639 px. The
+component suite stays in `operation-trace.heavy.test.ts`.
 
 ## 8. Tradeoffs
 

@@ -5,8 +5,8 @@
  * run showing a message; a member run shown twice; an old response without steps failing to render;
  * a blank instead of "not recorded"; a link unreachable by keyboard.
  */
-import { afterAll, afterEach, describe, expect, mock, spyOn, test } from 'bun:test';
-import { cleanup, render } from '@testing-library/react';
+import { afterAll, afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { act, cleanup, render } from '@testing-library/react';
 import { createElement } from 'react';
 import { a2aTimelineInput, decodeA2aFilters, messageLink, withA2aFilters } from '../src/modules/integrations/helpers';
 import { OperationsList, operationRunTarget, parseOperationsList } from '../src/modules/observability/OperationsList';
@@ -15,6 +15,7 @@ import {
     layoutTraceTree,
     OperationTree,
     shortId,
+    type TraceStep,
     type TraceTreeNode,
 } from '../src/modules/observability/OperationTree';
 import { parseAgentTrace } from '../src/modules/observability/TraceTab';
@@ -142,6 +143,62 @@ describe('1689 — Turn and Work are separate, missing reads "not recorded" (AC2
     });
 });
 
+describe('1689 — a step shows every recorded fact (R4, R5)', () => {
+    const show = (step: TraceStep) =>
+        render(
+            createElement(OperationTree, {
+                tree: {
+                    rootRunId: ROOT,
+                    nodes: [{ runId: ROOT, kind: 'workflow', status: 'done', parentRunId: null, steps: [step] }],
+                },
+                runId: ROOT,
+            }),
+        ).container;
+    const value = (container: HTMLElement, term: string) =>
+        [...container.querySelectorAll('dt')].find((dt) => dt.textContent === term)?.nextElementSibling?.textContent;
+
+    test('origin, executor and turn are labelled, and the turn has an icon beside its text', () => {
+        const container = show(STEP);
+        expect(value(container, 'Origin')).toBe('a2a');
+        expect(value(container, 'Executor')).toBe('coder-1');
+        expect(value(container, 'Turn')).toBe('✗ failed');
+    });
+
+    test('an absent fact reads "not recorded" in its own row, never the raw enum', () => {
+        const container = show({ turn: 'not-recorded', work: 'not-recorded' });
+        for (const term of ['Origin', 'Executor', 'Turn', 'Work (now)', 'Evidence']) {
+            expect(value(container, term)).toBe('not recorded');
+        }
+        // An older response without a \`cause\` field is not a failure.
+        expect(container.querySelector('[data-testid="trace-step-cause"]')).toBeNull();
+    });
+
+    test('a dispatched step links to its message in the A2A sequence (1690 R4)', () => {
+        const container = show({
+            ...STEP,
+            message: { id: MESSAGE_ID, threadId: 'thread-1', createdAt: '2026-12-22T00:00:00.000Z' },
+        });
+        const href = container.querySelector('[data-testid="trace-step-message"]')?.getAttribute('href') ?? '';
+        expect(href).toContain('/board/integrations?tab=a2a');
+        expect(href).toContain(`a2a.messageId=${MESSAGE_ID}`);
+        expect(href).toContain('a2a.threadId=thread-1');
+    });
+
+    test('folding a `<parent>:<action>` row keeps its steps and children', () => {
+        const child = '33333333-3333-4333-8333-333333333333';
+        const nodes: TraceTreeNode[] = [
+            { runId: ROOT, kind: 'workflow', status: 'done', parentRunId: null },
+            { runId: `${ROOT}:execute`, kind: 'agent', status: 'exited', parentRunId: ROOT, steps: [STEP] },
+            { runId: child, kind: 'agent', status: 'exited', parentRunId: `${ROOT}:execute` },
+        ];
+        const { container } = render(createElement(OperationTree, { tree: { rootRunId: ROOT, nodes }, runId: ROOT }));
+        expect(container.querySelectorAll('[data-trace-step]')).toHaveLength(1);
+        expect(container.querySelector(`[data-trace-node="${ROOT}"]`)?.parentElement?.textContent).toContain(
+            shortId(child),
+        );
+    });
+});
+
 describe('1689 — a failed step shows its cause inline with a keyboard link (R3)', () => {
     test('the cause is inline and the member link is a real anchor', () => {
         const { container } = render(
@@ -181,6 +238,65 @@ describe('1689 — a failed step shows its cause inline with a keyboard link (R3
 });
 
 describe('1690 — the Operations list opens the matching trace (AC1)', () => {
+    const listed = async (rows: unknown[], status = 200) => {
+        const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(
+            (async () =>
+                new Response(JSON.stringify({ operations: { rows, truncated: false } }), {
+                    status,
+                })) as unknown as typeof fetch,
+        );
+        const opened: unknown[] = [];
+        const { container } = render(
+            createElement(OperationsList, { timeRange: '4h' as never, onNavigate: (intent) => opened.push(intent) }),
+        );
+        await act(async () => {
+            await Bun.sleep(20);
+        });
+        fetchSpy.mockRestore();
+        return { container, opened };
+    };
+
+    test('a stage row names its parent run and opens it; an unrecorded turn is not the raw enum', async () => {
+        const { container, opened } = await listed([
+            { runId: MEMBER, parentRunId: ROOT, op: 'stage.run', target: 'enrich', executor: 'r-1', turn: 'completed' },
+            { runId: null, op: 'task.verify', target: '0401', turn: 'not-recorded', work: 'not-recorded' },
+        ]);
+        expect([...container.querySelectorAll('th')].map((th) => th.textContent)).toEqual([
+            'Operation',
+            'Target',
+            'Executor',
+            'Turn',
+            'Work (now)',
+            'Duration',
+            'Parent run',
+        ]);
+        const rows = [...container.querySelectorAll('[data-testid="observability-operations-row"]')];
+        expect(rows[0]?.textContent).toContain(shortId(ROOT));
+        expect(rows[1]?.textContent).not.toContain('not-recorded');
+        expect(rows[1]?.querySelector('button')).toBeNull();
+        rows[0]?.querySelector('button')?.click();
+        expect(opened).toEqual([{ tab: 'trace', runId: ROOT }]);
+    });
+
+    test('at 639 px each operation stacks with labelled values instead of a wide table', async () => {
+        const original = window.matchMedia;
+        window.matchMedia = ((query: string) => ({
+            matches: query === '(max-width: 639px)',
+            addEventListener() {},
+            removeEventListener() {},
+        })) as unknown as typeof window.matchMedia;
+        try {
+            const { container } = await listed([{ runId: ROOT, op: 'task.run', target: '0400', turn: 'completed' }]);
+            expect(container.querySelector('table')).toBeNull();
+            const row = container.querySelector('[data-testid="observability-operations-row"]');
+            for (const label of ['Target', 'Executor', 'Turn', 'Work (now)', 'Duration', 'Parent run']) {
+                expect(row?.textContent).toContain(label);
+            }
+        } finally {
+            window.matchMedia = original;
+        }
+    });
+
     test('a row opens its own run in Trace, and a row without a run has no link', () => {
         expect(operationRunTarget({ runId: 'run-1' })).toEqual({ tab: 'trace', runId: 'run-1' });
         expect(operationRunTarget({ runId: null })).toBeNull();
@@ -208,34 +324,14 @@ describe('1690 — the Operations list opens the matching trace (AC1)', () => {
         expect(parsed?.rows[1]?.turn).toBe('not-recorded');
     });
 
-    test('loading, error and empty states are separate; a list error leaves the totals alone', async () => {
-        try {
-            let mode: 'empty' | 'error' = 'empty';
-            spyOn(globalThis, 'fetch').mockImplementation((async () =>
-                mode === 'empty'
-                    ? new Response(JSON.stringify({ operations: { rows: [], truncated: false } }), { status: 200 })
-                    : new Response('boom', { status: 500 })) as unknown as typeof fetch);
-            const view = render(createElement(OperationsList, { timeRange: '4h' as never }));
-            await new Promise((resolve) => setTimeout(resolve, 20));
-            view.rerender(createElement(OperationsList, { timeRange: '4h' as never }));
-            expect(
-                view.container.querySelector(
-                    '[data-testid="observability-operations-empty"], [data-testid="observability-operations-list"]',
-                ),
-            ).not.toBeNull();
-            mode = 'error';
-            cleanup();
-            const failed = render(createElement(OperationsList, { timeRange: '4h' as never }));
-            await new Promise((resolve) => setTimeout(resolve, 20));
-            failed.rerender(createElement(OperationsList, { timeRange: '4h' as never }));
-            expect(
-                failed.container.querySelector(
-                    '[data-testid="observability-operations-error"], [data-testid="observability-operations-list"]',
-                ),
-            ).not.toBeNull();
-        } finally {
-            mock.restore();
-        }
+    test('error and empty states are separate', async () => {
+        const states = (container: HTMLElement) =>
+            ['loading', 'empty', 'error', 'table'].filter((state) =>
+                container.querySelector(`[data-testid="observability-operations-${state}"]`),
+            );
+        expect(states((await listed([])).container)).toEqual(['empty']);
+        cleanup();
+        expect(states((await listed([], 500)).container)).toEqual(['error']);
     });
 });
 

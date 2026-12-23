@@ -104,6 +104,29 @@ describe('SystemEventEmitter', () => {
         expect(logger.warns).toHaveLength(0);
     });
 
+    test.each(['task.transitioned', 'feature.transitioned'] as const)(
+        'keeps the operation context on %s',
+        async (event) => {
+            const dao = new FakeSystemEventDao();
+            const emitter = new SystemEventEmitter(
+                dao as unknown as SystemEventDao,
+                new CapturingLogger() as unknown as SystemEventEmitterLogger,
+            );
+            const operation = {
+                operationId: 'op-1',
+                op: 'task.transition',
+                target: '0001',
+                origin: 'mcp',
+                caller: 'agent-7',
+                idempotencyKey: 'key-1',
+                parentOperationId: 'op-0',
+            };
+            await emitter.emit(makeEvent({ event, data: { operation } }));
+            const stored = parsePayload(dao.inserted[0]?.payload_json)?.data as { data?: unknown } | undefined;
+            expect(stored?.data).toEqual({ operation });
+        },
+    );
+
     test('redacts configured secrets before the planning event reaches the DAO', async () => {
         const dao = new FakeSystemEventDao();
         const secret = 'planning-private-value';
