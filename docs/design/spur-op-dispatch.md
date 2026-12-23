@@ -244,7 +244,7 @@ dispatch path — `stage.run` stays refused over the inbound HTTP route (1580 R4
 
 ## 6. Operation catalog (G85, ADR-163) — pilot landing
 
-Shipped by G85, except the live GTD run (§6.5).
+Shipped by G85. Section 6.5 describes the isolated parity and live GTD checks.
 
 The catalog module (`packages/app/src/services/operation-catalog.ts`) with the closed
 list, `findOperation`, `renderOperationCommand`, `checkOperationSurface` and the `task.transition`
@@ -354,8 +354,10 @@ its real transport in an isolated project with a file database and stub agents.
 - The Board job resolves its agent from the project's `agent` config and roles, as the CLI does. The proof
   checks that REST, A2A and GTD each prompted the configured agent once.
 
-**Open limit (R12 / 1687 R4):** no live GTD tick has yet taken a real task to `done`. The operator
-approved one on 2026-12-22, to run after 1691 and 1692 land. R4 and AC2 stay open until then.
+The live GTD check runs a ready task with a real coder in a separate local project. It reads the
+stored operation and its member run, observes the completion predicate before landing, and reads
+the A2A task projection after the landed corpus reaches `done` with a PASS verdict. Task 1687
+records the run evidence for R12.
 
 ### 6.6 Tradeoffs
 

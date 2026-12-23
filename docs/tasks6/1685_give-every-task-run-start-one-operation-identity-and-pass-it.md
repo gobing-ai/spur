@@ -4,7 +4,7 @@ name: Give every task.run start one operation identity and pass it to nested run
 status: done
 template: feature-impl
 created_at: 2026-12-23T00:26:23.395Z
-updated_at: "2026-12-23T07:20:34.669Z"
+updated_at: "2026-12-23T16:31:02.308Z"
 feature_id: G85
 priority: P2
 tags:
@@ -111,13 +111,13 @@ Tests: `packages/app/tests/services/operation-context.test.ts` (new) and the `16
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/operation-context.ts:20 |
-| R2 | MET | packages/app/src/services/workflow-run-ops.ts:92, packages/domain/src/dao/run-dao.ts:335, apps/server/tests/operation-parity.heavy.test.ts:312 |
-| R3 | MET | packages/app/src/services/task-service.ts:519, apps/server/src/serve.ts:789, packages/app/src/services/agent-loop-service.ts:688 |
-| R4 | MET | packages/app/src/services/agent-run-executor.ts:149, packages/app/src/services/operation-context.ts:76, packages/app/tests/services/operation-context.test.ts:75 |
-| R5 | MET | packages/app/src/services/a2a-task-service.ts:317, packages/app/src/services/a2a-task-service.ts:830, apps/server/tests/operation-parity.heavy.test.ts:497 |
-| R6 | MET | packages/app/src/services/a2a-task-service.ts:1190, packages/app/src/services/operation-trace-service.ts:438, apps/server/tests/operation-parity.heavy.test.ts:481 |
-| R7 | MET | packages/app/tests/services/workflow-host-executor.test.ts:13, packages/app/src/services/workflow-run-ops.ts:104 |
+| R1 | MET | packages/app/src/services/operation-context.ts:19 |
+| R2 | MET | packages/app/src/services/workflow-run-ops.ts:92, apps/server/tests/operation-parity.heavy.test.ts:312, apps/server/tests/operation-parity.heavy.test.ts:327 |
+| R3 | MET | packages/app/src/services/task-service.ts:519, packages/app/src/services/agent-loop-service.ts:688, apps/server/tests/operation-parity.heavy.test.ts:896 |
+| R4 | MET | packages/app/src/services/agent-run-executor.ts:149, packages/app/src/services/operation-context.ts:75, packages/app/tests/services/operation-context.test.ts:75 |
+| R5 | MET | apps/server/tests/operation-parity.heavy.test.ts:497 |
+| R6 | MET | apps/server/tests/operation-parity.heavy.test.ts:481, packages/app/src/services/operation-trace-service.ts:438 |
+| R7 | MET | packages/app/tests/services/workflow-host-executor.test.ts:13 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|

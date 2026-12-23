@@ -4,7 +4,7 @@ name: Remove the Integrations module and prove the new locations
 status: done
 template: feature-impl
 created_at: 2026-12-23T06:42:54.781Z
-updated_at: "2026-12-23T07:49:05.621Z"
+updated_at: "2026-12-23T17:01:54.162Z"
 feature_id: A89
 priority: P2
 tags:
@@ -101,11 +101,11 @@ Integrated browser proof verified against real served fixture. Fault proxy strip
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R2 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R3 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R4 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R5 | MET | docs/design/integrations-module-retirement.md:4 |
+| R1 | MET | apps/web/tests/modules/registry.test.ts:104, apps/web/tests/modules/retired-routes.test.ts:26 |
+| R2 | MET | apps/web/src/router.tsx:19, apps/web/tests/modules/retired-routes.test.ts:19 |
+| R3 | MET | apps/web/src/router.tsx:19 |
+| R4 | MET | apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts:11, config/test-lanes.json:907 |
+| R5 | MET | docs/design/integrations-module-retirement.md:4, docs/design/integrations-module.md:1 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|

@@ -4,7 +4,7 @@ name: Move the MCP tool catalog and A2A sequence into Observability
 status: done
 template: feature-impl
 created_at: 2026-12-23T06:42:54.778Z
-updated_at: "2026-12-23T07:48:21.002Z"
+updated_at: "2026-12-23T16:59:28.417Z"
 feature_id: A89
 priority: P2
 tags:
@@ -109,14 +109,14 @@ Moved corresponding helper/model tests to their new module locations; the heavy 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R2 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R3 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R4 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R5 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R6 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R7 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R8 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R1 | MET | apps/web/src/modules/observability/McpTab.tsx:258 |
+| R2 | MET | apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts:112 |
+| R3 | MET | apps/web/src/modules/observability/McpTab.tsx:357 |
+| R4 | MET | apps/web/tests/modules/observability/protocol-activity.test.tsx:54 |
+| R5 | MET | apps/web/src/modules/observability/ProtocolSections.tsx:96, apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts:136 |
+| R6 | MET | apps/web/tests/modules/observability/protocol-activity.test.tsx:93, apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts:151 |
+| R7 | MET | apps/web/tests/modules/observability/a2a-tab.test.tsx:113 |
+| R8 | MET | apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts:165 |
 | R9 | MET | docs/design/observability-contracts.md:123 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |

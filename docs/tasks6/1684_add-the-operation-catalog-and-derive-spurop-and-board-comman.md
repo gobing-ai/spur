@@ -4,7 +4,7 @@ name: Add the operation catalog and derive SpurOp and Board commands from it
 status: done
 template: feature-impl
 created_at: 2026-12-23T00:26:23.391Z
-updated_at: "2026-12-23T07:19:38.741Z"
+updated_at: "2026-12-23T16:28:07.423Z"
 feature_id: G85
 priority: P2
 tags:
@@ -107,11 +107,11 @@ Tests: `packages/app/tests/services/operation-catalog.test.ts` (new) and `apps/s
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
 | R1 | MET | packages/app/src/services/operation-catalog.ts:148, packages/app/tests/services/operation-catalog.test.ts:17 |
-| R2 | MET | packages/app/src/services/spur-op.ts:81, packages/app/tests/services/operation-catalog.test.ts:90 |
+| R2 | MET | packages/app/src/services/spur-op.ts:81 |
 | R3 | MET | packages/app/src/services/operation-catalog.ts:178, packages/app/tests/services/operation-catalog.test.ts:63 |
-| R4 | MET | packages/app/src/services/task-service.ts:183, packages/app/src/services/feature-service.ts:211, packages/app/tests/services/operation-catalog.test.ts:110 |
-| R5 | MET | packages/app/src/services/planning-preflight.ts:33, packages/app/src/services/task-readiness.ts:63, packages/app/src/workflow/idea-handoff.ts:581, apps/web/src/modules/observability/run-recovery.ts:237, packages/app/tests/services/operation-catalog.test.ts:123 |
-| R6 | MET | packages/app/src/services/operation-catalog.ts:298, packages/app/src/services/task-service.ts:512, packages/app/src/services/spur-op.ts:160, apps/server/src/modules/a2a/index.ts:486, apps/server/tests/operation-parity.heavy.test.ts:181, apps/server/tests/operation-parity.heavy.test.ts:202 |
+| R4 | MET | packages/app/src/services/task-service.ts:183, packages/app/src/services/feature-service.ts:211 |
+| R5 | MET | packages/app/src/services/planning-preflight.ts:33, packages/app/src/services/task-readiness.ts:63, packages/app/src/workflow/idea-handoff.ts:581, apps/web/src/modules/observability/run-recovery.ts:237 |
+| R6 | MET | packages/app/src/services/operation-catalog.ts:298, apps/server/tests/operation-parity.heavy.test.ts:181, apps/server/tests/operation-parity.heavy.test.ts:202 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|

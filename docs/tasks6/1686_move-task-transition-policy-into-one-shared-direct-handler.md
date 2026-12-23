@@ -4,7 +4,7 @@ name: Move task.transition policy into one shared direct handler
 status: done
 template: feature-impl
 created_at: 2026-12-23T00:26:23.396Z
-updated_at: "2026-12-23T07:21:07.797Z"
+updated_at: "2026-12-23T16:38:04.424Z"
 feature_id: G85
 priority: P2
 tags:
@@ -106,10 +106,10 @@ Tests: `1686 — …` blocks in `apps/server/tests/operation-parity.heavy.test.t
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
 | R1 | MET | packages/app/src/services/task-transition-op.ts:44, apps/cli/src/commands/task/update.ts:372, apps/server/src/context.ts:703 |
-| R2 | MET | packages/app/src/services/task-transition.ts:226, apps/server/src/modules/mcp/tools-task.ts:297, apps/server/tests/operation-parity.heavy.test.ts:575 |
-| R3 | MET | packages/app/src/services/task-transition.ts:256, apps/server/tests/operation-parity.heavy.test.ts:695 |
-| R4 | MET | apps/cli/src/commands/task/update.ts:372, packages/app/src/services/task-transition-op.ts:51, apps/server/tests/operation-parity.heavy.test.ts:665 |
-| R5 | MET | apps/cli/src/commands/task/update.ts:372, apps/server/tests/operation-parity.heavy.test.ts:695 |
+| R2 | MET | apps/server/tests/operation-parity.heavy.test.ts:575 |
+| R3 | MET | apps/server/tests/operation-parity.heavy.test.ts:961, apps/server/tests/operation-parity.heavy.test.ts:999 |
+| R4 | MET | apps/cli/src/commands/task/update.ts:372, apps/server/tests/operation-parity.heavy.test.ts:665 |
+| R5 | MET | apps/server/tests/operation-parity.heavy.test.ts:695 |
 | R6 | MET | packages/app/src/services/task-transition.ts:298, packages/app/src/services/planning-write-service.ts:525 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |

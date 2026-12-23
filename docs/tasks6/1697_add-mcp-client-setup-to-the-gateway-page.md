@@ -4,7 +4,7 @@ name: Add MCP client setup to the gateway page
 status: done
 template: feature-impl
 created_at: 2026-12-23T06:42:54.772Z
-updated_at: "2026-12-23T07:47:54.366Z"
+updated_at: "2026-12-23T16:59:06.813Z"
 feature_id: A89
 priority: P2
 tags:
@@ -97,12 +97,12 @@ The gateway already passes `allowUnauthenticated` (`apps/server/src/gateway.ts:1
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R2 | MET | packages/app/src/services/project-gateway-html.ts:523 |
-| R3 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R4 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R5 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R6 | MET | packages/app/src/services/project-gateway-html.ts:1164 |
+| R1 | MET | packages/app/tests/services/mcp-client-config.test.ts:20 |
+| R2 | MET | packages/app/src/services/project-gateway-html.ts:149, packages/app/src/services/project-gateway-html.ts:1033 |
+| R3 | MET | packages/app/src/services/project-gateway-html.ts:1156, packages/app/tests/services/project-gateway-html.test.ts:294 |
+| R4 | MET | packages/app/tests/services/project-gateway-html.test.ts:316, packages/app/tests/services/mcp-client-config.test.ts:89 |
+| R5 | MET | packages/app/tests/services/project-gateway-html.test.ts:306 |
+| R6 | MET | packages/app/src/services/project-gateway-html.ts:1159, apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts:213 |
 | R7 | MET | docs/design/project-gateway.md:112 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |

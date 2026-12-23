@@ -4,7 +4,7 @@ name: Show protocol surfaces, A2A members and MCP readiness in Settings
 status: done
 template: feature-impl
 created_at: 2026-12-23T06:42:54.780Z
-updated_at: "2026-12-23T07:48:41.991Z"
+updated_at: "2026-12-23T17:01:32.684Z"
 feature_id: A89
 priority: P2
 tags:
@@ -95,12 +95,12 @@ Implemented the host work item for **A89 / 1699**, covering AC1–AC4.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R2 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R3 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R4 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R5 | MET | ${spurBin:-spur} self exec check (PASS) |
-| R6 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R1 | MET | apps/web/src/modules/settings/GeneralView.tsx:322 |
+| R2 | MET | apps/web/src/modules/settings/GeneralView.tsx:387, apps/web/tests/modules/settings/general-view.test.tsx:43 |
+| R3 | MET | apps/web/src/modules/settings/GeneralView.tsx:376, apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts:81 |
+| R4 | MET | apps/web/src/modules/settings/A2aMembers.tsx:296, apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts:153 |
+| R5 | MET | apps/web/src/modules/settings/McpReadiness.tsx:23 |
+| R6 | MET | apps/web/src/modules/settings/AgentsView.tsx:355, apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts:165 |
 | R7 | MET | docs/design/board-settings-tabview.md:199 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
