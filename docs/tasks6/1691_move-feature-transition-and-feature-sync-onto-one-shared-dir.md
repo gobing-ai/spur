@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Move feature.transition and feature sync onto one shared direct handler
-status: todo
+status: wip
 template: feature-impl
 created_at: 2026-12-23T00:52:08.894Z
-updated_at: "2026-12-23T04:45:58.754Z"
+updated_at: "2026-12-23T06:23:03.608Z"
 feature_id: G86
 priority: P2
 tags:
@@ -95,7 +95,29 @@ Contract: `docs/design/spur-op-dispatch.md` §6.7.
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| Site | Change |
+| --- | --- |
+| `packages/app/src/services/feature-transition-op.ts` | New `transitionFeatureOperation(input, context, deps)`. It refuses an unresolved graph, then uses the lifecycle adapter (CLI) or the in-process guard (server). |
+| `packages/app/src/services/feature-transition.ts:40` | The guard forwards the operation context at both commits. |
+| `packages/app/src/services/feature-service.ts:319` | `syncHop` sends every sync hop through `transitionHook`. `transition` takes an optional operation. `runDir()` (`:854`) lets sync read the same run directory as the transition. |
+| `packages/app/src/services/operation-catalog.ts:249` | `feature.transition` direct row for `cli`, `rest` and `mcp`. |
+| `packages/app/src/index.ts` | Exports. |
+| `apps/cli/src/commands/feature/shared.ts:55` | `makeFeatureOps` builds the service and its one guarded transition. `writeFeatureError` adds `GUARD_DENIED`, exit 1. |
+| `apps/cli/src/commands/feature/update.ts`, `apps/cli/src/commands/feature/advance.ts`, `apps/cli/src/commands/feature/sync.ts`, `apps/cli/src/commands/feature/check.ts` | Use it. The readable `done` pre-check in `advance` stays and now carries `GUARD_DENIED`. |
+| `apps/cli/src/commands/task/shared.ts:97`, `apps/cli/src/commands/agent/shared.ts:777` | The task-side reopen and the GTD sync use it. |
+| `apps/server/src/context.ts:697` | `transitionFeature` calls the handler. The server feature service wires `transitionHook` and `runDir`. |
+| `apps/server/src/modules/feature/handlers.ts:150`, `apps/server/src/modules/mcp/tools-feature.ts:235` | REST and MCP pass their operation context. Both syncs pass the receipt run port. MCP sync refusals carry the code. |
+| `docs/design/spur-op-dispatch.md` | §6.7 marks what landed. |
+
+**Found while testing:** sync guessed the run directory from the tasks folder, but the transition reads
+`<project>/.spur/run`. With a tasks folder outside `docs/`, server sync could not see a valid receipt and
+stayed in `verifying`. The new `done` sync test failed on this before the `runDir` fix.
+
+**Tests:** `packages/app/tests/services/feature-transition-op.test.ts`,
+`packages/app/tests/services/operation-catalog.test.ts`,
+`apps/server/tests/modules/feature/transition-gate.test.ts`,
+`apps/server/tests/modules/feature/handlers.test.ts`, `apps/server/tests/modules/mcp-module.test.ts`,
+`apps/server/tests/operation-parity.heavy.test.ts`, `apps/server/tests/helpers/operation-surfaces.ts`.
 
 ### Testing
 
@@ -110,3 +132,6 @@ Contract: `docs/design/spur-op-dispatch.md` §6.7.
 - Feature: G86
 
 ### History
+
+- 2026-12-23T06:23:03.608Z todo → wip (system)
+

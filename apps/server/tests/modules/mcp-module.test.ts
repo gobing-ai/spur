@@ -1437,12 +1437,15 @@ describe('1445 R2/R3 — feature, workflow and rule tools', () => {
     });
 
     test('sp_feature_sync previews one feature, and syncs all when no id is given', async () => {
-        const one = await callWith<{ applied: boolean }>('sp_feature_sync', { id: 'A1', dryRun: true });
-        expect(one.recorder.calls).toEqual(['feature.syncFeature:A1:{"dryRun":true}']);
+        const withDb = { getDb: async () => ({}) };
+        const one = await callWith<{ applied: boolean }>('sp_feature_sync', { id: 'A1', dryRun: true }, withDb);
+        // The receipt port (functions only, so `{}`) and the caller always go with the call.
+        const passed = `"receiptRunPort":{},"source":{"origin":"mcp","caller":"operator"}`;
+        expect(one.recorder.calls).toEqual([`feature.syncFeature:A1:{"dryRun":true,${passed}}`]);
         expect(one.result.applied).toBe(false);
 
-        const all = await callWith('sp_feature_sync', { force: true });
-        expect(all.recorder.calls).toEqual(['feature.syncAllFeatures:{"force":true}']);
+        const all = await callWith('sp_feature_sync', { force: true }, withDb);
+        expect(all.recorder.calls).toEqual([`feature.syncAllFeatures:{"force":true,${passed}}`]);
     });
 
     test('sp_feature_refresh scopes the Tasks rewrite to one feature when given an id', async () => {

@@ -5,7 +5,7 @@
  * verbatim so each domain owns one file.
  */
 
-import { createFeatureReceiptRunPort, type FeatureSyncOptions } from '@gobing-ai/spur-app';
+import { createFeatureReceiptRunPort, type FeatureSyncOptions, resolveOperationContext } from '@gobing-ai/spur-app';
 import { FEATURE_STATUSES, normalizeFeatureStatus } from '@gobing-ai/spur-domain';
 import { InvalidArgumentsError, type McpToolDescriptor } from './protocol';
 import {
@@ -232,27 +232,37 @@ export const dispatch: Record<string, ToolHandler> = {
             throw withServiceCode(error);
         }
     },
-    sp_feature_transition: async (ctx, args) => {
+    sp_feature_transition: async (ctx, args, principal) => {
+        const id = requiredString(args, 'id');
+        const operation = resolveOperationContext({
+            op: 'feature.transition',
+            target: id,
+            origin: 'mcp',
+            caller: principal?.callerId ?? 'mcp',
+        });
         try {
-            const transitioned = await ctx.transitionFeature({
-                id: requiredString(args, 'id'),
-                to: requiredString(args, 'to'),
-            });
+            const transitioned = await ctx.transitionFeature({ id, to: requiredString(args, 'to') }, operation);
             return { ...transitioned };
         } catch (error) {
             // Same as sp_task_transition: the guard's code survives the envelope.
             throw withServiceCode(error);
         }
     },
-    sp_feature_sync: async (ctx, args) => {
+    sp_feature_sync: async (ctx, args, principal) => {
         const id = optionalString(args, 'id');
         const options: FeatureSyncOptions = {
             ...(args.dryRun === true ? { dryRun: true } : {}),
             ...(args.force === true ? { force: true } : {}),
+            receiptRunPort: createFeatureReceiptRunPort(await ctx.getDb(), ctx.fs),
+            source: { origin: 'mcp', caller: principal?.callerId ?? 'mcp' },
         };
-        return id === undefined
-            ? ctx.featureService().syncAllFeatures(options)
-            : ctx.featureService().syncFeature(id, options);
+        try {
+            return id === undefined
+                ? await ctx.featureService().syncAllFeatures(options)
+                : await ctx.featureService().syncFeature(id, options);
+        } catch (error) {
+            throw withServiceCode(error);
+        }
     },
     sp_feature_refresh: async (ctx, args) => {
         const featureId = optionalString(args, 'id');

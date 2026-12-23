@@ -1,9 +1,9 @@
 import type { Command } from '@commander-js/extra-typings';
-import { FeatureCheckService, isFeatureFile, resolvePlanningFolders } from '@gobing-ai/spur-app';
+import { FeatureCheckService, GuardDeniedError, isFeatureFile, resolvePlanningFolders } from '@gobing-ai/spur-app';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, writeJsonError } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
-import { makeReceiptRunPort, makeService } from './shared';
+import { makeFeatureOps, makeReceiptRunPort, writeFeatureError } from './shared';
 
 /** Register `spur feature advance`. */
 export function registerFeatureAdvanceCommand(feature: Command, context: CliContext): void {
@@ -17,7 +17,7 @@ export function registerFeatureAdvanceCommand(feature: Command, context: CliCont
         .option(...SHARED_OPTIONS.json)
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (id, options) => {
-            const svc = await makeService(context, options.folder);
+            const { service: svc, transition } = await makeFeatureOps(context, options.folder);
             const target = options.to ?? 'done';
             const forwardPath: Record<string, string> = {
                 backlog: 'active',
@@ -69,7 +69,7 @@ export function registerFeatureAdvanceCommand(feature: Command, context: CliCont
                         await assertFeatureCheckPass(context, id, options.folder, false, 'done');
                     }
 
-                    const result = await svc.transition(id, next);
+                    const result = await transition(id, next);
                     history.push({ from: result.fromStatus ?? current, to: result.toStatus ?? next });
                     const observed = await svc.show(id);
                     current = observed?.status ?? result.toStatus ?? next;
@@ -100,8 +100,7 @@ export function registerFeatureAdvanceCommand(feature: Command, context: CliCont
                     context.output.write(`${id}: advanced to ${current} (${trail})`);
                 }
             } catch (err) {
-                writeJsonError(context.output, options, String(err));
-                context.setExitCode(1);
+                writeFeatureError(context, options, err);
             }
         });
 }
@@ -140,6 +139,6 @@ async function assertFeatureCheckPass(
     });
     if (!result.pass) {
         const details = result.findings.map((f) => `${f.layer} ${f.section}: ${f.message}`).join('; ');
-        throw new Error(`Feature ${id} check failed before advance${strict ? ' (strict)' : ''}: ${details}`);
+        throw new GuardDeniedError(`Feature ${id} check failed before advance${strict ? ' (strict)' : ''}: ${details}`);
     }
 }

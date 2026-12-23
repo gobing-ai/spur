@@ -2,7 +2,7 @@ import type { Command } from '@commander-js/extra-typings';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, writeJsonError } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
-import { makeReceiptRunPort, makeService } from './shared';
+import { makeReceiptRunPort, makeService, writeFeatureError } from './shared';
 
 /** Register `spur feature sync`. */
 export function registerFeatureSyncCommand(feature: Command, context: CliContext): void {
@@ -103,8 +103,7 @@ export function registerFeatureSyncCommand(feature: Command, context: CliContext
                     }
                 }
             } catch (err) {
-                writeJsonError(context.output, options, String(err));
-                context.setExitCode(1);
+                writeFeatureError(context, options, err);
             }
         });
 }

@@ -42,6 +42,37 @@ const REPO_ROOT = resolve(import.meta.dir, '../../../..');
 const CLI = join(REPO_ROOT, 'apps/cli/src/index.ts');
 const TASK_FILE = `docs/tasks/${WBS}_operation-surface-probe.md`;
 const OUTPUT_FILE = 'src/output.txt';
+export const FEATURE_ID = 'A1';
+const FEATURE_FILE = `docs/features/${FEATURE_ID}_operation-surfaces.md`;
+
+/** Every static check passes, so a refusal comes from the edge or the missing receipt. */
+const featureBody = (status: string) => `---
+schema_version: 1
+id: ${FEATURE_ID}
+name: operation surfaces
+status: ${status}
+priority: P1
+created_at: "2026-12-22T00:00:00.000Z"
+updated_at: "2026-12-22T00:00:00.000Z"
+---
+
+# ${FEATURE_ID}: operation surfaces
+
+## Goal
+
+Run one operation from every surface.
+
+## Scope
+
+In: every surface
+Out: everything else
+
+## Acceptance Criteria
+
+- [ ] every surface agrees
+
+## Tasks
+`;
 
 const CONFIG = `tasks:
   active: docs/tasks
@@ -121,15 +152,17 @@ export interface TaskSeed {
     status?: string;
     /** Tag the task for GTD dispatch. */
     fleet?: boolean;
+    /** Status of the parent feature, default `active`. */
+    feature?: string;
 }
 
 export interface SurfaceHarness {
     root: string;
     db: DbAdapter;
     ctx: ServerContext;
-    /** Reset the task file and remove the pipeline's output before one surface runs. */
+    /** Reset the task and feature files and remove the pipeline's output before one surface runs. */
     seed(task?: TaskSeed): void;
-    /** Take the current task file as the baseline for the next observed effect. */
+    /** Take the current task and feature files as the baseline for the next observed effect. */
     settle(): void;
     /** What changed on disk, in the project or a lane, since the last seed: `code`, `corpus` or `none`. */
     observedEffect(): string;
@@ -138,7 +171,7 @@ export interface SurfaceHarness {
     /** Stored `data` of every ledger event with this name, oldest first. */
     events(name: string): Promise<Array<Record<string, unknown>>>;
     taskStatus(): string;
-    cli(args: string[]): Promise<{ code: number; stdout: string; stderr: string }>;
+    cli(args: string[], env?: Record<string, string>): Promise<{ code: number; stdout: string; stderr: string }>;
     api(method: string, path: string, body?: unknown): Promise<{ status: number; body: Record<string, unknown> }>;
     mcp(name: string, args: Record<string, unknown>): Promise<{ error?: string; result?: unknown }>;
     a2aSend(op: Record<string, unknown>): Promise<{ status: number; body: Record<string, unknown> }>;
@@ -163,25 +196,7 @@ export async function createSurfaceHarness(): Promise<SurfaceHarness> {
     write('.spur/tasks/section-matrix.yaml', MATRIX);
     write('.spur/workflows/task-pipeline.yaml', PIPELINE);
 
-    write(
-        'docs/features/A1_operation-surfaces.md',
-        `---
-schema_version: 1
-id: A1
-name: operation surfaces
-status: active
-priority: P1
-created_at: "2026-12-22T00:00:00.000Z"
-updated_at: "2026-12-22T00:00:00.000Z"
----
-
-## A1. Operation surfaces
-
-### Goal
-
-Run one operation from every surface.
-`,
-    );
+    write(FEATURE_FILE, featureBody('active'));
     write('.gitignore', '.spur/run/\n.spur/*.db*\n');
     const git = (...args: string[]) => {
         const result = Bun.spawnSync(['git', '-c', 'user.name=spur', '-c', 'user.email=spur@example.test', ...args], {
@@ -268,6 +283,7 @@ exec "${process.execPath}" "${CLI}" workflow run task-pipeline --vars "{\\"wbs\\
         const text = await response.text();
         return { status: response.status, body: (text === '' ? {} : JSON.parse(text)) as Record<string, unknown> };
     };
+    const corpus = () => [TASK_FILE, FEATURE_FILE].map((path) => readFileSync(join(root, path), 'utf8')).join('\0');
     let seeded = '';
     const lanes = () =>
         readdirSync(parent)
@@ -278,8 +294,11 @@ exec "${process.execPath}" "${CLI}" workflow run task-pipeline --vars "{\\"wbs\\
         root,
         db,
         ctx,
-        seed: ({ status = 'todo', fleet = false } = {}) => {
-            seeded = `---
+        seed: ({ status = 'todo', fleet = false, feature = 'active' } = {}) => {
+            write(FEATURE_FILE, featureBody(feature));
+            write(
+                TASK_FILE,
+                `---
 schema_version: 1
 name: operation surface probe
 status: ${status}
@@ -299,13 +318,14 @@ Every surface runs this task.
 ### Plan
 
 1. Write the output file.
-`;
-            write(TASK_FILE, seeded);
+`,
+            );
+            seeded = corpus();
             for (const dir of [root, ...lanes()]) rmSync(join(dir, OUTPUT_FILE), { force: true });
             rmSync(promptLog, { force: true });
         },
         settle: () => {
-            seeded = readFileSync(join(root, TASK_FILE), 'utf8');
+            seeded = corpus();
         },
         operationRuns: () =>
             [root, ...lanes()]
@@ -335,13 +355,13 @@ Every surface runs this task.
         },
         observedEffect: () => {
             if ([root, ...lanes()].some((dir) => existsSync(join(dir, OUTPUT_FILE)))) return 'code';
-            return readFileSync(join(root, TASK_FILE), 'utf8') === seeded ? 'none' : 'corpus';
+            return corpus() === seeded ? 'none' : 'corpus';
         },
         taskStatus: () => /^status: (\S+)$/m.exec(readFileSync(join(root, TASK_FILE), 'utf8'))?.[1] ?? '',
-        cli: async (args) => {
+        cli: async (args, env = {}) => {
             const proc = Bun.spawn([process.execPath, CLI, ...args], {
                 cwd: root,
-                env: childEnv,
+                env: { ...childEnv, ...env },
                 stdout: 'pipe',
                 stderr: 'pipe',
             });

@@ -41,7 +41,7 @@ import { toDomainORPCError } from '../src/middleware/error-handler';
 import { a2aModule } from '../src/modules/a2a';
 import { createTaskHandlers } from '../src/modules/task';
 import { parseTaskActionJob, runTaskActionJob } from '../src/serve';
-import { createSurfaceHarness, type SurfaceHarness } from './helpers/operation-surfaces';
+import { createSurfaceHarness, FEATURE_ID, type SurfaceHarness } from './helpers/operation-surfaces';
 
 const TOKEN = 'operation-parity-token-1234';
 const MEMBER = 'proj-coder';
@@ -766,23 +766,25 @@ function compareParityRows(rows: ParityRow[]): void {
 
 const DIRECT_SURFACES = ['cli', 'rest', 'mcp'] as const;
 
-/** Send one task.transition through a real transport and return its refusal code, or null. */
+/** Send one transition through a real transport and return its refusal code, or null. */
 async function transitionThrough(
     h: SurfaceHarness,
+    noun: 'task' | 'feature',
     surface: (typeof DIRECT_SURFACES)[number],
     to: string,
 ): Promise<string | null> {
+    const id = noun === 'task' ? WBS : FEATURE_ID;
     if (surface === 'cli') {
-        const { code, stdout, stderr } = await h.cli(['task', 'update', WBS, to, '--json', '--json-envelope']);
+        const { code, stdout, stderr } = await h.cli([noun, 'update', id, to, '--json', '--json-envelope']);
         if (code === 0) return null;
         if (!stdout.trim().startsWith('{')) throw new Error(`the CLI reported no error envelope: ${stdout}${stderr}`);
         return (JSON.parse(stdout) as { error: { code: string } }).error.code;
     }
     if (surface === 'rest') {
-        const { status, body } = await h.api('PATCH', `/tasks/${WBS}/status`, { toStatus: to });
+        const { status, body } = await h.api('PATCH', `/${noun}s/${id}/status`, { toStatus: to });
         return status === 200 ? null : String((body.error as { code?: unknown } | undefined)?.code);
     }
-    const { error } = await h.mcp('sp_task_transition', { wbs: WBS, to });
+    const { error } = await h.mcp(`sp_${noun}_transition`, { [noun === 'task' ? 'wbs' : 'id']: id, to });
     return error === undefined ? null : (/^the handler failed: ([\w-]+):/.exec(error)?.[1] ?? error);
 }
 
@@ -857,15 +859,20 @@ async function collectParityRows(h: SurfaceHarness): Promise<ParityRow[]> {
     }
     expect(operationIds.size).toBe(runs.length);
 
-    // task.transition: one accepted move and the two refusals a caller can hit.
-    const transition = async (name: string, surface: (typeof DIRECT_SURFACES)[number], to: string) => {
-        const before = (await h.events('task.transitioned')).length;
-        const refusalCode = await transitionThrough(h, surface, to);
-        const [event] = (await h.events('task.transitioned')).slice(before);
+    // Direct transitions: one accepted move and the refusals a caller can hit.
+    const transition = async (
+        name: string,
+        surface: (typeof DIRECT_SURFACES)[number],
+        to: string,
+        noun: 'task' | 'feature' = 'task',
+    ) => {
+        const before = (await h.events(`${noun}.transitioned`)).length;
+        const refusalCode = await transitionThrough(h, noun, surface, to);
+        const [event] = (await h.events(`${noun}.transitioned`)).slice(before);
         const operation = (event?.data as { operation?: Record<string, unknown> } | undefined)?.operation;
         if (event !== undefined) expect(operation?.origin).toBe(surface);
         rows.push({
-            op: 'task.transition',
+            op: `${noun}.transition`,
             case: name,
             surface,
             effect: h.observedEffect(),
@@ -881,6 +888,12 @@ async function collectParityRows(h: SurfaceHarness): Promise<ParityRow[]> {
         await transition('success', surface, 'wip');
         h.seed({ status: 'testing' });
         await transition('done-without-verdict', surface, 'done');
+        h.seed({ feature: 'backlog' });
+        await transition('success', surface, 'active', 'feature');
+        h.seed({ feature: 'backlog' });
+        await transition('undeclared-edge', surface, 'done', 'feature');
+        h.seed({ feature: 'verifying' });
+        await transition('done-without-receipt', surface, 'done', 'feature');
     }
     h.seed();
     const claimed = await h.cli(['task', 'claim', WBS, '--json']);
@@ -895,7 +908,7 @@ async function collectParityRows(h: SurfaceHarness): Promise<ParityRow[]> {
 describe('1687 — every surface runs the operation for real and agrees', () => {
     let first: ParityRow[] = [];
 
-    test('task.run and task.transition agree on every surface that offers them', async () => {
+    test('every operation agrees on every surface that offers it', async () => {
         const h = await createSurfaceHarness();
         try {
             first = await collectParityRows(h);
@@ -930,6 +943,18 @@ describe('1687 — every surface runs the operation for real and agrees', () => 
             refusalCode: 'GUARD_DENIED',
             record: null,
         });
+        expect(row('feature.transition', 'success')).toMatchObject({
+            effect: findOperation('feature.transition')?.effect,
+            refusalCode: null,
+            record: { from: 'backlog', to: 'active', op: 'feature.transition', target: FEATURE_ID },
+        });
+        for (const name of ['undeclared-edge', 'done-without-receipt']) {
+            expect(row('feature.transition', name)).toMatchObject({
+                effect: 'none',
+                refusalCode: 'GUARD_DENIED',
+                record: null,
+            });
+        }
         expect(row('task.transition', 'claimed-by-another')).toMatchObject({
             effect: 'none',
             refusalCode: 'CONFLICT',
@@ -945,6 +970,30 @@ describe('1687 — every surface runs the operation for real and agrees', () => 
             await h.close();
         }
     }, 180_000);
+
+    test('sync and reopen hops record their operation, and the one that started them as parent', async () => {
+        const h = await createSurfaceHarness();
+        const parent = { operationId: 'op-parent', op: 'task.run', target: WBS, origin: 'gtd', caller: 'gtd' };
+        const env = { SPUR_OPERATION: JSON.stringify(parent) };
+        const last = async () =>
+            ((await h.events('feature.transitioned')).at(-1)?.data as Record<string, unknown> | undefined)?.operation;
+        try {
+            h.seed({ status: 'wip', feature: 'backlog' });
+            expect((await h.api('POST', `/features/${FEATURE_ID}/sync`, { direction: 'pull' })).status).toBe(200);
+            expect(await last()).toMatchObject({ op: 'feature.transition', target: FEATURE_ID, origin: 'rest' });
+
+            h.seed({ status: 'wip', feature: 'backlog' });
+            expect((await h.cli(['feature', 'sync', FEATURE_ID, '--json'], env)).code).toBe(0);
+            expect(await last()).toMatchObject({ op: 'feature.transition', parentOperationId: 'op-parent' });
+
+            h.seed({ feature: 'verifying' });
+            expect((await h.cli(['task', 'update', WBS, '--feature', FEATURE_ID, '--json'], env)).code).toBe(0);
+            expect(await last()).toMatchObject({ op: 'feature.transition', parentOperationId: 'op-parent' });
+            expect(await h.events('feature.transitioned')).toHaveLength(3);
+        } finally {
+            await h.close();
+        }
+    }, 60_000);
 
     test.each(['effect', 'refusalCode', 'record'] as const)(
         'a different %s fails, naming the surface and field',

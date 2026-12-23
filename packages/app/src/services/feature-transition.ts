@@ -37,6 +37,7 @@ import type { FeatureReceiptRunPort } from '../workflow/feature-verification-rec
 import { type ResolveWorkflowFileResult, resolveWorkflowFile } from '../workflow/workflow-resolver';
 import type { FeatureCheckService } from './feature-check';
 import type { FeatureService } from './feature-service';
+import type { OperationContext } from './operation-context';
 import type { WriteResult } from './planning-write-service';
 
 /** The lifecycle profile this guard validates against (R4 names it in refusals). */
@@ -74,6 +75,8 @@ export interface GuardedFeatureTransitionDeps {
      * from every layer.
      */
     resolveFile?: (cwd: string, file: string) => ResolveWorkflowFileResult;
+    /** The operation this transition runs under; recorded on the `feature.transitioned` event. */
+    operation?: OperationContext;
 }
 
 /** One requested feature-status transition. */
@@ -118,7 +121,7 @@ export async function transitionFeatureGuarded(
     const feature = await deps.features.show(input.id);
     if (feature === null) {
         // Preserve the write service's own not-found error rather than inventing a guard denial.
-        return deps.features.transition(input.id, input.to, input.actor);
+        return deps.features.transition(input.id, input.to, input.actor, deps.operation);
     }
 
     // ── Step 2: the edge must be declared ──
@@ -173,5 +176,5 @@ export async function transitionFeatureGuarded(
     }
 
     // ── Step 5: commit (History + event come from the write service) ──
-    return deps.features.transition(input.id, input.to, input.actor);
+    return deps.features.transition(input.id, input.to, input.actor, deps.operation);
 }

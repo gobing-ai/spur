@@ -3,7 +3,7 @@ import type { WriteResult } from '@gobing-ai/spur-app';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, writeJsonError } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
-import { makeService } from './shared';
+import { makeFeatureOps, writeFeatureError } from './shared';
 
 /** Register `spur feature update`. */
 export function registerFeatureUpdateCommand(feature: Command, context: CliContext): void {
@@ -29,7 +29,7 @@ export function registerFeatureUpdateCommand(feature: Command, context: CliConte
         .option(...SHARED_OPTIONS.json)
         .option(...SHARED_OPTIONS.jsonEnvelope)
         .action(async (id, status, options) => {
-            const svc = await makeService(context, options.folder);
+            const { service: svc, transition } = await makeFeatureOps(context, options.folder);
             try {
                 let result: WriteResult | undefined;
                 if (options.section !== undefined) {
@@ -81,7 +81,7 @@ export function registerFeatureUpdateCommand(feature: Command, context: CliConte
                     return;
                 }
                 if (status !== undefined) {
-                    result = await svc.transition(id, status);
+                    result = await transition(id, status);
                     if (!options.json) {
                         context.output.write(`${result.ref.id}: ${result.fromStatus} → ${result.toStatus}`);
                     }
@@ -100,8 +100,7 @@ export function registerFeatureUpdateCommand(feature: Command, context: CliConte
                     context.output.write(toEnvelopeJson(result, { enveloped: options.jsonEnvelope }));
                 }
             } catch (err) {
-                writeJsonError(context.output, options, String(err));
-                context.setExitCode(1);
+                writeFeatureError(context, options, err);
             }
         });
 }

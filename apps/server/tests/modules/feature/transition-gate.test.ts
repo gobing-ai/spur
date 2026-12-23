@@ -23,6 +23,7 @@ import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { createApp } from '../../../src/bootstrap';
 import { createServerContext, type ServerContext } from '../../../src/context';
 import { createFeatureHandlers } from '../../../src/modules/feature';
+import { dispatch as featureTools } from '../../../src/modules/mcp/tools-feature';
 import { mockRuntime } from '../../middleware/helpers';
 
 /** Minimal task matrix (mirrors the 1132 server guard test): task create validates against it. */
@@ -268,6 +269,118 @@ describe('server feature.transition guard (task 1137 R2)', () => {
             const after = readFileSync(featurePath('F2'), 'utf8');
             expect(after).toContain('status: active');
             expect(after.split('\n').filter((l) => /verifying → active/.test(l))).toHaveLength(1);
+        } finally {
+            cleanup();
+        }
+    });
+});
+
+describe('server feature sync goes through the guard (task 1691)', () => {
+    const TASK = (wbs: string, featureId: string) =>
+        `---
+schema_version: 1
+name: Task ${wbs}
+status: done
+feature_id: ${featureId}
+created_at: 2026-10-01T00:00:00Z
+updated_at: 2026-10-01T00:00:00Z
+---
+
+# ${wbs}: Task ${wbs}
+`;
+
+    function syncCtx(features: Record<string, string>) {
+        const h = makeCtx(features, CLEAN_FEATURE);
+        initProofRepo(h.root);
+        Object.keys(features).forEach((id, index) => {
+            const wbs = `900${index + 1}`;
+            writeFileSync(join(h.root, 'spur-feat-gate', 'tasks', `${wbs}_task.md`), TASK(wbs, id));
+        });
+        return h;
+    }
+
+    const restSync = async (ctx: ServerContext, id: string) => {
+        const res = await createApp(undefined, { ctx }).request(`/api/features/${id}/sync`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ direction: 'pull' }),
+        });
+        return { status: res.status, body: (await res.json()) as Record<string, Record<string, unknown>> };
+    };
+    const mcpSync = (ctx: ServerContext, args: Record<string, unknown>) =>
+        featureTools.sp_feature_sync?.(ctx, args, null) as Promise<Record<string, unknown>>;
+
+    test('AC3 — REST and MCP sync never enter verifying, name the CLI command and write nothing', async () => {
+        const { ctx, featurePath, cleanup } = syncCtx({ F9: 'active' });
+        try {
+            const before = readFileSync(featurePath('F9'), 'utf8');
+            const rest = await restSync(ctx, 'F9');
+            expect(rest.status).toBe(409);
+            expect(rest.body.error?.code).toBe('GUARD_DENIED');
+            expect(rest.body.error?.message).toContain('spur feature update F9 verifying');
+            await expect(mcpSync(ctx, { id: 'F9' })).rejects.toThrow(
+                /^GUARD_DENIED: .*spur feature update F9 verifying/,
+            );
+            expect(readFileSync(featurePath('F9'), 'utf8')).toBe(before);
+        } finally {
+            cleanup();
+        }
+    });
+
+    test('AC2 — sync leaves a verifying feature without a receipt where it is and names the finding', async () => {
+        const { ctx, featurePath, cleanup } = syncCtx({ F9: 'verifying' });
+        try {
+            const before = readFileSync(featurePath('F9'), 'utf8');
+            const result = await mcpSync(ctx, { id: 'F9' });
+            expect(result).toMatchObject({ applied: false, appliedHops: [], proposal: { to: 'verifying' } });
+            expect(JSON.stringify(result)).toContain('L4.feature-receipt-missing');
+            expect((await restSync(ctx, 'F9')).status).toBe(200);
+            expect(readFileSync(featurePath('F9'), 'utf8')).toBe(before);
+        } finally {
+            cleanup();
+        }
+    });
+
+    test('AC2 — a receipt the run store does not back is not enough for sync', async () => {
+        const { ctx, root, featurePath, cleanup } = syncCtx({ F9: 'verifying' });
+        try {
+            await recordServerReceipt(ctx, root, featurePath('F9'), 'F9');
+            await (await ctx.getDb()).run("UPDATE runs SET status = 'running'");
+            const result = await mcpSync(ctx, { id: 'F9' });
+            expect(result).toMatchObject({ applied: false, proposal: { to: 'verifying' } });
+            expect(JSON.stringify(result)).toContain('L4.feature-receipt-');
+            expect(readFileSync(featurePath('F9'), 'utf8')).toContain('status: verifying');
+        } finally {
+            cleanup();
+        }
+    });
+
+    test('R3 — sync reaches done on a current receipt', async () => {
+        const { ctx, root, featurePath, cleanup } = syncCtx({ F9: 'verifying' });
+        try {
+            await recordServerReceipt(ctx, root, featurePath('F9'), 'F9');
+            expect((await restSync(ctx, 'F9')).status).toBe(200);
+            expect(readFileSync(featurePath('F9'), 'utf8')).toContain('status: done');
+        } finally {
+            cleanup();
+        }
+    });
+
+    test('R4 — sync-all reports a refused feature and still moves the next one', async () => {
+        const { ctx, featurePath, root, cleanup } = syncCtx({ F8: 'active', F9: 'backlog' });
+        try {
+            const task = join(root, 'spur-feat-gate', 'tasks', '9002_task.md');
+            writeFileSync(task, readFileSync(task, 'utf8').replace('status: done', 'status: wip'));
+            const all = (await mcpSync(ctx, {})) as {
+                updatedCount: number;
+                results: Array<{ applied: boolean; proposal: { featureId: string; reason: string } }>;
+            };
+            expect(all.updatedCount).toBe(1);
+            const refused = all.results.find((r) => r.proposal.featureId === 'F8');
+            expect(refused?.applied).toBe(false);
+            expect(refused?.proposal.reason).toContain('spur feature update F8 verifying');
+            expect(readFileSync(featurePath('F8'), 'utf8')).toContain('status: active');
+            expect(readFileSync(featurePath('F9'), 'utf8')).toContain('status: active');
         } finally {
             cleanup();
         }

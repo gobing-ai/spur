@@ -56,7 +56,7 @@ import {
     TaskService as TaskServiceImpl,
     type TaskTransitionOperationInput,
     TokenLedgerService as TokenLedgerServiceImpl,
-    transitionFeatureGuarded,
+    transitionFeatureOperation,
     transitionTaskOperation,
     WorkflowAppService as WorkflowAppServiceImpl,
     type WriteResult,
@@ -231,7 +231,7 @@ export interface ServerContext {
      * and refuses `onEnter` targets (today `verifying`) with the CLI recovery message.
      * Denials throw `GuardDeniedError`, mapped to HTTP 409 GUARD_DENIED by the error handler.
      */
-    transitionFeature(input: GuardedFeatureTransitionInput): Promise<WriteResult>;
+    transitionFeature(input: GuardedFeatureTransitionInput, operation?: OperationContext): Promise<WriteResult>;
 
     /**
      * Reload the merged Spur config for this project (0840). Composition-root
@@ -694,7 +694,10 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
             });
         },
 
-        async transitionFeature(input: GuardedFeatureTransitionInput): Promise<WriteResult> {
+        async transitionFeature(
+            input: GuardedFeatureTransitionInput,
+            operation?: OperationContext,
+        ): Promise<WriteResult> {
             // In-process check service for the graph's `kind: shell` guards (1137 R2).
             // The server has no spawning LifecycleAdapter, so the shell command
             // (`spur feature check <id> [--strict] --as <to>`) runs as FeatureCheckService
@@ -703,18 +706,29 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
             // and a receipt-less feature could reach `done`.
             featureCheckSvc ??= new FeatureCheckService(fs, undefined, cwd);
             const tasksDirs = [...new Set([folders.tasksDir, ...Object.keys(folders.foldersConfig.folders)])];
-            return transitionFeatureGuarded(
-                {
-                    features: this.featureService(),
-                    check: featureCheckSvc,
-                    cwd,
-                    featuresDir: folders.featuresDir,
-                    tasksDirs,
-                    runDir: this.runDir,
-                    receiptRunPort: createFeatureReceiptRunPort(await this.getDb(), fs),
+            // G86 1691: REST, MCP and every server sync hop reach the one handler through here.
+            const context =
+                operation ??
+                resolveOperationContext({
+                    op: 'feature.transition',
+                    target: input.id,
+                    origin: 'rest',
+                    caller: 'board',
+                });
+            return transitionFeatureOperation(input, context, {
+                features: this.featureService(),
+                enforcer: {
+                    kind: 'in-process',
+                    guard: {
+                        check: featureCheckSvc,
+                        cwd,
+                        featuresDir: folders.featuresDir,
+                        tasksDirs,
+                        runDir: this.runDir,
+                        receiptRunPort: createFeatureReceiptRunPort(await this.getDb(), fs),
+                    },
                 },
-                input,
-            );
+            });
         },
 
         featureService(): FeatureService {
@@ -727,6 +741,15 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
                     tasksDir: folders.tasksDir,
                     foldersConfig: folders.foldersConfig,
                     projectName: 'spur',
+                    // This write service has no lifecycle adapter, so sync hops use the guard too.
+                    runDir: this.runDir,
+                    transitionHook: (id, to, source) =>
+                        this.transitionFeature(
+                            { id, to },
+                            source === undefined
+                                ? undefined
+                                : resolveOperationContext({ ...source, op: 'feature.transition', target: id }),
+                        ),
                 });
             }
             return featureSvc;

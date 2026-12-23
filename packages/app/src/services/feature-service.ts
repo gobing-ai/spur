@@ -34,6 +34,7 @@ import {
     type SyncFingerprintInput,
     serializeBlockedState,
 } from './feature-sync-suppression';
+import type { OperationContext, ResolveOperationContextInput } from './operation-context';
 import { assertPlanningSnapshotComplete, type PlanningSnapshot, readPlanningSnapshot } from './planning-snapshot';
 import type { EntityRef, PlanningWriteService, WriteResult } from './planning-write-service';
 import { TaskLocator } from './task-locator';
@@ -69,7 +70,12 @@ export interface FeatureSyncOptions {
     snapshot?: PlanningSnapshot;
     /** 1119: run-store ports for the completion-boundary receipt probe (CLI wires the project DB). */
     receiptRunPort?: FeatureReceiptRunPort;
+    /** Who started this sync; the transition hook mints each hop's operation context from it. */
+    source?: FeatureTransitionSource;
 }
+
+/** The call fields a sync hop's operation context is minted from. */
+export type FeatureTransitionSource = Omit<ResolveOperationContextInput, 'op' | 'target'>;
 
 /** Result of a single feature status sync. */
 export interface FeatureSyncResult {
@@ -100,6 +106,8 @@ export interface FeatureSyncAllResult {
 
 /** Dependencies injected into FeatureService. */
 export interface FeatureServiceContext {
+    /** Run directory holding receipts and verdicts; must match the one the transition gate reads. Guessed from `tasksDir` when absent. */
+    runDir?: string;
     fs: FileSystem;
     writeService: PlanningWriteService;
     featuresDir: string;
@@ -116,6 +124,12 @@ export interface FeatureServiceContext {
     actor?: string;
     /** F98: bundled config root seam for the feature template; defaults to `bundledConfigRoot()`. */
     bundledRoot?: () => string | null;
+    /**
+     * Guarded transition for sync hops (G86 1691): the host's `feature.transition` handler. It
+     * commits through {@link FeatureService.transition}, so that method never calls it. Absent only
+     * where no host is composed (service-level tests).
+     */
+    transitionHook?: (id: string, toStatus: string, source?: FeatureTransitionSource) => Promise<WriteResult>;
 }
 
 /** Tokens a feature template may carry (F98). `goal` stays empty: `create()` takes no goal input. */
@@ -296,9 +310,15 @@ export class FeatureService {
      * actor so the History entry attributes the change correctly; mirrors
      * `TaskService.updateStatus`.
      */
-    async transition(id: string, toStatus: string, actor?: string): Promise<WriteResult> {
+    async transition(id: string, toStatus: string, actor?: string, operation?: OperationContext): Promise<WriteResult> {
         const ref = await this.refFor(id);
-        return this.ctx.writeService.transition(ref, toStatus, actor ?? this.ctx.actor ?? 'system');
+        return this.ctx.writeService.transition(ref, toStatus, actor ?? this.ctx.actor ?? 'system', operation);
+    }
+
+    /** Apply one sync hop through the host's guarded handler when one is wired. */
+    private async syncHop(id: string, toStatus: string, source?: FeatureTransitionSource): Promise<void> {
+        if (this.ctx.transitionHook !== undefined) await this.ctx.transitionHook(id, toStatus, source);
+        else await this.transition(id, toStatus);
     }
 
     /** Replace an existing feature section body from a source file. */
@@ -588,7 +608,7 @@ export class FeatureService {
             featuresDir: this.ctx.featuresDir,
             tasksDir: this.ctx.tasksDir,
             tasksDirs,
-            runDir: defaultVerdictRunDir(this.ctx.tasksDir),
+            runDir: this.runDir(),
             snapshot,
         };
 
@@ -791,7 +811,7 @@ export class FeatureService {
                         };
                     }
                 }
-                await this.transition(featureId, hop);
+                await this.syncHop(featureId, hop, options?.source);
                 appliedHops.push(hop);
             }
 
@@ -804,7 +824,7 @@ export class FeatureService {
             if (proposal.receiptPending === true && appliedHops.at(-1) === 'verifying') {
                 const next = await this.deriveFeatureStatus(featureId, { ...options, snapshot: undefined });
                 if (next.to === 'done' && next.hops?.length === 1 && next.hops[0] === 'done') {
-                    await this.transition(featureId, 'done');
+                    await this.syncHop(featureId, 'done', options?.source);
                     appliedHops.push('done');
                     appliedProposal = { ...next, from: proposal.from };
                 } else {
@@ -831,6 +851,10 @@ export class FeatureService {
         return { proposal: appliedProposal, applied: true, appliedHops };
     }
 
+    private runDir(): string {
+        return this.ctx.runDir ?? defaultVerdictRunDir(this.ctx.tasksDir);
+    }
+
     /**
      * 1004 R3: the prior BLOCKED outcome when its persisted fingerprint still matches the
      * current inputs, else null. Never derives hops — the fingerprint inputs are read directly.
@@ -840,7 +864,7 @@ export class FeatureService {
         snapshot: PlanningSnapshot,
         verdictMtimeVector?: string[],
     ): Promise<FeatureSyncResult | null> {
-        const statePath = blockedStateFile(featureId, defaultVerdictRunDir(this.ctx.tasksDir));
+        const statePath = blockedStateFile(featureId, this.runDir());
         let prior: ReturnType<typeof parseBlockedState> = null;
         try {
             if (await this.ctx.fs.exists(statePath)) prior = parseBlockedState(await this.ctx.fs.readFile(statePath));
@@ -864,7 +888,7 @@ export class FeatureService {
         snapshot?: PlanningSnapshot,
         verdictMtimeVector?: string[],
     ): Promise<void> {
-        const runDir = defaultVerdictRunDir(this.ctx.tasksDir);
+        const runDir = this.runDir();
         const statePath = blockedStateFile(featureId, runDir);
         const blocked =
             result.goalConflict === undefined &&
@@ -908,9 +932,7 @@ export class FeatureService {
         return {
             featureContentHash: createHash('sha256').update(feature.raw).digest('hex'),
             taskStatusVector: tasks.map((t) => `${t.wbs}:${t.status}`),
-            verdictMtimeVector:
-                verdictMtimeVector ??
-                (await readVerdictMtimeVector(this.ctx.fs, defaultVerdictRunDir(this.ctx.tasksDir))),
+            verdictMtimeVector: verdictMtimeVector ?? (await readVerdictMtimeVector(this.ctx.fs, this.runDir())),
         };
     }
 
@@ -942,7 +964,7 @@ export class FeatureService {
      */
     async syncAllFeatures(options?: FeatureSyncOptions): Promise<FeatureSyncAllResult> {
         const snapshot = await this.planningSnapshot();
-        const verdictMtimeVector = await readVerdictMtimeVector(this.ctx.fs, defaultVerdictRunDir(this.ctx.tasksDir));
+        const verdictMtimeVector = await readVerdictMtimeVector(this.ctx.fs, this.runDir());
         const allFeatures = snapshot.features;
         const tasksByFeature = snapshot.tasksByFeature;
         const evaluated = allFeatures.filter((f) => (tasksByFeature.get(f.id) ?? []).length > 0);

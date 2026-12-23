@@ -335,26 +335,25 @@ Transports pass input and context only.
   handler inputs, and the structural check still runs once.
 - The claim is checked once, in the handler, with the caller's token and identity, so a claim
   holder's own transition is not refused by a second check that lacks the token.
-- One shared mapping turns `already-claimed` into `CONFLICT` and other claim codes into `GUARD_DENIED`.
-  REST returns 409 for both. The CLI sends no caller identity.
+- One shared mapping turns `already-claimed` into `CONFLICT` and other claim codes into `GUARD_DENIED`
+  on all three surfaces. REST returns 409 for both, with the code in `error.code`. The CLI sends no caller identity.
 - REST has no token field; a live claim refuses it, as today.
 - The operation context is added to the existing `task.transitioned` event as `data.operation`. No inbox row is written.
 
 ### 6.5 Acceptance proof
 
-Landed (task 1687): `apps/server/tests/operation-parity.heavy.test.ts` runs the parity comparison
-over an isolated project and migrated database — `task.run` identity through CLI, REST, MCP, A2A
-and GTD, and `task.transition` claim refusal through CLI, REST and MCP — and writes
-`.spur/run/operation-parity.json` with `{ op, case, surface, effect, refusalCode, record }` per row.
-Ids and timestamps are stripped before comparison; a difference names the surface and field; two
-consecutive runs compare equal. The transport envelope (exit code, HTTP status, A2A `OP_INTERNAL`)
-stays an expected-envelope concern, not a parity difference.
+Landed (task 1687): `apps/server/tests/operation-parity.heavy.test.ts` starts each operation through
+its real transport in an isolated project with a file database and stub agents.
 
-**Open limit (R12 / 1687 R4, recorded 2026-12-22):** the live GTD-dispatched `task.run` was not
-performed in this batch. The preconditions — 1684–1686 committed on the base branch, bundle
-rebuilt, `spur serve` restarted, an operator-approved eligible `todo` task tagged `fleet:auto` — do
-not hold inside the isolated worktree, and the operator chose to record R4 open rather than spend
-agent time now. R4/AC2 stay open until a live GTD tick runs after this feature lands.
+- `task.run` goes through CLI, REST, MCP, A2A and GTD. `task.transition` goes through CLI, REST and
+  MCP: one accepted move, `done` without a verdict, and a move on a task someone else has claimed.
+- Each row in `.spur/run/operation-parity.json` is `{ op, case, surface, effect, refusalCode, record }`.
+  `effect` is what changed on disk, and `record` is read from the stored run or event.
+- A difference fails and names the surface and field. Two runs in fresh projects give equal rows.
+- Exit codes, HTTP statuses and message wording belong to the transport and are not compared.
+
+**Open limit (R12 / 1687 R4):** no live GTD tick has yet taken a real task to `done`. The operator
+approved one on 2026-12-22, to run after 1691 and 1692 land. R4 and AC2 stay open until then.
 
 ### 6.6 Tradeoffs
 
@@ -384,6 +383,12 @@ Checked against the code on 2026-12-22, after the two pilots were chosen. Only s
 - **Server:** the in-process guard, which refuses `verifying` and names the CLI command (ADR-021).
 
 An unresolved graph is a refusal on both. Every feature sync hop uses the handler, so a REST or MCP
-sync can no longer write `verifying`. Server sync validates receipts with the same run port as the
-server transition. A claim stays outside the catalog: it is one guarded
+sync can no longer write `verifying`. Sync reads receipts from the same run directory and run store as
+the transition. A task change that reopens a `verifying` feature uses the handler too.
+
+Landed (task 1691): `transitionFeatureOperation` in `packages/app/src/services/feature-transition-op.ts`.
+The parity proof in §6.5 covers `feature.transition` over CLI, REST and MCP: an accepted move, an
+undeclared edge and `done` without a receipt.
+
+A claim stays outside the catalog: it is one guarded
 `task.transition` hop with a lease, and it is refused when the readiness check is unavailable.

@@ -3,7 +3,7 @@ import { FeatureCheckService, isFeatureFile, readPlanningSnapshot, resolvePlanni
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, writeJsonError } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
-import { makeReceiptRunPort, makeService } from './shared';
+import { makeFeatureOps, makeReceiptRunPort, writeFeatureError } from './shared';
 import { executeFeatureVerify } from './verify';
 
 /** Register `spur feature check`. */
@@ -101,8 +101,8 @@ export function registerFeatureCheckCommand(feature: Command, context: CliContex
                         transitionPort:
                             options.fix === true
                                 ? async (targetId: string, to: string) => {
-                                      const featureSvc = await makeService(context, options.folder);
-                                      return featureSvc.transition(targetId, to);
+                                      const { transition } = await makeFeatureOps(context, options.folder);
+                                      return transition(targetId, to);
                                   }
                                 : undefined,
                     });
@@ -125,8 +125,7 @@ export function registerFeatureCheckCommand(feature: Command, context: CliContex
                 }
                 if (results.some((r) => !r.pass)) context.setExitCode(1);
             } catch (err) {
-                writeJsonError(context.output, options, String(err));
-                context.setExitCode(1);
+                writeFeatureError(context, options, err);
             }
         });
 }

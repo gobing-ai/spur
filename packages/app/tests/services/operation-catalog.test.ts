@@ -23,6 +23,7 @@ describe('1684 — the catalog is one closed list', () => {
             'feature.refine',
             'stage.run',
             'task.transition',
+            'feature.transition',
         ]);
         for (const row of OPERATION_CATALOG) {
             expect(row.kind === 'agent-work' || row.kind === 'direct').toBe(true);

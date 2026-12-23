@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { transitionFeatureOperation } from './feature-transition-op';
 import { transitionTaskOperation } from './task-transition-op';
 
 /**
@@ -121,6 +122,19 @@ const taskTransitionResultSchema = z
     })
     .passthrough();
 
+/** A feature-transition input: the target feature and the status to move it to. */
+const featureTransitionInputSchema = z
+    .object({
+        id: z.string().regex(/^[A-Z]+\d+$/),
+        to: z.string().min(1),
+        actor: z.string().optional(),
+    })
+    .strict();
+
+const featureTransitionResultSchema = z
+    .object({ fromStatus: z.string().optional(), toStatus: z.string().optional() })
+    .passthrough();
+
 /** The per-type id pattern; `stage` ids are pipeline-owned and unchecked. */
 export const OPERATION_ID_PATTERNS: Readonly<Partial<Record<string, RegExp>>> = {
     task: /^\d{4}$/,
@@ -230,6 +244,15 @@ export const OPERATION_CATALOG: readonly OperationRow[] = [
         result: taskTransitionResultSchema,
         surfaces: ['cli', 'rest', 'mcp'],
         handler: transitionTaskOperation as unknown as OperationHandler,
+    },
+    {
+        id: 'feature.transition',
+        kind: 'direct',
+        effect: 'corpus',
+        input: featureTransitionInputSchema,
+        result: featureTransitionResultSchema,
+        surfaces: ['cli', 'rest', 'mcp'],
+        handler: transitionFeatureOperation as unknown as OperationHandler,
     },
 ];
 

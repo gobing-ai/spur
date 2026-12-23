@@ -774,10 +774,10 @@ export async function makeFleetRuntime(
         // transition and its receipt-backed `verifying -> done` boundary. Bind both callbacks here
         // so a final landing and a post-crash recovery use the same production validation path.
         syncFeature: async (featureId) => {
-            await featureService.syncFeature(featureId, { receiptRunPort });
+            await featureService.syncFeature(featureId, { receiptRunPort, source: { origin: 'gtd', caller: 'gtd' } });
         },
         completeFeature: async (featureId) => {
-            await featureService.syncFeature(featureId, { receiptRunPort });
+            await featureService.syncFeature(featureId, { receiptRunPort, source: { origin: 'gtd', caller: 'gtd' } });
             return (await featureService.show(featureId))?.status === 'done';
         },
         featureGeneration: async (featureId) => {

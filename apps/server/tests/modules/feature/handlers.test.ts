@@ -137,6 +137,7 @@ describe('feature handlers', () => {
                 toStatus: input.to,
             }),
             jobQueue: async () => ({ enqueue: async () => 'job-1' }),
+            getDb: async () => ({}),
         } as unknown as ServerContext;
     }
 

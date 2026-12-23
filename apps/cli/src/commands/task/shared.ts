@@ -2,8 +2,6 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
     createTaskClaimService,
-    FEATURE_LIFECYCLE_PROFILE,
-    FeatureService,
     loadSectionMatrix,
     PlanningWriteService,
     reconcileExistingLifecycleRow,
@@ -22,6 +20,7 @@ import type { CliContext } from '../../context';
 import { toEnvelopeJson } from '../../output';
 import { makePlanningEmitter } from '../../planning-emitter';
 import { makeLifecycleAdapter } from '../../workflow/make-lifecycle-adapter';
+import { makeFeatureOps } from '../feature/shared';
 
 /**
  * Emit ONE parseable error result for a failed task create/batch-create (or a
@@ -93,22 +92,10 @@ export async function makeService(
     // 1132 R2: the parent-status guard reopens a `verifying` feature through the FEATURE
     // lifecycle profile. It must not borrow this task's write service: that one carries
     // `TASK_LIFECYCLE_PROFILE`, whose FSM declares no `verifying` state, so the transition
-    // ended as `FSMError: Cannot reseed run … to undeclared state "verifying"`. One
-    // FeatureService per makeService call, reusing the same resolved folders.
-    const featureWriteService = new PlanningWriteService({
-        fs: context.fs,
-        lifecycle: makeLifecycleAdapter(context, FEATURE_LIFECYCLE_PROFILE),
-        emitter: makePlanningEmitter(context),
-    });
+    // ended as `FSMError: Cannot reseed run … to undeclared state "verifying"`. The
+    // reopen is the same `feature.transition` call the feature commands make.
     const featureTransition = async (id: string, to: string) => {
-        const svc = new FeatureService({
-            fs: context.fs,
-            writeService: featureWriteService,
-            featuresDir,
-            tasksDir,
-            foldersConfig,
-        });
-        const wr = await svc.transition(id, to);
+        const wr = await (await makeFeatureOps(context)).transition(id, to);
         return { fromStatus: wr.fromStatus, toStatus: wr.toStatus };
     };
     return new TaskService({

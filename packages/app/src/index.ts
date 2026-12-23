@@ -210,10 +210,20 @@ export {
     readTaskReviewCriteria,
 } from './services/feature-check';
 export { createFeatureReceiptRunPort } from './services/feature-receipt-run-port';
-export type { FeatureActionJob, FeatureShowResult, FeatureSyncOptions } from './services/feature-service';
+export type {
+    FeatureActionJob,
+    FeatureShowResult,
+    FeatureSyncOptions,
+    FeatureTransitionSource,
+} from './services/feature-service';
 export { FeatureService } from './services/feature-service';
 export type { GuardedFeatureTransitionInput } from './services/feature-transition';
 export { transitionFeatureGuarded } from './services/feature-transition';
+export {
+    type FeatureTransitionEnforcer,
+    type FeatureTransitionOperationDeps,
+    transitionFeatureOperation,
+} from './services/feature-transition-op';
 export { FINDING_CODES } from './services/finding-codes';
 export { runForegroundBatch } from './services/fleet-foreground-loop';
 export {

@@ -1,4 +1,4 @@
-import type { WriteResult } from '@gobing-ai/spur-app';
+import { createFeatureReceiptRunPort, resolveOperationContext, type WriteResult } from '@gobing-ai/spur-app';
 import { contract } from '@gobing-ai/spur-contracts';
 import { normalizeFeatureStatus, PRIORITIES, type Priority } from '@gobing-ai/spur-domain/schema';
 import { implement } from '@orpc/server';
@@ -65,7 +65,13 @@ export function createFeatureHandlers(ctx: ServerContext) {
             // 1137 R2: route through the in-process guard — the server's feature
             // service has no lifecycle adapter, so calling it directly would apply
             // any status through the permissive fallback port.
-            await ctx.transitionFeature({ id: input.id, to: input.toStatus, actor: input.actor });
+            const operation = resolveOperationContext({
+                op: 'feature.transition',
+                target: input.id,
+                origin: 'rest',
+                caller: 'board',
+            });
+            await ctx.transitionFeature({ id: input.id, to: input.toStatus, actor: input.actor }, operation);
             return { ok: true as const, data: { id: input.id, status: input.toStatus } };
         }),
 
@@ -141,7 +147,10 @@ export function createFeatureHandlers(ctx: ServerContext) {
                 });
             }
             const svc = ctx.featureService();
-            const res = await svc.syncFeature(input.id);
+            const res = await svc.syncFeature(input.id, {
+                receiptRunPort: createFeatureReceiptRunPort(await ctx.getDb(), ctx.fs),
+                source: { origin: 'rest', caller: 'board' },
+            });
             const linkedTasks = await svc.collectTasksByFeature();
             return {
                 ok: true as const,
