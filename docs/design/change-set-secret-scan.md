@@ -65,7 +65,7 @@ The block writes everything it may later print into `$tmp/scan`:
 
 | File | Records |
 |---|---|
-| `part-NNN` | `<path><TAB><text>` for each added or removed line, each file header line, and each non-empty hunk-header context |
+| `part-NNN` | `<path><TAB><text>` for each added or removed line and each non-empty hunk-header context |
 | `names` | one changed path per line, from the captured trees |
 | `subjects` | the 12 recent subjects, in print order |
 
@@ -73,6 +73,9 @@ The block writes everything it may later print into `$tmp/scan`:
   boundary class, which is a miss today.
 - Hunk-header context, and names of binary, empty or mode-only files, are printed today but not
   scanned. Including them makes "scan the bytes that would be emitted" true.
+- File headers are recognised only before a file's first hunk. An added line that itself starts with
+  `++ ` otherwise looks like a header and becomes the reported path. The old path is used for a
+  deleted file.
 - Parts rotate on record boundaries before 1,000,000 bytes, counted under `LC_ALL=C`. A single record
   over 1,900,000 bytes stops the gather. Both sit below the engine cap, so the scan is complete on
   engine 0.9.7 and later.
