@@ -299,7 +299,7 @@
         {
             "path": "scripts/commands/integrations-e2e.ts",
             "responsibility": "Real-server MCP/A2A integration fixture and optional Board browser proof, writing a repeatable receipt",
-            "tests": ["apps/web/tests/modules/integrations-browser.heavy.test.ts"],
+            "tests": ["apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts"],
             "callers": [
                 {
                     "path": "package.json",
@@ -310,8 +310,8 @@
                     "line": 154
                 },
                 {
-                    "path": "apps/web/tests/modules/integrations-browser.heavy.test.ts",
-                    "line": 16
+                    "path": "apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts",
+                    "line": 17
                 }
             ],
             "downstream": "retain",

@@ -497,9 +497,9 @@
 
 ### Added
 - make the MCP tool table sortable with split latency columns (461464893)
-  <!-- src: apps/web/src/modules/integrations/McpTab.tsx:38, apps/web/src/modules/integrations/helpers.ts:395 · confidence: HIGH -->
+  <!-- src: apps/web/src/modules/integrations/McpTab.tsx:38, apps/web/src/modules/integrations/helpers.ts:395 · confidence: LOW -->
 - add a shared sticky sortable table header and one toolbar across the Integrations tabs (e14f3a2dd)
-  <!-- src: apps/web/src/modules/integrations/SortableTableHead.tsx:4, apps/web/src/modules/integrations/A2aConfigDrawer.tsx:21 · confidence: HIGH -->
+  <!-- src: apps/web/src/modules/integrations/SortableTableHead.tsx:4, apps/web/src/modules/integrations/A2aConfigDrawer.tsx:21 · confidence: LOW -->
 - carry typed SpurOp work over A2A, storing the op envelope beside the rendered body (5c5a1e6f8)
   <!-- src: packages/app/src/services/a2a-task-service.ts:112, drizzle/0064_spur_cli_inbox_messages_op.sql:5 · confidence: HIGH -->
 - enforce a receiver `accepts` allowlist and fence `code` rows to a write-fenced tree (e5b5124c4)
@@ -746,7 +746,7 @@
 - carry the parent run id on remote a2a dispatch, so a member's work item names the run that dispatched it (b6c584dd1)
   <!-- src: packages/app/src/workflow/fleet-dispatch.ts:584 · confidence: HIGH -->
 - read Board threads through the `a2a` namespace instead of the retired surface (87d9bb784)
-  <!-- src: apps/web/src/modules/integrations/A2aSequence.tsx:29 · confidence: HIGH -->
+  <!-- src: apps/web/src/modules/integrations/A2aSequence.tsx:29 · confidence: LOW -->
 - consume an answered operator question at the single hop every answered pause leaves through, so one answer cannot re-trigger its own edge (c403341ed)
   <!-- src: config/workflows/task-pipeline.yaml:53 · confidence: HIGH -->
 - keep the released 0054 inbox migration byte-identical rather than re-editing it in place (dfb6f5e36)
@@ -782,7 +782,7 @@
 
 ### Changed
 - serve the Board inbox and integration views off `a2a.*` instead of `api.inbox.*`, and point the empty sequence state at `spur agent run` instead of the retired `spur message send`
-  <!-- src: apps/web/src/modules/projects/InboxView.tsx:71, apps/web/src/modules/integrations/A2aSequence.tsx:1069 · confidence: HIGH -->
+  <!-- src: apps/web/src/modules/projects/InboxView.tsx:71, apps/web/src/modules/integrations/A2aSequence.tsx:1069 · confidence: LOW -->
 - reject a malformed inline `sp_workflow_continue` receipt up front with `additionalProperties: false` and a required receipt shape
   <!-- src: apps/server/src/modules/mcp/tools-workflow.ts:89 · confidence: HIGH -->
 - drop the retired `a2a` binary from `spur self install --with` and replace the remaining `spur message` / `sp_message_*` guidance with `a2a.threads.*`
@@ -1130,7 +1130,7 @@
 - an outbound A2A receipt reads its peer's dialog through the local gateway: same-gateway project members only, loopback, no redirect and no forwarded credential, answered as a remote-or-marker union (b2def3c6d)
   <!-- src: packages/app/src/services/a2a-remote-dialog.ts:38, packages/contracts/src/integrations.ts:330 · confidence: HIGH -->
 - that remote half renders under the outbound arrow as an opt-in disclosure, with fixed copy for a peer outside this gateway (3051e7745)
-  <!-- src: apps/web/src/modules/integrations/A2aSequence.tsx:621 · confidence: HIGH -->
+  <!-- src: apps/web/src/modules/integrations/A2aSequence.tsx:621 · confidence: LOW -->
 - `dsh` (deepseek) is an enrolled history source, so `spur history import --source deepseek` reads its `~/.dsh/sessions` transcripts (df4e654ca)
   <!-- src: packages/app/src/services/history-service.ts:460, packages/app/src/services/history-board-service.ts:151 · confidence: HIGH -->
 - the History Board lists `dsh` with its own source row, filter id and monogram icon (a34e8000d)
@@ -1144,7 +1144,7 @@
 - a project-registry refusal during the remote dialog read degrades to the `unavailable` marker carrying its reason instead of breaking the receipt (9ac9542cb)
   <!-- src: packages/app/src/services/a2a-member-address.ts:77 · confidence: HIGH -->
 - remote dialog bodies render a 280-character excerpt instead of the full message (0a512f45c)
-  <!-- src: apps/web/src/modules/integrations/A2aSequence.tsx:611 · confidence: HIGH -->
+  <!-- src: apps/web/src/modules/integrations/A2aSequence.tsx:611 · confidence: LOW -->
 - MCP readiness prefers native dsh `insert` entries and still reads a valid flat loader array, so an operator profile in either shape reports ready (425e872c1)
   <!-- src: packages/app/src/services/agent-mcp-readiness.ts:66 · confidence: HIGH -->
 - a first-pass-green gate no longer starves the review lane's remediate hop: the findings file is seeded from the review answer's `path:line` anchors, and `file.read.into-var` gains `missing: empty` for an artifact a lane may legitimately lack (b2c6abaf6)
@@ -1182,7 +1182,7 @@
 - a Board module declared `type: react` may name one project-relative built ESM bundle whose Web-Fetch handler serves `/api/modules/<id>/*` in the project's own server process, behind the host guard and CSRF; escapes, missing targets and out-of-root symlinks fail closed and a rebuilt bundle reloads by `mtimeMs` (63d226ecf)
   <!-- src: apps/server/src/modules/board/index.ts:121 · confidence: HIGH -->
 - MCP readiness and the Integrations client-config renderer both cover `dsh`, reading and writing the profile-patch format at `~/.dsh/profiles/headless/cordis.patch.yml` (db93ebf2c)
-  <!-- src: apps/web/src/modules/integrations/helpers.ts:203 · confidence: HIGH -->
+  <!-- src: apps/web/src/modules/integrations/helpers.ts:203 · confidence: LOW -->
 
 ### Fixed
 - `restart` and `restart-daemon` resolve the current project with `.` instead of a hardcoded checkout name, so both work in a renamed clone (27f9dd9b1)
@@ -1232,7 +1232,7 @@
 - a `project` + `member` + `authEnv` row in `agent.fleet.members` passes the config's JSON Schema as well as Zod, so the peer no longer fails every command (6078dc8ab)
   <!-- src: apps/cli/schemas/spur-config.schema.json:240 · confidence: HIGH -->
 - the Board schema-checks the integrations status and names a stale project server instead of failing inside a helper (dc0e8eb20)
-  <!-- src: apps/web/src/modules/integrations/useIntegrations.ts:139 · confidence: HIGH -->
+  <!-- src: apps/web/src/modules/integrations/useIntegrations.ts:139 · confidence: LOW -->
 - default discovery scans OpenClaw transcripts under `.openclaw/agents`, so `logs/config-audit.jsonl` no longer degrades the fan-out (098b5624a)
   <!-- src: packages/app/src/services/history-service.ts:475 · confidence: HIGH -->
 - `history import` prints up to three parse and validation error samples per degraded source (81083bb6f)
@@ -1338,21 +1338,21 @@
 
 ### Added
 - the Integrations module's telemetry and inspection wave (1438-1442): MCP namespace provenance and exposure findings, per-tool protocol telemetry with `mcp`/`a2a`/`auth` prefix colours, an A2A card inspector with per-receipt remote refs, outbound credential state and exact-run Trace links, transport badges in Settings and Processes, and a gateway root page carrying MCP state, routing counters and discovery diagnostics (8e9bc8c05)
-  <!-- src: apps/web/src/modules/integrations/McpTab.tsx:57, packages/app/src/services/integrations-service.ts:165, apps/web/src/modules/integrations/A2aTab.tsx:37, apps/web/src/modules/settings/AgentsView.tsx:1090, packages/app/src/services/project-gateway.ts:614 · confidence: HIGH -->
+  <!-- src: apps/web/src/modules/integrations/McpTab.tsx:57, packages/app/src/services/integrations-service.ts:165, apps/web/src/modules/integrations/A2aTab.tsx:37, apps/web/src/modules/settings/AgentsView.tsx:1090, packages/app/src/services/project-gateway.ts:614 · confidence: LOW -->
 
 ### Fixed
 - `inbox.requests` accepts `scope: all`, so a non-orchestrator A2A task and an outbound receipt reach the Integrations feed, and the web hook keeps the server's `error` detail when events or history fail (5316a79e2)
   <!-- src: packages/contracts/src/inbox.ts:146, apps/server/src/modules/inbox/handlers.ts:250 · confidence: HIGH -->
 - the Integrations header reads `/api/health` tolerantly and names the served build version and uptime, so a stale server behind a fresh `dist/web` stops being an opaque status error (d8769bbee)
-  <!-- src: apps/web/src/modules/integrations/useIntegrations.ts:84, apps/web/src/modules/integrations/helpers.ts:253 · confidence: HIGH -->
+  <!-- src: apps/web/src/modules/integrations/useIntegrations.ts:84, apps/web/src/modules/integrations/helpers.ts:253 · confidence: LOW -->
 - a `?tab=system-events&eventName=…` deep link seeds the event-name filter even without a `runId`, so a trace link from Integrations lands on the filtered feed (42da95279)
   <!-- src: apps/web/src/modules/observability/SystemEventsTab.tsx:572 · confidence: HIGH -->
 - inbox and system-event deep links go through `withBase` and stay inside the gateway prefix, and the empty state counts gateway MCP and A2A outbound members before declaring every surface off (a19639d83)
-  <!-- src: apps/web/src/modules/integrations/helpers.ts:182, apps/web/src/modules/integrations/helpers.ts:187, apps/web/src/modules/integrations/helpers.ts:236 · confidence: HIGH -->
+  <!-- src: apps/web/src/modules/integrations/helpers.ts:182, apps/web/src/modules/integrations/helpers.ts:187, apps/web/src/modules/integrations/helpers.ts:236 · confidence: LOW -->
 - behind a TLS proxy the caller base URL honours `x-forwarded-proto` instead of falling back to `http`, and a disabled fleet member's card URL renders as text rather than a link that answers 404 (2100e6358)
-  <!-- src: packages/app/src/services/integrations-service.ts:135, apps/web/src/modules/integrations/A2aConfigDrawer.tsx:228 · confidence: HIGH -->
+  <!-- src: packages/app/src/services/integrations-service.ts:135, apps/web/src/modules/integrations/A2aConfigDrawer.tsx:228 · confidence: LOW -->
 - an A2A cancel answers the task with `metadata.runStopped`, the card inspector fetches under the current Board mount with credentials omitted and redirects refused, and gateway MCP discovery reuses the one project listing so the root snapshot and the routing table agree (b1feb3203)
-  <!-- src: apps/server/src/modules/a2a/projection.ts:49, apps/web/src/modules/integrations/A2aTab.tsx:37, packages/app/src/services/project-gateway.ts:988 · confidence: HIGH -->
+  <!-- src: apps/server/src/modules/a2a/projection.ts:49, apps/web/src/modules/integrations/A2aTab.tsx:37, packages/app/src/services/project-gateway.ts:988 · confidence: LOW -->
 - the pipeline's `escalate` hop reads the operator question through the `options.path` key its action declares, so an implement escalation pauses on the question instead of failing the run with `file.read.into-var: path is required` (b4493ae83)
   <!-- src: config/workflows/task-pipeline.yaml:390 · confidence: HIGH -->
 
