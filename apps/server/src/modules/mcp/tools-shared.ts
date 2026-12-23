@@ -1,4 +1,5 @@
 import { resolve, sep } from 'node:path';
+import { claimErrorApiCode, TaskClaimError } from '@gobing-ai/spur-app';
 import type { ServerContext } from '../../context';
 import { InvalidArgumentsError, type McpToolAnnotations, type McpToolDescriptor } from './protocol';
 
@@ -79,6 +80,8 @@ export function withServiceCode(error: unknown): Error {
     // field, so the class name is the machine code the CLI's JSON also reports.
     const name = error instanceof Error ? error.name : '';
     if (name === 'GuardDeniedError') return new Error(`GUARD_DENIED: ${message}`);
+    // A claim refusal reports the code the CLI and REST report, not the claim service's own.
+    if (error instanceof TaskClaimError) return new Error(`${claimErrorApiCode(error)}: ${message}`);
     const code = (error as { code?: unknown }).code;
     return typeof code === 'string' && code !== '' ? new Error(`${code}: ${message}`) : new Error(message);
 }

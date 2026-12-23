@@ -80,7 +80,7 @@ export function resolveOperationContext(input: ResolveOperationContextInput): Op
         input.inherited !== null &&
         input.inherited.trim() !== ''
     ) {
-        input.warn?.(`ignoring malformed SPUR_OPERATION value (${input.inherited}); minting a fresh operation id`);
+        input.warn?.('ignoring malformed SPUR_OPERATION value; minting a fresh operation id');
     }
     if (inherited === null) {
         return {

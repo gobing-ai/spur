@@ -25,7 +25,7 @@ export type ApiErrorCode = (typeof API_ERROR_CODES)[number];
  * envelope. Each code's HTTP status stays owned by the server's domain-error table — the client
  * reads the status off the response instead of keeping a second copy.
  */
-export const DOMAIN_ERROR_CODES = ['GUARD_DENIED', 'WBS_COLLISION', 'LOCK_TIMEOUT'] as const;
+export const DOMAIN_ERROR_CODES = ['GUARD_DENIED', 'WBS_COLLISION', 'LOCK_TIMEOUT', 'CONFLICT'] as const;
 
 /** Union of {@link DOMAIN_ERROR_CODES}. */
 export type DomainErrorCode = (typeof DOMAIN_ERROR_CODES)[number];

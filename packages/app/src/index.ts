@@ -586,6 +586,7 @@ export {
     type WorkerPullServiceDeps,
 } from './services/worker-pull-service';
 export { reapIfWorkerLost } from './services/workflow-clean-ops';
+export { TASK_PIPELINE_WORKFLOW } from './services/workflow-run-ops';
 export type {
     TimelineActionDecision,
     TimelineEvent,

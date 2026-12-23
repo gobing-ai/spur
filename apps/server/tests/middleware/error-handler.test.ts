@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { WbsCollisionError } from '@gobing-ai/spur-app';
+import { TaskClaimError, WbsCollisionError } from '@gobing-ai/spur-app';
 import { getEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { decodeApiErrorBody } from '@gobing-ai/spur-contracts';
 import { EventBus } from '@gobing-ai/ts-infra';
@@ -361,10 +361,10 @@ describe('toDomainORPCError', () => {
     });
 
     test('isDomainErrorApiCode admits only the re-shaped codes', () => {
-        for (const code of ['GUARD_DENIED', 'WBS_COLLISION', 'LOCK_TIMEOUT']) {
+        for (const code of ['GUARD_DENIED', 'WBS_COLLISION', 'LOCK_TIMEOUT', 'CONFLICT']) {
             expect(isDomainErrorApiCode(code)).toBe(true);
         }
-        for (const code of ['INTERNAL_ERROR', 'NOT_FOUND', 'CONFLICT']) {
+        for (const code of ['INTERNAL_ERROR', 'NOT_FOUND']) {
             expect(isDomainErrorApiCode(code)).toBe(false);
         }
     });
@@ -378,6 +378,8 @@ describe('toDomainORPCError', () => {
             new GuardDeniedError('undeclared edge deprecated → done'),
             new WbsCollisionError('0150', '/corpus/tasks/0150_x.md', '/corpus/tasks/0150_y.md'),
             new LockTimeoutError('Write lock timed out'),
+            // G85 1686: a claim refusal is a typed refusal too, so a client finds its code in the same place.
+            new TaskClaimError('already-claimed', 'task 0150 is claimed'),
         ] as const;
         const seen: string[] = [];
         for (const err of cases) {
@@ -392,8 +394,8 @@ describe('toDomainORPCError', () => {
             expect(decoded?.details).toEqual(orpc.data);
             seen.push(orpc.code);
         }
-        // All three domain codes travel, WBS_COLLISION included.
-        expect(seen).toEqual(['GUARD_DENIED', 'WBS_COLLISION', 'LOCK_TIMEOUT']);
+        // Every domain code travels, WBS_COLLISION included.
+        expect(seen).toEqual(['GUARD_DENIED', 'WBS_COLLISION', 'LOCK_TIMEOUT', 'CONFLICT']);
     });
 
     test('a non-domain code encodes to nothing, leaving oRPC its own body', () => {

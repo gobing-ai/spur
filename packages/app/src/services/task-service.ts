@@ -510,7 +510,7 @@ export class TaskService {
         const row = operation === undefined ? undefined : findOperation(operation);
         if (row !== undefined) {
             const refused = checkOperationSurface(row, 'rest');
-            if (refused !== null) throw new Error(refused.reason);
+            if (refused !== null) throw new Error(`${refused.code}: ${refused.reason}`);
         }
 
         // G85 1685: the ID is minted at enqueue for a catalogued agent-work action; `plan`,

@@ -739,6 +739,39 @@ describe('AC2 — tools delegate to @gobing-ai/spur-app', () => {
         expect(recorder.calls).toEqual([]);
     });
 
+    test('sp_workflow_run background mints a task.run context for the task pipeline only', async () => {
+        const launches: Array<{ operation?: Record<string, unknown> }> = [];
+        const { app } = makeHarness({ enabled: true, authEnv: 'SPUR_MCP_TOKEN' }, undefined, undefined, {
+            launchWorkflow: async (_file: string, opts: { operation?: Record<string, unknown> }) => {
+                launches.push(opts);
+                return { status: 'started', runId: 'r-detached' };
+            },
+        });
+        for (const name of ['task-pipeline', 'verify-pipeline']) {
+            const file = join(tempDir, `ctx-${name}.yaml`);
+            writeFileSync(
+                file,
+                `name: ${name}\nkind: state-machine\ninitialState: start\nstates:\n  - id: start\n  - id: done\ntransitions:\n  - from: start\n    to: done\n    guard: { kind: always }\nterminalStates:\n  - done\n`,
+            );
+            await post(app, {
+                token: TOKEN,
+                body: {
+                    jsonrpc: '2.0',
+                    id: 1,
+                    method: 'tools/call',
+                    params: {
+                        name: 'sp_workflow_run',
+                        arguments: { file, vars: { wbs: '0400' }, background: true },
+                    },
+                },
+            });
+        }
+        expect(launches).toHaveLength(2);
+        expect(launches[0]?.operation).toMatchObject({ op: 'task.run', target: '0400', origin: 'mcp' });
+        // SPUR_OPERATION would otherwise make every nested transition a child of a task.run that never ran.
+        expect(launches[1]?.operation).toBeUndefined();
+    });
+
     test.each([
         [{ background: true }, 'requires a local Spur server'],
         [{ background: true, dryRun: true }, 'cannot be combined'],

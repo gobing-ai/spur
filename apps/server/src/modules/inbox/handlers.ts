@@ -290,7 +290,7 @@ export async function readInboxRequests(
         remoteContextId: row.runContextId ?? null,
         remoteBranch: remoteBranchOf(row.runArtifactRefsJson),
         // E722 1690: name + target only; the stored op payload carries the prompt.
-        ...(opOfRow(row.op) === undefined ? {} : { op: opOfRow(row.op) }),
+        op: opOfRow(row.op),
     }));
 }
 

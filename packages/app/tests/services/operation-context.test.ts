@@ -86,6 +86,8 @@ describe('1685 — inheritance (R4)', () => {
         expect(ctx.parentOperationId).toBeUndefined();
         expect(warnings).toHaveLength(1);
         expect(warnings[0]).toContain('SPUR_OPERATION');
+        // The inherited value is caller-controlled: it is never echoed into a log.
+        expect(warnings[0]).not.toContain('not-json');
     });
 });
 

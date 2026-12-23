@@ -9,6 +9,7 @@ import {
     registeredWorkflowPaths,
     resolveOperationContext,
     resolveWorkflowDefinition,
+    TASK_PIPELINE_WORKFLOW,
     type WorkItemReceipt,
 } from '@gobing-ai/spur-app';
 import { InvalidArgumentsError, type McpToolDescriptor } from './protocol';
@@ -118,6 +119,18 @@ export const descriptors: McpToolDescriptor[] = [
     },
 ];
 
+/** Whether `file` resolves to the task pipeline. An unresolvable file is the runner's error to report. */
+async function isTaskPipeline(ctx: Parameters<ToolHandler>[0], file: string): Promise<boolean> {
+    try {
+        const registered = registeredWorkflowPaths(ctx.spurConfig ?? null);
+        return (
+            (await resolveWorkflowDefinition(ctx.cwd, file, { registered })).workflow.name === TASK_PIPELINE_WORKFLOW
+        );
+    } catch {
+        return false;
+    }
+}
+
 /** One handler per descriptor name; the module entry's dispatcher delegates here. */
 export const dispatch: Record<string, ToolHandler> = {
     sp_workflow_status: async (ctx, args) => {
@@ -131,11 +144,11 @@ export const dispatch: Record<string, ToolHandler> = {
             throw new InvalidArgumentsError('background must be a boolean');
         }
         // G85 1685: one operation context per MCP start. Foreground passes it as a run option;
-        // background hands it to the child CLI through SPUR_OPERATION. A non-task workflow or no
-        // claimed wbs records none, so no context is minted for a call the run never stamps.
+        // background hands it to the child CLI through SPUR_OPERATION. Any other workflow, or no
+        // claimed wbs, gets none: every nested transition would name a task.run that never ran.
         const wbs = vars?.wbs;
         const operation =
-            wbs === undefined || wbs === ''
+            wbs === undefined || wbs === '' || !(await isTaskPipeline(ctx, file))
                 ? undefined
                 : resolveOperationContext({
                       op: 'task.run',

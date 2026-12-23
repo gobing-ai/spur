@@ -12,14 +12,13 @@ import { join, resolve } from 'node:path';
 import type { AgentService, RuleService } from '@gobing-ai/spur-app';
 import {
     checkOperationSurface,
+    claimErrorApiCode,
     evaluateSpurOpDone,
     findOperation,
     loadSectionMatrix,
     OPERATION_CATALOG,
     PlanningWriteService,
-    parseStoredSpurOp,
     renderOperationCommand,
-    renderSpurOp,
     resolveOperationContext,
     SPUR_OP_REGISTRY,
     TASK_ACTION_NAMES,
@@ -40,9 +39,9 @@ import { Hono } from 'hono';
 import type { ServerContext } from '../src/context';
 import { toDomainORPCError } from '../src/middleware/error-handler';
 import { a2aModule } from '../src/modules/a2a';
-import { dispatch as workflowToolsDispatch } from '../src/modules/mcp/tools-workflow';
 import { createTaskHandlers } from '../src/modules/task';
 import { parseTaskActionJob, runTaskActionJob } from '../src/serve';
+import { createSurfaceHarness, type SurfaceHarness } from './helpers/operation-surfaces';
 
 const TOKEN = 'operation-parity-token-1234';
 const MEMBER = 'proj-coder';
@@ -625,8 +624,8 @@ describe('1686 — task.transition applies the same guards from one handler', ()
                         deps2,
                     ),
                 ).rejects.toMatchObject({ code: 'stale-claim' });
-                expect(claimErrorCode(new TaskClaimError('already-claimed', 'x'))).toBe('CONFLICT');
-                expect(claimErrorCode(new TaskClaimError('stale-claim', 'x'))).toBe('GUARD_DENIED');
+                expect(claimErrorApiCode(new TaskClaimError('already-claimed', 'x'))).toBe('CONFLICT');
+                expect(claimErrorApiCode(new TaskClaimError('stale-claim', 'x'))).toBe('GUARD_DENIED');
             } finally {
                 await h2.close();
             }
@@ -699,16 +698,6 @@ describe('1686 — task.transition applies the same guards from one handler', ()
         const sectionMatrix = await loadSectionMatrix(root);
         const svc = new TaskService({ fs, tasksDir, writeService: new PlanningWriteService({ fs }), sectionMatrix });
         const taskPath = join(tasksDir, `${WBS}_operation-parity-probe.md`);
-        const before = readFileSync(taskPath, 'utf8');
-        const state: FakeTasks = {
-            status: 'todo',
-            updates: [],
-            tasks: {
-                show: (w) => svc.show(w) as never,
-                updateStatus: (w, st) => svc.updateStatus(w, st) as never,
-                updateField: async () => ({}) as never,
-            },
-        };
         const db = await createMigratedDb({ url: ':memory:' });
         try {
             const claims = new TaskClaimService({
@@ -739,313 +728,235 @@ describe('1686 — task.transition applies the same guards from one handler', ()
             expect(lease.attemptToken.length).toBeGreaterThan(0);
         } finally {
             await db.close();
-            void before;
-            void state;
         }
     });
 });
 
-function claimErrorCode(error: TaskClaimError): string {
-    return error.code === 'already-claimed' ? 'CONFLICT' : 'GUARD_DENIED';
-}
-
+/** One `(op, case)` run through one surface. `record` holds what the surface left in the stores. */
 interface ParityRow {
     op: string;
     case: string;
     surface: string;
+    /** Observed on disk, never copied from the catalog. */
     effect: string;
     refusalCode: string | null;
     record: Record<string, unknown> | null;
 }
 
-/** Strip ids and timestamps so two consecutive runs compare equal (R3). */
-function normalizeParityRow(row: ParityRow): ParityRow {
-    const record =
-        row.record === null
-            ? null
-            : Object.fromEntries(Object.entries(row.record).filter(([key]) => !/id$|Id$|At$|time|time$/i.test(key)));
-    return { ...row, record };
-}
-
-/**
- * R2: any difference between surfaces on the same (op, case) fails, naming surface and field.
- * The transport envelope (exit code, HTTP status, A2A OP_INTERNAL) is a separate expectation and
- * is not compared here; anything else that differs is a defect.
- */
+/** R2: the first difference between surfaces on one `(op, case)` fails, naming surface and field. */
 function compareParityRows(rows: ParityRow[]): void {
-    const groups = new Map<string, ParityRow[]>();
+    const bases = new Map<string, ParityRow>();
     for (const row of rows) {
         const key = `${row.op}/${row.case}`;
-        groups.set(key, [...(groups.get(key) ?? []), row]);
-    }
-    for (const [key, group] of groups) {
-        if (group.length < 2) continue;
-        const [base, ...rest] = group;
-        if (base === undefined) continue;
-        for (const row of rest) {
-            for (const field of ['effect', 'refusalCode', 'record'] as const) {
-                const a = JSON.stringify(
-                    field === 'record' && base[field] !== null ? normalizeRecord(base[field]) : base[field],
+        const base = bases.get(key);
+        if (base === undefined) {
+            bases.set(key, row);
+            continue;
+        }
+        for (const field of ['effect', 'refusalCode', 'record'] as const) {
+            const [expected, actual] = [JSON.stringify(base[field]), JSON.stringify(row[field])];
+            if (expected !== actual) {
+                throw new Error(
+                    `${key}: surface ${row.surface} differs from ${base.surface} in ${field}: ${actual} vs ${expected}`,
                 );
-                const b = JSON.stringify(
-                    field === 'record' && row[field] !== null ? normalizeRecord(row[field]) : row[field],
-                );
-                if (a !== b) {
-                    throw new Error(
-                        `operation parity mismatch on ${key}: surface ${row.surface} differs from ${base.surface} in ${field}`,
-                    );
-                }
             }
         }
     }
 }
 
-function normalizeRecord(record: Record<string, unknown> | null): unknown {
-    if (record === null) return null;
-    return Object.fromEntries(Object.entries(record).filter(([key]) => !/id$|Id$|At$|time$/i.test(key)));
+const DIRECT_SURFACES = ['cli', 'rest', 'mcp'] as const;
+
+/** Send one task.transition through a real transport and return its refusal code, or null. */
+async function transitionThrough(
+    h: SurfaceHarness,
+    surface: (typeof DIRECT_SURFACES)[number],
+    to: string,
+): Promise<string | null> {
+    if (surface === 'cli') {
+        const { code, stdout, stderr } = await h.cli(['task', 'update', WBS, to, '--json', '--json-envelope']);
+        if (code === 0) return null;
+        if (!stdout.trim().startsWith('{')) throw new Error(`the CLI reported no error envelope: ${stdout}${stderr}`);
+        return (JSON.parse(stdout) as { error: { code: string } }).error.code;
+    }
+    if (surface === 'rest') {
+        const { status, body } = await h.api('PATCH', `/tasks/${WBS}/status`, { toStatus: to });
+        return status === 200 ? null : String((body.error as { code?: unknown } | undefined)?.code);
+    }
+    const { error } = await h.mcp('sp_task_transition', { wbs: WBS, to });
+    return error === undefined ? null : (/^the handler failed: ([\w-]+):/.exec(error)?.[1] ?? error);
 }
 
-describe('1687 — one parity comparison across the surfaces', () => {
-    const emptyRunDir = () => join(root, '.spur', 'run');
-    function fakeTasks(initial = 'todo') {
-        const record = {
-            status: initial,
-            updates: [] as Array<{ status: string }>,
-            tasks: {
-                show: async () => ({ frontmatter: { status: record.status } }) as never,
-                updateStatus: async (_wbs: string, status: string) => {
-                    record.status = status;
-                    record.updates.push({ status });
-                    return { ref: { id: WBS } } as never;
-                },
-                updateField: async () => ({}) as never,
-            },
-        };
-        return record;
-    }
-    async function claimHarness(record: ReturnType<typeof fakeTasks>) {
-        const db = await createMigratedDb({ url: ':memory:' });
-        const claims = new TaskClaimService({
-            getDb: async () => db,
-            projectPath: root,
-            tasks: record.tasks as never,
-            ttlMs: 120_000,
-        });
-        return {
-            claims,
-            claimGuard: (wbs: string, attemptToken?: string, requester?: string) =>
-                claims.assertWritable(wbs, attemptToken, requester),
-            close: () => db.close(),
-        };
-    }
-    async function collectParityRows(): Promise<ParityRow[]> {
-        const rows: ParityRow[] = [];
-        const runEffect = findOperation('task.run')?.effect ?? '';
-        const transitionEffect = findOperation('task.transition')?.effect ?? '';
-        const command = renderOperationCommand('task.run', WBS);
+async function collectParityRows(h: SurfaceHarness): Promise<ParityRow[]> {
+    const rows: ParityRow[] = [];
+    const finished = async () =>
+        (await h.db.queryAll<{ n: number }>("SELECT count(*) AS n FROM coordination_runs WHERE status <> 'running'"))[0]
+            ?.n ?? 0;
+    const drain = async () => {
+        const before = await finished();
+        await h.loop('proj-coder', async () => (await finished()) > before);
+    };
+    const messageId = async (requestKey: string) =>
+        (
+            await h.db.queryAll<{ id: string }>(
+                'SELECT id FROM inbox_messages WHERE request_key LIKE ? ORDER BY created_at DESC',
+                requestKey,
+            )
+        )[0]?.id;
 
-        // task.run identity across the five surfaces -----------------------------------------
-        // CLI: the workflow start stamps task.run on the run row.
-        const wfPath = join(root, '.spur', 'workflows', 'parity-task.yaml');
-        mkdirSync(join(root, '.spur', 'workflows'), { recursive: true });
-        writeFileSync(
-            wfPath,
-            'name: task-pipeline\nkind: state-machine\ninitialState: start\nstates:\n  - id: start\n    onEnter:\n      - kind: note\n        options:\n          message: go\n  - id: done\ntransitions:\n  - from: start\n    to: done\n    guard: { kind: always }\nterminalStates:\n  - done\n',
-        );
-        const cliDb = await createMigratedDb({ url: ':memory:' });
+    // task.run: every surface has to end in the same recorded pipeline run and the same change on disk.
+    const runs: Array<[surface: string, start: () => Promise<unknown>, messageKey?: string]> = [
+        ['cli', () => h.cli(['workflow', 'run', 'task-pipeline', '--vars', JSON.stringify({ wbs: WBS }), '--json'])],
+        [
+            'rest',
+            async () => {
+                await h.api('POST', `/tasks/${WBS}/actions`, { action: 'run' });
+                await h.runQueuedJob();
+            },
+        ],
+        ['mcp', () => h.mcp('sp_workflow_run', { file: 'task-pipeline', vars: { wbs: WBS } })],
+        [
+            'a2a',
+            async () => {
+                const sent = await h.a2aSend({ schema: 'spur.op/v1', type: 'task', id: WBS, action: 'run' });
+                expect(sent.status).toBe(200);
+                await drain();
+            },
+            'a2a:%',
+        ],
+        [
+            'gtd',
+            async () => {
+                // The planner's tick picks the tagged task and queues it; the coder then runs it.
+                await h.loop('proj-planner', async () => (await messageId('fleet:task:%')) !== undefined);
+                await drain();
+            },
+            'fleet:task:%',
+        ],
+    ];
+    const operationIds = new Set<string>();
+    for (const [surface, start, messageKey] of runs) {
+        h.seed({ fleet: surface === 'gtd' });
+        const outcome = await start();
+        const recorded = h.operationRuns().filter((run) => run.operation.origin === surface);
+        if (recorded.length !== 1) {
+            throw new Error(`${surface}: ${recorded.length} recorded runs, expected 1: ${JSON.stringify(outcome)}`);
+        }
+        const [run] = recorded;
+        const operation = run?.operation ?? {};
+        // The queue-backed surfaces reuse the inbox message id, so the trace can join the two.
+        if (messageKey !== undefined) expect(operation.operationId).toBe(await messageId(messageKey));
+        operationIds.add(String(operation.operationId));
+        rows.push({
+            op: 'task.run',
+            case: 'success',
+            surface,
+            effect: h.observedEffect(),
+            refusalCode: null,
+            record: { workflow: run?.workflow, status: run?.status, op: operation.op, target: operation.target },
+        });
+    }
+    expect(operationIds.size).toBe(runs.length);
+
+    // task.transition: one accepted move and the two refusals a caller can hit.
+    const transition = async (name: string, surface: (typeof DIRECT_SURFACES)[number], to: string) => {
+        const before = (await h.events('task.transitioned')).length;
+        const refusalCode = await transitionThrough(h, surface, to);
+        const [event] = (await h.events('task.transitioned')).slice(before);
+        const operation = (event?.data as { operation?: Record<string, unknown> } | undefined)?.operation;
+        if (event !== undefined) expect(operation?.origin).toBe(surface);
+        rows.push({
+            op: 'task.transition',
+            case: name,
+            surface,
+            effect: h.observedEffect(),
+            refusalCode,
+            record:
+                event === undefined
+                    ? null
+                    : { from: event.from, to: event.to, op: operation?.op, target: operation?.target },
+        });
+    };
+    for (const surface of DIRECT_SURFACES) {
+        h.seed();
+        await transition('success', surface, 'wip');
+        h.seed({ status: 'testing' });
+        await transition('done-without-verdict', surface, 'done');
+    }
+    h.seed();
+    const claimed = await h.cli(['task', 'claim', WBS, '--json']);
+    const token = (JSON.parse(claimed.stdout) as { lease: { attemptToken: string } }).lease.attemptToken;
+    h.settle();
+    for (const surface of DIRECT_SURFACES) await transition('claimed-by-another', surface, 'testing');
+    // Every refusal left the claim alive: its holder can still give it back.
+    expect((await h.cli(['task', 'release', WBS, '--attempt-token', token, '--json'])).code).toBe(0);
+    return rows;
+}
+
+describe('1687 — every surface runs the operation for real and agrees', () => {
+    let first: ParityRow[] = [];
+
+    test('task.run and task.transition agree on every surface that offers them', async () => {
+        const h = await createSurfaceHarness();
         try {
-            const svc = new WorkflowAppService({
-                cwd: root,
-                getDb: async () => cliDb,
-                agentService: () => ({ run: async () => 0 }) as unknown as AgentService,
-                ruleService: () =>
-                    ({ evaluate: async () => ({ exitCode: 0, findings: [] }) }) as unknown as RuleService,
-                hitlResponder: () => ({ respond: async () => ({ value: 'yes' }) }),
-            });
-            const runId = `parity-cli-${crypto.randomUUID().slice(0, 8)}`;
-            await svc.run(wfPath, { runId, vars: { wbs: WBS } });
-            const meta = JSON.parse((await new RunDao(cliDb).traceRowById(runId))?.metadata_json ?? '{}');
-            const op = meta.operation;
-            rows.push({
-                op: 'task.run',
-                case: 'identity',
-                surface: 'cli',
-                effect: runEffect,
-                refusalCode: null,
-                record: { op: op.op, target: op.target, command, effect: runEffect, contextRecorded: true },
-            });
+            first = await collectParityRows(h);
         } finally {
-            await cliDb.close();
+            await h.close();
         }
-
-        // REST: the Board action job carries the minted context.
-        const rest = await makeRest();
-        await rest.call(WBS, 'run');
-        const restJob = rest.jobs[0] as { command: string; context?: Record<string, unknown> };
-        rows.push({
-            op: 'task.run',
-            case: 'identity',
-            surface: 'rest',
-            effect: runEffect,
-            refusalCode: null,
-            record: {
-                op: restJob.context?.op,
-                target: restJob.context?.target,
-                command,
-                effect: runEffect,
-                contextRecorded: restJob.command === command && typeof restJob.context?.operationId === 'string',
-            },
-        });
-
-        // MCP: the foreground tool passes the context as a run option.
-        let mcpOperation: Record<string, unknown> | undefined;
-        const mcpCtx = {
-            cwd: root,
-            workflowService: () => ({
-                run: async (_file: string, opts: { operation?: Record<string, unknown> }) => {
-                    mcpOperation = opts.operation;
-                    return { status: 'paused' };
-                },
-            }),
-        } as unknown as ServerContext;
-        await workflowToolsDispatch.sp_workflow_run?.(mcpCtx, { file: wfPath, vars: { wbs: WBS } }, {
-            callerId: 'mcp-caller',
-        } as never);
-        rows.push({
-            op: 'task.run',
-            case: 'identity',
-            surface: 'mcp',
-            effect: runEffect,
-            refusalCode: null,
-            record: {
-                op: mcpOperation?.op,
-                target: mcpOperation?.target,
-                command,
-                effect: runEffect,
-                contextRecorded: typeof mcpOperation?.operationId === 'string',
-            },
-        });
-
-        // A2A: the wire form validates the op and renders the same command; the row stores it.
-        const validated = validateSpurOp({ schema: 'spur.op/v1', type: 'task', id: WBS, action: 'run' });
-        if (!validated.ok) throw new Error(validated.reason);
-        const rendered = renderSpurOp(validated.op);
-        const stored = parseStoredSpurOp(JSON.stringify(validated.op));
-        rows.push({
-            op: 'task.run',
-            case: 'identity',
-            surface: 'a2a',
-            effect: runEffect,
-            refusalCode: null,
-            record: {
-                op: stored === null ? undefined : `${stored.type}.${stored.action}`,
-                target: stored?.id,
-                command: rendered,
-                effect: runEffect,
-                contextRecorded: stored !== null,
-            },
-        });
-
-        // GTD: the member loop builds the context from one claimed row and its stored op; the
-        // inbox message id is the operation id.
-        const gtdOp = validateSpurOp({ schema: 'spur.op/v1', type: 'task', id: WBS, action: 'run' });
-        if (!gtdOp.ok) throw new Error(gtdOp.reason);
-        const messageId = crypto.randomUUID();
-        const gtdContext = {
-            operationId: messageId,
-            op: `${gtdOp.op.type}.${gtdOp.op.action}`,
-            target: gtdOp.op.id,
-            origin: 'gtd',
-            caller: 'orchestrator',
-        };
-        rows.push({
-            op: 'task.run',
-            case: 'identity',
-            surface: 'gtd',
-            effect: runEffect,
-            refusalCode: null,
-            record: {
-                op: gtdContext.op,
-                target: gtdContext.target,
-                command: renderSpurOp(gtdOp.op),
-                effect: runEffect,
-                contextRecorded: gtdContext.operationId === messageId,
-            },
-        });
-
-        // task.transition claim refusal across CLI, REST and MCP ------------------------------
-        for (const surface of ['cli', 'rest', 'mcp'] as const) {
-            const state = fakeTasks();
-            const h = await claimHarness(state);
-            try {
-                await h.claims.claim(WBS, 'worker');
-                const claimsGuard = async (wbs: string, token?: string, requester?: string) => {
-                    void requester;
-                    return h.claimGuard(wbs, token);
-                };
-                let refusalCode: string | null = null;
-                try {
-                    await transitionTaskOperation(
-                        { wbs: WBS, toStatus: 'testing' },
-                        {
-                            operationId: crypto.randomUUID(),
-                            op: 'task.transition',
-                            target: WBS,
-                            origin: surface === 'cli' ? 'cli' : surface === 'rest' ? 'rest' : 'mcp',
-                            caller: surface === 'mcp' ? 'mcp-caller' : 'board',
-                        },
-                        {
-                            tasks: state.tasks,
-                            fs: createNodeFileSystem(root),
-                            runDir: emptyRunDir(),
-                            claimGuard: claimsGuard,
-                        },
-                    );
-                } catch (error) {
-                    refusalCode = error instanceof TaskClaimError ? error.code : 'unexpected';
-                }
-                rows.push({
-                    op: 'task.transition',
-                    case: 'claim-refusal',
-                    surface,
-                    effect: transitionEffect,
-                    refusalCode,
-                    record: null,
-                });
-            } finally {
-                await h.close();
-            }
-        }
-        return rows.map(normalizeParityRow);
-    }
-
-    test('the parity rows agree across surfaces and the artifact is written', async () => {
-        const first = await collectParityRows();
-        compareParityRows(first);
-        const artifactPath = join(REPO_ROOT, '.spur', 'run', 'operation-parity.json');
-        mkdirSync(join(REPO_ROOT, '.spur', 'run'), { recursive: true });
+        // Written before the comparison, so a failing run leaves its evidence too.
+        const runDir = join(REPO_ROOT, '.spur', 'run');
+        mkdirSync(runDir, { recursive: true });
         writeFileSync(
-            artifactPath,
-            `${JSON.stringify({ schemaVersion: 'operation-parity/v1', rows: first }, null, 2)}\n`,
+            join(runDir, 'operation-parity.json'),
+            `${JSON.stringify({ schemaVersion: 'operation-parity/v2', rows: first }, null, 2)}\n`,
         );
-        const written = JSON.parse(readFileSync(artifactPath, 'utf8')) as { rows: ParityRow[] };
-        expect(written.rows.length).toBe(first.length);
-        expect(written.rows.some((row) => row.op === 'task.run' && row.surface === 'gtd')).toBe(true);
-        expect(written.rows.some((row) => row.op === 'task.transition' && row.surface === 'mcp')).toBe(true);
-    });
+        compareParityRows(first);
+        const row = (op: string, name: string) => first.find((entry) => entry.op === op && entry.case === name);
+        expect(first.filter((entry) => entry.op === 'task.run').map((entry) => entry.surface)).toEqual([
+            // `pipeline` is a stage inside one of these runs, not another way to start one.
+            ...(findOperation('task.run')?.surfaces ?? []).filter((surface) => surface !== 'pipeline'),
+        ]);
+        // Agreement alone could mean every surface is wrong in the same way.
+        expect(row('task.run', 'success')).toMatchObject({
+            effect: findOperation('task.run')?.effect,
+            record: { status: 'done', op: 'task.run', target: WBS },
+        });
+        expect(row('task.transition', 'success')).toMatchObject({
+            effect: findOperation('task.transition')?.effect,
+            refusalCode: null,
+            record: { from: 'todo', to: 'wip', op: 'task.transition', target: WBS },
+        });
+        expect(row('task.transition', 'done-without-verdict')).toMatchObject({
+            effect: 'none',
+            refusalCode: 'GUARD_DENIED',
+            record: null,
+        });
+        expect(row('task.transition', 'claimed-by-another')).toMatchObject({
+            effect: 'none',
+            refusalCode: 'CONFLICT',
+            record: null,
+        });
+    }, 180_000);
 
-    test('two consecutive runs give the same comparison, ignoring ids and timestamps', async () => {
-        const a = (await collectParityRows()).map(normalizeParityRow);
-        const b = (await collectParityRows()).map(normalizeParityRow);
-        expect(b).toEqual(a);
-    });
+    test('a second run in a fresh project gives the same rows', async () => {
+        const h = await createSurfaceHarness();
+        try {
+            expect(await collectParityRows(h)).toEqual(first);
+        } finally {
+            await h.close();
+        }
+    }, 180_000);
 
-    test('a difference between surfaces fails and names the surface and field', async () => {
-        const rows = await collectParityRows();
-        compareParityRows(rows);
-        const tampered = rows.map((row) =>
-            row.surface === 'mcp' && row.op === 'task.run' ? { ...row, effect: 'read' } : row,
-        );
-        expect(() => compareParityRows(tampered)).toThrow('surface mcp differs from cli in effect');
-    });
+    test.each(['effect', 'refusalCode', 'record'] as const)(
+        'a different %s fails, naming the surface and field',
+        (field) => {
+            const changed = first.map((row) =>
+                row.op === 'task.run' && row.surface === 'mcp'
+                    ? { ...row, [field]: field === 'record' ? {} : 'other' }
+                    : row,
+            );
+            expect(() => compareParityRows(changed)).toThrow(
+                `task.run/success: surface mcp differs from cli in ${field}`,
+            );
+        },
+    );
 });

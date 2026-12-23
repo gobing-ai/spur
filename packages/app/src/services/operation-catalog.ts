@@ -45,7 +45,7 @@ export type OperationFlag =
     | { kind: 'boolean'; token: string }
     | { kind: 'enum'; token: string; values: readonly string[] };
 
-/** A direct operation's handler. Absent until the row's handler lands. */
+/** A direct operation's in-process handler. */
 export type OperationHandler = (input: unknown, context: unknown, deps: unknown) => Promise<unknown>;
 
 /** Fields shared by every row. */
@@ -223,7 +223,6 @@ export const OPERATION_CATALOG: readonly OperationRow[] = [
         done: 'stage-result',
     },
     {
-        // Direct pilot: the handler arrives in task 1686.
         id: 'task.transition',
         kind: 'direct',
         effect: 'corpus',

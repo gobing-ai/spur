@@ -244,15 +244,14 @@ dispatch path — `stage.run` stays refused over the inbound HTTP route (1580 R4
 
 ## 6. Operation catalog (G85, ADR-163) — pilot landing
 
-Sections 1–5 describe shipped behavior. This section is the target for G85.
+Shipped by G85, except the live GTD run (§6.5).
 
-Landed so far: the catalog module (`packages/app/src/services/operation-catalog.ts`) with the closed
+The catalog module (`packages/app/src/services/operation-catalog.ts`) with the closed
 list, `findOperation`, `renderOperationCommand`, `checkOperationSurface` and the `task.transition`
 row; `SPUR_OP_REGISTRY` derived from its `agent-work` rows; the Board `run`, `refine`, `verify` and
 `evaluate` actions and the planning, readiness and handoff callers rendered from it; `verify` and
-`review` render with `--auto` and `--tasks`. Pending: call context (1685), the `task.transition`
-handler (1686) and the parity proof (1687). The registry table in §4.2 still describes the rows;
-its source of truth is now the catalog.
+`review` render with `--auto` and `--tasks`. The registry table in §4.2 still describes the rows;
+its source of truth is the catalog.
 
 ### 6.1 Catalog
 
@@ -301,7 +300,8 @@ Landed (task 1685): `operation-context.ts` (type, `parseOperationContext`, `reso
 - An in-process start (foreground MCP) passes the context as a run option. A server never adopts its own
   inherited variable as a caller's.
 - A turn that merges several messages gets no context.
-- A malformed inherited value is ignored with a warning; it never blocks a run.
+- A malformed inherited value is ignored with a warning that does not echo it; it never blocks a run.
+- MCP mints a `task.run` context only for the task pipeline. Another workflow given a `wbs` gets none.
 - The context is lineage, not authorization. Claims, tokens and write fences still decide access.
 
 ### 6.3 `task.run` (agent work)
@@ -325,16 +325,18 @@ Landed (task 1685): a task-pipeline start with a claimed `wbs` records the `task
 
 ### 6.4 `task.transition` (direct)
 
+Landed (task 1686): `task-transition-op.ts`, called by `spur task update`, the REST transition route
+and `sp_task_transition`.
+
 One handler assembles the claim, structural and verdict checks around `transitionTaskGuarded`.
 Transports pass input and context only.
 
 - The CLI keeps its lifecycle adapter, `--force-done` and `--verdict-dir`; these are explicit
   handler inputs, and the structural check still runs once.
-- The claim is checked once, in the handler, with the caller's token and identity. This fixes
-  `sp_task_transition`, which checks the token and then drops it (`tools-task.ts:309`), so a claim
-  holder's own transition is refused by the second check.
+- The claim is checked once, in the handler, with the caller's token and identity, so a claim
+  holder's own transition is not refused by a second check that lacks the token.
 - One shared mapping turns `already-claimed` into `CONFLICT` and other claim codes into `GUARD_DENIED`.
-  REST returns 409 for both; today `TaskClaimError` is unmapped there. The CLI sends no caller identity.
+  REST returns 409 for both. The CLI sends no caller identity.
 - REST has no token field; a live claim refuses it, as today.
 - The operation context is added to the existing `task.transitioned` event as `data.operation`. No inbox row is written.
 

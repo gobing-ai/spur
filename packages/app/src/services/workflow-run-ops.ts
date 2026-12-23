@@ -30,7 +30,7 @@ import type {
 import { releaseWorktreeRunLease, withWorktreeRunLease } from './workflow-worktree-lease';
 
 /** Workflow name that triggers a pipeline run-link (matches the shipped `workflows/task-pipeline.yaml`). */
-const TASK_PIPELINE_WORKFLOW = 'task-pipeline';
+export const TASK_PIPELINE_WORKFLOW = 'task-pipeline';
 
 /** Link kind for pipeline runs in `task_run_links` (additive to `kind='lifecycle'`). */
 const PIPELINE_LINK_KIND = 'pipeline';
