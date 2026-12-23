@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createMigratedDb, RunDao, TaskClaimDao } from '@gobing-ai/spur-domain';
+import { createMigratedDb, RunDao, TaskClaimDao, TaskRunLinkDao } from '@gobing-ai/spur-domain';
 import type { AgentService } from '../../src/services/agent-service';
 import type { RuleService } from '../../src/services/rule-service';
 import { WorkflowEngineFactory } from '../../src/services/workflow-engine-factory';
@@ -178,5 +178,74 @@ describe('1584: a fleet-enabled project delegates agent.run stages by default', 
         expect((await fleetOps.run(wfPath, { runId: 'ro-host', vars: { executor: 'host' } })).status).toBe('done');
         const { effectiveVarsOf } = await import('./workflow-run-ops.helpers');
         expect((await effectiveVarsOf(fleetCtx, 'ro-host')).executor).toBe('host');
+    });
+});
+
+describe('WorkflowRunOps — operation identity resolution (1685)', () => {
+    test('a malformed inherited SPUR_OPERATION warns and still stamps a fresh context on a task-pipeline run', async () => {
+        const { setEnvVar, getEnvVars } = await import('@gobing-ai/spur-config');
+        const previous = getEnvVars().SPUR_OPERATION;
+        setEnvVar('SPUR_OPERATION', 'not-json');
+        try {
+            writeFileSync(
+                wfPath,
+                LINEAR.replace('name: linear', 'name: task-pipeline').replace(
+                    'initialState:',
+                    'vars:\n  wbs: "1234"\ninitialState:',
+                ),
+            );
+            const result = await ops.run(wfPath, { runId: 'op-warn-1', vars: { wbs: '1234' } });
+            expect(result.status).toBe('done');
+            expect(JSON.stringify((result as unknown as { warnings?: string[] }).warnings ?? '')).toContain(
+                'SPUR_OPERATION',
+            );
+            const row = await new RunDao(await ctx.getDb()).traceRowById('op-warn-1');
+            const metadata = JSON.parse(row?.metadata_json ?? '{}') as { operation?: Record<string, unknown> };
+            expect(metadata.operation).toMatchObject({ op: 'task.run', target: '1234', origin: 'cli' });
+        } finally {
+            setEnvVar('SPUR_OPERATION', previous);
+        }
+    });
+
+    test('an existing pipeline link for the run id is skipped instead of duplicated', async () => {
+        writeFileSync(
+            wfPath,
+            LINEAR.replace('name: linear', 'name: task-pipeline').replace(
+                'initialState:',
+                'vars:\n  wbs: "1234"\ninitialState:',
+            ),
+        );
+        await new TaskRunLinkDao(await ctx.getDb()).insert({
+            id: 'trl-seeded',
+            wbs: '1234',
+            run_id: 'link-dup-1',
+            kind: 'pipeline',
+            created_at: '2026-12-22T00:00:00.000Z',
+        });
+        const result = await ops.run(wfPath, { runId: 'link-dup-1', vars: { wbs: '1234' } });
+        expect(result.status).toBe('done');
+        const links = await new TaskRunLinkDao(await ctx.getDb()).listByRun('link-dup-1', 10);
+        expect(links.filter((row) => row.kind === 'pipeline')).toHaveLength(1);
+    });
+
+    test('an unknown agent.default warns once and falls back to the pipeline literal', async () => {
+        writeFileSync(
+            wfPath,
+            LINEAR.replace('name: linear', 'name: task-pipeline').replace(
+                'initialState:',
+                'vars:\n  wbs: "1234"\ninitialState:',
+            ),
+        );
+        (ctx as unknown as { spurConfig: unknown }).spurConfig = {
+            agent: { default: 'no-such-agent-default-xyz' },
+        };
+        try {
+            const result = await ops.run(wfPath, { runId: 'default-warn-1', vars: { wbs: '1234' } });
+            expect(result.status).toBe('done');
+            const warnings = (result as unknown as { warnings?: string[] }).warnings ?? [];
+            expect(warnings.some((w) => w.includes('agent.default'))).toBe(true);
+        } finally {
+            (ctx as unknown as { spurConfig: unknown }).spurConfig = undefined;
+        }
     });
 });

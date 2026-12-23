@@ -268,7 +268,12 @@ describe('1581 — project-addressed operations resolve and pin before enqueue',
         expect(calls[1]).toMatchObject({
             path: '/a2a/members/remote-reviewer/message:send',
             auth: 'Bearer peer-test-token',
-            body: { message: { parts: [{ text: '/sp:dev-verify 1234' }, { mediaType: MEDIA, data: op('verify') }] } },
+            body: {
+                message: {
+                    role: 'user',
+                    parts: [{ text: '/sp:dev-verify 1234 --auto' }, { mediaType: MEDIA, data: op('verify') }],
+                },
+            },
         });
         expect((await harness.inbox.list(VERIFY_ONLY, 'in')).messages).toHaveLength(0);
     });
