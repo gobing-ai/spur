@@ -107,6 +107,7 @@ function messageForStatus(status: number): string {
  * | Error class / pattern         | HTTP | API error code    |
  * |-------------------------------|------|-------------------|
  * | NotFoundError (ts-utils)      | 404  | NOT_FOUND         |
+ * | `cliCode: 'NOT_FOUND'`        | 404  | NOT_FOUND         |
  * | ValidationError (ts-utils)    | 422  | VALIDATION_FAILED |
  * | ConflictError (ts-utils)      | 409  | CONFLICT          |
  * | GuardDeniedError              | 409  | GUARD_DENIED      |
@@ -165,6 +166,16 @@ function resolveError(err: unknown, requestId: string | undefined, isProd: boole
             apiCode: 'LOCK_TIMEOUT',
             message: isProd ? 'Write lock timed out — retry later' : message,
             details: { requestId },
+        };
+    }
+
+    // TaskFiles.resolveTaskFile throws a plain Error tagged with `cliCode` for an unknown WBS.
+    if (err instanceof Error && (err as Error & { cliCode?: string }).cliCode === 'NOT_FOUND') {
+        return {
+            status: 404,
+            apiCode: 'NOT_FOUND',
+            message: isProd ? messageForStatus(404) : message,
+            details: isProd ? undefined : { requestId },
         };
     }
 
@@ -229,10 +240,16 @@ export function encodeDomainErrorBody(error: {
  * The oRPC handler owns `/api/*` (bootstrap.ts) and converts every thrown value
  * into a generic 500 `INTERNAL_SERVER_ERROR` response itself, so a
  * `GuardDeniedError`/`WbsCollisionError`/`LockTimeoutError` never reaches
- * `globalErrorHandler`. Returning `undefined` for anything else leaves oRPC's
- * default handling for every other error untouched.
+ * `globalErrorHandler`. The same holds for a handler's `HTTPException` and the
+ * coded ts-utils errors: their 4xx status is carried over, without the debug
+ * details. Returning `undefined` for anything else (native oRPC errors, 5xx)
+ * leaves oRPC's default handling untouched.
  */
 export function toDomainORPCError(err: unknown): ORPCError<string, unknown> | undefined {
+    if (err instanceof ORPCError) return undefined;
+    const isProd = (getEnvVar('NODE_ENV') ?? '') === 'production';
+    // No Hono requestId on this path — each resolver tolerates `undefined`.
+    const resolved = resolveError(err, undefined, isProd);
     if (
         !(
             err instanceof GuardDeniedError ||
@@ -241,11 +258,11 @@ export function toDomainORPCError(err: unknown): ORPCError<string, unknown> | un
             err instanceof TaskClaimError
         )
     ) {
-        return undefined;
+        if (resolved.status < 400 || resolved.status >= 500) return undefined;
+        // `apiCodeForStatus` has no name for the other 4xx codes and would call them INTERNAL_ERROR.
+        const code = resolved.apiCode === 'INTERNAL_ERROR' ? 'BAD_REQUEST' : resolved.apiCode;
+        return new ORPCError(code, { status: resolved.status, message: resolved.message });
     }
-    const isProd = (getEnvVar('NODE_ENV') ?? '') === 'production';
-    // No Hono requestId on this path — each resolver tolerates `undefined`.
-    const resolved = resolveError(err, undefined, isProd);
     return new ORPCError(resolved.apiCode, {
         status: resolved.status,
         message: resolved.message,

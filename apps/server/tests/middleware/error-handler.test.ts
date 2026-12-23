@@ -8,7 +8,9 @@ import { decodeApiErrorBody } from '@gobing-ai/spur-contracts';
 import { EventBus } from '@gobing-ai/ts-infra';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { ConflictError, NotFoundError, ValidationError } from '@gobing-ai/ts-utils';
+import { ORPCError } from '@orpc/server';
 import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import { createServerContext } from '../../src/context';
 import { GuardDeniedError, LockTimeoutError } from '../../src/errors';
 import {
@@ -357,7 +359,25 @@ describe('toDomainORPCError', () => {
 
     test('untyped errors are left to oRPC default handling', () => {
         expect(toDomainORPCError(new Error('Lifecycle transition denied for task 0001'))).toBeUndefined();
-        expect(toDomainORPCError(new NotFoundError('Task 0001 not found'))).toBeUndefined();
+        expect(toDomainORPCError(new ORPCError('NOT_FOUND', { message: 'native' }))).toBeUndefined();
+        expect(toDomainORPCError(new HTTPException(502, { message: 'upstream' }))).toBeUndefined();
+    });
+
+    test('a handler 4xx keeps its status and leaks no debug details', () => {
+        for (const err of [
+            new NotFoundError('Task 0001 not found'),
+            new HTTPException(404, { message: 'Task 0001 not found' }),
+            // The shape TaskFiles.resolveTaskFile throws for an unknown WBS.
+            Object.assign(new Error('Task 0001 not found'), { cliCode: 'NOT_FOUND' }),
+        ]) {
+            const mapped = toDomainORPCError(err);
+            expect(mapped).toMatchObject({ status: 404, code: 'NOT_FOUND', message: 'Task 0001 not found' });
+            expect(mapped?.data).toBeUndefined();
+        }
+        expect(toDomainORPCError(new HTTPException(400, { message: 'bad' }))).toMatchObject({
+            status: 400,
+            code: 'BAD_REQUEST',
+        });
     });
 
     test('isDomainErrorApiCode admits only the re-shaped codes', () => {
