@@ -64,6 +64,7 @@ import {
     loadSpurConfig,
     resolveConfigFile,
     resolveProjectGatewayUrl,
+    resolveSchedulerJobEnabled,
 } from '@gobing-ai/spur-config/loader';
 import type { BoardHostRuntime, DesktopServerStartupErrorMessage } from '@gobing-ai/spur-contracts';
 import {
@@ -408,8 +409,15 @@ export function registerSchedulerEntries(
     const registrations: SchedulerScheduleRegistration[] = [];
     const now = Date.now();
 
-    const register = (cron: string, name: string, action: () => Promise<void>, actionLabel?: string): void => {
+    const register = (
+        cron: string,
+        name: string,
+        action: () => Promise<void>,
+        actionLabel?: string,
+        isEnabled?: () => Promise<boolean>,
+    ): void => {
         scheduler.register(cron, async () => {
+            if (isEnabled !== undefined && !(await isEnabled())) return;
             const startedAt = Date.now();
             let error: unknown;
             try {
@@ -464,8 +472,9 @@ export function registerSchedulerEntries(
     // validated cron string or the interval form. A tick is a normal non-coalesced
     // enqueue of `scheduler.custom`; the queue's existing retry/attempt policy owns
     // command execution, and `queue.job.*` events report the attempt outcome.
+    // A disabled job is registered too: its flag is re-read on every tick, so the Board toggle
+    // (or a config edit) takes effect without a restart and in every daemon of this project.
     for (const job of jobs) {
-        if (job.enabled === false) continue;
         const schedule = job.cron ?? String(job.intervalMinutes * 60_000);
         // Task 0806 R3 / 0813 R1: the stale-row sweep threshold derives from this
         // job's resolved execution policy (global default or
@@ -479,97 +488,104 @@ export function registerSchedulerEntries(
         // consumer/lease work, task 0812.)
         const jobPolicy = resolveSchedulerJobTimeoutMs(job.name, env, timeoutMs, job.timeoutMs);
         const sweepThresholdMs = jobPolicy === null ? null : jobPolicy + resolveKillGraceMs(ctx.spurConfig ?? null);
-        register(schedule, `${SCHEDULER_CUSTOM_JOB}:${job.name}`, async () => {
-            const queue = await ctx.jobQueue();
-            // Task 0863: single-flight is the DATABASE's job — the enqueue IS the
-            // check. Every `spur self serve` daemon sharing this project database runs its
-            // own cron, so the previous read-then-insert guard
-            // (findActiveSchedulerCustomJob then enqueue) let each daemon admit its own
-            // row on the same occurrence (3-14 rows per tick, 2026-09-14/15). The
-            // partial unique index on the job name makes the loser's INSERT fail; that
-            // conflict is the expected "an active job already exists" outcome, not a
-            // failure.
-            // Task 0803 R3: one attempt per enqueue — the default 3-attempt policy
-            // re-pends a failed row, and the active-row index counts `pending` as
-            // active, so retries would suppress later ticks for the whole backoff
-            // window. The next tick is the natural retry for an idempotent periodic
-            // command.
-            const enqueueFresh = (): Promise<string> =>
-                queue.enqueue(
-                    SCHEDULER_CUSTOM_JOB,
-                    {
-                        name: job.name,
-                        command: job.command,
-                        // Task 0806 R6: history-producer commands join the shared
-                        // in-process exclusion with the completion-triggered refresh.
-                        ...(historyProducerExclusiveKeyFor(job.command) !== undefined && {
-                            exclusiveKey: historyProducerExclusiveKeyFor(job.command),
-                        }),
-                    },
-                    { maxRetries: 1 },
-                );
-            try {
-                await enqueueFresh();
-                return;
-            } catch (error) {
-                if (!isSchedulerCustomActiveConflict(error)) throw error;
-            }
-            // Lost the insert race: an active row exists. Task 0803 R4: a `processing`
-            // row older than the job's resolved deadline + grace means the child was
-            // killed but the row never resolved (kill-delivery failure, handler wedge).
-            // Sweep it and enqueue a fresh job on this same tick — no daemon restart
-            // needed. Younger processing rows, any pending row, and explicit-unlimited
-            // jobs keep the skip.
-            const db = await ctx.getDb();
-            const active = await findActiveSchedulerCustomJob(db, job.name);
-            const now = Date.now();
-            const stale =
-                active !== undefined &&
-                sweepThresholdMs !== null &&
-                active.status === 'processing' &&
-                now - (active.processingAt ?? active.updatedAt) > sweepThresholdMs;
-            if (active !== undefined && stale && sweepThresholdMs !== null) {
-                const reason = `age-sweep: processing exceeded ${sweepThresholdMs}ms`;
-                const swept = await failStaleSchedulerCustomJob(db, active.id, now, reason);
-                if (swept) {
-                    ctx.eventBus().emit('scheduler.job.executed', {
-                        name: `${SCHEDULER_CUSTOM_JOB}:${job.name}`,
-                        durationMs: 0,
-                        severity: 'info',
-                        swept: true,
-                        reason,
-                    });
-                    // A third daemon can win the fresh enqueue the sweep just made
-                    // possible — the same expected single-flight outcome, not an
-                    // error (task 0863: no error path for a duplicate).
-                    try {
-                        await enqueueFresh();
-                    } catch (error) {
-                        if (!isSchedulerCustomActiveConflict(error)) throw error;
+        register(
+            schedule,
+            `${SCHEDULER_CUSTOM_JOB}:${job.name}`,
+            async () => {
+                const queue = await ctx.jobQueue();
+                // Task 0863: single-flight is the DATABASE's job — the enqueue IS the
+                // check. Every `spur self serve` daemon sharing this project database runs its
+                // own cron, so the previous read-then-insert guard
+                // (findActiveSchedulerCustomJob then enqueue) let each daemon admit its own
+                // row on the same occurrence (3-14 rows per tick, 2026-09-14/15). The
+                // partial unique index on the job name makes the loser's INSERT fail; that
+                // conflict is the expected "an active job already exists" outcome, not a
+                // failure.
+                // Task 0803 R3: one attempt per enqueue — the default 3-attempt policy
+                // re-pends a failed row, and the active-row index counts `pending` as
+                // active, so retries would suppress later ticks for the whole backoff
+                // window. The next tick is the natural retry for an idempotent periodic
+                // command.
+                const enqueueFresh = (): Promise<string> =>
+                    queue.enqueue(
+                        SCHEDULER_CUSTOM_JOB,
+                        {
+                            name: job.name,
+                            command: job.command,
+                            // Task 0806 R6: history-producer commands join the shared
+                            // in-process exclusion with the completion-triggered refresh.
+                            ...(historyProducerExclusiveKeyFor(job.command) !== undefined && {
+                                exclusiveKey: historyProducerExclusiveKeyFor(job.command),
+                            }),
+                        },
+                        { maxRetries: 1 },
+                    );
+                try {
+                    await enqueueFresh();
+                    return;
+                } catch (error) {
+                    if (!isSchedulerCustomActiveConflict(error)) throw error;
+                }
+                // Lost the insert race: an active row exists. Task 0803 R4: a `processing`
+                // row older than the job's resolved deadline + grace means the child was
+                // killed but the row never resolved (kill-delivery failure, handler wedge).
+                // Sweep it and enqueue a fresh job on this same tick — no daemon restart
+                // needed. Younger processing rows, any pending row, and explicit-unlimited
+                // jobs keep the skip.
+                const db = await ctx.getDb();
+                const active = await findActiveSchedulerCustomJob(db, job.name);
+                const now = Date.now();
+                const stale =
+                    active !== undefined &&
+                    sweepThresholdMs !== null &&
+                    active.status === 'processing' &&
+                    now - (active.processingAt ?? active.updatedAt) > sweepThresholdMs;
+                if (active !== undefined && stale && sweepThresholdMs !== null) {
+                    const reason = `age-sweep: processing exceeded ${sweepThresholdMs}ms`;
+                    const swept = await failStaleSchedulerCustomJob(db, active.id, now, reason);
+                    if (swept) {
                         ctx.eventBus().emit('scheduler.job.executed', {
                             name: `${SCHEDULER_CUSTOM_JOB}:${job.name}`,
                             durationMs: 0,
                             severity: 'info',
-                            skipped: true,
-                            reason: 'post-sweep enqueue lost to a concurrent tick',
+                            swept: true,
+                            reason,
                         });
+                        // A third daemon can win the fresh enqueue the sweep just made
+                        // possible — the same expected single-flight outcome, not an
+                        // error (task 0863: no error path for a duplicate).
+                        try {
+                            await enqueueFresh();
+                        } catch (error) {
+                            if (!isSchedulerCustomActiveConflict(error)) throw error;
+                            ctx.eventBus().emit('scheduler.job.executed', {
+                                name: `${SCHEDULER_CUSTOM_JOB}:${job.name}`,
+                                durationMs: 0,
+                                severity: 'info',
+                                skipped: true,
+                                reason: 'post-sweep enqueue lost to a concurrent tick',
+                            });
+                        }
+                        return;
                     }
-                    return;
                 }
-            }
-            ctx.eventBus().emit('scheduler.job.executed', {
-                name: `${SCHEDULER_CUSTOM_JOB}:${job.name}`,
-                durationMs: 0,
-                severity: 'info',
-                skipped: true,
-                reason: `active job ${active?.id ?? 'unknown'} already exists`,
-            });
-        });
+                ctx.eventBus().emit('scheduler.job.executed', {
+                    name: `${SCHEDULER_CUSTOM_JOB}:${job.name}`,
+                    durationMs: 0,
+                    severity: 'info',
+                    skipped: true,
+                    reason: `active job ${active?.id ?? 'unknown'} already exists`,
+                });
+            },
+            undefined,
+            () => resolveSchedulerJobEnabled(ctx.cwd, job.name, job.enabled !== false),
+        );
         registrations.push({
             name: job.name,
             schedule,
             source: 'config',
             registeredAt: now,
+            enabled: job.enabled !== false,
         });
     }
 

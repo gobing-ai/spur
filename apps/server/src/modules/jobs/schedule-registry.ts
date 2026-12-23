@@ -6,6 +6,8 @@ export interface SchedulerScheduleRegistration {
     schedule: string;
     source: 'builtin' | 'config';
     registeredAt: number;
+    /** Boot-time `enabled` flag of a configured job; the live value is re-read from config. */
+    enabled?: boolean;
 }
 
 let registeredSchedules: SchedulerScheduleRegistration[] = [];

@@ -100,8 +100,10 @@ The read is a gate only — an invalid job still fails in `runNodeApplication`, 
 
 **Per-job enable switch.** An omitted job `enabled` defaults to active. A job with
 `enabled: false` retains its validated definition and skips registration and boot catch-up.
-The global scheduler switch controls the entire scheduler, including built-ins. Changes take
-effect on server restart. Previously queued work can still run. A failed merged config load
+The global scheduler switch controls the entire scheduler, including built-ins. The Board's switch
+(`POST /api/jobs/schedules/enabled`, [observability-module-refactor.md](observability-module-refactor.md)
+§3.4) edits the same field. `enabled` is re-read before every
+tick, so either edit applies without a restart; other job fields take effect on server restart. Previously queued work can still run. A failed merged config load
 suspends custom job registration and catch-up until the config is corrected.
 
 **Boot misfire catch-up (task 1616).** A job entry may set `misfireWindowMs` (positive integer

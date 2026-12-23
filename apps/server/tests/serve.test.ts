@@ -3400,10 +3400,13 @@ describe('configured scheduler jobs round-trip through the real queue (task 0734
                 { name: 'disabled-interval', command: 'exit 0', intervalMinutes: 5, enabled: false },
                 { name: 'disabled-cron', command: 'exit 0', cron: '0 3 * * *', enabled: false },
             ]);
-            expect(registered).toHaveLength(5);
+            expect(registered).toHaveLength(7);
             // Built-ins occupy 0 and 1; the configured jobs follow in order.
             await registered[2]?.action(tickCtx);
             await registered[3]?.action(tickCtx);
+            // Disabled jobs stay registered so the Board can switch them on; their ticks do nothing.
+            await registered[4]?.action(tickCtx);
+            await registered[5]?.action(tickCtx);
 
             const consumer = await ctx.queueConsumer();
             const executor = new NodeProcessExecutor();

@@ -270,6 +270,16 @@ export async function resolveDecideDecisionMakerEnabled(cwd?: string, opts?: Loa
     return (await loadSpurConfig(cwd, opts)).workflows?.decideDecisionMaker === true;
 }
 
+/**
+ * Current `enabled` flag of one configured scheduler job, re-read from config so an edit reaches a
+ * running scheduler. `fallback` answers when the config cannot be loaded or no longer names the job.
+ */
+export async function resolveSchedulerJobEnabled(cwd: string, jobName: string, fallback: boolean): Promise<boolean> {
+    const config = await loadSpurConfig(cwd).catch(() => undefined);
+    const job = config?.bootstrap?.scheduler?.jobs?.find((entry) => entry.name === jobName);
+    return job === undefined ? fallback : job.enabled !== false;
+}
+
 // Task 0797 / ADR-111: filesystem updater rides the node-only `./loader` subpath.
 // (Re-exported here because the package `exports` map points `./loader` at this file.
 // executor-update depends only on the `config-layers` leaf, so there is no cycle.)
@@ -284,6 +294,7 @@ export {
     type SetExecutorAvailabilityResult,
     setExecutorAvailability,
 } from './executor-update';
+export { type SetSchedulerJobEnabledResult, setSchedulerJobEnabled } from './scheduler-job-update';
 
 // ---- Config-shape guards (0857 R2 / 0858 R2) ----
 

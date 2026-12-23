@@ -1,3 +1,4 @@
+import { ExecutorUpdateError, resolveSchedulerJobEnabled, setSchedulerJobEnabled } from '@gobing-ai/spur-config/loader';
 import type { SchedulerLastStatus, SchedulerScheduleRow } from '@gobing-ai/spur-contracts';
 import {
     queryQueueJobs,
@@ -108,6 +109,9 @@ export async function enrichTerminalJobsFromEvents(
  * GET /api/jobs queries the persistent queue_jobs table with filtering and pagination.
  *
  * GET /api/jobs/schedules returns registered scheduler entries with timing and latest status.
+ *
+ * POST /api/jobs/schedules/enabled writes one configured job's `enabled` flag to the config file
+ * that declares it. Built-in entries have no config entry and answer 404.
  */
 export const jobsModule: ServerModule = {
     name: 'jobs',
@@ -236,6 +240,9 @@ export const jobsModule: ServerModule = {
                             lastFiredAt,
                             lastStatus,
                             source: reg.source,
+                            enabled:
+                                reg.source === 'builtin' ||
+                                (await resolveSchedulerJobEnabled(ctx.cwd, reg.name, reg.enabled !== false)),
                         };
                         return row;
                     }),
@@ -245,6 +252,27 @@ export const jobsModule: ServerModule = {
             } catch (err) {
                 const message = err instanceof Error ? err.message : String(err);
                 return c.json({ error: message }, 500);
+            }
+        });
+
+        app.post('/api/jobs/schedules/enabled', async (c) => {
+            const body: unknown = await c.req.json().catch(() => undefined);
+            const { name, enabled } = (body ?? {}) as { name?: unknown; enabled?: unknown };
+            if (typeof name !== 'string' || name.trim() === '' || typeof enabled !== 'boolean') {
+                return c.json({ error: 'body must be { "name": string, "enabled": boolean }' }, 400);
+            }
+            try {
+                const result = await setSchedulerJobEnabled(ctx.cwd, name, enabled);
+                if (result.status === 'unchanged' && result.reason === 'missing-job') {
+                    return c.json({ error: `scheduler job "${name}" is not declared in config` }, 404);
+                }
+                return c.json({ name, enabled, status: result.status });
+            } catch (err) {
+                if (err instanceof ExecutorUpdateError) {
+                    const status = { CONFIG_CONFLICT: 409, INVALID_CONFIG: 400, CONFIG_WRITE_FAILED: 500 } as const;
+                    return c.json({ error: err.message, code: err.code }, status[err.code]);
+                }
+                return c.json({ error: err instanceof Error ? err.message : String(err) }, 500);
             }
         });
     },

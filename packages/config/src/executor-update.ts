@@ -10,7 +10,7 @@
 
 import { chmod, lstat, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { isAlias, isMap, isScalar, isSeq, parseDocument, type YAMLMap } from 'yaml';
+import { type Document, isAlias, isMap, isScalar, isSeq, parseDocument, type YAMLMap, type YAMLSeq } from 'yaml';
 import { invalidateSpurConfig, resolveConfigLayers } from './config-layers';
 import { isRfc3339Timestamp } from './rfc3339';
 
@@ -81,7 +81,7 @@ export function setExecutorLockRetryForTests(retry: { delayMs: number; maxAttemp
  * file is left byte-identical.
  *
  * Errors are the {@link ExecutorUpdateError} codes documented on
- * {@link applyExecutorAvailabilityAtPath}; a missing target is a structured no-op,
+ * {@link updateConfigDocument}; a missing target is a structured no-op,
  * never a created file.
  */
 export async function setExecutorAvailability(
@@ -152,21 +152,20 @@ export async function declaresExecutor(configPath: string, executorName: string)
 }
 
 /**
- * Shared write core for both layers: mutate ONLY the existing
- * `agent.executors[<name>]` entry via the yaml document model (comments, ordering,
- * unrelated values and file mode survive), under a per-path lock with external-edit
- * conflict detection, backed up to `<path>.bak`, committed by atomic rename, then
- * cache-invalidated.
+ * Write core shared by every single-value config updater: edit the YAML document in place
+ * (comments, ordering, unrelated values and file mode survive) under a per-path lock with
+ * external-edit conflict detection, backed up to `<path>.bak`, committed by atomic rename,
+ * then cache-invalidated. `mutate` returns a no-op reason to leave the file untouched, or
+ * undefined to commit; a missing file is the no-op `missing-file`.
  *
  * Errors: `INVALID_CONFIG` (malformed / ambiguous YAML, symlinked config, bad
  * arguments), `CONFIG_CONFLICT` (the file changed underneath the read-modify-write),
  * `CONFIG_WRITE_FAILED` (lock or atomic write failure).
  */
-async function applyExecutorAvailabilityAtPath(
+export async function updateConfigDocument<R extends string>(
     configPath: string,
-    executorName: string,
-    disabled: boolean | ExecutorDisabledUpdate,
-): Promise<SetExecutorAvailabilityResult> {
+    mutate: (doc: Document) => R | undefined,
+): Promise<{ status: 'updated' } | { status: 'unchanged'; reason: R | 'missing-file' }> {
     let original: Awaited<ReturnType<typeof stat>>;
     try {
         original = await stat(configPath);
@@ -192,53 +191,8 @@ async function applyExecutorAvailabilityAtPath(
                 `config is not valid YAML: ${doc.errors[0]?.message ?? 'unknown parse error'}`,
             );
         }
-        const agent = doc.get('agent');
-        if (!isMap(agent)) return { status: 'unchanged', reason: 'missing-executors' };
-        const executors = agent.get('executors');
-        if (!isSeq(executors)) return { status: 'unchanged', reason: 'missing-executors' };
-
-        let target: YAMLMap | undefined;
-        const seen = new Map<string, YAMLMap>();
-        for (const item of executors.items) {
-            if (isAlias(item) || !isMap(item)) {
-                throw new ExecutorUpdateError(
-                    'INVALID_CONFIG',
-                    'executor entries must be inline mappings — aliases and merge keys are not supported by the updater',
-                );
-            }
-            for (const pair of item.items) {
-                if (isScalar(pair.key) && String(pair.key.value) === '<<') {
-                    throw new ExecutorUpdateError(
-                        'INVALID_CONFIG',
-                        'merge keys in executor entries are not supported by the updater — flatten the entry first',
-                    );
-                }
-            }
-            const nameNode = item.get('name', true);
-            if (!isScalar(nameNode) || typeof nameNode.value !== 'string' || nameNode.value.length === 0) continue;
-            const name = nameNode.value;
-            const prior = seen.get(name);
-            if (prior !== undefined) {
-                throw new ExecutorUpdateError(
-                    'INVALID_CONFIG',
-                    `duplicate executor name "${name}" in config — ambiguous update target`,
-                );
-            }
-            seen.set(name, item);
-            if (name === executorName) target = item;
-        }
-        if (target === undefined) return { status: 'unchanged', reason: 'missing-executor' };
-
-        const current = target.get('disabled', true);
-        if (disabledMatches(current, disabled)) {
-            return { status: 'unchanged', reason: 'already-set' };
-        }
-        target.set(
-            'disabled',
-            typeof disabled === 'boolean'
-                ? disabled
-                : { owner: disabled.owner, since: disabled.since, reason: disabled.reason },
-        );
+        const unchanged = mutate(doc);
+        if (unchanged !== undefined) return { status: 'unchanged', reason: unchanged };
 
         // Validation lives at the document level (parse + entry shapes above): a
         // name-only project fragment is a legitimate update target (0797 R1), so a
@@ -284,6 +238,62 @@ async function applyExecutorAvailabilityAtPath(
         }
         invalidateSpurConfig(configPath);
         return { status: 'updated' };
+    });
+}
+
+/**
+ * Find the one entry called `entryName` in a named sequence. Aliases, merge keys and duplicate
+ * names are refused (`INVALID_CONFIG`) rather than rewritten speculatively.
+ */
+export function findNamedConfigEntry(entries: YAMLSeq, entryName: string, kind: string): YAMLMap | undefined {
+    const seen = new Map<string, YAMLMap>();
+    for (const item of entries.items) {
+        if (isAlias(item) || !isMap(item)) {
+            throw new ExecutorUpdateError(
+                'INVALID_CONFIG',
+                `${kind} entries must be inline mappings — aliases and merge keys are not supported by the updater`,
+            );
+        }
+        for (const pair of item.items) {
+            if (isScalar(pair.key) && String(pair.key.value) === '<<') {
+                throw new ExecutorUpdateError(
+                    'INVALID_CONFIG',
+                    `merge keys in ${kind} entries are not supported by the updater — flatten the entry first`,
+                );
+            }
+        }
+        const nameNode = item.get('name', true);
+        if (!isScalar(nameNode) || typeof nameNode.value !== 'string' || nameNode.value.length === 0) continue;
+        if (seen.has(nameNode.value)) {
+            throw new ExecutorUpdateError(
+                'INVALID_CONFIG',
+                `duplicate ${kind} name "${nameNode.value}" in config — ambiguous update target`,
+            );
+        }
+        seen.set(nameNode.value, item);
+    }
+    return seen.get(entryName);
+}
+
+/** Set `agent.executors[<name>].disabled` in one config file; a missing target is a structured no-op. */
+async function applyExecutorAvailabilityAtPath(
+    configPath: string,
+    executorName: string,
+    disabled: boolean | ExecutorDisabledUpdate,
+): Promise<SetExecutorAvailabilityResult> {
+    return updateConfigDocument(configPath, (doc) => {
+        const executors = doc.getIn(['agent', 'executors']);
+        if (!isSeq(executors)) return 'missing-executors';
+        const target = findNamedConfigEntry(executors, executorName, 'executor');
+        if (target === undefined) return 'missing-executor';
+        if (disabledMatches(target.get('disabled', true), disabled)) return 'already-set';
+        target.set(
+            'disabled',
+            typeof disabled === 'boolean'
+                ? disabled
+                : { owner: disabled.owner, since: disabled.since, reason: disabled.reason },
+        );
+        return undefined;
     });
 }
 

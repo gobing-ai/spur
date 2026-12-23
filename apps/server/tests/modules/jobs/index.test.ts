@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { handleSchedulerCustomJob, SCHEDULER_CUSTOM_JOB } from '@gobing-ai/spur-app';
@@ -8,6 +8,7 @@ import { createNodeFileSystem, type ProcessExecutor } from '@gobing-ai/ts-runtim
 import { Hono } from 'hono';
 import { createServerContext, type ServerContext, type ServerJobQueue } from '../../../src/context';
 import { jobsModule } from '../../../src/modules/jobs';
+import { registerSchedulerEntries } from '../../../src/serve';
 
 function ctxWithStats(stats: Awaited<ReturnType<ServerJobQueue['stats']>>): ServerContext {
     const queue = {
@@ -380,6 +381,76 @@ describe('jobs stats count scheduler.custom rows without an API change (task 073
             expect(daily?.lastStatus).toBe('none');
             expect(daily?.lastFiredAt).toBeNull();
             expect(daily?.source).toBe('config');
+        } finally {
+            resetRegisteredSchedulesForTesting();
+            db.close();
+            rmSync(cwd, { recursive: true, force: true });
+        }
+    });
+
+    // Failure modes: the card vanishes once disabled, the running scheduler ignores the write,
+    // a built-in or unknown job is accepted, a bad body reaches the config writer.
+    test('POST /api/jobs/schedules/enabled turns a configured job off and on without a restart', async () => {
+        const cwd = mkdtempSync(join(tmpdir(), 'spur-jobs-toggle-'));
+        mkdirSync(join(cwd, '.spur'));
+        const configPath = join(cwd, '.spur', 'config.yaml');
+        writeFileSync(
+            configPath,
+            'bootstrap:\n  scheduler:\n    jobs:\n      - name: tick\n        intervalMinutes: 5\n        command: exit 0\n',
+        );
+        const ctx = createServerContext((await import('../../middleware/helpers')).mockRuntime(), {
+            cwd,
+            fs: createNodeFileSystem(cwd),
+            dbUrl: ':memory:',
+            jobQueueEnabled: true,
+            eventsBus: new EventBus<Record<string, (event: unknown) => void>>(),
+        });
+        const db = await ctx.getDb();
+        const { resetRegisteredSchedulesForTesting } = await import('../../../src/modules/jobs/schedule-registry');
+        const actions: Array<() => Promise<void>> = [];
+        try {
+            registerSchedulerEntries(
+                {
+                    register: (_cron: string, action: unknown) => void actions.push(action as () => Promise<void>),
+                    start: async () => {},
+                    stop: async () => {},
+                },
+                ctx,
+                [{ name: 'tick', command: 'exit 0', intervalMinutes: 5 }],
+            );
+            const executed: unknown[] = [];
+            ctx.eventBus().on('scheduler.job.executed', (event: unknown) => void executed.push(event));
+            const app = new Hono();
+            jobsModule.mount(app, ctx);
+            const post = (body: string) =>
+                app.fetch(new Request('http://localhost/api/jobs/schedules/enabled', { method: 'POST', body }));
+            const row = async () => {
+                const res = await app.fetch(new Request('http://localhost/api/jobs/schedules'));
+                const { schedules } = (await res.json()) as { schedules: Array<{ name: string; enabled: boolean }> };
+                return schedules.find((schedule) => schedule.name === 'tick');
+            };
+            const queued = async () => (await db.queryAll('SELECT id FROM queue_jobs')).length;
+
+            expect((await row())?.enabled).toBe(true);
+            const off = await post(JSON.stringify({ name: 'tick', enabled: false }));
+            expect(off.status).toBe(200);
+            expect(readFileSync(configPath, 'utf8')).toContain('enabled: false');
+            expect((await row())?.enabled).toBe(false);
+            await actions[2]?.();
+            expect(await queued()).toBe(0);
+            expect(executed).toEqual([]);
+
+            expect((await post(JSON.stringify({ name: 'tick', enabled: true }))).status).toBe(200);
+            await actions[2]?.();
+            expect(await queued()).toBe(1);
+
+            expect((await post('{')).status).toBe(400);
+            expect((await post('null')).status).toBe(400);
+            expect((await post(JSON.stringify({ name: 'tick', enabled: 'no' }))).status).toBe(400);
+            expect((await post(JSON.stringify({ name: '', enabled: true }))).status).toBe(400);
+            expect((await post(JSON.stringify({ name: 'system.events.prune', enabled: false }))).status).toBe(404);
+            writeFileSync(configPath, 'bootstrap: [\n');
+            expect((await post(JSON.stringify({ name: 'tick', enabled: false }))).status).toBe(400);
         } finally {
             resetRegisteredSchedulesForTesting();
             db.close();
