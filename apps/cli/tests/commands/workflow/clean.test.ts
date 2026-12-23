@@ -52,18 +52,21 @@ describe('workflow command (main)', () => {
         expect(parsed.logs).toHaveProperty('reclaimed');
         expect(Array.isArray(parsed.logs.reclaimed)).toBe(true);
     });
-    test('clean preserves expired logs and returns failure when evidence migration fails', async () => {
+    test('clean keeps only the source that failed to migrate, reclaims other expired files and still exits 1', async () => {
         const cwd = await createTempProject();
         const runDir = join(cwd, '.spur', 'run');
         await mkdir(runDir, { recursive: true });
         const oldLog = join(runDir, 'wf_old.log');
-        await writeFile(oldLog, 'keep until migration succeeds');
+        await writeFile(oldLog, 'unrelated expired log');
         const oldMtime = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000);
         await utimes(oldLog, oldMtime, oldMtime);
         const evDir = join(cwd, '.spur', 'memory', 'evidence');
         await mkdir(evDir, { recursive: true });
         await writeFile(join(evDir, '1025-verdict.json'), 'invalid durable json');
-        await writeFile(join(runDir, '1025-verdict.json'), '{"wbs":"1025","verdict":"PASS"}');
+        const failedSource = join(runDir, '1025-verdict.json');
+        await writeFile(failedSource, '{"wbs":"1025","verdict":"PASS"}');
+        // Expired too, so only the failed-source guard can keep it.
+        await utimes(failedSource, oldMtime, oldMtime);
 
         const output = createCapturedOutput();
         const exitCode = await main(['workflow', 'clean', '--json'], { output, cwd, dbUrl: ':memory:' });
@@ -71,9 +74,12 @@ describe('workflow command (main)', () => {
         const result = JSON.parse(output.messages[0] ?? '{}');
         expect(result.migration.failures).toHaveLength(1);
         expect(result.migration.failures[0].remedy).toBe('repair the durable file by hand');
-        expect(result.logs.reclaimed).toEqual([]);
-        expect(await exists(oldLog)).toBe(true);
+        expect(result.logs.reclaimed).toHaveLength(1);
+        expect(await exists(oldLog)).toBe(false);
+        expect(await exists(failedSource)).toBe(true);
 
+        await writeFile(oldLog, 'expired again');
+        await utimes(oldLog, oldMtime, oldMtime);
         // Log-only housekeeping must not inspect or migrate unrelated evidence.
         const logsOutput = createCapturedOutput();
         expect(
@@ -86,7 +92,7 @@ describe('workflow command (main)', () => {
         expect(JSON.parse(logsOutput.messages[0] ?? '{}').migration.failures).toEqual([]);
         expect(await exists(oldLog)).toBe(false);
     });
-    test('clean finalizes stale runs when evidence migration fails but skips log/checkpoint reclamation (F5/AC1/AC2)', async () => {
+    test('clean finalizes stale runs when evidence migration fails and keeps the failed source (F5/AC1/AC2)', async () => {
         const cwd = await createTempProject();
         const dbPath = join(cwd, '.spur', 'spur.db');
         await mkdir(join(cwd, '.spur'), { recursive: true });
@@ -130,6 +136,45 @@ describe('workflow command (main)', () => {
         expect(result.checkpoints.reclaimed).toEqual([]);
         expect(result.scratch.reclaimed).toEqual([]);
 
+        await rm(cwd, { recursive: true, force: true });
+    });
+    test('clean deletes no log or scratch when the migration manifest cannot be written', async () => {
+        const cwd = await createTempProject();
+        const dbUrl = join(cwd, '.spur', 'spur.db');
+        const runDir = join(cwd, '.spur', 'run');
+        await mkdir(join(runDir, 'old-scratch'), { recursive: true });
+        // A directory where the manifest belongs: no migrated source is provably recorded.
+        await mkdir(join(cwd, '.spur', 'memory', 'run-storage-migration.json'), { recursive: true });
+        const old = new Date(Date.now() - 400 * 24 * 60 * 60 * 1000);
+        const expired = [join(runDir, 'old-run.log'), join(runDir, 'old-scratch', 'note.txt')];
+        for (const file of expired) {
+            await writeFile(file, 'x');
+            await utimes(file, old, old);
+        }
+        const db = await createMigratedDb({ url: dbUrl });
+        const started = Date.now() - 3600 * 1000;
+        await db.run(
+            'INSERT INTO runs (id, status, started_at, metadata_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+            ['stale-run', 'running', started, '{}', started, started],
+        );
+        db.close();
+
+        const human = createCapturedOutput();
+        expect(await main(['workflow', 'clean'], { output: human, cwd, dbUrl })).toBe(1);
+        expect(human.errors.join('\n')).toContain('log/checkpoint reclamation skipped');
+        expect(human.messages.join('\n')).toContain('Finalized 1 stale run(s)');
+
+        const again = createCapturedOutput();
+        expect(await main(['workflow', 'clean'], { output: again, cwd, dbUrl })).toBe(1);
+        expect(again.messages.join('\n')).toContain('No stale runs older than 30m.');
+
+        const json = createCapturedOutput();
+        expect(await main(['workflow', 'clean', '--json'], { output: json, cwd, dbUrl })).toBe(1);
+        const result = JSON.parse(json.messages[0] ?? '{}');
+        expect(result.migration.failures[0].reason).toContain('manifest-write');
+        expect(result.logs.reclaimed).toEqual([]);
+        expect(result.scratch.reclaimed).toEqual([]);
+        for (const file of expired) expect(await exists(file)).toBe(true);
         await rm(cwd, { recursive: true, force: true });
     });
     test('clean reclaims expired .spur/run scratch; --logs leaves scratch alone', async () => {

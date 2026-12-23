@@ -479,9 +479,14 @@ export class WorkflowAppService {
      *
      * @param retentionDays Logs older than this many days are reclaimed. Default 30.
      * @param dryRun When true, report what would be removed without unlinking.
+     * @param protectedPrefixes Names to keep: see `migrationProtectedPrefixes`.
      */
-    async cleanRunLogs(retentionDays = 30, dryRun = false): Promise<RunLogReclamationResult> {
-        return this.cleanOps.cleanRunLogs(retentionDays, dryRun);
+    async cleanRunLogs(
+        retentionDays = 30,
+        dryRun = false,
+        protectedPrefixes: readonly string[] = [],
+    ): Promise<RunLogReclamationResult> {
+        return this.cleanOps.cleanRunLogs(retentionDays, dryRun, protectedPrefixes);
     }
 
     /**
@@ -489,10 +494,15 @@ export class WorkflowAppService {
      * durable state lives in `.spur/memory/`). An entry is reclaimed only when its newest
      * subtree mtime is past retention, it is not a `.log` (owned by `cleanRunLogs`), not the
      * live fleet-lease dir `guests`, not a git worktree, and its name does not start with an
-     * active run id. If run ownership cannot be read, nothing is reclaimed.
+     * active run id, nor with a `protectedPrefixes` entry (see `migrationProtectedPrefixes`).
+     * If run ownership cannot be read, nothing is reclaimed.
      */
-    async cleanScratch(retentionDays = 30, dryRun = false): Promise<ScratchReclamationResult> {
-        return this.cleanOps.cleanScratch(retentionDays, dryRun);
+    async cleanScratch(
+        retentionDays = 30,
+        dryRun = false,
+        protectedPrefixes: readonly string[] = [],
+    ): Promise<ScratchReclamationResult> {
+        return this.cleanOps.cleanScratch(retentionDays, dryRun, protectedPrefixes);
     }
 
     /**

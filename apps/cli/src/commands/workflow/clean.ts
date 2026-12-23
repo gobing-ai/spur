@@ -1,5 +1,5 @@
 import type { Command } from '@commander-js/extra-typings';
-import { resolveWorkflowLogRetentionDays } from '@gobing-ai/spur-app';
+import { migrationProtectedPrefixes, resolveWorkflowLogRetentionDays, runStoragePaths } from '@gobing-ai/spur-app';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, writeJsonError } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
@@ -38,10 +38,23 @@ export function registerWorkflowCleanCommand(workflow: Command, context: CliCont
                 return;
             }
             const svc = makeWorkflowService(context, options.json);
-            // Persist lasting data before any housekeeping; failure preserves all sources.
+            // Persist lasting data before any housekeeping; a source that failed to migrate is kept.
             const migration = await svc.migrateRunStorage({ dryRun, logsOnly });
+            const protectedPrefixes = migrationProtectedPrefixes(migration, runStoragePaths(context.cwd).scratchDir);
             if (migration.failures.length > 0) {
                 context.setExitCode(1);
+                if (!options.json) {
+                    const consequence =
+                        protectedPrefixes === null ? 'log/checkpoint reclamation skipped' : 'source files kept';
+                    for (const failure of migration.failures) {
+                        const remedySuffix = failure.remedy ? ` — ${failure.remedy}` : '';
+                        context.output.error(
+                            `Migration failed for ${failure.source}: ${failure.reason}${remedySuffix}; ${consequence}.`,
+                        );
+                    }
+                }
+            }
+            if (protectedPrefixes === null) {
                 const result = logsOnly ? undefined : await svc.clean(minutes, dryRun);
                 const logs = {
                     retentionDays: resolveWorkflowLogRetentionDays(context.spurConfig ?? null),
@@ -72,12 +85,6 @@ export function registerWorkflowCleanCommand(workflow: Command, context: CliCont
                         ),
                     );
                 } else {
-                    for (const failure of migration.failures) {
-                        const remedySuffix = failure.remedy ? ` — ${failure.remedy}` : '';
-                        context.output.error(
-                            `Migration failed for ${failure.source}: ${failure.reason}${remedySuffix}; log/checkpoint reclamation skipped.`,
-                        );
-                    }
                     if (result !== undefined) {
                         const verb = dryRun ? 'Would finalize' : 'Finalized';
                         if (result.cleaned.length === 0) {
@@ -96,10 +103,12 @@ export function registerWorkflowCleanCommand(workflow: Command, context: CliCont
             }
             const result = logsOnly ? undefined : await svc.clean(minutes, dryRun);
             const retentionDays = resolveWorkflowLogRetentionDays(context.spurConfig ?? null);
-            const logResult = await svc.cleanRunLogs(retentionDays, dryRun);
+            const logResult = await svc.cleanRunLogs(retentionDays, dryRun, protectedPrefixes);
             const checkpointResult = logsOnly ? undefined : await svc.cleanCheckpoints(retentionDays, dryRun);
             // After log/checkpoint passes: they own `.log` files and durable copies; scratch is disposable (ADR-131).
-            const scratchResult = logsOnly ? undefined : await svc.cleanScratch(retentionDays, dryRun);
+            const scratchResult = logsOnly
+                ? undefined
+                : await svc.cleanScratch(retentionDays, dryRun, protectedPrefixes);
             if (options.json) {
                 context.output.write(
                     toEnvelopeJson(

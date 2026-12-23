@@ -208,7 +208,11 @@ export class WorkflowCleanOps {
     }
 
     /** Implementation of {@link WorkflowAppService.cleanRunLogs} (see its doc comment for the contract). */
-    async cleanRunLogs(retentionDays = 30, dryRun = false): Promise<RunLogReclamationResult> {
+    async cleanRunLogs(
+        retentionDays = 30,
+        dryRun = false,
+        protectedPrefixes: readonly string[] = [],
+    ): Promise<RunLogReclamationResult> {
         const fs = createNodeFileSystem();
         const cutoffMs = Date.now() - retentionDays * 24 * 60 * 60 * 1000;
         const reclaimed: ReclaimedRunLog[] = [];
@@ -238,6 +242,7 @@ export class WorkflowCleanOps {
                 if (seen.has(name)) continue;
                 const path = join(runDir, name);
                 if (liveIds.has(name.slice(0, -'.log'.length))) continue;
+                if (protectedPrefixes.some((prefix) => name.startsWith(prefix))) continue;
                 const stat = await fs.stat(path);
                 if (stat === null || !stat.isFile() || stat.mtimeMs >= cutoffMs) continue;
                 const entry = {
@@ -262,7 +267,11 @@ export class WorkflowCleanOps {
     }
 
     /** Implementation of {@link WorkflowAppService.cleanScratch} (see its doc comment for the contract). */
-    async cleanScratch(retentionDays = 30, dryRun = false): Promise<ScratchReclamationResult> {
+    async cleanScratch(
+        retentionDays = 30,
+        dryRun = false,
+        protectedPrefixes: readonly string[] = [],
+    ): Promise<ScratchReclamationResult> {
         const scratchDir = runStoragePaths(this.ctx.cwd).scratchDir;
         const cutoffMs = Date.now() - retentionDays * 24 * 60 * 60 * 1000;
         const result: ScratchReclamationResult = { retentionDays, dryRun, reclaimed: [], failures: [] };
@@ -283,6 +292,7 @@ export class WorkflowCleanOps {
         }
         for (const name of names) {
             if (name.endsWith('.log') || name === 'guests' || liveIds.some((id) => name.startsWith(id))) continue;
+            if (protectedPrefixes.some((prefix) => name.startsWith(prefix))) continue;
             const path = join(scratchDir, name);
             try {
                 const newest = await newestMtime(path);

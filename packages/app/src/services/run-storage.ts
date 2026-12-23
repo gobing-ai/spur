@@ -41,7 +41,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { resolveDurableArtifactPath, resolveRunArtifactPath } from '../workflow/actions/run-path';
 import {
@@ -151,6 +151,27 @@ export interface RunStorageMigrationResult {
     logsOnly: boolean;
     entries: RunStorageMigrationEntry[];
     failures: RunStorageFailure[];
+}
+
+/**
+ * Scratch-name prefixes housekeeping must keep after a migration, or `null` when it must delete
+ * nothing. A failure on one scratch file blocks only that file and its same-id siblings (a run
+ * record is several files but reports one source); a failure of the scratch root, the reference
+ * redirect or the manifest leaves no source proven durable, so everything stays.
+ */
+export function migrationProtectedPrefixes(
+    migration: Pick<RunStorageMigrationResult, 'failures'>,
+    scratchDir: string,
+): string[] | null {
+    const prefixes = new Set<string>();
+    for (const { source } of migration.failures) {
+        const rel = relative(scratchDir, source);
+        if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) return null;
+        const top = rel.split(sep)[0] ?? rel;
+        const dot = top.indexOf('.');
+        prefixes.add(dot > 0 ? top.slice(0, dot) : top);
+    }
+    return [...prefixes];
 }
 
 /** Migration inputs. `readRunStatus` returns a run row status, or null when the run is unknown. */

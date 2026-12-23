@@ -463,7 +463,7 @@ export {
     RunSessionObserver,
     type RunSessionOverlapRegistry,
 } from './services/run-session-observer';
-export { resolveRunRecordDir, runStoragePaths } from './services/run-storage';
+export { migrationProtectedPrefixes, resolveRunRecordDir, runStoragePaths } from './services/run-storage';
 export type { RunStoreDetail, RunStoreListResult, RunStoreWbsLink } from './services/run-store-service';
 export { RunStoreBadCursorError, RunStoreNotFoundError, RunStoreService } from './services/run-store-service';
 export {
