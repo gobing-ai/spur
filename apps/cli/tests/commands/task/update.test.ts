@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { rmSync } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { getEnvVars } from '@gobing-ai/spur-config';
+import { getEnvVars, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import * as configModule from '@gobing-ai/spur-config/loader';
 import { main } from '../../../src/index';
 import type { CommandOutput } from '../../../src/output';
@@ -184,6 +184,22 @@ describe('spur task CLI', () => {
         const exitCode = await main(['task', 'update', wbs, 'todo'], { cwd, output });
         expect(exitCode).toBe(0);
         expect(lastMessage(output)).toContain('backlog → todo');
+    });
+    test('a malformed inherited SPUR_OPERATION warns without echoing it and never blocks the move', async () => {
+        const cOut = createCapturedOutput();
+        await main(['task', 'create', '--skip-ready', 'Malformed lineage'], { cwd, output: cOut });
+        const output = createCapturedOutput();
+        const previous = getEnvVars().SPUR_OPERATION;
+        setEnvVar('SPUR_OPERATION', 'not-json');
+        try {
+            expect(await main(['task', 'update', createdWbs(cOut), 'todo'], { cwd, output })).toBe(0);
+        } finally {
+            if (previous === undefined) removeEnvVar('SPUR_OPERATION');
+            else setEnvVar('SPUR_OPERATION', previous);
+        }
+        const warning = output.errors.find((line) => line.includes('SPUR_OPERATION'));
+        expect(warning).toStartWith('warning: ');
+        expect(warning).not.toContain('not-json');
     });
     test('update --section --from-file replaces the section body', async () => {
         const cOut = createCapturedOutput();

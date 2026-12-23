@@ -365,6 +365,7 @@ export function registerTaskUpdateCommand(task: Command, context: CliContext): v
                         origin: 'cli',
                         caller: 'cli',
                         inherited: getEnvVars().SPUR_OPERATION,
+                        warn: (message) => context.output.error(`warning: ${message}`),
                     });
                     let outcome: GuardedTransitionResult;
                     try {
