@@ -4,7 +4,7 @@ name: Add the operation read model and keep the fleet failure cause
 status: done
 template: feature-impl
 created_at: 2026-12-23T00:31:53.439Z
-updated_at: "2026-12-23T01:58:34.550Z"
+updated_at: "2026-12-23T07:36:09.164Z"
 feature_id: E722
 priority: P2
 tags:
@@ -105,6 +105,8 @@ Cause rule: failed action `stderrTail`/`error` (the generic "Fleet work-item con
 
 Tests: `packages/app/tests/services/operation-trace-service.test.ts` (helpers), `apps/server/tests/operation-trace.heavy.test.ts` (API/read-model cases; registered in the heavy lane; placed in the server workspace because the web workspace cannot import the server app — the Board §7 Chromium proof lands with 1690).
 
+Verification repair (2026-12-23): `OperationTraceService.causeOfAction` preserves a linked member’s absent cause instead of borrowing its parent error; recorded stderr also drops the generic fleet contract failure. Regression checks in `apps/server/tests/operation-trace.heavy.test.ts` reproduced both failures and pass after the fix.
+
 ### Testing
 
 **Pipeline verify results**
@@ -113,20 +115,20 @@ Tests: `packages/app/tests/services/operation-trace-service.test.ts` (helpers), 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
-| R2 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
-| R3 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
-| R4 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
-| R5 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
-| R6 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
-| R7 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
-| R8 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
+| R1 | MET | packages/app/src/services/operation-trace-service.ts:179, packages/app/src/services/operation-trace-service.ts:227, packages/contracts/src/observability.ts:811 |
+| R2 | MET | packages/app/src/services/operation-trace-service.ts:416, packages/app/src/services/operation-trace-service.ts:438, apps/server/tests/operation-trace.heavy.test.ts:198 |
+| R3 | MET | packages/app/src/services/operation-trace-service.ts:138, packages/app/src/services/operation-trace-service.ts:450, apps/server/tests/operation-trace.heavy.test.ts:104, apps/server/tests/operation-trace.heavy.test.ts:131 |
+| R4 | MET | packages/app/src/services/operation-trace-service.ts:450, packages/app/src/services/operation-trace-service.ts:460, apps/server/tests/operation-trace.heavy.test.ts:168 |
+| R5 | MET | packages/app/src/services/operation-trace-service.ts:288, apps/server/tests/operation-trace.heavy.test.ts:245 |
+| R6 | MET | packages/app/src/services/operation-trace-service.ts:145, packages/app/src/services/operation-trace-service.ts:421, apps/server/tests/operation-trace.heavy.test.ts:245 |
+| R7 | MET | apps/server/src/modules/observability/index.ts:621, apps/server/src/modules/observability/index.ts:716, apps/server/tests/operation-trace.heavy.test.ts:342, apps/server/tests/operation-trace.heavy.test.ts:361 |
+| R8 | MET | packages/app/src/services/operation-trace-service.ts:274, apps/server/tests/operation-trace.heavy.test.ts:272, apps/server/tests/operation-trace.heavy.test.ts:302 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
-| AC2 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
-| AC3 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
