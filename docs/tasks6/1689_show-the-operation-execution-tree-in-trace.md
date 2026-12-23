@@ -4,7 +4,7 @@ name: Show the operation execution tree in Trace
 status: done
 template: feature-impl
 created_at: 2026-12-23T00:31:53.443Z
-updated_at: "2026-12-23T02:03:18.927Z"
+updated_at: "2026-12-23T07:36:42.012Z"
 feature_id: E722
 priority: P2
 tags:
@@ -100,18 +100,18 @@ Limitation: the browser screenshot pass at desktop and 639 px was not run in thi
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts tests/operation-trace.heavy.test.ts (PASS) |
-| R2 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts tests/operation-trace.heavy.test.ts (PASS) |
-| R3 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts tests/operation-trace.heavy.test.ts (PASS) |
-| R4 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts tests/operation-trace.heavy.test.ts (PASS) |
-| R5 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts tests/operation-trace.heavy.test.ts (PASS) |
-| R6 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts tests/operation-trace.heavy.test.ts (PASS) |
+| R1 | MET | apps/web/src/modules/observability/OperationTree.tsx:88, apps/web/src/modules/observability/OperationTree.tsx:196, apps/web/tests/operation-trace.heavy.test.ts:62 |
+| R2 | MET | apps/web/src/modules/observability/OperationTree.tsx:218, apps/web/tests/operation-trace.heavy.test.ts:109 |
+| R3 | MET | apps/web/src/modules/observability/OperationTree.tsx:231, apps/web/tests/operation-trace.heavy.test.ts:203 |
+| R4 | MET | apps/web/src/modules/observability/OperationTree.tsx:213, apps/web/tests/operation-trace.heavy.test.ts:213 |
+| R5 | MET | apps/web/src/modules/observability/TraceTab.tsx:480, apps/web/src/modules/observability/OperationTree.tsx:46, apps/web/tests/operation-trace.heavy.test.ts:120 |
+| R6 | MET | apps/web/src/modules/observability/OperationTree.tsx:286, apps/web/tests/operation-trace.heavy.test.ts:85, apps/web/tests/operation-trace-browser.heavy.test.ts:310 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts tests/operation-trace.heavy.test.ts (PASS) |
-| AC2 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts tests/operation-trace.heavy.test.ts (PASS) |
-| AC3 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts tests/operation-trace.heavy.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

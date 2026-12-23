@@ -4,7 +4,7 @@ name: Move feature.transition and feature sync onto one shared direct handler
 status: done
 template: feature-impl
 created_at: 2026-12-23T00:52:08.894Z
-updated_at: "2026-12-23T06:45:49.365Z"
+updated_at: "2026-12-23T07:37:57.703Z"
 feature_id: G86
 priority: P2
 tags:
@@ -129,20 +129,20 @@ stayed in `verifying`. The new `done` sync test failed on this before the `runDi
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/feature-transition-op.ts:37, packages/app/src/services/operation-catalog.ts:249 |
-| R2 | MET | apps/server/tests/operation-parity.heavy.test.ts:913, packages/app/tests/services/feature-transition-op.test.ts:24, packages/app/src/services/feature-transition.ts:128 |
-| R3 | MET | apps/server/tests/modules/feature/transition-gate.test.ts:330, apps/server/tests/modules/feature/transition-gate.test.ts:344, packages/app/src/services/feature-service.ts:854 |
-| R4 | MET | packages/app/src/services/feature-service.ts:319, apps/server/tests/modules/feature/transition-gate.test.ts:313, apps/server/tests/modules/feature/transition-gate.test.ts:369 |
-| R5 | MET | apps/cli/tests/commands/feature/sync.test.ts:541, apps/cli/tests/commands/feature/sync.test.ts:560 |
-| R6 | MET | apps/cli/tests/commands/task/shared.test.ts:96, apps/server/tests/modules/feature/transition-gate.test.ts:260 |
-| R7 | MET | apps/server/tests/operation-parity.heavy.test.ts:976, packages/app/src/services/feature-transition.ts:78 |
+| R1 | MET | packages/app/src/services/feature-transition-op.ts:37, packages/app/src/services/operation-catalog.ts:249, apps/cli/src/commands/feature/shared.ts:74, apps/server/src/context.ts:734 |
+| R2 | MET | packages/app/src/services/feature-transition.ts:98, apps/cli/src/commands/feature/shared.ts:42, apps/server/tests/operation-parity.heavy.test.ts:961 |
+| R3 | MET | packages/app/src/services/feature-transition.ts:163, apps/server/src/modules/feature/handlers.ts:151, apps/server/src/modules/mcp/tools-feature.ts:256 |
+| R4 | MET | packages/app/src/services/feature-service.ts:319, packages/app/src/services/feature-service.ts:814, packages/app/src/services/feature-transition.ts:143 |
+| R5 | MET | packages/app/src/services/feature-service.ts:827, apps/cli/tests/commands/feature/update.test.ts:392 |
+| R6 | MET | apps/cli/src/commands/task/shared.ts:98, apps/server/src/context.ts:610, apps/server/tests/operation-parity.heavy.test.ts:1039 |
+| R7 | MET | packages/app/src/services/planning-write-service.ts:525, apps/cli/src/commands/feature/shared.ts:74, apps/server/tests/operation-parity.heavy.test.ts:1039 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context-launch-workflow.test.ts tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/feature/handlers.test.ts tests/modules/feature/transition-gate.test.ts tests/modules/mcp-module.test.ts tests/modules/mcp/tools-feature.test.ts tests/operation-parity.heavy.test.ts (PASS) |
-| AC2 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context-launch-workflow.test.ts tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/feature/handlers.test.ts tests/modules/feature/transition-gate.test.ts tests/modules/mcp-module.test.ts tests/modules/mcp/tools-feature.test.ts tests/operation-parity.heavy.test.ts (PASS) |
-| AC3 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context-launch-workflow.test.ts tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/feature/handlers.test.ts tests/modules/feature/transition-gate.test.ts tests/modules/mcp-module.test.ts tests/modules/mcp/tools-feature.test.ts tests/operation-parity.heavy.test.ts (PASS) |
-| AC4 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/agent/shared.test.ts tests/commands/builder/check-deps.test.ts tests/commands/feature/advance.test.ts tests/commands/feature/check.test.ts tests/commands/feature/shared.test.ts tests/commands/feature/sync.test.ts tests/commands/feature/update.test.ts tests/commands/rule/check-coverage-cert.test.ts tests/commands/rule/check-shims.test.ts tests/commands/shared-options.test.ts tests/commands/task/shared.test.ts tests/shared-option-parity.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
