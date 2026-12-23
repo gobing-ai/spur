@@ -49,7 +49,7 @@ function walk(dir: string, pred: (p: string) => boolean): string[] {
 
 const allMarkdown = walk(PLUGIN_ROOT, (p) => p.endsWith('.md'));
 const skillDirs = readdirSync(SKILLS_DIR, { withFileTypes: true })
-    .filter((e) => e.isDirectory())
+    .filter((e) => e.isDirectory() && !e.name.startsWith('.'))
     .map((e) => e.name);
 
 /** GitHub-style heading slug — matches validate-commands.ts anchor resolution (ADR-031/038). */
