@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G86"
 name: "Move duplicated transition policy onto the operation core"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-23T00:51:25.074Z"
-updated_at: "2026-12-23T06:45:48.584Z"
+updated_at: "2026-12-23T08:28:01.836Z"
 ---
 
 # G86: Move duplicated transition policy onto the operation core
@@ -98,4 +98,6 @@ Feature: Move duplicated transition policy onto the operation core
 ## History
 
 - 2026-12-23T06:45:48.584Z backlog → active (system)
+- 2026-12-23T08:28:00.368Z active → verifying (system)
+- 2026-12-23T08:28:01.836Z verifying → done (system)
 

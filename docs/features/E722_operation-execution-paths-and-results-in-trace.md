@@ -2,11 +2,11 @@
 schema_version: 1
 id: "E722"
 name: "Operation execution paths and results in Trace"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-23T00:18:11.327Z"
-updated_at: "2026-12-23T01:58:34.139Z"
+updated_at: "2026-12-23T08:27:49.070Z"
 ---
 
 # E722: Operation execution paths and results in Trace
@@ -120,4 +120,6 @@ Feature: Operation execution paths and results in Trace
 ## History
 
 - 2026-12-23T01:58:34.139Z backlog → active (system)
+- 2026-12-23T08:27:47.350Z active → verifying (system)
+- 2026-12-23T08:27:49.070Z verifying → done (system)
 
