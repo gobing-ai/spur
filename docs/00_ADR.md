@@ -2,9 +2,9 @@
 doc: 00_ADR
 owns: WHY — lasting architectural choices, context and tradeoffs
 authority: authoritative
-version: 1.85.0
+version: 1.86.0
 owner: Robin Min
-updated_at: 2026-12-19
+updated_at: 2026-12-22
 read_before: any structural change; before diverging from a decision
 edit_rules: 99 §6.1
 sync: [T1, T2]
@@ -3237,3 +3237,38 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
 - **Detail:** [hub client profile](design/hub-client-profile.md), [a2a member transport](design/a2a-member-transport.md),
   [unified MCP + A2A orchestration](design/unified-mcp-a2a-orchestration.md), [project gateway](design/project-gateway.md),
   [event tracking](design/event-tracking.md).
+
+
+## ADR-163: One Operation Catalog Behind Every Surface, with Direct and Agent-Work Execution
+
+- **Status:** Accepted (design; not yet implemented) · **Date:** 2026-12-22
+- **Context:** ADR-021 put logic in `packages/app`, but nothing defines an operation once for all
+  callers. Agent work has a SpurOp registry for the fleet (ADR-161) and separate task and feature
+  action maps for the Board queue, and the two already render `verify` differently. Transitions share
+  one guard, yet each transport still assembles its own policy around it. Host-session pipeline runs
+  carry no operation identity, so they cannot be traced like fleet work.
+- **Decision:** `packages/app` owns one closed operation catalog. A row defines the operation id,
+  input and result schema, effect class (read, corpus, code), handler, done condition and the surfaces
+  allowed to expose it. CLI, REST, MCP, A2A and GTD only parse, authenticate, call and format.
+  - **Two kinds.** *Direct* operations run in-process through application services. *Agent-work*
+    operations are dispatched to a host, subprocess or fleet executor. Neither kind is routed through
+    the other's path, and a direct operation never travels through the inbox.
+  - **One call context.** Every call carries its origin, caller, idempotency key and optional parent
+    operation. A nested call inherits its parent, so one request is one operation however many
+    commands or pipelines it starts.
+  - **SpurOp is the A2A wire form** of an agent-work row, not a second registry.
+  - **Identity lives on existing records:** run metadata and `inbox_messages.op` for agent work,
+    existing events for direct operations. The corpus still decides done.
+  - **Exposure is explicit.** A row does not create a CLI verb, route or tool; each public surface
+    still needs consent (ADR-051). Plain reads and local commands such as `init` and `doctor` stay
+    outside the catalog unless duplication justifies a row.
+- **Alternatives:** routing everything through SpurOp and the inbox makes a status change
+  asynchronous and dependent on the fleet; keeping per-surface maps preserves the drift; generating
+  every surface from the catalog couples public contracts to internals before the handlers are proven;
+  an operations table duplicates `runs` and `inbox_messages`.
+- **Consequence:** policy changes land once and executions become comparable across surfaces, at the
+  cost of a shared contract whose defects reach every caller. Migration is incremental: `task.run`,
+  then `task.transition`, then only operations with shown duplication. Extends ADR-021 and ADR-161;
+  ADR-051, ADR-160 and ADR-162 stand.
+- **Detail:** feature G85 (scope and acceptance); [SpurOp dispatch](design/spur-op-dispatch.md)
+  for the wire form.

@@ -1,0 +1,95 @@
+---
+schema_version: 1
+name: Move task.transition policy into one shared direct handler
+status: todo
+template: feature-impl
+created_at: 2026-12-23T00:26:23.396Z
+updated_at: "2026-12-23T00:38:19.685Z"
+feature_id: G85
+priority: P2
+tags:
+  - operations
+  - task-transition
+estimate_hours: 6
+
+dependencies: ["1684", "1685"]
+---
+
+## 1686. Move task.transition policy into one shared direct handler
+
+### Background
+
+CLI, REST and MCP share `transitionTaskGuarded`, but each builds the policy around it: the CLI in `apps/cli/src/commands/task/update.ts:333`, the server in `apps/server/src/context.ts:655`. This has already gone wrong. `sp_task_transition` checks the claim with the caller's token, then calls the shared transition without it (`apps/server/src/modules/mcp/tools-task.ts:309`), and the second check sees no token. From the code, a claim holder's own transition is refused over MCP; the first plan step confirms it.
+
+Sizing (feature): E2 D1 L2 C1 R1 = 7, decompose by deliverable boundary.
+
+**Refine corrections (2026-12-22)**
+
+- Claim: passing the token fixes MCP. Reality: `GuardedTransitionInput` has no caller field and `claimGuard` always receives `undefined` (`task-transition.ts:215`). Resolution: Design adds the field.
+- Claim: a claim refusal is HTTP 409 today. Reality: `error-handler.ts` does not handle `TaskClaimError`, so from the code REST returns 500. Resolution: map it to 409 on both handler paths.
+- Claim: claim codes already match. Reality: the CLI maps them, REST does not, and MCP throws before its error wrapper. Resolution: one shared mapping, see Design.
+- Claim: the event can carry context today. Reality: `updateStatus` and the write service have no such parameter. Resolution: Design names the path; `planning-events.ts:45` already stores event `data`.
+- The MCP refusal of a claim holder is still read from code, not reproduced. Plan step 1 confirms it.
+
+### Requirements
+
+- [ ] R1. One `task.transition` handler in `packages/app` assembles the claim, structural and verdict checks. CLI, REST and MCP pass input and context only.
+- [ ] R2. The claim is checked once, with the caller's token and, over MCP, its identity. The holder's token is accepted by the CLI and MCP; a caller without it gets the same claim code on all three surfaces and the claim stays active.
+- [ ] R3. An undeserved `done` is refused with the same guard code and reason on all three surfaces, and the task file is unchanged.
+- [ ] R4. The CLI keeps `--force-done`, `--reason`, `--verdict-dir`, `--no-lifecycle` and its warnings, and the structural check runs once.
+- [ ] R5. The CLI transition completes in-process without a server or fleet and writes no inbox row.
+- [ ] R6. The `task.transitioned` event carries the operation context in `data.operation`.
+
+### Acceptance Criteria
+
+- [ ] AC1 — task.transition applies the same guards from CLI, REST and MCP (req: R3)
+- [ ] AC2 — A live claim blocks a transition the same way on every surface (req: R2)
+- [ ] AC3 — A direct operation needs no fleet or server (req: R5)
+
+### Q&A
+
+- **Is REST 500 → 409 a breaking change?** No. It replaces an unhandled error with the documented conflict status; no field is added.
+- **Does REST gain a claim token?** No. That is a public-surface change.
+- **Does the CLI start sending a caller identity?** No. It would break tokens issued through MCP.
+
+### Design
+
+Contract: `docs/design/spur-op-dispatch.md` §6.4.
+
+- Wrap `transitionTaskGuarded` (`packages/app/src/services/task-transition.ts:215`); do not rewrite it. Add an optional `requester` to `GuardedTransitionInput` and pass it to `claimGuard`.
+- The CLI lifecycle adapter, forced done and verdict directory are explicit handler inputs. The inline structural gate still runs when the adapter is absent or the target is `wip`.
+- Remove the separate `assertWritable` call from `sp_task_transition` and pass `attemptToken` through. `anonymous` still maps to no caller identity. The CLI also passes none, as today; sending one would refuse tokens issued to an MCP caller.
+- REST has no token field. Keep that: a live claim refuses it. Adding a field is a public-surface change.
+- Keep the transport error envelopes: CLI exit 1, HTTP 409, MCP tool error with a code. One shared function maps `already-claimed` to `CONFLICT` and every other claim code to `GUARD_DENIED`, matching the CLI. Add `TaskClaimError` to both the mapper and the oRPC pass-through list (`error-handler.ts:225`); REST changes from 500 to 409. Keep the server's logging of `bookkeepingError` and `closeAuditError`.
+- Other writers of task status, such as `task record --transition`, are out of scope for the pilot.
+- Frozen name: `transitionTaskOperation(input, context, deps)` in `packages/app/src/services/task-transition-operation.ts`. The catalog row points to it.
+- Event path: an optional context goes through `TaskService.updateStatus`, `task-update-ops.ts` and `PlanningWriteService.transition` into the event `data` (`planning-write-service.ts:496`). Other callers omit it and their events do not change.
+- Context: the CLI inherits `SPUR_OPERATION`, so a transition inside `task.run` records that run as its parent. REST and MCP mint one per call.
+- Keep two deliberate exceptions: the claim's own `todo → wip` in `apps/cli/src/commands/task/shared.ts:197`, which has no claim guard, and server-side claims, which use `updateStatus` directly.
+- Assumes from 1684: the `task.transition` row and surface check; from 1685: `OperationContext` and its resolver. Leaves: the comparison artifact (1687).
+
+### Plan
+
+1. List the failure modes and add failing cases to `apps/server/tests/operation-parity.heavy.test.ts`: the claim holder refused over MCP; codes or reasons that differ; a file changed after a refusal; a released claim; a REST claim refusal returned as 500; a wrong token or another caller's token accepted; the claim's own `todo → wip` refused; the structural check run twice; an inbox row written. Confirm the MCP case fails before the fix; if it passes, correct Background and keep the case.
+2. Add the handler and register it on the catalog row.
+3. Switch the CLI, the server context and the MCP tool to it; delete the duplicate policy code.
+4. Add the operation context to the `task.transitioned` event. Keep `task-transition.test.ts`, `task-claim-service.test.ts`, `transition-gate.test.ts` and the claim case in `mcp-e2e.test.ts:863` passing.
+5. Run `bun run test:heavy`, then `bun run spur-check`. Mark the landed parts in `docs/design/spur-op-dispatch.md` §6.4.
+
+### Solution
+
+<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+
+### Testing
+
+<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+
+### Review
+
+<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+
+### References
+
+- Feature: G85
+
+### History

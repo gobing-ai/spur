@@ -1,18 +1,20 @@
 ---
 kind: design
 title: SpurOp — typed fleet operations over A2A
-status: proposed
+status: implemented
 created_at: 2026-12-13
-updated_at: 2026-12-13
+updated_at: 2026-12-22
 related:
   - docs/features/G84_spurop-typed-fleet-operations-over-a2a-for-task-and-feature-driven-execution.md
   - docs/00_ADR.md#adr-161-fleet-work-travels-as-a-registered-spurop-over-the-one-a2a-task-service
+  - docs/features/G85_one-operation-core-behind-cli-rest-mcp-a2a-and-gtd.md
+  - docs/00_ADR.md#adr-163-one-operation-catalog-behind-every-surface-with-direct-and-agent-work-execution
   - docs/design/unified-mcp-a2a-orchestration.md
   - docs/design/a2a-member-transport.md
   - docs/design/fleet-orchestration-lanes.md
   - docs/design/inter-agent-control-plane.md
   - docs/reports/2026-12-13-fleet-orchestration-readiness.md
-tags: [G84, agent, a2a, fleet]
+tags: [G84, G85, agent, a2a, fleet]
 ---
 
 # SpurOp — typed fleet operations over A2A
@@ -33,8 +35,9 @@ still untyped:
   a receiver cannot declare which actions it takes.
 
 Feature G84 introduces **SpurOp**: one registered operation primitive for task- and
-feature-driven work on local and remote members. This design is **proposed**; nothing below is
-implemented unless marked.
+feature-driven work on local and remote members. Sections 1–5 are implemented (tasks 1580–1586)
+except where a passage names later work. Section 6 designs the operation catalog that will own these
+rows (G85); it is not implemented.
 
 ## 2. Context and constraints
 
@@ -238,3 +241,104 @@ dispatch path — `stage.run` stays refused over the inbound HTTP route (1580 R4
 - **Open:** the exact `task.review` done signal (section presence vs review verdict artifact) —
   settle in the registry task. Whether `feature.run` maps to a batch `/sp:dev-run` — settle when a
   feature-scoped flag is confirmed.
+
+## 6. Operation catalog (G85, ADR-163) — designed, not implemented
+
+Sections 1–5 describe shipped behavior. This section is the target for G85; until its tasks land,
+the registry in §4.2 and the per-surface maps remain current.
+
+### 6.1 Catalog
+
+`packages/app/src/services/operation-catalog.ts` holds one closed list. The agent-work rows of §4.2
+move there and `SPUR_OP_REGISTRY` becomes its `agent-work` rows only, so direct operations never reach
+`accepts` globs, Agent Card skills or the inbox, and the A2A wire form and its
+validators stay in `spur-op.ts`.
+
+| Field | Meaning |
+| --- | --- |
+| `id` | `task.run`, `task.transition`, … |
+| `kind` | `agent-work` or `direct` |
+| `effect` | `read`, `corpus` or `code` |
+| `input`, `result` | Zod schemas; a refusal names the operation or field |
+| `surfaces` | Closed list of `cli`, `rest`, `mcp`, `a2a`, `gtd`, `pipeline` |
+| `command`, `flags`, `vars`, `done`, `role` | Agent-work rows only, as in §4.2 |
+| handler | Direct rows only; agent-work rows go to their existing starter (§6.3) |
+
+| Refusal | When |
+| --- | --- |
+| `op.unregistered`, `op.invalid` | As today, before any write |
+| `op.surface-denied` | The calling surface is not listed; checked before the handler |
+
+`internal` is derived: a row that does not list `a2a` is refused on the inbound HTTP route, which keeps
+its published reason `OP_INTERNAL`.
+
+**One command text.** `task.verify` and `task.review` render with `--auto`, because every catalogued
+caller is unattended. `task.review` names its task with `--tasks`, since the positional form is
+deprecated. The Board actions `run`, `refine`, `verify` and `evaluate` (→ `task.review`)
+render from the catalog. `plan`, `decompose` and `brainstorm` stay in the action maps, uncatalogued.
+The web bundle cannot import `packages/app` (ADR-021), so its one retry string stays and a check
+compares it with the catalog.
+
+### 6.2 Call context
+
+`{ operationId, op, target, origin, caller, idempotencyKey?, parentOperationId? }`
+
+- **Minting.** A2A and GTD use the inbox message ID as the operation ID. Every other start mints one.
+- **Children** receive the context in one environment variable, `SPUR_OPERATION`, set at the same
+  seam as `SPUR_ROLE` (`agent-run-executor.ts:140`).
+- **Inheritance.** Starting the same `op` on the same `target` reuses the inherited ID. Any other
+  operation mints its own ID and records the inherited one as `parentOperationId`. One request is
+  therefore one distinct operation ID, however many runs it starts.
+- An in-process start (foreground MCP) passes the context as a run option. A server never adopts its own
+  inherited variable as a caller's.
+- A turn that merges several messages gets no context.
+- A malformed inherited value is ignored with a warning; it never blocks a run.
+- The context is lineage, not authorization. Claims, tokens and write fences still decide access.
+
+### 6.3 `task.run` (agent work)
+
+| Entry point | Existing starter | Identity recorded on |
+| --- | --- | --- |
+| CLI, host session | `spur workflow run` on the task pipeline with `wbs` | `runs.metadata_json.$.operation` |
+| MCP | `sp_workflow_run`, foreground or background | same |
+| REST | task action → `task-action` job → agent subprocess | job payload, then the nested run |
+| A2A, GTD | `A2aTaskService.send` | `inbox_messages.op` and message ID, then the nested run |
+
+- The run identity is written when the row is created, with the definition digest
+  (`workflow-run-recording.ts:270`), so a paused or crashed run still has it. It is immutable.
+- It applies when the workflow is the task pipeline and a `wbs` is claimed, including one inherited by a
+  rerun; a rerun is a new run and resolves its context like any other start.
+- Done is always `evaluateSpurOpDone`. A queued job, an ended turn or a finished run is not done.
+- **Idempotency** stays with the inbox `requestKey`, which already replays or refuses. CLI, REST and
+  MCP accept no key today; adding one is a public-surface change and is not part of G85.
+
+### 6.4 `task.transition` (direct)
+
+One handler assembles the claim, structural and verdict checks around `transitionTaskGuarded`.
+Transports pass input and context only.
+
+- The CLI keeps its lifecycle adapter, `--force-done` and `--verdict-dir`; these are explicit
+  handler inputs, and the structural check still runs once.
+- The claim is checked once, in the handler, with the caller's token and identity. This fixes
+  `sp_task_transition`, which checks the token and then drops it (`tools-task.ts:309`), so a claim
+  holder's own transition is refused by the second check.
+- One shared mapping turns `already-claimed` into `CONFLICT` and other claim codes into `GUARD_DENIED`.
+  REST returns 409 for both; today `TaskClaimError` is unmapped there. The CLI sends no caller identity.
+- REST has no token field; a live claim refuses it, as today.
+- The operation context is added to the existing `task.transitioned` event as `data.operation`. No inbox row is written.
+
+### 6.5 Acceptance proof
+
+One end-to-end check, `apps/server/tests/operation-parity.heavy.test.ts`, run by
+`bun run test:heavy`. It uses a temporary project and database, the real CLI process, REST and
+`POST /mcp` routes, the A2A route and a GTD tick, with a stub agent executable. It writes
+`.spur/run/operation-parity.json` with effect, refusal code and record per surface, and fails on any
+difference. The live GTD run (R12) is separate, because it needs the real fleet.
+
+### 6.6 Tradeoffs
+
+- **One environment variable, not a lookup by parent run:** works for host and subprocess children
+  without a database read. The member loop sets it per turn. A turn Spur does not launch, such as one on a
+  remote A2A peer, receives none and keeps only its message ID.
+- **No key on CLI, REST or MCP:** a repeated call there starts a new operation. Existing claims
+  prevent two writers on one task.

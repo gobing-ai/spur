@@ -2,10 +2,10 @@
 doc: 04_DESIGN
 owns: SURFACE — index of non-UI CLI, API, config, schema and boundary contracts
 authority: derived
-version: 1.119.0
+version: 1.121.0
 derived_from: [03_ARCHITECTURE, codebase]
 owner: Robin Min
-updated_at: 2026-12-21
+updated_at: 2026-12-22
 read_before: changing a command, flag, env var, or schema
 edit_rules: 99 §6.5
 sync: [T3, T9]
@@ -110,7 +110,8 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Embedded MCP 2.0+ server in spur self serve — stateless Streamable HTTP `POST /mcp`, bearer auth, 41 built-in `sp_*` tools over eight domains, `spur://` resources, tool-call telemetry with hop/caller headers, `spur mcp` stdio bridge (B9, ADR-152; implemented by 1370–1374, 1445–1446) | [embedded-mcp-server](design/embedded-mcp-server.md) |
 | Which agents can consume the embedded MCP server, over which transport, with sources and verdicts (B92, task 1393) | [mcp-agent-adoption](design/mcp-agent-adoption.md) |
 | Verified attached fleet occupants (G75, ADR-146; §3 guest renewal + §4 `join --member` implemented by 1279/1281, §5 attached stages + drain by 1282, probe report `docs/reports/fleet-host-capabilities.json` by 1280) | [fleet-attached-occupants.md](design/fleet-attached-occupants.md) |
-| SpurOp — registered typed fleet operations over A2A: `spur.op/v1` envelope, `(type, action)` → slash-command registry, corpus done, pinned `to`, receiver `accepts` (G84, ADR-161; implemented by 1580–1583) | [spur-op-dispatch.md](design/spur-op-dispatch.md) |
+| SpurOp — registered typed fleet operations over A2A: `spur.op/v1` envelope, `(type, action)` → slash-command registry, corpus done, pinned `to`, receiver `accepts` (G84, ADR-161; implemented by 1580–1583). §6: one operation catalog and call context behind every surface (G85, ADR-163; designed, not implemented) | [spur-op-dispatch.md](design/spur-op-dispatch.md) |
+| Operation execution paths and results in Trace: one read model, Turn and Work, failure cause, Operations list and message links (E722; designed, not implemented) | [operation-trace.md](design/operation-trace.md) |
 | Hub client profile schemaVersion 1, pull-lane worker loop, caller scopes and status-only hub doctor probe (task 1656 R2/R3/R6; ADR-162) | [hub-client-profile.md](design/hub-client-profile.md) |
 | Parallel fleet orchestration — worktree lanes, lane admission and the gated merge queue (G76, ADR-149; implemented by 1341–1346 — `'integrate'` claim slot, `fleet.task.integrated` admission, lane `cwd` in the fleet work-item envelope, remote `sp/remote-*` landing, `--perf --modes batch`) | [fleet-orchestration-lanes.md](design/fleet-orchestration-lanes.md) |
 | Historical spine cost/drift measurement — analysis only | [dev-spine-cost-and-drift.md](design/dev-spine-cost-and-drift.md) |
