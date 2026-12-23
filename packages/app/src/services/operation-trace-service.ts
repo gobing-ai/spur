@@ -450,11 +450,10 @@ class OperationReader {
     private async causeOfAction(action: OperationActionRow, runId: string): Promise<string | null> {
         const result = parseResult(action.result_json);
         const member = this.membersOf(result.messageId, runId)[0];
-        const memberCause = member === undefined ? null : await this.causeOfRun(member.run_id);
-        if (memberCause !== null) return memberCause;
+        if (member !== undefined) return this.causeOfRun(member.run_id);
         const own = [result.stderrTail, result.error].find((text) => text && !isGenericContractText(text));
         if (own) return boundAndRedactCause(own, this.deps.secrets ?? []);
-        return member === undefined ? this.recordedStderr(runId) : null;
+        return this.recordedStderr(runId);
     }
 
     /** Cause of a failed run: its last failed action (an earlier one was recovered from), else its record. */
@@ -472,7 +471,8 @@ class OperationReader {
             const lines = text
                 .split('\n')
                 .filter((line) => /^\s*stderr\s*\|/.test(line))
-                .map((line) => line.replace(/^\s*stderr\s*\|/, '').trim());
+                .map((line) => line.replace(/^\s*stderr\s*\|/, '').trim())
+                .filter((line) => !isGenericContractText(line));
             return lines.length === 0 ? null : boundAndRedactCause(lines.join('\n'), this.deps.secrets ?? []);
         } catch {
             return null;

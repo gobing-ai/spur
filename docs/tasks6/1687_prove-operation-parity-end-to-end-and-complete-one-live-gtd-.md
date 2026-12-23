@@ -4,7 +4,7 @@ name: Prove operation parity end to end and complete one live GTD task.run
 status: wip
 template: feature-impl
 created_at: 2026-12-23T00:26:23.397Z
-updated_at: "2026-12-23T01:45:38.484Z"
+updated_at: "2026-12-23T07:38:48.166Z"
 feature_id: G85
 priority: P2
 tags:
@@ -47,6 +47,11 @@ Sizing (feature): E2 D1 L2 C1 R1 = 7, decompose by deliverable boundary.
 - **Which task runs live?** Open: the operator chooses it before Plan step 3. Steps 1 and 2 do not depend on it.
 - **Does an idle or held tick count?** No. Record its reason and leave R4 open.
 
+#### Q&A entry — 2026-12-23T07:38:43.817Z
+
+- **Which task runs live?** The operator approved a live run and delegated task selection on 2026-12-22. Choose the smallest ready, unowned todo task with no unmet dependencies and announce it before dispatch. Steps 1 and 2 do not depend on it.
+- **Does an idle or held tick count?** No. Record its reason and leave R4 open.
+
 ### Design
 
 Contract: `docs/design/spur-op-dispatch.md` §6.5. This task owns the integrated acceptance proof for feature R1–R12.
@@ -55,7 +60,7 @@ Contract: `docs/design/spur-op-dispatch.md` §6.5. This task owns the integrated
 - Evidence: `.spur/run/operation-parity.json` in this repository (gitignored) for feature R1–R11. One row per operation, case and surface: `{ op, case, surface, effect, refusalCode, record }`. Compare with IDs and timestamps removed.
 - Compare the shared meaning, not the transport envelope: exit codes, HTTP statuses and the A2A `OP_INTERNAL` reason are listed as expected envelopes. Do not add an ignore list for any other difference.
 - Live proof for R12: enabled fleet, one real small task and one GTD dispatch. Evidence: message ID, member run ID, verdict and the `opDone` reading before and after completion.
-- The live run spends agent time and changes code, so it needs the operator's go-ahead for the chosen task. No approval has been given yet. A held or idle tick is not a pass; record its reason.
+- The live run spends agent time and changes code. The operator approved one live tick on 2026-12-22 and delegated the eligible task selection, including the local bundle rebuild and server restart. A held or idle tick is not a pass; record its reason.
 - No UI is involved; the Board view belongs to E722.
 - Live preconditions, in order: 1684–1686 are committed on the base branch; the bundle is rebuilt and `spur serve` restarted; the chosen task is `todo`, ready and has no unmet dependency; it is tagged with `spur task update <wbs> --add-tag fleet:auto`; a local coder is idle.
 - If the live run finds a defect in 1684–1686, fix it under the owning task and rerun; do not adjust the comparison.
@@ -65,7 +70,7 @@ Contract: `docs/design/spur-op-dispatch.md` §6.5. This task owns the integrated
 
 1. Make the parity check compare all surfaces and write the artifact. Confirm the file is still listed in `config/test-lanes.json` (`bun scripts/spur-dev.ts test-lanes --check`). Confirm it fails when one surface is deliberately changed, then restore it.
 2. Run it twice and compare the artifacts.
-3. Agree the live task with the operator, meet the live preconditions in Design, and let GTD dispatch it.
+3. Choose the approved eligible task, announce it to the operator, meet the live preconditions in Design, and let GTD dispatch it.
 4. Read back the stored operation, linked runs and verdict; record them in Testing.
 5. Update `docs/design/spur-op-dispatch.md` §6, then run `bun run spur-check`. The feature gate stays with `spur feature check G85 --verify`.
 
@@ -78,14 +83,14 @@ Contract: `docs/design/spur-op-dispatch.md` §6.5. This task owns the integrated
 | `packages/app/src/index.ts` | Export `parseStoredSpurOp` for the parity comparison. |
 | `docs/design/spur-op-dispatch.md` §6.5 | Landing status and the open R4 round-trip limit recorded. |
 
-Limit: R4 (live GTD `task.run`) stays open — the isolated worktree cannot meet its preconditions and the operator chose to record it open.
+Limit: R4 (live GTD `task.run`) stays open — the isolated worktree could not meet its preconditions; the operator subsequently approved the live tick and delegated selection. Live dispatch is still pending.
 
 ### Testing
 
 - `bun test tests/operation-parity.heavy.test.ts` in `apps/server`: 28 pass, 0 fail (includes 1684, 1685, 1686 and 1687 sections).
 - Artifact: `.spur/run/operation-parity.json` written by the parity test (schemaVersion `operation-parity/v1`, one row per `{op, case, surface}` with effect, refusalCode, record).
 - R1–R3: covered by the heavy test — surfaces agree, two consecutive runs compare equal after stripping ids/timestamps, a tampered row fails naming `surface mcp differs from cli in effect`.
-- R4 / AC2 OPEN: the live GTD-dispatched `task.run` was not run. Preconditions (base-branch commits, rebuilt bundle, restarted `spur serve`, operator-approved `todo` task tagged `fleet:auto`, idle coder) cannot be met in the isolated worktree; the operator chose to record R4 open rather than spend agent time now. Re-run after this feature lands and the server restarts.
+- R4 / AC2 OPEN: the live GTD-dispatched `task.run` was not run. Preconditions (base-branch commits, rebuilt bundle, restarted `spur serve`, operator-approved `todo` task tagged `fleet:auto`, idle coder) cannot be met in the isolated worktree; the proof was left open during the isolated worktree run. The operator subsequently approved one live tick and delegated task selection; the live run remains pending until a suitable unowned task is available.
 - R5: `docs/design/spur-op-dispatch.md` §6.1–§6.5 updated with landing status and the open R4 limit.
 
 ### Review

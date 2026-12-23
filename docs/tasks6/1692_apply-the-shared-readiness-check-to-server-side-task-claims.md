@@ -4,7 +4,7 @@ name: Apply the shared readiness check to server-side task claims
 status: done
 template: feature-impl
 created_at: 2026-12-23T00:52:08.896Z
-updated_at: "2026-12-23T06:51:42.076Z"
+updated_at: "2026-12-23T07:38:28.235Z"
 feature_id: G86
 priority: P2
 tags:
@@ -105,14 +105,14 @@ Seen failing first: MCP claimed an unready task (`surface mcp differs from cli i
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
 | R1 | MET | apps/server/src/context.ts:664, apps/server/src/context.ts:675, apps/cli/src/commands/task/shared.ts:177, apps/server/tests/modules/task/transition-gate.test.ts:147 |
-| R2 | MET | apps/server/tests/operation-parity.heavy.test.ts:1013, apps/cli/src/commands/task/claim.ts:122, apps/server/src/modules/mcp/tools-pull-claim.ts:154, packages/app/src/services/task-claim-service.ts:215 |
-| R3 | MET | apps/server/tests/operation-parity.heavy.test.ts:1008, apps/server/src/modules/mcp/tools-pull-claim.ts:166, apps/server/tests/modules/mcp/tools-pull-claim.test.ts:43 |
-| R4 | MET | apps/server/tests/operation-parity.heavy.test.ts:943, apps/server/tests/operation-parity.heavy.test.ts:1021, apps/server/tests/operation-parity.heavy.test.ts:1022, apps/server/tests/operation-parity.heavy.test.ts:760, apps/server/tests/operation-parity.heavy.test.ts:1072 |
+| R2 | MET | apps/cli/src/commands/task/claim.ts:123, apps/server/src/modules/mcp/tools-pull-claim.ts:154, packages/app/src/services/task-claim-service.ts:215, apps/server/tests/operation-parity.heavy.test.ts:1013 |
+| R3 | MET | apps/server/tests/operation-parity.heavy.test.ts:1008, apps/server/src/modules/mcp/tools-pull-claim.ts:166, apps/server/tests/modules/mcp/tools-pull-claim.test.ts:63 |
+| R4 | MET | apps/server/tests/operation-parity.heavy.test.ts:943, apps/server/tests/operation-parity.heavy.test.ts:961, apps/server/tests/operation-parity.heavy.test.ts:1022 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context-launch-workflow.test.ts tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/mcp/tools-pull-claim.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/task/transition-gate.test.ts tests/operation-parity.heavy.test.ts (PASS) |
-| AC2 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context-launch-workflow.test.ts tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/mcp/tools-pull-claim.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/task/transition-gate.test.ts tests/operation-parity.heavy.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

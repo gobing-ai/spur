@@ -152,6 +152,42 @@ describe('1688 — a failed operation names its cause (AC1)', () => {
             const none = kit.service({ inspectRunRecord: () => ({ status: 'missing' }) });
             const again = await none.trace(RUN);
             expect(again.nodes[0]?.steps?.[0]?.cause).toBeNull();
+            const generic = kit.service({
+                inspectRunRecord: () => ({
+                    status: 'record',
+                    markdown: 'stderr| Fleet work-item contract failed',
+                    state: {},
+                }),
+            });
+            expect((await generic.trace(RUN)).nodes[0]?.steps?.[0]?.cause).toBeNull();
+        } finally {
+            await kit.close();
+        }
+    });
+
+    test('a linked member with no cause does not borrow the parent action error', async () => {
+        const kit = await makeKit();
+        try {
+            await seedRun(kit.db, RUN, { operation: OPERATION });
+            await seedRun(kit.db, TURN_RUN, { status: 'failed' });
+            await kit.db.run(
+                `INSERT INTO coordination_runs (spec_id, agent_kind, run_id, generation, status, started_at, message_ids_json)
+                 VALUES ('coder-1', 'a2a', ?, 1, 'exited', '2026-12-22T00:00:00.000Z', ?)`,
+                TURN_RUN,
+                JSON.stringify([MESSAGE_ID]),
+            );
+            await seedAction(kit.db, RUN, {
+                id: 'a-parent',
+                node: 'implement',
+                kind: 'agent.run',
+                status: 'failed',
+                ok: 0,
+                result: { messageId: MESSAGE_ID, error: 'parent transport error' },
+            });
+            const trace = await kit.service().trace(RUN);
+            const step = trace.nodes.find((node) => node.runId === RUN)?.steps?.[0];
+            expect(step?.childRunIds).toContain(TURN_RUN);
+            expect(step?.cause).toBeNull();
         } finally {
             await kit.close();
         }
