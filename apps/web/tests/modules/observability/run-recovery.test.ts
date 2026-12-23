@@ -166,11 +166,12 @@ function renderJourney() {
     );
 }
 
-async function expand(runId: string, key: 'Enter' | 'click' = 'click') {
+async function expand(runId: string) {
     const row = document.querySelector(`[data-run-id="${runId}"]`);
     if (!(row instanceof HTMLElement)) throw new Error(`missing run row ${runId}`);
-    if (key === 'click') fireEvent.click(row);
-    else fireEvent.keyDown(row, { key });
+    // A native button: browsers turn Enter/Space into this click, which happy-dom does not emulate.
+    expect(row.tagName).toBe('BUTTON');
+    fireEvent.click(row);
     await waitFor(() => {
         const guidance = document.querySelector('[data-recovery-guidance]');
         if (guidance === null) throw new Error('recovery guidance did not render');
@@ -585,7 +586,7 @@ describe('task to run evidence journey', () => {
         expect(calls.some((call) => call.url.includes('missing-run'))).toBe(false);
         expect(afterLink.some((path) => path.includes('/progress'))).toBe(false);
 
-        await expand('paused-run', 'Enter');
+        await expand('paused-run');
         const command = document.querySelector('[data-recovery-command="continue"]');
         expect(command?.textContent).toBe('spur workflow continue paused-run --answer-text <input>');
         expect(document.body.textContent).toContain('<input>');
@@ -612,8 +613,26 @@ describe('task to run evidence journey', () => {
         installFetch(ac1Reply());
         renderTrace();
         await waitFor(() => expect(document.querySelector('[data-run-id="paused-run"]')).not.toBeNull());
-        await expand('paused-run', 'click');
+        await expand('paused-run');
         expect(document.querySelector('[data-recovery-command="continue"]')?.textContent).toContain('<input>');
+    });
+
+    test('re-expanding refetches a live run but reuses a finished one', async () => {
+        const calls = installFetch(ac1Reply());
+        renderTrace();
+        await waitFor(() => expect(document.querySelector('[data-run-id="paused-run"]')).not.toBeNull());
+        const reads = (id: string) => calls.filter((call) => call.url.includes(`${id}/progress`)).length;
+        const collapse = (id: string) => fireEvent.click(document.querySelector(`[data-run-id="${id}"]`) as Element);
+        for (const [id, expected] of [
+            ['paused-run', 2],
+            ['failed-run', 1],
+        ] as const) {
+            await expand(id);
+            collapse(id);
+            await expand(id);
+            await waitFor(() => expect(reads(id)).toBe(expected));
+            collapse(id);
+        }
     });
 
     test('a failed run shows trace plus retry only while the task can run', async () => {

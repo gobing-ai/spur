@@ -808,6 +808,8 @@ export default function SystemEventsTab({ onLivenessChange, timeRange, navIntent
         const myId = ++fetchIdRef.current;
         loadMoreAbortRef.current?.abort();
         loadMoreAbortRef.current = null;
+        // The superseded page's `finally` is fenced to its own fetch id, so clear its flag here.
+        setLoadingMore(false);
         const controller = new AbortController();
         setQueryStatus('loading');
         setQueryError(null);

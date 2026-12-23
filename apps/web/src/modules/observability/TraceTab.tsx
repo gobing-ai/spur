@@ -549,6 +549,8 @@ export default function TraceTab({ timeRange, onNavigate, navIntent }: Observabi
         listAbortRef.current?.abort();
         loadMoreAbortRef.current?.abort();
         loadMoreAbortRef.current = null;
+        // The superseded page's `finally` is fenced to its own generation, so clear its flag here.
+        setLoadingMore(false);
         const controller = new AbortController();
         listAbortRef.current = controller;
         setListStatus('loading');
@@ -582,6 +584,8 @@ export default function TraceTab({ timeRange, onNavigate, navIntent }: Observabi
         listAbortRef.current?.abort();
         loadMoreAbortRef.current?.abort();
         loadMoreAbortRef.current = null;
+        // The superseded page's `finally` is fenced to its own generation, so clear its flag here.
+        setLoadingMore(false);
         const controller = new AbortController();
         listAbortRef.current = controller;
         setListStatus('loading');
@@ -671,7 +675,7 @@ export default function TraceTab({ timeRange, onNavigate, navIntent }: Observabi
         }
     }, [nextCursor, hasMore, loadingMore, queryFilters]);
 
-    // Detail is cached per runId for the lifetime of the mounted tab (E72 R3).
+    // Only a finished run's detail is final; a live run or a failed read is fetched again on re-expand.
     const toggleRun = useCallback(
         (runId: string) => {
             if (expandedRunId === runId) {
@@ -679,10 +683,13 @@ export default function TraceTab({ timeRange, onNavigate, navIntent }: Observabi
                 return;
             }
             setExpandedRunId(runId);
-            if (detailCache.has(runId)) return;
+            const cached = detailCache.get(runId);
+            const status = runs.find((run) => run.id === runId)?.status ?? '';
+            const final = ['done', 'failed', 'cancelled'].includes(status);
+            if (cached?.loading || (cached && cached.error === null && final)) return;
 
             const store = (state: RunDetailState) => setDetailCache((prev) => new Map(prev).set(runId, state));
-            store(LOADING_RUN_DETAIL);
+            if (!cached || cached.error !== null) store(LOADING_RUN_DETAIL);
 
             const controller = new AbortController();
             detailAbortMapRef.current.get(runId)?.abort();
@@ -692,7 +699,7 @@ export default function TraceTab({ timeRange, onNavigate, navIntent }: Observabi
                 if (detailAbortMapRef.current.get(runId) === controller) detailAbortMapRef.current.delete(runId);
             });
         },
-        [expandedRunId, detailCache],
+        [expandedRunId, detailCache, runs],
     );
 
     // Workflow options come from the names already loaded, plus the active
@@ -938,7 +945,7 @@ export function RunDetailBody({
     );
 }
 
-/** Row activator. Enter and Space toggle once; a following click is ignored. */
+/** Row activator. A native button: Enter and Space arrive as clicks. */
 function RunExpandButton({
     expanded,
     runId,
@@ -950,7 +957,6 @@ function RunExpandButton({
     onToggle: (runId: string) => void;
     children: ReactNode;
 }) {
-    const keyed = useRef(false);
     return (
         <button
             type="button"
@@ -958,19 +964,7 @@ function RunExpandButton({
             data-run-id={runId}
             data-run-row
             className="w-full text-left flex items-center gap-2 flex-wrap cursor-pointer"
-            onKeyDown={(event) => {
-                if (event.key !== 'Enter' && event.key !== ' ') return;
-                event.preventDefault();
-                keyed.current = true;
-                onToggle(runId);
-            }}
-            onClick={() => {
-                if (keyed.current) {
-                    keyed.current = false;
-                    return;
-                }
-                onToggle(runId);
-            }}
+            onClick={() => onToggle(runId)}
         >
             {children}
         </button>
