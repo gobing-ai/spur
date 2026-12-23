@@ -23,8 +23,9 @@ receipt policy.
 
 - Six heavy files build the Board with `buildBoardToTemp` (five production-shaped, one with
   `testAdapterDir`). Every build holds the cross-process `BUILD_LOCK`
-  (`apps/web/tests/test-helpers/board-build.ts:108-120`) because `astro build` shares the workspace
-  `.astro` cache, so builds serialize and cap any concurrency gain.
+  (`apps/web/tests/test-helpers/board-build.ts`) because `astro build` shares the workspace
+  `.astro` cache. The lock lives in the checkout's `.spur/run/`, so launchers using different
+  temporary directories still serialize builds of the same checkout.
 - Browser proofs are isolatable: CDP launches with `--remote-debugging-port=0` and a per-launch
   `--user-data-dir` (`apps/web/tests/test-helpers/cdp.ts:102-103`); fixture servers bind `port: 0`.
 - `board-base-path.heavy.test.ts:90` writes into its build directory, so a shared build must not be

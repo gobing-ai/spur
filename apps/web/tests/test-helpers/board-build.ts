@@ -7,7 +7,7 @@
 import { cpSync, existsSync, linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { cp, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { getEnvVar } from '@gobing-ai/spur-config';
 
@@ -55,7 +55,8 @@ export interface BoardBuildOptions {
  * test-adapter injection window below is workspace-wide too, so every build of this root holds the
  * lock.
  */
-export const BUILD_LOCK = join(tmpdir(), 'spur-board-0988-build.lock');
+// Different test launchers may choose different TMPDIRs while sharing this checkout.
+export const BUILD_LOCK = join(WEB_ROOT, '../../.spur/run/spur-board-0988-build.lock');
 const BUILD_LOCK_WAIT_MS = 600_000;
 
 /**
@@ -82,6 +83,7 @@ function lockOwnerAlive(pid: number): boolean {
 }
 
 export async function acquireBuildLock(): Promise<void> {
+    mkdirSync(dirname(BUILD_LOCK), { recursive: true });
     const deadline = Date.now() + BUILD_LOCK_WAIT_MS;
     for (;;) {
         try {

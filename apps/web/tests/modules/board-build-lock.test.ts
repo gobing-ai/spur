@@ -31,6 +31,25 @@ const HELPER = fileURLToPath(new URL('../test-helpers/board-build.ts', import.me
 const WORKERS = 4;
 const ROUNDS = 200;
 
+test('board build lock is shared by launchers with different temporary roots', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'spur-board-lock-root-'));
+    try {
+        const { BUILD_LOCK } = await import(HELPER);
+        const child = Bun.spawnSync(
+            ['bun', '-e', `import { BUILD_LOCK } from ${JSON.stringify(HELPER)}; console.log(BUILD_LOCK)`],
+            {
+                env: { ...getEnvVars(), TMPDIR: dir },
+                stdout: 'pipe',
+                stderr: 'pipe',
+            },
+        );
+        expect(child.exitCode).toBe(0);
+        expect(child.stdout.toString().trim()).toBe(BUILD_LOCK);
+    } finally {
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
 /** Workers contend for the lock; the reader samples it and counts files published without a pid. */
 const CHILD = `
 import { readFileSync, writeFileSync } from 'node:fs';
