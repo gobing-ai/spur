@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G85"
 name: "One operation core behind CLI, REST, MCP, A2A and GTD"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-23T00:18:10.940Z"
-updated_at: "2026-12-23T01:11:41.018Z"
+updated_at: "2026-12-23T17:45:33.583Z"
 ---
 
 # G85: One operation core behind CLI, REST, MCP, A2A and GTD
@@ -159,4 +159,6 @@ Feature: One operation core behind CLI, REST, MCP, A2A and GTD
 ## History
 
 - 2026-12-23T01:11:41.018Z backlog → active (system)
+- 2026-12-23T17:45:32.054Z active → verifying (system)
+- 2026-12-23T17:45:33.583Z verifying → done (system)
 
