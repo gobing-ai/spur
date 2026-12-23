@@ -353,7 +353,9 @@ export async function operationalWorkflowSummary(
                 COALESCE(
                     NULLIF(r.external_key, ''),
                     (SELECT 'task:' || l.wbs FROM task_run_links l
-                     WHERE l.run_id = r.id ORDER BY l.created_at DESC LIMIT 1)
+                     WHERE l.run_id = r.id ORDER BY l.created_at DESC LIMIT 1),
+                    CASE WHEN json_valid(r.metadata_json)
+                         THEN 'feature:' || NULLIF(json_extract(r.metadata_json, '$.featureId'), '') END
                 ) AS related_to
          FROM runs r
          WHERE ${STARTED_MS_SQL} >= ?

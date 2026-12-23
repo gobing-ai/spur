@@ -223,6 +223,27 @@ describe('runFeatureVerification — receipt lifecycle (task 1176 R2)', () => {
         expect(finalized).toEqual([{ runId: 'run-owned', status: 'failed' }]);
     });
 
+    // Failure modes: the feature is dropped by the identity stamp, or lands in external_key and
+    // gets adopted as the lifecycle's own `feature:<id>` run.
+    test("the pass's own run row records its feature in metadata, not as an external key", async () => {
+        const h = harness({ runId: '' });
+        await runFeatureVerification(h.input);
+        const db = await openInlineRunProjectDb(h.workdir);
+        try {
+            const rows = await db.adapter.queryAll<{ external_key: string | null; metadata_json: string }>(
+                'SELECT external_key, metadata_json FROM runs',
+            );
+            expect(rows).toHaveLength(1);
+            expect(rows[0]?.external_key).toBeNull();
+            expect(JSON.parse(rows[0]?.metadata_json ?? '{}')).toMatchObject({
+                featureId: 'H99',
+                definitionDigest: 'sha256:definition',
+            });
+        } finally {
+            db.close();
+        }
+    });
+
     test('an explicit command override is recorded as the effective command', async () => {
         const h = harness({ cmdOverride: 'bun run lint' });
         await runFeatureVerification(h.input);

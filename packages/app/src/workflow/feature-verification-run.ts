@@ -203,9 +203,10 @@ async function defaultRegisterArtifact(
  * The production run-row seam (1246 R2): the pass's own row goes through the same engine
  * persistence adapter and identity stamp every other run uses, so `workflow trace`/`list` and the
  * receipt's run-row integrity check see an ordinary `feature-lifecycle` row. No external key — the
- * lifecycle's own `feature:<id>` run is a different row and must never be adopted here.
+ * lifecycle's own `feature:<id>` run is a different row and must never be adopted here; the feature
+ * is recorded in the row's metadata instead.
  */
-function defaultPassRun(workdir: string): FeatureVerificationPassRun {
+function defaultPassRun(workdir: string, featureId: string): FeatureVerificationPassRun {
     return {
         open: async (selected) => {
             const runId = createId('run');
@@ -227,7 +228,7 @@ function defaultPassRun(workdir: string): FeatureVerificationPassRun {
                     status: 'running',
                     started_at: new Date().toISOString(),
                     completed_at: null,
-                    metadata_json: '{}',
+                    metadata_json: JSON.stringify({ featureId }),
                 });
             } finally {
                 db.close();
@@ -285,7 +286,7 @@ export async function runFeatureVerification(
         }
     }
 
-    const passRun = input.passRun ?? defaultPassRun(input.workdir);
+    const passRun = input.passRun ?? defaultPassRun(input.workdir, input.featureId);
     const runId = await passRun.open(selected);
     const owned = { ...input, runId };
     try {

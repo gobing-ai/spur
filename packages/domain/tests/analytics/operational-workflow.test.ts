@@ -162,6 +162,27 @@ describe('operationalWorkflowSummary (1668 R1/R2/R3/R4)', () => {
         }
     });
 
+    // Failure modes: malformed metadata fails the whole query, an empty id yields "feature:".
+    test('reads the feature a verification pass recorded in run metadata', async () => {
+        const db = await setupDb();
+        try {
+            const seeds: Array<[string, string, string | null]> = [
+                ['verified', '{"featureId":"J95"}', 'feature:J95'],
+                ['empty', '{"featureId":""}', null],
+                ['bad', '{oops', null],
+            ];
+            for (const [id, metadataJson] of seeds) {
+                await seedRun(db, { id, status: 'done', startedAt: at(10), metadataJson });
+            }
+            const { recentRuns } = await operationalWorkflowSummary(db, { since: T0, until: T5 });
+            expect(Object.fromEntries(recentRuns.map((run) => [run.id, run.relatedTo]))).toEqual(
+                Object.fromEntries(seeds.map(([id, , expected]) => [id, expected])),
+            );
+        } finally {
+            await db.close();
+        }
+    });
+
     // Fleet members run under a generated `spur-member-<runId>` name, one name per run.
     test('counts one-off member workflows as one "spur-member" workflow', async () => {
         const db = await setupDb();
