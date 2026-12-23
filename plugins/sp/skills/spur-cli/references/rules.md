@@ -170,8 +170,10 @@ spur rule trace <run-id> --json                          # per-run detail
 ```
 
 Repo presets: `recommended-pre-check` (inner loop), `recommended-post-check` (final, adds coverage),
-`strict-check` (hardened boundaries), `rg-migration` (ripgrep-dialect guard). Rationale for the
-ordering and how to compose a new preset: [rules/fine-tuning.md](rules/fine-tuning.md).
+`strict-check` (hardened boundaries), `rg-migration` (ripgrep-dialect guard), and
+`change-set-secrets` (captured-evidence screen behind `/sp:dev-gitmsg` and `/sp:dev-changelog`;
+never a standing gate). Rationale for the ordering and how to compose a new preset:
+[rules/fine-tuning.md](rules/fine-tuning.md).
 
 ## Behavior
 

@@ -1,9 +1,9 @@
 ---
 kind: design
 title: Change-set secret scan
-status: proposed
+status: implemented
 created_at: 2026-12-22
-updated_at: 2026-12-22
+updated_at: 2026-12-23
 related: [C5, C6, "1671", "1677", docs/plans/2026-12-22-change-set-secret-rule-brainstorm.md]
 tags: [contract, rules, security, plugin]
 ---
@@ -12,7 +12,7 @@ tags: [contract, rules, security, plugin]
 
 ## 1. Issue and scope
 
-**Status:** proposed (feature C5); nothing here is implemented yet.
+**Status:** implemented (feature C5; the Spur-side change-set rule, preset and gather blocks in §3.1–3.5 shipped by task 1693; engine reporting §3.6–3.7 is tracked separately by tasks 1694–1695).
 
 - `/sp:dev-gitmsg` detects secrets with a `SECRET_RE` shell pattern, and `/sp:dev-changelog` copies it
   by hand. Secret policy therefore lives outside the rule engine that owns it elsewhere.
@@ -66,8 +66,8 @@ The block writes everything it may later print into `$tmp/scan`:
 | File | Records |
 |---|---|
 | `part-NNN` | `<path><TAB><text>` for each added or removed line and each non-empty hunk-header context |
-| `names` | one changed path per line, from the captured trees |
-| `subjects` | the 12 recent subjects, in print order |
+| `names/part-NNN` | one changed path per line, from the captured trees, rotated on record boundaries |
+| `subjects/part-NNN` | the 12 recent subjects, in print order, rotated on record boundaries |
 
 - The leading `+`/`-` is removed. With it, a removed token at column 0 follows a `-` and escapes the
   boundary class, which is a miss today.
@@ -76,9 +76,10 @@ The block writes everything it may later print into `$tmp/scan`:
 - File headers are recognised only before a file's first hunk. An added line that itself starts with
   `++ ` otherwise looks like a header and becomes the reported path. The old path is used for a
   deleted file.
-- Parts rotate on record boundaries before 1,000,000 bytes, counted under `LC_ALL=C`. A single record
-  over 1,900,000 bytes stops the gather. Both sit below the engine cap, so the scan is complete on
-  engine 0.9.7 and later.
+- Every scan input — diff records, changed names and recent subjects — rotates into parts on record
+  boundaries before 1,000,000 bytes, counted under `LC_ALL=C`; subject parts carry a starts map so
+  findings map back to subject lines. A single record over 1,900,000 bytes stops the gather. Both sit
+  below the engine cap, so the scan is complete on engine 0.9.7 and later.
 
 ### 3.3 Run and verdict
 
@@ -94,7 +95,7 @@ through to the bundled copy.
 | Result | gitmsg | changelog |
 |---|---|---|
 | exit 0 | continue | continue |
-| non-zero, every finding has a numeric `line` and no `kind: error` | hit in `part-*` or `names`: `STOP`; hits only in `subjects`: drop those lines and continue | replace those subjects with `[redacted sensitive subject]` |
+| non-zero, every finding has a numeric `line` and no `kind: error` | hit in `part-*` or `names/part-*`: `STOP`; hits only in `subjects/part-*`: drop those lines and continue | replace those subjects with `[redacted sensitive subject]` |
 | anything else: `spur` or `jq` missing, preset missing, evaluator error, invalid JSON, no findings | `STOP secret scan gave no verdict` | same, non-zero exit |
 
 A run resolving zero rules already exits 1, so exit 0 is sufficient for clean. `jq` is used only on
@@ -103,7 +104,7 @@ the non-zero path, to read `filePath` and `line`; when absent, the result is a s
 ### 3.4 Reporting
 
 A hit selects a record by file and line; only the text before the first tab is printed, at most five
-unique paths, each followed by `: [redacted]`. A path listed among the `names` hits is withheld.
+unique paths, each followed by `: [redacted]`. A path listed among the `names/part-*` hits is withheld.
 Matched text, the report JSON and the engine's stderr are never printed.
 
 ### 3.5 Changelog

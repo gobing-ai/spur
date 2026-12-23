@@ -68,7 +68,7 @@
     ├── [cancelled] **C2**: Lockstep dependency catalog integrity ([C2_lockstep-dependency-catalog-integrity.md](./C2_lockstep-dependency-catalog-integrity.md))
     ├── [done] **C3**: Coverage artifact provenance and completion integrity ([C3_coverage-artifact-provenance-and-completion-integrity.md](./C3_coverage-artifact-provenance-and-completion-integrity.md))
     ├── [done] **C4**: Rule engine native evaluators and catalog cleanup ([C4_rule-engine-native-evaluators-and-catalog-cleanup.md](./C4_rule-engine-native-evaluators-and-catalog-cleanup.md))
-    ├── [backlog] **C5**: Change-set secret rule and fail-closed oversized scans ([C5_change-set-secret-rule-and-fail-closed-oversized-scans.md](./C5_change-set-secret-rule-and-fail-closed-oversized-scans.md))
+    ├── [active] **C5**: Change-set secret rule and fail-closed oversized scans ([C5_change-set-secret-rule-and-fail-closed-oversized-scans.md](./C5_change-set-secret-rule-and-fail-closed-oversized-scans.md))
     └── [backlog] **C6**: Calibrate change-set secret patterns for uppercase credential keys ([C6_calibrate-change-set-secret-patterns-for-uppercase-credential-keys.md](./C6_calibrate-change-set-secret-patterns-for-uppercase-credential-keys.md))
 [done] **D**: Workflows ([D_workflows.md](./D_workflows.md))
     ├── [done] **D1**: workflow run observability — enriched step lines, FSM transitions, async follow ([D1_workflow-run-observability-enriched-step-lines-fsm-transitions-async-follow.md](./D1_workflow-run-observability-enriched-step-lines-fsm-transitions-async-follow.md))

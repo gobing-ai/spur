@@ -13,6 +13,7 @@ local `.spur/rules` (symlinked here in this repo) → global (`SPUR_GLOBAL_RULES
 | `strict` | `strict/` | Strict runtime and HTTP boundaries (included in `recommended-pre-check`; also runnable via `strict-check`) |
 | `boundary` | `boundary/` | Architectural boundaries (DAO, config-loading, env-var hygiene, planning-folder, plugin-standalone, runtime-path, script-placement, test-subpath, transition-shims) |
 | `structure` | `structure/` | File layout, protected files, no focused/skipped tests |
+| `security` | `security/` | Change-set evidence screening (`change-set-secrets`): provider tokens, private keys, assigned credentials. Dedicated preset only; never in a standing gate |
 | `quality` | `quality/` | Post-test gates (coverage) |
 | `surface` | `surface/` | CLI surface consistency (registerXxxCommand wiring, --json serialization) |
 | `migration` | `migration/` | Transitional helpers for the regex → `rg` evaluator move (`rg-dialect`) |
@@ -27,6 +28,12 @@ local `.spur/rules` (symlinked here in this repo) → global (`SPUR_GLOBAL_RULES
 | `recommended-post-check` | After tests | `quality` |
 | `strict-check` | Opt-in single-category cherry-pick (strict only) | `strict` |
 | `rg-migration` | On-demand during the regex → `rg` evaluator migration | `migration` |
+| `change-set-secrets` | On-demand evidence screen inside the gitmsg/changelog gather blocks (never a standing gate) | `security/change-set-secrets` |
+
+The `change-set-secrets` preset is deliberately excluded from every standing preset. The
+`/sp:dev-gitmsg` and `/sp:dev-changelog` gather blocks run it inside a private temporary scan
+directory to screen captured diff records and commit subjects; it is evidence screening, not a
+quality gate. See `docs/design/change-set-secret-scan.md`.
 
 ## Relationship to ts-libs
 

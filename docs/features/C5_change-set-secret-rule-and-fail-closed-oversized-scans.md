@@ -2,11 +2,11 @@
 schema_version: 1
 id: "C5"
 name: "Change-set secret rule and fail-closed oversized scans"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-23T05:59:59.221Z"
-updated_at: "2026-12-23T06:00:30.136Z"
+updated_at: "2026-12-23T08:08:37.040Z"
 ---
 
 # C5: Change-set secret rule and fail-closed oversized scans
@@ -127,9 +127,12 @@ Feature: Change-set secret rule and fail-closed oversized scans
 | --- | ---- | ------ |
 | 1694 | Report oversized files from ts-rule-engine content scans | todo |
 | 1695 | Adopt the reporting rule engine and exclude oversized generated files | todo |
-| 1693 | Move gitmsg and changelog secret patterns into a change-set rule preset | todo |
+| 1693 | Move gitmsg and changelog secret patterns into a change-set rule preset | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-23T08:08:37.040Z backlog → active (system)
+

@@ -31,13 +31,17 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
 Follow the inline procedure in [dev-operations.md](../skills/spur-dev/references/dev-operations.md#9-gitmsg) (gitmsg).
 
 One gather call freezes the scoped Git tree, including non-ignored untracked content under `--all`,
-and emits bounded secret-checked evidence and a capture identity. Before committing, revalidate
-that identity and stop on drift or staged changes outside the explicit scope. Stage only bytes from
+screens every record it may print through the dedicated `change-set-secrets` rule preset inside its
+private temporary directory, and emits bounded evidence and a capture identity only after a clean
+verdict (a hit or any result without a verdict withholds context, subjects, stat and diff). Before
+committing, revalidate that identity and stop on drift or staged changes outside the explicit scope.
+Stage only bytes from
 the captured Git tree and retain any unrelated working changes. Neither `--commit` nor `--squash` → messages only. `--commit` → one
 commit per concern, split automatically, so the operator is never asked to re-stage and re-run.
 `--squash` → one commit for everything. An empty index widens to the whole tree only on a
 message-only run, and says so; a committing run stops there and prints the exact `--all` re-run line
 instead of guessing.
 No quality gate (`spur self exec autofix|check|lint`, typecheck, tests) runs unless `--check <cmd>`
-names one — then it runs once, before any commit, and a failure commits nothing. For gate → auto-fix
+names one — then it runs once, before any commit, and a failure commits nothing. The
+`change-set-secrets` preset screens captured evidence and is not a quality gate. For gate → auto-fix
 before committing, run `/sp:dev-fixall` then `/sp:dev-gitmsg --commit`.
