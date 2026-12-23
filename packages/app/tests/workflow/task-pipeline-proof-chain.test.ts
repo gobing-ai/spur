@@ -1048,6 +1048,13 @@ describe('review answer contract — producer vocabulary (1254)', () => {
         expect(input.length).toBeLessThanOrEqual(1000);
     });
 
+    test('the typed certificate distinguishes named tests from command evidence', () => {
+        const input = reviewInput();
+        expect(input).toContain('`test` cites `test:`');
+        expect(input).toContain('`command` cites `gate:`/`command:`');
+        expect(input).toContain('`static-ref` cites repo-root `path:line`');
+    });
+
     test('the prompt separates AC identity from feature credit (R3)', () => {
         const input = reviewInput();
         // Keyed on the task's own identities; a linked scenario covers its task; task-local is legal.

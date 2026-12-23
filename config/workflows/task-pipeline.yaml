@@ -733,12 +733,12 @@ states:
                     `| Req | Status | Evidence |` (one row per requirement; MET | PARTIAL | UNMET) and
                     `| AC | Status | Evidence Type | Evidence |` (one row per AC; MET | PARTIAL | UNMET | N/A; types: test|command|static-ref|manual-review|llm-judge|n/a).
                     End with one `Verdict: PASS|PARTIAL|FAIL`.
-                    MET ACs need test or command unless task-tagged exempt; cite actual manifest refs.
+                    MET ACs need test or command unless task-tagged exempt.
                     AC rows use the task's identities or a declared `AC-N` alias; a linked scenario covers its task; a task-local criterion needs no feature credit.
                     Typed cert to `.spur/run/${vars.__runId}-review-cert.json`:
                     {schemaVersion:1,wbs,runId,requirements,acceptanceCriteria}, rows {id,status,evidenceType,evidenceRefs};
-                    MET rows cite `.spur/run/${vars.__runId}-review-evidence.json` refs (test:/gate:)
-                    or repo-root `path:line` (static-ref). Markdown cert: `.spur/run/${vars.__runId}-review-cert.md`.
+                    MET rows: `test` cites `test:`, `command` cites `gate:`/`command:` from
+                    `.spur/run/${vars.__runId}-review-evidence.json`; `static-ref` cites repo-root `path:line`. Markdown cert: `.spur/run/${vars.__runId}-review-cert.md`.
                 # The captured review answer is the run's certification input (and the
                 # `task verdict` input below): expectFile fails the step when no answer landed.
                 answerFile: .spur/run/${vars.__runId}-review-answer.txt
