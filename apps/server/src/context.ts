@@ -31,6 +31,7 @@ import {
     FeatureCheckService,
     FeatureService as FeatureServiceImpl,
     FleetService as FleetServiceImpl,
+    GuardDeniedError,
     type GuardedFeatureTransitionInput,
     type GuardedTransitionResult,
     hitlConfirmDefault,
@@ -46,6 +47,7 @@ import {
     RuleService as RuleServiceImpl,
     RunStoreService as RunStoreServiceImpl,
     reconcileExistingLifecycleRow,
+    resolveAgentRoles,
     resolveOperationContext,
     SupervisorService as SupervisorServiceImpl,
     type SystemEventProjectContext,
@@ -56,7 +58,9 @@ import {
     TaskService as TaskServiceImpl,
     type TaskTransitionOperationInput,
     TokenLedgerService as TokenLedgerServiceImpl,
+    type TransitionCheckGate,
     transitionFeatureOperation,
+    transitionTaskGuarded,
     transitionTaskOperation,
     WorkflowAppService as WorkflowAppServiceImpl,
     type WriteResult,
@@ -210,6 +214,12 @@ export interface ServerContext {
      * transition then relies on the verdict gate alone.
      */
     checkService(): TaskCheckService | undefined;
+
+    /**
+     * The one server claim service (1656 R4, 1692). A claim moves `todo → wip` through the same
+     * `wip` check the CLI applies, and is refused when that check cannot be built.
+     */
+    claimService(): TaskClaimService;
 
     /**
      * One guarded task-status transition (task 0966 R3) — the server-side peer of
@@ -436,21 +446,6 @@ class NotConfiguredError extends Error {
 }
 
 /**
- * 1656 R4: the project-local TaskClaimService over a ServerContext (shared by the guarded
- * transition and the MCP task tools).
- */
-function claimServiceForContext(
-    ctx: { getDb: () => Promise<DbAdapter>; taskService: () => TaskService; cwd: string },
-    _fs?: unknown,
-): TaskClaimService {
-    return createTaskClaimService({
-        getDb: () => ctx.getDb(),
-        projectPath: ctx.cwd,
-        tasks: ctx.taskService(),
-    });
-}
-
-/**
  * Build a server-side context from an ApplicationRuntime (design §2.3).
  *
  * Services are lazy-initialized on first accessor call and cached per
@@ -505,6 +500,14 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
     let closeDbPromise: Promise<void> | undefined;
     let taskSvc: TaskService | undefined;
     let checkSvc: TaskCheckService | undefined;
+    /** The structural check with this project's severity overrides, for a transition or a claim. */
+    const checkGateFor = (service: TaskCheckService | undefined): TransitionCheckGate | undefined =>
+        service === undefined
+            ? undefined
+            : {
+                  service,
+                  ...(folders.severityOverrides !== undefined ? { severityOverrides: folders.severityOverrides } : {}),
+              };
     let featureCheckSvc: FeatureCheckService | undefined;
     let featureSvc: FeatureService | undefined;
     let historyBoardSvc: HistoryBoardService | undefined;
@@ -658,13 +661,35 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
             return checkSvc;
         },
 
+        claimService(): TaskClaimService {
+            const tasks = this.taskService();
+            return createTaskClaimService({
+                getDb: () => this.getDb(),
+                projectPath: this.cwd,
+                tasks,
+                // No claim guard here: the claim already holds the per-task lock that guard takes.
+                transition: async (wbs, toStatus, actor) => {
+                    const checkGate = checkGateFor(this.checkService());
+                    if (checkGate === undefined) {
+                        throw new GuardDeniedError(
+                            `task ${wbs} cannot be claimed: this server has no section matrix, so the ${toStatus} check cannot run`,
+                        );
+                    }
+                    await transitionTaskGuarded(
+                        { tasks, fs, runDir: this.runDir, checkGate },
+                        { wbs, toStatus, actor },
+                    );
+                },
+            });
+        },
+
         async transitionTask(
             input: TaskTransitionOperationInput,
             operation?: OperationContext,
         ): Promise<GuardedTransitionResult> {
-            const check = this.checkService();
             // 1656 R4: claim fencing — a live claim held by another caller refuses the transition.
-            const claims = claimServiceForContext(this, fs);
+            const claims = this.claimService();
+            const checkGate = checkGateFor(this.checkService());
             // G85 1686: REST and MCP mint one operation context per call; the one handler owns
             // the claim, structural and verdict policy around transitionTaskGuarded.
             const context =
@@ -681,16 +706,7 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
                 runDir: this.runDir,
                 claimGuard: (guardWbs, attemptToken, requester) =>
                     claims.assertWritable(guardWbs, attemptToken, requester),
-                ...(check !== undefined
-                    ? {
-                          checkGate: {
-                              service: check,
-                              ...(folders.severityOverrides !== undefined
-                                  ? { severityOverrides: folders.severityOverrides }
-                                  : {}),
-                          },
-                      }
-                    : {}),
+                ...(checkGate !== undefined ? { checkGate } : {}),
             });
         },
 
@@ -931,10 +947,17 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
             // No-op output sink: server jobs run headless. The CLI surfaces
             // human output, but the server jobs/API never should — a stray
             // stdout write would corrupt SSE/SSE-adjacent response framing.
+            const agentConfig = options.spurConfig?.agent;
             agentSvc ??= new AgentServiceImpl({
                 cwd,
                 env: options.env ?? {},
                 output: NOOP_OUTPUT,
+                // Same roster, default and roles as the CLI (apps/cli/src/context.ts): without them a
+                // Board run skips `agent.default` and takes the first agent installed on the machine.
+                ...(agentConfig ? { agentConfig } : {}),
+                roles: resolveAgentRoles(agentConfig),
+                rolesSource: agentConfig?.roles === undefined ? 'fallback' : 'config',
+                reloadAgentConfig: () => this.reloadAgentConfig(),
                 events: bridgeEventBus(eventsBus),
                 processRegistry: this.processRegistry(),
                 getDb: this.getDb.bind(this),

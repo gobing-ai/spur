@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Apply the shared readiness check to server-side task claims
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-23T00:52:08.896Z
-updated_at: "2026-12-23T04:45:59.440Z"
+updated_at: "2026-12-23T06:51:42.076Z"
 feature_id: G86
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 estimate_hours: 3
 
 dependencies: ["1686", "1691"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1692. Apply the shared readiness check to server-side task claims
@@ -41,15 +43,15 @@ Depends on 1686, and on 1691, whose parity rows it extends. The open live GTD ru
 
 ### Requirements
 
-- [ ] R1. Every claim service that can claim a task applies the same `wip` check for `todo → wip`, on the CLI and the server. If the check cannot be built, the claim is refused.
-- [ ] R2. A refused claim returns `GUARD_DENIED` in the CLI's JSON error and the MCP error, leaves the task `todo` and leaves no pending or active claim.
-- [ ] R3. A ready task can still be claimed on both surfaces. Heartbeat, release and expiry do not change.
-- [ ] R4. The parity artifact includes `feature.transition` through CLI, REST and MCP, and task claims through CLI and MCP. Any difference fails the check.
+- [x] R1. Every claim service that can claim a task applies the same `wip` check for `todo → wip`, on the CLI and the server. If the check cannot be built, the claim is refused.
+- [x] R2. A refused claim returns `GUARD_DENIED` in the CLI's JSON error and the MCP error, leaves the task `todo` and leaves no pending or active claim.
+- [x] R3. A ready task can still be claimed on both surfaces. Heartbeat, release and expiry do not change.
+- [x] R4. The parity artifact includes `feature.transition` through CLI, REST and MCP, and task claims through CLI and MCP. Any difference fails the check.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — A task claim applies the same readiness check on every surface (req: R2)
-- [ ] AC2 — The parity check covers the migrated operations (req: R4)
+- [x] AC1 — A task claim applies the same readiness check on every surface (req: R2)
+- [x] AC2 — The parity check covers the migrated operations (req: R4)
 
 ### Q&A
 
@@ -78,18 +80,58 @@ Contract: `docs/design/spur-op-dispatch.md` §6.7.
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| Req | Site | Change |
+| --- | --- | --- |
+| R1 | `apps/server/src/context.ts:664` | One server claim service whose `todo → wip` move runs `transitionTaskGuarded`, without a claim guard |
+| R1 | `apps/server/src/context.ts:675` | No section matrix means no check, so the claim is refused; it never falls back to `updateStatus` |
+| R1 | `apps/server/src/context.ts:504` | One builder for the check gate, shared by the claim and `transitionTask` |
+| R2, R3 | `apps/server/src/modules/mcp/tools-pull-claim.ts:154` | `sp_task_claim`, heartbeat and release use the context service; only `GuardDeniedError` gains a code |
+| R3 | `apps/server/src/modules/mcp/tools-task.ts:240` | `sp_task_update` checks claims through the same service; still skipped for a context without a database |
+| R2 | `apps/cli/src/commands/task/claim.ts:122` | `spur task claim` reports `GUARD_DENIED` in its JSON error envelope and exits 1 |
+| R4 | `apps/server/tests/operation-parity.heavy.test.ts:943` | Parity rows for a ready and an unready claim over CLI and MCP, with task status and claim state |
+| R4 | `apps/server/tests/operation-parity.heavy.test.ts:1013` | Pins the expected values, so agreement on a wrong result also fails |
+| R4 | `apps/server/tests/helpers/operation-surfaces.ts:159` | Seed option for an unready task; the harness matrix now has `gate: true` on `wip`, like the shipped one |
+| R1 | `apps/server/tests/modules/task/transition-gate.test.ts:147` | A claim on a server without a matrix is refused and leaves no claim |
+| R3 | `apps/server/tests/modules/mcp/tools-pull-claim.test.ts:43` | The fake context gains a claim service; its assertions are unchanged |
+
+Seen failing first: MCP claimed an unready task (`surface mcp differs from cli in effect`), and the CLI refused it without a code.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | apps/server/src/context.ts:664, apps/server/src/context.ts:675, apps/cli/src/commands/task/shared.ts:177, apps/server/tests/modules/task/transition-gate.test.ts:147 |
+| R2 | MET | apps/server/tests/operation-parity.heavy.test.ts:1013, apps/cli/src/commands/task/claim.ts:122, apps/server/src/modules/mcp/tools-pull-claim.ts:154, packages/app/src/services/task-claim-service.ts:215 |
+| R3 | MET | apps/server/tests/operation-parity.heavy.test.ts:1008, apps/server/src/modules/mcp/tools-pull-claim.ts:166, apps/server/tests/modules/mcp/tools-pull-claim.test.ts:43 |
+| R4 | MET | apps/server/tests/operation-parity.heavy.test.ts:943, apps/server/tests/operation-parity.heavy.test.ts:1021, apps/server/tests/operation-parity.heavy.test.ts:1022, apps/server/tests/operation-parity.heavy.test.ts:760, apps/server/tests/operation-parity.heavy.test.ts:1072 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context-launch-workflow.test.ts tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/mcp/tools-pull-claim.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/task/transition-gate.test.ts tests/operation-parity.heavy.test.ts (PASS) |
+| AC2 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context-launch-workflow.test.ts tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/mcp/tools-pull-claim.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/task/transition-gate.test.ts tests/operation-parity.heavy.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 - Feature: G86
 
 ### History
+
+- 2026-12-23T06:50:06.618Z todo → wip (system)
+- 2026-12-23T06:51:40.352Z wip → testing (system)
+- 2026-12-23T06:51:41.917Z testing → done (system)
+

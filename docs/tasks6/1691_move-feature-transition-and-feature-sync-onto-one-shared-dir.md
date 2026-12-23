@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Move feature.transition and feature sync onto one shared direct handler
-status: wip
+status: done
 template: feature-impl
 created_at: 2026-12-23T00:52:08.894Z
-updated_at: "2026-12-23T06:23:03.608Z"
+updated_at: "2026-12-23T06:45:49.365Z"
 feature_id: G86
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 6
 
 dependencies: ["1686"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1691. Move feature.transition and feature sync onto one shared direct handler
@@ -43,20 +45,20 @@ Depends on G85 task 1686. The parity check from 1687 has landed; its open live G
 
 ### Requirements
 
-- [ ] R1. One `feature.transition` handler in `packages/app` owns the policy, and a catalog row exposes it to `cli`, `rest` and `mcp` only. Transports pass input and context.
-- [ ] R2. An undeclared edge, a failed check or an unresolved graph is refused with `GUARD_DENIED` on all three surfaces, and the feature file is unchanged. The CLI keeps exit code 1.
-- [ ] R3. `done` needs a current verification receipt on every path, including sync. Server sync validates it with the same run port as the server transition. A refused transition names the receipt finding; sync leaves the feature in `verifying`.
-- [ ] R4. Every sync hop goes through the handler. Over REST and MCP, sync never enters `verifying`; the refusal names the CLI command. Syncing all features reports that per feature and continues.
-- [ ] R5. The CLI still runs verification exactly once when entering `verifying`, and still reaches `done` in one sync when the new receipt passes.
-- [ ] R6. A task change that reopens a `verifying` feature still works from the CLI and the server.
-- [ ] R7. The `feature.transitioned` event carries the operation context in `data.operation`. A hop started by another operation records it as the parent.
+- [x] R1. One `feature.transition` handler in `packages/app` owns the policy, and a catalog row exposes it to `cli`, `rest` and `mcp` only. Transports pass input and context.
+- [x] R2. An undeclared edge, a failed check or an unresolved graph is refused with `GUARD_DENIED` on all three surfaces, and the feature file is unchanged. The CLI keeps exit code 1.
+- [x] R3. `done` needs a current verification receipt on every path, including sync. Server sync validates it with the same run port as the server transition. A refused transition names the receipt finding; sync leaves the feature in `verifying`.
+- [x] R4. Every sync hop goes through the handler. Over REST and MCP, sync never enters `verifying`; the refusal names the CLI command. Syncing all features reports that per feature and continues.
+- [x] R5. The CLI still runs verification exactly once when entering `verifying`, and still reaches `done` in one sync when the new receipt passes.
+- [x] R6. A task change that reopens a `verifying` feature still works from the CLI and the server.
+- [x] R7. The `feature.transitioned` event carries the operation context in `data.operation`. A hop started by another operation records it as the parent.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — feature.transition applies the same guards from CLI, REST and MCP (req: R2)
-- [ ] AC2 — A feature cannot reach done without a current verification receipt (req: R3)
-- [ ] AC3 — Feature sync cannot bypass the transition guard (req: R4)
-- [ ] AC4 — The CLI still runs feature verification (req: R5)
+- [x] AC1 — feature.transition applies the same guards from CLI, REST and MCP (req: R2)
+- [x] AC2 — A feature cannot reach done without a current verification receipt (req: R3)
+- [x] AC3 — Feature sync cannot bypass the transition guard (req: R4)
+- [x] AC4 — The CLI still runs feature verification (req: R5)
 
 ### Q&A
 
@@ -121,11 +123,37 @@ stayed in `verifying`. The new `done` sync test failed on this before the `runDi
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | packages/app/src/services/feature-transition-op.ts:37, packages/app/src/services/operation-catalog.ts:249 |
+| R2 | MET | apps/server/tests/operation-parity.heavy.test.ts:913, packages/app/tests/services/feature-transition-op.test.ts:24, packages/app/src/services/feature-transition.ts:128 |
+| R3 | MET | apps/server/tests/modules/feature/transition-gate.test.ts:330, apps/server/tests/modules/feature/transition-gate.test.ts:344, packages/app/src/services/feature-service.ts:854 |
+| R4 | MET | packages/app/src/services/feature-service.ts:319, apps/server/tests/modules/feature/transition-gate.test.ts:313, apps/server/tests/modules/feature/transition-gate.test.ts:369 |
+| R5 | MET | apps/cli/tests/commands/feature/sync.test.ts:541, apps/cli/tests/commands/feature/sync.test.ts:560 |
+| R6 | MET | apps/cli/tests/commands/task/shared.test.ts:96, apps/server/tests/modules/feature/transition-gate.test.ts:260 |
+| R7 | MET | apps/server/tests/operation-parity.heavy.test.ts:976, packages/app/src/services/feature-transition.ts:78 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context-launch-workflow.test.ts tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/feature/handlers.test.ts tests/modules/feature/transition-gate.test.ts tests/modules/mcp-module.test.ts tests/modules/mcp/tools-feature.test.ts tests/operation-parity.heavy.test.ts (PASS) |
+| AC2 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context-launch-workflow.test.ts tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/feature/handlers.test.ts tests/modules/feature/transition-gate.test.ts tests/modules/mcp-module.test.ts tests/modules/mcp/tools-feature.test.ts tests/operation-parity.heavy.test.ts (PASS) |
+| AC3 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context-launch-workflow.test.ts tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/feature/handlers.test.ts tests/modules/feature/transition-gate.test.ts tests/modules/mcp-module.test.ts tests/modules/mcp/tools-feature.test.ts tests/operation-parity.heavy.test.ts (PASS) |
+| AC4 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/agent/shared.test.ts tests/commands/builder/check-deps.test.ts tests/commands/feature/advance.test.ts tests/commands/feature/check.test.ts tests/commands/feature/shared.test.ts tests/commands/feature/sync.test.ts tests/commands/feature/update.test.ts tests/commands/rule/check-coverage-cert.test.ts tests/commands/rule/check-shims.test.ts tests/commands/shared-options.test.ts tests/commands/task/shared.test.ts tests/shared-option-parity.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -134,4 +162,6 @@ stayed in `verifying`. The new `done` sync test failed on this before the `runDi
 ### History
 
 - 2026-12-23T06:23:03.608Z todo → wip (system)
+- 2026-12-23T06:45:47.152Z wip → testing (system)
+- 2026-12-23T06:45:49.240Z testing → done (system)
 

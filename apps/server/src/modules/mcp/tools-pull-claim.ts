@@ -1,16 +1,19 @@
-import {
-    createTaskClaimService,
-    createWorkerPullService,
-    normalizeProjectPath,
-    WorkerPullError,
-} from '@gobing-ai/spur-app';
+import { createWorkerPullService, GuardDeniedError, normalizeProjectPath, WorkerPullError } from '@gobing-ai/spur-app';
 import {
     forbiddenScopeError,
     InvalidArgumentsError,
     type McpRequestPrincipal,
     type McpToolDescriptor,
 } from './protocol';
-import { optionalString, READ_TOOL, requiredString, stringArray, type ToolHandler, WRITE_TOOL } from './tools-shared';
+import {
+    optionalString,
+    READ_TOOL,
+    requiredString,
+    stringArray,
+    type ToolHandler,
+    WRITE_TOOL,
+    withServiceCode,
+} from './tools-shared';
 
 /**
  * 1656 R3/R4 pull-lane + corpus-claim tools, plus `sp_hub_status`.
@@ -117,10 +120,6 @@ export const descriptors: McpToolDescriptor[] = [
     },
 ];
 
-function claimsFor(ctx: Parameters<ToolHandler>[0]) {
-    return createTaskClaimService({ getDb: () => ctx.getDb(), projectPath: ctx.cwd, tasks: ctx.taskService() });
-}
-
 function workerFor(ctx: Parameters<ToolHandler>[0]) {
     return createWorkerPullService({ getDb: () => ctx.getDb(), projectPath: ctx.cwd, inbox: ctx.inbox() });
 }
@@ -151,7 +150,12 @@ export const dispatch: Record<string, ToolHandler> = {
             throw forbiddenScopeError('anonymous loopback callers cannot claim tasks');
         }
         const wbs = requiredString(args, 'wbs');
-        return claimsFor(ctx).claim(wbs, principal?.callerId ?? 'operator');
+        try {
+            return await ctx.claimService().claim(wbs, principal?.callerId ?? 'operator');
+        } catch (error) {
+            // Only the readiness refusal gains a code here; claim errors keep the shape clients know.
+            throw error instanceof GuardDeniedError ? withServiceCode(error) : error;
+        }
     },
     sp_task_heartbeat: async (ctx, args, principal) => {
         if (principal?.anonymous === true) {
@@ -159,14 +163,14 @@ export const dispatch: Record<string, ToolHandler> = {
         }
         const wbs = requiredString(args, 'wbs');
         const attemptToken = requiredString(args, 'attemptToken');
-        return claimsFor(ctx).heartbeat(wbs, attemptToken, principal?.callerId ?? 'operator');
+        return ctx.claimService().heartbeat(wbs, attemptToken, principal?.callerId ?? 'operator');
     },
     sp_task_release: async (ctx, args, principal) => {
         if (principal?.anonymous === true) {
             throw forbiddenScopeError('anonymous loopback callers cannot release a claim');
         }
         const wbs = requiredString(args, 'wbs');
-        await claimsFor(ctx).release(wbs, requiredString(args, 'attemptToken'), principal?.callerId ?? 'operator');
+        await ctx.claimService().release(wbs, requiredString(args, 'attemptToken'), principal?.callerId ?? 'operator');
         return { wbs, released: true };
     },
     sp_worker_claim: async (ctx, args, principal) => {

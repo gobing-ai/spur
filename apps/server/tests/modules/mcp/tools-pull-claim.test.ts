@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { InboxService } from '@gobing-ai/spur-app';
+import { createTaskClaimService, InboxService } from '@gobing-ai/spur-app';
 import { createMigratedDb } from '@gobing-ai/spur-domain';
 import type { ServerContext } from '../../../src/context';
 import type { McpRequestPrincipal } from '../../../src/modules/mcp/protocol';
@@ -28,17 +28,19 @@ async function harness() {
     let now = 1_800_000_000_000;
     const inbox = new InboxService({ getDb: async () => db, now: () => now });
     const statuses = new Map<string, string>();
+    const tasks = {
+        show: async (wbs: string) => ({ frontmatter: { status: statuses.get(wbs) ?? 'todo' } }),
+        updateStatus: async (wbs: string, status: string) => {
+            statuses.set(wbs, status);
+            return { ref: { id: wbs } };
+        },
+    };
     const ctx = {
         cwd: HUB,
         getDb: async () => db,
         inbox: () => inbox,
-        taskService: () => ({
-            show: async (wbs: string) => ({ frontmatter: { status: statuses.get(wbs) ?? 'todo' } }),
-            updateStatus: async (wbs: string, status: string) => {
-                statuses.set(wbs, status);
-                return { ref: { id: wbs } };
-            },
-        }),
+        taskService: () => tasks,
+        claimService: () => createTaskClaimService({ getDb: async () => db, projectPath: HUB, tasks: tasks as never }),
     } as unknown as ServerContext;
     return { ctx, inbox, statuses, advance: (ms: number) => (now += ms) };
 }

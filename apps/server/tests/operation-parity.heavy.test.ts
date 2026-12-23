@@ -788,6 +788,33 @@ async function transitionThrough(
     return error === undefined ? null : (/^the handler failed: ([\w-]+):/.exec(error)?.[1] ?? error);
 }
 
+/** The two surfaces that can claim a task. A claim is a leased `task.transition`, not a catalog operation. */
+const CLAIM_SURFACES = ['cli', 'mcp'] as const;
+
+/** Claim through a real transport; returns the refusal code, or null and the attempt token. */
+async function claimThrough(
+    h: SurfaceHarness,
+    surface: (typeof CLAIM_SURFACES)[number],
+): Promise<{ refusalCode: string | null; token?: string }> {
+    if (surface === 'cli') {
+        const { code, stdout, stderr } = await h.cli(['task', 'claim', WBS, '--json'], {
+            SPUR_JSON_ENVELOPE: '1',
+        });
+        if (!stdout.trim().startsWith('{')) return { refusalCode: `no JSON: ${stderr.split('\n')[0]}` };
+        const body = JSON.parse(stdout) as { error?: { code: string }; lease?: { attemptToken: string } };
+        return code === 0
+            ? { refusalCode: null, token: body.lease?.attemptToken }
+            : { refusalCode: String(body.error?.code) };
+    }
+    const { error, result } = await h.mcp('sp_task_claim', { wbs: WBS });
+    if (error !== undefined) return { refusalCode: /^the handler failed: ([\w-]+):/.exec(error)?.[1] ?? error };
+    const { content } = result as { content: Array<{ text: string }> };
+    return {
+        refusalCode: null,
+        token: (JSON.parse(content[0]?.text ?? '{}') as { attemptToken?: string }).attemptToken,
+    };
+}
+
 async function collectParityRows(h: SurfaceHarness): Promise<ParityRow[]> {
     const rows: ParityRow[] = [];
     const finished = async () =>
@@ -845,6 +872,8 @@ async function collectParityRows(h: SurfaceHarness): Promise<ParityRow[]> {
         }
         const [run] = recorded;
         const operation = run?.operation ?? {};
+        // Agent-backed surfaces must use the project's configured agent (the stub), never one found on this machine.
+        if (['rest', 'a2a', 'gtd'].includes(surface)) expect(h.prompts()).toHaveLength(1);
         // The queue-backed surfaces reuse the inbox message id, so the trace can join the two.
         if (messageKey !== undefined) expect(operation.operationId).toBe(await messageId(messageKey));
         operationIds.add(String(operation.operationId));
@@ -902,6 +931,27 @@ async function collectParityRows(h: SurfaceHarness): Promise<ParityRow[]> {
     for (const surface of DIRECT_SURFACES) await transition('claimed-by-another', surface, 'testing');
     // Every refusal left the claim alive: its holder can still give it back.
     expect((await h.cli(['task', 'release', WBS, '--attempt-token', token, '--json'])).code).toBe(0);
+
+    // Claims: a ready task can be claimed and given back; an unready one stays as it was, with no claim.
+    for (const surface of CLAIM_SURFACES) {
+        for (const ready of [true, false]) {
+            await h.db.run('DELETE FROM task_claims');
+            h.seed({ ready });
+            const { refusalCode, token: held } = await claimThrough(h, surface);
+            const [claim] = await h.db.queryAll<{ state: string }>('SELECT state FROM task_claims');
+            rows.push({
+                op: 'task.claim',
+                case: ready ? 'success' : 'unready',
+                surface,
+                effect: h.observedEffect(),
+                refusalCode,
+                record: { status: h.taskStatus(), claim: claim?.state ?? null },
+            });
+            if (held !== undefined) {
+                expect((await h.cli(['task', 'release', WBS, '--attempt-token', held, '--json'])).code).toBe(0);
+            }
+        }
+    }
     return rows;
 }
 
@@ -955,6 +1005,21 @@ describe('1687 — every surface runs the operation for real and agrees', () => 
                 record: null,
             });
         }
+        expect(row('task.claim', 'success')).toMatchObject({
+            effect: 'corpus',
+            refusalCode: null,
+            record: { status: 'wip', claim: 'active' },
+        });
+        expect(row('task.claim', 'unready')).toMatchObject({
+            effect: 'none',
+            refusalCode: 'GUARD_DENIED',
+            record: { status: 'todo', claim: null },
+        });
+        // Every operation has to be compared on every surface it claims to cover.
+        const compared = (op: string, name: string) =>
+            first.filter((entry) => entry.op === op && entry.case === name).map((entry) => entry.surface);
+        expect(compared('feature.transition', 'success')).toEqual([...DIRECT_SURFACES]);
+        expect(compared('task.claim', 'unready')).toEqual([...CLAIM_SURFACES]);
         expect(row('task.transition', 'claimed-by-another')).toMatchObject({
             effect: 'none',
             refusalCode: 'CONFLICT',

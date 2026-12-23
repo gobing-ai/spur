@@ -1,5 +1,5 @@
 import type { Command } from '@commander-js/extra-typings';
-import { TaskClaimError } from '@gobing-ai/spur-app';
+import { GuardDeniedError, TaskClaimError } from '@gobing-ai/spur-app';
 import type { CliContext } from '../../context';
 import { writeJsonError } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
@@ -115,6 +115,12 @@ function handleClaimFailure(
 ): void {
     if (error instanceof TaskClaimError) {
         writeJsonError(context.output, { ...options }, error.message, claimErrorCode(error.code));
+        context.setExitCode(1);
+        return;
+    }
+    // The `wip` check refused the claim's own move (1692): same code as `task update` and MCP.
+    if (error instanceof GuardDeniedError) {
+        writeJsonError(context.output, { ...options }, error.message, 'GUARD_DENIED');
         context.setExitCode(1);
         return;
     }

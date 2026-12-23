@@ -577,6 +577,24 @@ describe('createServerContext', () => {
         expect(typeof svc1.run).toBe('function');
     });
 
+    test('agentService() resolves agents from the project config, as the CLI does', () => {
+        const agent = {
+            default: 'writer',
+            executors: [{ name: 'writer', agent: 'claude' }],
+            roles: { coder: { tier: 'capable-2' } },
+        };
+        const ctx = createServerContext(makeAppRt(), {
+            cwd: '/tmp/test',
+            fs: testFs,
+            spurConfig: { agent } as unknown as SpurConfig,
+        });
+        const service = ctx.agentService() as unknown as { ctx: AgentServiceContext };
+        expect(service.ctx.agentConfig).toMatchObject(agent);
+        expect(service.ctx.roles?.get('coder')?.tier).toBe('capable-2');
+        expect(service.ctx.rolesSource).toBe('config');
+        expect(typeof service.ctx.reloadAgentConfig).toBe('function');
+    });
+
     test('server-native agent services invoke and track the configured executor failure rescue', async () => {
         const root = mkdtempSync(join(tmpdir(), 'server-executor-rescue-'));
         const ctx = createServerContext(makeAppRt(), {
