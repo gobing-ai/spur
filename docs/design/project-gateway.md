@@ -109,6 +109,19 @@ real boundary: the same origin already proxies `/<prefix>/mcp`, guarded by the s
 | Composition | `apps/server/src/gateway.ts` builds the handler from `{ enabled, authEnv, allowUnauthenticated, env }` and injects it as `GatewayDeps.mcp`; `packages/app` stays transport-free |
 | `server/discover` | additive `projects: [{ name, prefix, namespace }]` for local entries and `diagnostics: [{ name, reason: 'remote-not-proxied (ADR-151)', remedy: 'run the project locally and spur projects add <path>' }]` |
 
+**Client setup on the root page (task 1697, feature A89).** A plug icon in the page header opens a
+right-docked native `<dialog>` with one config per supported agent, over the stdio bridge
+(`spur mcp --gateway`) and over HTTP, plus the bridge command and a `server/discover` probe.
+
+| Aspect | Contract |
+| --- | --- |
+| Renderer | `packages/app/src/services/mcp-client-config.ts` is the only one. The server renders every agent and transport; the page script switches visibility |
+| URL | rendered as `http://localhost:<port>/mcp`; the page script swaps in `location.origin`. Request headers never build a URL |
+| Credential | variable name and set/unset only. No `Authorization` header when `allowUnauthenticated` applies and no token is set |
+| Older clients | Claude Code, Codex and pi predate protocol 2026-07-28, so their HTTP view points to the bridge |
+| Endpoint off | the dialog names `server.mcp.enabled` and the restart step, and shows no config |
+| Copy | without a clipboard (plain-HTTP edge origin) the text is selected instead |
+
 ### 4.1b Tool aggregation and call routing (task 1383)
 
 `tools/list` and `tools/call` are served from one route table built inside the gateway handler on

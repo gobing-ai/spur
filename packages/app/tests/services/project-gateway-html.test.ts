@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { GATEWAY_FAVICON_SVG, renderGatewayIndex } from '../../src/services/project-gateway-html';
+import { GATEWAY_FAVICON_SVG, type GatewayIndexMcp, renderGatewayIndex } from '../../src/services/project-gateway-html';
 
 describe('renderGatewayIndex', () => {
     it('escapes a remote host inside badge attributes (K47 R12)', () => {
@@ -268,5 +268,60 @@ describe('renderGatewayIndex — gateway MCP and routing snapshot', () => {
         expect(html).toContain('Discovery unavailable');
         expect(html).toContain('class="project-grid"');
         expect(html).toContain('data-gateway-routing="requests"');
+    });
+});
+
+// Failure modes: the icon is missing or offered with nothing behind it; a snippet is shown for an endpoint
+// that answers 404; a config value breaks out of the markup; the unauthenticated policy is dropped.
+describe('renderGatewayIndex — MCP client setup (task 1697)', () => {
+    const render = (mcp?: Partial<GatewayIndexMcp>) =>
+        renderGatewayIndex({
+            port: 3070,
+            projects: [],
+            ...(mcp === undefined
+                ? {}
+                : {
+                      mcp: {
+                          enabled: true,
+                          auth: { envName: 'SPUR_MCP_TOKEN', tokenPresent: true },
+                          namespaces: [],
+                          diagnostics: [],
+                          ...mcp,
+                      },
+                  }),
+        });
+
+    it('offers every agent and transport, on the loopback URL, with one combination visible', () => {
+        const html = render({});
+        expect(html).toContain('id="mcp-setup-trigger"');
+        expect(html).toContain('aria-label="MCP client setup"');
+        expect(html.match(/data-mcp-config="/g)).toHaveLength(20);
+        expect(html.match(/data-mcp-config="[^"]+" hidden/g)).toHaveLength(19);
+        expect(html).toContain('http://localhost:3070/mcp');
+        expect(html).toContain('spur mcp --gateway');
+        expect(html).toContain('server/discover');
+        expect(html).toContain('SPUR_MCP_TOKEN');
+    });
+
+    it('explains a disabled endpoint and shows no snippet', () => {
+        const html = render({ enabled: false });
+        expect(html).toContain('id="mcp-setup-trigger"');
+        expect(html).toContain('data-mcp-setup="off"');
+        expect(html).toContain('server.mcp.enabled');
+        expect(html).toContain('spur projects start --gateway');
+        expect(html).not.toContain('data-mcp-config=');
+        expect(html).not.toContain('server/discover');
+    });
+
+    it('escapes the credential name and omits the header when callers need no token', () => {
+        const hostile = render({ auth: { envName: '</code><script>x', tokenPresent: false } });
+        expect(hostile).not.toContain('</code><script>x');
+        const open = render({ auth: { envName: '', tokenPresent: false, allowUnauthenticated: true } });
+        expect(open).not.toContain('Authorization: Bearer');
+        expect(open).not.toContain('&#34;Authorization&#34;');
+    });
+
+    it('offers no setup icon without an MCP snapshot', () => {
+        expect(render()).not.toContain('id="mcp-setup-trigger"');
     });
 });

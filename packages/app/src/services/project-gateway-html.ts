@@ -1,4 +1,12 @@
 import { formatRemoteAuthority, type ProjectEntry, resolveRemoteBoardUrl } from '@gobing-ai/spur-config/loader';
+import {
+    GATEWAY_MCP_COMMAND,
+    MCP_CLIENT_AGENTS,
+    MCP_CLIENT_TRANSPORTS,
+    type McpClientTarget,
+    mcpDiscoverProbe,
+    renderMcpClientConfig,
+} from './mcp-client-config';
 import type { GatewayEdgeOptions } from './project-gateway';
 
 /** Escape one HTML text/attribute value — project names and paths come from the local registry. */
@@ -59,7 +67,7 @@ export interface GatewayIndexDiagnostic {
 export interface GatewayIndexMcp {
     enabled: boolean;
     /** The credential variable NAME and whether it resolved — never the value. */
-    auth: { envName: string; tokenPresent: boolean };
+    auth: { envName: string; tokenPresent: boolean; allowUnauthenticated?: boolean };
     namespaces: GatewayIndexNamespace[];
     diagnostics: GatewayIndexDiagnostic[];
     /** The discovery resolver failed: the page says so and keeps everything else usable. */
@@ -125,6 +133,72 @@ function mcpInfoRows(mcp: GatewayIndexMcp): string {
         `<div class="sys-row"><dt>Discovery</dt><dd><ul class="sys-list" data-gateway-diagnostics>${diagnostics}</ul></dd></div>`,
     );
     return rows.join('');
+}
+
+/** One labelled, copyable block; the page script swaps the loopback origin inside `data-mcp-code`. */
+function copyBlock(label: string, code: string): string {
+    return `<div class="mcp-block"><div class="mcp-block-head"><span>${escapeHtml(label)}</span><button type="button" class="btn-secondary mcp-copy" aria-label="Copy ${escapeHtml(label)}">Copy</button></div><pre tabindex="0" aria-label="${escapeHtml(label)}"><code data-mcp-code>${escapeHtml(code)}</code></pre></div>`;
+}
+
+/**
+ * The MCP client setup dialog. Every agent and transport is rendered here and the page script only
+ * switches which one is visible, so there is one renderer and it is the tested one.
+ */
+function mcpSetupDialog(mcp: GatewayIndexMcp, port: number): string {
+    const frame = (state: 'on' | 'off', body: string): string =>
+        `<dialog class="mcp-dialog" id="mcp-setup" aria-labelledby="mcp-setup-title" data-mcp-setup="${state}">
+    <div class="mcp-dialog-body">
+        <div class="mcp-dialog-head">
+            <h2 id="mcp-setup-title">MCP client setup</h2>
+            <button type="button" class="btn-secondary" id="mcp-setup-close">Close</button>
+        </div>
+        ${body}
+    </div>
+</dialog>`;
+    if (!mcp.enabled)
+        return frame(
+            'off',
+            `<p>The gateway MCP endpoint is off, so there is nothing for a client to connect to.</p>
+        <p>Set <code>server.mcp.enabled: true</code> in the config the gateway reads, stop the running gateway, then start it with <code>spur projects start --gateway</code>.</p>`,
+        );
+    const target: McpClientTarget = { url: `http://localhost:${port}/mcp`, auth: mcp.auth };
+    const views = MCP_CLIENT_AGENTS.flatMap((agent) =>
+        MCP_CLIENT_TRANSPORTS.map((transport) => ({
+            transport,
+            view: renderMcpClientConfig(target, agent, transport),
+        })),
+    );
+    const agentOptions = MCP_CLIENT_AGENTS.map(
+        (agent) =>
+            `<option value="${agent}">${escapeHtml(renderMcpClientConfig(target, agent, 'http').label)}</option>`,
+    ).join('');
+    const panels = views
+        .map(
+            ({ transport, view }, index) =>
+                `<div data-mcp-config="${view.agent}:${transport}"${index === 0 ? '' : ' hidden'}><p>${escapeHtml(view.transportNote)}</p><p>Config file: <code>${escapeHtml(view.configPath)}</code></p>${copyBlock(`${view.label} config`, view.snippet)}</div>`,
+        )
+        .join('');
+    // The credential is the endpoint's, not the agent's: every view carries the same guidance.
+    const { authNote, exportCommand } = renderMcpClientConfig(target, 'generic', 'http');
+    const credential =
+        mcp.auth.envName === ''
+            ? ''
+            : `<p>Credential: <code>${escapeHtml(mcp.auth.envName)}</code> &middot; ${mcp.auth.tokenPresent ? 'set' : 'unset'}</p>`;
+    return frame(
+        'on',
+        `<div class="mcp-selects">
+            <label>Agent<select id="mcp-agent" autocomplete="off">${agentOptions}</select></label>
+            <label>Transport<select id="mcp-transport" autocomplete="off"><option value="gateway-stdio">stdio bridge</option><option value="http">HTTP</option></select></label>
+        </div>
+        ${panels}
+        <h3>Credential</h3>
+        ${credential}<p>${escapeHtml(authNote)}</p>
+        ${exportCommand === null ? '' : copyBlock('Export command', exportCommand)}
+        <h3>Check the connection</h3>
+        ${copyBlock('Gateway command', GATEWAY_MCP_COMMAND)}
+        ${copyBlock('Discovery probe', mcpDiscoverProbe(target))}
+        <p class="mcp-copy-status" id="mcp-copy-status" role="status"></p>`,
+    );
 }
 
 /** The routing rows of the system-info popover, from the same snapshot `/api/health` reports. */
@@ -395,6 +469,58 @@ html, body {
 .theme-toggle .icon-moon { display: none; }
 :root[data-theme="light"] .theme-toggle .icon-sun { display: none; }
 :root[data-theme="light"] .theme-toggle .icon-moon { display: block; }
+.mcp-dialog {
+    position: fixed;
+    inset: 0 0 0 auto;
+    width: 480px;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: none;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-left: 1px solid var(--hairline-strong);
+    background: var(--bg-surface-3);
+    color: var(--ink-muted);
+    font-size: 13px;
+}
+.mcp-dialog::backdrop { background: rgba(0, 0, 0, 0.65); }
+.mcp-dialog-body { min-height: 100%; padding: 20px; }
+.mcp-dialog-head, .mcp-block-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+}
+.mcp-dialog h2, .mcp-dialog h3 { margin: 0; font-weight: 600; color: var(--ink); }
+.mcp-dialog h2 { font-size: 17px; }
+.mcp-dialog h3 { margin-top: 24px; font-size: 14px; }
+.mcp-dialog p { margin: 10px 0; overflow-wrap: anywhere; }
+.mcp-dialog code { font-family: var(--font-mono); font-size: 12px; color: var(--ink); }
+.mcp-selects { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 16px; }
+.mcp-selects label { display: grid; gap: 4px; font-size: 12px; }
+.mcp-selects select {
+    width: 100%;
+    padding: 8px;
+    border: 1px solid var(--hairline-strong);
+    border-radius: 8px;
+    background: var(--bg-surface-1);
+    color: var(--ink);
+    font: 13px var(--font-sans);
+}
+.mcp-block { margin: 12px 0; }
+.mcp-block pre {
+    margin: 6px 0 0;
+    padding: 12px;
+    overflow-x: auto;
+    border: 1px solid var(--hairline);
+    border-radius: 8px;
+    background: var(--bg-surface-1);
+}
+.mcp-dialog .btn-secondary { padding: 5px 10px; font-size: 12px; }
+.mcp-dialog :focus-visible { outline: 2px solid var(--primary-focus); outline-offset: 2px; }
+.mcp-copy-status { min-height: 1.5em; }
+.mcp-copy-status:not(:empty) { position: sticky; bottom: 0; padding: 10px 0; background: var(--bg-surface-3); }
 .sys-wrap {
     position: relative;
 }
@@ -901,6 +1027,13 @@ h1 {
             <span class="brand-sub">Gateway</span>
         </a>
         <div class="nav-actions">
+            ${
+                mcp === undefined
+                    ? ''
+                    : `<button type="button" class="theme-toggle" id="mcp-setup-trigger" aria-haspopup="dialog" aria-label="MCP client setup" title="MCP client setup">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 2v6"></path><path d="M15 2v6"></path><path d="M6 8h12v4a6 6 0 0 1-12 0Z"></path><path d="M12 18v4"></path></svg>
+            </button>`
+            }
             <button type="button" class="theme-toggle" id="theme-toggle" aria-label="Switch theme" title="Switch theme">
                 <svg class="icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                     <circle cx="12" cy="12" r="4"></circle>
@@ -953,6 +1086,7 @@ h1 {
     </div>
     ${cardsHtml}
 </main>
+${mcp === undefined ? '' : mcpSetupDialog(mcp, port)}
 <div class="modal-backdrop" id="remove-modal" hidden>
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="remove-title">
         <h2 id="remove-title">Remove project?</h2>
@@ -1013,6 +1147,48 @@ h1 {
                 trigger.focus();
             }
         });
+    }
+    const mcpTrigger = document.getElementById('mcp-setup-trigger');
+    const mcpDialog = document.getElementById('mcp-setup');
+    if (mcpTrigger && mcpDialog) {
+        // The address the operator actually reached, including through an edge host.
+        for (const code of mcpDialog.querySelectorAll('[data-mcp-code]')) {
+            code.textContent = code.textContent.replaceAll('http://localhost:${port}', window.location.origin);
+        }
+        mcpTrigger.addEventListener('click', () => mcpDialog.showModal());
+        document.getElementById('mcp-setup-close').addEventListener('click', () => mcpDialog.close());
+        mcpDialog.addEventListener('click', (e) => {
+            if (e.target === mcpDialog) mcpDialog.close();
+        });
+        // Safari does not focus a clicked button, so the platform's focus return is not enough.
+        mcpDialog.addEventListener('close', () => mcpTrigger.focus());
+        const agent = document.getElementById('mcp-agent');
+        const transport = document.getElementById('mcp-transport');
+        const status = document.getElementById('mcp-copy-status');
+        const show = () => {
+            const key = agent.value + ':' + transport.value;
+            for (const panel of mcpDialog.querySelectorAll('[data-mcp-config]')) {
+                panel.hidden = panel.getAttribute('data-mcp-config') !== key;
+            }
+            status.textContent = '';
+        };
+        if (agent && transport) {
+            agent.addEventListener('change', show);
+            transport.addEventListener('change', show);
+        }
+        for (const btn of mcpDialog.querySelectorAll('.mcp-copy')) {
+            btn.addEventListener('click', async () => {
+                const code = btn.closest('.mcp-block').querySelector('[data-mcp-code]');
+                try {
+                    await navigator.clipboard.writeText(code.textContent);
+                    status.textContent = 'Copied.';
+                } catch {
+                    // No clipboard on a plain-HTTP edge origin: leave the text selected instead.
+                    window.getSelection().selectAllChildren(code);
+                    status.textContent = 'Clipboard unavailable. The text is selected: copy it with the keyboard.';
+                }
+            });
+        }
     }
     const filter = document.getElementById('project-filter');
     const grid = document.getElementById('project-grid');
