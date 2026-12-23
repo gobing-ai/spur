@@ -668,13 +668,11 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
 - **Inputs:** `<file>` (optional positional, e.g. `CHANGELOG.md`; default: stdout), `--since <ref>` (default: last tag), `--until <ref>` (default: `HEAD`), `--version <ver>` (default: auto-detect from latest tag).
 - **Backing:** `inline` — git log + conventional-commit grouping.
 - **Behavior:**
-  1. **Gather the frozen range.** Set `CHANGELOG_FROM` and `UNTIL` using safe shell quoting for the literal ref arguments. Insert the shared `SECRET_RE` assignment from [gitmsg §9](#9-gitmsg) immediately before the `CHANGELOG_FROM` assignment; this prevents historical credential-like subjects from entering the model context. Run this block once:
+  1. **Gather the frozen range.** Set `CHANGELOG_FROM` and `UNTIL` using safe shell quoting for the literal ref arguments. The block writes the range to a private file, scans its subjects through the `change-set-secrets` rule preset inside a private temporary directory, replaces sensitive subjects with `[redacted sensitive subject]`, and stops with a non-zero exit when the scan cannot give a verdict. Run this block once:
 
      ```bash
      bash <<'EOF'
      CHANGELOG_FROM='' UNTIL='HEAD'
-     : "${SECRET_RE:?Copy the Gitmsg SECRET_RE assignment before running}"
-     set -o pipefail
      until_sha=$(git rev-parse --verify --end-of-options "$UNTIL^{commit}") || exit 1
      if [ -z "$CHANGELOG_FROM" ]; then
        CHANGELOG_FROM=$(git describe --tags --abbrev=0 "$until_sha" 2>/dev/null || :)
@@ -684,15 +682,63 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
        since_sha=$(git rev-parse --verify --end-of-options "$CHANGELOG_FROM^{commit}") || exit 1
        range="$since_sha..$until_sha"
      fi
-     git log --format='%H%x09%s' "$range" -- | while IFS=$'\t' read -r hash subject; do
-       printf '%s\n' "$subject" | grep -Eq "$SECRET_RE"
-       case $? in
-         0) subject='[redacted sensitive subject]' ;;
-         1) ;;
-         *) exit 1 ;;
-       esac
-       printf '%s\t%s\n' "$hash" "$subject"
-     done
+     tmp=$(mktemp -d "${TMPDIR:-/tmp}/changelog.XXXXXX") || exit 1
+     trap 'find "$tmp" -depth -delete' EXIT
+     scan="$tmp/scan"; mkdir "$scan" || exit 1
+     log="$tmp/log"; subjects="$tmp/subjects"; : > "$tmp/starts"; : > "$tmp/subject-hits"
+     git log --format='%H%x09%s' "$range" -- > "$log" || { echo "STOP unable to read commit range"; exit 1; }
+     cut -f2- "$log" > "$subjects"
+     LC_ALL=C awk -v d="$scan" -v max=1000000 -v hard=1900000 -v starts="$tmp/starts" '
+       BEGIN { idx = 0 }
+       function rec(s,  l, name) {
+         l = length(s) + 1
+         if (l > hard) exit 3
+         if (part == "" || n + l > max) {
+           if (part != "") close(part)
+           name = sprintf("part-%03d", p)
+           part = d "/" name
+           print name "\t" idx > starts
+           p++; n = 0
+         }
+         idx++; n += l; print s > part
+       }
+       { rec($0) }
+     ' "$subjects"
+     scan_rc=$?
+     if [ "$scan_rc" = 3 ]; then
+       echo "STOP changelog record too large to scan; output withheld"; exit 1
+     elif [ "$scan_rc" != 0 ]; then
+       echo "STOP unable to prepare changelog subjects for secret scan"; exit 1
+     fi
+     rules="$(git rev-parse --show-toplevel)/.spur/rules"
+     report=$(cd "$scan" && SPUR_RULES_PATH="$rules${SPUR_RULES_PATH:+:$SPUR_RULES_PATH}" \
+       spur rule run --preset change-set-secrets --json 2>/dev/null); rc=$?
+     if [ "$rc" = 0 ]; then
+       hits=''
+     else
+       hits=$(printf '%s' "$report" | jq -er '
+         if (.findings | length) > 0 and all(.findings[]; .kind != "error" and (.line | type) == "number")
+         then .findings[] | "\(.filePath)\t\(.line)" else error("no verdict") end') \
+         || { echo "STOP secret scan gave no verdict"; exit 1; }
+       [ -n "$hits" ] || { echo "STOP secret scan gave no verdict"; exit 1; }
+     fi
+     if [ -n "$hits" ]; then
+       printf '%s\n' "$hits" > "$tmp/hits"
+       while IFS=$'\t' read -r hit_file hit_line; do
+         case $hit_file in
+           part-*) ;;
+           *) echo "STOP secret scan gave no verdict"; exit 1 ;;
+         esac
+         base=$(LC_ALL=C awk -F'\t' -v part="$hit_file" '$1 == part { print $2 }' "$tmp/starts")
+         case $base in ''|*[!0-9]*) echo "STOP secret scan gave no verdict"; exit 1 ;; esac
+         case $hit_line in ''|*[!0-9]*) echo "STOP secret scan gave no verdict"; exit 1 ;; esac
+         printf '%s\n' "$((base + hit_line))" >> "$tmp/subject-hits"
+       done < "$tmp/hits"
+     fi
+     LC_ALL=C awk -v drop="$(tr '\n' ' ' < "$tmp/subject-hits")" '
+       BEGIN { n = split(drop, a, " "); for (i = 1; i <= n; i++) d[a[i]] = 1 }
+       { if (NR in d) sub(/\t.*/, "\t[redacted sensitive subject]"); print }
+     ' "$log"
      EOF
      ```
 
@@ -709,18 +755,20 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
      - **Defect precision decides what must be fixed.** The check is precise once a bullet is classified as a claim: an annotation missing its anchor is unambiguously wrong and blocks emitting. A summary broader than its evidence is reworded to what the anchor shows. Which bullets *are* claims is the heuristic half — resolve it by this step's rule, and for a genuinely borderline bullet say so in the bullet's body rather than annotating or skipping it silently.
   8. Self-check before emitting: every short hash in `<since>..<until>` appears exactly once, and every claim bullet carries exactly one `<!-- src: … -->` comment holding exactly one anchor with its `· confidence: <level>` token matching what those anchors support (step 7's derivation: `HIGH` all `path:line` beyond line 1 and resolving, `MEDIUM` all resolving but not all line-precise, `LOW` otherwise) — no unannotated claim bullets, no duplicate annotations. Fix any miss or duplicate; do not report a verdict.
   9. Reply in at most three lines: the range, bullet counts per category plus the verified-claim count, and the output target.
-- **Invariants:** Bullets are derived from `git log` only; the claim-verification pass (step 7) adds evidence from commit diffs, the working tree, and official docs. No quality gates — no `spur self exec autofix|check|lint` and no typecheck, test or rule run, and no edits beyond the one inserted section (its verification comments included). The file is left uncommitted.
+- **Invariants:** Bullets are derived from `git log` only; the claim-verification pass (step 7) adds evidence from commit diffs, the working tree, and official docs. No quality gates — no `spur self exec autofix|check|lint` and no typecheck or test run; the only `spur rule run` is the `change-set-secrets` evidence screen inside the private temporary directory (a result without a verdict stops), and no edits beyond the one inserted section (its verification comments included). The file is left uncommitted.
 
 ### 9. gitmsg
 
-- **Purpose:** Generate conventional commit message(s) for the current change set — one gather call → concern grouping → one message per concern; optionally commit. Git + POSIX shell only; no helper script.
+- **Purpose:** Generate conventional commit message(s) for the current change set — one gather call → concern grouping → one message per concern; optionally commit. Git, Bash and `spur rule run`; no helper script.
 - **Inputs:** `--scope <path>` (default: the whole change set) — path filter; an explicit `--scope` always wins over change-set auto-discovery. `--check <cmd>` (default: off) — run `<cmd>` once as a pre-commit gate (step 5a). `--all` (default: off) — widen the change set past the index to every change in the tree: unstaged **and untracked** files. Omitted, the change set is the index only, which keeps pre-commit semantics stable. `--commit` (default: off) — commit the change set, one commit per concern. `--squash` (default: off) — collapse every concern into one message and one commit; implies `--commit`.
 - **Backing:** `inline` — one bounded gather call + concern grouping + conventional commit formatting.
 - **Behavior:**
 
   1. **Gather — exactly one Bash call.** Set the three variables from the flags and run the block
-     verbatim. It resolves the change set, applies the empty-index rule, and prints everything the
-     message needs; the guards run in shell, not in the model:
+     verbatim. It resolves the change set, applies the empty-index rule, projects every record it may
+     print into a private temporary scan directory, runs the `change-set-secrets` preset there, and
+     prints everything the message needs only after a clean verdict; the guards run in shell, not in
+     the model:
 
      ```bash
      bash <<'EOF'
@@ -740,7 +788,7 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
        [ "$COMMIT" = 1 ] && { echo "STOP index empty ($t tracked, $u untracked changed) — re-run with --all"; exit 1; }
        echo "NOTE index empty — reading the whole tree instead"; ALL=1
      fi
-     tmp=$(mktemp -d "${TMPDIR:-/tmp}/spur.XXXXXX") || exit 1
+     tmp=$(mktemp -d "${TMPDIR:-/tmp}/gitmsg.XXXXXX") || exit 1
      capture="$tmp/diff"; snapshot_index="$tmp/index"
      trap 'find "$tmp" -depth -delete' EXIT
      repo_objects=$(cd "$(git rev-parse --git-path objects)" && pwd -P) || exit 1
@@ -766,13 +814,112 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
      if [ -n "$EXPECTED" ] && [ "$identity" != "$EXPECTED" ]; then
        echo "STOP change set changed since capture"; exit 1
      fi
-     SECRET_RE='(password|passwd|secret|api[_-]?key|access[_-]?token|auth[_-]?token)["'"'"']?[[:space:]]*[:=][[:space:]]*["'"'"'][^"'"'"'[:space:]]{12,}|BEGIN [A-Z ]*PRIVATE KEY|(^|[^A-Za-z0-9_-])(ghp_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{40,}|sk-[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16})'
-     secret_paths=$(awk '/^diff --git /{f="diff metadata"} /^\+\+\+ /{f=substr($0,7)} /^[+-]/{print f "\t" $0}' "$capture" \
-       | grep -E "$SECRET_RE" | cut -f1 | sort -u | head -5)
-     if [ -n "$secret_paths" ]; then
-       echo "STOP possible secret in captured changes; diff withheld"
-       printf '%s\n' "$secret_paths" | grep -Ev "$SECRET_RE" | sed 's/$/: [redacted]/'
-       exit 1
+     scan="$tmp/scan"
+     mkdir "$scan" || { echo "STOP unable to create scan directory"; exit 1; }
+     LC_ALL=C awk -v d="$scan" -v max=1000000 -v hard=1900000 '
+       function rec(s,  l) { l = length(s) + 1; if (l > hard) exit 3
+         if (part == "" || n + l > max) { if (part != "") close(part); part = sprintf("%s/part-%03d", d, p++); n = 0 }
+         n += l; print s > part }
+       /^diff --git / { f = "diff metadata"; body = 0; next }
+       !body && /^(---|\+\+\+) [^\/]/ { f = substr($0, 7); next }
+       /^@@ / { body = 1; s = $0; sub(/^@@[^@]*@@/, "", s); if (s != "") rec(f "\t" s); next }
+       body && /^[+-]/ { rec(f "\t" substr($0, 2)) }
+     ' "$capture"
+     scan_rc=$?
+     if [ "$scan_rc" = 3 ]; then
+       echo "STOP captured change-set record too large to scan; diff withheld"; exit 1
+     elif [ "$scan_rc" != 0 ]; then
+       echo "STOP unable to prepare captured changes for secret scan"; exit 1
+     fi
+     mkdir "$scan/names" "$scan/subjects" || { echo "STOP unable to prepare change-set scan inputs"; exit 1; }
+     snapshot_git diff --name-only --no-renames "$BASE" "$TARGET_TREE" -- "$SCOPE" > "$tmp/names" \
+       || { echo "STOP unable to list captured changes"; exit 1; }
+     LC_ALL=C awk -v d="$scan/names" -v max=1000000 -v hard=1900000 '
+       function rec(s,  l) { l = length(s) + 1; if (l > hard) exit 3
+         if (part == "" || n + l > max) { if (part != "") close(part); part = sprintf("%s/part-%03d", d, p++); n = 0 }
+         n += l; print s > part }
+       { rec($0) }
+     ' "$tmp/names"
+     scan_rc=$?
+     if [ "$scan_rc" = 3 ]; then
+       echo "STOP captured change-set name too large to scan; diff withheld"; exit 1
+     elif [ "$scan_rc" != 0 ]; then
+       echo "STOP unable to prepare captured change names for secret scan"; exit 1
+     fi
+     git log -12 --format=%s > "$tmp/subjects" 2>/dev/null || :
+     LC_ALL=C awk -v d="$scan/subjects" -v max=1000000 -v hard=1900000 -v starts="$tmp/subject-starts" '
+       BEGIN { idx = 0 }
+       function rec(s,  l, name) {
+         l = length(s) + 1
+         if (l > hard) exit 3
+         if (part == "" || n + l > max) {
+           if (part != "") close(part)
+           name = sprintf("part-%03d", p)
+           part = d "/" name
+           print name "\t" idx > starts
+           p++; n = 0
+         }
+         idx++; n += l; print s > part
+       }
+       { rec($0) }
+     ' "$tmp/subjects"
+     scan_rc=$?
+     if [ "$scan_rc" = 3 ]; then
+       echo "STOP recent commit subject too large to scan; diff withheld"; exit 1
+     elif [ "$scan_rc" != 0 ]; then
+       echo "STOP unable to prepare recent subjects for secret scan"; exit 1
+     fi
+     rules="$(git rev-parse --show-toplevel)/.spur/rules"
+     report=$(cd "$scan" && SPUR_RULES_PATH="$rules${SPUR_RULES_PATH:+:$SPUR_RULES_PATH}" \
+       spur rule run --preset change-set-secrets --json 2>/dev/null); rc=$?
+     if [ "$rc" = 0 ]; then
+       hits=''
+     else
+       hits=$(printf '%s' "$report" | jq -er '
+         if (.findings | length) > 0 and all(.findings[]; .kind != "error" and (.line | type) == "number")
+         then .findings[] | "\(.filePath)\t\(.line)" else error("no verdict") end') \
+         || { echo "STOP secret scan gave no verdict"; exit 1; }
+       [ -n "$hits" ] || { echo "STOP secret scan gave no verdict"; exit 1; }
+     fi
+     : > "$tmp/subject-hits"
+     if [ -n "$hits" ]; then
+       printf '%s\n' "$hits" > "$tmp/hits"
+       unknown=0
+       while IFS=$'\t' read -r hit_file hit_line; do
+         case $hit_file in
+           subjects/part-*|names/part-*|part-*) ;;
+           *) unknown=1 ;;
+         esac
+       done < "$tmp/hits"
+       [ "$unknown" = 0 ] || { echo "STOP secret scan gave no verdict"; exit 1; }
+       if cut -f1 "$tmp/hits" | grep -qv '^subjects/part-'; then
+         echo "STOP possible secret in captured changes; diff withheld"
+         awk -F'\t' '$1 ~ /^names\/part-/ { print $1 "\t" $2 }' "$tmp/hits" > "$tmp/withheld-lines"
+         while IFS=$'\t' read -r wf wl; do
+           case $wl in ''|*[!0-9]*) echo "STOP secret scan gave no verdict"; exit 1 ;; esac
+           sed -n "${wl}p" "$scan/$wf"
+         done < "$tmp/withheld-lines" > "$tmp/withheld-paths"
+         awk -F'\t' '$1 ~ /^part-/ { print $1 "\t" $2 }' "$tmp/hits" > "$tmp/part-hits"
+         while IFS=$'\t' read -r pf pl; do
+           case $pl in ''|*[!0-9]*) echo "STOP secret scan gave no verdict"; exit 1 ;; esac
+           sed -n "${pl}p" "$scan/$pf"
+         done < "$tmp/part-hits" > "$tmp/records"
+         cut -f1 "$tmp/records" | sort -u > "$tmp/secret-paths"
+         if [ -s "$tmp/withheld-paths" ]; then
+           grep -Fxv -f "$tmp/withheld-paths" "$tmp/secret-paths" | head -5 | sed 's/$/: [redacted]/' || :
+         else
+           head -5 "$tmp/secret-paths" | sed 's/$/: [redacted]/'
+         fi
+         exit 1
+       fi
+       awk -F'\t' '$1 ~ /^subjects\/part-/ { print $1 "\t" $2 }' "$tmp/hits" > "$tmp/subject-part-hits"
+       while IFS=$'\t' read -r sf sl; do
+         case $sl in ''|*[!0-9]*) echo "STOP secret scan gave no verdict"; exit 1 ;; esac
+         part=${sf##*/}
+         base=$(LC_ALL=C awk -F'\t' -v part="$part" '$1 == part { print $2 }' "$tmp/subject-starts")
+         case $base in ''|*[!0-9]*) echo "STOP secret scan gave no verdict"; exit 1 ;; esac
+         printf '%s\n' "$((base + sl))" >> "$tmp/subject-hits"
+       done < "$tmp/subject-part-hits"
      fi
      if [ "$ALL" = 1 ] && [ "$COMMIT" = 1 ]; then
        (set -o pipefail; printf '%s\n^%s\n' "$TARGET_TREE" "$BASE" | snapshot_git pack-objects --revs --stdout | git unpack-objects -q) || { echo "STOP unable to retain checked capture tree"; exit 1; }
@@ -782,9 +929,13 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
      echo "capture tree: $TARGET_TREE"
      [ -n "$EXPECTED" ] && exit 0
      echo "## context"; git rev-parse --abbrev-ref HEAD --git-dir --git-common-dir --show-superproject-working-tree
-     echo "## recent subjects"; git log -12 --format=%s | grep -Ev "$SECRET_RE"
+     echo "## recent subjects"
+     LC_ALL=C awk -v drop="$(tr '\n' ' ' < "$tmp/subject-hits")" '
+       BEGIN { n = split(drop, a, " "); for (i = 1; i <= n; i++) d[a[i]] = 1 }
+       !(NR in d)
+     ' "$tmp/subjects"
      echo "## stat"; snapshot_git diff "$BASE" "$TARGET_TREE" --stat=100 --compact-summary -- "$SCOPE"
-     [ "$ALL" = 0 ] && { echo "## partially staged"; comm -12 <(git diff --cached --name-only -- "$SCOPE" | sort) <(git diff --name-only -- "$SCOPE" | sort) | grep -Ev "$SECRET_RE"; }
+     [ "$ALL" = 0 ] && { echo "## partially staged"; comm -12 <(git diff --cached --name-only -- "$SCOPE" | sort) <(git diff --name-only -- "$SCOPE" | sort); }
      echo "## diff (-U0, ≤80 lines/file, ≤40 KB)"
      awk '/^diff --git/{n=0;skip=($0 ~ /(\.lock|lock\.json|\.lockb)"?$/)} /^GIT binary patch|^deleted file mode/{skip=1} !skip && n++<80' "$capture" | head -c 40000
      EOF
@@ -792,10 +943,11 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
 
      What the block guarantees:
      - **Untracked files are read, not just named** — under `--all` a private temporary index and object store capture the scoped working tree, including non-ignored untracked files. Detected secrets never enter the repository object store. Only a clean committing capture transfers the scoped target tree into the repository for immutable staging.
+     - **Secret scan (fail closed)** — every record the block may print (added/removed lines without their diff sign, non-empty hunk-header context, changed file names including binary, empty and mode-only paths, and the 12 recent subjects) is projected into the private temporary `$scan` directory and screened by `spur rule run --preset change-set-secrets` before the clean target tree is unpacked into the repository. No context, subjects, stat or diff is printed before a clean verdict. A located hit in captured records stops with at most five redacted paths (`path: [redacted]`), and a path that itself matched is withheld from the message; matched text, report JSON and engine stderr are never printed. A hit only in recent subjects drops those subjects and continues. A missing `spur`, `jq` or preset, an evaluator error, invalid JSON or a non-zero exit without findings stops with `STOP secret scan gave no verdict`. Diff records, changed names and recent subjects each rotate into parts below the engine file cap, so captures over 2 MB are scanned completely; a single record over 1,900,000 bytes stops the gather.
      - **Bounded model input** — each file has an 80-line cap before the 40 KB total cap. Lockfile, binary patch and deleted-file bodies are withheld from the model diff; the full capture stays subject to the secret scan and identity.
      - **Capture identity** — HEAD, the original index tree, the captured target tree and scoped unstaged state are bound before message generation. The immutable target tree includes binary and untracked changes. Only tree identities and bounded redacted evidence are emitted.
      - **Empty index, no `--all`:** a message-only run widens to the whole tree and says so (`NOTE`); a committing run prints `STOP` with the counts — re-print the exact re-run line (`/sp:dev-gitmsg <same flags> --all`) and stop. Committing untracked files is never inferred.
-     - **`STOP`** → report the reason and stop. A possible secret withholds the entire diff before context and stats are emitted; only redacted paths are shown.
+     - **`STOP`** → report the reason and stop. A possible secret or a result without a verdict withholds the entire diff before context and stats are emitted; only redacted paths are shown for a located hit.
 
   2. **Stay inside the budget.** The block's output is the whole input. Never run a second, wider `git diff`, `git show`, or file `Read` to "see more"; never paste hunks into the output. A truncated file is typed from its stat line and path.
 
@@ -844,7 +996,7 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
      set exactly once. Hooks stay enabled. A failing hook stops the run with its output; restore remaining untouched
      groups from the captured tree to the index and retain the working tree and any hook edits.
 
-- **Invariants:** Git and Bash only — no helper script. Capture once in a private temporary file, removed on exit, and scan the same bytes that would be emitted. At most two Bash calls: gather, then (only when committing) commit — three with `--check`. No quality gate (`spur self exec autofix|check|lint`, typecheck, tests) unless `--check` names one. With neither `--commit` nor `--squash`, never runs `git commit` — message only. Neither flag commits across a secret hit, and `--commit` never splits across a partial staging. Without `--all` the change set is the index, so plain `/sp:dev-gitmsg` keeps pre-commit semantics; only `--all` reaches unstaged and untracked files, and only a committing run stages them. The empty-index widen is read-only and always announced — a committing run never widens its own scope. An explicit `--scope <path>` always bounds the change set, with or without `--all`. One bounded, context-free capture per run — never a second, wider read.
+- **Invariants:** Git, Bash and `spur rule run` — no helper script. Capture once in a private temporary file, removed on exit, and scan every record that may be emitted. At most two Bash calls: gather, then (only when committing) commit — three with `--check`. No quality gate (`spur self exec autofix|check|lint`, typecheck, tests) unless `--check` names one — the `change-set-secrets` preset screens captured evidence and is not a gate. With neither `--commit` nor `--squash`, never runs `git commit` — message only. Neither flag commits across a secret hit or missing verdict, and `--commit` never splits across a partial staging. Without `--all` the change set is the index, so plain `/sp:dev-gitmsg` keeps pre-commit semantics; only `--all` reaches unstaged and untracked files, and only a committing run stages them. The empty-index widen is read-only and always announced — a committing run never widens its own scope. An explicit `--scope <path>` always bounds the change set, with or without `--all`. One bounded, context-free capture per run — never a second, wider read.
 
 ### 10. fixall
 

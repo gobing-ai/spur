@@ -90,7 +90,7 @@ A preset bundles rules for a lifecycle stage. The shape (verified against Spur's
 ```yaml
 $schema: "@gobing-ai/ts-rule-engine/schemas/preset.schema.json"
 name: recommended-post-check
-extends:                # category DIRECTORIES or other presets, resolved across roots
+extends:                # category DIRECTORIES, named presets or one rule file, resolved across roots
   - quality
   - surface
 disable:                # suppress an inherited rule that doesn't fit this project
@@ -101,7 +101,7 @@ overrides:              # re-tune an inherited rule without forking it
     fix: { mode: suggest }
 ```
 
-- **`extends`** pulls in whole category folders (`quality/`, `surface/`) or named presets.
+- **`extends`** pulls in whole category folders (`quality/`, `surface/`), named presets, or a single rule file by sub-path (`security/change-set-secrets`).
 - **`disable`** turns off an inherited rule by ID.
 - **`overrides`** changes severity or fix mode of an inherited rule in place — the lever for
   project-specific tuning without copying the rule.
@@ -114,6 +114,7 @@ overrides:              # re-tune an inherited rule without forking it
 | `recommended-post-check` | after tests | Coverage certification and `coverage-gate` (needs `.coverage/lcov.info`). |
 | `strict-check` | optional deep audit | Hardened runtime/HTTP boundaries. |
 | `rg-migration` | on-demand, transitional | Meta-rule guarding `rg` patterns against ripgrep-incompatible constructs. |
+| `change-set-secrets` | on-demand evidence screen | Captured diff records and commit subjects screened inside the gitmsg/changelog private temp directory; deliberately not in any standing gate. |
 
 **Gate ordering rationale (not arbitrary):** cheap, always-available checks run first (pre-check);
 checks that need produced artifacts run after the step that produces them (coverage-gate after

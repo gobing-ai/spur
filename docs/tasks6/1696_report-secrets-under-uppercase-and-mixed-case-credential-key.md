@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Report secrets under uppercase and mixed-case credential keys
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-23T06:16:24.422Z
-updated_at: "2026-12-23T06:16:38.844Z"
+updated_at: "2026-12-23T09:35:18.611Z"
 feature_id: C6
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 2
 
 dependencies: ["1693"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1696. Report secrets under uppercase and mixed-case credential keys
@@ -39,17 +41,17 @@ Starts after task 1693, which creates the rule file. Covers all C6 scenarios. On
 
 ### Requirements
 
-- [ ] R1. Add a pattern `assigned-credential-any-case` to `config/rules/security/change-set-secrets.yaml` that reports the existing credential keys in any case with a quoted value of 12 or more characters.
-- [ ] R2. Leave the existing `assigned-credential` pattern unchanged, so nothing reported today is lost.
-- [ ] R3. The new pattern skips values made only of words or numbers of up to four digits joined by `-`, `_` or `.`.
-- [ ] R4. Count stops over the last 2000 non-merge commits before and after; at most 5 more commits stop, and both counts are recorded in this task and the design satellite.
+- [x] R1. Add a pattern `assigned-credential-any-case` to `config/rules/security/change-set-secrets.yaml` that reports the existing credential keys in any case with a quoted value of 12 or more characters.
+- [x] R2. Leave the existing `assigned-credential` pattern unchanged, so nothing reported today is lost.
+- [x] R3. The new pattern skips values made only of words or numbers of up to four digits joined by `-`, `_` or `.`.
+- [x] R4. Count stops over the last 2000 non-merge commits before and after; at most 5 more commits stop, and both counts are recorded in this task and the design satellite.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — A secret under an uppercase or mixed-case key is reported (req: R1)
-- [ ] AC2 — Values reported under lowercase keys are still reported (req: R2)
-- [ ] AC3 — Plain-word placeholder values under uppercase keys do not stop the run (req: R3)
-- [ ] AC4 — The stop rate on real history does not rise materially (req: R4)
+- [x] AC1 — A secret under an uppercase or mixed-case key is reported (req: R1)
+- [x] AC2 — Values reported under lowercase keys are still reported (req: R2)
+- [x] AC3 — Plain-word placeholder values under uppercase keys do not stop the run (req: R3)
+- [x] AC4 — The stop rate on real history does not rise materially (req: R4) [non-behavior]
 
 ### Q&A
 
@@ -87,27 +89,70 @@ Starts after task 1693, which creates the rule file. Covers all C6 scenarios. On
 
 ### Plan
 
-1. Confirm task 1693 is done and count stops with the rule as shipped.
-2. Add the four expected-result lines as cases to `plugins/sp/tests/gitmsg-secret-capture.test.ts`; build secret-like values at run time so the test file holds none. The random-value cases must fail first.
-3. Add the pattern and run `spur rule validate` on the rule file.
-4. Count stops again over the same commits. If more than 5 extra commits stop, review the new matches and tighten the exclusion before continuing.
-5. Update the design satellite with the pattern, the limits and both counts.
-6. Acceptance proof for AC1–AC3: `bun test plugins/sp/tests/gitmsg-secret-capture.test.ts`, which runs the published gather block against a scratch repository. Evidence for AC4 is the two counts. Then run `bun run spur-check`.
+1. [x] Confirm task 1693 is done and count stops with the rule as shipped.
+2. [x] Add the four expected-result lines as cases to `plugins/sp/tests/gitmsg-secret-capture.test.ts`; build secret-like values at run time so the test file holds none. The random-value cases must fail first.
+3. [x] Add the pattern and run `spur rule validate` on the rule file.
+4. [x] Count stops again over the same commits. If more than 5 extra commits stop, review the new matches and tighten the exclusion before continuing.
+5. [x] Update the design satellite with the pattern, the limits and both counts.
+6. [x] Acceptance proof for AC1–AC3: `bun test plugins/sp/tests/gitmsg-secret-capture.test.ts`, which runs the published gather block against a scratch repository. Evidence for AC4 is the two counts. Then run `bun run spur-check`. (Implement pass ran the narrow acceptance proof and counts; the full `bun run spur-check` gate is deliberately deferred to the pipeline `gate` state per the implement competency.)
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+Goal: report secrets assigned to uppercase or mixed-case credential keys while keeping the stop rate on real history level. Non-goals: engine or CLI changes, and changing any existing pattern. ACs addressed: AC1, AC2, AC3, AC4.
+
+| Site | Change |
+| --- | --- |
+| `config/rules/security/change-set-secrets.yaml:30-31` | Added custom pattern `assigned-credential-any-case` (`(?i)`, quoted value of 12+ characters, negative lookahead skipping word-only values); existing `assigned-credential` is unchanged. |
+| `config/rules/security/change-set-secrets.yaml:8-11` | Updated the rule header comment to describe the fourth pattern and its exclusion. |
+| `plugins/sp/tests/gitmsg-secret-capture.test.ts:126-130` | Added run-time value builders (`randomValue`, `wordPassphrase`, `placeholderValue`, `shortValue`) so the test file holds no secret-like literals. |
+| `plugins/sp/tests/gitmsg-secret-capture.test.ts:212-228` | AC1: uppercase and mixed-case keys with a random 12-character value stop the gather with a redacted path and no printed value. |
+| `plugins/sp/tests/gitmsg-secret-capture.test.ts:230-241` | AC2: a lowercase-key word-separated passphrase is still reported by the unchanged existing pattern. |
+| `plugins/sp/tests/gitmsg-secret-capture.test.ts:243-257` | AC3: a word-only placeholder and a short value under uppercase keys do not stop the gather. |
+| `docs/design/change-set-secret-scan.md:55-56` | Added `assigned-credential-any-case` to the §3.1 pattern list. |
+| `docs/design/change-set-secret-scan.md:183-191` | Replaced the uppercase-key limit with the new pattern's behavior, both known limits (word-only passphrases under uppercase or mixed-case keys, unquoted values) and both stop counts. |
+| `docs/design/change-set-secret-scan.md:15` | Noted the C6/task 1696 credential-key addition in the status line. |
+| `docs/design/change-set-secret-scan.md:23` | Removed pattern widening (C6) from the out-of-scope list. |
+
+Stop counts (R4, `git log --no-merges -2000 -p -U0 --no-renames --no-ext-diff`, added/removed/hunk-header text): before **17**, after **17** (0 new stops; limit is 5). Measured 2026-12-23 on branch `sp/runall-1693-1694-1695-1696-0455`; the Background table's 2026-12-22 prototype predicted 16 before and 16 after over the then-current 2000-commit window.
+
+Plan note: step 6's `bun run spur-check` was deliberately skipped in implement — the pipeline gate state owns the full project check. The narrow test (`plugins/sp/tests/gitmsg-secret-capture.test.ts`) and `spur task gate 1696 light` were run instead.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/gitmsg-secret-capture.test.ts (PASS) |
+| R2 | MET | config/rules/security/change-set-secrets.yaml:29 |
+| R3 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/gitmsg-secret-capture.test.ts (PASS) |
+| R4 | MET | docs/design/change-set-secret-scan.md:189, docs/design/change-set-secret-scan.md:190, docs/tasks6/1696_report-secrets-under-uppercase-and-mixed-case-credential-key.md:114 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/gitmsg-secret-capture.test.ts (PASS) |
+| AC2 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/gitmsg-secret-capture.test.ts (PASS) |
+| AC3 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/gitmsg-secret-capture.test.ts (PASS) |
+| AC4 | MET | static-ref | docs/design/change-set-secret-scan.md:189, docs/design/change-set-secret-scan.md:190, docs/tasks6/1696_report-secrets-under-uppercase-and-mixed-case-credential-key.md:114 |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| P4 (advisory) | `config/rules/security/change-set-secrets.yaml:31` | No P1–P3 findings. Attempt-1 P2 (AC4 evidence gap) closed by the `[non-behavior]` tag on AC4; AC4 rests on recorded 17-before/17-after stop counts. Lookahead's `+` separator group leaves a single 12+ char word under an uppercase key reported, matching R3's "joined by" wording. | Accepted. |
+
+Verdict: PASS
 
 ### References
 
 - Feature: C6
 
 ### History
+
+- 2026-12-23T09:03:56.803Z todo → wip (system)
+- 2026-12-23T09:35:17.536Z wip → testing (system)
+- 2026-12-23T09:35:18.607Z testing → done (system)
+
