@@ -133,6 +133,13 @@ test('changelog stops without a verdict when the preset resolves nothing or spur
     expect(noSpur.exitCode).not.toBe(0);
     expect(noSpur.stdout).toContain('STOP secret scan gave no verdict');
     expect(noSpur.stdout).not.toContain('keep subject');
+
+    const badShim = tempDir('spur-changelog-badjson-');
+    writeFileSync(join(badShim, 'spur'), "#!/bin/sh\nprintf 'not-json\\n'\nexit 0\n", { mode: 0o755 });
+    const badReport = runCapture(changelogScript('HEAD'), missingSpurRepo, envWithPath(badShim));
+    expect(badReport.exitCode).not.toBe(0);
+    expect(badReport.stdout).toContain('STOP secret scan gave no verdict');
+    expect(badReport.stdout).not.toContain('keep subject');
 });
 
 test('changelog scans a subject list over 2 MB in parts and refuses an oversized subject', () => {

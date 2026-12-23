@@ -178,6 +178,43 @@ describe('RuleService.evaluate()', () => {
         });
     });
 
+    test('an oversized in-scope source file fails the secrets rule', async () => {
+        const cwd = await createTempProject();
+        const file = join(cwd, 'rules.yaml');
+        await writeFile(
+            file,
+            `rules:
+  - id: scan-source
+    description: Report oversized source files
+    severity: error
+    evaluator:
+      type: secrets-scanner
+      config:
+        categories: [api-key]
+        scope:
+          include: ["src/"]
+`,
+        );
+        await mkdir(join(cwd, 'src'));
+        await writeFile(join(cwd, 'src', 'oversized.ts'), ' '.repeat(2_000_001));
+        const result = await new RuleService(makeContext(cwd, nullOutput())).evaluate({
+            preset: 'recommended-pre-check',
+            failOn: 'error',
+            file,
+            json: true,
+            verbose: false,
+            color: noColor(),
+        });
+        expect(result.exitCode).toBe(1);
+        expect(result.findings).toContainEqual(
+            expect.objectContaining({
+                code: 'scan:oversized',
+                kind: 'error',
+                filePath: 'src/oversized.ts',
+            }),
+        );
+    });
+
     test('distinguishes "passed" from "nothing evaluated" in human output', async () => {
         const cwd = await createTempProject();
         const globalRoot = join(cwd, 'global-rules');

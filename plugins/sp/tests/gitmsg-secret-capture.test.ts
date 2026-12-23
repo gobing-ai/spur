@@ -467,14 +467,16 @@ test('gitmsg stops with no verdict when jq is missing or the scan output is not 
     expect(jqOutput.stdout).not.toContain(providerToken());
 
     const badShimDir = tempDir('spur-gitmsg-badjson-');
-    writeShim(badShimDir, "#!/bin/sh\nprintf 'not-json\\n'\nexit 1\n");
     const badCwd = initRepo('spur-gitmsg-badjson-repo-');
     writeFileSync(join(badCwd, 'safe.txt'), 'ordinary change\n');
     gitMust(badCwd, 'add', 'safe.txt');
-    const badOutput = runCapture(requireBlock(), badCwd, envWithPath(badShimDir));
-    expect(badOutput.exitCode).not.toBe(0);
-    expect(badOutput.stdout).toContain('STOP secret scan gave no verdict');
-    expect(badOutput.stdout).not.toContain('ordinary change');
+    for (const exitCode of [0, 1]) {
+        writeShim(badShimDir, `#!/bin/sh\nprintf 'not-json\\n'\nexit ${exitCode}\n`);
+        const badOutput = runCapture(requireBlock(), badCwd, envWithPath(badShimDir));
+        expect(badOutput.exitCode).not.toBe(0);
+        expect(badOutput.stdout).toContain('STOP secret scan gave no verdict');
+        expect(badOutput.stdout).not.toContain('ordinary change');
+    }
 });
 
 test('gitmsg drops a sensitive recent subject and continues', () => {

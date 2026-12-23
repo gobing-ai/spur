@@ -12,7 +12,7 @@ tags: [contract, rules, security, plugin]
 
 ## 1. Issue and scope
 
-**Status:** implemented in Spur (feature C5; the change-set rule, preset and gather blocks in §3.1–3.5 shipped by task 1693; uppercase and mixed-case credential keys added by C6, task 1696). Engine reporting §3.6 is implemented in the ts-libs source by task 1694 but not yet released (`@gobing-ai/ts-rule-engine` remains 0.9.7); Spur adoption §3.7 is pending task 1695.
+**Status:** implemented in Spur (feature C5; the change-set rule, preset and gather blocks in §3.1–3.5 shipped by task 1693; uppercase and mixed-case credential keys added by C6, task 1696). Engine reporting §3.6 shipped in ts-libs 0.9.8 through task 1694 and Spur adopts it in §3.7 through task 1695.
 
 - Before task 1693, `/sp:dev-gitmsg` detected secrets with a `SECRET_RE` shell pattern, and
   `/sp:dev-changelog` copied it by hand. Secret policy lived outside the rule engine that owns it
@@ -32,9 +32,8 @@ and new public verbs or flags.
   preset and the procedure version together.
 - `spur rule run` creates `.spur/spur.db` in its working directory, so it must run inside the private
   temporary directory, never in the repository.
-- The memory bound behind the 2 MB cap is deliberate (ts-libs task 0060 R15). The same requirement
-  asked for a diagnostic, which did not ship in 0.9.7 (implemented in the ts-libs source by task
-  1694, §3.6, awaiting release).
+- The memory bound behind the 2 MB cap is deliberate (ts-libs task 0060 R15). The missing diagnostic
+  shipped in ts-libs 0.9.8 through task 1694 (§3.6).
 
 ## 3. Solution
 
@@ -99,12 +98,13 @@ through to the bundled copy.
 
 | Result | gitmsg | changelog |
 |---|---|---|
-| exit 0 | continue | continue |
+| exit 0, one valid JSON report for the preset with positive rule count and no findings | continue | continue |
 | non-zero, every finding has a numeric `line` and no `kind: error` | hit in `part-*` or `names/part-*`: `STOP`; hits only in `subjects/part-*`: drop those lines and continue | replace those subjects with `[redacted sensitive subject]` |
 | anything else: `spur` or `jq` missing, preset missing, evaluator error, invalid JSON, no findings | `STOP secret scan gave no verdict` | same, non-zero exit |
 
-A run resolving zero rules already exits 1, so exit 0 is sufficient for clean. `jq` is used only on
-the non-zero path, to read `filePath` and `line`; when absent, the result is a stop.
+`jq` validates the clean report and reads `filePath` and `line` on the non-zero path. A missing
+parser or malformed report stops the gather, including when the scanner exits zero. Parser diagnostics
+are withheld along with engine stderr.
 
 ### 3.4 Reporting
 
@@ -121,8 +121,7 @@ are removed.
 
 ### 3.6 Engine (ts-libs `packages/rule-engine`)
 
-Implemented in the ts-libs source by task 1694; awaiting the operator's package release. It is not
-in released 0.9.7, so Spur does not yet run this behavior.
+Implemented by task 1694 and released in `@gobing-ai/ts-rule-engine` 0.9.8. Spur consumes that version.
 
 `scanFiles` is internal and has seven call sites in six evaluators. It returns both lists:
 

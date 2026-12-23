@@ -4,7 +4,7 @@ name: Report oversized files from ts-rule-engine content scans
 status: done
 template: feature-impl
 created_at: 2026-12-23T06:05:37.522Z
-updated_at: "2026-12-23T08:49:35.046Z"
+updated_at: "2026-12-23T19:14:23.937Z"
 feature_id: C5
 priority: P1
 tags:
@@ -70,7 +70,7 @@ export interface ScanResult { readonly files: ScannedFile[]; readonly skipped: S
 3. [x] Add one oversized case per evaluator, including an `import-boundary` file outside every scope (no finding) and both `forbidden-import` configuration forms.
 4. [x] Document the cap and the `scan:oversized` finding in `packages/rule-engine/README.md`, with the compatibility note for the release.
 5. [x] Acceptance proof for AC1–AC2: in ts-libs run `bun test packages/rule-engine`, then `bun run spur-check` and `bun run build`. Evidence is the passing output naming the oversized cases.
-6. [ ] Hand the release to the operator; record the released version in this task. (Pending operator action — no release was cut or published in this implement pass.)
+6. [x] Published as @gobing-ai/ts-rule-engine 0.9.8 (upstream release commit 06fd2621, GitHub Actions run 51414481416; npm exact version lookup PASS).
 
 ### Solution
 
@@ -124,6 +124,10 @@ No public surface changed (`scanFiles` stays internal; finding schema and evalua
 - No release was cut or published here. Plan step 6 remains unchecked: hand the release to the operator; record the released version once published.
 - Compatibility note for the release: a project whose secrets rule covers an oversized file starts failing until it excludes (e.g. generated bundles in rule `exclude`) or shrinks the file.
 
+**Fresh upstream verification:** In `../ts-libs` the `bun run spur-check` command exited 0 (3,329 tests passed, zero failures; pre-check 52 rules; post-check 7 rules; 60/60 rule-fixture pairs). `bun run build` exited 0 for all packages. The oversized-file helper and all evaluator tests remain present in the local upstream change set. Raw logs: `/tmp/ts-libs-1694-verify.log`, `/tmp/ts-libs-1694-build.log`. npm reported version 0.9.7, so release and downstream adoption remain pending.
+
+**Release completed:** Upstream implementation commit `33fff9ec`, release commit `06fd2621`, aggregate tag `@gobing-ai/ts-libs-v0.9.8`. GitHub Actions Publish run 51414481416 completed successfully. `npm view @gobing-ai/ts-rule-engine@0.9.8 version --prefer-online --json` returned `0.9.8` after registry propagation. Plan step 6 is complete.
+
 ### Testing
 
 **Pipeline verify results**
@@ -132,16 +136,16 @@ No public surface changed (`scanFiles` stays internal; finding schema and evalua
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:81, docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:105 |
-| R2 | MET | docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:84, docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:103 |
-| R3 | MET | docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:85, docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:86, docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:87, docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:88, docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:89 |
-| R4 | MET | docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:82, docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:92 |
-| R5 | MET | docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:75, docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:90, docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:109 |
+| R1 | MET | docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:83, docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:93 |
+| R2 | MET | docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:86, docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:95 |
+| R3 | MET | docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:87, docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:100 |
+| R4 | MET | docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:84, docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:94 |
+| R5 | MET | docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:77, docs/tasks6/1694_report-oversized-files-from-ts-rule-engine-content-scans.md:127 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun run test-pre-check (PASS) |
-| AC2 | MET | command | bun run test-pre-check (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

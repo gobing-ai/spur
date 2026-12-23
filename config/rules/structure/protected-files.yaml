@@ -40,6 +40,12 @@ rules:
             # npm copy of `plugins/`, itself outside the include scope. Minified generated libs
             # there tripped the api-key shape (0976; the generated libs were retired by script-absorption PR-6).
             - "apps/cli/plugins/"
+            # Release bundle and copied Board distribution are generated from scanned source.
+            # Their bundled JavaScript exceeds the 2 MB content-scan cap.
+            - "apps/cli/spur.js"
+            - "apps/cli/web/"
+            # Pi Lens writes machine-local compressed project snapshots, not source files.
+            - "/.pi-lens/"
 
   - id: no-unsafe-git-commands
     description: "Unsafe git commands (force-push, hard reset) can overwrite history or cause data loss (AGENTS.md CRITICAL safety)."

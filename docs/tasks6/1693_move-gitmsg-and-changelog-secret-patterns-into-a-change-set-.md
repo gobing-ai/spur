@@ -4,7 +4,7 @@ name: Move gitmsg and changelog secret patterns into a change-set rule preset
 status: done
 template: feature-impl
 created_at: 2026-12-23T06:05:37.519Z
-updated_at: "2026-12-23T08:08:37.477Z"
+updated_at: "2026-12-23T18:33:02.021Z"
 feature_id: C5
 priority: P1
 tags:
@@ -138,6 +138,8 @@ Deliberately skipped in the implement pass: the full project gate in Plan step 7
 
 Light gate note: `format-lint:changed`, `test:plugins/sp`, and `test:scripts` pass; `rules:pre` fails on the pre-existing unrelated `require-corresponding-test` warning for `apps/web/src/lib/use-media-query.ts` (that file is untouched by this task and outside implement scope).
 
+**Fresh verification repair:** Both gather blocks formerly accepted exit zero without parsing the scanner report. The regressions in `plugins/sp/tests/gitmsg-secret-capture.test.ts` and `plugins/sp/tests/changelog-capture.test.ts` failed against that behavior (2 failures). The blocks now require one valid report for the dedicated preset, a positive numeric rule count, and an empty findings array before releasing evidence on exit zero. Parser stderr is withheld. Targeted capture suite passed 25 tests, 0 failures after the repair. The owning design §3.3 records the corrected contract.
+
 ### Testing
 
 **Pipeline verify results**
@@ -146,25 +148,25 @@ Light gate note: `format-lint:changed`, `test:plugins/sp`, and `test:scripts` pa
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/changelog-capture.test.ts tests/gitmsg-secret-capture.test.ts tests/skill-structure.test.ts (PASS), bun run test-pre-check (PASS) |
-| R2 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/changelog-capture.test.ts tests/gitmsg-secret-capture.test.ts tests/skill-structure.test.ts (PASS) |
-| R3 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/changelog-capture.test.ts tests/gitmsg-secret-capture.test.ts tests/skill-structure.test.ts (PASS) |
-| R4 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/changelog-capture.test.ts tests/gitmsg-secret-capture.test.ts tests/skill-structure.test.ts (PASS) |
-| R5 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/changelog-capture.test.ts tests/gitmsg-secret-capture.test.ts tests/skill-structure.test.ts (PASS) |
-| R6 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/changelog-capture.test.ts tests/gitmsg-secret-capture.test.ts tests/skill-structure.test.ts (PASS) |
-| R7 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/changelog-capture.test.ts tests/gitmsg-secret-capture.test.ts tests/skill-structure.test.ts (PASS) |
-| R8 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/changelog-capture.test.ts tests/gitmsg-secret-capture.test.ts tests/skill-structure.test.ts (PASS), bun run test-pre-check (PASS) |
+| R1 | MET | config/rules/security/change-set-secrets.yaml:12, plugins/sp/tests/gitmsg-secret-capture.test.ts:132 |
+| R2 | MET | plugins/sp/tests/gitmsg-secret-capture.test.ts:163, plugins/sp/tests/gitmsg-secret-capture.test.ts:276, plugins/sp/tests/gitmsg-secret-capture.test.ts:293 |
+| R3 | MET | plugins/sp/tests/gitmsg-secret-capture.test.ts:321, plugins/sp/tests/gitmsg-secret-capture.test.ts:482 |
+| R4 | MET | plugins/sp/skills/spur-dev/references/dev-operations.md:717, plugins/sp/skills/spur-dev/references/dev-operations.md:878, plugins/sp/tests/gitmsg-secret-capture.test.ts:460, plugins/sp/tests/changelog-capture.test.ts:117 |
+| R5 | MET | plugins/sp/tests/gitmsg-secret-capture.test.ts:340, plugins/sp/tests/gitmsg-secret-capture.test.ts:357, plugins/sp/tests/gitmsg-secret-capture.test.ts:369 |
+| R6 | MET | plugins/sp/tests/gitmsg-secret-capture.test.ts:501, plugins/sp/tests/gitmsg-secret-capture.test.ts:515, plugins/sp/tests/gitmsg-secret-capture.test.ts:551 |
+| R7 | MET | plugins/sp/tests/changelog-capture.test.ts:97, plugins/sp/tests/changelog-capture.test.ts:117 |
+| R8 | MET | config/rules/README.md:31, docs/design/change-set-secret-scan.md:102, plugins/sp/skills/spur-cli/references/rules.md:174 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/changelog-capture.test.ts tests/gitmsg-secret-capture.test.ts tests/skill-structure.test.ts (PASS) |
-| AC2 | MET | command | bun run test-pre-check (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/changelog-capture.test.ts tests/gitmsg-secret-capture.test.ts tests/skill-structure.test.ts (PASS) |
-| AC3 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/changelog-capture.test.ts tests/gitmsg-secret-capture.test.ts tests/skill-structure.test.ts (PASS) |
-| AC4 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/changelog-capture.test.ts tests/gitmsg-secret-capture.test.ts tests/skill-structure.test.ts (PASS) |
-| AC5 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/changelog-capture.test.ts tests/gitmsg-secret-capture.test.ts tests/skill-structure.test.ts (PASS) |
-| AC6 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/changelog-capture.test.ts tests/gitmsg-secret-capture.test.ts tests/skill-structure.test.ts (PASS) |
-| AC7 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/changelog-capture.test.ts tests/gitmsg-secret-capture.test.ts tests/skill-structure.test.ts (PASS) |
-| AC8 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/changelog-capture.test.ts tests/gitmsg-secret-capture.test.ts tests/skill-structure.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC5 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC6 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC7 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC8 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

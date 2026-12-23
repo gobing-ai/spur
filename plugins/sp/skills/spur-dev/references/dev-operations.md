@@ -714,11 +714,13 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
      report=$(cd "$scan" && SPUR_RULES_PATH="$rules${SPUR_RULES_PATH:+:$SPUR_RULES_PATH}" \
        spur rule run --preset change-set-secrets --json 2>/dev/null); rc=$?
      if [ "$rc" = 0 ]; then
+       printf '%s' "$report" | jq -es 'length == 1 and (.[0] | .preset == "change-set-secrets" and (.ruleCount | type == "number" and . > 0) and .findings == [])' >/dev/null 2>&1 \
+         || { echo "STOP secret scan gave no verdict"; exit 1; }
        hits=''
      else
        hits=$(printf '%s' "$report" | jq -er '
          if (.findings | length) > 0 and all(.findings[]; .kind != "error" and (.line | type) == "number")
-         then .findings[] | "\(.filePath)\t\(.line)" else error("no verdict") end') \
+         then .findings[] | "\(.filePath)\t\(.line)" else error("no verdict") end' 2>/dev/null) \
          || { echo "STOP secret scan gave no verdict"; exit 1; }
        [ -n "$hits" ] || { echo "STOP secret scan gave no verdict"; exit 1; }
      fi
@@ -873,11 +875,13 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
      report=$(cd "$scan" && SPUR_RULES_PATH="$rules${SPUR_RULES_PATH:+:$SPUR_RULES_PATH}" \
        spur rule run --preset change-set-secrets --json 2>/dev/null); rc=$?
      if [ "$rc" = 0 ]; then
+       printf '%s' "$report" | jq -es 'length == 1 and (.[0] | .preset == "change-set-secrets" and (.ruleCount | type == "number" and . > 0) and .findings == [])' >/dev/null 2>&1 \
+         || { echo "STOP secret scan gave no verdict"; exit 1; }
        hits=''
      else
        hits=$(printf '%s' "$report" | jq -er '
          if (.findings | length) > 0 and all(.findings[]; .kind != "error" and (.line | type) == "number")
-         then .findings[] | "\(.filePath)\t\(.line)" else error("no verdict") end') \
+         then .findings[] | "\(.filePath)\t\(.line)" else error("no verdict") end' 2>/dev/null) \
          || { echo "STOP secret scan gave no verdict"; exit 1; }
        [ -n "$hits" ] || { echo "STOP secret scan gave no verdict"; exit 1; }
      fi

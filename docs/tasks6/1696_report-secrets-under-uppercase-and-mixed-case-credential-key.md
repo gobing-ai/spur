@@ -4,7 +4,7 @@ name: Report secrets under uppercase and mixed-case credential keys
 status: done
 template: feature-impl
 created_at: 2026-12-23T06:16:24.422Z
-updated_at: "2026-12-23T09:35:18.611Z"
+updated_at: "2026-12-23T18:33:32.107Z"
 feature_id: C6
 priority: P2
 tags:
@@ -117,6 +117,8 @@ Stop counts (R4, `git log --no-merges -2000 -p -U0 --no-renames --no-ext-diff`, 
 
 Plan note: step 6's `bun run spur-check` was deliberately skipped in implement â€” the pipeline gate state owns the full project check. The narrow test (`plugins/sp/tests/gitmsg-secret-capture.test.ts`) and `spur task gate 1696 light` were run instead.
 
+**Fresh history verification:** At pinned HEAD `26f61c2ce16a4d226b38524dc98079121c3ff784`, re-evaluated exactly 2,000 non-merge commits with the current rule patterns using the added, removed and hunk-header text projection. Before: 17 stops. After: 17 stops. Delta: 0 (limit 5). `.spur/run/1696-history-proof.json` records the counts and commit anchor; no matched text was emitted.
+
 ### Testing
 
 **Pipeline verify results**
@@ -125,17 +127,17 @@ Plan note: step 6's `bun run spur-check` was deliberately skipped in implement â
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/gitmsg-secret-capture.test.ts (PASS) |
-| R2 | MET | config/rules/security/change-set-secrets.yaml:29 |
-| R3 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/gitmsg-secret-capture.test.ts (PASS) |
-| R4 | MET | docs/design/change-set-secret-scan.md:189, docs/design/change-set-secret-scan.md:190, docs/tasks6/1696_report-secrets-under-uppercase-and-mixed-case-credential-key.md:114 |
+| R1 | MET | config/rules/security/change-set-secrets.yaml:30, plugins/sp/tests/gitmsg-secret-capture.test.ts:212 |
+| R2 | MET | config/rules/security/change-set-secrets.yaml:28, plugins/sp/tests/gitmsg-secret-capture.test.ts:230 |
+| R3 | MET | plugins/sp/tests/gitmsg-secret-capture.test.ts:243 |
+| R4 | MET | docs/design/change-set-secret-scan.md:197, docs/tasks6/1696_report-secrets-under-uppercase-and-mixed-case-credential-key.md:120 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/gitmsg-secret-capture.test.ts (PASS) |
-| AC2 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/gitmsg-secret-capture.test.ts (PASS) |
-| AC3 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/gitmsg-secret-capture.test.ts (PASS) |
-| AC4 | MET | static-ref | docs/design/change-set-secret-scan.md:189, docs/design/change-set-secret-scan.md:190, docs/tasks6/1696_report-secrets-under-uppercase-and-mixed-case-credential-key.md:114 |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | static-ref | docs/design/change-set-secret-scan.md:197, docs/tasks6/1696_report-secrets-under-uppercase-and-mixed-case-credential-key.md:120 |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
