@@ -30,7 +30,6 @@ const MODULES = [
     { id: 'features', route: 'features', title: 'Features' },
     { id: 'files', route: 'files', title: 'Files' },
     { id: 'history', route: 'history', title: 'Histories' },
-    { id: 'integrations', route: 'integrations', title: 'Integrations' },
     { id: 'observability', route: 'observability', title: 'Observabilities' },
     { id: 'plans', route: 'plans', title: 'Plans' },
     { id: 'projects', route: 'projects', title: 'Projects' },

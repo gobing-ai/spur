@@ -17,17 +17,7 @@ registerHappyDom();
 afterAll(teardownHappyDom);
 afterEach(cleanup);
 
-const BUILTIN_IDS = [
-    'designs',
-    'features',
-    'history',
-    'integrations',
-    'observability',
-    'plans',
-    'projects',
-    'settings',
-    'tasks',
-];
+const BUILTIN_IDS = ['designs', 'features', 'history', 'observability', 'plans', 'projects', 'settings', 'tasks'];
 
 describe('1428 R3/R4 — built-in ids resolve to vector icons with a name', () => {
     for (const id of BUILTIN_IDS) {

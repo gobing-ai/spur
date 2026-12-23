@@ -1,4 +1,4 @@
-import { createBrowserRouter, Navigate } from 'react-router';
+import { createBrowserRouter, Navigate, useLocation } from 'react-router';
 import BoardLayout from './components/BoardLayout';
 import { ModuleErrorBoundary } from './components/ModuleErrorBoundary';
 import { basePath } from './lib/base-path';
@@ -14,10 +14,31 @@ import type { WebModule } from './modules/types';
  * Permanent route entries rather than a transition shim: ADR-058 needs a removal condition that can
  * be checked against the repository, and "no bookmark points here any more" can never be satisfied.
  */
-export const RETIRED_ROUTES: ReadonlyArray<{ from: string; to: string }> = [
+type RetiredTarget = string | ((search: string) => string);
+
+export const RETIRED_ROUTES: ReadonlyArray<{ from: string; to: RetiredTarget }> = [
     { from: 'workspace', to: '/board/projects' },
     { from: 'teams', to: '/board/settings/agents' },
+    {
+        from: 'integrations',
+        to: (search) => {
+            const params = new URLSearchParams(search);
+            const tab = params.get('tab');
+            if (tab === 'mcp') return '/board/observability?tab=mcp';
+            if (tab !== 'a2a') return '/board/settings/general';
+            const target = new URLSearchParams({ tab });
+            for (const [key, value] of params) {
+                if (key.startsWith('a2a.')) target.append(key, value);
+            }
+            return `/board/observability?${target}`;
+        },
+    },
 ];
+
+function RetiredRedirect({ to }: { to: RetiredTarget }) {
+    const { search } = useLocation();
+    return <Navigate to={typeof to === 'function' ? to(search) : to} replace />;
+}
 
 /** A module that must render inside a failure boundary: downstream `react`/`iframe` entries. */
 function isContained(mod: WebModule): boolean {
@@ -65,11 +86,11 @@ export function createBoardRoutes(registry: Registry) {
                 ...RETIRED_ROUTES.flatMap((retired) => [
                     {
                         path: retired.from,
-                        element: <Navigate to={retired.to} replace />,
+                        element: <RetiredRedirect to={retired.to} />,
                     },
                     {
                         path: `${retired.from}/*`,
-                        element: <Navigate to={retired.to} replace />,
+                        element: <RetiredRedirect to={retired.to} />,
                     },
                 ]),
                 ...registry.modules.flatMap((mod) => [

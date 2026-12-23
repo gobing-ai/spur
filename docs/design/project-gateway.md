@@ -86,7 +86,7 @@ dropped by the schema and has no effect.
 spawned serves already bind `127.0.0.1` (`project-start.ts:450-460`).
 
 **Port precedence for loopback reads (1449 R1).** Anything that must call the gateway from inside
-the process (the Integrations probe, the direct-root MCP URL) resolves the port in this order:
+the process (the gateway MCP client setup probe, the direct-root MCP URL) resolves the port in this order:
 explicit `SPUR_GATEWAY_PORT` → a port the operator actually configured (`ServerBootConfig.gateway.explicit`;
 the schema default of `3000` cannot be told from a choice) → the port in a **loopback**
 `x-forwarded-host` → `3000`. A non-loopback forwarded host is ignored, so a tunnel's `:443` can never

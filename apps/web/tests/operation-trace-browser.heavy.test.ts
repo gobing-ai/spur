@@ -282,7 +282,7 @@ test.skipIf(availableBrowserBinary() === undefined)(
             const message = await evaluate<string>(detail);
             await screenshot('operation-trace-message-desktop.png');
 
-            await open(`/board/integrations?tab=a2a&a2a.messageId=${UNKNOWN_MESSAGE}`);
+            await open(`/board/observability?tab=a2a&a2a.messageId=${UNKNOWN_MESSAGE}`);
             await wait(`document.body.textContent.includes('message not found')`, 'message not found');
 
             // ── Host work has no message; an old run shows absent facts, not invented ones ──

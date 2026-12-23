@@ -904,10 +904,10 @@
             "reason": "Built Board and Chromium use a temporary Git project, port 0 and a per-launch browser profile (apps/web/tests/modules/files-browser.heavy.test.ts:10-34)."
         },
         {
-            "path": "apps/web/tests/modules/integrations-browser.heavy.test.ts",
+            "path": "apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts",
             "lane": "concurrent",
             "shares": ["browser", "board-build"],
-            "reason": "Production-shaped board build plus CDP for the integrations surface (apps/web/tests/modules/integrations-browser.heavy.test.ts:6,10,13,20); port 0, per-launch profile."
+            "reason": "Production Board build, scratch serve and isolated gateway/fault-proxy listeners plus CDP (apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts); temporary registry, ephemeral ports and per-launch browser profile."
         },
         {
             "path": "apps/web/tests/modules/module-kit-template-browser.heavy.test.ts",

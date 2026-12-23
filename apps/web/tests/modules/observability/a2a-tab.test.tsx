@@ -182,6 +182,7 @@ describe('A2aTab (1667 R3/R4)', () => {
         );
         const view = render(<A2aTab timeRange="4h" />);
         await view.findByTestId('integrations-a2a-sequence-empty');
+        expect(view.getByText(/listener is enabled but no member declares an inbound surface/)).toBeTruthy();
         expect(view.getByText(/no member declares an inbound surface/)).toBeTruthy();
         const timeline = requests.find((url) => url.includes('/a2a/timeline'));
         expect(Number(new URL(timeline ?? '').searchParams.get('since'))).toBeGreaterThan(Date.now() - 5 * 3600_000);

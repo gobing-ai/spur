@@ -1,5 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import { sinceForWindow } from '../../../src/lib/integration-helpers';
 import {
     a2aTimelineInput,
     assignLanes,
@@ -173,7 +172,7 @@ describe('1454 — filter codec (R2)', () => {
                 threadId: 't1',
                 until: '2026-11-26T00:00:00.000Z',
             },
-            sinceForWindow('24h'),
+            new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
         );
         expect(input.members).toEqual(['proj-peer']);
         expect(input.direction).toBe('out');
@@ -189,7 +188,11 @@ describe('1454 — filter codec (R2)', () => {
         expect(a2aTimelineInput({}).since).toBeUndefined();
         // An explicit bound wins over the window, and a cursor rides along for paging.
         expect(
-            a2aTimelineInput({ since: '2026-11-25T00:00:00.000Z' }, sinceForWindow('24h'), { cursor: 'c1' }),
+            a2aTimelineInput(
+                { since: '2026-11-25T00:00:00.000Z' },
+                new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
+                { cursor: 'c1' },
+            ),
         ).toMatchObject({
             since: Date.parse('2026-11-25T00:00:00.000Z'),
             cursor: 'c1',

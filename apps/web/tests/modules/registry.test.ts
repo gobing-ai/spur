@@ -104,8 +104,6 @@ describe('singleton registry instance', () => {
     test('enabled modules are the surviving modules plus settings, in declared order', () => {
         expect(getEnabledModules()).toEqual([
             'observability',
-            // A82 1424: the Integrations module (order 12) sits between observability and history.
-            'integrations',
             'history',
             'plans',
             'designs',

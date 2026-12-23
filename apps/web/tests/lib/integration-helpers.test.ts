@@ -6,30 +6,18 @@
  * the two deep-link URL shapes.
  */
 import { afterAll, describe, expect, test } from 'bun:test';
-import type { IntegrationsStatus } from '@gobing-ai/spur-contracts';
 import { resetBasePathForTesting } from '../../src/lib/base-path';
 import {
     a2aRequests,
-    allSurfacesOff,
-    clientSnippet,
-    enablementKeys,
-    filterSummaryRows,
-    formatLatency,
-    formatLatencyMs,
-    formatUptime,
     inboxLink,
-    MCP_CLIENT_AGENTS,
-    parseTimestampMs,
+    messageLink,
     projectProtocolEvent,
-    renderClientConfig,
     requestState,
-    sinceForWindow,
     sortRowsBy,
-    sortTools,
     surfaceState,
     systemEventLink,
     toggleTableSort,
-    toggleToolSort,
+    traceLink,
 } from '../../src/lib/integration-helpers';
 import { registerHappyDom, teardownHappyDom } from '../happy-dom';
 
@@ -41,64 +29,6 @@ describe('1424 — surface state vocabulary', () => {
         expect(surfaceState({ enabled: false, auth: { tokenPresent: true } })).toBe('off');
         expect(surfaceState({ enabled: true, auth: { tokenPresent: true } })).toBe('on');
         expect(surfaceState({ enabled: true, auth: { tokenPresent: false } })).toBe('on · token unset');
-    });
-
-    test('every surface off is the only empty-state condition', () => {
-        const off = {
-            mcp: { enabled: false },
-            a2a: { enabled: false, members: [] },
-            gateway: { served: false },
-        } as unknown as IntegrationsStatus;
-        expect(allSurfacesOff(off)).toBe(true);
-        expect(allSurfacesOff({ ...off, a2a: { enabled: true, members: [] } } as unknown as IntegrationsStatus)).toBe(
-            false,
-        );
-        expect(
-            allSurfacesOff({
-                ...off,
-                gateway: {
-                    served: true,
-                    namespace: '/spur-new',
-                    rootMcpUrl: 'http://localhost:3000/mcp',
-                    counters: null,
-                    mcp: { enabled: true, auth: { envName: 'GW_TOKEN', tokenPresent: true } },
-                },
-            } as unknown as IntegrationsStatus),
-        ).toBe(false);
-        expect(
-            allSurfacesOff({
-                ...off,
-                a2a: {
-                    enabled: false,
-                    members: [{ member: 'peer', direction: 'outbound', kind: 'a2a', target: 'http://peer' }],
-                },
-            } as unknown as IntegrationsStatus),
-        ).toBe(false);
-    });
-
-    test('the empty state names the config keys that turn each surface on', () => {
-        expect(enablementKeys().join(' ')).toContain('server.mcp.enabled');
-        expect(enablementKeys().join(' ')).toContain('server.a2a.enabled');
-    });
-});
-
-describe('1424 — client snippet', () => {
-    const status = {
-        mcp: { url: 'http://localhost:3007/mcp', auth: { envName: 'SPUR_MCP_TOKEN', tokenPresent: true } },
-    } as unknown as IntegrationsStatus;
-
-    test('names the endpoint and the variable placeholder, never a value', () => {
-        const snippet = clientSnippet(status);
-        expect(snippet).toContain('http://localhost:3007/mcp');
-        expect(snippet).toContain(`\${SPUR_MCP_TOKEN}`);
-        expect(snippet).not.toContain('Bearer ey');
-    });
-
-    test('an unnamed variable still renders a placeholder rather than an empty header', () => {
-        const unnamed = {
-            mcp: { url: null, auth: { envName: '', tokenPresent: false } },
-        } as unknown as IntegrationsStatus;
-        expect(clientSnippet(unnamed)).toContain(`\${<ENV_NAME>}`);
     });
 });
 
@@ -157,14 +87,6 @@ describe('1424 — activity projections', () => {
         expect(projectProtocolEvent(null)).toBeNull();
         expect(projectProtocolEvent({ nope: true })).toBeNull();
     });
-
-    test('the usage window maps to a since timestamp, and `all` maps to none', () => {
-        const now = Date.parse('2026-11-22T12:00:00.000Z');
-        expect(sinceForWindow('24h', now)).toBe('2026-11-21T12:00:00.000Z');
-        expect(sinceForWindow('1h', now)).toBe('2026-11-22T11:00:00.000Z');
-        expect(sinceForWindow('7d', now)).toBe('2026-11-15T12:00:00.000Z');
-        expect(sinceForWindow('all', now)).toBeUndefined();
-    });
 });
 
 describe('1424 — deep links', () => {
@@ -181,6 +103,16 @@ describe('1424 — deep links', () => {
         );
     });
 
+    test('message and trace links point directly to Observability', () => {
+        const runId = '9f1d2c3b-4a5e-4f60-8b71-2c3d4e5f6071';
+        expect(traceLink(runId)).toBe(`/board/observability?tab=trace&runId=${runId}`);
+        expect(traceLink('run-1')).toBeNull();
+        expect(traceLink(null)).toBeNull();
+        expect(messageLink({ id: 'm1', threadId: 't1', createdAt: null })).toBe(
+            '/board/observability?tab=a2a&a2a.threadId=t1&a2a.messageId=m1',
+        );
+    });
+
     test('deep links respect the gateway base-path meta tag', () => {
         const meta = document.createElement('meta');
         meta.name = 'spur-base';
@@ -189,6 +121,9 @@ describe('1424 — deep links', () => {
         resetBasePathForTesting();
         try {
             expect(inboxLink()).toBe('/spur-new/board/projects/inbox');
+            expect(messageLink({ id: 'm1', threadId: null, createdAt: null })).toBe(
+                '/spur-new/board/observability?tab=a2a&a2a.messageId=m1',
+            );
             expect(systemEventLink('a2a.message.received')).toBe(
                 '/spur-new/board/observability?tab=system-events&eventName=a2a.message.received',
             );
@@ -199,256 +134,8 @@ describe('1424 — deep links', () => {
     });
 });
 
-// Task 1437 R6: the header's uptime is the only visible evidence of a long-running (stale) server.
-describe('1437 — server uptime formatting', () => {
-    test('picks the largest two units that fit', () => {
-        expect(formatUptime(45)).toBe('45s');
-        expect(formatUptime(240)).toBe('4m');
-        expect(formatUptime(3 * 3_600 + 12 * 60)).toBe('3h 12m');
-        expect(formatUptime(452_045)).toBe('5d 5h');
-    });
-
-    test('a negative or fractional reading never renders garbage', () => {
-        expect(formatUptime(-1)).toBe('0s');
-        expect(formatUptime(59.9)).toBe('59s');
-    });
-});
-
-// ─── 1449 R3: one Client config per agent, in that agent's own native format ──────────────
-// The failure modes: a snippet in a format the agent does not read, a literal `<server>` /
-// `<ENV_NAME>` the operator must hand-edit, and auth guidance that cannot distinguish "token set"
-// from "no token needed".
-describe('1449 — per-agent client config', () => {
-    const live = {
-        mcp: {
-            enabled: true,
-            url: 'http://localhost:3070/spur-new/mcp',
-            path: '/mcp',
-            auth: { envName: 'SPUR_MCP_TOKEN', tokenPresent: true },
-        },
-        gateway: {
-            served: true as const,
-            namespace: '/spur-new',
-            rootMcpUrl: 'http://localhost:3070/mcp',
-            counters: null,
-            mcp: { enabled: true, auth: { envName: 'SPUR_MCP_TOKEN', tokenPresent: true } },
-        },
-    } as unknown as IntegrationsStatus;
-
-    test('Codex renders valid TOML with the stdio command and its env_vars allowlist', () => {
-        const view = renderClientConfig(live, 'codex', 'project-stdio');
-        expect(view.format).toBe('toml');
-        expect(view.snippet).toContain('[mcp_servers.spur]');
-        expect(view.snippet).toContain('command = "spur"');
-        expect(view.snippet).toContain('"--url"');
-        expect(view.snippet).toContain('env_vars = ["SPUR_MCP_AUTH_ENV", "SPUR_MCP_TOKEN"]');
-        expect(view.configPath).toBe('~/.codex/config.toml');
-    });
-
-    test('Codex gateway bridge allowlists the one server.mcp token variable (K44 1450)', () => {
-        const view = renderClientConfig(live, 'codex', 'gateway-stdio');
-        expect(view.snippet).toContain('args = ["mcp", "--gateway"]');
-        expect(view.snippet).toContain(
-            `env_vars = ["SPUR_GATEWAY_PORT", "SPUR_MCP_ENABLED", "SPUR_MCP_AUTH_ENV", "${live.mcp.auth.envName}"]`,
-        );
-        expect(view.snippet).not.toContain('SPUR_GATEWAY_MCP');
-        const custom = {
-            ...live,
-            mcp: { ...live.mcp, auth: { envName: 'MY_TOKEN', tokenPresent: true } },
-        } as unknown as IntegrationsStatus;
-        expect(renderClientConfig(custom, 'codex', 'gateway-stdio').snippet).toContain('"MY_TOKEN"]');
-    });
-
-    test('omp renders YAML and OpenCode/OpenClaw render their own JSON trees', () => {
-        expect(renderClientConfig(live, 'omp', 'gateway-stdio').snippet).toContain('mcp_servers:');
-        const opencode = renderClientConfig(live, 'opencode', 'http').snippet;
-        expect(opencode).toContain('"$schema": "https://opencode.ai/config.json"');
-        expect(opencode).toContain('"type": "remote"');
-        expect(renderClientConfig(live, 'openclaw', 'http').snippet).toContain('"servers": {');
-    });
-
-    test('Gemini uses httpUrl for a direct HTTP entry and command/args for a bridge', () => {
-        expect(renderClientConfig(live, 'gemini', 'http').snippet).toContain(
-            '"httpUrl": "http://localhost:3070/spur-new/mcp"',
-        );
-        const stdio = renderClientConfig(live, 'gemini', 'gateway-stdio').snippet;
-        expect(stdio).toContain('"command": "spur"');
-        expect(stdio).toContain('"--gateway"');
-    });
-
-    test('every agent resolves a real URL — never a literal <server>', () => {
-        for (const agent of MCP_CLIENT_AGENTS) {
-            expect(renderClientConfig(live, agent, 'http').snippet).not.toContain('<server>');
-        }
-        // With the surface off, the Board's own origin is the fallback.
-        const off = {
-            mcp: { enabled: false, url: null, auth: { envName: 'SPUR_MCP_TOKEN', tokenPresent: true } },
-            gateway: { served: false as const },
-        } as unknown as IntegrationsStatus;
-        expect(renderClientConfig(off, 'generic', 'http', 'http://localhost:4000').snippet).toContain(
-            'http://localhost:4000/mcp',
-        );
-    });
-
-    test('the guidance names the configured variable and explains it is not a stored secret', () => {
-        const view = renderClientConfig(live, 'claude', 'gateway-stdio');
-        expect(view.authNote).toContain('SPUR_MCP_TOKEN');
-        expect(view.authNote).toContain('environment variable');
-        expect(view.exportCommand).toBeNull();
-        expect(view.snippet).not.toContain('<ENV_NAME>');
-    });
-
-    test('an unset token adds the export command, and its value is never in the snippet', () => {
-        const unset = {
-            mcp: {
-                enabled: true,
-                url: 'http://localhost:3070/mcp',
-                auth: { envName: 'SPUR_MCP_TOKEN', tokenPresent: false },
-            },
-            gateway: { served: false as const },
-        } as unknown as IntegrationsStatus;
-        const view = renderClientConfig(unset, 'gemini', 'http');
-        expect(view.exportCommand).toBe('export SPUR_MCP_TOKEN="$(openssl rand -hex 32)"');
-        expect(view.authNote).toContain('not set');
-    });
-
-    test('an unauthenticated surface omits the Authorization header entirely', () => {
-        const open = {
-            mcp: {
-                enabled: true,
-                url: 'http://localhost:3070/mcp',
-                auth: { envName: '', tokenPresent: false, allowUnauthenticated: true },
-            },
-            gateway: { served: false as const },
-        } as unknown as IntegrationsStatus;
-        const view = renderClientConfig(open, 'generic', 'http');
-        expect(view.snippet).not.toContain('Authorization');
-        expect(view.exportCommand).toBeNull();
-        expect(view.authNote).toContain('allowUnauthenticated');
-        // The state chip also reads the policy: an unauthenticated surface is on, not token-less.
-        expect(surfaceState(open.mcp)).toBe('on');
-    });
-
-    test('a legacy-revision client is warned off direct HTTP, and the gateway bridge says when it is off', () => {
-        expect(renderClientConfig(live, 'codex', 'http').transportNote).toContain('2026-07-28');
-        const standalone = { mcp: live.mcp, gateway: { served: false as const } } as unknown as IntegrationsStatus;
-        expect(renderClientConfig(standalone, 'claude', 'gateway-stdio').transportNote).toContain(
-            'gateway MCP endpoint is off — enable server.mcp',
-        );
-    });
-});
-
-// ─── 1454: the A2A cooperation sequence is a projection, and these are its rules ────────────────
-// The failure modes: a lane order that follows the array instead of the timeline, a reply that reads
-// as a root, a self-message drawn as an arc between two columns, a `+N` column that silently drops
-// participants, and a filter codec that eats another tab's query params or resurrects an unknown one.
-
-/** One timeline row: everything the sequence reads, with the fields a test does not vary defaulted. */
-describe('dsh as an MCP client (task 1457 R9)', () => {
-    const live = {
-        mcp: {
-            enabled: true,
-            url: 'http://localhost:3070/spur-new/mcp',
-            path: '/mcp',
-            auth: { envName: 'SPUR_MCP_TOKEN', tokenPresent: true },
-        },
-        gateway: {
-            served: true as const,
-            namespace: '/spur-new',
-            rootMcpUrl: 'http://localhost:3070/mcp',
-            counters: null,
-            mcp: { enabled: true, auth: { envName: 'SPUR_MCP_TOKEN', tokenPresent: true } },
-        },
-    } as unknown as IntegrationsStatus;
-
-    test('renders a dsh profile-patch entry, not a `mcp_servers` block', () => {
-        const http = renderClientConfig(live, 'deepseek', 'http');
-        expect(http.format).toBe('yaml');
-        expect(http.label).toBe('dsh');
-        expect(http.configPath).toContain('cordis.patch.yml');
-        expect(http.snippet).toContain("  name: '@deepseek-ai/dsh-mcp-client'");
-        expect(http.snippet).toContain('    serverName: spur');
-        expect(http.snippet).toContain('    transport: streamable-http');
-        expect(http.snippet).toContain('http://localhost:3070/spur-new/mcp');
-        // The omp-shaped YAML block would be silently ignored by dsh.
-        expect(http.snippet).not.toContain('mcp_servers:');
-
-        const stdio = renderClientConfig(live, 'deepseek', 'gateway-stdio').snippet;
-        expect(stdio).toContain('    transport: stdio');
-        expect(stdio).toContain('    command: spur');
-        expect(stdio).toContain('      - --gateway');
-    });
-});
-
-describe('MCP tools latency formatting and sorting', () => {
-    const tools: IntegrationsStatus['mcp']['tools'] = [
-        {
-            name: 'zebra_read',
-            origin: 'workflow',
-            description: 'Zebra',
-            annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
-            inputSchema: { type: 'object', properties: { z: { type: 'string' } } },
-        },
-        {
-            name: 'alpha_write',
-            origin: 'built-in',
-            description: 'Alpha',
-            annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false },
-            inputSchema: { type: 'object', properties: { a: { type: 'number' } } },
-        },
-        {
-            name: 'mid_uncalled',
-            origin: 'manifest',
-            description: 'Mid',
-            annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: false },
-            inputSchema: { type: 'object' },
-        },
-    ];
-
-    const usageByName = new Map([
-        [
-            'zebra_read',
-            {
-                tool: 'zebra_read',
-                calls: 2,
-                failures: 5,
-                failureRate: 0.71,
-                p50Ms: 25.4,
-                p95Ms: 80.6,
-                durationUnmeasured: 0,
-                lastCalledAt: '2026-11-22T03:00:00.000Z',
-            },
-        ],
-        [
-            'alpha_write',
-            {
-                tool: 'alpha_write',
-                calls: 10,
-                failures: 1,
-                failureRate: 0.09,
-                p50Ms: 120,
-                p95Ms: 30,
-                durationUnmeasured: 0,
-                lastCalledAt: '2026-11-22T01:00:00.000Z',
-            },
-        ],
-    ]);
-
-    test('formatLatencyMs omits the ms suffix and preserves em dash for null', () => {
-        expect(formatLatencyMs(null)).toBe('—');
-        expect(formatLatencyMs(0)).toBe('0');
-        expect(formatLatencyMs(25.4)).toBe('25');
-        expect(formatLatencyMs(80.6)).toBe('81');
-        expect(formatLatency(null)).toBe('—');
-        expect(formatLatency(25.4)).toBe('25ms');
-    });
-
-    test('generic table sorting helpers handle strings, numbers, missing values, and summary filtering', () => {
-        expect(parseTimestampMs(null)).toBeNull();
-        expect(parseTimestampMs('')).toBeNull();
-        expect(parseTimestampMs('not-a-date')).toBeNull();
-        expect(parseTimestampMs('2026-11-22T01:30:00.000Z')).toBe(Date.parse('2026-11-22T01:30:00.000Z'));
-
+describe('generic table sorting', () => {
+    test('generic table sorting helpers handle strings, numbers and missing values', () => {
         const s1 = toggleTableSort(null, 'calls');
         expect(s1).toEqual({ column: 'calls', dir: 'asc' });
         expect(toggleTableSort(s1, 'calls')).toEqual({ column: 'calls', dir: 'desc' });
@@ -474,9 +161,6 @@ describe('MCP tools latency formatting and sorting', () => {
                 ms: 5,
             },
         ];
-        expect(filterSummaryRows(rows, '').map((r) => r.id)).toEqual(['b', 'a', 'c']);
-        expect(filterSummaryRows(rows, 'tok_b').map((r) => r.id)).toEqual(['b']);
-        expect(filterSummaryRows(rows, 'unset').map((r) => r.id)).toEqual(['c']);
 
         expect(
             sortRowsBy(
@@ -502,93 +186,5 @@ describe('MCP tools latency formatting and sorting', () => {
                 (r) => r.id,
             ).map((r) => r.id),
         ).toEqual(['a', 'b', 'c']);
-    });
-
-    test('toggleToolSort starts ascending on a new column and flips on repeat clicks', () => {
-        const first = toggleToolSort(null, 'p50');
-        expect(first).toEqual({ column: 'p50', dir: 'asc' });
-        const second = toggleToolSort(first, 'p50');
-        expect(second).toEqual({ column: 'p50', dir: 'desc' });
-        const switched = toggleToolSort(second, 'calls');
-        expect(switched).toEqual({ column: 'calls', dir: 'asc' });
-    });
-
-    test('sortTools preserves input order when sort is null and sorts every column deterministically', () => {
-        expect(sortTools(tools, usageByName, null).map((t) => t.name)).toEqual([
-            'zebra_read',
-            'alpha_write',
-            'mid_uncalled',
-        ]);
-
-        expect(sortTools(tools, usageByName, { column: 'name', dir: 'asc' }).map((t) => t.name)).toEqual([
-            'alpha_write',
-            'mid_uncalled',
-            'zebra_read',
-        ]);
-        expect(sortTools(tools, usageByName, { column: 'name', dir: 'desc' }).map((t) => t.name)).toEqual([
-            'zebra_read',
-            'mid_uncalled',
-            'alpha_write',
-        ]);
-
-        expect(sortTools(tools, usageByName, { column: 'origin', dir: 'asc' }).map((t) => t.name)).toEqual([
-            'alpha_write',
-            'mid_uncalled',
-            'zebra_read',
-        ]);
-        expect(sortTools(tools, usageByName, { column: 'access', dir: 'asc' }).map((t) => t.name)).toEqual([
-            'mid_uncalled',
-            'zebra_read',
-            'alpha_write',
-        ]);
-
-        expect(sortTools(tools, usageByName, { column: 'calls', dir: 'asc' }).map((t) => t.name)).toEqual([
-            'mid_uncalled',
-            'zebra_read',
-            'alpha_write',
-        ]);
-        expect(sortTools(tools, usageByName, { column: 'failures', dir: 'desc' }).map((t) => t.name)).toEqual([
-            'zebra_read',
-            'alpha_write',
-            'mid_uncalled',
-        ]);
-
-        // Nullable latency and lastCall always keep uncalled/null rows at the end in both directions.
-        expect(sortTools(tools, usageByName, { column: 'p50', dir: 'asc' }).map((t) => t.name)).toEqual([
-            'zebra_read',
-            'alpha_write',
-            'mid_uncalled',
-        ]);
-        expect(sortTools(tools, usageByName, { column: 'p50', dir: 'desc' }).map((t) => t.name)).toEqual([
-            'alpha_write',
-            'zebra_read',
-            'mid_uncalled',
-        ]);
-        expect(sortTools(tools, usageByName, { column: 'p95', dir: 'asc' }).map((t) => t.name)).toEqual([
-            'alpha_write',
-            'zebra_read',
-            'mid_uncalled',
-        ]);
-        expect(sortTools(tools, usageByName, { column: 'p95', dir: 'desc' }).map((t) => t.name)).toEqual([
-            'zebra_read',
-            'alpha_write',
-            'mid_uncalled',
-        ]);
-        expect(sortTools(tools, usageByName, { column: 'lastCall', dir: 'asc' }).map((t) => t.name)).toEqual([
-            'alpha_write',
-            'zebra_read',
-            'mid_uncalled',
-        ]);
-        expect(sortTools(tools, usageByName, { column: 'lastCall', dir: 'desc' }).map((t) => t.name)).toEqual([
-            'zebra_read',
-            'alpha_write',
-            'mid_uncalled',
-        ]);
-
-        expect(sortTools(tools, usageByName, { column: 'schema', dir: 'asc' }).map((t) => t.name)).toEqual([
-            'alpha_write',
-            'zebra_read',
-            'mid_uncalled',
-        ]);
     });
 });

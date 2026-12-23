@@ -1,7 +1,7 @@
 ---
 kind: design
 title: Integrations module retirement
-status: proposed
+status: implemented
 created_at: 2026-12-22
 updated_at: 2026-12-22
 related: [A89, A8, A82, A86, J95, K4, docs/plans/2026-12-22-retire-integrations-module-brainstorm.md]
@@ -12,7 +12,7 @@ tags: [web, gateway, mcp, a2a]
 
 ## 1. Issue and scope
 
-**Status:** proposed (feature A89); nothing here is implemented yet.
+**Status:** implemented (feature A89).
 
 The Integrations module repeats facts that Settings and Observability already show: surface state is in
 Settings › General, tool outcomes in Observability › MCP, request outcomes in Observability › A2A. A89

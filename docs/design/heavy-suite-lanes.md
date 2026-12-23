@@ -14,7 +14,7 @@ tags: [testing, performance]
 
 `bun run test:heavy` (`package.json:86`) takes ~196–277s per feature-verification pass. It runs two
 serial `run-tests` invocations under `bunfig.heavy.toml` (coverage off): 19 `.heavy.test.` files in
-one child, then `integrations-browser.heavy.test.ts` alone (before task 1463; now one laned call). Feature H162 (under H16) cuts that wall
+one child, then `protocol-surfaces-browser.heavy.test.ts` alone (before task 1463; now one laned call). Feature H162 (under H16) cuts that wall
 time without dropping, weakening, or relocating any heavy proof. Out of scope: the root suite lanes
 (H161), the dsh executor E2E's sandbox/credential prerequisites, and the feature-verification
 receipt policy.

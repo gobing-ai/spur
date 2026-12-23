@@ -3,8 +3,8 @@ import { resolveApiUrl } from '../../lib/rpc-client';
 /**
  * The `/api/events/history` URL builder (task 0372; extracted by A82 1424).
  *
- * Lives beside the System Events tab but outside it, because more than one module reads the same
- * activity rows: the Integrations module's Recent calls list must use THIS builder rather than a
+ * Lives beside the System Events tab but outside it, because multiple tabs read the same
+ * activity rows: MCP and A2A Diagnostics use this builder rather than a
  * copied URL string, and importing the whole tab module for one pure function would pull React,
  * portals and the column customizer into every consumer.
  */

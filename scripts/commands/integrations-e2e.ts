@@ -17,7 +17,7 @@
  * (`steps[].{step,requirement,status,expected}`) — two consecutive runs must agree on it. The
  * receipt's `context` block carries the volatile values (port, scratch path, timestamps).
  *
- * The Board leg is a separate workspace test (`apps/web/tests/modules/integrations-browser.heavy.test.ts`):
+ * The Board leg is a separate workspace test (`apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts`):
  * the CDP harness lives in `apps/web/tests`, and a script under `scripts/` must not import it.
  */
 
@@ -136,6 +136,9 @@ function scaffold(dir: string, webDistPath?: string): string {
             `      - id: ${REVIEWER_LOCAL}`,
             `        executor: ${REVIEW_EXECUTOR}`,
             '        role: reviewer',
+            '      - id: remote-peer',
+            '        a2a: http://127.0.0.1:1/.well-known/agent-card.json',
+            `        authEnv: ${A2A_AUTH_ENV}`,
             '',
         ].join('\n'),
     );
@@ -626,6 +629,13 @@ export async function runIntegrationsE2e(
             )} gatewayServed=${String(status.gateway?.served)}`,
         });
         if (board !== undefined) {
+            const list = await mcp(root, {
+                jsonrpc: '2.0',
+                id: 'board-tool-list',
+                method: 'tools/call',
+                params: { name: 'sp_task_list', arguments: {} },
+            });
+            if (list.status !== 200) throw new Error(`Board fixture tool call returned ${list.status}`);
             // The server reads its bearer environment at startup. Keep the project and ledger.
             serve.kill();
             await serve.exited;
@@ -660,12 +670,12 @@ export async function runIntegrationsE2e(
             const evidence = await board.verifyBoard(root);
             record(rows, {
                 step: 'integrations-board',
-                requirement: 'R11 / R14',
-                command: 'Chromium GET /board/integrations against the live served project',
+                requirement: 'A89 R1–R10, R12–R13',
+                command: 'Chromium protocol surfaces against the live served project',
                 httpStatus: 200,
                 exitCode: null,
                 passed: true,
-                expected: 'four Summary rows, MCP token-unset error, A2A on and light/dark screenshots',
+                expected: 'A89 acceptance proof, including isolated read failures and light/dark screenshots',
                 evidence,
             });
         }

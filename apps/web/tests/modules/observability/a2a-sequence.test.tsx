@@ -8,10 +8,10 @@
  * default view back from the sequence.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
-import type { IntegrationsRemoteDialog, IntegrationsStatus, IntegrationsUsage } from '@gobing-ai/spur-contracts';
+import type { IntegrationsRemoteDialog, IntegrationsStatus } from '@gobing-ai/spur-contracts';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
-import { A2aTab } from '../../../src/modules/integrations/A2aTab';
 import type { SequenceClient } from '../../../src/modules/observability/A2aSequence';
+import { A2aSequence } from '../../../src/modules/observability/A2aSequence';
 import type { A2aTimelineInput, InboxRow } from '../../../src/modules/observability/a2a-sequence-model';
 import { registerHappyDom, teardownHappyDom } from '../../happy-dom';
 import { FakePlanningSource } from '../../lib/planning-source.fixture';
@@ -181,25 +181,18 @@ function makeClient(): SequenceClient {
     };
 }
 
-const USAGE: IntegrationsUsage = {
-    tools: [],
-    resources: [],
-    byActor: [],
-    a2a: [],
-    authDenied: [],
-    failureClusters: [],
-};
-
 /** One tab element with the sequence's seam and the card route stubbed. */
 function tabElement(over: { status?: IntegrationsStatus; window?: '1h' | '24h' | '7d' | 'all' } = {}) {
     return (
-        <A2aTab
+        <A2aSequence
             status={over.status ?? STATUS}
-            requests={[]}
-            receipts={[]}
-            events={[]}
-            usage={USAGE}
-            window={over.window ?? '24h'}
+            since={
+                over.window === 'all'
+                    ? undefined
+                    : new Date(
+                          Date.now() - (over.window === '1h' ? 1 : over.window === '7d' ? 168 : 24) * 3600000,
+                      ).toISOString()
+            }
             client={makeClient()}
             fetchCard={async (url) => {
                 cardReads.push(url);
@@ -226,9 +219,9 @@ function stubLocation(search: string) {
         writable: true,
         value: {
             search,
-            pathname: '/board/integrations',
+            pathname: '/board/observability',
             hash: '',
-            href: `http://localhost/board/integrations${search}`,
+            href: `http://localhost/board/observability${search}`,
         },
     });
     const replaceState = spyOn(window.history, 'replaceState').mockImplementation(((
@@ -260,21 +253,10 @@ beforeEach(() => {
 });
 
 describe('1454 — the sequence leads the A2A tab (R1)', () => {
-    test('the grid renders with configuration closed by default', async () => {
+    test('the sequence grid and filters render', async () => {
         const view = renderTab();
-        const grid = await waitFor(() => view.getByTestId('integrations-a2a-sequence-grid'));
-        const drawer = view.getByLabelText('A2A configuration', { selector: 'dialog' });
-        expect(drawer.tagName).toBe('DIALOG');
-        // Collapsed by default: the sequence owns the view, the configuration is opt-in.
-        expect(drawer.hasAttribute('open')).toBe(false);
-        // DOCUMENT_POSITION_FOLLOWING: the grid follows the details control.
-        expect(drawer.compareDocumentPosition(grid) & 4).toBe(4);
-        // The A2A configuration button lives in the same top toolbar row as the sequence filters.
-        const filters = view.getByTestId('integrations-a2a-filters');
-        const configBtn = view.getByRole('button', { name: 'A2A configuration' });
-        expect(filters.parentElement?.contains(configBtn)).toBe(true);
-        // No capability loss: the moved content is still in the document, under its own testids.
-        expect(view.getByTestId('integrations-a2a-members')).toBeTruthy();
+        await waitFor(() => view.getByTestId('integrations-a2a-sequence-grid'));
+        expect(view.getByTestId('integrations-a2a-filters')).toBeTruthy();
     });
 
     test('one lifeline per participant and one arrow per message in (createdAt, id) order', async () => {
@@ -576,25 +558,6 @@ describe('1454 — arrow tooltip (R4)', () => {
     });
 });
 
-describe('1454 — configuration drawer and the warning (R5)', () => {
-    test('the drawer is collapsed by default and the no-inbound warning sits above the grid', async () => {
-        const noInbound: IntegrationsStatus = {
-            ...STATUS,
-            a2a: {
-                ...STATUS.a2a,
-                members: STATUS.a2a.members.filter((member) => member.direction === 'outbound'),
-            },
-        };
-        const view = renderTab({ status: noInbound });
-        await waitFor(() => view.getByTestId('integrations-a2a-sequence-grid'));
-        const warning = view.getByTestId('integrations-a2a-no-inbound');
-        // The warning is visible above the sequence, not buried in the collapsed drawer.
-        expect(warning.compareDocumentPosition(view.getByTestId('integrations-a2a-sequence-grid')) & 4).toBe(4);
-        expect(view.getByLabelText('A2A configuration', { selector: 'dialog' }).hasAttribute('open')).toBe(false);
-        expect(view.getByTestId('integrations-a2a-members')).toBeTruthy();
-    });
-});
-
 describe('1454 — live updates (R6)', () => {
     const originalEventSource = globalThis.EventSource;
     afterEach(() => {
@@ -689,7 +652,7 @@ describe('1454 — empty and degraded states (R8)', () => {
         expect(text).toContain('Board global bar');
     });
 
-    test('a timeline failure renders a Diagnostic and the drawer still renders', async () => {
+    test('a timeline failure renders a Diagnostic and filters still render', async () => {
         timelineAnswer = async () => {
             throw new Error('inbox/timeline answered 500');
         };
@@ -698,9 +661,7 @@ describe('1454 — empty and degraded states (R8)', () => {
         expect(view.getByTestId('integrations-a2a-sequence-diagnostic').textContent).toContain(
             'inbox/timeline answered 500',
         );
-        // The configuration detail is never taken down by a failed sequence read.
-        expect(view.getByLabelText('A2A configuration', { selector: 'dialog' })).toBeTruthy();
-        expect(view.getByTestId('integrations-a2a-members')).toBeTruthy();
+        expect(view.getByTestId('integrations-a2a-filters')).toBeTruthy();
     });
 
     test('status is an icon plus its text, never color alone', async () => {

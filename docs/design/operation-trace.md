@@ -105,7 +105,7 @@ Landed (task 1689): the Trace operation tree (`OperationTree.tsx`, `TraceTab.tsx
   duration, parent run. A row's operation is a link that opens Trace at its run. Loading, empty, error
   and truncated states are separate. It has its own request, so its failure leaves the totals visible, and
   it shows even when there were no transport requests. At 639 px and below it stacks like System Events.
-- **Message link.** Trace links to the A2A sequence with the existing `a2a.threadId` and `a2a.since`
+- **Message link.** Trace links to the Observability › A2A sequence (`/board/observability?tab=a2a`) with the existing `a2a.threadId` and `a2a.since`
   filters plus one new `a2a.messageId`, which focuses and opens that message. The sequence already
   links a message to Trace through `traceLink`; its receipt gains an optional `op` name and target. An unknown message id
   shows "message not found", not an empty view.

@@ -51,7 +51,7 @@ Each existing per-agent table gains a `deepseek` row (the runner's canonical id)
 | `packages/app/src/services/run-session-observer.ts` | `deepseek: 'deepseek'`; the importer source already covers `~/.dsh/sessions` |
 | `packages/app/src/services/failure-classification.ts` | a provider pattern only for an observed dsh stderr signature |
 | `packages/app/src/services/agent-mcp-readiness.ts` | Reads `@deepseek-ai/dsh-mcp-client` loaders from `insert` operations in the headless profile’s `cordis.patch.yml` and matches `config.serverName: spur`. Older flat declarations remain readable. Superskill’s B811 install target writes the native patch format accepted by dsh 0.2.2-rc.1. |
-| `apps/web/src/modules/integrations/helpers.ts` | `deepseek` in `MCP_CLIENT_AGENTS`: binary, YAML profile-patch config format, readiness |
+| `packages/app/src/services/mcp-client-config.ts` | `deepseek` in `MCP_CLIENT_AGENTS`: YAML profile-patch config format for gateway client setup |
 
 ## 4. Skills
 

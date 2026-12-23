@@ -24,7 +24,7 @@ export function hostReservedModules(): BoardReservedModule[] {
             id: retired.from,
             route: retired.from,
             retired: true as const,
-            redirectTo: retired.to,
+            redirectTo: typeof retired.to === 'function' ? retired.to('') : retired.to,
         })),
     ];
 }

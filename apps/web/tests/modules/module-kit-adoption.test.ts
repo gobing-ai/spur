@@ -1,7 +1,7 @@
 /**
  * A83 1426/1427 R5 — no adopted built-in module keeps a hand-built header or tab strip.
  *
- * The mounted-shell DOM proofs live in 1430's browser leg (`integrations-browser`-style heavy test,
+ * The mounted-shell DOM proofs live in 1430's browser leg (`protocol-surfaces-browser`-style heavy test,
  * one module at a time): mounting eight data-heavy shells inside the shared bun process made the
  * aggregate suite order-dependent through testing-library's act queue and the process-global rpc
  * mock, which is a worse trade than proving the same shells in a real browser.

@@ -180,7 +180,7 @@ describe('1689 — a step shows every recorded fact (R4, R5)', () => {
             message: { id: MESSAGE_ID, threadId: 'thread-1', createdAt: '2026-12-22T00:00:00.000Z' },
         });
         const href = container.querySelector('[data-testid="trace-step-message"]')?.getAttribute('href') ?? '';
-        expect(href).toContain('/board/integrations?tab=a2a');
+        expect(href).toContain('/board/observability?tab=a2a');
         expect(href).toContain(`a2a.messageId=${MESSAGE_ID}`);
         expect(href).toContain('a2a.threadId=thread-1');
     });

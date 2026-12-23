@@ -1,21 +1,18 @@
 ---
 kind: design
-title: "Integrations Board Module and MCP/A2A Protocol Fixes (A82)"
+title: "Integrations Status Contract and MCP/A2A Protocol Fixes (A82)"
 created_at: 2026-11-21
-updated_at: 2026-12-07
+updated_at: 2026-12-22
 related: [A82, A8, B9, G9, G91, I61, J94, K42, A81]
 tags: [system, A82, web, mcp, a2a]
 doc: design/integrations-module
-owns: SURFACE + mechanism for the Integrations Board module, its status contract, and the A82 protocol fixes
+owns: SURFACE + mechanism for the Integrations status contract and A82 protocol fixes
 authority: derived (ADR-148, ADR-151, ADR-152, ADR-133 win on conflict)
 ---
 
-# Integrations Board Module and MCP/A2A Protocol Fixes (A82)
+# Integrations Status Contract and MCP/A2A Protocol Fixes (A82)
 
-The Board gets one module, **Integrations**, that shows the agent-protocol surfaces a served
-project exposes: project MCP, gateway-root MCP, A2A inbound and A2A outbound/cross-project. Before
-the Board shows numbers, the protocol fixes below make those surfaces report the truth. Decision
-records: ADR-148 (A2A, amended 2026-11-21), ADR-152 (MCP), ADR-151 (gateway), ADR-133 (icons).
+The served project's protocol surfaces are presented in Settings and Observability, with gateway client setup on the gateway page. See [A89 destinations](integrations-module-retirement.md). Decision records: ADR-148 (A2A, amended 2026-11-21), ADR-152 (MCP), ADR-151 (gateway), ADR-133 (icons).
 
 ## 1. Protocol fixes
 
@@ -131,7 +128,7 @@ interface IntegrationsStatus {
   contributes: a tunnel's `:443` says nothing about the local listener.
 - **Config diagnostics (1449 R1).** A project config that fails to load is not silent: the error
   message is logged at startup and carried on `ServerBootConfig.configDiagnostic`, which the handler
-  projects onto `integrations.status.configDiagnostic` (the Summary renders it as a `Diagnostic`).
+  projects onto `integrations.status.configDiagnostic` (Settings › General renders the diagnostic within Services).
   A failure about the fleet declaration itself stays fatal (0858 R4); every other config error
   degrades to an env-only boot that names itself.
 - **`allowUnauthenticated` is a separate wire signal (1449 R3).** `tokenPresent` now reports whether
@@ -141,7 +138,7 @@ interface IntegrationsStatus {
 
 ### 2.1 Activity
 
-There is no new table and no new endpoint for aggregates. The Summary numbers (24h calls, error
+There is no new table and no new endpoint for aggregates. The diagnostic numbers (calls, error
 rate, auth denials, per-member A2A counts) come from I61 `protocolUsageSummary(db, {since})`
 (`packages/domain/src/analytics/protocol-usage.ts`), exposed as the `integrations.usage { since }`
 procedure. Recent rows come from the existing `/api/events/history` with `prefix=mcp`, `a2a`
@@ -151,7 +148,7 @@ and `auth` (no trailing dot; `SYSTEM_EVENT_PREFIXES` in `packages/app/src/servic
 
 `integrations.agentReadiness` (`GET /api/integrations/agent-readiness`) is a separate read-only
 procedure, deliberately not folded into `status`: a Worker or an older server answers it `404`/`503`,
-and `useIntegrations` degrades that to `readiness: null` instead of failing the module.
+and Settings › Agents displays an independent readiness diagnostic.
 
 `probeAgentMcpReadiness(deps)` in `packages/app` combines three passive signals — an installed
 binary (`resolveBinary`, i.e. `Bun.which`), the agent's OWN native config file, and `tools/call`
@@ -160,7 +157,7 @@ token: the states are `active` (valid entry + traffic), `configured` (valid entr
 `misconfigured` (an HTTP entry on a pre-2026-07-28 client, Codex without `env_vars`, a target surface
 switched off, or a wrong port/URL), `not-configured` (installed, no `spur` entry) and `not-installed`.
 Each entry carries `detail` (what was observed) and `remedy` (the next action, or `null` when nothing
-needs fixing); `McpTab` renders them as pins.
+needs fixing); Settings › Agents renders them in MCP Readiness.
 
 The native formats and paths are the ones `scripts/commands/mcp-agent-interop.ts` verified against
 the installed binaries, so a `configured` state is a shape the agent accepts. dsh (task 1457) is the
@@ -168,38 +165,9 @@ one exception: its entry shape comes from the `@deepseek-ai/dsh-mcp-client` READ
 a `cordis.patch.yml` array entry matched on `config.serverName: spur` — so an unrecognised future
 patch shape degrades to `not-configured` (path named) rather than a false `configured`.
 
-## 3. Board module
+## 3. Board protocol surfaces
 
-`apps/web/src/modules/integrations/` follows DESIGN.md "Product UI — Module Shell" and the A81
-module-kit (`components/module-kit/`): `ModuleShell` > `ModuleHeader` (ModuleIcon `plug`, title,
-status chip, `TimeRangePresets` for the usage window) > `ModuleTabs` from an append-only `tabs.ts`.
-It uses semantic tokens only. The `WebModule` `icon` field follows the current convention; the
-emoji-vs-ADR-133 cleanup belongs to the Board maturity sweep (A83).
-
-Beside the status chip the header names the served build — `server v<version> · up <uptime>`, or
-`server identity unreadable` — from `GET /api/health` (`formatUptime` truncates to the two largest
-units). That read is tolerant and runs on its own effect pass: a stale server behind a rebuilt
-`dist/web` is exactly the case that must still name itself instead of failing the module, so a
-failed identity read leaves the rest of the status visible (1437 R6).
-
-All three tabs share one top-toolbar pattern (`leading` title/summary on the left, tab filters beside the icon-triggered detail panel button on the right) and render tables with the scroll container, sticky header, clickable column-header sorting, and compact typography from Projects › Database (right-aligning numeric columns and splitting `P50(ms)`/`P95(ms)` without `'ms'` suffixes).
-The panel traps focus, closes with Escape or the close controls, and restores focus to its trigger.
-Summary keeps surface health visible and puts usage and gateway counters in **Summary details**.
-MCP keeps the catalog and actionable exposure findings visible, and puts setup
-snippets, readiness, commands, resource templates and the remaining usage diagnostics in **MCP details**. A2A keeps
-the filters inline with the **A2A configuration** button above the cooperation sequence and listener warning, and puts member information and sortable intake/task tables in **A2A configuration**.
-
-| Tab | Content | Data |
-| --- | --- | --- |
-| Summary | Toolbar with `Surfaces` heading + active-surface count badge on the left and a case-insensitive surface filter beside the **Summary details** icon button on the right; sortable table with one row per surface — `MCP · project endpoint`, `MCP · gateway root`, `A2A · received`, `A2A · sent` (one config per protocol drives each pair; the rows split runtime endpoints and traffic direction): state chip (`off` / `on` / `on · token unset` as error), endpoint URL, auth env name and whether it is set, right-aligned 24h calls, error rate, last call, and auth denials. Plus the window's six sortable usage slices in **Summary details** — tool latency (right-aligned unitless `P50(ms)`/`P95(ms)` with unmeasured calls counted and a null percentile as `—`), resource reads, actor attribution, A2A intake, auth refusals by surface and reason, and repeated `(tool, errorCode)` failures with their first→last range — each with its own empty state. Plus a gateway counters strip when served | status + usage |
-| MCP | Toolbar with `Tools` heading + total-calls badge + namespace line (`namespace <ns> · from <config\|plugin-manifest\|none>`) on the left and a case-insensitive name filter beside the **MCP details** icon button on the right (leaving exposure findings visible), tool table with clickable column-header sorting on every column (matching Projects › Database) — origin badge, read/write badge, the window's right-aligned calls / failures / unitless `P50(ms)` and `P95(ms)` / last call joined from `usage.tools` by name (an uncalled but advertised tool reads `0 / 0 / — / — / —`), and a schema drawer — exposure findings with their remedies, and inside **MCP details**: sortable unadvertised tool usage (`P50(ms)`/`P95(ms)`) and recent calls tables, resource reads and repeated failures, `spur://` resource list, a **per-agent Client config TabView** (1449 R3 — ten `ModuleTabs` agents in their own native format: Codex/Grok TOML, omp and dsh YAML (dsh needs its own profile-patch entry shape), the JSON trees for Claude Code, pi, Gemini, OpenCode, OpenClaw and a generic HTTP client; a transport selector for the gateway stdio bridge, the project stdio bridge and direct HTTP with the 2026-07-28 floor; the endpoint always resolved from the status or the Board's own origin; and inline auth guidance that names the variable, never a stored value), the project command `spur mcp --url <endpoint>`, the gateway command `spur mcp --gateway` only when the gateway's own MCP entry is on, a JSON-RPC `server/discover` probe expanding the auth variable name only, and the **readiness pins** from §2.2 | status + usage + events + readiness |
-| A2A | Top toolbar pairing the sequence filters (agent, direction, kind, status, thread) on the left with the **A2A configuration** icon button on the right. A **cooperation sequence** is the primary content (A821, §3.1): one lifeline per participating inbox address, one arrow per message in `(createdAt, id)` order, replies indented under their thread, self-messages as loops, and lifelines past eight collapsed into an expandable `+N` column — a CSS grid with no chart dependency. Filters (plus the header's window) are pushed into `inbox.timeline` and mirrored to the URL under `a2a.`-prefixed keys; detail lives in the shared `PinnableTooltip`. The **A2A configuration** panel holds the **Members** list, with each row labelled `inbound` or `outbound`. Inbound rows: card URL, write-fenced badge with an on-demand **card inspector** (public JSON fetched under the current Board mount, with inline retry, while the listener is on) and the copyable `a2a card get -o json` / `a2a send -o json --request-payload …` examples, which name the card and the `--credential-helper` option but never a token; sortable per-member intake (`Received`/`Replayed`/`Conflict`/`Cancelled` right-aligned) and this surface's own auth refusals; sortable A2A tasks (sender `a2a`) with run state → Projects › Inbox and, for a UUID run, the **exact run** in Observability › Trace; outbound/cross-project rows with their declared credential state (`authEnv` name + set/unset) and one receipt list each, where every receipt shows the `remoteTaskId` / `remoteContextId` / `remoteBranch` ITS OWN run persisted (a ref it never wrote stays absent); event rows → Observability › System Events. An enabled listener with no inbound member renders a warning above the sequence, because nothing can reach the project. | status + usage + inbox + events |
-
-States: a loading skeleton; an `EmptyState` when every surface is off, with the config keys that
-enable each one; a `Diagnostic` with retry when `integrations.status` fails. Two inline warnings are
-additive to those states: the config diagnostic from §2 when the startup load failed, and — on both
-Summary and MCP — the gateway-on/project-off warning, because the gateway forwards `tools/call` to
-each project's loopback `/mcp` and looks configured while every call fails.
+Settings › General owns Services and the project MCP command. Settings › Agents owns A2A Members and MCP Readiness. Observability › MCP owns the joined tool detail and diagnostics; Observability › A2A owns the sequence and diagnostics. Gateway MCP client setup renders on the gateway page. See [retirement design](integrations-module-retirement.md) for the destination and compatibility contract.
 
 **Remote refs are per receipt, credentials are per member (1440 R2).** `coordination_runs` holds one
 row per dispatched run, so several receipts for one member can name different remote tasks. The inbox
@@ -305,8 +273,7 @@ The tooltip content depends on what it is attached to:
   attempts and error), request key, the exact-run Trace link (UUID only, 1440 R3), and the
   remote task, context and branch refs when that receipt persisted them (1440 R2).
 
-**Configuration panel.** The icon opens member details, card inspection, CLI examples, intake
-counts, auth refusals, tasks, receipts and event rows. The no-inbound-member warning stays above
+**Member configuration.** Settings › Agents shows member details, card inspection, CLI examples and outbound receipts. Observability › A2A Diagnostics holds intake counts, auth refusals, tasks and event rows. The no-inbound-member warning stays above
 the sequence so an operator can see when the listener cannot receive work. When the window has no traffic, the empty state names
 `spur agent run --agent <member> "<prompt>"` as the first step.
 
@@ -332,16 +299,7 @@ agent is a sleeping stub binary. It checks a bad-argument tools/call (F1), annot
 namespace provenance and refused exposures against `tools/list` (1438 R1), an
 unauthenticated card GET and message:send (F3, F4), send then cancel with `runStopped: true` (F6) and
 no token in `integrations.status`. It writes `docs/reports/integrations-e2e-receipt.json` (stable name,
-overwritten each run, as `a2a-serve-e2e` does). The Board leg is the heavy test
-`apps/web/tests/modules/integrations-browser.heavy.test.ts`, which renders `/board/integrations`, opens
-the MCP tab to assert the namespace line, the refused exposure and the project command (1438 R2).
-The test writes a combined receipt and both Summary screenshots under `.spur/run/integrations-proof/`.
-To refresh the tracked copies, run these commands from `apps/web`:
-
-```sh
-bun test tests/modules/integrations-browser.heavy.test.ts &&
-  cp ../../.spur/run/integrations-proof/integrations-e2e-* ../../docs/reports/
-```
+overwritten each run, as `a2a-serve-e2e` does). The Board leg is `apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts`, which exercises the integrated acceptance table in [A89](integrations-module-retirement.md#acceptance-proof). It writes the combined receipt and light/dark screenshots under `.spur/run/integrations-proof/`.
 
 ## 5. Out of scope
 

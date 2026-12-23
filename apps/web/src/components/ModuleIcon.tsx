@@ -6,7 +6,6 @@ import {
     FolderTree,
     Layers,
     type LucideIcon,
-    Plug,
     Radio,
     Settings,
     Tag,
@@ -42,7 +41,6 @@ const sizeClasses: Record<ModuleIconSize, string> = {
 const BUILTIN: Record<string, { Icon: LucideIcon; label: string; emoji: readonly string[] }> = {
     observability: { Icon: Radio, label: 'Observability', emoji: ['📡'] },
     history: { Icon: BarChart3, label: 'History', emoji: ['📊'] },
-    integrations: { Icon: Plug, label: 'Integrations', emoji: [] },
     plans: { Icon: Compass, label: 'Plans', emoji: ['🧭'] },
     designs: { Icon: Layers, label: 'Designs', emoji: ['📐'] },
     files: { Icon: FolderTree, label: 'Files', emoji: [] },
