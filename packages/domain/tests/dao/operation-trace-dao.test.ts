@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createMigratedDb, OperationTraceDao } from '../../src';
+import { createMigratedDb, InboxDao, OperationTraceDao } from '../../src';
 
 describe('OperationTraceDao', () => {
     test('reads only rows with an operation identity and their actions', async () => {
@@ -29,7 +29,7 @@ describe('OperationTraceDao', () => {
             expect((await dao.firstFailedAction('r-op'))?.id).toBe('a2');
             expect(await dao.actionById('missing')).toBeUndefined();
             expect(await dao.coordinationRows()).toEqual([]);
-            expect(await dao.inboxRowsWithOperation()).toEqual([]);
+            expect(await new InboxDao(db).rowsWithOperation()).toEqual([]);
         } finally {
             await db.close();
         }

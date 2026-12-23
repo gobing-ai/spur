@@ -2,13 +2,13 @@ import type { DbAdapter } from '@gobing-ai/spur-domain';
 import {
     CoordinationRunDao,
     type OperationCoordinationRow,
-    type OperationInboxRow,
     type OperationRunRow,
     OperationTraceDao,
 } from '@gobing-ai/spur-domain';
 import { redactAndBound } from '../observability/agent-execution';
 import type { WorkflowRunRecordInspection } from '../workflow/run-record';
 import { AgentTraceService, type TraceNode } from './agent-trace-service';
+import { InboxService } from './inbox-service';
 import type { OperationContext } from './operation-context';
 import { evaluateSpurOpDone, parseStoredSpurOp, type SpurOp, type SpurOpDoneDeps } from './spur-op';
 
@@ -263,7 +263,7 @@ export class OperationTraceService {
             candidates.push({ operationId: operation.operationId, startMs, view });
         }
 
-        const inboxRows = await new OperationTraceDao(db).inboxRowsWithOperation();
+        const inboxRows = await new InboxService({ getDb: async () => db }).operationRows();
         for (const row of inboxRows) {
             if (seen.has(row.id)) continue;
             const op = parseStoredSpurOp(row.op);
@@ -300,6 +300,7 @@ export class OperationTraceService {
                     : coordinationRows
                           .filter(
                               (candidate) =>
+                                  candidate.run_id !== node.runId &&
                                   Array.isArray(parseJsonArray(candidate.message_ids_json)) &&
                                   (parseJsonArray(candidate.message_ids_json) as unknown[]).includes(messageId),
                           )
@@ -390,7 +391,11 @@ export class OperationTraceService {
         };
     }
 
-    private async viewForInbox(_db: DbAdapter, row: OperationInboxRow, op: SpurOp): Promise<OperationView> {
+    private async viewForInbox(
+        _db: DbAdapter,
+        row: { id: string; op: string | null; thread_id: string | null; created_at: number | null },
+        op: SpurOp,
+    ): Promise<OperationView> {
         const operation: OperationContext = {
             operationId: row.id,
             op: `${op.type}.${op.action}`,

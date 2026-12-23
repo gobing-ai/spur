@@ -615,6 +615,16 @@ export class InboxService {
         return new InboxDao(await this.deps.getDb()).requests(targets, messageId, query?.since);
     }
 
+    /**
+     * Inbox rows that store a typed op envelope (E722 1690 read model): id, op, thread_id and
+     * created_at only — the message body never leaves the inbox owner.
+     */
+    async operationRows(): Promise<
+        Array<{ id: string; op: string | null; thread_id: string | null; created_at: number | null }>
+    > {
+        return new InboxDao(await this.deps.getDb()).rowsWithOperation();
+    }
+
     /** Enqueue a message with ID validation and legacy SendResult shaping. */
     async sendMessage(
         fromId: string | null,

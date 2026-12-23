@@ -756,6 +756,16 @@ export class InboxDao extends BaseDao {
         }));
     }
 
+    /**
+     * Inbox rows that store a typed op envelope (E722 1690 read model): id, op, thread_id,
+     * created_at only — the message body never leaves this DAO for the operation trace.
+     */
+    rowsWithOperation(): Promise<
+        Array<{ id: string; op: string | null; thread_id: string | null; created_at: number | null }>
+    > {
+        return this.adapter.queryAll('SELECT id, op, thread_id, created_at FROM inbox_messages WHERE op IS NOT NULL');
+    }
+
     /** Queued (undelivered) message count for one address. */
     async countQueued(member: string): Promise<number> {
         const [row] = await this.adapter.queryAll<{ n: number }>(

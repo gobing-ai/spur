@@ -548,42 +548,6 @@ function handleObservabilitySummary(ctx: ServerContext) {
 /** Run ids in this store are UUIDs; anything else cannot name one, so it is refused before a read. */
 const RUN_ID_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?::[A-Za-z0-9._-]+)?$/i;
 
-/**
- * The exact-run lineage the Board's Trace tab renders (1440 R3): identity and shape only. Log paths,
- * session ids and message contents are deliberately dropped — the deep link answers "which run is
- * this and what did it dispatch", not "show me its transcript".
- */
-export interface AgentTraceNodeView {
-    runId: string;
-    kind: 'workflow' | 'agent';
-    status: string;
-    parentRunId: string | null;
-}
-
-/** The wire shape of `GET /api/observability/agent-trace/:runId`. */
-export interface AgentTraceResponse {
-    rootRunId: string;
-    requestedRunId: string;
-    nodes: AgentTraceNodeView[];
-}
-
-/** Project a {@link TraceTree} down to the display shape above. */
-export function projectAgentTrace(
-    tree: { rootRunId: string; nodes: AgentTraceNodeView[] },
-    runId: string,
-): AgentTraceResponse {
-    return {
-        rootRunId: tree.rootRunId,
-        requestedRunId: runId,
-        nodes: tree.nodes.map((node) => ({
-            runId: node.runId,
-            kind: node.kind,
-            status: node.status,
-            parentRunId: node.parentRunId,
-        })),
-    };
-}
-
 /** Best-effort: an unreadable gateway log must not take down the project's own totals. */
 async function unattributedMcpFailures(
     ctx: ServerContext,

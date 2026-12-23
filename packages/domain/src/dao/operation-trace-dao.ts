@@ -39,14 +39,6 @@ export interface OperationCoordinationRow {
     artifact_refs_json: string | null;
 }
 
-/** One `inbox_messages` row carrying an `op`. */
-export interface OperationInboxRow {
-    id: string;
-    op: string | null;
-    thread_id: string | null;
-    created_at: number | null;
-}
-
 const RUN_COLUMNS = 'id, workflow_name, status, metadata_json, started_at, completed_at';
 const ACTION_COLUMNS = 'id, node, kind, status, ok, duration_ms, result_json, started_at, completed_at, created_at';
 
@@ -58,7 +50,8 @@ export class OperationTraceDao {
     runsWithOperation(): Promise<OperationRunRow[]> {
         return this.db.queryAll<OperationRunRow>(
             `SELECT ${RUN_COLUMNS} FROM runs
-             WHERE json_type(COALESCE(NULLIF(metadata_json, ''), '{}'), '$.operation') IS NOT NULL`,
+             WHERE json_valid(COALESCE(NULLIF(metadata_json, ''), '{}')) = 1
+               AND json_type(COALESCE(NULLIF(metadata_json, ''), '{}'), '$.operation') IS NOT NULL`,
         );
     }
 
@@ -96,13 +89,6 @@ export class OperationTraceDao {
     coordinationRows(): Promise<OperationCoordinationRow[]> {
         return this.db.queryAll<OperationCoordinationRow>(
             'SELECT run_id, status, started_at, completed_at, message_ids_json, artifact_refs_json FROM coordination_runs',
-        );
-    }
-
-    /** Inbox rows that store an `op`. */
-    inboxRowsWithOperation(): Promise<OperationInboxRow[]> {
-        return this.db.queryAll<OperationInboxRow>(
-            'SELECT id, op, thread_id, created_at FROM inbox_messages WHERE op IS NOT NULL',
         );
     }
 }

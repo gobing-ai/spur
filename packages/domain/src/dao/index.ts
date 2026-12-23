@@ -121,7 +121,6 @@ export {
 export {
     type OperationActionRow,
     type OperationCoordinationRow,
-    type OperationInboxRow,
     type OperationRunRow,
     OperationTraceDao,
 } from './operation-trace-dao';

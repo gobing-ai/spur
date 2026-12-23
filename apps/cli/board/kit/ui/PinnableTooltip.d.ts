@@ -23,6 +23,8 @@ export interface PinnableTooltipProps {
     triggerClassName?: string;
     /** Extra data attributes for the trigger, e.g. the caller's row identity. */
     triggerTestId?: string;
+    /** 1690: open pinned (scrolled into view and focused) on mount, for message deep links. */
+    defaultPinned?: boolean;
 }
 /**
  * Renders one trigger plus its pinnable detail panel.
@@ -30,4 +32,4 @@ export interface PinnableTooltipProps {
  * The panel is absolutely positioned under the trigger while previewing and fixed at the click
  * point once pinned (so it stays put while the list scrolls), clamped into the viewport.
  */
-export declare function PinnableTooltip({ trigger, triggerLabel, title, children, footer, minWidth, testId, triggerClassName, triggerTestId, }: PinnableTooltipProps): import("react/jsx-runtime").JSX.Element;
+export declare function PinnableTooltip({ trigger, triggerLabel, title, children, footer, minWidth, testId, triggerClassName, triggerTestId, defaultPinned, }: PinnableTooltipProps): import("react/jsx-runtime").JSX.Element;
