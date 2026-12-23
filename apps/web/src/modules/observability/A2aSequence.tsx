@@ -3,6 +3,7 @@ import { CheckCircle2, Clock, LoaderCircle, XCircle } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { withBase } from '../../components/base-path';
 import { Button, Diagnostic, EmptyState, Loading, PinnableTooltip } from '../../components/module-kit';
+import { traceLink } from '../../lib/integration-helpers';
 import { subscribePlanningEvents } from '../../lib/planning-events';
 import { type ApiClient, api, fetchWithTimeout } from '../../lib/rpc-client';
 import { useMediaQuery } from '../../lib/use-media-query';
@@ -17,10 +18,8 @@ import {
     OVERFLOW_LANE,
     type SequenceArrow,
     sortTimeline,
-    traceLink,
-    type UsageWindow,
     withA2aFilters,
-} from './helpers';
+} from './a2a-sequence-model';
 
 /**
  * Integrations › A2A — the cooperation sequence (A821 R1–R4, R6, R8).
@@ -753,7 +752,7 @@ function FilterField({ id, label, children }: { id: string; label: string; child
 /** The sequence view. */
 export function A2aSequence({
     status,
-    window: range,
+    since,
     client = SEQUENCE_CLIENT,
     fetchCard,
     toolbarEnd,
@@ -761,7 +760,7 @@ export function A2aSequence({
 }: {
     status: IntegrationsStatus;
     /** The module header's window: the sequence's lower time bound. */
-    window?: UsageWindow;
+    since?: string;
     client?: SequenceClient;
     /** The Agent Card read; defaults to the production fetch (1440 R1). */
     fetchCard?: (url: string) => Promise<Response>;
@@ -772,7 +771,7 @@ export function A2aSequence({
 }) {
     const [filters, setFilters] = useState<A2aFilters>(initialFilters);
     const [expandLanes, setExpandLanes] = useState(false);
-    const input = useMemo(() => a2aTimelineInput(filters, range), [filters, range]);
+    const input = useMemo(() => a2aTimelineInput(filters, since), [filters, since]);
     const { rows, nextCursor, loading, loadingMore, error, retry, loadMore } = useA2aTimeline(input, client);
     const compact = useMediaQuery('(max-width: 639px)');
 

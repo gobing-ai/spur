@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import type { OperationalA2aOutcomeCounts, OperationalA2aSummary } from '@gobing-ai/spur-contracts';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { resetFetchForTesting, setFetchForTesting } from '../../../src/lib/rpc-client';
 import A2aTab, { a2aVolume, formatA2aLatency } from '../../../src/modules/observability/A2aTab';
 import { registerHappyDom, teardownHappyDom } from '../../happy-dom';
@@ -110,6 +110,101 @@ function mockJsonFetch(requests: string[], response: () => Response): typeof fet
 }
 
 describe('A2aTab (1667 R3/R4)', () => {
+    test('cooperation sequence follows the shell range and diagnostics reads only after opening', async () => {
+        const requests: string[] = [];
+        const auth = { envName: 'TOKEN', tokenPresent: true };
+        setFetchForTesting(
+            Object.assign(
+                async (input: string | URL | Request) => {
+                    const url = input instanceof Request ? input.url : String(input);
+                    requests.push(url);
+                    const path = new URL(url).pathname;
+                    if (path.endsWith('/integrations/status'))
+                        return Response.json({
+                            generatedAt: WINDOW.since,
+                            gateway: { served: false },
+                            mcp: {
+                                enabled: false,
+                                path: '/mcp',
+                                url: null,
+                                auth,
+                                protocolVersion: '2026-07-28',
+                                tools: [],
+                                resources: [],
+                            },
+                            a2a: { enabled: true, basePath: '/a2a', auth, members: [] },
+                        });
+                    if (path.endsWith('/a2a/timeline')) {
+                        const params = new URL(url).searchParams;
+                        if (params.get('kind') === 'request') {
+                            return params.has('cursor')
+                                ? Response.json({ messages: [{ id: 'in-range' }], nextCursor: null })
+                                : Response.json({ messages: [], nextCursor: 'next' });
+                        }
+                        return Response.json({ messages: [], nextCursor: null });
+                    }
+                    if (path.endsWith('/a2a/requests'))
+                        return Response.json([
+                            {
+                                messageId: 'in-range',
+                                requestKey: 'a2a:new',
+                                status: 'delivered',
+                                runId: null,
+                                taskId: null,
+                                outcome: null,
+                            },
+                            {
+                                messageId: 'out-of-range',
+                                requestKey: 'a2a:old',
+                                status: 'delivered',
+                                runId: null,
+                                taskId: null,
+                                outcome: null,
+                            },
+                        ]);
+                    if (path.endsWith('/events/history')) return Response.json({ events: [] });
+                    if (path.endsWith('/integrations/usage')) {
+                        if (!new URL(url).searchParams.has('since'))
+                            return new Response('unavailable', { status: 500 });
+                        return Response.json({
+                            tools: [],
+                            resources: [],
+                            byActor: [],
+                            authDenied: [{ surface: 'a2a', reason: 'missing', count: 2 }],
+                            a2a: [{ member: 'coder', received: 3, replayed: 1, conflict: 0, cancelled: 0 }],
+                            failureClusters: [],
+                        });
+                    }
+                    return Response.json(summaryFixture());
+                },
+                { preconnect: () => {} },
+            ) as typeof fetch,
+        );
+        const view = render(<A2aTab timeRange="4h" />);
+        await view.findByTestId('integrations-a2a-sequence-empty');
+        expect(view.getByText(/no member declares an inbound surface/)).toBeTruthy();
+        const timeline = requests.find((url) => url.includes('/a2a/timeline'));
+        expect(Number(new URL(timeline ?? '').searchParams.get('since'))).toBeGreaterThan(Date.now() - 5 * 3600_000);
+        expect(requests.some((url) => url.includes('/integrations/usage'))).toBe(false);
+        const details = view.getByText('Diagnostics').closest('details');
+        if (!details) throw new Error('Missing diagnostics disclosure');
+        act(() => {
+            details.open = true;
+            fireEvent(details, new Event('toggle', { bubbles: true }));
+        });
+        await view.findByTestId('integrations-a2a-usage-members');
+        expect(view.getByTestId('integrations-a2a-usage-denials').textContent).toContain('missing');
+        expect(view.getByTestId('integrations-a2a-tasks').textContent).toContain('in-range');
+        expect(view.getByTestId('integrations-a2a-tasks').textContent).not.toContain('out-of-range');
+        expect(requests.some((url) => url.includes('/a2a/timeline') && url.includes('cursor=next'))).toBe(true);
+        expect(requests.find((url) => url.includes('/integrations/usage'))).toContain('since=');
+        expect(view.getByTestId('a2a-inbound-totals')).toBeTruthy();
+        view.rerender(<A2aTab timeRange="all" />);
+        await view.findByText('Failed to load A2A diagnostics');
+        expect(view.getByTestId('integrations-a2a-sequence-empty')).toBeTruthy();
+        expect(view.getByTestId('a2a-inbound-totals')).toBeTruthy();
+    });
+
     test('renders loading skeleton, then direction totals, charts, coverage, legacy counts and detail rows', async () => {
         const requests: string[] = [];
         let resolveFetch: ((res: Response) => void) | undefined;

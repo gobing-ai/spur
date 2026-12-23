@@ -1,6 +1,6 @@
 import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import type { OperationalMcpSummary } from '@gobing-ai/spur-contracts';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { resetFetchForTesting, setFetchForTesting } from '../../../src/lib/rpc-client';
 import McpTab, { formatMcpLatency, mcpVolume } from '../../../src/modules/observability/McpTab';
 import { registerHappyDom, teardownHappyDom } from '../../happy-dom';
@@ -97,6 +97,82 @@ function mockJsonFetch(requests: string[], response: () => Response): typeof fet
 }
 
 describe('McpTab (1666 R3/R4)', () => {
+    test.each([true, false])('joins catalog rows even when calls are absent (%s)', async (hasCalls) => {
+        const auth = { envName: 'TOKEN', tokenPresent: true };
+        const tool = (name: string) => ({
+            name,
+            origin: 'built-in',
+            description: name,
+            annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
+            inputSchema: { type: 'object' },
+        });
+        setFetchForTesting(
+            Object.assign(
+                async (input: Request | string | URL) => {
+                    const url = input instanceof Request ? input.url : String(input);
+                    if (url.includes('/integrations/status'))
+                        return Response.json({
+                            generatedAt: WINDOW.since,
+                            gateway: { served: false },
+                            mcp: {
+                                enabled: true,
+                                path: '/mcp',
+                                url: null,
+                                auth,
+                                protocolVersion: '2026-07-28',
+                                tools: [tool('sp_task_show'), tool('uncalled')],
+                                resources: [{ uriTemplate: 'spur://tasks/{wbs}', description: 'Task' }],
+                                exposureIssues: [
+                                    {
+                                        tool: 'duplicate',
+                                        file: 'duplicate.yaml',
+                                        reason: 'duplicate',
+                                        remedy: 'Rename the workflow',
+                                    },
+                                ],
+                            },
+                            a2a: { enabled: false, basePath: '/a2a', auth, members: [] },
+                        });
+                    if (url.includes('/integrations/usage'))
+                        return Response.json({
+                            tools: [],
+                            a2a: [],
+                            authDenied: [],
+                            failureClusters: [],
+                            resources: [{ uri: 'spur://tasks/1698', reads: 3, failures: 1 }],
+                            byActor: [{ actor: 'coder', calls: 4, failures: 1 }],
+                        });
+                    if (url.includes('/events/history')) return Response.json({ events: [] });
+                    const summary = summaryFixture();
+                    return Response.json(
+                        hasCalls ? summary : { ...summary, tools: [], totals: { ...summary.totals, total: 0 } },
+                    );
+                },
+                { preconnect: () => {} },
+            ) as typeof fetch,
+        );
+        const view = render(<McpTab timeRange="4h" />);
+        const row = await view.findByTestId('mcp-tool-row-uncalled');
+        expect(row.textContent).toContain('built-in');
+        expect(row.textContent).toContain('read');
+        expect(row.textContent).toContain('—');
+        expect(row.querySelector('details')?.textContent).toContain('"type": "object"');
+        expect(view.getByText('Exposure findings')).toBeTruthy();
+        expect(view.getByText(/duplicate.yaml.*Rename the workflow/)).toBeTruthy();
+        expect(view.getByTestId('mcp-tool-row-sp_task_show').textContent).not.toContain('Unadvertised');
+        if (hasCalls) expect(view.getByTestId('mcp-tool-row-sp_task_update').textContent).toContain('Unadvertised');
+        const details = view.getByText('Diagnostics').closest('details');
+        if (!details) throw new Error('Missing diagnostics disclosure');
+        act(() => {
+            details.open = true;
+            fireEvent(details, new Event('toggle', { bubbles: true }));
+        });
+        await view.findByText('Calls by actor');
+        expect(view.getByText('coder')).toBeTruthy();
+        expect(view.getByTestId('integrations-mcp-resources').textContent).toContain('spur://tasks/{wbs}');
+        expect(view.getByTestId('integrations-mcp-usage-resources').textContent).toContain('spur://tasks/1698');
+    });
+
     test('renders loading skeleton, then outcome summary, dense chart, retention and tool detail', async () => {
         const requests: string[] = [];
         let resolveFetch: ((res: Response) => void) | undefined;
@@ -196,6 +272,35 @@ describe('McpTab (1666 R3/R4)', () => {
         expect(text).toContain('ledger unavailable');
         expect(view.queryByTestId('observability-mcp-outcomes')).toBeNull();
         expect(view.queryByTestId('observability-mcp-tool-table')).toBeNull();
+    });
+
+    test('catalog failure preserves calls without unadvertised marks; diagnostics loads on first open', async () => {
+        const requests: string[] = [];
+        setFetchForTesting(
+            Object.assign(
+                async (input: Request | URL | string) => {
+                    const url = input instanceof Request ? input.url : String(input);
+                    requests.push(url);
+                    if (url.includes('/integrations/')) return new Response('unavailable', { status: 500 });
+                    return Response.json(summaryFixture());
+                },
+                { preconnect: () => {} },
+            ) as typeof fetch,
+        );
+        const view = render(<McpTab timeRange="4h" />);
+        await view.findByText('Failed to load MCP catalog');
+        expect(view.getByTestId('mcp-tool-row-sp_task_show').textContent).not.toContain('Unadvertised');
+        expect(view.getByTestId('observability-mcp-outcomes')).toBeTruthy();
+        expect(requests.some((url) => url.includes('/integrations/usage'))).toBe(false);
+        const details = view.getByText('Diagnostics').closest('details');
+        if (!details) throw new Error('Missing diagnostics disclosure');
+        act(() => {
+            details.open = true;
+            fireEvent(details, new Event('toggle', { bubbles: true }));
+        });
+        await view.findByText('Failed to load MCP diagnostics');
+        expect(requests.find((url) => url.includes('/integrations/usage'))).toContain('since=');
+        expect(view.getByTestId('observability-mcp-outcomes')).toBeTruthy();
     });
 
     test('empty totals render an honest empty state with retention and no fabricated chart', async () => {

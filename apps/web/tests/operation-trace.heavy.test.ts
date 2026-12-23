@@ -8,7 +8,8 @@
 import { afterAll, afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { act, cleanup, render } from '@testing-library/react';
 import { createElement } from 'react';
-import { a2aTimelineInput, decodeA2aFilters, messageLink, withA2aFilters } from '../src/modules/integrations/helpers';
+import { messageLink } from '../src/lib/integration-helpers';
+import { a2aTimelineInput, decodeA2aFilters, withA2aFilters } from '../src/modules/observability/a2a-sequence-model';
 import { OperationsList, operationRunTarget, parseOperationsList } from '../src/modules/observability/OperationsList';
 import {
     formatDuration,

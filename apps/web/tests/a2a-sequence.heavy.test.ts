@@ -231,9 +231,7 @@ test.skipIf(!browserReady)(
                 { width: 639, height: 900, deviceScaleFactor: 1, mobile: true },
                 session,
             );
-            await browser.navigate(`${fixture.origin}/board/integrations`, session);
-            await waitForSelector('[data-testid=integrations-summary-table]', 'the Integrations module');
-            await browser.click('#integrations-tab-a2a', session);
+            await browser.navigate(`${fixture.origin}/board/observability?tab=a2a`, session);
 
             await waitForSelector('[data-testid=integrations-a2a-sequence-stacked]', 'the compact sequence list');
             // Not a hidden grid: the compact layout replaces it, so nothing needs horizontal scrolling.

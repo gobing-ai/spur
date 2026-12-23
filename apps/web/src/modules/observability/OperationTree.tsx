@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { messageLink, traceLink } from '../integrations/helpers';
+import { messageLink, traceLink } from '../../lib/integration-helpers';
 
 /**
  * Operation execution tree (E722, docs/design/operation-trace.md §6).

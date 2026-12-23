@@ -17,9 +17,9 @@ import {
     type TableSort,
     toggleTableSort,
     unmeasuredLabel,
-} from './helpers';
+} from '../../lib/integration-helpers';
+import { type SortableColumn, SortableTableHead } from '../../lib/SortableTableHead';
 import { IntegrationDetails } from './IntegrationDetails';
-import { type SortableColumn, SortableTableHead } from './SortableTableHead';
 
 /**
  * Integrations › Summary (task 1424 R3).

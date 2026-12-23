@@ -1,9 +1,6 @@
 import type { IntegrationsAgentReadiness, IntegrationsStatus, IntegrationsUsage } from '@gobing-ai/spur-contracts';
 import { integrationsStatusSchema } from '@gobing-ai/spur-contracts';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { ApiClient } from '../../lib/rpc-client';
-import { api, apiFetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
-import { eventsHistoryUrl } from '../observability/events-history';
 import {
     a2aRequests,
     type InboxRequestRow,
@@ -13,7 +10,10 @@ import {
     type ServerRuntime,
     sinceForWindow,
     type UsageWindow,
-} from './helpers';
+} from '../../lib/integration-helpers';
+import type { ApiClient } from '../../lib/rpc-client';
+import { api, apiFetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
+import { eventsHistoryUrl } from '../observability/events-history';
 
 /**
  * The Integrations module's one data hook (task 1424).

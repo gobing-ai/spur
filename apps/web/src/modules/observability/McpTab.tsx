@@ -1,10 +1,12 @@
 import type { OperationalMcpSummary, OperationalMcpVolumeBucket } from '@gobing-ai/spur-contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Badge, Diagnostic, Loading } from '../../components/module-kit';
 import { formatLocalTime } from '../../lib/format';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
 import { fmtInt, fmtMs } from '../history/charts';
 import CoverageInfo, { PartialSourceLines, RecordedSince, usePartialSources } from './CoverageInfo';
 import { timeRangeSince } from './ObservabilityFilters';
+import { McpDiagnostics, readProtocolStatus, useProtocolRead } from './ProtocolSections';
 import type { ObservabilityTabProps } from './tabs';
 import { capStackedSeries, successRate, VolumeCard, type VolumeSeries } from './volume-chart';
 
@@ -25,12 +27,24 @@ export function formatMcpLatency(value: number | null | undefined): string {
 
 /** Dedicated operational MCP tab: dense outcome volume, latency and per-tool detail (1666 R2/R3/R4). */
 export default function McpTab(props: ObservabilityTabProps) {
+    const timeRange = props.timeRange ?? '4h';
+    const since = useMemo(() => timeRangeSince(timeRange), [timeRange]);
+    return (
+        <div className="flex flex-col gap-6" data-testid="observability-mcp-tab" data-mcp-tab>
+            <McpMetrics {...props} />
+            <McpDiagnostics since={since} />
+        </div>
+    );
+}
+
+function McpMetrics(props: ObservabilityTabProps) {
     const fetchIdRef = useRef(0);
     const [data, setData] = useState<OperationalMcpSummary | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
 
     const timeRange = props.timeRange ?? '4h';
+    const catalog = useProtocolRead(readProtocolStatus);
 
     useEffect(() => {
         const fetchId = ++fetchIdRef.current;
@@ -75,7 +89,7 @@ export default function McpTab(props: ObservabilityTabProps) {
 
     if (loading) {
         return (
-            <div className="flex flex-col gap-6 animate-pulse" data-testid="observability-mcp-tab" data-mcp-tab>
+            <div className="flex flex-col gap-6 animate-pulse">
                 <div className="h-24 bg-base-200/60 rounded-xl" data-testid="observability-mcp-loading" />
                 <div className="h-64 bg-base-200/60 rounded-xl" />
             </div>
@@ -107,9 +121,26 @@ export default function McpTab(props: ObservabilityTabProps) {
     }
 
     const { totals, tools, recordedSince, unattributedFailures, retention } = data;
+    const advertised = new Map(catalog.data?.mcp.tools.map((tool) => [tool.name, tool]));
+    const called = new Set(tools.map((row) => row.tool));
+    const rows = [
+        ...tools,
+        ...[...advertised.keys()]
+            .filter((name) => !called.has(name))
+            .map((tool) => ({
+                tool,
+                success: 0,
+                failed: 0,
+                refused: 0,
+                total: 0,
+                avgDurationMs: null,
+                p95DurationMs: null,
+                lastCalledAt: null,
+            })),
+    ];
 
     return (
-        <div className="flex flex-col gap-6" data-testid="observability-mcp-tab" data-mcp-tab>
+        <div className="flex flex-col gap-6">
             <div className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>
@@ -220,75 +251,125 @@ export default function McpTab(props: ObservabilityTabProps) {
                             empty: 'observability-mcp-chart-empty',
                         }}
                     />
-
-                    <div className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3">
-                        <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
-                            Tool Detail
-                        </h3>
-                        <div className="overflow-x-auto">
-                            <table
-                                className="table table-xs w-full font-mono text-xs"
-                                data-testid="observability-mcp-tool-table"
-                            >
-                                <thead>
-                                    <tr className="border-b border-base-content/10 text-base-content/60">
-                                        <th>Tool</th>
-                                        <th className="text-right">Success</th>
-                                        <th className="text-right">Failed</th>
-                                        <th className="text-right">Refused</th>
-                                        <th className="text-right">Total</th>
-                                        <th className="text-right">Avg (ms)</th>
-                                        <th className="text-right">p95 (ms)</th>
-                                        <th className="text-right">Last Called</th>
-                                    </tr>
-                                </thead>
-                                <tbody>
-                                    {tools.map((row) => (
-                                        <tr
-                                            key={row.tool}
-                                            className="hover:bg-base-300/40"
-                                            data-testid={`mcp-tool-row-${row.tool}`}
-                                        >
-                                            <td className="font-semibold text-base-content">{row.tool}</td>
-                                            <td className="text-right text-base-content/80 tabular-nums">
-                                                {fmtInt(row.success)}
-                                            </td>
-                                            <td
-                                                className={`text-right tabular-nums ${
-                                                    row.failed > 0 ? 'text-error font-semibold' : 'text-base-content/80'
-                                                }`}
-                                            >
-                                                {fmtInt(row.failed)}
-                                            </td>
-                                            <td
-                                                className={`text-right tabular-nums ${
-                                                    row.refused > 0
-                                                        ? 'text-warning font-semibold'
-                                                        : 'text-base-content/80'
-                                                }`}
-                                            >
-                                                {fmtInt(row.refused)}
-                                            </td>
-                                            <td className="text-right text-base-content/80 tabular-nums">
-                                                {fmtInt(row.total)}
-                                            </td>
-                                            <td className="text-right text-base-content/80 tabular-nums">
-                                                {formatMcpLatency(row.avgDurationMs)}
-                                            </td>
-                                            <td className="text-right text-base-content/80 tabular-nums">
-                                                {formatMcpLatency(row.p95DurationMs)}
-                                            </td>
-                                            <td className="text-right text-base-content/50">
-                                                {row.lastCalledAt === null ? '—' : formatLocalTime(row.lastCalledAt)}
-                                            </td>
-                                        </tr>
-                                    ))}
-                                </tbody>
-                            </table>
-                        </div>
-                    </div>
                 </>
             )}
+
+            <div className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">Tool Detail</h3>
+                {catalog.error ? (
+                    <Diagnostic
+                        title="Failed to load MCP catalog"
+                        detail={catalog.error}
+                        hint="Reopen the MCP tab to retry."
+                    />
+                ) : !catalog.data ? (
+                    <Loading aria-busy="true" aria-label="Loading MCP catalog" />
+                ) : null}
+                <div className="overflow-x-auto">
+                    <table
+                        className="table table-xs w-full font-mono text-xs"
+                        data-testid="observability-mcp-tool-table"
+                    >
+                        <thead>
+                            <tr className="border-b border-base-content/10 text-base-content/60">
+                                <th>Tool</th>
+                                <th>Origin</th>
+                                <th>Access</th>
+                                <th>Schema</th>
+                                <th className="text-right">Success</th>
+                                <th className="text-right">Failed</th>
+                                <th className="text-right">Refused</th>
+                                <th className="text-right">Total</th>
+                                <th className="text-right">Avg (ms)</th>
+                                <th className="text-right">p95 (ms)</th>
+                                <th className="text-right">Last Called</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {rows.map((row) => {
+                                const tool = advertised.get(row.tool);
+                                return (
+                                    <tr
+                                        key={row.tool}
+                                        className="hover:bg-base-300/40"
+                                        data-testid={`mcp-tool-row-${row.tool}`}
+                                    >
+                                        <td className="font-semibold text-base-content">
+                                            {row.tool}{' '}
+                                            {catalog.data && !tool && (
+                                                <Badge size="sm" variant="warning">
+                                                    Unadvertised
+                                                </Badge>
+                                            )}
+                                        </td>
+                                        <td>{tool?.origin ?? '—'}</td>
+                                        <td>{tool ? (tool.annotations.readOnlyHint ? 'read' : 'write') : '—'}</td>
+                                        <td>
+                                            {tool ? (
+                                                <details>
+                                                    <summary className="cursor-pointer">input schema</summary>
+                                                    <pre className="max-h-64 max-w-xs overflow-auto whitespace-pre-wrap break-all">
+                                                        {JSON.stringify(tool.inputSchema, null, 2)}
+                                                    </pre>
+                                                </details>
+                                            ) : (
+                                                '—'
+                                            )}
+                                        </td>
+                                        <td className="text-right text-base-content/80 tabular-nums">
+                                            {fmtInt(row.success)}
+                                        </td>
+                                        <td
+                                            className={`text-right tabular-nums ${
+                                                row.failed > 0 ? 'text-error font-semibold' : 'text-base-content/80'
+                                            }`}
+                                        >
+                                            {fmtInt(row.failed)}
+                                        </td>
+                                        <td
+                                            className={`text-right tabular-nums ${
+                                                row.refused > 0 ? 'text-warning font-semibold' : 'text-base-content/80'
+                                            }`}
+                                        >
+                                            {fmtInt(row.refused)}
+                                        </td>
+                                        <td className="text-right text-base-content/80 tabular-nums">
+                                            {fmtInt(row.total)}
+                                        </td>
+                                        <td className="text-right text-base-content/80 tabular-nums">
+                                            {formatMcpLatency(row.avgDurationMs)}
+                                        </td>
+                                        <td className="text-right text-base-content/80 tabular-nums">
+                                            {formatMcpLatency(row.p95DurationMs)}
+                                        </td>
+                                        <td className="text-right text-base-content/50">
+                                            {row.lastCalledAt === null ? '—' : formatLocalTime(row.lastCalledAt)}
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            {catalog.data?.mcp.exposureIssues?.length ? (
+                <section className="rounded-xl border border-base-content/10 bg-base-200 p-4">
+                    <h3 className="text-sm font-semibold">Exposure findings</h3>
+                    <ul className="flex flex-col gap-2 text-xs mt-2">
+                        {catalog.data.mcp.exposureIssues.map((issue) => (
+                            <li key={JSON.stringify([issue.tool, issue.file, issue.reason])}>
+                                <span className="font-mono">{issue.tool}</span>{' '}
+                                <Badge variant="error" size="sm">
+                                    {issue.reason}
+                                </Badge>
+                                <div className="text-base-content/70">
+                                    {issue.file} — {issue.remedy}
+                                </div>
+                            </li>
+                        ))}
+                    </ul>
+                </section>
+            ) : null}
 
             {unattributedFailures.length > 0 ? (
                 <div

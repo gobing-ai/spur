@@ -1,4 +1,4 @@
-import type { TableSort } from './helpers';
+import type { TableSort } from './integration-helpers';
 
 /** Column descriptor for Integrations sticky sortable tables. */
 export interface SortableColumn<K extends string = string> {

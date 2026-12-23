@@ -1,7 +1,9 @@
 import type { IntegrationsStatus, IntegrationsUsage } from '@gobing-ai/spur-contracts';
+import { useMemo } from 'react';
+import type { InboxRequestRow, ProtocolEventRow, UsageWindow } from '../../lib/integration-helpers';
+import { sinceForWindow } from '../../lib/integration-helpers';
+import { A2aSequence, type SequenceClient } from '../observability/A2aSequence';
 import { A2aConfigDrawer } from './A2aConfigDrawer';
-import { A2aSequence, type SequenceClient } from './A2aSequence';
-import type { InboxRequestRow, ProtocolEventRow, UsageWindow } from './helpers';
 
 /** The cooperation sequence leads the A2A view, with configuration available on demand. */
 export function A2aTab({
@@ -25,6 +27,7 @@ export function A2aTab({
     client?: SequenceClient;
     fetchCard?: (url: string) => Promise<Response>;
 }) {
+    const since = useMemo(() => sinceForWindow(window), [window]);
     const warning =
         status.a2a.enabled && !status.a2a.members.some((member) => member.direction === 'inbound') ? (
             <p className="text-sm text-warning" data-testid="integrations-a2a-no-inbound">
@@ -36,7 +39,7 @@ export function A2aTab({
         <div className="flex flex-col gap-4">
             <A2aSequence
                 status={status}
-                window={window}
+                since={since}
                 {...(client === undefined ? {} : { client })}
                 {...(fetchCard === undefined ? {} : { fetchCard })}
                 banner={warning}

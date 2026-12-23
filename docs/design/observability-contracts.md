@@ -120,6 +120,15 @@ Contract design: [`operational-execution-observability.md`](operational-executio
 (J95). The additive `packages/contracts/src/observability.ts` schemas (`operationalMcpSummarySchema`)
 are the wire contract; the existing `protocolUsageSummary` fold and its consumers are unchanged.
 
+The MCP tab's Tool Detail joins `integrations.status.mcp.tools` with the operational summary by
+tool name. Advertised tools remain present with zero outcomes and unmeasured latency even in an
+empty window. Each advertised row exposes origin, access class and input schema. Called tools missing
+from a successfully loaded catalog are marked unadvertised. A catalog read failure leaves the
+operational rows visible with a diagnostic. Exposure findings show the file, reason and remedy.
+The collapsed Diagnostics section reads status, `integrations.usage` and MCP event history on first
+open, with the shell's lower time bound for usage and events. It displays resource templates and
+reads, repeated failures, recent calls and per-actor counts.
+
 All three operational endpoints round positive fractional bucket widths up to whole milliseconds
 before enforcing the 240-bucket cap, including empty windows.
 
@@ -146,6 +155,15 @@ Contract design: [`operational-execution-observability.md`](operational-executio
 `operationalA2aDirectionTotalsSchema`, `operationalA2aVolumeBucketSchema`, `operationalA2aRowSchema`,
 `operationalA2aLegacySchema`, `operationalA2aCoverageSchema`, `operationalA2aRetentionSchema`) are the
 wire contract.
+
+The A2A tab's Cooperation sequence uses `integrations.status` for members and `a2a.timeline` for
+messages. The shell range supplies a stable ISO lower bound; the sequence's explicit `a2a.since`
+filter takes precedence. The section warns when the listener is enabled without an inbound member.
+The collapsed Diagnostics section reads `integrations.usage`, A2A and auth event history, and A2A
+request receipts on first open. Bounded receipt lists are matched against request messages in the
+selected timeline range, since receipts carry no timestamp. Intake, auth refusals, tasks with trace
+and inbox links, and recent events remain available. Sequence and diagnostics own their loading
+and error states independently of the operational summary and of one another.
 
 <a id="78f-operational-workflow-metrics"></a>
 

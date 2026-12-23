@@ -10,6 +10,7 @@ import { fmtInt, fmtMs } from '../history/charts';
 import CoverageInfo, { PartialSourceLines, RecordedSince, usePartialSources } from './CoverageInfo';
 import { timeRangeSince } from './ObservabilityFilters';
 import { OperationsList } from './OperationsList';
+import { A2aDiagnostics, CooperationSequence } from './ProtocolSections';
 import type { ObservabilityTabProps } from './tabs';
 import { capStackedSeries, successRate, VolumeCard, type VolumeSeries } from './volume-chart';
 
@@ -78,6 +79,18 @@ function DirectionTotals(props: { direction: 'inbound' | 'outbound'; totals: Ope
 
 /** Dedicated operational A2A tab: directional volume, latency, legacy coverage and detail rows (1667 R3/R4). */
 export default function A2aTab(props: ObservabilityTabProps) {
+    const timeRange = props.timeRange ?? '4h';
+    const since = useMemo(() => timeRangeSince(timeRange), [timeRange]);
+    return (
+        <div className="flex flex-col gap-6" data-testid="observability-a2a-tab" data-a2a-tab>
+            <A2aMetrics {...props} />
+            <CooperationSequence since={since} />
+            <A2aDiagnostics since={since} />
+        </div>
+    );
+}
+
+function A2aMetrics(props: ObservabilityTabProps) {
     const fetchIdRef = useRef(0);
     const [data, setData] = useState<OperationalA2aSummary | null>(null);
     const [loading, setLoading] = useState(true);
@@ -128,7 +141,7 @@ export default function A2aTab(props: ObservabilityTabProps) {
 
     if (loading) {
         return (
-            <div className="flex flex-col gap-6 animate-pulse" data-testid="observability-a2a-tab" data-a2a-tab>
+            <div className="flex flex-col gap-6 animate-pulse">
                 <div className="h-24 bg-base-200/60 rounded-xl" data-testid="observability-a2a-loading" />
                 <div className="h-64 bg-base-200/60 rounded-xl" />
             </div>
@@ -163,7 +176,7 @@ export default function A2aTab(props: ObservabilityTabProps) {
     const totalRequests = totals.inbound.total + totals.outbound.total;
 
     return (
-        <div className="flex flex-col gap-6" data-testid="observability-a2a-tab" data-a2a-tab>
+        <div className="flex flex-col gap-6">
             <OperationsList timeRange={timeRange} onNavigate={props.onNavigate} />
             <div className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">

@@ -10,8 +10,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, test } from 'bun:tes
 import type { IntegrationsAgentReadiness, IntegrationsStatus, IntegrationsUsage } from '@gobing-ai/spur-contracts';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { resetBasePathForTesting } from '../../../src/components/base-path';
+import { traceLink } from '../../../src/lib/integration-helpers';
 import { module as integrationsModule } from '../../../src/modules/integrations';
-import { traceLink } from '../../../src/modules/integrations/helpers';
 import IntegrationsModule from '../../../src/modules/integrations/IntegrationsModule';
 import type { IntegrationsSeams } from '../../../src/modules/integrations/useIntegrations';
 import { registerHappyDom, teardownHappyDom } from '../../happy-dom';

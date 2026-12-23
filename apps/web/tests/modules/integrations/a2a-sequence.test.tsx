@@ -10,9 +10,9 @@
 import { afterAll, afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import type { IntegrationsRemoteDialog, IntegrationsStatus, IntegrationsUsage } from '@gobing-ai/spur-contracts';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
-import type { SequenceClient } from '../../../src/modules/integrations/A2aSequence';
 import { A2aTab } from '../../../src/modules/integrations/A2aTab';
-import type { A2aTimelineInput, InboxRow } from '../../../src/modules/integrations/helpers';
+import type { SequenceClient } from '../../../src/modules/observability/A2aSequence';
+import type { A2aTimelineInput, InboxRow } from '../../../src/modules/observability/a2a-sequence-model';
 import { registerHappyDom, teardownHappyDom } from '../../happy-dom';
 import { FakePlanningSource } from '../../lib/planning-source.fixture';
 

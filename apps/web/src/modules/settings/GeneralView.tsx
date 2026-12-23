@@ -2,8 +2,8 @@ import type { Dependency, EnvVar, GeneralResponse, IntegrationsStatus } from '@g
 import { RotateCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Badge, Button, Checkbox, Input } from '@/ui';
+import { surfaceState } from '../../lib/integration-helpers';
 import { api } from '../../lib/rpc-client';
-import { surfaceState } from '../integrations/helpers';
 import { formatUptime } from '../projects/roster';
 
 const CATEGORY_LABELS: Record<string, string> = {

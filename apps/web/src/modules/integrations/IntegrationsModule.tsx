@@ -10,9 +10,15 @@ import {
     ModuleTabs,
     TimeRangePresets,
 } from '../../components/module-kit';
-import type { SequenceClient } from './A2aSequence';
+import {
+    allSurfacesOff,
+    enablementKeys,
+    formatUptime,
+    USAGE_WINDOWS,
+    type UsageWindow,
+} from '../../lib/integration-helpers';
+import type { SequenceClient } from '../observability/A2aSequence';
 import { A2aTab } from './A2aTab';
-import { allSurfacesOff, enablementKeys, formatUptime, USAGE_WINDOWS, type UsageWindow } from './helpers';
 import { McpTab } from './McpTab';
 import { SummaryTab } from './SummaryTab';
 import { INTEGRATIONS_TABS } from './tabs';

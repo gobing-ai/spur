@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Move the MCP tool catalog and A2A sequence into Observability
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-23T06:42:54.778Z
-updated_at: "2026-12-23T06:42:55.320Z"
+updated_at: "2026-12-23T07:13:34.880Z"
 feature_id: A89
 priority: P2
 tags:
@@ -12,6 +12,8 @@ tags:
   - observability
 estimate_hours: 8
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1698. Move the MCP tool catalog and A2A sequence into Observability
@@ -26,23 +28,23 @@ Rubric: E8 D1 L1 C1 R1 = 12 → separate task: one module, one review.
 
 ### Requirements
 
-- [ ] R1. Tool Detail lists every advertised tool joined by name with the operational summary: origin, read or write class, outcomes, latency, last call. Uncalled tools are listed even when the range has no calls.
-- [ ] R2. Each advertised tool's input schema opens from its row. Called tools missing from a loaded catalog are marked unadvertised.
-- [ ] R3. Exposure findings are visible with file, reason and remedy.
-- [ ] R4. A collapsed MCP Diagnostics section holds resource templates and reads, repeated failures, recent calls and calls by actor.
-- [ ] R5. Observability › A2A gains a Cooperation sequence section with the existing lifelines, filters and tooltips, and the no-inbound-member warning.
-- [ ] R6. A collapsed A2A Diagnostics section holds intake by member, auth refusals, A2A tasks with trace and inbox links, and recent events.
-- [ ] R7. Added sections follow the shell time range; an `a2a.since` filter still wins for the sequence.
-- [ ] R8. Each added section loads and fails on its own; the tab's existing data still renders.
-- [ ] R9. Update `docs/design/observability-contracts.md`.
+- [x] R1. Tool Detail lists every advertised tool joined by name with the operational summary: origin, read or write class, outcomes, latency, last call. Uncalled tools are listed even when the range has no calls.
+- [x] R2. Each advertised tool's input schema opens from its row. Called tools missing from a loaded catalog are marked unadvertised.
+- [x] R3. Exposure findings are visible with file, reason and remedy.
+- [x] R4. A collapsed MCP Diagnostics section holds resource templates and reads, repeated failures, recent calls and calls by actor.
+- [x] R5. Observability › A2A gains a Cooperation sequence section with the existing lifelines, filters and tooltips, and the no-inbound-member warning.
+- [x] R6. A collapsed A2A Diagnostics section holds intake by member, auth refusals, A2A tasks with trace and inbox links, and recent events.
+- [x] R7. Added sections follow the shell time range; an `a2a.since` filter still wins for the sequence.
+- [x] R8. Each added section loads and fails on its own; the tab's existing data still renders.
+- [x] R9. Update `docs/design/observability-contracts.md`.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Observability MCP lists the full tool catalog in one table (req: R1; R2)
-- [ ] AC2 — Observability MCP keeps the remaining MCP diagnostics (req: R3; R4; R7; R9)
-- [ ] AC3 — Observability A2A shows the cooperation sequence as its own section (req: R5; R7)
-- [ ] AC4 — Observability A2A keeps the A2A activity diagnostics (req: R6; R7)
-- [ ] AC5 — A failed read affects only its own section (req: R8)
+- [x] AC1 — Observability MCP lists the full tool catalog in one table (req: R1; R2)
+- [x] AC2 — Observability MCP keeps the remaining MCP diagnostics (req: R3; R4; R7; R9)
+- [x] AC3 — Observability A2A shows the cooperation sequence as its own section (req: R5; R7)
+- [x] AC4 — Observability A2A keeps the A2A activity diagnostics (req: R6; R7)
+- [x] AC5 — A failed read affects only its own section (req: R8)
 
 ### Q&A
 
@@ -73,18 +75,76 @@ Rubric: E8 D1 L1 C1 R1 = 12 → separate task: one module, one review.
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+Goal: consolidate MCP catalog and A2A activity into Observability.
+Scope: AC1–AC5, R1–R9. Tasks 1699 and 1700 remain pending.
+
+| File | Change |
+|---|---|
+| `apps/web/src/modules/observability/McpTab.tsx:124` | Merge advertised and called tools, expose schemas and exposure findings, preserve counts on catalog failure. |
+| `apps/web/src/modules/observability/A2aTab.tsx:81` | Mount Cooperation sequence and Diagnostics alongside operational metrics. |
+| `apps/web/src/modules/observability/ProtocolSections.tsx:29` | Independent reads, lazy disclosures, range handling and section-local diagnostics. |
+| `apps/web/src/modules/observability/McpActivity.tsx:21` | Resource templates, reads, failure clusters, recent calls and actor counts. |
+| `apps/web/src/modules/observability/A2aActivity.tsx:34` | Intake, refusals, task links and recent events. |
+| `apps/web/src/modules/observability/A2aSequence.tsx:753` | Relocated sequence with stable `since` input. |
+| `apps/web/src/modules/observability/a2a-sequence-model.ts:221` | Preserve explicit filter precedence. |
+| `apps/web/src/lib/integration-helpers.ts:30` | Relocated shared protocol, formatting and link helpers. |
+| `apps/web/src/lib/SortableTableHead.tsx:15` | Relocated sortable table component. |
+| `apps/web/src/modules/integrations/A2aTab.tsx:9` and `apps/web/src/modules/integrations/A2aConfigDrawer.tsx:137` | Preserve legacy sequence and activity consumers. |
+| `apps/web/src/modules/integrations/McpTab.tsx:86` | Reuse extracted MCP activity. |
+| `apps/web/src/modules/integrations/IntegrationsModule.tsx:39`, `apps/web/src/modules/integrations/SummaryTab.tsx:75`, `apps/web/src/modules/integrations/useIntegrations.ts:195`, `apps/web/src/modules/settings/GeneralView.tsx:6`, `apps/web/src/modules/observability/OperationTree.tsx:2` | Update relocated helper imports. |
+| `apps/web/tests/modules/observability/mcp-tab.test.tsx:100` | Catalog union, empty window, exposure, diagnostics and failure-isolation tests. |
+| `apps/web/tests/modules/observability/a2a-tab.test.tsx:113` | Sequence bound, lazy diagnostics, receipt pagination and range-change tests. |
+| `apps/web/tests/lib/integration-helpers.test.ts:11`, `apps/web/tests/modules/observability/a2a-sequence-model.test.ts:1`, `apps/web/tests/modules/integrations/a2a-sequence.test.tsx:13`, `apps/web/tests/modules/integrations/integrations-module.test.tsx:14`, `apps/web/tests/operation-trace.heavy.test.ts:11` | Update test imports for relocated components and models. |
+| `docs/design/observability-contracts.md:123` | Document catalog, sequence and diagnostic read contracts. |
+
+
+
+Moved corresponding helper/model tests to their new module locations; the heavy compact sequence proof now navigates directly to Observability A2A.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
+| R2 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
+| R3 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
+| R4 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
+| R5 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
+| R6 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
+| R7 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
+| R8 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
+| R9 | MET | docs/design/observability-contracts.md:123 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
+| AC2 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
+| AC3 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
+| AC4 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
+| AC5 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 - Feature: A89
 
 ### History
+
+- 2026-12-23T07:11:56.094Z todo → wip (system)
+- 2026-12-23T07:13:33.733Z wip → testing (system)
+- 2026-12-23T07:13:34.875Z testing → done (system)
+
