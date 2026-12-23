@@ -2,11 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import type { OperationalA2aOutcomeCounts, OperationalA2aSummary } from '@gobing-ai/spur-contracts';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { resetFetchForTesting, setFetchForTesting } from '../../../src/lib/rpc-client';
-import A2aTab, {
-    A2A_OUTCOME_SERIES,
-    formatA2aLatency,
-    toA2aChartBuckets,
-} from '../../../src/modules/observability/A2aTab';
+import A2aTab, { a2aVolume, formatA2aLatency } from '../../../src/modules/observability/A2aTab';
 import { registerHappyDom, teardownHappyDom } from '../../happy-dom';
 
 registerHappyDom();
@@ -46,11 +42,13 @@ function summaryFixture(overrides: Partial<OperationalA2aSummary> = {}): Operati
         buckets: [
             {
                 timestamp: '2026-11-17T10:00:00.000Z',
+                byOperation: { 'inbound/send': 2, 'outbound/send': 1 },
                 inbound: counts({ success: 2, total: 2 }),
                 outbound: counts({ success: 1, total: 1 }),
             },
             {
                 timestamp: '2026-11-17T10:01:00.000Z',
+                byOperation: { 'inbound/send': 2, 'outbound/cancel': 1 },
                 inbound: counts({ failed: 1, refused: 1, total: 2 }),
                 outbound: counts({ cancelled: 1, total: 1 }),
             },
@@ -163,8 +161,7 @@ describe('A2aTab (1667 R3/R4)', () => {
         expect(view.getByTestId('a2a-legacy-message-received').textContent).toContain('a2a.message.received 2');
         expect(view.getByTestId('a2a-legacy-task-cancelled').textContent).toContain('a2a.task.cancelled 1');
 
-        expect(view.container.querySelector('[data-testid="observability-a2a-inbound-chart"] svg')).not.toBeNull();
-        expect(view.container.querySelector('[data-testid="observability-a2a-outbound-chart"] svg')).not.toBeNull();
+        expect(view.container.querySelector('[data-testid="observability-a2a-volume-chart"] svg')).not.toBeNull();
 
         const table = view.getByTestId('observability-a2a-detail-table');
         expect(table.textContent).toContain('proj-coder');
@@ -229,6 +226,7 @@ describe('A2aTab (1667 R3/R4)', () => {
             buckets: [
                 {
                     timestamp: '2026-11-17T10:00:00.000Z',
+                    byOperation: {},
                     inbound: counts(),
                     outbound: counts(),
                 },
@@ -247,7 +245,7 @@ describe('A2aTab (1667 R3/R4)', () => {
         expect(view.getByTestId('observability-a2a-coverage').textContent).toContain('a2a.request.completed');
         expect(view.getByTestId('observability-a2a-retention').textContent).toContain('Retention:');
         expect(view.getByTestId('a2a-legacy-message-received').textContent).toContain('0');
-        expect(view.queryByTestId('observability-a2a-inbound-chart')).toBeNull();
+        expect(view.queryByTestId('observability-a2a-volume-chart')).toBeNull();
         expect(view.queryByTestId('observability-a2a-totals')).toBeNull();
         expect(view.getByTestId('a2a-inbox-failed').textContent).toBe('2');
         expect(view.getByTestId('a2a-inbox-total').textContent).toBe('7');
@@ -263,21 +261,19 @@ describe('A2aTab helpers', () => {
         expect(formatA2aLatency(Number.NaN)).toBe('—');
     });
 
-    test('toA2aChartBuckets maps dense directional buckets onto the outcome series ids', () => {
-        const fixture = summaryFixture();
-        const inbound = toA2aChartBuckets(fixture.buckets, 'inbound');
-        const outbound = toA2aChartBuckets(fixture.buckets, 'outbound');
-        expect(inbound).toHaveLength(2);
-        expect(inbound[0]?.v).toEqual({ success: 2, failed: 0, refused: 0, cancelled: 0, unknown: 0 });
-        expect(inbound[1]?.v).toEqual({ success: 0, failed: 1, refused: 1, cancelled: 0, unknown: 0 });
-        expect(outbound[0]?.v).toEqual({ success: 1, failed: 0, refused: 0, cancelled: 0, unknown: 0 });
-        expect(outbound[1]?.v).toEqual({ success: 0, failed: 0, refused: 0, cancelled: 1, unknown: 0 });
-        expect(A2A_OUTCOME_SERIES.map((series) => series.id)).toEqual([
-            'success',
-            'failed',
-            'refused',
-            'cancelled',
-            'unknown',
+    test('a2aVolume stacks both directions by operation; unknown outcomes leave the success rate', () => {
+        const { series, chartBuckets } = a2aVolume([
+            ...summaryFixture().buckets,
+            {
+                timestamp: '2026-11-17T10:02:00.000Z',
+                byOperation: { 'inbound/send': 1 },
+                inbound: counts({ unknown: 1, total: 1 }),
+                outbound: counts(),
+            },
         ]);
+        expect(series.map((entry) => entry.id)).toEqual(['inbound/send', 'outbound/send', 'outbound/cancel']);
+        expect(chartBuckets[0]?.v).toEqual({ 'inbound/send': 2, 'outbound/send': 1 });
+        expect(chartBuckets[1]?.v).toEqual({ 'inbound/send': 2, 'outbound/cancel': 1 });
+        expect(chartBuckets.map((bucket) => bucket.lineValue)).toEqual([100, 0, undefined]);
     });
 });

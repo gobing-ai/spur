@@ -1,7 +1,7 @@
 import type { QueueJobRow } from '@gobing-ai/spur-contracts';
 import { useEffect, useRef, useState } from 'react';
 import { Badge, Button, DetailDrawer } from '@/ui';
-import { formatDuration, statusBadgeVariant } from '../../lib/format';
+import { formatDuration, formatLocalTime, statusBadgeVariant } from '../../lib/format';
 import { fetchWithTimeout } from '../../lib/rpc-client';
 import { historyUrl, parseHistoryResponse, type SystemEventRow } from './SystemEventsTab';
 import type { ObservabilityNavIntent } from './tabs';
@@ -153,19 +153,15 @@ export default function JobDetailDrawer({ job, onClose, onNavigate }: JobDetailD
                 </div>
                 <div>
                     <span className="text-base-content/50 block text-[10px] uppercase">Queued At</span>
-                    <span className="text-base-content">{new Date(job.queuedAt).toLocaleString()}</span>
+                    <span className="text-base-content">{formatLocalTime(job.queuedAt)}</span>
                 </div>
                 <div>
                     <span className="text-base-content/50 block text-[10px] uppercase">Started At</span>
-                    <span className="text-base-content">
-                        {job.startedAt ? new Date(job.startedAt).toLocaleString() : '—'}
-                    </span>
+                    <span className="text-base-content">{job.startedAt ? formatLocalTime(job.startedAt) : '—'}</span>
                 </div>
                 <div>
                     <span className="text-base-content/50 block text-[10px] uppercase">Ended At</span>
-                    <span className="text-base-content">
-                        {job.endedAt ? new Date(job.endedAt).toLocaleString() : '—'}
-                    </span>
+                    <span className="text-base-content">{job.endedAt ? formatLocalTime(job.endedAt) : '—'}</span>
                 </div>
                 <div>
                     <span className="text-base-content/50 block text-[10px] uppercase">Duration</span>
@@ -236,7 +232,7 @@ export default function JobDetailDrawer({ job, onClose, onNavigate }: JobDetailD
                                     {item.error && <span className="text-error truncate max-w-xs">{item.error}</span>}
                                 </div>
                                 <span className="text-[11px] text-base-content/50 shrink-0">
-                                    {new Date(item.occurredAt).toLocaleTimeString()}
+                                    {formatLocalTime(item.occurredAt)}
                                 </span>
                             </div>
                         ))}

@@ -6,10 +6,12 @@ import type {
     SchedulerSchedulesResponse,
 } from '@gobing-ai/spur-contracts';
 import { type FC, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Badge, Button, Checkbox, Loading } from '@/ui';
+import { Badge, Button, Checkbox, Loading, Toggle } from '@/ui';
 import { EmptyState } from '../../components/module-kit/EmptyState';
+import { formatLocalTime } from '../../lib/format';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
 import CoverageInfo from './CoverageInfo';
+import ExternalJobsTab from './ExternalJobsTab';
 import JobDetailDrawer from './JobDetailDrawer';
 import { timeRangeSince } from './ObservabilityFilters';
 import type { ObservabilityTabProps } from './tabs';
@@ -77,24 +79,7 @@ export function resolveJobCommand(job: QueueJobRow): string | null {
 }
 
 function formatJobTimestamp(iso: string | null): string {
-    if (!iso) return '—';
-    const date = new Date(iso);
-    if (Number.isNaN(date.getTime())) return '—';
-    const now = new Date();
-    const isSameDay =
-        date.getFullYear() === now.getFullYear() &&
-        date.getMonth() === now.getMonth() &&
-        date.getDate() === now.getDate();
-    if (isSameDay) {
-        return date.toLocaleTimeString();
-    }
-    return date.toLocaleString(undefined, {
-        month: 'short',
-        day: 'numeric',
-        hour: 'numeric',
-        minute: '2-digit',
-        second: '2-digit',
-    });
+    return iso ? formatLocalTime(iso) : '—';
 }
 
 /**
@@ -226,10 +211,25 @@ interface ActiveSchedulesCardProps {
     onToggleSchedule: (name: string) => void;
     onSelectAll: () => void;
     onResetDefaults: () => void;
+    /** Schedule whose config write is in flight; its switch is locked until the answer. */
+    savingSchedule: string | null;
+    toggleError: string | null;
+    onSetEnabled: (name: string, enabled: boolean) => void;
 }
 
 const ActiveSchedulesCard: FC<ActiveSchedulesCardProps> = memo(
-    ({ schedules, loading, error, selectedSchedules, onToggleSchedule, onSelectAll, onResetDefaults }) => {
+    ({
+        schedules,
+        loading,
+        error,
+        selectedSchedules,
+        onToggleSchedule,
+        onSelectAll,
+        onResetDefaults,
+        savingSchedule,
+        toggleError,
+        onSetEnabled,
+    }) => {
         const defaultSelection = useMemo(
             () => (schedules ? defaultSelectedSchedules(schedules) : new Set<string>()),
             [schedules],
@@ -278,6 +278,12 @@ const ActiveSchedulesCard: FC<ActiveSchedulesCardProps> = memo(
                     </div>
                 </div>
 
+                {toggleError !== null && (
+                    <div className="text-xs text-error" role="alert" data-testid="schedule-toggle-error">
+                        {toggleError}
+                    </div>
+                )}
+
                 {loading ? (
                     <div className="text-xs text-base-content/50 py-2">Loading schedules…</div>
                 ) : error ? (
@@ -292,47 +298,77 @@ const ActiveSchedulesCard: FC<ActiveSchedulesCardProps> = memo(
                             const isChecked = selectedSchedules.has(s.name);
                             const checkboxId = `schedule-filter-${s.name}`;
                             return (
-                                <label
+                                <div
                                     key={s.name}
-                                    htmlFor={checkboxId}
-                                    className={`p-2.5 rounded-lg border flex flex-col gap-1.5 cursor-pointer select-none transition-colors focus-within:ring-2 focus-within:ring-primary/50 ${
+                                    className={`p-2.5 rounded-lg border flex flex-col gap-1.5 transition-colors focus-within:ring-2 focus-within:ring-primary/50 ${
                                         isChecked
                                             ? 'border-primary/40 bg-base-100 hover:border-primary/60'
                                             : 'border-base-content/10 bg-base-100/40 opacity-55 hover:opacity-80 hover:border-base-content/25'
                                     }`}
                                     data-testid={`schedule-item-${s.name}`}
                                     data-checked={isChecked ? 'true' : 'false'}
+                                    data-enabled={s.enabled ? 'true' : 'false'}
                                 >
-                                    <div className="flex items-center justify-between gap-2">
-                                        <div className="flex items-center gap-2 min-w-0">
-                                            <Checkbox
-                                                id={checkboxId}
-                                                size="xs"
-                                                variant="primary"
-                                                checked={isChecked}
-                                                onChange={() => onToggleSchedule(s.name)}
-                                                aria-label={`Include ${s.name} jobs`}
-                                                data-testid={checkboxId}
-                                            />
-                                            <span className="font-semibold text-base-content truncate">{s.name}</span>
+                                    <label
+                                        htmlFor={checkboxId}
+                                        className="flex flex-col gap-1.5 cursor-pointer select-none"
+                                    >
+                                        <div className="flex items-center justify-between gap-2">
+                                            <div className="flex items-center gap-2 min-w-0">
+                                                <Checkbox
+                                                    id={checkboxId}
+                                                    size="xs"
+                                                    variant="primary"
+                                                    checked={isChecked}
+                                                    onChange={() => onToggleSchedule(s.name)}
+                                                    aria-label={`Include ${s.name} jobs`}
+                                                    data-testid={checkboxId}
+                                                />
+                                                <span className="font-semibold text-base-content truncate">
+                                                    {s.name}
+                                                </span>
+                                            </div>
+                                            <Badge size="xs" variant={s.source === 'builtin' ? 'neutral' : 'info'}>
+                                                {s.source}
+                                            </Badge>
                                         </div>
-                                        <Badge size="xs" variant={s.source === 'builtin' ? 'neutral' : 'info'}>
-                                            {s.source}
-                                        </Badge>
-                                    </div>
-                                    <div className="flex items-center justify-between text-[11px] text-base-content/60">
-                                        <span>{s.cadence}</span>
-                                        <span className="text-base-content/40">{s.cron}</span>
-                                    </div>
-                                    <div className="flex items-center justify-between text-[10px] text-base-content/50 border-t border-base-content/5 pt-1 mt-0.5">
-                                        <span>
-                                            {s.nextFireAt === null
-                                                ? 'next run: cron (unknown)'
-                                                : `next: ${new Date(s.nextFireAt).toLocaleTimeString()}`}
+                                        <div className="flex items-center justify-between text-[11px] text-base-content/60">
+                                            <span>{s.cadence}</span>
+                                            <span className="text-base-content/40">{s.cron}</span>
+                                        </div>
+                                        <div className="flex items-center justify-between text-[10px] text-base-content/50 border-t border-base-content/5 pt-1 mt-0.5">
+                                            <span>
+                                                {!s.enabled
+                                                    ? 'next: not scheduled'
+                                                    : s.nextFireAt === null
+                                                      ? 'next run: cron (unknown)'
+                                                      : `next: ${formatLocalTime(s.nextFireAt)}`}
+                                            </span>
+                                            <span>{s.lastStatus === 'none' ? 'never run' : s.lastStatus}</span>
+                                        </div>
+                                    </label>
+                                    {s.source === 'config' ? (
+                                        <div className="flex items-center justify-between text-[10px] text-base-content/60">
+                                            <span>{s.enabled ? 'enabled' : 'disabled'} in config</span>
+                                            <Toggle
+                                                size="xs"
+                                                variant="success"
+                                                checked={s.enabled}
+                                                disabled={savingSchedule !== null}
+                                                onChange={() => onSetEnabled(s.name, !s.enabled)}
+                                                aria-label={`Run ${s.name} on schedule`}
+                                                data-testid={`schedule-enabled-${s.name}`}
+                                            />
+                                        </div>
+                                    ) : (
+                                        <span
+                                            className="text-[10px] text-base-content/40"
+                                            title="Built-in jobs have no entry in the project config to switch off"
+                                        >
+                                            always on
                                         </span>
-                                        <span>{s.lastStatus === 'none' ? 'never run' : s.lastStatus}</span>
-                                    </div>
-                                </label>
+                                    )}
+                                </div>
                             );
                         })}
                     </div>
@@ -353,8 +389,8 @@ const JobTableRow: FC<JobTableRowProps> = memo(({ job, isExpanded, onSelect, onT
     const jobName = resolveJobName(job);
     const jobCommand = resolveJobCommand(job);
     const startedTooltip = job.startedAt
-        ? `Started: ${new Date(job.startedAt).toLocaleString()} · Enqueued: ${new Date(job.queuedAt).toLocaleString()}`
-        : `Not started · Enqueued: ${new Date(job.queuedAt).toLocaleString()}`;
+        ? `Started: ${formatLocalTime(job.startedAt)} · Enqueued: ${formatLocalTime(job.queuedAt)}`
+        : `Not started · Enqueued: ${formatLocalTime(job.queuedAt)}`;
     return (
         <tr
             className="hover:bg-base-300/40 cursor-pointer transition-colors"
@@ -380,7 +416,7 @@ const JobTableRow: FC<JobTableRowProps> = memo(({ job, isExpanded, onSelect, onT
             </td>
             <td
                 className="text-right tabular-nums whitespace-nowrap text-base-content/60"
-                title={job.endedAt ? new Date(job.endedAt).toLocaleString() : undefined}
+                title={job.endedAt ? formatLocalTime(job.endedAt) : undefined}
             >
                 {formatJobTimestamp(job.endedAt)}
             </td>
@@ -420,6 +456,8 @@ export default function JobsTab({ timeRange, onNavigate }: ObservabilityTabProps
     const [schedulesLoading, setSchedulesLoading] = useState(true);
     const [schedulesError, setSchedulesError] = useState<string | null>(null);
     const [selectedSchedules, setSelectedSchedules] = useState<Set<string>>(() => new Set());
+    const [savingSchedule, setSavingSchedule] = useState<string | null>(null);
+    const [toggleError, setToggleError] = useState<string | null>(null);
     const [jobs, setJobs] = useState<QueueJobRow[]>([]);
     const [counts, setCounts] = useState<QueueJobStatusCounts>({
         all: 0,
@@ -535,6 +573,27 @@ export default function JobsTab({ timeRange, onNavigate }: ObservabilityTabProps
             else next.add(name);
             return next;
         });
+    }, []);
+
+    const handleSetEnabled = useCallback(async (name: string, enabled: boolean) => {
+        setSavingSchedule(name);
+        setToggleError(null);
+        try {
+            const res = await fetchWithTimeout(
+                new Request(`${resolveApiUrl()}/jobs/schedules/enabled`, {
+                    method: 'POST',
+                    headers: { 'content-type': 'application/json' },
+                    body: JSON.stringify({ name, enabled }),
+                }),
+            );
+            if (!res.ok) throw new Error(`HTTP ${res.status}: ${(await res.text()) || res.statusText}`);
+            setSchedules((prev) => prev?.map((s) => (s.name === name ? { ...s, enabled } : s)) ?? null);
+        } catch (err) {
+            const reason = err instanceof Error ? err.message : String(err);
+            setToggleError(`Could not ${enabled ? 'enable' : 'disable'} ${name}: ${reason}`);
+        } finally {
+            setSavingSchedule(null);
+        }
     }, []);
 
     const handleSelectAll = useCallback(() => {
@@ -666,6 +725,9 @@ export default function JobsTab({ timeRange, onNavigate }: ObservabilityTabProps
                 onToggleSchedule={handleToggleSchedule}
                 onSelectAll={handleSelectAll}
                 onResetDefaults={handleResetDefaults}
+                savingSchedule={savingSchedule}
+                toggleError={toggleError}
+                onSetEnabled={handleSetEnabled}
             />
 
             {/* Jobs Table */}
@@ -744,6 +806,22 @@ export default function JobsTab({ timeRange, onNavigate }: ObservabilityTabProps
                     </div>
                 )}
             </div>
+
+            <section
+                className="p-4 rounded-xl border border-base-content/10 bg-base-200/80 shadow-xs space-y-3"
+                aria-label="External Jobs"
+                data-testid="external-jobs-section"
+            >
+                <div>
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/70">
+                        External Jobs
+                    </h3>
+                    <p className="text-xs text-base-content/60 mt-0.5">
+                        Workflow steps waiting on a remote provider. Not limited by the time range above.
+                    </p>
+                </div>
+                <ExternalJobsTab />
+            </section>
 
             {/* Detail Drawer */}
             <JobDetailDrawer job={selectedJob} onClose={handleCloseDrawer} onNavigate={onNavigate} />

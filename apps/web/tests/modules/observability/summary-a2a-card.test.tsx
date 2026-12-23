@@ -89,11 +89,13 @@ function a2aResponse(overrides: Partial<OperationalA2aSummary> = {}): Operationa
         buckets: [
             {
                 timestamp: '2026-11-17T10:00:00.000Z',
+                byOperation: { 'inbound/send': 2, 'outbound/send': 1 },
                 inbound: counts({ success: 2, total: 2 }),
                 outbound: counts({ success: 1, total: 1 }),
             },
             {
                 timestamp: '2026-11-17T10:01:00.000Z',
+                byOperation: { 'inbound/send': 1 },
                 inbound: counts({ refused: 1, total: 1 }),
                 outbound: counts(),
             },
@@ -163,8 +165,7 @@ describe('SummaryTab A2A volume card (1667 R2/R3)', () => {
 
         expect(view.getByTestId('summary-operational-trends')).toBeTruthy();
         expect(view.getByTestId('summary-mcp-card')).toBeTruthy();
-        expect(view.container.querySelector('[data-testid="summary-a2a-inbound-chart"] svg')).not.toBeNull();
-        expect(view.container.querySelector('[data-testid="summary-a2a-outbound-chart"] svg')).not.toBeNull();
+        expect(view.container.querySelector('[data-testid="summary-a2a-volume-chart"] svg')).not.toBeNull();
 
         fireEvent.click(view.getByTestId('summary-a2a-open-tab'));
         expect(navigations).toEqual([{ tab: 'a2a' }]);
@@ -224,6 +225,7 @@ describe('SummaryTab A2A volume card (1667 R2/R3)', () => {
                                 buckets: [
                                     {
                                         timestamp: '2026-11-17T10:00:00.000Z',
+                                        byOperation: {},
                                         inbound: counts(),
                                         outbound: counts(),
                                     },

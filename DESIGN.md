@@ -507,14 +507,23 @@ new component library.
 
 Observabilities Summary shows MCP, A2A and Workflow volume over the same shell-owned time range.
 Workflow owns a full-width lane; MCP and A2A share the lane below it at `xl` and stack when narrower.
-Each card has an independently rendered loading, empty and error state, a labeled outcome legend,
-and a link to its dedicated tab. A2A labels the inbound and outbound charts separately. Counts use
-integer ticks at low volume and omit percentage axes when there is no rate overlay.
+Every volume card (Event, Decision, Workflow, MCP, A2A) has the same height in every state, with its
+own loading, empty and error state. Bars are stacked by name: workflow, MCP tool, or A2A
+`direction/operation`; beyond 12 names the rest fold into `Other`. The left axis counts, with
+integer ticks at low volume; Decision, Workflow, MCP and A2A add a right axis with a success-rate
+line, which skips buckets with nothing measured. The dedicated tabs show the same chart. Tabs follow
+the Summary section order, then Jobs, Trace and Routing.
+
+Timestamps in Observability read as local `YYYY-MM-DD HH:mm:ss`. Chart ticks shorten to `HH:mm`, or
+`MM-DD HH:mm` once the window is longer than a day; the tooltip carries the full date.
 
 MCP groups by tool identity; A2A groups by direction, operation and outcome; Workflow groups by
 workflow name and current run outcome. Each detail view displays retention or coverage and
-unmeasured durations explicitly. Workflow places the Trace action beside the recent run identity
-so the fixed global agent prompt does not cover it. Histories Tool Using links to MCP operations
+unmeasured durations explicitly. Workflow's recent runs lead with the workflow name and show the
+related task or feature. An icon button beside the run identity opens the run in a right-docked
+`DetailDrawer`, away from the fixed global agent prompt; the drawer links on to Trace. Jobs puts an
+enabled switch on each configured schedule card ("always on" for built-ins) and lists External Jobs
+as its own section. Histories Tool Using links to MCP operations
 while preserving the imported-agent and operational count populations.
 
 <a id="product-ui--downstream-board-modules-proposed"></a>

@@ -3,7 +3,6 @@ import { type FC, useCallback, useEffect, useState } from 'react';
 import { Badge, Button, Loading } from '@/ui';
 import { EmptyState } from '../../components/module-kit/EmptyState';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
-import type { ObservabilityTabProps } from './tabs';
 
 type StatusFilter = 'active' | 'all';
 
@@ -56,13 +55,13 @@ interface CancelState {
 }
 
 /**
- * External jobs tab (D93 R3 / task 1480) — every run waiting on a downstream provider.
+ * External jobs section of the Jobs tab (D93 R3 / task 1480) — every run waiting on a downstream provider.
  *
  * Read-only list plus the operator cancel affordance: a cancel asks for confirmation, then calls the
- * run-cancel route (which also reaches the remote job) and refreshes. The tab polls on its own
+ * run-cancel route (which also reaches the remote job) and refreshes. The section refetches on its own
  * refresh key rather than a socket; live push is explicitly out of scope (D93).
  */
-const ExternalJobsTab: FC<ObservabilityTabProps> = () => {
+const ExternalJobsTab: FC = () => {
     const [status, setStatus] = useState<StatusFilter>('active');
     const [rows, setRows] = useState<ExternalJobListRowDto[]>([]);
     const [loading, setLoading] = useState(true);
@@ -194,7 +193,10 @@ const ExternalJobsTab: FC<ObservabilityTabProps> = () => {
                                         <td>{formatProgress(row.progress)}</td>
                                         <td>{formatElapsed(row.elapsedMs)}</td>
                                         <td>
-                                            <a className="link link-hover font-mono" href={`#/runs/${row.runId}`}>
+                                            <a
+                                                className="link link-hover font-mono"
+                                                href={`/board/observability?tab=trace&runId=${encodeURIComponent(row.runId)}`}
+                                            >
                                                 {row.runId.slice(0, 8)}
                                             </a>
                                             <span className="ml-1 text-base-content/50">{row.workflow}</span>

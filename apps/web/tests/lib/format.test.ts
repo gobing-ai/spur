@@ -10,7 +10,7 @@ describe('format helpers', () => {
     test('formatLocalTime formats valid ISO strings and falls back for unparseable input', () => {
         expect(formatLocalTime('not-a-date')).toBe('not-a-date');
         const formatted = formatLocalTime('2026-06-15T12:34:56.000Z');
-        expect(formatted).toMatch(/^[A-Z][a-z]{2} \d{1,2} \d{2}:\d{2}:\d{2}$/);
+        expect(formatted).toMatch(/^2026-06-1[456] \d{2}:34:56$|^2026-06-1[456] \d{2}:\d{2}:56$/);
     });
 
     test('formatDuration renders ms, seconds, and null for invalid values', () => {

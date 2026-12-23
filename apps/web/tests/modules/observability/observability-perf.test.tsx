@@ -5,8 +5,8 @@ import { resetFetchForTesting, setFetchForTesting } from '../../../src/lib/rpc-c
 import DecisionsTab from '../../../src/modules/observability/DecisionsTab';
 import JobsTab from '../../../src/modules/observability/JobsTab';
 import ObservabilityShell from '../../../src/modules/observability/ObservabilityShell';
-import { capStackedSeries } from '../../../src/modules/observability/SummaryTab';
 import { type SystemEventRow, sortEventRows } from '../../../src/modules/observability/SystemEventsTab';
+import { capStackedSeries } from '../../../src/modules/observability/volume-chart';
 import { registerHappyDom, teardownHappyDom } from '../../happy-dom';
 
 registerHappyDom();
@@ -27,7 +27,7 @@ function makeFetch(handler: (url: URL) => Response) {
 }
 
 describe('observability performance regressions', () => {
-    test('SummaryTab capStackedSeries keeps exact series when <= 12 and collapses extras into Other', () => {
+    test('capStackedSeries keeps exact series when <= 12 and collapses extras into Other', () => {
         const twelve = Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`p${i}`, i + 1]));
         const exact = capStackedSeries([{ timestamp: '2026-09-06T12:00:00.000Z', m: twelve }], (b) => b.m);
         expect(exact.series).toHaveLength(12);

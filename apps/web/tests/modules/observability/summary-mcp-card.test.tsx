@@ -56,6 +56,7 @@ function mcpResponse(overrides: Partial<OperationalMcpSummary> = {}): Operationa
         buckets: [
             {
                 timestamp: '2026-11-17T10:00:00.000Z',
+                byTool: { sp_task_show: 3 },
                 success: 2,
                 failed: 1,
                 refused: 0,
@@ -63,6 +64,7 @@ function mcpResponse(overrides: Partial<OperationalMcpSummary> = {}): Operationa
             },
             {
                 timestamp: '2026-11-17T10:01:00.000Z',
+                byTool: { sp_task_show: 2 },
                 success: 1,
                 failed: 0,
                 refused: 1,
@@ -182,6 +184,7 @@ describe('SummaryTab MCP volume card (1666 R2/R3)', () => {
                                 buckets: [
                                     {
                                         timestamp: '2026-11-17T10:00:00.000Z',
+                                        byTool: {},
                                         success: 0,
                                         failed: 0,
                                         refused: 0,

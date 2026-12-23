@@ -163,6 +163,7 @@ describe('observability contracts', () => {
                     failed: 0,
                     refused: 1,
                     total: 3,
+                    byTool: { sp_task_show: 2, sp_task_update: 1 },
                 },
                 {
                     timestamp: '2026-11-17T10:01:00.000Z',
@@ -170,6 +171,7 @@ describe('observability contracts', () => {
                     failed: 0,
                     refused: 0,
                     total: 0,
+                    byTool: {} as Record<string, number>,
                 },
             ],
             tools: [
@@ -242,6 +244,7 @@ describe('observability contracts', () => {
                     timestamp: '2026-11-17T10:00:00.000Z',
                     inbound: { ...counts, success: 2, total: 2 },
                     outbound: counts,
+                    byOperation: { 'inbound/send': 2 },
                 },
             ],
             rows: [
@@ -314,6 +317,7 @@ describe('observability contracts', () => {
                     cancelled: 0,
                     nonterminal: 1,
                     total: 5,
+                    byWorkflow: { 'task-pipeline': 5 },
                 },
                 {
                     timestamp: '2026-11-17T10:01:00.000Z',
@@ -322,6 +326,7 @@ describe('observability contracts', () => {
                     cancelled: 0,
                     nonterminal: 0,
                     total: 0,
+                    byWorkflow: {},
                 },
             ],
             workflows: [
@@ -359,6 +364,7 @@ describe('observability contracts', () => {
                     startedAt: '2026-11-17T10:03:00.000Z',
                     completedAt: '2026-11-17T10:03:02.000Z',
                     durationMs: 2000,
+                    relatedTo: 'task:1669',
                 },
                 {
                     id: 'run-2',
@@ -368,6 +374,7 @@ describe('observability contracts', () => {
                     startedAt: '2026-11-17T10:04:00.000Z',
                     completedAt: null,
                     durationMs: null,
+                    relatedTo: null,
                 },
                 {
                     id: 'run-3',
@@ -377,6 +384,7 @@ describe('observability contracts', () => {
                     startedAt: '2026-11-17T10:04:30.000Z',
                     completedAt: null,
                     durationMs: null,
+                    relatedTo: null,
                 },
             ],
             coverage: {
@@ -461,6 +469,7 @@ describe('observability contracts', () => {
                     lastFiredAt: '2026-09-06T12:00:00.000Z',
                     lastStatus: 'completed',
                     source: 'builtin',
+                    enabled: true,
                 },
                 {
                     name: 'daily-report',
@@ -470,6 +479,7 @@ describe('observability contracts', () => {
                     lastFiredAt: null,
                     lastStatus: 'none',
                     source: 'config',
+                    enabled: false,
                 },
             ],
         };

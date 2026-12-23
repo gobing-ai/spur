@@ -1,32 +1,20 @@
 import type { OperationalMcpSummary, OperationalMcpVolumeBucket } from '@gobing-ai/spur-contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { formatLocalTime } from '../../lib/format';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
-import {
-    type ChartSeries,
-    fmtBucketLabel,
-    fmtInt,
-    fmtMs,
-    type StackedColumnBucket,
-    StackedColumnsChart,
-} from '../history/charts';
+import { fmtInt, fmtMs } from '../history/charts';
 import CoverageInfo, { PartialSourceLines, RecordedSince, usePartialSources } from './CoverageInfo';
 import { timeRangeSince } from './ObservabilityFilters';
 import type { ObservabilityTabProps } from './tabs';
+import { capStackedSeries, successRate, VolumeCard, type VolumeSeries } from './volume-chart';
 
-/** Outcome series rendered in the MCP operational volume chart (1666 R3). */
-export const MCP_OUTCOME_SERIES: ChartSeries[] = [
-    { id: 'success', label: 'Success', color: 'var(--color-spur-success)' },
-    { id: 'failed', label: 'Failed', color: 'var(--color-spur-error)' },
-    { id: 'refused', label: 'Refused', color: 'var(--color-spur-warning)' },
-];
-
-/** Dense MCP outcome buckets → the shared stacked-column chart shape. */
-export function toMcpChartBuckets(buckets: readonly OperationalMcpVolumeBucket[]): StackedColumnBucket[] {
-    return buckets.map((bucket) => ({
-        id: bucket.timestamp,
-        label: fmtBucketLabel(bucket.timestamp),
-        v: { success: bucket.success, failed: bucket.failed, refused: bucket.refused },
-    }));
+/** Tool calls per bucket stacked by tool name, with the success rate over all calls. */
+export function mcpVolume(buckets: readonly OperationalMcpVolumeBucket[]): VolumeSeries {
+    return capStackedSeries(
+        buckets,
+        (b) => b.byTool,
+        (b) => successRate(b.success, b.total),
+    );
 }
 
 /** Measured latency in ms; an unmeasured value stays an em dash, never a fabricated 0. */
@@ -83,7 +71,7 @@ export default function McpTab(props: ObservabilityTabProps) {
     }, [timeRange]);
     const partial = usePartialSources('events', timeRange, 'mcp');
 
-    const chartBuckets = useMemo(() => toMcpChartBuckets(data?.buckets ?? []), [data?.buckets]);
+    const volume = useMemo(() => mcpVolume(data?.buckets ?? []), [data?.buckets]);
 
     if (loading) {
         return (
@@ -141,7 +129,7 @@ export default function McpTab(props: ObservabilityTabProps) {
                             </CoverageInfo>
                         </div>
                         <p className="text-xs text-base-content/60 mt-0.5">
-                            Local MCP server attempts in the selected window, stacked by outcome
+                            Local MCP server attempts in the selected window
                         </p>
                     </div>
                 </div>
@@ -221,28 +209,17 @@ export default function McpTab(props: ObservabilityTabProps) {
                         </div>
                     </div>
 
-                    <div className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3">
-                        <div>
-                            <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
-                                MCP Volume Over Time
-                            </h3>
-                            <p className="text-xs text-base-content/60 mt-0.5">
-                                Tool calls stacked by outcome (success, failed, refused)
-                            </p>
-                        </div>
-                        {chartBuckets.length > 0 ? (
-                            <div className="mt-2" data-testid="observability-mcp-volume-chart">
-                                <StackedColumnsChart buckets={chartBuckets} series={MCP_OUTCOME_SERIES} height={240} />
-                            </div>
-                        ) : (
-                            <div
-                                className="p-8 text-center text-xs text-base-content/50"
-                                data-testid="observability-mcp-chart-empty"
-                            >
-                                No MCP buckets recorded in this time range.
-                            </div>
-                        )}
-                    </div>
+                    <VolumeCard
+                        title="MCP Volume Over Time"
+                        subtitle="Tool calls stacked by tool, with success rate"
+                        volume={volume}
+                        showRate
+                        emptyText="No MCP buckets recorded in this time range."
+                        testIds={{
+                            chart: 'observability-mcp-volume-chart',
+                            empty: 'observability-mcp-chart-empty',
+                        }}
+                    />
 
                     <div className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3">
                         <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
@@ -302,9 +279,7 @@ export default function McpTab(props: ObservabilityTabProps) {
                                                 {formatMcpLatency(row.p95DurationMs)}
                                             </td>
                                             <td className="text-right text-base-content/50">
-                                                {row.lastCalledAt === null
-                                                    ? '—'
-                                                    : new Date(row.lastCalledAt).toLocaleString()}
+                                                {row.lastCalledAt === null ? '—' : formatLocalTime(row.lastCalledAt)}
                                             </td>
                                         </tr>
                                     ))}
@@ -347,7 +322,7 @@ export default function McpTab(props: ObservabilityTabProps) {
                                         <td className="text-error">{row.reason}</td>
                                         <td className="text-right tabular-nums">{fmtInt(row.total)}</td>
                                         <td className="text-right text-base-content/50">
-                                            {new Date(row.lastAt).toLocaleString()}
+                                            {formatLocalTime(row.lastAt)}
                                         </td>
                                     </tr>
                                 ))}

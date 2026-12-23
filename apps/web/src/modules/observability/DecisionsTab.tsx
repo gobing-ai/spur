@@ -2,7 +2,7 @@ import type { DecisionLogListResponse, DecisionLogRow } from '@gobing-ai/spur-co
 import { type FC, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { Badge, Button, Input, Loading, Select } from '@/ui';
-import { formatDuration } from '../../lib/format';
+import { formatDuration, formatLocalTime } from '../../lib/format';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
 import CoverageInfo, { PartialSourceLines, usePartialSources } from './CoverageInfo';
 import DecisionDetailDrawer from './DecisionDetailDrawer';
@@ -84,7 +84,7 @@ const DecisionTableRow: FC<{
         <td className="text-xs">{row.makerName ?? '—'}</td>
         <td className="text-xs text-base-content/60">{row.reason ?? '—'}</td>
         <td className="text-right font-mono text-xs">{formatDuration(row.durationMs) ?? '—'}</td>
-        <td className="text-xs text-base-content/60 whitespace-nowrap">{new Date(row.startedAt).toLocaleString()}</td>
+        <td className="text-xs text-base-content/60 whitespace-nowrap">{formatLocalTime(row.startedAt)}</td>
     </tr>
 ));
 

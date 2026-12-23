@@ -1,7 +1,7 @@
 import type { DecisionLogDetail, DecisionLogRow } from '@gobing-ai/spur-contracts';
 import { useEffect, useRef, useState } from 'react';
 import { Badge, Button, CopyValueButton, DetailDrawer } from '@/ui';
-import { formatDuration } from '../../lib/format';
+import { formatDuration, formatLocalTime } from '../../lib/format';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
 import type { ObservabilityNavIntent } from './tabs';
 
@@ -121,7 +121,7 @@ export default function DecisionDetailDrawer({ row, onClose, onNavigate }: Decis
         },
         { label: 'Catalog layer', value: view.catalogLayer ?? '—' },
         { label: 'Catalog source', value: view.catalogSource ?? '—' },
-        { label: 'Started At', value: new Date(view.startedAt).toLocaleString() },
+        { label: 'Started At', value: formatLocalTime(view.startedAt) },
         { label: 'Duration', value: formatDuration(view.durationMs) ?? '—' },
         { label: 'Input keys', value: view.inputKeys.length > 0 ? view.inputKeys.join(', ') : '—' },
     ];

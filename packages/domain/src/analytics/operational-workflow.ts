@@ -36,6 +36,8 @@ export interface OperationalWorkflowVolumeBucket {
     cancelled: number;
     nonterminal: number;
     total: number;
+    /** Run count per workflow name; values add up to `total`. */
+    byWorkflow: Record<string, number>;
 }
 
 /** Outcome counts plus measured terminal latency for the whole window. */
@@ -81,6 +83,8 @@ export interface OperationalWorkflowRecentRun {
     startedAt: string;
     completedAt: string | null;
     durationMs: number | null;
+    /** Object the run works on, as `<kind>:<id>` (`task:1669`, `feature:F12`); null when none was recorded. */
+    relatedTo: string | null;
 }
 
 /** Truthful coverage marking for durable-run volume versus lifecycle events. */
@@ -157,6 +161,7 @@ interface OperationalWorkflowRunRow {
     status: string | null;
     started_ms: number | null;
     completed_ms: number | null;
+    related_to: string | null;
 }
 
 interface Accumulator {
@@ -204,7 +209,7 @@ function emptyTotals(): OperationalWorkflowTotals {
 }
 
 function emptyCounts(): OperationalWorkflowVolumeBucket {
-    return { timestamp: '', done: 0, failed: 0, cancelled: 0, nonterminal: 0, total: 0 };
+    return { timestamp: '', done: 0, failed: 0, cancelled: 0, nonterminal: 0, total: 0, byWorkflow: {} };
 }
 
 function emptySummary(
@@ -241,8 +246,53 @@ function classifyStatus(status: string | null): {
     return { bucket: 'nonterminal', state: 'unknown', outcome: 'unknown' };
 }
 
+/** Fleet members run under a generated `spur-member-<runId>` name; they count as one workflow. */
 function workflowLabel(value: string | null): string {
-    return typeof value === 'string' && value !== '' ? value : 'unknown';
+    if (typeof value !== 'string' || value === '') return 'unknown';
+    return value.startsWith('spur-member-') ? 'spur-member' : value;
+}
+
+interface RunSubjectRow {
+    run_id: string;
+    wbs: string | null;
+    feature: string | null;
+    tasks: string | null;
+}
+
+/** The task or feature a run was started with, from its first state snapshot's workflow vars. */
+async function startedSubjects(db: DbAdapter, runIds: readonly string[]): Promise<Map<string, string>> {
+    const subjects = new Map<string, string>();
+    if (runIds.length === 0) return subjects;
+    const rows = await db.queryAll<RunSubjectRow>(
+        `SELECT run_id,
+                NULLIF(json_extract(data_json, '$.effectiveVars.wbs'), '') AS wbs,
+                COALESCE(
+                    NULLIF(json_extract(data_json, '$.effectiveVars.feature'), ''),
+                    NULLIF(json_extract(data_json, '$.effectiveVars.featureId'), '')
+                ) AS feature,
+                json_extract(data_json, '$.effectiveVars.tasks') AS tasks
+         FROM (SELECT run_id, CASE WHEN json_valid(data_json) THEN data_json END AS data_json, MIN(rowid)
+               FROM workflow_states
+               WHERE run_id IN (${runIds.map(() => '?').join(', ')})
+               GROUP BY run_id)`,
+        ...runIds,
+    );
+    for (const row of rows) {
+        const wbs = row.wbs ?? (row.feature === null ? taskList(row.tasks) : null);
+        if (wbs !== null) subjects.set(row.run_id, `task:${wbs}`);
+        else if (row.feature !== null) subjects.set(row.run_id, `feature:${row.feature}`);
+    }
+    return subjects;
+}
+
+/** `["1669","1670"]` → `1669, 1670`; null for anything that is not a non-empty JSON list. */
+function taskList(value: string | null): string | null {
+    try {
+        const parsed: unknown = JSON.parse(value ?? 'null');
+        return Array.isArray(parsed) && parsed.length > 0 ? parsed.join(', ') : null;
+    } catch {
+        return null;
+    }
 }
 
 function finiteNumber(value: number | null): number | null {
@@ -299,7 +349,12 @@ export async function operationalWorkflowSummary(
                 r.workflow_name AS workflow_name,
                 r.status AS status,
                 ${STARTED_MS_SQL} AS started_ms,
-                ${COMPLETED_MS_SQL} AS completed_ms
+                ${COMPLETED_MS_SQL} AS completed_ms,
+                COALESCE(
+                    NULLIF(r.external_key, ''),
+                    (SELECT 'task:' || l.wbs FROM task_run_links l
+                     WHERE l.run_id = r.id ORDER BY l.created_at DESC LIMIT 1)
+                ) AS related_to
          FROM runs r
          WHERE ${STARTED_MS_SQL} >= ?
            AND ${STARTED_MS_SQL} < ?
@@ -348,6 +403,7 @@ export async function operationalWorkflowSummary(
         if (bucket !== undefined) {
             bucket[bucketKey] += 1;
             bucket.total += 1;
+            bucket.byWorkflow[workflowName] = (bucket.byWorkflow[workflowName] ?? 0) + 1;
         }
 
         recent.push({
@@ -358,6 +414,7 @@ export async function operationalWorkflowSummary(
             startedAt: new Date(startedMs).toISOString(),
             completedAt: completedMs === null ? null : new Date(completedMs).toISOString(),
             durationMs,
+            relatedTo: row.related_to,
             startedMs,
         });
     }
@@ -377,18 +434,23 @@ export async function operationalWorkflowSummary(
         }))
         .sort((a, b) => b.total - a.total || a.workflowName.localeCompare(b.workflowName));
 
-    const recentRuns: OperationalWorkflowRecentRun[] = recent
+    const newest = recent
         .sort((a, b) => b.startedMs - a.startedMs || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
-        .slice(0, RECENT_RUN_LIMIT)
-        .map((run) => ({
-            id: run.id,
-            workflowName: run.workflowName,
-            status: run.status,
-            outcome: run.outcome,
-            startedAt: run.startedAt,
-            completedAt: run.completedAt,
-            durationMs: run.durationMs,
-        }));
+        .slice(0, RECENT_RUN_LIMIT);
+    const subjects = await startedSubjects(
+        db,
+        newest.filter((run) => run.relatedTo === null).map((run) => run.id),
+    );
+    const recentRuns: OperationalWorkflowRecentRun[] = newest.map((run) => ({
+        id: run.id,
+        workflowName: run.workflowName,
+        status: run.status,
+        outcome: run.outcome,
+        startedAt: run.startedAt,
+        completedAt: run.completedAt,
+        durationMs: run.durationMs,
+        relatedTo: run.relatedTo ?? subjects.get(run.id) ?? null,
+    }));
 
     return {
         window: { since, until, bucketMs },

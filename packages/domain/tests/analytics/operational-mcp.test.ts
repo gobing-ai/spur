@@ -124,6 +124,7 @@ describe('operationalMcpSummary (1666 R1/R2)', () => {
                 failed: 0,
                 refused: 0,
                 total: 2,
+                byTool: { sp_task_show: 2 },
             });
             expect(summary.buckets[1]).toEqual({
                 timestamp: '2026-11-17T10:01:00.000Z',
@@ -131,6 +132,7 @@ describe('operationalMcpSummary (1666 R1/R2)', () => {
                 failed: 1,
                 refused: 1,
                 total: 2,
+                byTool: { sp_task_show: 1, sp_task_update: 1 },
             });
             expect(summary.buckets[2]).toEqual({
                 timestamp: '2026-11-17T10:02:00.000Z',
@@ -138,6 +140,7 @@ describe('operationalMcpSummary (1666 R1/R2)', () => {
                 failed: 1,
                 refused: 0,
                 total: 2,
+                byTool: { sp_task_show: 1, sp_task_update: 1 },
             });
             expect(summary.buckets[3]).toEqual({
                 timestamp: '2026-11-17T10:03:00.000Z',
@@ -145,6 +148,7 @@ describe('operationalMcpSummary (1666 R1/R2)', () => {
                 failed: 1,
                 refused: 0,
                 total: 1,
+                byTool: { sp_task_show: 1 },
             });
             // Dense buckets: a quiet minute is present and zero-filled.
             expect(summary.buckets[4]).toEqual({
@@ -153,6 +157,7 @@ describe('operationalMcpSummary (1666 R1/R2)', () => {
                 failed: 0,
                 refused: 0,
                 total: 0,
+                byTool: {},
             });
 
             expect(summary.totals.success).toBe(3);

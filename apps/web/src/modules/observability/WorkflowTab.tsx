@@ -1,40 +1,29 @@
 import type { OperationalWorkflowSummary, OperationalWorkflowVolumeBucket } from '@gobing-ai/spur-contracts';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { PanelRightOpen } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { formatLocalTime } from '../../lib/format';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
-import {
-    type ChartSeries,
-    fmtBucketLabel,
-    fmtInt,
-    fmtMs,
-    type StackedColumnBucket,
-    StackedColumnsChart,
-} from '../history/charts';
+import { fmtInt, fmtMs } from '../history/charts';
 import CoverageInfo, { RecordedSince } from './CoverageInfo';
 import { timeRangeSince } from './ObservabilityFilters';
 import type { ObservabilityTabProps } from './tabs';
-
-/** Outcome series rendered in the Workflow operational volume chart (1668 R2/R3). */
-export const WORKFLOW_OUTCOME_SERIES: ChartSeries[] = [
-    { id: 'done', label: 'Done', color: 'var(--color-spur-success)' },
-    { id: 'failed', label: 'Failed', color: 'var(--color-spur-error)' },
-    { id: 'cancelled', label: 'Cancelled', color: 'var(--color-spur-info)' },
-    { id: 'nonterminal', label: 'Nonterminal', color: 'var(--color-spur-warning)' },
-];
+import { capStackedSeries, successRate, VolumeCard, type VolumeSeries } from './volume-chart';
+import WorkflowRunDrawer from './WorkflowRunDrawer';
 
 const NONTERMINAL_STATES = ['running', 'paused', 'interrupted', 'pending', 'unknown'] as const;
 
-/** Dense workflow outcome buckets → the shared stacked-column chart shape. */
-export function toWorkflowChartBuckets(buckets: readonly OperationalWorkflowVolumeBucket[]): StackedColumnBucket[] {
-    return buckets.map((bucket) => ({
-        id: bucket.timestamp,
-        label: fmtBucketLabel(bucket.timestamp),
-        v: {
-            done: bucket.done,
-            failed: bucket.failed,
-            cancelled: bucket.cancelled,
-            nonterminal: bucket.nonterminal,
-        },
-    }));
+/** Runs per bucket stacked by workflow name; runs still in flight do not count against the rate. */
+export function workflowVolume(buckets: readonly OperationalWorkflowVolumeBucket[]): VolumeSeries {
+    return capStackedSeries(
+        buckets,
+        (b) => b.byWorkflow,
+        (b) => successRate(b.done, b.total - b.nonterminal),
+    );
+}
+
+/** `task:1669` → `task 1669`; a run with no recorded object stays an em dash. */
+function formatRelatedTo(relatedTo: string | null): string {
+    return relatedTo === null ? '—' : relatedTo.replace(':', ' ');
 }
 
 /** Measured latency in ms; an unmeasured value stays an em dash, never a fabricated 0. */
@@ -54,6 +43,9 @@ export default function WorkflowTab(props: ObservabilityTabProps) {
     const [data, setData] = useState<OperationalWorkflowSummary | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
+
+    const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
+    const closeDrawer = useCallback(() => setSelectedRunId(null), []);
 
     const timeRange = props.timeRange ?? '4h';
 
@@ -95,7 +87,8 @@ export default function WorkflowTab(props: ObservabilityTabProps) {
         return () => controller.abort();
     }, [timeRange]);
 
-    const chartBuckets = useMemo(() => toWorkflowChartBuckets(data?.buckets ?? []), [data?.buckets]);
+    const selectedRun = data?.recentRuns.find((run) => run.id === selectedRunId);
+    const volume = useMemo(() => workflowVolume(data?.buckets ?? []), [data?.buckets]);
 
     if (loading) {
         return (
@@ -162,7 +155,7 @@ export default function WorkflowTab(props: ObservabilityTabProps) {
                             </CoverageInfo>
                         </div>
                         <p className="text-xs text-base-content/60 mt-0.5">
-                            Unique durable workflow runs in the selected window, stacked by outcome
+                            Unique durable workflow runs in the selected window
                         </p>
                     </div>
                 </div>
@@ -277,32 +270,17 @@ export default function WorkflowTab(props: ObservabilityTabProps) {
                         ))}
                     </div>
 
-                    <div className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3">
-                        <div>
-                            <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
-                                Workflow Volume Over Time
-                            </h3>
-                            <p className="text-xs text-base-content/60 mt-0.5">
-                                Workflow runs stacked by outcome (done, failed, cancelled, nonterminal)
-                            </p>
-                        </div>
-                        {chartBuckets.length > 0 ? (
-                            <div className="mt-2" data-testid="observability-workflow-volume-chart">
-                                <StackedColumnsChart
-                                    buckets={chartBuckets}
-                                    series={WORKFLOW_OUTCOME_SERIES}
-                                    height={240}
-                                />
-                            </div>
-                        ) : (
-                            <div
-                                className="p-8 text-center text-xs text-base-content/50"
-                                data-testid="observability-workflow-chart-empty"
-                            >
-                                No workflow buckets recorded in this time range.
-                            </div>
-                        )}
-                    </div>
+                    <VolumeCard
+                        title="Workflow Volume Over Time"
+                        subtitle="Workflow runs stacked by workflow, with success rate over finished runs"
+                        volume={volume}
+                        showRate
+                        emptyText="No workflow buckets recorded in this time range."
+                        testIds={{
+                            chart: 'observability-workflow-volume-chart',
+                            empty: 'observability-workflow-chart-empty',
+                        }}
+                    />
 
                     <div className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3">
                         <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
@@ -360,9 +338,7 @@ export default function WorkflowTab(props: ObservabilityTabProps) {
                                                 {formatWorkflowLatency(row.p95DurationMs)}
                                             </td>
                                             <td className="text-right text-base-content/50">
-                                                {row.lastStartedAt === null
-                                                    ? '—'
-                                                    : new Date(row.lastStartedAt).toLocaleString()}
+                                                {row.lastStartedAt === null ? '—' : formatLocalTime(row.lastStartedAt)}
                                             </td>
                                         </tr>
                                     ))}
@@ -382,8 +358,9 @@ export default function WorkflowTab(props: ObservabilityTabProps) {
                             >
                                 <thead>
                                     <tr className="border-b border-base-content/10 text-base-content/60">
-                                        <th>Run</th>
                                         <th>Workflow</th>
+                                        <th>Run</th>
+                                        <th>Related to</th>
                                         <th>Status</th>
                                         <th>Outcome</th>
                                         <th className="text-right">Started</th>
@@ -397,9 +374,10 @@ export default function WorkflowTab(props: ObservabilityTabProps) {
                                             className="hover:bg-base-300/40"
                                             data-testid={`workflow-recent-run-${run.id}`}
                                         >
+                                            <td className="font-semibold text-base-content">{run.workflowName}</td>
                                             <td>
                                                 <span
-                                                    className="font-semibold text-base-content"
+                                                    className="text-base-content/80"
                                                     title={run.id}
                                                     data-testid={`workflow-recent-run-id-${run.id}`}
                                                 >
@@ -407,19 +385,25 @@ export default function WorkflowTab(props: ObservabilityTabProps) {
                                                 </span>
                                                 <button
                                                     type="button"
-                                                    className="ml-2 text-xs font-mono text-spur-accent hover:underline cursor-pointer"
+                                                    className="ml-2 align-middle text-spur-accent hover:text-base-content cursor-pointer"
                                                     data-testid={`workflow-recent-run-trace-${run.id}`}
                                                     aria-label={`Trace run ${run.id}`}
-                                                    onClick={() => props.onNavigate?.({ tab: 'trace', runId: run.id })}
+                                                    title="Show run details"
+                                                    onClick={() => setSelectedRunId(run.id)}
                                                 >
-                                                    Trace
+                                                    <PanelRightOpen size={14} aria-hidden="true" />
                                                 </button>
                                             </td>
-                                            <td className="text-base-content/80">{run.workflowName}</td>
+                                            <td
+                                                className="text-base-content/80"
+                                                data-testid={`workflow-recent-run-related-${run.id}`}
+                                            >
+                                                {formatRelatedTo(run.relatedTo)}
+                                            </td>
                                             <td className="text-base-content/80">{run.status}</td>
                                             <td className="text-base-content/80">{run.outcome}</td>
                                             <td className="text-right text-base-content/50">
-                                                {new Date(run.startedAt).toLocaleString()}
+                                                {formatLocalTime(run.startedAt)}
                                             </td>
                                             <td className="text-right text-base-content/80 tabular-nums">
                                                 {run.durationMs === null ? '—' : fmtMs(run.durationMs)}
@@ -431,6 +415,13 @@ export default function WorkflowTab(props: ObservabilityTabProps) {
                         </div>
                     </div>
                 </>
+            )}
+            {selectedRun !== undefined && (
+                <WorkflowRunDrawer
+                    run={{ ...selectedRun, mode: null, agent: null }}
+                    onClose={closeDrawer}
+                    onNavigate={props.onNavigate}
+                />
             )}
         </div>
     );

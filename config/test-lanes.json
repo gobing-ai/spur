@@ -871,7 +871,7 @@
             "path": "apps/web/tests/modules/external-jobs-browser.heavy.test.ts",
             "lane": "concurrent",
             "shares": ["browser", "board-build"],
-            "reason": "Board build plus CDP for the External jobs tab with stubbed list/cancel routes (apps/web/tests/modules/external-jobs-browser.heavy.test.ts:38-52); port 0, per-launch profile, poll deadlines only."
+            "reason": "Board build plus CDP for the Jobs tab's External Jobs section with stubbed list/cancel routes (apps/web/tests/modules/external-jobs-browser.heavy.test.ts:38-52); port 0, per-launch profile, poll deadlines only."
         },
         {
             "path": "apps/web/tests/modules/files-browser.heavy.test.ts",
@@ -890,6 +890,12 @@
             "lane": "concurrent",
             "shares": ["browser", "cli-spawn"],
             "reason": "Builds the module-kit template into its own dir, then drives it in a browser (apps/web/tests/modules/module-kit-template-browser.heavy.test.ts:24,37,60,204); snapshots land under `.spur/run/module-kit-proof/`, port 0."
+        },
+        {
+            "path": "apps/web/tests/modules/observability-browser.heavy.test.ts",
+            "lane": "concurrent",
+            "shares": ["browser", "board-build"],
+            "reason": "Board build plus CDP over the Observability tabs with stubbed API routes; port 0, per-launch profile, poll deadlines only."
         },
         {
             "path": "packages/app/tests/workflow/claude-warm-work-item.heavy.test.ts",

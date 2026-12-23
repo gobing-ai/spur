@@ -147,27 +147,32 @@ describe('operationalA2aSummary (1667 R3/R4)', () => {
                 timestamp: '2026-11-17T10:00:00.000Z',
                 inbound: { success: 2, failed: 0, refused: 0, cancelled: 0, unknown: 0, total: 2 },
                 outbound: EMPTY_COUNTS,
+                byOperation: { 'inbound/send': 2 },
             });
             expect(summary.buckets[1]).toEqual({
                 timestamp: '2026-11-17T10:01:00.000Z',
                 inbound: { success: 0, failed: 1, refused: 1, cancelled: 0, unknown: 0, total: 2 },
                 outbound: EMPTY_COUNTS,
+                byOperation: { 'inbound/get': 1, 'inbound/send': 1 },
             });
             expect(summary.buckets[2]).toEqual({
                 timestamp: '2026-11-17T10:02:00.000Z',
                 inbound: EMPTY_COUNTS,
                 outbound: { success: 2, failed: 0, refused: 0, cancelled: 0, unknown: 0, total: 2 },
+                byOperation: { 'outbound/send': 1, 'outbound/card': 1 },
             });
             expect(summary.buckets[3]).toEqual({
                 timestamp: '2026-11-17T10:03:00.000Z',
                 inbound: EMPTY_COUNTS,
                 outbound: { success: 0, failed: 0, refused: 0, cancelled: 1, unknown: 0, total: 1 },
+                byOperation: { 'outbound/subscribe': 1 },
             });
             // Dense buckets: a quiet minute is present and zero-filled.
             expect(summary.buckets[4]).toEqual({
                 timestamp: '2026-11-17T10:04:00.000Z',
                 inbound: EMPTY_COUNTS,
                 outbound: EMPTY_COUNTS,
+                byOperation: {},
             });
 
             expect(summary.totals.inbound).toEqual({

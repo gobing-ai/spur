@@ -1,7 +1,8 @@
 /**
- * External jobs tab in a real browser (D93 task 1480 R3 / Plan "browser check").
+ * External Jobs section of the Jobs tab in a real browser (D93 task 1480 R3 / Plan "browser check").
  *
- * The built Board is served with the two routes the tab uses stubbed: the list returns one waiting
+ * Opens the old `?tab=external-jobs` link, which must land on Jobs. The two routes the section uses
+ * are stubbed: the list returns one waiting
  * job until the cancel POST lands, then nothing. Drives list → Cancel → Confirm → empty state with
  * real clicks and writes one screenshot per step to `.spur/run/e2e/external-jobs-*.png`.
  */
@@ -32,7 +33,7 @@ const row = {
 const json = (body: unknown) => new Response(JSON.stringify(body), { headers: { 'content-type': 'application/json' } });
 
 test.skipIf(availableBrowserBinary() === undefined)(
-    'External jobs tab lists a waiting job, confirms a cancel, and empties (1480 R3)',
+    'External Jobs section lists a waiting job, confirms a cancel, and empties (1480 R3)',
     async () => {
         const build = await buildBoardToTemp();
         let cancelled = 0;
@@ -65,10 +66,21 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 label: 'waiting job row',
                 timeoutMs: 30_000,
             });
+            expect(
+                await browser.evaluate<boolean>(
+                    `Boolean(document.querySelector('[data-testid="external-jobs-section"] ${rowSel}'))`,
+                    { sessionId: page },
+                ),
+            ).toBe(true);
             const cells = await browser.evaluate<string[]>(
                 `Array.from(document.querySelectorAll('${rowSel} td'), (td) => td.textContent.trim())`,
                 { sessionId: page },
             );
+            expect(
+                await browser.evaluate(`document.querySelector('a[href*="${row.runId}"]')?.getAttribute('href')`, {
+                    sessionId: page,
+                }),
+            ).toBe(`/board/observability?tab=trace&runId=${row.runId}`);
             expect(cells.slice(0, 7)).toEqual(['image-gen', '—', 'j-1', 'render', 'running', '40%', '42s']);
             await shot(page, 'list');
 

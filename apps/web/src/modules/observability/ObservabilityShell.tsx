@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import ModuleIcon from '../../components/ModuleIcon';
 import { ModuleHeader, ModuleShell, ModuleTabs, TimeRangePresets } from '../../components/module-kit';
+import { formatLocalTime } from '../../lib/format';
 import { TIME_RANGES } from './ObservabilityFilters';
 import {
     OBSERVABILITY_TABS,
@@ -19,7 +20,9 @@ import {
  */
 export default function ObservabilityShell() {
     const [params] = useSearchParams();
-    const requestedTab = params.get('tab');
+    const tabParam = params.get('tab');
+    // Links saved while External jobs was its own tab open Jobs, which now holds that section.
+    const requestedTab = tabParam === 'external-jobs' ? 'jobs' : tabParam;
     // Read once: the task page navigates here on a fresh mount. Later tab clicks stay local.
     const [activeId, setActiveId] = useState<string>(() =>
         requestedTab !== null && OBSERVABILITY_TABS.some((tab) => tab.id === requestedTab)
@@ -112,9 +115,7 @@ export default function ObservabilityShell() {
                         {isSystemEvents && liveness.lastEventAt && (
                             <>
                                 {' · last '}
-                                <time dateTime={liveness.lastEventAt}>
-                                    {new Date(liveness.lastEventAt).toLocaleTimeString()}
-                                </time>
+                                <time dateTime={liveness.lastEventAt}>{formatLocalTime(liveness.lastEventAt)}</time>
                             </>
                         )}
                     </p>

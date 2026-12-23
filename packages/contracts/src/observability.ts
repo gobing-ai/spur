@@ -208,6 +208,7 @@ export const operationalMcpVolumeBucketSchema = z.object({
     failed: z.number(),
     refused: z.number(),
     total: z.number(),
+    byTool: z.record(z.string(), z.number()),
 });
 /**
  * Single dense time bucket of operational MCP tool-call outcomes.
@@ -330,6 +331,7 @@ export const operationalA2aVolumeBucketSchema = z.object({
     timestamp: z.string(),
     inbound: operationalA2aOutcomeCountsSchema,
     outbound: operationalA2aOutcomeCountsSchema,
+    byOperation: z.record(z.string(), z.number()),
 });
 /**
  * One dense time bucket of A2A outcomes split by direction.
@@ -458,6 +460,7 @@ export const operationalWorkflowVolumeBucketSchema = z.object({
     cancelled: z.number(),
     nonterminal: z.number(),
     total: z.number(),
+    byWorkflow: z.record(z.string(), z.number()),
 });
 /**
  * Dense time-bucketed workflow run outcome counts.
@@ -524,6 +527,7 @@ export const operationalWorkflowRecentRunSchema = z.object({
     startedAt: z.string(),
     completedAt: z.string().nullable(),
     durationMs: z.number().nullable(),
+    relatedTo: z.string().nullable(),
 });
 /**
  * One bounded recent durable run row.
@@ -673,6 +677,8 @@ export const schedulerScheduleRowSchema = z.object({
     lastFiredAt: z.string().nullable(),
     lastStatus: schedulerLastStatusSchema,
     source: z.enum(['builtin', 'config']),
+    /** False when a configured job is switched off; built-in entries are always true. */
+    enabled: z.boolean(),
 });
 /**
  * Single registered schedule entry with runtime cadence and status.

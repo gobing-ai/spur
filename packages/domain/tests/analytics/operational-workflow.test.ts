@@ -29,18 +29,20 @@ interface SeedRun {
     startedAt: number | string;
     completedAt?: number | string | null;
     metadataJson?: string;
+    externalKey?: string;
 }
 
 async function seedRun(db: DbAdapter, run: SeedRun): Promise<void> {
     await db.run(
-        `INSERT INTO runs (id, workflow_name, status, started_at, completed_at, metadata_json)
-         VALUES (?, ?, ?, ?, ?, ?)`,
+        `INSERT INTO runs (id, workflow_name, status, started_at, completed_at, metadata_json, external_key)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
         run.id,
         run.workflowName ?? null,
         run.status,
         run.startedAt,
         run.completedAt ?? null,
         run.metadataJson ?? '{}',
+        run.externalKey ?? null,
     );
 }
 
@@ -68,6 +70,112 @@ async function emitLifecycleEvent(db: DbAdapter, id: string, name: string, runId
 }
 
 describe('operationalWorkflowSummary (1668 R1/R2/R3/R4)', () => {
+    // Failure modes: names leak between buckets (shared map), split does not add up to `total`,
+    // unnamed runs are dropped, quiet buckets lack the map.
+    test('splits each bucket by workflow name, adding up to the bucket total', async () => {
+        const db = await setupDb();
+        try {
+            await seedRun(db, { id: 'a1', workflowName: 'wf-alpha', status: 'done', startedAt: at(10) });
+            await seedRun(db, { id: 'a2', workflowName: 'wf-alpha', status: 'failed', startedAt: at(20) });
+            await seedRun(db, { id: 'b1', workflowName: 'wf-beta', status: 'running', startedAt: at(30) });
+            await seedRun(db, { id: 'n1', workflowName: null, status: 'done', startedAt: at(70) });
+            const { buckets } = await operationalWorkflowSummary(db, { since: T0, until: T5 });
+            expect(buckets.map((bucket) => bucket.byWorkflow)).toEqual([
+                { 'wf-alpha': 2, 'wf-beta': 1 },
+                { unknown: 1 },
+                {},
+                {},
+                {},
+            ]);
+        } finally {
+            await db.close();
+        }
+    });
+
+    // Failure modes: the link join duplicates a run, the link overrides the run's own key,
+    // a run with neither gets a guessed subject.
+    test('names the related object from external_key, else the newest task link, else null', async () => {
+        const db = await setupDb();
+        try {
+            const link = (id: string, wbs: string, runId: string, createdAt: string) =>
+                db.run(
+                    'INSERT INTO task_run_links (id, wbs, run_id, kind, created_at) VALUES (?, ?, ?, ?, ?)',
+                    id,
+                    wbs,
+                    runId,
+                    'pipeline',
+                    createdAt,
+                );
+            await seedRun(db, { id: 'keyed', status: 'done', startedAt: at(10), externalKey: 'feature:F12' });
+            await seedRun(db, { id: 'linked', status: 'done', startedAt: at(20) });
+            await seedRun(db, { id: 'bare', status: 'done', startedAt: at(30) });
+            await link('l1', '0001', 'keyed', T0);
+            await link('l2', '0002', 'linked', T0);
+            await link('l3', '0003', 'linked', T5);
+            const summary = await operationalWorkflowSummary(db, { since: T0, until: T5 });
+            expect(summary.totals.total).toBe(3);
+            expect(summary.recentRuns.map((run) => [run.id, run.relatedTo])).toEqual([
+                ['bare', null],
+                ['linked', 'task:0003'],
+                ['keyed', 'feature:F12'],
+            ]);
+        } finally {
+            await db.close();
+        }
+    });
+
+    // Failure modes: a stored link loses to workflow vars, malformed snapshot JSON fails the whole
+    // query, empty-string vars yield "task:", an unparseable task list is shown raw.
+    test('falls back to the task or feature the run was started with', async () => {
+        const db = await setupDb();
+        try {
+            const state = (runId: string, dataJson: string) =>
+                db.run(
+                    'INSERT INTO workflow_states (id, run_id, state, data_json) VALUES (?, ?, ?, ?)',
+                    `${runId}:s`,
+                    runId,
+                    'start',
+                    dataJson,
+                );
+            const seeds: Array<[string, string, string | null]> = [
+                ['wbs', '{"effectiveVars":{"wbs":"1682","featureId":"J95"}}', 'task:1682'],
+                ['feature', '{"effectiveVars":{"wbs":"","feature":"J95","tasks":"[\\"1666\\"]"}}', 'feature:J95'],
+                ['feature-id', '{"effectiveVars":{"featureId":"A88"}}', 'feature:A88'],
+                ['tasks', '{"effectiveVars":{"feature":"","tasks":"[\\"1669\\", \\"1670\\"]"}}', 'task:1669, 1670'],
+                ['bad-tasks', '{"effectiveVars":{"tasks":"all open"}}', null],
+                ['bad-json', '{oops', null],
+                ['no-vars', '{}', null],
+            ];
+            for (const [id, dataJson] of seeds) {
+                await seedRun(db, { id, status: 'done', startedAt: at(10) });
+                await state(id, dataJson);
+            }
+            await seedRun(db, { id: 'keyed', status: 'done', startedAt: at(10), externalKey: 'feature:F12' });
+            await state('keyed', '{"effectiveVars":{"wbs":"9999"}}');
+            const { recentRuns } = await operationalWorkflowSummary(db, { since: T0, until: T5 });
+            expect(Object.fromEntries(recentRuns.map((run) => [run.id, run.relatedTo]))).toEqual({
+                ...Object.fromEntries(seeds.map(([id, , expected]) => [id, expected])),
+                keyed: 'feature:F12',
+            });
+        } finally {
+            await db.close();
+        }
+    });
+
+    // Fleet members run under a generated `spur-member-<runId>` name, one name per run.
+    test('counts one-off member workflows as one "spur-member" workflow', async () => {
+        const db = await setupDb();
+        try {
+            await seedRun(db, { id: 'm1', workflowName: 'spur-member-aaa', status: 'done', startedAt: at(10) });
+            await seedRun(db, { id: 'm2', workflowName: 'spur-member-bbb', status: 'failed', startedAt: at(20) });
+            const summary = await operationalWorkflowSummary(db, { since: T0, until: T5 });
+            expect(summary.workflows.map((row) => [row.workflowName, row.total])).toEqual([['spur-member', 2]]);
+            expect(summary.buckets[0]?.byWorkflow).toEqual({ 'spur-member': 2 });
+        } finally {
+            await db.close();
+        }
+    });
+
     test('counts each unique run id once under its workflow name and current outcome', async () => {
         const db = await setupDb();
         try {
@@ -194,6 +302,7 @@ describe('operationalWorkflowSummary (1668 R1/R2/R3/R4)', () => {
                 startedAt: new Date(at(10)).toISOString(),
                 completedAt: new Date(at(40)).toISOString(),
                 durationMs: 30_000,
+                relatedTo: null,
             });
             expect(recent.get('run-2')?.outcome).toBe('failed');
             expect(recent.get('run-3')?.outcome).toBe('cancelled');

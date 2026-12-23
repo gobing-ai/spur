@@ -1,17 +1,12 @@
 /** Shared date, duration, and status badge formatters across Board modules. */
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
-
-/** Format ISO timestamp to local "MMM D HH:mm:ss" (no year); falls back to raw input when unparseable. */
+/** Format a timestamp as local ISO "YYYY-MM-DD HH:mm:ss"; falls back to raw input when unparseable. */
 export function formatLocalTime(iso: string): string {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return iso;
-    const mo = MONTHS[d.getMonth()];
-    const day = d.getDate();
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    const ss = String(d.getSeconds()).padStart(2, '0');
-    return `${mo} ${day} ${hh}:${mm}:${ss}`;
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    return `${date} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 }
 
 /**

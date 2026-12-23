@@ -2,11 +2,7 @@ import { afterAll, afterEach, describe, expect, test } from 'bun:test';
 import type { OperationalMcpSummary } from '@gobing-ai/spur-contracts';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { resetFetchForTesting, setFetchForTesting } from '../../../src/lib/rpc-client';
-import McpTab, {
-    formatMcpLatency,
-    MCP_OUTCOME_SERIES,
-    toMcpChartBuckets,
-} from '../../../src/modules/observability/McpTab';
+import McpTab, { formatMcpLatency, mcpVolume } from '../../../src/modules/observability/McpTab';
 import { registerHappyDom, teardownHappyDom } from '../../happy-dom';
 
 registerHappyDom();
@@ -37,6 +33,7 @@ function summaryFixture(overrides: Partial<OperationalMcpSummary> = {}): Operati
         buckets: [
             {
                 timestamp: '2026-11-17T10:00:00.000Z',
+                byTool: { sp_task_show: 2, sp_task_list: 1 },
                 success: 2,
                 failed: 1,
                 refused: 0,
@@ -44,6 +41,7 @@ function summaryFixture(overrides: Partial<OperationalMcpSummary> = {}): Operati
             },
             {
                 timestamp: '2026-11-17T10:01:00.000Z',
+                byTool: { sp_task_show: 2 },
                 success: 1,
                 failed: 0,
                 refused: 1,
@@ -214,6 +212,7 @@ describe('McpTab (1666 R3/R4)', () => {
             buckets: [
                 {
                     timestamp: '2026-11-17T10:00:00.000Z',
+                    byTool: {},
                     success: 0,
                     failed: 0,
                     refused: 0,
@@ -251,11 +250,15 @@ describe('McpTab helpers', () => {
         expect(formatMcpLatency(Number.NaN)).toBe('—');
     });
 
-    test('toMcpChartBuckets maps dense outcome buckets onto the shared stacked series ids', () => {
-        const buckets = toMcpChartBuckets(summaryFixture().buckets);
-        expect(buckets).toHaveLength(2);
-        expect(buckets[0]?.v).toEqual({ success: 2, failed: 1, refused: 0 });
-        expect(buckets[1]?.v).toEqual({ success: 1, failed: 0, refused: 1 });
-        expect(MCP_OUTCOME_SERIES.map((series) => series.id)).toEqual(['success', 'failed', 'refused']);
+    test('mcpVolume stacks calls by tool and draws the success rate, with no rate for an idle bucket', () => {
+        const { series, chartBuckets: buckets } = mcpVolume([
+            ...summaryFixture().buckets,
+            { timestamp: '2026-11-17T10:02:00.000Z', success: 0, failed: 0, refused: 0, byTool: {}, total: 0 },
+        ]);
+        expect(buckets).toHaveLength(3);
+        expect(buckets[0]?.v).toEqual({ sp_task_show: 2, sp_task_list: 1 });
+        expect(buckets[1]?.v).toEqual({ sp_task_show: 2 });
+        expect(buckets.map((bucket) => bucket.lineValue)).toEqual([(2 / 3) * 100, 50, undefined]);
+        expect(series.map((entry) => entry.id)).toEqual(['sp_task_show', 'sp_task_list']);
     });
 });

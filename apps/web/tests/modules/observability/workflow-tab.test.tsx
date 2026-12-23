@@ -5,8 +5,7 @@ import { resetFetchForTesting, setFetchForTesting } from '../../../src/lib/rpc-c
 import WorkflowTab, {
     formatWorkflowLatency,
     shortWorkflowRunId,
-    toWorkflowChartBuckets,
-    WORKFLOW_OUTCOME_SERIES,
+    workflowVolume,
 } from '../../../src/modules/observability/WorkflowTab';
 import { registerHappyDom, teardownHappyDom } from '../../happy-dom';
 
@@ -40,6 +39,7 @@ function workflowFixture(overrides: Partial<OperationalWorkflowSummary> = {}): O
         buckets: [
             {
                 timestamp: '2026-11-17T10:00:00.000Z',
+                byWorkflow: { 'task-pipeline': 4, 'wrapup-pipeline': 1 },
                 done: 3,
                 failed: 1,
                 cancelled: 0,
@@ -48,6 +48,7 @@ function workflowFixture(overrides: Partial<OperationalWorkflowSummary> = {}): O
             },
             {
                 timestamp: '2026-11-17T10:01:00.000Z',
+                byWorkflow: { 'task-pipeline': 5 },
                 done: 1,
                 failed: 1,
                 cancelled: 1,
@@ -85,6 +86,7 @@ function workflowFixture(overrides: Partial<OperationalWorkflowSummary> = {}): O
             {
                 id: 'run-1234567890abcdef',
                 workflowName: 'task-pipeline',
+                relatedTo: 'task:1669',
                 status: 'done',
                 outcome: 'success',
                 startedAt: '2026-11-17T10:03:00.000Z',
@@ -94,6 +96,7 @@ function workflowFixture(overrides: Partial<OperationalWorkflowSummary> = {}): O
             {
                 id: 'run-abcdef1234567890',
                 workflowName: 'task-pipeline',
+                relatedTo: null,
                 status: 'running',
                 outcome: 'nonterminal',
                 startedAt: '2026-11-17T10:04:00.000Z',
@@ -214,8 +217,31 @@ describe('WorkflowTab (1668 R2/R3/R4)', () => {
         expect(
             button.closest('td') === view.getByTestId('workflow-recent-run-id-run-1234567890abcdef').closest('td'),
         ).toBe(true);
+        // The action is an icon with a name, and it opens the docked detail in place.
+        expect(button.textContent).toBe('');
+        expect(button.querySelector('svg')).not.toBeNull();
         fireEvent.click(button);
+        expect(navigations).toEqual([]);
+        await waitFor(() => {
+            expect(view.getByTestId('workflow-run-drawer').textContent).toContain('run-1234567890abcdef');
+        });
+        fireEvent.click(view.getByTestId('workflow-run-drawer-open-trace'));
         expect(navigations).toEqual([{ tab: 'trace', runId: 'run-1234567890abcdef' }]);
+        fireEvent.click(view.getByTestId('close-workflow-run-drawer'));
+        expect(view.queryByTestId('workflow-run-drawer')).toBeNull();
+
+        const headers = [...view.getByTestId('observability-workflow-recent-runs').querySelectorAll('th')];
+        expect(headers.map((th) => th.textContent)).toEqual([
+            'Workflow',
+            'Run',
+            'Related to',
+            'Status',
+            'Outcome',
+            'Started',
+            'Duration',
+        ]);
+        expect(view.getByTestId('workflow-recent-run-related-run-1234567890abcdef').textContent).toBe('task 1669');
+        expect(view.getByTestId('workflow-recent-run-related-run-abcdef1234567890').textContent).toBe('—');
     });
 
     test('renders an error state distinct from the empty state', async () => {
@@ -250,6 +276,7 @@ describe('WorkflowTab (1668 R2/R3/R4)', () => {
             buckets: [
                 {
                     timestamp: '2026-11-17T10:00:00.000Z',
+                    byWorkflow: {},
                     done: 0,
                     failed: 0,
                     cancelled: 0,
@@ -330,16 +357,13 @@ describe('WorkflowTab (1668 R2/R3/R4)', () => {
         expect(url.searchParams.get('since')).toBeNull();
         expect(url.searchParams.get('until')).toBeTruthy();
 
-        const buckets = toWorkflowChartBuckets(workflowFixture().buckets);
+        const { series, chartBuckets: buckets } = workflowVolume(workflowFixture().buckets);
         expect(buckets).toHaveLength(2);
-        expect(buckets[0]?.v).toEqual({ done: 3, failed: 1, cancelled: 0, nonterminal: 1 });
-        expect(buckets[1]?.v).toEqual({ done: 1, failed: 1, cancelled: 1, nonterminal: 2 });
-        expect(WORKFLOW_OUTCOME_SERIES.map((series) => series.id)).toEqual([
-            'done',
-            'failed',
-            'cancelled',
-            'nonterminal',
-        ]);
+        expect(buckets[0]?.v).toEqual({ 'task-pipeline': 4, 'wrapup-pipeline': 1 });
+        expect(buckets[1]?.v).toEqual({ 'task-pipeline': 5 });
+        // Runs still in flight are not failures: 3 of 4 finished, then 1 of 3.
+        expect(buckets.map((bucket) => bucket.lineValue)).toEqual([75, (1 / 3) * 100]);
+        expect(series.map((entry) => entry.id)).toEqual(['task-pipeline', 'wrapup-pipeline']);
         expect(shortWorkflowRunId('run-1234567890abcdef')).toBe('run-12345678…');
         expect(shortWorkflowRunId('short')).toBe('short');
     });

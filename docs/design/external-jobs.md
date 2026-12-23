@@ -125,9 +125,9 @@ wholesale). The cancel argv is stored so `workflow cancel` does not need to re-r
   paths. D93 adds `runsContract.cancel` — `POST /runs/{runId}/cancel` → `WorkflowAppService.cancel`
   (404 `RUN_NOT_FOUND` for an unknown run), behind the same edge controls as every other project
   mutation: same-origin CSRF on the serve, and the gateway's host allowlist + CSRF guard on a public
-  origin (`gatewayGuard`; project routes carry no bearer token). Observability's **External jobs**
-  tab lists provider, job id, node, state, progress, elapsed and the run link, with a confirm-then-cancel control on that route; downstream Board
-  modules consume the same endpoints. Live push is out of scope — the tab refreshes on demand.
+  origin (`gatewayGuard`; project routes carry no bearer token). The **External Jobs** section of
+  Observability's Jobs tab (`?tab=external-jobs` still lands there) lists provider, job id, node, state, progress, elapsed and the run link, with a confirm-then-cancel control on that route; downstream Board
+  modules consume the same endpoints. Live push is out of scope — the section refreshes on demand.
 
 ## 4. Contract and compatibility
 
@@ -317,7 +317,7 @@ before persistence and cannot be replayed.
 - The `admission` field flows through the §3.4 progress, `trace`, `GET /runs/external-jobs` and the
   Board shapes. `spur workflow trace` prints `waiting on resource <name> (<held>/<max>)` for an
   `admitting` record, `holds <name>` for a holder, and `holds <name> (lease lost)` after a failed
-  renewal. The Board External Jobs tab carries a Resource column with the same states.
+  renewal. The Board External Jobs section carries a Resource column with the same states.
   `GET /runs/external-jobs?status=active` includes `admitting` records (they are non-terminal).
   Holders are the records with `admission.state = "held"`, so no new endpoint is needed.
 - Ceiling: a live holder that misses renewals for a full TTL loses its slot, so a second job can be

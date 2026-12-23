@@ -205,7 +205,8 @@ function runDuration(run: TraceRunEntry): string {
 // Details
 // ---------------------------------------------------------------------------
 
-interface RunDetailState {
+/** Everything the run detail reads for one run. */
+export interface RunDetailState {
     projection: WorkflowProgressProjectionDto | null;
     actions: RecoveryAction[];
     recordOutcome: RunRecordOutcome | null;
@@ -242,6 +243,73 @@ function evidenceFromRecord(
     if (failed || outcome === null) return { status: 'unread' };
     if (outcome.status === 'incomplete') return { status: 'incomplete', reason: outcome.reason };
     return { status: outcome.status };
+}
+
+/** Placeholder state while `loadRunDetail` is in flight. */
+export const LOADING_RUN_DETAIL: RunDetailState = {
+    projection: null,
+    actions: [],
+    recordOutcome: null,
+    recordStatus: 'unread',
+    error: null,
+    loading: true,
+};
+
+/** Read one run's detail. Never rejects: a failed read comes back in `error`. */
+export async function loadRunDetail(runId: string, signal: AbortSignal): Promise<RunDetailState> {
+    const base = resolveApiUrl();
+    try {
+        // Progress, detail, and the run record are read together so expired
+        // scratch is visible on expand. None of these routes mutate.
+        const [progressRes, detailRes, recordRes] = await Promise.all([
+            fetchWithTimeout(new Request(`${base}/runs/${runId}/progress`, { signal })),
+            fetchWithTimeout(new Request(`${base}/runs/${runId}`, { signal })),
+            fetchWithTimeout(new Request(`${base}/observability/run-record/${runId}`, { signal })),
+        ]);
+        let projection: WorkflowProgressProjectionDto | null = null;
+        let error: string | null = null;
+        if (progressRes.status === 404) error = 'Run not found';
+        else if (!progressRes.ok) error = `run progress fetch failed: ${progressRes.status}`;
+        else {
+            try {
+                const parsed = workflowProgressProjectionSchema.safeParse(await progressRes.json());
+                if (!parsed.success) error = 'progress response failed schema validation';
+                else projection = parsed.data;
+            } catch (err) {
+                error = err instanceof Error ? err.message : String(err);
+            }
+        }
+        let actions: RecoveryAction[] = [];
+        if (detailRes.ok) {
+            try {
+                actions = parseDetailActions(await detailRes.json());
+            } catch {
+                actions = [];
+            }
+        }
+        let recordOutcome: RunRecordOutcome | null = null;
+        let recordFailed = true;
+        if (recordRes.ok) {
+            try {
+                recordOutcome = parseRunRecordOutcome(await recordRes.json());
+                recordFailed = recordOutcome === null;
+            } catch {
+                recordFailed = true;
+            }
+        }
+        const evidence = evidenceFromRecord(recordOutcome, recordFailed);
+        return {
+            projection,
+            actions,
+            recordOutcome,
+            recordStatus: evidence.status,
+            recordReason: evidence.reason,
+            error,
+            loading: false,
+        };
+    } catch (err) {
+        return { ...LOADING_RUN_DETAIL, error: err instanceof Error ? err.message : String(err), loading: false };
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -575,101 +643,16 @@ export default function TraceTab({ timeRange, onNavigate, navIntent }: Observabi
             setExpandedRunId(runId);
             if (detailCache.has(runId)) return;
 
-            setDetailCache((prev) => {
-                const next = new Map(prev);
-                next.set(runId, {
-                    projection: null,
-                    actions: [],
-                    recordOutcome: null,
-                    recordStatus: 'unread',
-                    error: null,
-                    loading: true,
-                });
-                return next;
-            });
+            const store = (state: RunDetailState) => setDetailCache((prev) => new Map(prev).set(runId, state));
+            store(LOADING_RUN_DETAIL);
 
             const controller = new AbortController();
             detailAbortMapRef.current.get(runId)?.abort();
             detailAbortMapRef.current.set(runId, controller);
-
-            void (async () => {
-                const store = (state: RunDetailState) => {
-                    if (controller.signal.aborted) return;
-                    setDetailCache((prev) => {
-                        const next = new Map(prev);
-                        next.set(runId, state);
-                        return next;
-                    });
-                };
-                const base = resolveApiUrl();
-                try {
-                    // Progress, detail, and the run record are read together so expired
-                    // scratch is visible on expand. None of these routes mutate.
-                    const [progressRes, detailRes, recordRes] = await Promise.all([
-                        fetchWithTimeout(new Request(`${base}/runs/${runId}/progress`, { signal: controller.signal })),
-                        fetchWithTimeout(new Request(`${base}/runs/${runId}`, { signal: controller.signal })),
-                        fetchWithTimeout(
-                            new Request(`${base}/observability/run-record/${runId}`, { signal: controller.signal }),
-                        ),
-                    ]);
-                    if (controller.signal.aborted) return;
-                    let projection: WorkflowProgressProjectionDto | null = null;
-                    let error: string | null = null;
-                    if (progressRes.status === 404) error = 'Run not found';
-                    else if (!progressRes.ok) error = `run progress fetch failed: ${progressRes.status}`;
-                    else {
-                        try {
-                            const parsed = workflowProgressProjectionSchema.safeParse(await progressRes.json());
-                            if (!parsed.success) error = 'progress response failed schema validation';
-                            else projection = parsed.data;
-                        } catch (err) {
-                            error = err instanceof Error ? err.message : String(err);
-                        }
-                    }
-                    let actions: RecoveryAction[] = [];
-                    if (detailRes.ok) {
-                        try {
-                            actions = parseDetailActions(await detailRes.json());
-                        } catch {
-                            actions = [];
-                        }
-                    }
-                    let recordOutcome: RunRecordOutcome | null = null;
-                    let recordFailed = true;
-                    if (recordRes.ok) {
-                        try {
-                            recordOutcome = parseRunRecordOutcome(await recordRes.json());
-                            recordFailed = recordOutcome === null;
-                        } catch {
-                            recordFailed = true;
-                        }
-                    }
-                    const evidence = evidenceFromRecord(recordOutcome, recordFailed);
-                    store({
-                        projection,
-                        actions,
-                        recordOutcome,
-                        recordStatus: evidence.status,
-                        recordReason: evidence.reason,
-                        error,
-                        loading: false,
-                    });
-                } catch (err) {
-                    if (controller.signal.aborted) return;
-                    store({
-                        projection: null,
-                        actions: [],
-                        recordOutcome: null,
-                        recordStatus: 'unread',
-                        error: err instanceof Error ? err.message : String(err),
-                        loading: false,
-                    });
-                } finally {
-                    if (detailAbortMapRef.current.get(runId) === controller) {
-                        detailAbortMapRef.current.delete(runId);
-                    }
-                }
-            })();
+            void loadRunDetail(runId, controller.signal).then((state) => {
+                if (!controller.signal.aborted) store(state);
+                if (detailAbortMapRef.current.get(runId) === controller) detailAbortMapRef.current.delete(runId);
+            });
         },
         [expandedRunId, detailCache],
     );
@@ -696,10 +679,6 @@ export default function TraceTab({ timeRange, onNavigate, navIntent }: Observabi
     }, [runs, linkedWbs, statusFilter, workflowFilter]);
 
     const detailState = expandedRunId === null ? undefined : detailCache.get(expandedRunId);
-    const slowestIds = useMemo(
-        () => (detailState?.projection ? slowestAttemptIds(detailState.projection) : new Set<string>()),
-        [detailState],
-    );
 
     // Exact-run intent wins over the list and the WBS filter: the receipt's Run link must open that
     // run even when the shell's time window or a WBS filter would not list it (1440 R3).
@@ -800,7 +779,6 @@ export default function TraceTab({ timeRange, onNavigate, navIntent }: Observabi
                                 run={run}
                                 expanded={expanded}
                                 detailState={expanded ? detailState : undefined}
-                                slowestIds={expanded ? slowestIds : EMPTY_SLOWEST_IDS}
                                 linkedWbs={linkedWbs}
                                 taskStatus={taskStatus}
                                 onToggle={toggleRun}
@@ -822,13 +800,10 @@ export default function TraceTab({ timeRange, onNavigate, navIntent }: Observabi
     );
 }
 
-const EMPTY_SLOWEST_IDS = new Set<string>();
-
 const TraceRunRow = memo(function TraceRunRow({
     run,
     expanded,
     detailState,
-    slowestIds,
     linkedWbs,
     taskStatus,
     onToggle,
@@ -837,7 +812,6 @@ const TraceRunRow = memo(function TraceRunRow({
     run: TraceRunEntry;
     expanded: boolean;
     detailState: RunDetailState | undefined;
-    slowestIds: Set<string>;
     linkedWbs: string | null;
     taskStatus: string | null;
     onToggle: (runId: string) => void;
@@ -864,29 +838,13 @@ const TraceRunRow = memo(function TraceRunRow({
 
                     {expanded && detailState !== undefined && (
                         <div className="mt-2 pl-4 border-l-2 border-base-content/10">
-                            {detailState.loading && (
-                                <div className="flex items-center gap-2 text-xs text-spur-text-muted py-2">
-                                    <Loading size="xs" /> Loading run detail…
-                                </div>
-                            )}
-                            {detailState.error !== null && (
-                                <div className="text-xs text-error py-2" role="alert" data-run-detail-error>
-                                    {detailState.error}
-                                </div>
-                            )}
-                            {detailState.projection !== null && (
-                                <RunDetailPanel
-                                    run={run}
-                                    projection={detailState.projection}
-                                    slowestIds={slowestIds}
-                                    onNavigate={onNavigate}
-                                    recordOutcome={detailState.recordOutcome}
-                                    recordFailed={detailState.recordStatus === 'unread'}
-                                />
-                            )}
-                            {!detailState.loading && (
-                                <RecoveryPanel run={run} detail={detailState} wbs={linkedWbs} taskStatus={taskStatus} />
-                            )}
+                            <RunDetailBody
+                                run={run}
+                                detail={detailState}
+                                wbs={linkedWbs}
+                                taskStatus={taskStatus}
+                                onNavigate={onNavigate}
+                            />
                         </div>
                     )}
                 </CardBody>
@@ -894,6 +852,53 @@ const TraceRunRow = memo(function TraceRunRow({
         </li>
     );
 });
+
+/** One run's loaded detail with its recovery panel; shared by the Trace row and the Workflow run drawer. */
+export function RunDetailBody({
+    run,
+    detail,
+    wbs,
+    taskStatus,
+    onNavigate,
+}: {
+    run: TraceRunEntry;
+    detail: RunDetailState;
+    wbs: string | null;
+    taskStatus: string | null;
+    onNavigate?: (intent: ObservabilityNavIntent) => void;
+}) {
+    const slowestIds = useMemo(
+        () => (detail.projection ? slowestAttemptIds(detail.projection) : new Set<string>()),
+        [detail.projection],
+    );
+    if (detail.loading) {
+        return (
+            <div className="flex items-center gap-2 text-xs text-spur-text-muted py-2">
+                <Loading size="xs" /> Loading run detail…
+            </div>
+        );
+    }
+    return (
+        <>
+            {detail.error !== null && (
+                <div className="text-xs text-error py-2" role="alert" data-run-detail-error>
+                    {detail.error}
+                </div>
+            )}
+            {detail.projection !== null && (
+                <RunDetailPanel
+                    run={run}
+                    projection={detail.projection}
+                    slowestIds={slowestIds}
+                    onNavigate={onNavigate}
+                    recordOutcome={detail.recordOutcome}
+                    recordFailed={detail.recordStatus === 'unread'}
+                />
+            )}
+            <RecoveryPanel run={run} detail={detail} wbs={wbs} taskStatus={taskStatus} />
+        </>
+    );
+}
 
 /** Row activator. Enter and Space toggle once; a following click is ignored. */
 function RunExpandButton({

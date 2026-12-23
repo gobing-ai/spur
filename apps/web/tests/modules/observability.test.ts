@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { discoverModules, isWebModule, readModule } from '../../src/modules/discover';
 import { module as observabilityModule } from '../../src/modules/observability';
-import { prefixColor } from '../../src/modules/observability/SummaryTab';
 import { OBSERVABILITY_TABS } from '../../src/modules/observability/tabs';
+import { capStackedSeries, prefixColor } from '../../src/modules/observability/volume-chart';
 
 /**
  * The observability web module (task 0189 R5) is auto-discovered by the same
@@ -75,5 +75,19 @@ describe('observability Summary prefix colors', () => {
         const color = prefixColor('uncatalogued');
         expect(color.startsWith('#')).toBe(true);
         expect(['mcp', 'a2a', 'auth'].map((prefix) => prefixColor(prefix))).not.toContain(color);
+    });
+});
+
+describe('volume chart axis labels', () => {
+    const labels = (stepHours: number) =>
+        capStackedSeries(
+            [0, 1, 2].map((i) => ({ timestamp: new Date(2026, 11, 16, 16 + i * stepHours, 1).toISOString() })),
+            () => ({ a: 1 }),
+        ).chartBuckets.map((b) => b.label);
+
+    // Failure mode: a 7-day window repeats the same clock time on every tick.
+    test('carries the date once the window is longer than a day', () => {
+        expect(labels(24)).toEqual(['12-16 16:01', '12-17 16:01', '12-18 16:01']);
+        expect(labels(1)).toEqual(['16:01', '17:01', '18:01']);
     });
 });

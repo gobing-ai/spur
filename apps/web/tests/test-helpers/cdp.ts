@@ -283,6 +283,7 @@ export async function launchBrowser(): Promise<BrowserSession> {
         async click(selector, sessionId) {
             const box = await evaluate<{ x: number; y: number } | null>(
                 `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null;` +
+                    " el.scrollIntoView({ block: 'nearest', behavior: 'instant' });" +
                     ' const rect = el.getBoundingClientRect();' +
                     ' return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }; })()',
                 { sessionId },

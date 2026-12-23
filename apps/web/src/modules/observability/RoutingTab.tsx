@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Badge, Loading } from '@/ui';
+import { formatLocalTime } from '../../lib/format';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
 import { timeRangeSince } from './ObservabilityFilters';
 import type { ObservabilityTabProps } from './tabs';
@@ -277,7 +278,7 @@ export default function RoutingTab({ timeRange }: ObservabilityTabProps) {
                     Routing &amp; token consumption
                 </span>
                 <span className="text-[10px] text-spur-text-muted tabular-nums" data-covered-window>
-                    covered {state.window.since} → {state.window.until}
+                    covered {formatLocalTime(state.window.since)} → {formatLocalTime(state.window.until)}
                 </span>
             </div>
 

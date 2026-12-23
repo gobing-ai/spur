@@ -18,6 +18,8 @@ export interface OperationalMcpVolumeBucket {
     failed: number;
     refused: number;
     total: number;
+    /** Call count per tool; values add up to `total`. */
+    byTool: Record<string, number>;
 }
 
 /** Outcome counts plus measured latency for the whole window or one tool. */
@@ -225,6 +227,7 @@ export async function operationalMcpSummary(
             failed: 0,
             refused: 0,
             total: 0,
+            byTool: {},
         });
     }
 
@@ -278,6 +281,7 @@ export async function operationalMcpSummary(
             if (bucket !== undefined) {
                 bucket[outcome] += 1;
                 bucket.total += 1;
+                bucket.byTool[tool] = (bucket.byTool[tool] ?? 0) + 1;
             }
         }
     }

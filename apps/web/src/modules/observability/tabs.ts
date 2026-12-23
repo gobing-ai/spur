@@ -1,7 +1,6 @@
 import type { ComponentType } from 'react';
 import A2aTab from './A2aTab';
 import DecisionsTab from './DecisionsTab';
-import ExternalJobsTab from './ExternalJobsTab';
 import JobsTab from './JobsTab';
 import McpTab from './McpTab';
 import RoutingTab from './RoutingTab';
@@ -62,20 +61,17 @@ export interface ObservabilityTab {
  * J92 consolidation: Observability keeps system-wide telemetry: system events,
  * jobs, and routing. Legacy tasks and tool-using tabs removed. E72 adds the
  * run-centric Trace tab in place of the removed task-centric TasksTab.
- * Task 1100 adds the Decisions tab over `decision_logs`; task 1480 (D93) adds
- * External jobs over the run-recorded `job.await` records; task 1666 (J95) adds the
- * operational MCP tab after System Events; task 1667 (J95) adds the A2A tab beside it;
- * task 1668 (J95) adds the Workflow tab beside them.
+ * The first six follow the Summary section order: events, decisions, workflow, MCP, A2A.
+ * External jobs (task 1480, D93) is a section of the Jobs tab.
  */
 export const OBSERVABILITY_TABS: readonly ObservabilityTab[] = [
     { id: 'summary', label: 'Summary', component: SummaryTab },
     { id: 'system-events', label: 'System Events', component: SystemEventsTab },
+    { id: 'decisions', label: 'Decisions', component: DecisionsTab },
+    { id: 'workflow', label: 'Workflow', component: WorkflowTab },
     { id: 'mcp', label: 'MCP', component: McpTab },
     { id: 'a2a', label: 'A2A', component: A2aTab },
-    { id: 'workflow', label: 'Workflow', component: WorkflowTab },
     { id: 'jobs', label: 'Jobs', component: JobsTab },
     { id: 'trace', label: 'Trace', component: TraceTab },
     { id: 'routing', label: 'Routing', component: RoutingTab },
-    { id: 'decisions', label: 'Decisions', component: DecisionsTab },
-    { id: 'external-jobs', label: 'External jobs', component: ExternalJobsTab },
 ];

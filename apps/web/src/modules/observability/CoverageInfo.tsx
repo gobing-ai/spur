@@ -1,6 +1,7 @@
 import type { ObservabilityRetention } from '@gobing-ai/spur-contracts';
 import { type ReactNode, useEffect, useState } from 'react';
 import { PinnableTooltip } from '../../components/ui/PinnableTooltip';
+import { formatLocalTime } from '../../lib/format';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
 import { timeRangeSince } from './ObservabilityFilters';
 import type { ObservabilityTimeRange } from './tabs';
@@ -47,7 +48,7 @@ export function usePartialSources(
 
 /** "Recorded since" line shared by the aggregate tabs. */
 export function RecordedSince({ since }: { since: string | null }) {
-    return <p>{since === null ? 'Nothing recorded yet.' : `Recorded since ${new Date(since).toLocaleString()}.`}</p>;
+    return <p>{since === null ? 'Nothing recorded yet.' : `Recorded since ${formatLocalTime(since)}.`}</p>;
 }
 
 /** Which kept rows start inside the range, or that the check could not be made. */
@@ -56,7 +57,7 @@ export function PartialSourceLines({ partial }: { partial: TrimmedSource[] | nul
     return partial.map((entry) => (
         <p key={entry.name}>
             <span className="font-mono">{entry.name}</span>: older rows removed, kept since{' '}
-            {new Date(entry.oldestAt).toLocaleString()}
+            {formatLocalTime(entry.oldestAt)}
         </p>
     ));
 }

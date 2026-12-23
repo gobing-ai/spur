@@ -29,6 +29,7 @@ const SCHEDULES: SchedulerScheduleRow[] = [
         lastFiredAt: '2026-11-25T10:45:00.000Z',
         lastStatus: 'completed',
         source: 'builtin',
+        enabled: true,
     },
     {
         name: 'smoke',
@@ -38,6 +39,7 @@ const SCHEDULES: SchedulerScheduleRow[] = [
         lastFiredAt: '2026-11-25T10:42:00.000Z',
         lastStatus: 'completed',
         source: 'builtin',
+        enabled: true,
     },
     {
         name: 'observation-refresh',
@@ -47,6 +49,7 @@ const SCHEDULES: SchedulerScheduleRow[] = [
         lastFiredAt: null,
         lastStatus: 'none',
         source: 'builtin',
+        enabled: true,
     },
     {
         name: 'history-refresh',
@@ -56,6 +59,7 @@ const SCHEDULES: SchedulerScheduleRow[] = [
         lastFiredAt: '2026-11-25T10:30:00.000Z',
         lastStatus: 'completed',
         source: 'config',
+        enabled: true,
     },
     {
         name: 'database-daily-maintenance',
@@ -65,6 +69,7 @@ const SCHEDULES: SchedulerScheduleRow[] = [
         lastFiredAt: '2026-11-25T04:32:00.000Z',
         lastStatus: 'completed',
         source: 'config',
+        enabled: true,
     },
 ];
 
@@ -158,11 +163,13 @@ function buildJobsResponse(jobsSource: QueueJobRow[], url: URL, overrideHasMore?
 function createMockFetch(options: {
     schedules?: SchedulerScheduleRow[];
     schedulesStatus?: number;
+    toggleStatus?: number;
     jobs?: QueueJobRow[];
     hasMoreForFirstPage?: boolean;
     ignoreServerExclusions?: boolean;
 }) {
     const requests: string[] = [];
+    const toggles: unknown[] = [];
     const schedules = options.schedules ?? SCHEDULES;
     const jobs = options.jobs ?? ALL_JOBS;
 
@@ -171,6 +178,21 @@ function createMockFetch(options: {
             const rawUrl = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
             requests.push(rawUrl);
             const url = new URL(rawUrl, 'http://localhost');
+
+            if (url.pathname.endsWith('/jobs/schedules/enabled')) {
+                toggles.push(await (input as Request).clone().json());
+                if (options.toggleStatus) {
+                    return new Response(JSON.stringify({ error: 'config is locked' }), {
+                        status: options.toggleStatus,
+                        headers: { 'content-type': 'application/json' },
+                    });
+                }
+                const body = toggles[toggles.length - 1] as { name: string; enabled: boolean };
+                return new Response(JSON.stringify({ ...body, status: 'updated' }), {
+                    status: 200,
+                    headers: { 'content-type': 'application/json' },
+                });
+            }
 
             if (url.pathname.endsWith('/jobs/schedules')) {
                 if (options.schedulesStatus && options.schedulesStatus >= 400) {
@@ -207,7 +229,7 @@ function createMockFetch(options: {
         { preconnect: () => {} },
     );
 
-    return { mockFetch, requests };
+    return { mockFetch, requests, toggles };
 }
 
 describe('JobsTab schedule filter helpers', () => {
@@ -371,6 +393,44 @@ describe('JobsTab Active Schedules filter integration', () => {
             'system-events-prune',
         ]);
         expect(latestUrl.searchParams.getAll('excludeCustomName')).toEqual(['history-refresh']);
+    });
+
+    test('the config switch saves the job flag without touching the Queue Jobs filter', async () => {
+        const { mockFetch, toggles } = createMockFetch({});
+        setFetchForTesting(mockFetch);
+        const view = render(<JobsTab timeRange="4h" />);
+        const toggle = (await waitFor(() => view.getByTestId('schedule-enabled-history-refresh'))) as HTMLInputElement;
+        expect(toggle.checked).toBe(true);
+
+        fireEvent.click(toggle);
+        await waitFor(() => {
+            expect((view.getByTestId('schedule-enabled-history-refresh') as HTMLInputElement).checked).toBe(false);
+        });
+        expect(toggles).toEqual([{ name: 'history-refresh', enabled: false }]);
+        expect((view.getByTestId('schedule-filter-history-refresh') as HTMLInputElement).checked).toBe(true);
+        expect(view.getByTestId('schedule-item-history-refresh').textContent).toContain('disabled');
+        // Builtin jobs have no config entry to edit, so they offer no switch.
+        expect(view.queryByTestId('schedule-enabled-smoke')).toBeNull();
+    });
+
+    test('a failed save keeps the switch where it was and shows the reason', async () => {
+        const { mockFetch } = createMockFetch({ toggleStatus: 409 });
+        setFetchForTesting(mockFetch);
+        const view = render(<JobsTab timeRange="4h" />);
+        fireEvent.click(await waitFor(() => view.getByTestId('schedule-enabled-history-refresh')));
+        await waitFor(() => {
+            expect(view.getByTestId('schedule-toggle-error').textContent).toContain('409');
+        });
+        expect((view.getByTestId('schedule-enabled-history-refresh') as HTMLInputElement).checked).toBe(true);
+    });
+
+    test('external jobs are a section of this tab', async () => {
+        const { mockFetch } = createMockFetch({});
+        setFetchForTesting(mockFetch);
+        const view = render(<JobsTab timeRange="4h" />);
+        await waitFor(() => {
+            expect(view.getByTestId('external-jobs-section').textContent).toContain('External Jobs');
+        });
     });
 
     test('toggling a schedule resets pagination offset to 0', async () => {

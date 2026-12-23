@@ -4,47 +4,28 @@ import type {
     OperationalA2aVolumeBucket,
 } from '@gobing-ai/spur-contracts';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { formatLocalTime } from '../../lib/format';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
-import {
-    type ChartSeries,
-    fmtBucketLabel,
-    fmtInt,
-    fmtMs,
-    type StackedColumnBucket,
-    StackedColumnsChart,
-} from '../history/charts';
+import { fmtInt, fmtMs } from '../history/charts';
 import CoverageInfo, { PartialSourceLines, RecordedSince, usePartialSources } from './CoverageInfo';
 import { timeRangeSince } from './ObservabilityFilters';
 import type { ObservabilityTabProps } from './tabs';
+import { capStackedSeries, successRate, VolumeCard, type VolumeSeries } from './volume-chart';
 
-/** Outcome series rendered in the A2A operational volume charts (1667 R3). */
-export const A2A_OUTCOME_SERIES: ChartSeries[] = [
-    { id: 'success', label: 'Success', color: 'var(--color-spur-success)' },
-    { id: 'failed', label: 'Failed', color: 'var(--color-spur-error)' },
-    { id: 'refused', label: 'Refused', color: 'var(--color-spur-warning)' },
-    { id: 'cancelled', label: 'Cancelled', color: 'var(--color-spur-info)' },
-    { id: 'unknown', label: 'Unknown', color: 'var(--color-spur-text-muted)' },
-];
-
-/** Dense directional outcome buckets → the shared stacked-column chart shape. */
-export function toA2aChartBuckets(
-    buckets: readonly OperationalA2aVolumeBucket[],
-    direction: 'inbound' | 'outbound',
-): StackedColumnBucket[] {
-    return buckets.map((bucket) => {
-        const counts = bucket[direction];
-        return {
-            id: bucket.timestamp,
-            label: fmtBucketLabel(bucket.timestamp),
-            v: {
-                success: counts.success,
-                failed: counts.failed,
-                refused: counts.refused,
-                cancelled: counts.cancelled,
-                unknown: counts.unknown,
-            },
-        };
-    });
+/**
+ * Requests per bucket stacked by `<direction>/<operation>`. Requests whose outcome was never
+ * recorded are left out of the rate instead of counting as failures.
+ */
+export function a2aVolume(buckets: readonly OperationalA2aVolumeBucket[]): VolumeSeries {
+    return capStackedSeries(
+        buckets,
+        (b) => b.byOperation,
+        ({ inbound, outbound }) =>
+            successRate(
+                inbound.success + outbound.success,
+                inbound.total + outbound.total - inbound.unknown - outbound.unknown,
+            ),
+    );
 }
 
 /** Measured latency in ms; an unmeasured value stays an em dash, never a fabricated 0. */
@@ -142,8 +123,7 @@ export default function A2aTab(props: ObservabilityTabProps) {
     }, [timeRange]);
     const partial = usePartialSources('events', timeRange, 'a2a');
 
-    const inboundBuckets = useMemo(() => toA2aChartBuckets(data?.buckets ?? [], 'inbound'), [data?.buckets]);
-    const outboundBuckets = useMemo(() => toA2aChartBuckets(data?.buckets ?? [], 'outbound'), [data?.buckets]);
+    const volume = useMemo(() => a2aVolume(data?.buckets ?? []), [data?.buckets]);
 
     if (loading) {
         return (
@@ -237,50 +217,17 @@ export default function A2aTab(props: ObservabilityTabProps) {
                         <DirectionTotals direction="outbound" totals={totals.outbound} />
                     </div>
 
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-                        <div className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3">
-                            <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
-                                Inbound Requests Over Time
-                            </h3>
-                            {inboundBuckets.length > 0 && totals.inbound.total > 0 ? (
-                                <div className="mt-2" data-testid="observability-a2a-inbound-chart">
-                                    <StackedColumnsChart
-                                        buckets={inboundBuckets}
-                                        series={A2A_OUTCOME_SERIES}
-                                        height={220}
-                                    />
-                                </div>
-                            ) : (
-                                <div
-                                    className="p-8 text-center text-xs text-base-content/50"
-                                    data-testid="observability-a2a-inbound-chart-empty"
-                                >
-                                    No inbound A2A requests recorded in this time range.
-                                </div>
-                            )}
-                        </div>
-                        <div className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3">
-                            <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
-                                Outbound Requests Over Time
-                            </h3>
-                            {outboundBuckets.length > 0 && totals.outbound.total > 0 ? (
-                                <div className="mt-2" data-testid="observability-a2a-outbound-chart">
-                                    <StackedColumnsChart
-                                        buckets={outboundBuckets}
-                                        series={A2A_OUTCOME_SERIES}
-                                        height={220}
-                                    />
-                                </div>
-                            ) : (
-                                <div
-                                    className="p-8 text-center text-xs text-base-content/50"
-                                    data-testid="observability-a2a-outbound-chart-empty"
-                                >
-                                    No outbound A2A requests recorded in this time range.
-                                </div>
-                            )}
-                        </div>
-                    </div>
+                    <VolumeCard
+                        title="A2A Volume Over Time"
+                        subtitle="Inbound and outbound requests stacked by operation, with success rate"
+                        volume={volume}
+                        showRate
+                        emptyText="No A2A buckets recorded in this time range."
+                        testIds={{
+                            chart: 'observability-a2a-volume-chart',
+                            empty: 'observability-a2a-chart-empty',
+                        }}
+                    />
 
                     <div className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3">
                         <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
@@ -328,7 +275,7 @@ export default function A2aTab(props: ObservabilityTabProps) {
                                             <td className="text-right text-base-content/50">
                                                 {row.lastRecordedAt === null
                                                     ? '—'
-                                                    : new Date(row.lastRecordedAt).toLocaleString()}
+                                                    : formatLocalTime(row.lastRecordedAt)}
                                             </td>
                                         </tr>
                                     ))}

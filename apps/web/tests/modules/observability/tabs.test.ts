@@ -28,19 +28,18 @@ describe('OBSERVABILITY_TABS', () => {
         // Legacy tasks and tool-using are removed. E72 adds the run-centric Trace tab.
         // Task 1100 adds the decision-log Decisions tab.
         const ids = OBSERVABILITY_TABS.map((t) => t.id);
-        // Task 1480 (D93) adds the External jobs tab over the recorded `job.await` records.
+        // Order follows the Summary sections; External jobs (task 1480) is a section of the Jobs tab.
         // Task 1666 (J95) adds the operational MCP tab after System Events; 1667 adds A2A; 1668 adds Workflow.
         expect(ids).toEqual([
             'summary',
             'system-events',
+            'decisions',
+            'workflow',
             'mcp',
             'a2a',
-            'workflow',
             'jobs',
             'trace',
             'routing',
-            'decisions',
-            'external-jobs',
         ]);
         expect(ids).not.toContain('tasks');
         expect(ids).not.toContain('tool-using');

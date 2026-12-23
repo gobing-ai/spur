@@ -67,8 +67,10 @@ graph TD
 In `apps/web/src/modules/observability/tabs.ts`:
 1. `summary`: **Summary** (New default tab)
 2. `system-events`: **System Events** (Unfiltered real-time + historical log)
-3. `jobs`: **Jobs** (Redesigned persistent execution table)
-4. `routing`: **Routing** (Attributed executor routing; preserved as-is)
+3. `decisions`, `workflow`, `mcp`, `a2a`: same order as the Summary volume sections
+4. `jobs`: **Jobs** (Redesigned persistent execution table, plus the External Jobs section)
+5. `trace`: **Trace**
+6. `routing`: **Routing** (Attributed executor routing; preserved as-is)
 
 ### 2.2 Time-Range Standardization
 - Supported presets: `'30s' | '5m' | '1h' | '4h' | '24h' | '7d' | 'all'`.
@@ -93,6 +95,7 @@ In `apps/web/src/modules/observability/tabs.ts`:
 - Computes `nextFireAt` for interval built-in entries; cron entries render `cron (unknown)` if `nextFireAt` is null.
 - Displays name, cron string, cadence description, next-fire time, and latest execution status in a card above the Jobs table.
 - Each schedule card acts as an interactive checkbox filter for `Queue Jobs`: `builtin` schedules start unchecked by default (sending `excludeType`) and `config` schedules start checked by default; toggling any card immediately updates `excludeType` / `excludeCustomName` queries and `countsByStatus` while leaving ad-hoc jobs visible.
+- Each `config` card has a switch that sets the job's `enabled` in config (§3.4); `builtin` cards read "always on".
 
 ### 2.6 Job Detail Slide-Over Drawer
 - Clicking a job row opens `JobDetailDrawer` keyed by `jobId`.
@@ -224,7 +227,8 @@ export interface SchedulerScheduleRow {
     name: string;
     cron: string;
     cadence: string;
-    nextFireAt: string;
+    enabled: boolean; // always true for builtins
+    nextFireAt: string | null; // null while disabled
     lastFiredAt: string | null;
     lastStatus: 'completed' | 'failed' | 'processing' | 'none';
 }
@@ -233,3 +237,9 @@ export interface SchedulerSchedulesResponse {
     schedules: SchedulerScheduleRow[];
 }
 ```
+
+### 3.4 `POST /api/jobs/schedules/enabled`
+Body `{ name, enabled }` → `200 { name, enabled, status }`. Edits `enabled` in the config file that
+declares the job, keeping its comments, and applies without a restart. Errors: `400` malformed body,
+`404` not a configured job (built-ins included), `409 CONFIG_CONFLICT` the file changed meanwhile,
+`500` write failure.

@@ -39,6 +39,8 @@ export interface OperationalA2aVolumeBucket {
     timestamp: string;
     inbound: OperationalA2aOutcomeCounts;
     outbound: OperationalA2aOutcomeCounts;
+    /** Request count per `<direction>/<operation>`; values add up to both direction totals. */
+    byOperation: Record<string, number>;
 }
 
 /** Outcome counts plus measured latency for the whole window in one direction. */
@@ -301,6 +303,7 @@ export async function operationalA2aSummary(
             timestamp: new Date(sinceMs + i * bucketMs).toISOString(),
             inbound: emptyCounts(),
             outbound: emptyCounts(),
+            byOperation: {},
         });
     }
 
@@ -396,6 +399,8 @@ export async function operationalA2aSummary(
                 const counts = bucket[direction];
                 counts[outcome] += 1;
                 counts.total += 1;
+                const name = `${direction}/${operation}`;
+                bucket.byOperation[name] = (bucket.byOperation[name] ?? 0) + 1;
             }
         }
     }

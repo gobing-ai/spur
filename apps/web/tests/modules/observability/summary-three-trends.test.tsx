@@ -62,8 +62,22 @@ function mcpResponse(overrides: Partial<OperationalMcpSummary> = {}): Operationa
             durationUnmeasured: 0,
         },
         buckets: [
-            { timestamp: '2026-11-17T10:00:00.000Z', success: 2, failed: 1, refused: 0, total: 3 },
-            { timestamp: '2026-11-17T10:01:00.000Z', success: 1, failed: 0, refused: 1, total: 2 },
+            {
+                timestamp: '2026-11-17T10:00:00.000Z',
+                success: 2,
+                failed: 1,
+                refused: 0,
+                byTool: { sp_task_show: 3 },
+                total: 3,
+            },
+            {
+                timestamp: '2026-11-17T10:01:00.000Z',
+                success: 1,
+                failed: 0,
+                refused: 1,
+                byTool: { sp_task_show: 2 },
+                total: 2,
+            },
         ],
         tools: [],
         recordedSince: '2026-11-01T00:00:00.000Z',
@@ -106,6 +120,7 @@ function a2aResponse(overrides: Partial<OperationalA2aSummary> = {}): Operationa
         buckets: [
             {
                 timestamp: '2026-11-17T10:00:00.000Z',
+                byOperation: { 'inbound/send': 3, 'outbound/send': 1 },
                 inbound: { success: 2, failed: 0, refused: 1, cancelled: 0, unknown: 0, total: 3 },
                 outbound: { success: 0, failed: 1, refused: 0, cancelled: 0, unknown: 0, total: 1 },
             },
@@ -130,6 +145,7 @@ function emptyA2aResponse(): OperationalA2aSummary {
         buckets: [
             {
                 timestamp: '2026-11-17T10:00:00.000Z',
+                byOperation: {},
                 inbound: counts,
                 outbound: counts,
             },
@@ -154,6 +170,7 @@ function workflowResponse(overrides: Partial<OperationalWorkflowSummary> = {}): 
         buckets: [
             {
                 timestamp: '2026-11-17T10:00:00.000Z',
+                byWorkflow: { 'task-pipeline': 4, 'wrapup-pipeline': 1 },
                 done: 3,
                 failed: 1,
                 cancelled: 0,
@@ -162,6 +179,7 @@ function workflowResponse(overrides: Partial<OperationalWorkflowSummary> = {}): 
             },
             {
                 timestamp: '2026-11-17T10:01:00.000Z',
+                byWorkflow: { 'task-pipeline': 5 },
                 done: 1,
                 failed: 1,
                 cancelled: 1,
@@ -200,6 +218,7 @@ function emptyWorkflowResponse(): OperationalWorkflowSummary {
         buckets: [
             {
                 timestamp: '2026-11-17T10:00:00.000Z',
+                byWorkflow: {},
                 done: 0,
                 failed: 0,
                 cancelled: 0,
@@ -275,10 +294,14 @@ describe('Summary operational trends: MCP + A2A + Workflow (1668 R2/R4)', () => 
             ['summary-a2a-card', false],
         ]);
         expect(view.getByTestId('summary-workflow-card').textContent).toContain('Workflow Volume Over Time');
-        expect(view.getByTestId('summary-a2a-inbound-chart').textContent).toContain('Inbound');
-        expect(view.getByTestId('summary-a2a-outbound-chart').textContent).toContain('Outbound');
+        // Bars are split by name; the legend names each part next to the rate line.
+        expect(view.getByTestId('summary-workflow-card').textContent).toContain('wrapup-pipeline');
+        expect(view.getByTestId('summary-mcp-card').textContent).toContain('sp_task_show');
+        expect(view.getByTestId('summary-a2a-card').textContent).toContain('inbound/send');
+        expect(view.getByTestId('summary-a2a-card').textContent).toContain('outbound/send');
         for (const surface of ['mcp', 'a2a', 'workflow']) {
-            expect(view.getByTestId(`summary-${surface}-volume-chart`).querySelector('svg')?.textContent).not.toContain(
+            expect(view.getByTestId(`summary-${surface}-card`).textContent).toContain('Success Rate');
+            expect(view.getByTestId(`summary-${surface}-volume-chart`).querySelector('svg')?.textContent).toContain(
                 '%',
             );
         }

@@ -7,67 +7,15 @@ import type {
 import { type FC, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Badge } from '@/ui';
 import { DeltaBadge as SharedDeltaBadge, KpiCard as SharedKpiCard } from '../../components/ui/KpiCard';
+import { formatLocalTime } from '../../lib/format';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
-import {
-    type ChartSeries,
-    fmtBucketLabel,
-    fmtInt,
-    type StackedColumnBucket,
-    StackedColumnsChart,
-} from '../history/charts';
-import { A2A_OUTCOME_SERIES, toA2aChartBuckets } from './A2aTab';
-import { MCP_OUTCOME_SERIES, toMcpChartBuckets } from './McpTab';
+import { fmtInt } from '../history/charts';
+import { a2aVolume } from './A2aTab';
+import { mcpVolume } from './McpTab';
 import { timeRangeSince } from './ObservabilityFilters';
 import type { ObservabilityTabProps } from './tabs';
-import { toWorkflowChartBuckets, WORKFLOW_OUTCOME_SERIES } from './WorkflowTab';
-
-function OutcomeLegend({ series }: { series: ChartSeries[] }) {
-    return (
-        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-base-content/70">
-            {series.map((item) => (
-                <span key={item.id} className="inline-flex items-center gap-1">
-                    <span className="size-2 rounded-sm" style={{ backgroundColor: item.color }} aria-hidden="true" />
-                    {item.label}
-                </span>
-            ))}
-        </div>
-    );
-}
-
-// ─── Color Palettes ──────────────────────────────────────────────────────────
-
-const PREFIX_COLORS: Record<string, string> = {
-    system: '#38bdf8',
-    task: '#818cf8',
-    feature: '#a78bfa',
-    queue: '#f59e0b',
-    scheduler: '#10b981',
-    rule: '#ec4899',
-    agent: '#06b6d4',
-    history: '#64748b',
-    // A82 1439 R2: the three agent-protocol prefixes read as theme tokens, so the chart follows
-    // the active theme instead of pinning a hex value that only fits one canvas.
-    mcp: 'var(--color-spur-info)',
-    a2a: 'var(--color-spur-success)',
-    auth: 'var(--color-spur-error)',
-};
-
-const PALETTE = ['#38bdf8', '#818cf8', '#a78bfa', '#f59e0b', '#10b981', '#ec4899', '#06b6d4', '#f43f5e', '#64748b'];
-
-function getPrefixColor(prefix: string): string {
-    const direct = PREFIX_COLORS[prefix];
-    if (direct) return direct;
-    let hash = 0;
-    for (let i = 0; i < prefix.length; i++) {
-        hash = (hash << 5) - hash + prefix.charCodeAt(i);
-        hash |= 0;
-    }
-    const idx = Math.abs(hash) % PALETTE.length;
-    return PALETTE[idx] ?? '#38bdf8';
-}
-
-/** The color a prefix renders in (exported for the 1439 R2 mapping assertion). */
-export const prefixColor = getPrefixColor;
+import { capStackedSeries, prefixColor, successRate, VolumeCard } from './volume-chart';
+import { workflowVolume } from './WorkflowTab';
 
 /** Mean duration in seconds for Top Event Types. Missing durations render as an em dash, never as `0`. */
 function formatAvgProcessingSeconds(avgDurationMs: number | null | undefined): string {
@@ -95,59 +43,6 @@ export const KpiCard: FC<{
     testId?: string;
     extra?: React.ReactNode;
 }> = (props) => <SharedKpiCard {...props} showNewOnZeroBaseline />;
-
-const MAX_CHART_SERIES = 12;
-
-/** Cap stacked chart series at Top 12 + `Other` when cardinality exceeds 12. */
-export function capStackedSeries<T extends { timestamp: string }>(
-    buckets: readonly T[],
-    getMap: (bucket: T) => Record<string, number>,
-    getLineValue?: (bucket: T) => number | undefined,
-): { series: ChartSeries[]; chartBuckets: StackedColumnBucket[] } {
-    const totals: Record<string, number> = {};
-    for (const b of buckets) {
-        for (const [k, count] of Object.entries(getMap(b))) {
-            totals[k] = (totals[k] ?? 0) + count;
-        }
-    }
-    const sorted = Object.keys(totals).sort((a, b) => (totals[b] ?? 0) - (totals[a] ?? 0));
-    const hasOther = sorted.length > MAX_CHART_SERIES;
-    const kept = hasOther ? sorted.slice(0, MAX_CHART_SERIES) : sorted;
-    const keptSet = new Set(kept);
-    const series: ChartSeries[] = kept.map((id) => ({
-        id,
-        label: id,
-        color: getPrefixColor(id),
-    }));
-    if (hasOther) {
-        series.push({ id: 'Other', label: 'Other', color: '#64748b' });
-    }
-    const chartBuckets: StackedColumnBucket[] = buckets.map((b) => {
-        const raw = getMap(b);
-        let v = raw;
-        if (hasOther) {
-            const collapsed: Record<string, number> = {};
-            let otherSum = 0;
-            for (const [k, count] of Object.entries(raw)) {
-                if (keptSet.has(k)) {
-                    collapsed[k] = count;
-                } else {
-                    otherSum += count;
-                }
-            }
-            if (otherSum > 0) collapsed.Other = otherSum;
-            v = collapsed;
-        }
-        const lineValue = getLineValue?.(b);
-        return {
-            id: b.timestamp,
-            label: fmtBucketLabel(b.timestamp),
-            v,
-            ...(lineValue !== undefined ? { lineValue } : {}),
-        };
-    });
-    return { series, chartBuckets };
-}
 
 // ─── Main Component ──────────────────────────────────────────────────────────
 
@@ -339,41 +234,31 @@ export default function SummaryTab(props: ObservabilityTabProps) {
         };
     }, [timeRange]);
 
-    // Stacked chart series & buckets derivation (capped at Top 12 + Other)
-    const { series, chartBuckets } = useMemo(
+    // Every volume chart stacks by name and caps at Top 12 + Other.
+    const eventVolume = useMemo(
         () => capStackedSeries(data?.eventVolumeBuckets ?? [], (b) => b.byPrefix),
         [data?.eventVolumeBuckets],
     );
-
-    // Stacked decision chart series & buckets derivation (capped at Top 12 + Other)
-    const { series: decisionSeries, chartBuckets: decisionChartBuckets } = useMemo(
+    const decisionVolume = useMemo(
         () =>
             capStackedSeries(
                 data?.decisionVolumeBuckets ?? [],
                 (b) => b.byDecision,
-                (b) => {
-                    const accepted = b.byOutcome?.accepted ?? 0;
-                    return b.total > 0 ? (accepted / b.total) * 100 : undefined;
-                },
+                (b) => successRate(b.byOutcome?.accepted ?? 0, b.total),
             ),
         [data?.decisionVolumeBuckets],
     );
-
-    // Dense MCP outcome buckets → shared stacked-column chart shape.
-    const mcpChartBuckets = useMemo(
-        () => toMcpChartBuckets(Array.isArray(mcpData?.buckets) ? mcpData.buckets : []),
+    const workflowChart = useMemo(
+        () => workflowVolume(Array.isArray(workflowData?.buckets) ? workflowData.buckets : []),
+        [workflowData?.buckets],
+    );
+    const mcpChart = useMemo(
+        () => mcpVolume(Array.isArray(mcpData?.buckets) ? mcpData.buckets : []),
         [mcpData?.buckets],
     );
-
-    // Dense A2A directional buckets → shared stacked-column chart shape (1667 R2/R3).
-    const a2aBuckets = Array.isArray(a2aData?.buckets) ? a2aData.buckets : [];
-    const a2aInboundBuckets = useMemo(() => toA2aChartBuckets(a2aBuckets, 'inbound'), [a2aBuckets]);
-    const a2aOutboundBuckets = useMemo(() => toA2aChartBuckets(a2aBuckets, 'outbound'), [a2aBuckets]);
-
-    // Dense workflow outcome buckets → shared stacked-column chart shape (1668 R2/R3).
-    const workflowChartBuckets = useMemo(
-        () => toWorkflowChartBuckets(Array.isArray(workflowData?.buckets) ? workflowData.buckets : []),
-        [workflowData?.buckets],
+    const a2aChart = useMemo(
+        () => a2aVolume(Array.isArray(a2aData?.buckets) ? a2aData.buckets : []),
+        [a2aData?.buckets],
     );
 
     // Severity distribution aggregates
@@ -403,18 +288,6 @@ export default function SummaryTab(props: ObservabilityTabProps) {
         },
         [onNavigate],
     );
-
-    const handleNavigateToMcp = useCallback(() => {
-        onNavigate?.({ tab: 'mcp' });
-    }, [onNavigate]);
-
-    const handleNavigateToA2a = useCallback(() => {
-        onNavigate?.({ tab: 'a2a' });
-    }, [onNavigate]);
-
-    const handleNavigateToWorkflow = useCallback(() => {
-        onNavigate?.({ tab: 'workflow' });
-    }, [onNavigate]);
 
     if (loading) {
         return (
@@ -462,6 +335,24 @@ export default function SummaryTab(props: ObservabilityTabProps) {
     const volumeBuckets = data?.eventVolumeBuckets ?? [];
     const eventSparkline = volumeBuckets.map((b) => b.total);
     const errorWarningSparkline = volumeBuckets.map((b) => b.bySeverity.error + b.bySeverity.warning);
+
+    const operationalTestIds = (key: 'workflow' | 'mcp' | 'a2a') => ({
+        card: `summary-${key}-card`,
+        chart: `summary-${key}-volume-chart`,
+        empty: `summary-${key}-empty`,
+        loading: `summary-${key}-loading`,
+        error: `summary-${key}-error`,
+    });
+    const openTabAction = (key: 'workflow' | 'mcp' | 'a2a', label: string) => (
+        <button
+            type="button"
+            onClick={() => onNavigate?.({ tab: key })}
+            className="text-xs font-mono text-spur-accent hover:underline cursor-pointer"
+            data-testid={`summary-${key}-open-tab`}
+        >
+            Open {label} tab
+        </button>
+    );
 
     return (
         <div className="flex flex-col gap-6" data-testid="observability-summary-tab" data-summary-tab>
@@ -588,235 +479,63 @@ export default function SummaryTab(props: ObservabilityTabProps) {
                 />
             </div>
 
-            {/* Event Volume Trend Stacked Column Chart */}
-            <div className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3">
-                <div className="flex justify-between items-center">
-                    <div>
-                        <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
-                            Event Volume Over Time
-                        </h3>
-                        <p className="text-xs text-base-content/60 mt-0.5">Distribution stacked by event prefix</p>
-                    </div>
-                </div>
-                {chartBuckets.length > 0 && series.length > 0 ? (
-                    <div className="mt-2" data-testid="stacked-event-volume-chart">
-                        <StackedColumnsChart buckets={chartBuckets} series={series} height={240} />
-                    </div>
-                ) : (
-                    <div className="p-8 text-center text-xs text-base-content/50" data-testid="empty-chart-fallback">
-                        No event activity recorded in this time range.
-                    </div>
-                )}
-            </div>
+            <VolumeCard
+                title="Event Volume Over Time"
+                subtitle="Distribution stacked by event prefix"
+                volume={eventVolume}
+                emptyText="No event activity recorded in this time range."
+                testIds={{ chart: 'stacked-event-volume-chart', empty: 'empty-chart-fallback' }}
+            />
 
-            {/* Decision Volume Trend Stacked Column Chart */}
-            <div className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3">
-                <div className="flex justify-between items-center">
-                    <div>
-                        <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
-                            Decision Volume Over Time
-                        </h3>
-                        <p className="text-xs text-base-content/60 mt-0.5">
-                            Distribution stacked by decision with success rate overlay
-                        </p>
-                    </div>
-                    <div className="flex items-center gap-2 text-xs" data-testid="decision-success-rate-legend">
-                        <span className="flex items-center gap-1.5 text-success font-medium">
-                            <span className="w-2.5 h-0.5 bg-success inline-block rounded-full" />
-                            Success Rate (%)
-                        </span>
-                    </div>
-                </div>
-                {decisionChartBuckets.length > 0 && decisionSeries.length > 0 ? (
-                    <div className="mt-2" data-testid="stacked-decision-volume-chart">
-                        <StackedColumnsChart
-                            buckets={decisionChartBuckets}
-                            series={decisionSeries}
-                            lineColor="#10b981"
-                            lineLabel="Success Rate"
-                            height={240}
-                        />
-                    </div>
-                ) : (
-                    <div
-                        className="p-8 text-center text-xs text-base-content/50"
-                        data-testid="empty-decision-chart-fallback"
-                    >
-                        No decision activity recorded in this time range.
-                    </div>
-                )}
-            </div>
+            <VolumeCard
+                title="Decision Volume Over Time"
+                subtitle="Distribution stacked by decision with success rate overlay"
+                volume={decisionVolume}
+                showRate
+                emptyText="No decision activity recorded in this time range."
+                testIds={{
+                    chart: 'stacked-decision-volume-chart',
+                    empty: 'empty-decision-chart-fallback',
+                    rate: 'decision-success-rate-legend',
+                }}
+            />
 
             {/* Operational volume trends (J95 R2): Workflow owns a full lane; MCP and A2A share the next */}
             <div className="grid grid-cols-1 xl:grid-cols-2 gap-4" data-testid="summary-operational-trends">
-                {/* Workflow Volume Over Time (1668 R2/R3) */}
-                <div
-                    className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3 xl:col-span-2"
-                    data-testid="summary-workflow-card"
-                >
-                    <div className="flex justify-between items-center">
-                        <div>
-                            <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
-                                Workflow Volume Over Time
-                            </h3>
-                            <p className="text-xs text-base-content/60 mt-0.5">
-                                Unique workflow runs stacked by outcome (done, failed, cancelled, nonterminal)
-                            </p>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={handleNavigateToWorkflow}
-                            className="text-xs font-mono text-spur-accent hover:underline cursor-pointer"
-                            data-testid="summary-workflow-open-tab"
-                        >
-                            Open Workflow tab
-                        </button>
-                    </div>
-                    {workflowLoading ? (
-                        <div
-                            className="h-64 bg-base-200/60 rounded-xl animate-pulse"
-                            data-testid="summary-workflow-loading"
-                        />
-                    ) : workflowError ? (
-                        <div
-                            className="p-4 rounded-lg bg-error/10 border border-error/20 text-error text-xs"
-                            data-testid="summary-workflow-error"
-                        >
-                            Failed to load Workflow volume: {workflowError}
-                        </div>
-                    ) : workflowChartBuckets.length > 0 && (workflowData?.totals?.total ?? 0) > 0 ? (
-                        <div className="mt-2" data-testid="summary-workflow-volume-chart">
-                            <OutcomeLegend series={WORKFLOW_OUTCOME_SERIES} />
-                            <StackedColumnsChart
-                                buckets={workflowChartBuckets}
-                                series={WORKFLOW_OUTCOME_SERIES}
-                                height={240}
-                            />
-                        </div>
-                    ) : (
-                        <div
-                            className="p-8 text-center text-xs text-base-content/50"
-                            data-testid="summary-workflow-empty"
-                        >
-                            No workflow runs recorded in this time range.
-                        </div>
-                    )}
-                </div>
-
-                {/* MCP Volume Trend Stacked Column Chart (1666 R2/R3) */}
-                <div
-                    className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3"
-                    data-testid="summary-mcp-card"
-                >
-                    <div className="flex justify-between items-center">
-                        <div>
-                            <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
-                                MCP Volume Over Time
-                            </h3>
-                            <p className="text-xs text-base-content/60 mt-0.5">
-                                Local MCP tool calls stacked by outcome (success, failed, refused)
-                            </p>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={handleNavigateToMcp}
-                            className="text-xs font-mono text-spur-accent hover:underline cursor-pointer"
-                            data-testid="summary-mcp-open-tab"
-                        >
-                            Open MCP tab
-                        </button>
-                    </div>
-                    {mcpLoading ? (
-                        <div
-                            className="h-64 bg-base-200/60 rounded-xl animate-pulse"
-                            data-testid="summary-mcp-loading"
-                        />
-                    ) : mcpError ? (
-                        <div
-                            className="p-4 rounded-lg bg-error/10 border border-error/20 text-error text-xs"
-                            data-testid="summary-mcp-error"
-                        >
-                            Failed to load MCP volume: {mcpError}
-                        </div>
-                    ) : mcpChartBuckets.length > 0 && (mcpData?.totals?.total ?? 0) > 0 ? (
-                        <div className="mt-2" data-testid="summary-mcp-volume-chart">
-                            <OutcomeLegend series={MCP_OUTCOME_SERIES} />
-                            <StackedColumnsChart buckets={mcpChartBuckets} series={MCP_OUTCOME_SERIES} height={240} />
-                        </div>
-                    ) : (
-                        <div className="p-8 text-center text-xs text-base-content/50" data-testid="summary-mcp-empty">
-                            No MCP tool calls recorded in this time range.
-                        </div>
-                    )}
-                </div>
-
-                {/* A2A Volume Over Time (1667 R2/R3) */}
-                <div
-                    className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3"
-                    data-testid="summary-a2a-card"
-                >
-                    <div className="flex justify-between items-center">
-                        <div>
-                            <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">
-                                A2A Volume Over Time
-                            </h3>
-                            <p className="text-xs text-base-content/60 mt-0.5">
-                                Inbound and outbound A2A requests stacked by outcome
-                            </p>
-                        </div>
-                        <button
-                            type="button"
-                            onClick={handleNavigateToA2a}
-                            className="text-xs font-mono text-spur-accent hover:underline cursor-pointer"
-                            data-testid="summary-a2a-open-tab"
-                        >
-                            Open A2A tab
-                        </button>
-                    </div>
-                    {a2aLoading ? (
-                        <div
-                            className="h-64 bg-base-200/60 rounded-xl animate-pulse"
-                            data-testid="summary-a2a-loading"
-                        />
-                    ) : a2aError ? (
-                        <div
-                            className="p-4 rounded-lg bg-error/10 border border-error/20 text-error text-xs"
-                            data-testid="summary-a2a-error"
-                        >
-                            Failed to load A2A volume: {a2aError}
-                        </div>
-                    ) : a2aInboundBuckets.length > 0 &&
-                      ((a2aData?.totals?.inbound?.total ?? 0) > 0 || (a2aData?.totals?.outbound?.total ?? 0) > 0) ? (
-                        <div
-                            className="mt-2 grid grid-cols-1 md:grid-cols-2 gap-2"
-                            data-testid="summary-a2a-volume-chart"
-                        >
-                            <div className="col-span-full">
-                                <OutcomeLegend series={A2A_OUTCOME_SERIES} />
-                            </div>
-                            <div data-testid="summary-a2a-inbound-chart">
-                                <h4 className="text-xs font-medium text-center text-base-content/70">Inbound</h4>
-                                <StackedColumnsChart
-                                    buckets={a2aInboundBuckets}
-                                    series={A2A_OUTCOME_SERIES}
-                                    height={200}
-                                />
-                            </div>
-                            <div data-testid="summary-a2a-outbound-chart">
-                                <h4 className="text-xs font-medium text-center text-base-content/70">Outbound</h4>
-                                <StackedColumnsChart
-                                    buckets={a2aOutboundBuckets}
-                                    series={A2A_OUTCOME_SERIES}
-                                    height={200}
-                                />
-                            </div>
-                        </div>
-                    ) : (
-                        <div className="p-8 text-center text-xs text-base-content/50" data-testid="summary-a2a-empty">
-                            No A2A requests recorded in this time range.
-                        </div>
-                    )}
-                </div>
+                <VolumeCard
+                    title="Workflow Volume Over Time"
+                    subtitle="Workflow runs stacked by workflow, with success rate over finished runs"
+                    volume={workflowChart}
+                    showRate
+                    loading={workflowLoading}
+                    error={workflowError && `Failed to load Workflow volume: ${workflowError}`}
+                    emptyText="No workflow runs recorded in this time range."
+                    testIds={operationalTestIds('workflow')}
+                    className="xl:col-span-2"
+                    action={openTabAction('workflow', 'Workflow')}
+                />
+                <VolumeCard
+                    title="MCP Volume Over Time"
+                    subtitle="Local MCP tool calls stacked by tool, with success rate"
+                    volume={mcpChart}
+                    showRate
+                    loading={mcpLoading}
+                    error={mcpError && `Failed to load MCP volume: ${mcpError}`}
+                    emptyText="No MCP tool calls recorded in this time range."
+                    testIds={operationalTestIds('mcp')}
+                    action={openTabAction('mcp', 'MCP')}
+                />
+                <VolumeCard
+                    title="A2A Volume Over Time"
+                    subtitle="Inbound and outbound A2A requests stacked by operation, with success rate"
+                    volume={a2aChart}
+                    showRate
+                    loading={a2aLoading}
+                    error={a2aError && `Failed to load A2A volume: ${a2aError}`}
+                    emptyText="No A2A requests recorded in this time range."
+                    testIds={operationalTestIds('a2a')}
+                    action={openTabAction('a2a', 'A2A')}
+                />
             </div>
 
             {/* Hotspots: Top Event Types & Recent Failures */}
@@ -850,8 +569,8 @@ export default function SummaryTab(props: ObservabilityTabProps) {
                                             <span
                                                 className="px-1.5 py-0.5 rounded text-[10px] font-bold border"
                                                 style={{
-                                                    color: getPrefixColor(t.prefix),
-                                                    borderColor: getPrefixColor(t.prefix),
+                                                    color: prefixColor(t.prefix),
+                                                    borderColor: prefixColor(t.prefix),
                                                 }}
                                             >
                                                 {t.prefix}
@@ -874,8 +593,8 @@ export default function SummaryTab(props: ObservabilityTabProps) {
                                         >
                                             {t.failureCount.toLocaleString()}
                                         </td>
-                                        <td className="text-right text-base-content/50">
-                                            {new Date(t.latestAt).toLocaleTimeString()}
+                                        <td className="text-right text-base-content/50 whitespace-nowrap">
+                                            {formatLocalTime(t.latestAt)}
                                         </td>
                                     </tr>
                                 ))}
@@ -922,7 +641,7 @@ export default function SummaryTab(props: ObservabilityTabProps) {
                                             </span>
                                         </div>
                                         <span className="text-[11px] text-base-content/50 font-mono">
-                                            {new Date(err.occurredAt).toLocaleTimeString()}
+                                            {formatLocalTime(err.occurredAt)}
                                         </span>
                                     </div>
                                     <p className="text-xs text-error font-mono truncate">{err.message}</p>
