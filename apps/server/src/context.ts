@@ -1031,7 +1031,14 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
             };
         },
         async systemEventDao(): Promise<SystemEventDao> {
-            systemEventDaoPromise ??= this.getDb().then((db) => new SystemEventDao(db));
+            if (!systemEventDaoPromise) {
+                const created = this.getDb().then((db) => new SystemEventDao(db));
+                // As in getDb: never cache a rejection.
+                created.catch(() => {
+                    if (systemEventDaoPromise === created) systemEventDaoPromise = undefined;
+                });
+                systemEventDaoPromise = created;
+            }
             return systemEventDaoPromise;
         },
 
@@ -1069,15 +1076,22 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
             }
             // Real DBJobQueue over QueueJobDao (the migrated queue_jobs table).
             // Lazy + cached; resolves the DB adapter, then builds the producer.
-            jobQueuePromise ??= (async () => {
-                // The ts-db/ts-infra job-queue wiring lives in @gobing-ai/spur-domain
-                // (which owns the ts-db boundary + the queue_jobs schema), so apps/server
-                // imports neither ts-db nor the ts-infra subpath directly. The domain
-                // helper lazy-imports both, keeping this file Worker-safe.
-                const { createJobQueue } = await import('@gobing-ai/spur-domain');
-                const db = await this.getDb();
-                return createJobQueue(db, eventsBus);
-            })();
+            if (!jobQueuePromise) {
+                const created = (async () => {
+                    // The ts-db/ts-infra job-queue wiring lives in @gobing-ai/spur-domain
+                    // (which owns the ts-db boundary + the queue_jobs schema), so apps/server
+                    // imports neither ts-db nor the ts-infra subpath directly. The domain
+                    // helper lazy-imports both, keeping this file Worker-safe.
+                    const { createJobQueue } = await import('@gobing-ai/spur-domain');
+                    const db = await this.getDb();
+                    return createJobQueue(db, eventsBus);
+                })();
+                // As in getDb: never cache a rejection.
+                created.catch(() => {
+                    if (jobQueuePromise === created) jobQueuePromise = undefined;
+                });
+                jobQueuePromise = created;
+            }
             return jobQueuePromise;
         },
 
@@ -1085,15 +1099,22 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
             if (!jobQueueEnabled) {
                 throw new NotConfiguredError('queueConsumer');
             }
-            queueConsumerPromise ??= (async () => {
-                const { createQueueConsumer } = await import('@gobing-ai/spur-domain');
-                const db = await this.getDb();
-                return createQueueConsumer(db, {
-                    events: eventsBus as never,
-                    queueName: 'server-jobs',
-                    visibilityTimeout: SERVER_QUEUE_VISIBILITY_TIMEOUT_MS,
+            if (!queueConsumerPromise) {
+                const created = (async () => {
+                    const { createQueueConsumer } = await import('@gobing-ai/spur-domain');
+                    const db = await this.getDb();
+                    return createQueueConsumer(db, {
+                        events: eventsBus as never,
+                        queueName: 'server-jobs',
+                        visibilityTimeout: SERVER_QUEUE_VISIBILITY_TIMEOUT_MS,
+                    });
+                })();
+                // As in getDb: never cache a rejection.
+                created.catch(() => {
+                    if (queueConsumerPromise === created) queueConsumerPromise = undefined;
                 });
-            })();
+                queueConsumerPromise = created;
+            }
             return queueConsumerPromise;
         },
 

@@ -80,6 +80,24 @@ describe('createServerContext', () => {
         expect(result).toEqual({ one: 1 });
     });
 
+    test('a failed first open does not poison the queue and event accessors', async () => {
+        const ctx = createServerContext(makeAppRt(), {
+            cwd: '/tmp/test',
+            fs: testFs,
+            dbUrl: ':memory:',
+            jobQueueEnabled: true,
+        });
+        const realGetDb = ctx.getDb;
+        for (const accessor of ['systemEventDao', 'jobQueue', 'queueConsumer'] as const) {
+            ctx.getDb = async () => {
+                throw new Error('database is locked');
+            };
+            await expect(ctx[accessor]()).rejects.toThrow('database is locked');
+            ctx.getDb = realGetDb;
+            await expect(ctx[accessor]()).resolves.toBeDefined();
+        }
+    });
+
     test('getDb() caches the adapter across calls', async () => {
         const appRt = makeAppRt();
         const ctx = createServerContext(appRt, { cwd: '/tmp/test', fs: testFs, dbUrl: ':memory:' });
