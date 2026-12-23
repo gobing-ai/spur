@@ -126,6 +126,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Observability Board Module Refactor: Summary Tab, 4h Default, Truthful Jobs Table, and Schedule Tracing | [observability-module-refactor.md](design/observability-module-refactor.md) |
 | MCP, A2A and workflow operational execution observability (J95, implemented by 1666–1668) | [operational-execution-observability.md](design/operational-execution-observability.md) |
 | Harness surface governance | [harness-surface-governance.md](design/harness-surface-governance.md) |
+| Change-set secret scan — rule preset behind `/sp:dev-gitmsg` and `/sp:dev-changelog`, fail-closed oversized files (C5; proposed) | [change-set-secret-scan.md](design/change-set-secret-scan.md) |
 | Stack-neutral SDLC actions — `builder.actions`, `spur self exec`, script-structure layers (A92; implemented) | [sdlc-actions.md](design/sdlc-actions.md) |
 | Features Board layout design | [features-board-layout-refactor.md](design/features-board-layout-refactor.md) |
 | Universal config loading | [universal-config-loading.md](design/universal-config-loading.md) |
