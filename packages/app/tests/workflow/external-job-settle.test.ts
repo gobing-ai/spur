@@ -7,6 +7,7 @@ import type { PipeProcess, ProcessExecutor, ProcessOptions, ProcessResult } from
 import {
     commitPreparedExternalPause,
     EXTERNAL_JOB_POLL_JOB,
+    enqueueExternalJobPoll,
     externalJobPauseAt,
     handleExternalJobPoll,
     prepareExternalPause,
@@ -539,10 +540,44 @@ describe('handleExternalJobPoll (D94 R1/R2, AC1/AC2)', () => {
                 clock: { now: () => Date.parse(SUBMITTED) + 1_000, sleep: async () => undefined },
                 enqueue: async (_adapter: unknown, payload: unknown, delayMs: number) =>
                     void enqueued.push({ payload, delayMs }),
-                resume: async (runId: string) => void resumes.push(runId),
+                resume: async (runId: string) => {
+                    resumes.push(runId);
+                    await new RunDao(db).cancelRun(runId); // any status but paused: the child took the run over
+                },
             },
         };
     }
+
+    test('a refused child resume keeps failing on retry without resuming twice', async () => {
+        const ctx = await handlerSetup([{ json: { state: 'succeeded', outputs: { path: 'out.mp4' } } }]);
+        const payload = { runId: ctx.runId, key: 'render:job', pollIndex: 0 };
+        let resumes = 0;
+        const deps = {
+            ...ctx.deps,
+            resume: async () => {
+                resumes++;
+                throw new Error('refused');
+            },
+        };
+        try {
+            await expect(handleExternalJobPoll(deps, payload)).rejects.toThrow('refused');
+            await expect(handleExternalJobPoll(deps, payload)).rejects.toThrow('was not resumed');
+            expect(resumes).toBe(1);
+        } finally {
+            ctx.db.close();
+        }
+    });
+
+    test('the default enqueuer leaves room to retry a poll lost to a crash', async () => {
+        const ctx = await handlerSetup([]);
+        try {
+            await enqueueExternalJobPoll(ctx.db, { runId: ctx.runId, key: 'render:job', pollIndex: 0 }, 0);
+            const row = await ctx.db.queryFirst<{ max_retries: number }>('SELECT max_retries FROM queue_jobs');
+            expect(row?.max_retries).toBeGreaterThan(1);
+        } finally {
+            ctx.db.close();
+        }
+    });
 
     test('a pending job re-arms with the documented backoff delay', async () => {
         const ctx = await handlerSetup([{ json: { state: 'running' } }]);

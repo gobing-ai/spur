@@ -1,7 +1,7 @@
 import type { ExternalJobRecord, JobStatusResult } from '@gobing-ai/spur-contracts';
 import { jobStatusResultSchema } from '@gobing-ai/spur-contracts';
 import type { DbAdapter, ResourceLeaseDao } from '@gobing-ai/spur-domain';
-import { createJobQueue, RunDao } from '@gobing-ai/spur-domain';
+import { createJobQueue, RunDao, TransitionRunDao } from '@gobing-ai/spur-domain';
 import { type ActionDef, DbWorkflowPersistenceAdapter, type WorkflowDef } from '@gobing-ai/ts-dual-workflow-engine';
 import type { ProcessExecutor } from '@gobing-ai/ts-runtime';
 import { redactAndBound } from '../observability/agent-execution';
@@ -28,8 +28,9 @@ export type ExternalJobPollEnqueuer = (
 /** Default enqueuer: a delayed, self-re-arming queue job on the project database. */
 export const enqueueExternalJobPoll: ExternalJobPollEnqueuer = async (db, payload, delayMs) => {
     const queue = await createJobQueue<ExternalJobPollPayload>(db);
-    // One attempt: the settle path re-arms its own next poll, so a queue-level retry would double-poll.
-    await queue.enqueue(EXTERNAL_JOB_POLL_JOB, payload, { delay: Math.max(0, delayMs), maxRetries: 1 });
+    // Default retries: a poll lost to a crash or lease expiry must run again or the run stays paused
+    // forever. A retry that overlaps a re-armed poll is harmless (external-jobs.md §6.4).
+    await queue.enqueue(EXTERNAL_JOB_POLL_JOB, payload, { delay: Math.max(0, delayMs) });
 };
 
 /** What one settle decided. */
@@ -623,6 +624,11 @@ export async function handleExternalJobPoll(
     // child `continue` this chain started, so a second child resume must never be spawned from here.
     const before = await new ExternalJobStore(deps.getDb).get(payload.runId, payload.key);
     if (before === null || before.state === 'succeeded' || before.state === 'failed') {
+        // Except when that child was refused: a retry reporting `stale` would complete the queue row and
+        // hide a run nobody will resume. Keep it failing instead.
+        if (before?.state === 'succeeded' && (await isPausedAtNode(db, payload.runId, before.node))) {
+            throw new Error(`external job ${payload.key} succeeded but run ${payload.runId} was not resumed`);
+        }
         return { settlement: 'stale', rearmed: false };
     }
     const settlement = await settleExternalPause(deps, payload.runId, { mode: 'once', key: payload.key });
@@ -648,6 +654,13 @@ export async function handleExternalJobPoll(
     const enqueue = deps.enqueue ?? enqueueExternalJobPoll;
     await enqueue(db, { runId: payload.runId, key: payload.key, pollIndex: nextIndex }, delayMs);
     return { settlement: settlement.outcome, rearmed: true, delayMs };
+}
+
+/** True while the run is still paused at the job's own node, not at a later gate. */
+async function isPausedAtNode(db: DbAdapter, runId: string, node: string): Promise<boolean> {
+    if ((await new RunDao(db).traceRowById(runId))?.status !== 'paused') return false;
+    const current = (await new TransitionRunDao(db).transitionRowsByRunId(runId)).at(-1)?.to_state;
+    return current === undefined || current === node;
 }
 
 /**

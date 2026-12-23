@@ -92,6 +92,8 @@ function surfaceViolation(
 /** Every exposure refusal for a listener about to bind `host` (empty means safe to bind). */
 export function exposureViolations(args: {
     host: string;
+    /** `server.allowUnauthenticatedApi`: the operator accepts an open `/api/*` on this address. */
+    allowUnauthenticatedApi: boolean | undefined;
     surfaces: readonly SurfaceExposure[];
     env: Record<string, string | undefined>;
     configPrefix?: string;
@@ -99,6 +101,13 @@ export function exposureViolations(args: {
     if (isLoopbackBind(args.host)) return [];
     const prefix = args.configPrefix ?? 'server';
     const out: string[] = [];
+    if (args.allowUnauthenticatedApi !== true) {
+        out.push(
+            `refusing external listener on "${args.host}": /api/* has no authentication and can start agents and ` +
+                `write to their processes — bind a loopback host, or set server.allowUnauthenticatedApi: true to ` +
+                `accept that everyone who can reach this address controls Spur`,
+        );
+    }
     for (const item of args.surfaces) {
         const violation = surfaceViolation(item.surface, args.host, item, args.env, prefix);
         if (violation !== null) out.push(violation);
@@ -109,6 +118,7 @@ export function exposureViolations(args: {
 /** Throw one actionable error listing every violation; a clean configuration returns void. */
 export function assertSafeListenerExposure(args: {
     host: string;
+    allowUnauthenticatedApi: boolean | undefined;
     surfaces: readonly SurfaceExposure[];
     env: Record<string, string | undefined>;
     configPrefix?: string;

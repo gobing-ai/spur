@@ -28,6 +28,12 @@ describe('startGateway external exposure (1656 R1)', () => {
         ).toThrow(/allowUnauthenticated/);
     });
 
+    test('refuses an external bind that would forward the open /api/* without the opt-in', () => {
+        expect(() => startGateway({ port: 0, host: '0.0.0.0', deps: { ...baseDeps } })).toThrow(
+            /server\.allowUnauthenticatedApi: true/,
+        );
+    });
+
     test('binds a loopback gateway with allowUnauthenticated and an external one with a token', () => {
         const loopback = startGateway({
             port: 0,
@@ -43,6 +49,7 @@ describe('startGateway external exposure (1656 R1)', () => {
         const external = startGateway({
             port: 0,
             host: '0.0.0.0',
+            allowUnauthenticatedApi: true,
             deps: { ...baseDeps },
             mcp: { enabled: true, authEnv: 'SPUR_TEST_GATEWAY_TOKEN', env: { SPUR_TEST_GATEWAY_TOKEN: 'token' } },
         });

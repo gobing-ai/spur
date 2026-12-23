@@ -31,6 +31,13 @@ const ENTITLEMENT_LAPSE_PATTERNS: readonly RegExp[] = [
 ];
 
 /**
+ * Configured model the vendor CLI no longer accepts: every dispatch into the executor fails until
+ * the operator edits its config, so the ladder must move on. Both patterns are required, so prose
+ * that merely mentions a model selection stays unmatched.
+ */
+const INVALID_MODEL_PATTERNS: readonly RegExp[] = [/\binvalid model selection\b/i, /\bnot recognized\b/i];
+
+/**
  * Provider failure vocabulary. Status codes are matched only when presented as
  * an HTTP/status value; patterns are intentionally narrow to preserve the 0407
  * precision bias. A provider with status-only evidence keeps an empty pattern
@@ -94,6 +101,12 @@ export const FAILURE_RULES: FailureRule[] = [
         provider: 'volc',
         signal: 'resource-exhaustion',
         patterns: [...ENTITLEMENT_LAPSE_PATTERNS],
+    },
+    {
+        // Same reasoning as the lapsed plan above: the executor is unusable, not the task.
+        provider: 'antigravity',
+        signal: 'resource-exhaustion',
+        patterns: [...INVALID_MODEL_PATTERNS],
     },
     {
         provider: 'zai',
@@ -216,6 +229,9 @@ export function executorUnavailabilityEvidence(
         const text = `${result.stderr ?? ''} ${result.stdout ?? ''}`;
         if (ENTITLEMENT_LAPSE_PATTERNS.every((pattern) => pattern.test(text))) {
             return 'provider entitlement lapsed (InvalidSubscription)';
+        }
+        if (INVALID_MODEL_PATTERNS.every((pattern) => pattern.test(text))) {
+            return 'configured model not recognized by the executor';
         }
     }
     return undefined;

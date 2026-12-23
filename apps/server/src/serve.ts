@@ -70,7 +70,6 @@ import {
 } from '@gobing-ai/spur-config/loader';
 import type { BoardHostRuntime, DesktopServerStartupErrorMessage } from '@gobing-ai/spur-contracts';
 import {
-    createJobQueue,
     EvolutionProposalDao,
     EvolutionTrialDao,
     failOrphanedProcessingJobs,
@@ -172,7 +171,7 @@ const SMOKE_CRON = '600000';
  * Observation-refresh schedule (1134 R5): hourly. The job makes zero provider requests, so this
  * is a drain-and-expire cadence, not a health probe — it never spends the quota it protects.
  */
-const OBSERVATION_REFRESH_CRON = '0 17 * * *';
+const OBSERVATION_REFRESH_CRON = '0 * * * *';
 const OBSERVATION_REFRESH_JOB = 'observation-refresh';
 
 /**
@@ -1022,6 +1021,7 @@ export async function startServer(options: StartServerOptions, deps: StartServer
         // MCP/A2A surface. Refused before the app composes or Bun.serve binds any listener.
         assertSafeListenerExposure({
             host: options.host,
+            allowUnauthenticatedApi: resolvedBootConfig.allowUnauthenticatedApi,
             surfaces: [
                 {
                     surface: 'mcp',
@@ -1455,13 +1455,6 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                                     processExecutor: childExecutor,
                                     cwd: workdir,
                                     secretValues: configuredSecretValues(env),
-                                    enqueue: async (adapter, next, delayMs) => {
-                                        const queue = await createJobQueue<typeof next>(adapter);
-                                        await queue.enqueue(EXTERNAL_JOB_POLL_JOB, next, {
-                                            delay: delayMs,
-                                            maxRetries: 1,
-                                        });
-                                    },
                                     resume: async (runId) => {
                                         const child = await childExecutor.run({
                                             command: invocation.command,

@@ -1467,6 +1467,8 @@ export const serverProtocolConfigSchema = z
     .object({
         port: z.coerce.number().int().positive().optional(),
         host: z.string().optional(),
+        /** Required for a non-loopback bind: `/api/*` has no authentication. */
+        allowUnauthenticatedApi: z.boolean().optional(),
         a2a: z
             .object({
                 enabled: z.boolean().optional(),
@@ -1763,6 +1765,7 @@ export const configSchema = z.object({
         .object({
             port: z.coerce.number().int().positive().default(3000),
             host: z.string().default('localhost'),
+            allowUnauthenticatedApi: z.boolean().optional(),
             openBrowser: z.boolean().default(true),
             webDistPath: z.string().nullable().default(null),
             /**
@@ -1889,6 +1892,7 @@ export function buildConfigFromEnv(
         server: {
             port: env[SPUR_ENV_VARS.port] ?? fileServer?.port,
             host: env[SPUR_ENV_VARS.host] ?? fileServer?.host,
+            allowUnauthenticatedApi: fileServer?.allowUnauthenticatedApi,
             a2a: {
                 enabled: parseEnvBoolean(env[SPUR_ENV_VARS.a2aEnabled]) ?? fileServer?.a2a?.enabled,
                 authEnv: env[SPUR_ENV_VARS.a2aAuthEnv] ?? fileServer?.a2a?.authEnv,

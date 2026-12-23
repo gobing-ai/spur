@@ -15,6 +15,8 @@ export interface ServerBootConfig {
     };
     jobqueue: { enabled: boolean };
     scheduler: { enabled: boolean };
+    /** Operator opt-in to serve the unauthenticated `/api/*` on a non-loopback bind. */
+    allowUnauthenticatedApi?: boolean;
     /**
      * A2A listener switch (feature G9, task 1336): off unless `SPUR_A2A_ENABLED` is set, and the
      * token variable's NAME (`SPUR_A2A_AUTH_ENV`) rather than its value — the module resolves the
@@ -78,6 +80,7 @@ export function serverBootstrapConfig(
         },
         jobqueue: { enabled: !isTest },
         scheduler: { enabled: spurConfig?.bootstrap?.scheduler?.enabled ?? !isTest },
+        allowUnauthenticatedApi: appConfig.server.allowUnauthenticatedApi,
         a2a: {
             enabled: appConfig.server.a2a.enabled,
             authEnv: appConfig.server.a2a.authEnv ?? null,

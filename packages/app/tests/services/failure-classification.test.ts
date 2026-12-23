@@ -87,6 +87,26 @@ describe('1418 provider entitlement lapse', () => {
     });
 });
 
+describe('configured model rejected by the vendor CLI', () => {
+    const body = 'Error: invalid model selection: "gemini-4-helium-medium" is not recognized';
+
+    test('the rejection walks the ladder and trips the run breaker', () => {
+        expect(classifyDispatch(result(body, { exitCode: 3 }))).toBe('resource-exhaustion');
+        expect(executorUnavailabilityEvidence({ exitCode: 3, stderr: body, stdout: '' })).toBe(
+            'configured model not recognized by the executor',
+        );
+    });
+
+    test('one phrase alone, or a successful dispatch, stays unmatched', () => {
+        for (const near of ['invalid model selection in the settings form', 'command not recognized']) {
+            expect(classifyDispatch(result(near, { exitCode: 3 }))).toBeUndefined();
+            expect(executorUnavailabilityEvidence({ exitCode: 3, stderr: near, stdout: '' })).toBeUndefined();
+        }
+        expect(classifyDispatch(result(body, { exitCode: 0 }))).toBeUndefined();
+        expect(executorUnavailabilityEvidence({ exitCode: 0, stderr: body, stdout: '' })).toBeUndefined();
+    });
+});
+
 // ---------------------------------------------------------------------------
 // Tests: pattern precision + permission failures (task 0687)
 // ---------------------------------------------------------------------------

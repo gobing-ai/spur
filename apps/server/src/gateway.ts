@@ -26,6 +26,8 @@ export interface StartGatewayOptions {
     port: number;
     /** Bind address (default `localhost`). */
     host: string;
+    /** `server.allowUnauthenticatedApi`: required for a non-loopback `host`, since `/api/*` is forwarded. */
+    allowUnauthenticatedApi?: boolean;
     /** Routing/upstream seams; the CLI composes registry + start path. */
     deps: GatewayDeps;
     /**
@@ -53,6 +55,7 @@ export function startGateway(options: StartGatewayOptions): GatewayHandle {
     // token or allowUnauthenticated (K44 1450: one server.mcp credential for project + gateway).
     assertSafeListenerExposure({
         host: options.host,
+        allowUnauthenticatedApi: options.allowUnauthenticatedApi,
         surfaces: [
             {
                 surface: 'mcp',

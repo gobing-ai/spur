@@ -628,10 +628,10 @@ describe('startServer', () => {
             return { stop: () => {}, ref: () => {}, unref: () => {} };
         }) as unknown as typeof Bun.serve;
 
-        await startServer({ port: 4000, host: '0.0.0.0', openBrowser: false, keepAlive: false }, makeDeps());
+        await startServer({ port: 4000, host: '127.0.0.1', openBrowser: false, keepAlive: false }, makeDeps());
 
         if (!capturedFetch) throw new Error('capturedFetch not set');
-        const res = await capturedFetch(new Request('http://0.0.0.0:4000/api/health'));
+        const res = await capturedFetch(new Request('http://127.0.0.1:4000/api/health'));
         expect(res.status).toBe(200);
         const body = (await res.json()) as Record<string, unknown>;
         expect(body.status).toBe('ok');
@@ -656,13 +656,25 @@ describe('startServer', () => {
             ).rejects.toThrow(/refusing external listener.*server\.mcp\.authEnv/);
             expect(bound).toBe(0);
 
-            // The same configuration on a loopback bind stays accepted.
+            // With the token set and the open API accepted, the external bind goes through.
             setEnvVar('SPUR_MCP_AUTH_ENV', 'SPUR_TEST_MCP_TOKEN');
             setEnvVar('SPUR_TEST_MCP_TOKEN', 'operator-token');
             await startServer(
                 { port: 4003, host: '0.0.0.0', openBrowser: false, keepAlive: false },
-                makeDeps({ serverBootstrapConfig: (env, cfg) => serverBootstrapConfig(env, cfg) }),
+                makeDeps({
+                    serverBootstrapConfig: (env, cfg) =>
+                        serverBootstrapConfig(env, { ...cfg, server: { allowUnauthenticatedApi: true } }),
+                }),
             );
+            expect(bound).toBe(1);
+
+            // A token does not cover /api/*, so the same bind without the opt-in is refused.
+            await expect(
+                startServer(
+                    { port: 4004, host: '0.0.0.0', openBrowser: false, keepAlive: false },
+                    makeDeps({ serverBootstrapConfig: (env, cfg) => serverBootstrapConfig(env, cfg) }),
+                ),
+            ).rejects.toThrow(/server\.allowUnauthenticatedApi: true/);
             expect(bound).toBe(1);
         } finally {
             removeEnvVar('SPUR_MCP_ENABLED');
@@ -1908,6 +1920,10 @@ describe('startServer', () => {
             await expect(poll?.({ payload: { runId: stranded.id, key: 'render:job', pollIndex: 1 } })).rejects.toThrow(
                 'refused',
             );
+            // The queue retries it: still an error, never a clean completion that hides the stranded run.
+            await expect(poll?.({ payload: { runId: stranded.id, key: 'render:job', pollIndex: 1 } })).rejects.toThrow(
+                'was not resumed',
+            );
         } finally {
             execute.mockRestore();
         }
@@ -2030,7 +2046,7 @@ describe('startServer', () => {
         registerSchedulerEntries(scheduler, ctx);
         // 1134 R5: the observation-refresh entry is registered last (after configured jobs).
         expect(registered).toHaveLength(3);
-        expect(registered[2]?.cron).toBe('0 17 * * *');
+        expect(registered[2]?.cron).toBe('0 * * * *');
         await registered[0]?.action(tickCtx);
         await registered[1]?.action(tickCtx);
 
@@ -2088,7 +2104,7 @@ describe('startServer', () => {
             } as unknown as ServerContext;
             registerSchedulerEntries(scheduler, ctx);
             const refresh = registered.at(-1);
-            expect(refresh?.cron).toBe('0 17 * * *');
+            expect(refresh?.cron).toBe('0 * * * *');
 
             await refresh?.action(tickCtx);
 
@@ -2126,7 +2142,7 @@ describe('startServer', () => {
         } as unknown as ServerContext;
 
         registerSchedulerEntries(scheduler, ctx);
-        expect(registered.map((r) => r.cron)).toEqual(['300000', '600000', '0 17 * * *']);
+        expect(registered.map((r) => r.cron)).toEqual(['300000', '600000', '0 * * * *']);
     });
 
     test('registerSchedulerEntries leaves built-ins alone for an empty configured jobs list (task 0734)', () => {
@@ -2144,7 +2160,7 @@ describe('startServer', () => {
         } as unknown as ServerContext;
 
         registerSchedulerEntries(scheduler, ctx, []);
-        expect(registered.map((r) => r.cron)).toEqual(['300000', '600000', '0 17 * * *']);
+        expect(registered.map((r) => r.cron)).toEqual(['300000', '600000', '0 * * * *']);
     });
 
     test('registerSchedulerEntries registers configured jobs with exact schedules, names and payloads (task 0734)', async () => {
@@ -2182,7 +2198,7 @@ describe('startServer', () => {
         registerSchedulerEntries(scheduler, ctx, jobs);
 
         // Cron passes through verbatim; the interval form converts to milliseconds.
-        expect(registered.map((r) => r.cron)).toEqual(['300000', '600000', '30 2 * * *', '3600000', '0 17 * * *']);
+        expect(registered.map((r) => r.cron)).toEqual(['300000', '600000', '30 2 * * *', '3600000', '0 * * * *']);
 
         await registered[2]?.action(tickCtx);
         await registered[3]?.action(tickCtx);

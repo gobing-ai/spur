@@ -925,7 +925,11 @@
                 },
                 "host": {
                     "type": "string",
-                    "description": "Server bind address (env: HOST)."
+                    "description": "Server bind address (env: HOST). A non-loopback address needs allowUnauthenticatedApi."
+                },
+                "allowUnauthenticatedApi": {
+                    "type": "boolean",
+                    "description": "Accept serving /api/*, which has no authentication, on a non-loopback bind. Without it such a bind is refused."
                 },
                 "a2a": {
                     "type": "object",

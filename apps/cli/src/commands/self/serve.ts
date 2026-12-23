@@ -123,6 +123,7 @@ export function registerServeCommand(
                     const handle = launchGateway({
                         port: gatewayPort,
                         host: gatewayHost,
+                        allowUnauthenticatedApi: gatewayConfig.server.allowUnauthenticatedApi,
                         mcp: {
                             enabled: gatewayConfig.server.mcp.enabled,
                             authEnv: gatewayConfig.server.mcp.authEnv,

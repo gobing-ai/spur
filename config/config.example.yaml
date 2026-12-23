@@ -211,6 +211,8 @@ workflows:
 # The machine enables loopback MCP and leaves A2A off. Configure the
 # gateway/client protocol defaults in the global layer for all projects.
 # server:
+#   # /api/* has no authentication, so a non-loopback bind is refused unless this is true.
+#   allowUnauthenticatedApi: false
 #   gateway:
 #     port: 3000
 #   mcp:
