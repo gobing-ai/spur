@@ -4,7 +4,7 @@ name: Move the MCP tool catalog and A2A sequence into Observability
 status: done
 template: feature-impl
 created_at: 2026-12-23T06:42:54.778Z
-updated_at: "2026-12-23T07:13:34.880Z"
+updated_at: "2026-12-23T07:48:21.002Z"
 feature_id: A89
 priority: P2
 tags:
@@ -109,23 +109,23 @@ Moved corresponding helper/model tests to their new module locations; the heavy 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
-| R2 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
-| R3 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
-| R4 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
-| R5 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
-| R6 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
-| R7 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
-| R8 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
+| R1 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R2 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R3 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R4 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R5 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R6 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R7 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R8 | MET | ${spurBin:-spur} self exec check (PASS) |
 | R9 | MET | docs/design/observability-contracts.md:123 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
-| AC2 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
-| AC3 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
-| AC4 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
-| AC5 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/a2a-sequence.heavy.test.ts tests/lib/integration-helpers.test.ts tests/modules/integrations/a2a-sequence.test.tsx tests/modules/integrations/integrations-module.test.tsx tests/modules/integrations/useIntegrations.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/mcp-tab.test.tsx tests/operation-trace.heavy.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC5 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

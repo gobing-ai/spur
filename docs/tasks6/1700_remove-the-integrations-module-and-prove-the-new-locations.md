@@ -4,7 +4,7 @@ name: Remove the Integrations module and prove the new locations
 status: done
 template: feature-impl
 created_at: 2026-12-23T06:42:54.781Z
-updated_at: "2026-12-23T07:40:52.824Z"
+updated_at: "2026-12-23T07:49:05.621Z"
 feature_id: A89
 priority: P2
 tags:
@@ -101,18 +101,18 @@ Integrated browser proof verified against real served fixture. Fault proxy strip
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-icon.test.tsx tests/lib/integration-helpers.test.ts tests/modules/board-maturity-browser.heavy.test.ts tests/modules/module-kit-adoption.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-sequence.test.tsx tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/events-history.test.ts tests/modules/observability/protocol-activity.test.tsx tests/modules/protocol-surfaces-browser.heavy.test.ts tests/modules/registry.test.ts tests/modules/retired-routes.test.ts tests/modules/settings/a2a-members.test.tsx tests/operation-trace-browser.heavy.test.ts tests/operation-trace.heavy.test.ts (PASS) |
-| R2 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-icon.test.tsx tests/lib/integration-helpers.test.ts tests/modules/board-maturity-browser.heavy.test.ts tests/modules/module-kit-adoption.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-sequence.test.tsx tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/events-history.test.ts tests/modules/observability/protocol-activity.test.tsx tests/modules/protocol-surfaces-browser.heavy.test.ts tests/modules/registry.test.ts tests/modules/retired-routes.test.ts tests/modules/settings/a2a-members.test.tsx tests/operation-trace-browser.heavy.test.ts tests/operation-trace.heavy.test.ts (PASS) |
-| R3 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-icon.test.tsx tests/lib/integration-helpers.test.ts tests/modules/board-maturity-browser.heavy.test.ts tests/modules/module-kit-adoption.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-sequence.test.tsx tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/events-history.test.ts tests/modules/observability/protocol-activity.test.tsx tests/modules/protocol-surfaces-browser.heavy.test.ts tests/modules/registry.test.ts tests/modules/retired-routes.test.ts tests/modules/settings/a2a-members.test.tsx tests/operation-trace-browser.heavy.test.ts tests/operation-trace.heavy.test.ts (PASS) |
-| R4 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-icon.test.tsx tests/lib/integration-helpers.test.ts tests/modules/board-maturity-browser.heavy.test.ts tests/modules/module-kit-adoption.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-sequence.test.tsx tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/events-history.test.ts tests/modules/observability/protocol-activity.test.tsx tests/modules/protocol-surfaces-browser.heavy.test.ts tests/modules/registry.test.ts tests/modules/retired-routes.test.ts tests/modules/settings/a2a-members.test.tsx tests/operation-trace-browser.heavy.test.ts tests/operation-trace.heavy.test.ts (PASS) |
+| R1 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R2 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R3 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R4 | MET | ${spurBin:-spur} self exec check (PASS) |
 | R5 | MET | docs/design/integrations-module-retirement.md:4 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-icon.test.tsx tests/lib/integration-helpers.test.ts tests/modules/board-maturity-browser.heavy.test.ts tests/modules/module-kit-adoption.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-sequence.test.tsx tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/events-history.test.ts tests/modules/observability/protocol-activity.test.tsx tests/modules/protocol-surfaces-browser.heavy.test.ts tests/modules/registry.test.ts tests/modules/retired-routes.test.ts tests/modules/settings/a2a-members.test.tsx tests/operation-trace-browser.heavy.test.ts tests/operation-trace.heavy.test.ts (PASS) |
-| AC2 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-icon.test.tsx tests/lib/integration-helpers.test.ts tests/modules/board-maturity-browser.heavy.test.ts tests/modules/module-kit-adoption.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-sequence.test.tsx tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/events-history.test.ts tests/modules/observability/protocol-activity.test.tsx tests/modules/protocol-surfaces-browser.heavy.test.ts tests/modules/registry.test.ts tests/modules/retired-routes.test.ts tests/modules/settings/a2a-members.test.tsx tests/operation-trace-browser.heavy.test.ts tests/operation-trace.heavy.test.ts (PASS) |
-| AC3 | MET | command | bun run test-pre-check (PASS) |
-| AC4 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/components/module-icon.test.tsx tests/lib/integration-helpers.test.ts tests/modules/board-maturity-browser.heavy.test.ts tests/modules/module-kit-adoption.test.ts tests/modules/observability/a2a-sequence-model.test.ts tests/modules/observability/a2a-sequence.test.tsx tests/modules/observability/a2a-tab.test.tsx tests/modules/observability/events-history.test.ts tests/modules/observability/protocol-activity.test.tsx tests/modules/protocol-surfaces-browser.heavy.test.ts tests/modules/registry.test.ts tests/modules/retired-routes.test.ts tests/modules/settings/a2a-members.test.tsx tests/operation-trace-browser.heavy.test.ts tests/operation-trace.heavy.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

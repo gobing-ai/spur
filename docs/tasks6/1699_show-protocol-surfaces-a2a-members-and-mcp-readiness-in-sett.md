@@ -4,7 +4,7 @@ name: Show protocol surfaces, A2A members and MCP readiness in Settings
 status: done
 template: feature-impl
 created_at: 2026-12-23T06:42:54.780Z
-updated_at: "2026-12-23T07:22:37.329Z"
+updated_at: "2026-12-23T07:48:41.991Z"
 feature_id: A89
 priority: P2
 tags:
@@ -95,20 +95,20 @@ Implemented the host work item for **A89 / 1699**, covering AC1–AC4.
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/integrations/useIntegrations.test.ts tests/modules/settings/agents-view.test.ts tests/modules/settings/general-view.test.tsx tests/settings-tabs.heavy.test.ts (PASS) |
-| R2 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/integrations/useIntegrations.test.ts tests/modules/settings/agents-view.test.ts tests/modules/settings/general-view.test.tsx tests/settings-tabs.heavy.test.ts (PASS) |
-| R3 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/integrations/useIntegrations.test.ts tests/modules/settings/agents-view.test.ts tests/modules/settings/general-view.test.tsx tests/settings-tabs.heavy.test.ts (PASS) |
-| R4 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/integrations/useIntegrations.test.ts tests/modules/settings/agents-view.test.ts tests/modules/settings/general-view.test.tsx tests/settings-tabs.heavy.test.ts (PASS) |
-| R5 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/integrations/useIntegrations.test.ts tests/modules/settings/agents-view.test.ts tests/modules/settings/general-view.test.tsx tests/settings-tabs.heavy.test.ts (PASS) |
-| R6 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/integrations/useIntegrations.test.ts tests/modules/settings/agents-view.test.ts tests/modules/settings/general-view.test.tsx tests/settings-tabs.heavy.test.ts (PASS) |
+| R1 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R2 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R3 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R4 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R5 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R6 | MET | ${spurBin:-spur} self exec check (PASS) |
 | R7 | MET | docs/design/board-settings-tabview.md:199 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/integrations/useIntegrations.test.ts tests/modules/settings/agents-view.test.ts tests/modules/settings/general-view.test.tsx tests/settings-tabs.heavy.test.ts (PASS) |
-| AC2 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/integrations/useIntegrations.test.ts tests/modules/settings/agents-view.test.ts tests/modules/settings/general-view.test.tsx tests/settings-tabs.heavy.test.ts (PASS) |
-| AC3 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/integrations/useIntegrations.test.ts tests/modules/settings/agents-view.test.ts tests/modules/settings/general-view.test.tsx tests/settings-tabs.heavy.test.ts (PASS) |
-| AC4 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/integrations/useIntegrations.test.ts tests/modules/settings/agents-view.test.ts tests/modules/settings/general-view.test.tsx tests/settings-tabs.heavy.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
