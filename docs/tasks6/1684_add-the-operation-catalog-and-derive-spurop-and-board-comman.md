@@ -4,7 +4,7 @@ name: Add the operation catalog and derive SpurOp and Board commands from it
 status: done
 template: feature-impl
 created_at: 2026-12-23T00:26:23.391Z
-updated_at: "2026-12-23T01:11:41.391Z"
+updated_at: "2026-12-23T07:19:38.741Z"
 feature_id: G85
 priority: P2
 tags:
@@ -106,18 +106,18 @@ Tests: `packages/app/tests/services/operation-catalog.test.ts` (new) and `apps/s
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/operation-catalog.test.ts tests/services/planning-preflight.test.ts tests/services/spur-op.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
-| R2 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/operation-catalog.test.ts tests/services/planning-preflight.test.ts tests/services/spur-op.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
-| R3 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/operation-catalog.test.ts tests/services/planning-preflight.test.ts tests/services/spur-op.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
-| R4 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/operation-catalog.test.ts tests/services/planning-preflight.test.ts tests/services/spur-op.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/a2a/spur-op-routes.test.ts tests/operation-parity.heavy.test.ts (PASS) |
-| R5 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/operation-catalog.test.ts tests/services/planning-preflight.test.ts tests/services/spur-op.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS), cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts (PASS) |
-| R6 | MET | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/a2a/spur-op-routes.test.ts tests/operation-parity.heavy.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/operation-catalog.test.ts tests/services/planning-preflight.test.ts tests/services/spur-op.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
+| R1 | MET | packages/app/src/services/operation-catalog.ts:148, packages/app/tests/services/operation-catalog.test.ts:17 |
+| R2 | MET | packages/app/src/services/spur-op.ts:81, packages/app/tests/services/operation-catalog.test.ts:90 |
+| R3 | MET | packages/app/src/services/operation-catalog.ts:178, packages/app/tests/services/operation-catalog.test.ts:63 |
+| R4 | MET | packages/app/src/services/task-service.ts:183, packages/app/src/services/feature-service.ts:211, packages/app/tests/services/operation-catalog.test.ts:110 |
+| R5 | MET | packages/app/src/services/planning-preflight.ts:33, packages/app/src/services/task-readiness.ts:63, packages/app/src/workflow/idea-handoff.ts:581, apps/web/src/modules/observability/run-recovery.ts:237, packages/app/tests/services/operation-catalog.test.ts:123 |
+| R6 | MET | packages/app/src/services/operation-catalog.ts:298, packages/app/src/services/task-service.ts:512, packages/app/src/services/spur-op.ts:160, apps/server/src/modules/a2a/index.ts:486, apps/server/tests/operation-parity.heavy.test.ts:181, apps/server/tests/operation-parity.heavy.test.ts:202 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/operation-catalog.test.ts tests/services/planning-preflight.test.ts tests/services/spur-op.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
-| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/operation-catalog.test.ts tests/services/planning-preflight.test.ts tests/services/spur-op.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/a2a/spur-op-routes.test.ts tests/operation-parity.heavy.test.ts (PASS) |
-| AC3 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/a2a/spur-op-routes.test.ts tests/operation-parity.heavy.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/operation-catalog.test.ts tests/services/planning-preflight.test.ts tests/services/spur-op.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

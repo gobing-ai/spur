@@ -56,7 +56,8 @@ contract as `/sp:dev-idea`). If passed, ignore them with a one-line notice.
   `--from-file`; `--feature`/`--parent` as the flag table says, `--skip-design` → `design=skip`,
   `--auto` → `profile=auto` + `idea_approved=true` + `design_approved=true`).
   A host stage returns `{status: "paused", pause: {workItem: {runId, state, skill, prompt, inputs,
-  expectFiles, ownedSections}}}`. Perform that work item natively (or through a native subagent), write
+  expectFiles, ownedSections}}}`. Write `expectFiles` only after that stage's pause returns: entering a
+  stage deletes any earlier copies. Perform that work item natively (or through a native subagent), write
   its receipt (`.spur/run/<runId>/receipts/<state>.json`), and advance with `spur workflow continue <run-id> --answer-text <receipt-path> --json`;
   repeating the same receipt is refused as not-paused, so the resume is idempotent. Repeat until the
   run is terminal.

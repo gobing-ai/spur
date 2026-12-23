@@ -351,6 +351,8 @@ its real transport in an isolated project with a file database and stub agents.
   `effect` is what changed on disk, and `record` is read from the stored run or event.
 - A difference fails and names the surface and field. Two runs in fresh projects give equal rows.
 - Exit codes, HTTP statuses and message wording belong to the transport and are not compared.
+- The Board job resolves its agent from the project's `agent` config and roles, as the CLI does. The proof
+  checks that REST, A2A and GTD each prompted the configured agent once.
 
 **Open limit (R12 / 1687 R4):** no live GTD tick has yet taken a real task to `done`. The operator
 approved one on 2026-12-22, to run after 1691 and 1692 land. R4 and AC2 stay open until then.
@@ -392,3 +394,9 @@ undeclared edge and `done` without a receipt.
 
 A claim stays outside the catalog: it is one guarded
 `task.transition` hop with a lease, and it is refused when the readiness check is unavailable.
+
+Landed (task 1692): the server builds one claim service, `ServerContext.claimService()` in
+`apps/server/src/context.ts`, and both MCP modules use it. `sp_task_claim` refuses an unready task
+with `GUARD_DENIED`, where it used to succeed; the CLI already refused and now reports the same code
+in its JSON error envelope. The task stays `todo` and no claim is left. The parity proof in §6.5
+compares a ready and an unready claim over CLI and MCP.

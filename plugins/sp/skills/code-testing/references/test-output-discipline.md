@@ -26,7 +26,7 @@ set -o pipefail
 bun test tests/foo.test.ts 2>&1 | rg -i -A 5 'fail|error' | tail -30
 
 # Recommended when the exact Bun exit status must be returned.
-test_log=$(mktemp)
+test_log=$(mktemp "${TMPDIR:-/tmp}/test-log.XXXXXX")
 trap 'rm -f "$test_log"' EXIT
 test_status=0
 bun test tests/foo.test.ts >"$test_log" 2>&1 || test_status=$?

@@ -178,4 +178,4 @@ output recorded in the owning tasks.
 - **No ADR.** This restores existing ownership (rules own constraint policy) and completes a specified
   diagnostic; it sets no new cross-module boundary (constitution §6.1).
 - **Uppercase credential keys** such as `PASSWORD="…"` stay unmatched. C6 calibrates them; a fully
-  case-insensitive pattern would raise stops from 4 to 8 per 300 commits.
+  case-insensitive pattern would raise stops from 4 to 9 per 300 commits.

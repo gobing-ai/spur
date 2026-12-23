@@ -82,7 +82,7 @@ const CONFIG = `tasks:
 features:
   dir: docs/features
 agent:
-  default: writer
+  default: coder
   executors:
     - name: writer
       agent: claude
@@ -120,6 +120,7 @@ const MATRIX = `variants:
     wip:
       required: [Background, Plan]
       optional: []
+      gate: true
     testing:
       required: [Background, Plan]
       optional: []
@@ -154,6 +155,8 @@ export interface TaskSeed {
     fleet?: boolean;
     /** Status of the parent feature, default `active`. */
     feature?: string;
+    /** `false` leaves out the plan, so the task fails the `wip` check. */
+    ready?: boolean;
 }
 
 export interface SurfaceHarness {
@@ -294,7 +297,7 @@ exec "${process.execPath}" "${CLI}" workflow run task-pipeline --vars "{\\"wbs\\
         root,
         db,
         ctx,
-        seed: ({ status = 'todo', fleet = false, feature = 'active' } = {}) => {
+        seed: ({ status = 'todo', fleet = false, feature = 'active', ready = true } = {}) => {
             write(FEATURE_FILE, featureBody(feature));
             write(
                 TASK_FILE,
@@ -314,11 +317,7 @@ updated_at: "2026-12-22T00:00:00.000Z"
 ### Background
 
 Every surface runs this task.
-
-### Plan
-
-1. Write the output file.
-`,
+${ready ? '\n### Plan\n\n1. Write the output file.\n' : ''}`,
             );
             seeded = corpus();
             for (const dir of [root, ...lanes()]) rmSync(join(dir, OUTPUT_FILE), { force: true });

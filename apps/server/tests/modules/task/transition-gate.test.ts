@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GuardDeniedError } from '@gobing-ai/spur-app';
+import { TaskClaimDao } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { createServerContext } from '../../../src/context';
 import { mockRuntime } from '../../middleware/helpers';
@@ -140,6 +141,14 @@ describe('server task.transition gate (task 0966 R3)', () => {
         const { ctx, cleanup } = makeCtx({ task: GATED_TASK });
         const out = await ctx.transitionTask({ wbs: '0001', toStatus: 'testing' });
         expect(out.kind).toBe('transitioned');
+        cleanup();
+    });
+
+    test('1692 — refuses a claim when the server has no matrix to build the check from', async () => {
+        const { ctx, cleanup } = makeCtx({ task: GATED_TASK.replace('testing', 'todo'), withMatrix: false });
+        await expect(ctx.claimService().claim('0001', 'worker')).rejects.toThrow(GuardDeniedError);
+        expect((await ctx.taskService().show('0001')).frontmatter.status).toBe('todo');
+        expect(await new TaskClaimDao(await ctx.getDb()).get(ctx.cwd, '0001')).toBeUndefined();
         cleanup();
     });
 

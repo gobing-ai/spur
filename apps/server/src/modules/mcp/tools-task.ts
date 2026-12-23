@@ -4,7 +4,7 @@
  * Task 1445 R7 split: the descriptors and handlers that used to sit in `index.ts`, moved here
  * verbatim so each domain owns one file.
  */
-import { createTaskClaimService, resolveOperationContext } from '@gobing-ai/spur-app';
+import { resolveOperationContext } from '@gobing-ai/spur-app';
 import { normalizeTaskStatus, TASK_STATUSES } from '@gobing-ai/spur-domain';
 import { InvalidArgumentsError, type McpToolDescriptor } from './protocol';
 import {
@@ -203,15 +203,6 @@ export const descriptors: McpToolDescriptor[] = [
     },
 ];
 
-/**
- * 1656 R4: the project-local claim service over the server context. A partial context slice with
- * no database seam has no durable claim store to fence; the real server always provides `getDb`.
- */
-function claimsFor(ctx: Parameters<ToolHandler>[0]) {
-    if (typeof (ctx as { getDb?: unknown }).getDb !== 'function') return null;
-    return createTaskClaimService({ getDb: () => ctx.getDb(), projectPath: ctx.cwd, tasks: ctx.taskService() });
-}
-
 /** One handler per descriptor name; the module entry's dispatcher delegates here. */
 export const dispatch: Record<string, ToolHandler> = {
     sp_task_show: async (ctx, args) => ctx.taskService().show(requiredString(args, 'wbs')),
@@ -245,7 +236,9 @@ export const dispatch: Record<string, ToolHandler> = {
     sp_task_update: async (ctx, args, principal) => {
         const wbs = requiredString(args, 'wbs');
         // 1656 R4: a live claim held by another caller blocks the write; claimed writes present its token.
-        await claimsFor(ctx)?.assertWritable(
+        // A partial context with no database has no claim store to check; the real server always has one.
+        const claims = typeof (ctx as { getDb?: unknown }).getDb === 'function' ? ctx.claimService() : null;
+        await claims?.assertWritable(
             wbs,
             optionalString(args, 'attemptToken'),
             principal?.callerId === 'anonymous' ? undefined : principal?.callerId,
