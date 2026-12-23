@@ -12,12 +12,14 @@ tags: [contract, rules, security, plugin]
 
 ## 1. Issue and scope
 
-**Status:** implemented (feature C5; the Spur-side change-set rule, preset and gather blocks in §3.1–3.5 shipped by task 1693; uppercase and mixed-case credential keys added by C6, task 1696; engine reporting §3.6–3.7 is tracked separately by tasks 1694–1695).
+**Status:** implemented in Spur (feature C5; the change-set rule, preset and gather blocks in §3.1–3.5 shipped by task 1693; uppercase and mixed-case credential keys added by C6, task 1696). Engine reporting §3.6 is implemented in the ts-libs source by task 1694 but not yet released (`@gobing-ai/ts-rule-engine` remains 0.9.7); Spur adoption §3.7 is pending task 1695.
 
-- `/sp:dev-gitmsg` detects secrets with a `SECRET_RE` shell pattern, and `/sp:dev-changelog` copies it
-  by hand. Secret policy therefore lives outside the rule engine that owns it elsewhere.
-- `scanFiles` in `@gobing-ai/ts-rule-engine` 0.9.7 drops files over 2,000,000 bytes without any
-  report, so a secrets rule can pass content it never read.
+- Before task 1693, `/sp:dev-gitmsg` detected secrets with a `SECRET_RE` shell pattern, and
+  `/sp:dev-changelog` copied it by hand. Secret policy lived outside the rule engine that owns it
+  elsewhere.
+- `scanFiles` in the released `@gobing-ai/ts-rule-engine` 0.9.7 drops files over 2,000,000 bytes
+  without any report, so a secrets rule can pass content it never read (§3.6 fixes this in the
+  ts-libs source; it reaches Spur with the release and §3.7).
 
 Out of scope: redaction code (`scrubSecrets` and similar), `spur builder pr-check` hygiene patterns,
 and new public verbs or flags.
@@ -31,7 +33,8 @@ and new public verbs or flags.
 - `spur rule run` creates `.spur/spur.db` in its working directory, so it must run inside the private
   temporary directory, never in the repository.
 - The memory bound behind the 2 MB cap is deliberate (ts-libs task 0060 R15). The same requirement
-  asked for a diagnostic, which did not ship.
+  asked for a diagnostic, which did not ship in 0.9.7 (implemented in the ts-libs source by task
+  1694, §3.6, awaiting release).
 
 ## 3. Solution
 
@@ -112,10 +115,14 @@ Matched text, the report JSON and the engine's stderr are never printed.
 ### 3.5 Changelog
 
 The range is written once to a private file as `<hash><TAB><subject>`; its subjects, in the same
-order, form the single scanned file. The same size limits apply. Line numbers map findings back to
-commits. The `SECRET_RE` copy step and its guard are removed.
+order, are written to `subjects/part-*` (§3.2), rotated on record boundaries with a starts map so
+findings map back to commits. The same size limits apply. The `SECRET_RE` copy step and its guard
+are removed.
 
 ### 3.6 Engine (ts-libs `packages/rule-engine`)
+
+Implemented in the ts-libs source by task 1694; awaiting the operator's package release. It is not
+in released 0.9.7, so Spur does not yet run this behavior.
 
 `scanFiles` is internal and has seven call sites in six evaluators. It returns both lists:
 

@@ -2,10 +2,10 @@
 doc: 04_DESIGN
 owns: SURFACE — index of non-UI CLI, API, config, schema and boundary contracts
 authority: derived
-version: 1.121.0
+version: 1.122.0
 derived_from: [03_ARCHITECTURE, codebase]
 owner: Robin Min
-updated_at: 2026-12-22
+updated_at: 2026-12-23
 read_before: changing a command, flag, env var, or schema
 edit_rules: 99 §6.5
 sync: [T3, T9]
@@ -126,7 +126,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Observability Board Module Refactor: Summary Tab, 4h Default, Truthful Jobs Table, and Schedule Tracing | [observability-module-refactor.md](design/observability-module-refactor.md) |
 | MCP, A2A and workflow operational execution observability (J95, implemented by 1666–1668) | [operational-execution-observability.md](design/operational-execution-observability.md) |
 | Harness surface governance | [harness-surface-governance.md](design/harness-surface-governance.md) |
-| Change-set secret scan — rule preset behind `/sp:dev-gitmsg` and `/sp:dev-changelog`, fail-closed oversized files (C5; proposed) | [change-set-secret-scan.md](design/change-set-secret-scan.md) |
+| Change-set secret scan — rule preset behind `/sp:dev-gitmsg` and `/sp:dev-changelog`, fail-closed oversized-file reporting (C5/C6; implemented in Spur; engine §3.6 awaiting release, Spur adoption §3.7 pending 1695) | [change-set-secret-scan.md](design/change-set-secret-scan.md) |
 | Stack-neutral SDLC actions — `builder.actions`, `spur self exec`, script-structure layers (A92; implemented) | [sdlc-actions.md](design/sdlc-actions.md) |
 | Features Board layout design | [features-board-layout-refactor.md](design/features-board-layout-refactor.md) |
 | Universal config loading | [universal-config-loading.md](design/universal-config-loading.md) |
