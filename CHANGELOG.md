@@ -8,6 +8,91 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+## [0.4.78] - 2026-12-23
+
+### Added
+- adopt oversized-file reporting and close C5/C6 (f4e4c94087)
+  <!-- src: config/rules/structure/protected-files.yaml:45, packages/app/tests/services/rule-service.test.ts:181 · confidence: HIGH -->
+- report secrets under any-case credential keys (063d5363da)
+  <!-- src: config/rules/security/change-set-secrets.yaml:30 · confidence: HIGH -->
+- adopt change-set secret screens for gitmsg and changelog (5bf45ffc5c)
+  <!-- src: config/rules/change-set-secrets.yaml:8, plugins/sp/skills/spur-dev/references/dev-operations.md:717 · confidence: HIGH -->
+- retire integrations into existing modules (9d63c9fea2)
+  <!-- src: apps/web/src/router.tsx:23 · confidence: HIGH -->
+- show protocol surfaces and agent readiness (b871049552)
+  <!-- src: apps/web/src/modules/settings/McpReadiness.tsx:19, apps/web/src/modules/settings/A2aMembers.tsx:146 · confidence: HIGH -->
+- consolidate MCP and A2A activity (8e58e3f57a)
+  <!-- src: apps/web/src/modules/observability/McpActivity.tsx:21, apps/web/src/modules/observability/ProtocolSections.tsx:11 · confidence: HIGH -->
+- add MCP client setup dialog (79f6f2def0)
+  <!-- src: packages/app/src/services/mcp-client-config.ts:154 · confidence: HIGH -->
+- route feature transition and sync through one guarded handler (17c377a175)
+  <!-- src: apps/cli/src/commands/feature/shared.ts:74, packages/app/src/index.ts:225 · confidence: HIGH -->
+- add operation trace tree and responsive operations list (3db45fbb7c)
+  <!-- src: apps/web/src/modules/observability/OperationTree.tsx:88, apps/web/src/lib/use-media-query.ts:7 · confidence: HIGH -->
+- unify operation surfaces and claim refusals across transports (283e039fb5)
+  <!-- src: packages/app/src/services/operation-catalog.ts:26 · confidence: HIGH -->
+- operation catalog, identity, transition handler, read model, trace tree and operations list (G85/E722 batch) (4da785af18)
+  <!-- src: packages/app/src/services/operation-catalog.ts:17 · confidence: HIGH -->
+- resolve a feature-verification run's related feature (3a41b237e1)
+  <!-- src: packages/app/src/workflow/feature-verification-run.ts:231 · confidence: HIGH -->
+- stack volume cards by name with a success-rate axis (c807e3afa2)
+  <!-- src: apps/web/src/modules/observability/volume-chart.tsx:63 · confidence: HIGH -->
+- let the Board switch a configured scheduler job on and off (94bf770913)
+  <!-- src: packages/config/src/scheduler-job-update.ts:18 · confidence: HIGH -->
+
+### Fixed
+- share the Board build lock across test launchers (35bc4fd466)
+  <!-- src: apps/web/tests/test-helpers/board-build.ts:59 · confidence: HIGH -->
+- distinguish named tests from command evidence in review cert (609d8a3694)
+  <!-- src: config/workflows/task-pipeline.yaml:740, packages/app/tests/workflow/task-pipeline-proof-chain.test.ts:1051 · confidence: HIGH -->
+- preserve absent member cause and drop generic stderr (e17eeafdba)
+  <!-- src: packages/app/src/services/operation-trace-service.ts:453, packages/app/src/services/operation-trace-service.ts:484 · confidence: HIGH -->
+- enforce the claim guard and project agent config on the server (4073b1ba9b)
+  <!-- src: apps/server/src/context.ts:664 · confidence: HIGH -->
+- honor TMPDIR in gitmsg capture and clarify stage outputs (dc27f498f4)
+  <!-- src: plugins/sp/skills/spur-dev/references/dev-operations.md:793, plugins/sp/skills/code-testing/references/test-output-discipline.md:29 · confidence: HIGH -->
+- warn without blocking on malformed SPUR_OPERATION during task update (da5e504554)
+  <!-- src: apps/cli/src/commands/task/update.ts:368 · confidence: HIGH -->
+- retry the quality-gate recheck when a canonical test run is occupied (880fa6b9ae)
+  <!-- src: packages/app/src/services/quality-gate.ts:1698 · confidence: HIGH -->
+- route trace inbox reads through InboxService (753bda7633)
+  <!-- src: packages/app/src/services/inbox-service.ts:622 · confidence: HIGH -->
+
+### Changed
+- upgrade project dependencies (4f5a3b8d1d)
+  <!-- src: package.json:38 · confidence: HIGH -->
+- point the session memo at feature G85 (2312548a10)
+- integrate C5 and C6 change-set secret screening (26f61c2ce1)
+- close G85 operation core feature as done (68ac142066)
+- close G85 operation core and record task evidence (a000dcf11a)
+- dev-run --all 1693,1694,1695,1696 close-out writes (9fbca6fa23)
+- record task 1694 oversized-file reporting (ee0eaaf222)
+- close E722 and G86 feature records as done (5da8ea5855)
+- close verified Integrations retirement feature A89 (9eb654231a)
+- integrate latest G86 fixes into A89 delivery (4c31f26260)
+- record pipeline verification evidence for tasks 1687 and 1689–1692 (62568621d2)
+- reconcile retired integration source and test anchors (9f5bc2b8c1)
+- record full A89 task verification evidence (43056ecf95)
+- integrate current main into A89 delivery (5c9586aa3c)
+- condense task 1684–1686 verification evidence (3210a6d4e5)
+- cover malformed SPUR_OPERATION in feature update (adf22b1e92)
+  <!-- src: apps/cli/tests/commands/feature/update.test.ts:352 · confidence: HIGH -->
+- cover the useMediaQuery hook (854c5a46bf)
+  <!-- src: apps/web/tests/lib/use-media-query.test.ts:16 · confidence: HIGH -->
+- plan the Integrations module retirement (A89) (f4c7ea4a15)
+- cover useMediaQuery (568e1cd853)
+  <!-- src: apps/web/tests/lib/use-media-query.test.ts:16 · confidence: HIGH -->
+- plan the Integrations module retirement (d4d103961e)
+- plan the change-set secret rule and any-case credential keys (90dbc8538a)
+- propose the change-set secret scan design (67cddc4f89)
+- skip hidden directories when discovering skill dirs (28d9e08c53)
+  <!-- src: plugins/sp/tests/skill-structure.test.ts:52 · confidence: HIGH -->
+- refine G86 transition tasks after G85 landed (6f908a0cd4)
+- cover operation identity and detached launch (2eac28208b)
+  <!-- src: apps/server/tests/context-launch-workflow.test.ts:58, packages/app/tests/services/workflow-run-ops.test.ts:185 · confidence: HIGH -->
+- refine the operation tasks and plan the G86 core migration (913856dcc3)
+- plan the operation catalog and Trace execution paths (946d988788)
+
 ## [0.4.77] - 2026-12-22
 
 ### Added
