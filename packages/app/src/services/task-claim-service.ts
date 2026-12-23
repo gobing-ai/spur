@@ -32,6 +32,14 @@ export class TaskClaimError extends Error {
     }
 }
 
+/**
+ * One shared transport mapping for a claim refusal (G85 1686): `already-claimed` is CONFLICT,
+ * every other claim code is GUARD_DENIED — CLI exit, HTTP 409 and MCP error all read this.
+ */
+export function claimErrorApiCode(error: TaskClaimError): 'CONFLICT' | 'GUARD_DENIED' {
+    return error.code === 'already-claimed' ? 'CONFLICT' : 'GUARD_DENIED';
+}
+
 /** The claimed lease handed to the winning caller. */
 export interface TaskClaimLease {
     wbs: string;

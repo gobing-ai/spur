@@ -72,6 +72,8 @@ export class WorkflowEngineFactory {
             definitionSource?: RunDefinitionSource;
             /** Stamp `dryRun: true` into metadata_json at run creation so probes are recognizable immediately. */
             dryRun?: boolean;
+            /** The operation call context (G85 1685) stamped as `$.operation` on the run row. */
+            operation?: Record<string, unknown>;
             /** Persist resume-boundary evidence after ownership CAS and before the engine driver. */
             onResumeClaim?: (claim: WorkflowRunRecord) => Promise<void>;
             /** Atomically require the host receipt's observed owner epoch before the native CAS. */
@@ -214,6 +216,7 @@ export class WorkflowEngineFactory {
                 workflowVersion: workflowVersionLiteral(opts.extensions.workflow),
                 ...(opts.definitionSource !== undefined ? { source: opts.definitionSource } : {}),
                 ...(opts.dryRun === true ? { dryRun: true } : {}),
+                ...(opts.operation !== undefined ? { operation: opts.operation } : {}),
             });
         }
         if (opts.onResumeClaim !== undefined) {

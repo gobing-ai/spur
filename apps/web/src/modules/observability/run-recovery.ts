@@ -230,7 +230,8 @@ export function buildRecovery(input: RecoveryInput): RecoveryView {
 
 /**
  * Existing task retry command.
- * Same text as `TASK_ACTION_COMMANDS.run` in `packages/app/src/services/task-service.ts`.
+ * Same text as the `task.run` row in `packages/app/src/services/operation-catalog.ts`; the
+ * operation-parity check compares the two.
  * The web bundle does not import the app package (ADR-021).
  */
 export function taskRetryCommand(wbs: string): string | null {

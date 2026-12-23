@@ -9,6 +9,7 @@ import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
 import { fmtInt, fmtMs } from '../history/charts';
 import CoverageInfo, { PartialSourceLines, RecordedSince, usePartialSources } from './CoverageInfo';
 import { timeRangeSince } from './ObservabilityFilters';
+import { OperationsList } from './OperationsList';
 import type { ObservabilityTabProps } from './tabs';
 import { capStackedSeries, successRate, VolumeCard, type VolumeSeries } from './volume-chart';
 
@@ -163,6 +164,7 @@ export default function A2aTab(props: ObservabilityTabProps) {
 
     return (
         <div className="flex flex-col gap-6" data-testid="observability-a2a-tab" data-a2a-tab>
+            <OperationsList timeRange={timeRange} onNavigate={props.onNavigate} />
             <div className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <div>

@@ -339,6 +339,45 @@ export {
     MemberSession,
     selectsPersistentStdinDispatch,
 } from './services/member-session';
+export {
+    type AgentWorkOperationRow,
+    checkOperationSurface,
+    type DirectOperationRow,
+    findOperation,
+    OPERATION_CATALOG,
+    OPERATION_ID_PATTERNS,
+    type OperationEffect,
+    type OperationHandler,
+    type OperationKind,
+    type OperationRefusal,
+    type OperationRefusalCode,
+    type OperationRow,
+    type OperationSurface,
+    operationIsInternal,
+    renderOperationCommand,
+} from './services/operation-catalog';
+export {
+    OPERATION_ORIGINS,
+    type OperationContext,
+    OperationContextSchema,
+    type OperationOrigin,
+    parseOperationContext,
+    resolveOperationContext,
+} from './services/operation-context';
+export {
+    boundAndRedactCause,
+    mapTurn,
+    type OperationListFilter,
+    type OperationListResult,
+    type OperationTraceDeps,
+    type OperationTraceNode,
+    type OperationTraceResult,
+    OperationTraceService,
+    type OperationTurn,
+    type OperationView,
+    type OperationWork,
+    type TraceStep,
+} from './services/operation-trace-service';
 export { spawnDetachedWorker, superviseParallel } from './services/parallel-supervisor';
 export { ensurePipelineRunLink } from './services/pipeline-run-link';
 export { PlanningDocumentError, PlanningDocumentService } from './services/planning-document-service';
@@ -438,11 +477,16 @@ export { collectSelfStatus, type SelfStatusSection } from './services/self-statu
 export { type SlashCommandItem, SlashCommandsService } from './services/slash-commands-service';
 export {
     acceptsRow,
+    evaluateSpurOpDone,
     findSpurOpRow,
+    parseStoredSpurOp,
+    renderSpurOp,
     SPUR_OP_MEDIA_TYPE,
+    SPUR_OP_REGISTRY,
     SPUR_OP_SCHEMA_ID,
     type SpurOp,
     type SpurOpDoneDeps,
+    validateAcceptGlobs,
     validateSpurOp,
     workForRow,
 } from './services/spur-op';
@@ -477,6 +521,7 @@ export { buildSystemEventEnvelope, SYSTEM_EVENT_CATALOG, systemEventProjectConte
 export type { SectionMatrix } from './services/task-check';
 export { TaskCheckService } from './services/task-check';
 export {
+    claimErrorApiCode,
     createTaskClaimService,
     TaskClaimError,
     type TaskClaimErrorCode,
@@ -514,12 +559,19 @@ export {
     DuplicateFollowUpError,
     ParentFeatureStatusError,
     SectionMutationError,
+    TASK_ACTION_NAMES,
     TaskCandidateInvalidError,
     TaskService,
+    taskActionCommand,
     WbsCollisionError,
 } from './services/task-service';
 export type { GuardedTransitionInput, GuardedTransitionResult, TransitionCheckGate } from './services/task-transition';
 export { canonicalStatusOrRaw, transitionTaskGuarded } from './services/task-transition';
+export {
+    type TaskTransitionOperationDeps,
+    type TaskTransitionOperationInput,
+    transitionTaskOperation,
+} from './services/task-transition-op';
 export { aggregateBatchVerdicts, deriveVerdict, finalizeVerdictRows } from './services/task-verdict';
 export type { ToolUseEvent } from './services/token-ledger-service';
 export { TokenLedgerService } from './services/token-ledger-service';

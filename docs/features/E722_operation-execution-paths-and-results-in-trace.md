@@ -2,11 +2,11 @@
 schema_version: 1
 id: "E722"
 name: "Operation execution paths and results in Trace"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-23T00:18:11.327Z"
-updated_at: "2026-12-23T00:30:11.800Z"
+updated_at: "2026-12-23T01:58:34.139Z"
 ---
 
 # E722: Operation execution paths and results in Trace
@@ -108,7 +108,7 @@ Feature: Operation execution paths and results in Trace
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 1689 | Show the operation execution tree in Trace | todo |
-| 1688 | Add the operation read model and keep the fleet failure cause | todo |
+| 1688 | Add the operation read model and keep the fleet failure cause | testing |
 | 1690 | Add the Operations list and link messages with traces | todo |
 <!-- END AUTO-GENERATED -->
 
@@ -118,3 +118,6 @@ Feature: Operation execution paths and results in Trace
 - Reuse `RunDetailBody`, `AgentTraceService` and the existing `agent-trace` route. The parent action result already holds the message id, member and outcome.
 
 ## History
+
+- 2026-12-23T01:58:34.139Z backlog → active (system)
+

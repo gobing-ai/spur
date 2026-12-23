@@ -73,6 +73,8 @@ export const inboxRequestSchema = z.object({
     remoteTaskId: z.string().nullable().optional(),
     remoteContextId: z.string().nullable().optional(),
     remoteBranch: z.string().nullable().optional(),
+    /** E722 1690: the operation this message carries (name + target only, never its payload). */
+    op: z.object({ name: z.string(), target: z.string() }).optional(),
 });
 
 /** Input schema for listing one inbox address's messages. */

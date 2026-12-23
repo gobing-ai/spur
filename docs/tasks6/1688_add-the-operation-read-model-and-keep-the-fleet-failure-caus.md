@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Add the operation read model and keep the fleet failure cause
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-23T00:31:53.439Z
-updated_at: "2026-12-23T00:48:09.687Z"
+updated_at: "2026-12-23T01:58:34.550Z"
 feature_id: E722
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 6
 
 dependencies: ["1685", "1686"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1688. Add the operation read model and keep the fleet failure cause
@@ -37,20 +39,20 @@ Depends on G85 tasks 1685 and 1686: both pilots must pass before this starts.
 
 ### Requirements
 
-- [ ] R1. One service in `packages/app` returns the fields in `docs/design/operation-trace.md` §2 for one run's lineage and for a bounded list of operations in a time window.
-- [ ] R2. Turn and Work are separate. Work uses `evaluateSpurOpDone` for `task.*` and `feature.*`, and the parent stage result for `stage.run`, with the unmet condition as detail. A failed evaluation is `not-recorded`, not `not-done`.
-- [ ] R3. A failed step returns a `cause` of at most 2,000 characters with secrets redacted. The generic "Fleet work-item contract failed" text is never returned as the cause. Stored results and exit handling do not change.
-- [ ] R4. The cause is read from the failed action of the member run, or of the step itself when it has no member run; then from the member's run record; then reported as absent.
-- [ ] R5. Host, subprocess and fleet operations return the same shape. A host operation has no message ID.
-- [ ] R6. Missing facts are returned as absent or `not-recorded`, never as success. A run without an operation identity gets no invented ID.
-- [ ] R7. `GET /api/observability/agent-trace/:runId` returns the new fields. `GET /api/observability/a2a` returns at most 100 operations and a truncated flag only when `operations=1`; without it the response is unchanged.
-- [ ] R8. Reads write nothing, contact no remote peer and return no prompt, message body or answer.
+- [x] R1. One service in `packages/app` returns the fields in `docs/design/operation-trace.md` §2 for one run's lineage and for a bounded list of operations in a time window.
+- [x] R2. Turn and Work are separate. Work uses `evaluateSpurOpDone` for `task.*` and `feature.*`, and the parent stage result for `stage.run`, with the unmet condition as detail. A failed evaluation is `not-recorded`, not `not-done`.
+- [x] R3. A failed step returns a `cause` of at most 2,000 characters with secrets redacted. The generic "Fleet work-item contract failed" text is never returned as the cause. Stored results and exit handling do not change.
+- [x] R4. The cause is read from the failed action of the member run, or of the step itself when it has no member run; then from the member's run record; then reported as absent.
+- [x] R5. Host, subprocess and fleet operations return the same shape. A host operation has no message ID.
+- [x] R6. Missing facts are returned as absent or `not-recorded`, never as success. A run without an operation identity gets no invented ID.
+- [x] R7. `GET /api/observability/agent-trace/:runId` returns the new fields. `GET /api/observability/a2a` returns at most 100 operations and a truncated flag only when `operations=1`; without it the response is unchanged.
+- [x] R8. Reads write nothing, contact no remote peer and return no prompt, message body or answer.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — A failed operation names its cause (req: R3)
-- [ ] AC2 — Missing evidence is shown as missing (req: R6)
-- [ ] AC3 — Reading an operation changes nothing (req: R8)
+- [x] AC1 — A failed operation names its cause (req: R3)
+- [x] AC2 — Missing evidence is shown as missing (req: R6)
+- [x] AC3 — Reading an operation changes nothing (req: R8)
 
 ### Q&A
 
@@ -89,18 +91,61 @@ Contract: `docs/design/operation-trace.md` §2–§5.
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | Change |
+| --- | --- |
+| `packages/app/src/services/operation-trace-service.ts` | New read model: `OperationTraceService.trace(runId)` (extends `AgentTraceService` with per-run `steps` from `action_runs` — `agent.run` or failed — plus operation lineage joined by `$.operation.operationId`/`parentOperationId`) and `.list({since,until,limit})` (runs with an operation identity + inbox rows with an `op`, one row per `operationId`, newest first, `limit+1` truncation). `mapTurn`, `boundAndRedactCause` exported. No writes, no remote calls. |
+| `packages/app/src/services/spur-op.ts` | `evaluateSpurOpDone`'s catch branch marks `unreadable: true`; A2A ignores the field. |
+| `packages/contracts/src/observability.ts` | `operationViewSchema`, `traceStepSchema`, `agentTraceResponseSchema`, `operationListSchema`, and optional `operations` on the A2A summary. |
+| `apps/server/src/modules/observability/index.ts` | `GET /api/observability/agent-trace/:runId` now returns the operation-extended trace; `GET /api/observability/a2a` rejects any `operations` value other than `1` with 400 and adds `{operations:{rows,truncated}}` only when it is `1`. |
+| `apps/server/src/modules/a2a/index.ts` | `buildOpDoneDeps` exported for the read model. |
+| `packages/app/src/index.ts` | Exports `OperationTraceService` and its types/helpers. |
+| `docs/design/operation-trace.md` | Landing status recorded. |
+
+Cause rule: failed action `stderrTail`/`error` (the generic "Fleet work-item contract failed" text is never returned), then the run record's `stderr|` lines, else null — redacted and bounded to 2,000 chars keeping both ends.
+
+Tests: `packages/app/tests/services/operation-trace-service.test.ts` (helpers), `apps/server/tests/operation-trace.heavy.test.ts` (API/read-model cases; registered in the heavy lane; placed in the server workspace because the web workspace cannot import the server app — the Board §7 Chromium proof lands with 1690).
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
+| R2 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
+| R3 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
+| R4 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
+| R5 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
+| R6 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
+| R7 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
+| R8 | MET | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
+| AC2 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
+| AC3 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/task/update.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/observability/index.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/operation-trace.heavy.test.ts tests/serve.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 - Feature: E722
 
 ### History
+
+- 2026-12-23T01:54:13.004Z todo → wip (system)
+- 2026-12-23T01:58:33.519Z wip → testing (system)
+- 2026-12-23T01:58:34.546Z testing → done (system)
+

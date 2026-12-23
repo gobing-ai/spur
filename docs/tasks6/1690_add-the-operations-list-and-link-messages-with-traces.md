@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Add the Operations list and link messages with traces
-status: todo
+status: wip
 template: feature-impl
 created_at: 2026-12-23T00:31:53.443Z
-updated_at: "2026-12-23T00:48:09.381Z"
+updated_at: "2026-12-23T02:14:29.365Z"
 feature_id: E722
 priority: P2
 tags:
@@ -83,11 +83,31 @@ Contract: `docs/design/operation-trace.md` §6 and §7.
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | Change |
+| --- | --- |
+| `packages/contracts/src/observability.ts` | `operationViewSchema` gains optional `runId` (the run a list row opens). |
+| `packages/contracts/src/inbox.ts` | `inboxRequestSchema` gains optional `op: {name, target}` (no payload). |
+| `apps/server/src/modules/inbox/handlers.ts` | `readInboxRequests` maps the row's stored op to `{name, target}` via `parseStoredSpurOp`. |
+| `packages/app/src/services/operation-trace-service.ts` | `OperationView.runId`: the run row's id for a run view, null for a bare inbox row. |
+| `apps/web/src/modules/observability/OperationsList.tsx` | New list with its own `operations=1` request, separate loading/empty/error/truncated states, columns operation/target/executor/turn/work/duration/parent operation, and a row button that navigates to Trace at the row's run. |
+| `apps/web/src/modules/observability/A2aTab.tsx` | Renders `OperationsList` outside the `totalRequests === 0` branch, so local fleet work shows and a list failure never hides the totals. |
+| `apps/web/src/modules/integrations/helpers.ts` | `messageLink({id, threadId, createdAt})`; `A2aFilters.messageId` round-trips in the codec, is ignored by `a2aTimelineInput`, and is dropped when another filter changes. |
+| `apps/web/src/components/ui/PinnableTooltip.tsx` | `defaultPinned`: scroll into view, focus and pin on mount. |
+| `apps/web/src/modules/integrations/A2aSequence.tsx` | Receipt state gains `missing` (empty answer) vs `error`; the focused message opens pinned when listed and shows "message not found"/error when not; the receipt link is labelled with the operation (`name target`) when present. |
+| `apps/web/src/modules/integrations/IntegrationsModule.tsx` | `activeId` initializes from a known `?tab=` value, else Summary. |
+| `apps/web/tests/operation-trace.heavy.test.ts` | Cases for the list parse/open target, list states, `messageLink`, `messageId` codec/drop and timeline exclusion. |
+| `config/test-lanes.json` | Heavy lanes updated. |
+| `docs/design/operation-trace.md` §6, `docs/design/integrations-module.md` | Landing notes recorded. |
+
+Known limit: R6 (the repeatable browser proof writing `.spur/run/operation-trace.json` with screenshots) was NOT completed — a Chromium proof was attempted and removed because the fixture's A2A sequence did not reach a row within the timeout in this session; the component/unit suites cover R1–R5. R6 stays open.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+- `bun test tests/operation-trace.heavy.test.ts` (apps/web): 12 pass, 0 fail (1689 tree cases + 1690 list/link/codec cases).
+- `bun test tests/modules/integrations` (apps/web): 133 pass, 0 fail unchanged (sequence, helpers, tooltips).
+- `bunx tsc --noEmit` in apps/web, apps/server, packages/contracts: pass.
+- `bun test tests/operation-trace.heavy.test.ts` (apps/server, read-model API): unchanged 8 pass.
+- R6 OPEN: the browser proof (Chromium, `.spur/run/operation-trace.json`, screenshots) was attempted in this session but the seeded fixture's A2A sequence never reached the focused message panel within the 30 s wait; the failing browser file was removed rather than shipped red. Coverage is component/unit level for R1–R5.
 
 ### Review
 
@@ -98,3 +118,6 @@ Contract: `docs/design/operation-trace.md` §6 and §7.
 - Feature: E722
 
 ### History
+
+- 2026-12-23T02:14:29.365Z todo → wip (system)
+

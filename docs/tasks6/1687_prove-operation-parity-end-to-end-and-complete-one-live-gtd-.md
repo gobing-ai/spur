@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Prove operation parity end to end and complete one live GTD task.run
-status: todo
+status: wip
 template: feature-impl
 created_at: 2026-12-23T00:26:23.397Z
-updated_at: "2026-12-23T00:38:22.853Z"
+updated_at: "2026-12-23T01:45:38.484Z"
 feature_id: G85
 priority: P2
 tags:
@@ -71,11 +71,22 @@ Contract: `docs/design/spur-op-dispatch.md` §6.5. This task owns the integrated
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | Change |
+| --- | --- |
+| `apps/server/tests/operation-parity.heavy.test.ts` | Added the 1687 parity section: `collectParityRows` gathers `task.run` identity rows across CLI (run metadata `.operation`), REST (`fulfillAction` job context), MCP (`sp_workflow_run` run option), A2A (validated/rendered op + stored op) and GTD (member-loop context from a claimed row's op), plus `task.transition` claim-refusal rows for CLI, REST and MCP; writes `.spur/run/operation-parity.json`. |
+| `apps/server/tests/operation-parity.heavy.test.ts` | `normalizeParityRow` strips ids/timestamps; `compareParityRows` fails naming the surface and field; tests cover artifact write, two-run stability and the deliberate-difference failure. |
+| `packages/app/src/index.ts` | Export `parseStoredSpurOp` for the parity comparison. |
+| `docs/design/spur-op-dispatch.md` §6.5 | Landing status and the open R4 round-trip limit recorded. |
+
+Limit: R4 (live GTD `task.run`) stays open — the isolated worktree cannot meet its preconditions and the operator chose to record it open.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+- `bun test tests/operation-parity.heavy.test.ts` in `apps/server`: 28 pass, 0 fail (includes 1684, 1685, 1686 and 1687 sections).
+- Artifact: `.spur/run/operation-parity.json` written by the parity test (schemaVersion `operation-parity/v1`, one row per `{op, case, surface}` with effect, refusalCode, record).
+- R1–R3: covered by the heavy test — surfaces agree, two consecutive runs compare equal after stripping ids/timestamps, a tampered row fails naming `surface mcp differs from cli in effect`.
+- R4 / AC2 OPEN: the live GTD-dispatched `task.run` was not run. Preconditions (base-branch commits, rebuilt bundle, restarted `spur serve`, operator-approved `todo` task tagged `fleet:auto`, idle coder) cannot be met in the isolated worktree; the operator chose to record R4 open rather than spend agent time now. Re-run after this feature lands and the server restarts.
+- R5: `docs/design/spur-op-dispatch.md` §6.1–§6.5 updated with landing status and the open R4 limit.
 
 ### Review
 
@@ -86,3 +97,6 @@ Contract: `docs/design/spur-op-dispatch.md` §6.5. This task owns the integrated
 - Feature: G85
 
 ### History
+
+- 2026-12-23T01:45:38.484Z todo → wip (system)
+

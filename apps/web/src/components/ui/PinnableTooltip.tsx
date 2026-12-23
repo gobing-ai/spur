@@ -46,6 +46,8 @@ export interface PinnableTooltipProps {
     triggerClassName?: string;
     /** Extra data attributes for the trigger, e.g. the caller's row identity. */
     triggerTestId?: string;
+    /** 1690: open pinned (scrolled into view and focused) on mount, for message deep links. */
+    defaultPinned?: boolean;
 }
 
 /**
@@ -64,6 +66,7 @@ export function PinnableTooltip({
     testId,
     triggerClassName,
     triggerTestId,
+    defaultPinned = false,
 }: PinnableTooltipProps) {
     const [hovering, setHovering] = useState(false);
     const [pinned, setPinned] = useState(false);
@@ -115,6 +118,15 @@ export function PinnableTooltip({
             y: rect.bottom + 6,
         });
     }, [clearHoverLeaveTimer, minWidth, release]);
+
+    // 1690: a message deep link lands with its details open — scroll the trigger into view, focus
+    // it and pin, once on mount (the prop is static for a link-opened message).
+    useEffect(() => {
+        if (!defaultPinned) return;
+        triggerRef.current?.scrollIntoView?.({ block: 'center' });
+        triggerRef.current?.focus();
+        pin();
+    }, [defaultPinned, pin]);
 
     const togglePin = useCallback(() => {
         if (pinned) {

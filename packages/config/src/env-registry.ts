@@ -368,6 +368,13 @@ export const SPUR_ENV_REGISTRY: readonly SpurEnvEntry[] = [
         secret: false,
     },
     {
+        key: 'operation',
+        name: 'SPUR_OPERATION',
+        category: 'internal',
+        purpose: 'Operation call context handed to a dispatched child (JSON)',
+        secret: false,
+    },
+    {
         key: 'asyncWorker',
         name: 'SPUR_ASYNC_WORKER',
         category: 'internal',

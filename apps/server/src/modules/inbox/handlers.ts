@@ -5,6 +5,7 @@ import {
     MessageNotFoundError,
     normalizeProjectPath,
     OPERATOR_INBOX_ID,
+    parseStoredSpurOp,
     RequestKeyConflictError,
     SPUR_INBOX_ID,
     StrategyRuntime,
@@ -226,6 +227,14 @@ export async function sendInboxMessage(
     }
 }
 
+/** The operation name and target of a stored inbox op, without its payload. */
+function opOfRow(raw: string | null | undefined): { name: string; target: string } | undefined {
+    if (raw === null || raw === undefined || raw === '') return undefined;
+    const parsed = parseStoredSpurOp(raw);
+    if (parsed === null) return undefined;
+    return { name: `${parsed.type}.${parsed.action}`, target: parsed.id };
+}
+
 /** One request-receipt projection shared by the inbox and A2A thread surfaces (G82 1551). */
 export async function readInboxRequests(
     ctx: ServerContext,
@@ -280,6 +289,8 @@ export async function readInboxRequests(
         remoteTaskId: row.runRemoteTaskId ?? null,
         remoteContextId: row.runContextId ?? null,
         remoteBranch: remoteBranchOf(row.runArtifactRefsJson),
+        // E722 1690: name + target only; the stored op payload carries the prompt.
+        ...(opOfRow(row.op) === undefined ? {} : { op: opOfRow(row.op) }),
     }));
 }
 

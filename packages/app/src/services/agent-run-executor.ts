@@ -125,6 +125,7 @@ export class PidObservingProcessExecutor extends NodeProcessExecutor {
 export class RolePropagatingProcessExecutor extends PidObservingProcessExecutor {
     private roleEnv = '';
     private specIdEnv = '';
+    private operationEnv = '';
 
     /** Set the role stamped into subsequent spawns; undefined strips. */
     setRoleEnv(role: string | undefined): void {
@@ -141,10 +142,23 @@ export class RolePropagatingProcessExecutor extends PidObservingProcessExecutor 
         this.specIdEnv = specId ?? '';
     }
 
+    /**
+     * Set the operation call context stamped into subsequent spawns (G85 1685); undefined strips
+     * a parent's stale value so a fresh call never inherits a foreign operation identity.
+     */
+    setOperationEnv(operation: string | undefined): void {
+        this.operationEnv = operation ?? '';
+    }
+
     override async run(options: ProcessOptions): Promise<ProcessResult> {
         return super.run({
             ...options,
-            env: { ...options.env, SPUR_ROLE: this.roleEnv, SPUR_SPEC_ID: this.specIdEnv },
+            env: {
+                ...options.env,
+                SPUR_ROLE: this.roleEnv,
+                SPUR_SPEC_ID: this.specIdEnv,
+                SPUR_OPERATION: this.operationEnv,
+            },
         });
     }
 }
@@ -475,6 +489,12 @@ export class AgentRunExecutor {
         // only place a drained `svc.run` member learns its fleet identity (the supervisor
         // path stamps persistent members; this covers everyone else).
         dispatchExecutor.setSpecIdEnv(specId);
+        // G85 1685: the operation call context rides the dispatch as an internal flag (the REST
+        // job, the member turn) or an inherited value the workflow start wrote; the child gets it
+        // in SPUR_OPERATION so its nested runs inherit the same identity.
+        const operationEnv =
+            typeof flags.operation === 'string' ? flags.operation : (this.ctx.env.SPUR_OPERATION ?? '');
+        dispatchExecutor.setOperationEnv(operationEnv);
         const step = stringFlag(flags, 'step', '');
         const coordinationRunId = step !== '' ? `${runCorrelation.runId}:${step}` : runCorrelation.runId;
         // 1076 R3 (ADR-132): the lineage edge. A workflow dispatch names its parent in the

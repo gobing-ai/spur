@@ -4,11 +4,13 @@ import {
     type AgentQuotaEventBus,
     type CoordinationEventBus,
     canonicalStatusOrRaw,
+    claimErrorApiCode,
     FleetService,
     GuardDeniedError,
     type GuardedTransitionResult,
     loadSectionMatrix,
     ParentFeatureStatusError,
+    resolveOperationContext,
     resolvePlanningFolders,
     SectionMutationError,
     type SystemEventBus,
@@ -17,9 +19,9 @@ import {
     TaskClaimError,
     type TaskService,
     type TransitionCheckGate,
-    transitionTaskGuarded,
+    transitionTaskOperation,
 } from '@gobing-ai/spur-app';
-import { AGENT_ID_REGEX } from '@gobing-ai/spur-config';
+import { AGENT_ID_REGEX, getEnvVars } from '@gobing-ai/spur-config';
 import { EventBus } from '@gobing-ai/ts-infra';
 import { attachAgentQuotaPersistence } from '../../agent-quota-persistence';
 import { EMBEDDED_SPUR_SCHEMAS } from '../../config/embedded-schemas';
@@ -354,9 +356,29 @@ export function registerTaskUpdateCommand(task: Command, context: CliContext): v
                                 : {}),
                         };
                     }
+                    // G85 1686: the one handler owns the policy; the CLI passes its adapter
+                    // availability, override inputs and operation context only. A transition started
+                    // inside a task.run inherits that run's operation id as its parent.
+                    const operation = resolveOperationContext({
+                        op: 'task.transition',
+                        target: wbs,
+                        origin: 'cli',
+                        caller: 'cli',
+                        inherited: getEnvVars().SPUR_OPERATION,
+                    });
                     let outcome: GuardedTransitionResult;
                     try {
-                        outcome = await transitionTaskGuarded(
+                        outcome = await transitionTaskOperation(
+                            {
+                                wbs,
+                                toStatus: status,
+                                forceDone: options.forceDone === true,
+                                reason: options.reason,
+                                ...(options.attemptToken !== undefined ? { attemptToken: options.attemptToken } : {}),
+                                ...(options.verdictDir !== undefined ? { verdictDir: options.verdictDir } : {}),
+                                lifecycleAdapter: adapter !== undefined,
+                            },
+                            operation,
                             {
                                 tasks: svc,
                                 fs: context.fs,
@@ -365,19 +387,17 @@ export function registerTaskUpdateCommand(task: Command, context: CliContext): v
                                 // 1656 R4: claim fencing runs before the check gate and the status write.
                                 claimGuard: (guardWbs, attemptToken) => claims.assertWritable(guardWbs, attemptToken),
                             },
-                            {
-                                wbs,
-                                toStatus: status,
-                                forceDone: options.forceDone === true,
-                                reason: options.reason,
-                                ...(options.attemptToken !== undefined ? { attemptToken: options.attemptToken } : {}),
-                            },
                         );
                     } catch (err) {
                         // The shared gate denied: identical message + envelope + exit
                         // code as the pre-0966 inline gate.
                         if (err instanceof GuardDeniedError) {
                             writeJsonError(context.output, options, err.message, 'GUARD_DENIED');
+                            context.setExitCode(1);
+                            return;
+                        }
+                        if (err instanceof TaskClaimError) {
+                            writeJsonError(context.output, options, err.message, claimErrorApiCode(err));
                             context.setExitCode(1);
                             return;
                         }

@@ -28,6 +28,7 @@ import {
 } from '@gobing-ai/spur-domain';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { GuardDeniedError, LockTimeoutError } from '../errors';
+import type { OperationContext } from './operation-context';
 
 // ─── Entity reference ───────────────────────────────────────────────────
 
@@ -211,6 +212,8 @@ interface MutationDescriptor {
     fmArrayValue?: string[];
     /** For transition: the actor string for the history line. */
     actor?: string;
+    /** For transition: the operation call context (G85 1684) carried in the event's `data.operation`. */
+    operation?: OperationContext;
 }
 
 /**
@@ -371,8 +374,19 @@ export class PlanningWriteService {
      * @param toStatus  Target status (canonical lowercase form).
      * @param actor     Actor identifier for the history line (default `'system'`).
      */
-    async transition(ref: EntityRef, toStatus: string, actor = 'system'): Promise<WriteResult> {
-        return this.executePipeline(ref, { kind: 'transition', fmKey: 'status', fmValue: toStatus, actor });
+    async transition(
+        ref: EntityRef,
+        toStatus: string,
+        actor = 'system',
+        operation?: OperationContext,
+    ): Promise<WriteResult> {
+        return this.executePipeline(ref, {
+            kind: 'transition',
+            fmKey: 'status',
+            fmValue: toStatus,
+            actor,
+            ...(operation !== undefined ? { operation } : {}),
+        });
     }
 
     // ── Private 9-step pipeline ──
@@ -507,6 +521,11 @@ export class PlanningWriteService {
                           mutation: { kind: 'section', name: mutation.sectionName },
                       } satisfies PlanningSectionMutationData,
                   }
+                : {}),
+            // G85 1684: the operation context rides the existing task.transitioned event; other
+            // callers omit it and their events do not change.
+            ...(mutation.kind === 'transition' && mutation.operation !== undefined
+                ? { data: { operation: mutation.operation } satisfies Readonly<Record<string, unknown>> }
                 : {}),
         };
         await this.emitter.emit(event);

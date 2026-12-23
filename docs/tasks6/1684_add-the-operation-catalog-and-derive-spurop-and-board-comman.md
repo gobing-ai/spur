@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Add the operation catalog and derive SpurOp and Board commands from it
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-23T00:26:23.391Z
-updated_at: "2026-12-23T00:38:15.150Z"
+updated_at: "2026-12-23T01:11:41.391Z"
 feature_id: G85
 priority: P2
 tags:
@@ -12,6 +12,8 @@ tags:
   - spur-op
 estimate_hours: 5
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1684. Add the operation catalog and derive SpurOp and Board commands from it
@@ -33,18 +35,18 @@ Sizing (feature): E2 D1 L2 C1 R1 = 7, decompose by deliverable boundary.
 
 ### Requirements
 
-- [ ] R1. `packages/app/src/services/operation-catalog.ts` holds one closed list with the fields in `docs/design/spur-op-dispatch.md` §6.1, covering the existing SpurOp rows and `task.transition`.
-- [ ] R2. `SPUR_OP_REGISTRY` is derived from the catalog; its rows, validators and stored `spur.op/v1` envelopes keep working.
-- [ ] R3. `task.verify` and `task.review` render with `--auto` for every caller, and `task.review` names its task with `--tasks`.
-- [ ] R4. The Board actions `run`, `refine`, `verify` and `evaluate` render from the catalog. The task actions `plan` and `decompose` and the feature actions `brainstorm` and `plan` are unchanged and stay uncatalogued.
-- [ ] R5. Planning preflight, task readiness and idea handoff code renders catalogued commands from the catalog. The web retry string stays, with a check that compares it to the catalog.
-- [ ] R6. A surface that a row does not list is refused with `op.surface-denied` before the handler runs. Unknown operations and invalid input keep `op.unregistered` and `op.invalid`, and write nothing. The A2A route keeps its existing wire reason `OP_INTERNAL` for the same refusal.
+- [x] R1. `packages/app/src/services/operation-catalog.ts` holds one closed list with the fields in `docs/design/spur-op-dispatch.md` §6.1, covering the existing SpurOp rows and `task.transition`.
+- [x] R2. `SPUR_OP_REGISTRY` is derived from the catalog; its rows, validators and stored `spur.op/v1` envelopes keep working.
+- [x] R3. `task.verify` and `task.review` render with `--auto` for every caller, and `task.review` names its task with `--tasks`.
+- [x] R4. The Board actions `run`, `refine`, `verify` and `evaluate` render from the catalog. The task actions `plan` and `decompose` and the feature actions `brainstorm` and `plan` are unchanged and stay uncatalogued.
+- [x] R5. Planning preflight, task readiness and idea handoff code renders catalogued commands from the catalog. The web retry string stays, with a check that compares it to the catalog.
+- [x] R6. A surface that a row does not list is refused with `op.surface-denied` before the handler runs. Unknown operations and invalid input keep `op.unregistered` and `op.invalid`, and write nothing. The A2A route keeps its existing wire reason `OP_INTERNAL` for the same refusal.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — An operation is defined once and unknown operations are refused (req: R1)
-- [ ] AC2 — Every agent-work caller renders the same command (req: R4)
-- [ ] AC3 — A surface cannot call an operation it is not allowed to expose (req: R6)
+- [x] AC1 — An operation is defined once and unknown operations are refused (req: R1)
+- [x] AC2 — Every agent-work caller renders the same command (req: R4)
+- [x] AC3 — A surface cannot call an operation it is not allowed to expose (req: R6)
 
 ### Q&A
 
@@ -80,18 +82,61 @@ Contract: `docs/design/spur-op-dispatch.md` §6.1.
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | Change |
+| --- | --- |
+| `packages/app/src/services/operation-catalog.ts:133` | New closed catalog (`OPERATION_CATALOG`) with the six agent-work rows plus the direct `task.transition` row; exports `OperationRow`, `OperationSurface`, `findOperation`, `renderOperationCommand`, `checkOperationSurface`, `operationIsInternal`. |
+| `packages/app/src/services/spur-op.ts:81` | `SPUR_OP_REGISTRY` is now the catalog's `agent-work` slice (mutation ← effect, `internal` ← no `a2a` surface); `OPERATION_ID_PATTERNS` replaces the local copy. |
+| `packages/app/src/services/task-service.ts:152` | Closed `TASK_ACTION_NAMES` (all six actions) replaces the map as the name check; `TASK_ACTION_COMMANDS` keeps only `plan`/`decompose`. |
+| `packages/app/src/services/task-service.ts:180` | `taskActionCommand` renders `run`/`refine`/`verify`/`evaluate` (→ `task.review`) from the catalog; `fulfillAction:504` refuses a row that does not list `rest` before enqueue. |
+| `packages/app/src/services/task-readiness.ts:63` | `readyRefineCommand` / `readyRefineAllCommand` render from `task.refine` / `feature.refine` with the `depth=ready` flag. |
+| `packages/app/src/services/planning-preflight.ts:33` | Recovery hints render catalog rows and append only operator flags (`--next`, `--mode implement`); the `wip` and `A3` hints thus reorder flags (`--auto --mode implement --next`). |
+| `packages/app/src/workflow/idea-handoff.ts:580` | The `feature.refine` hint reuses `readyRefineAllCommand`; `/sp:dev-run --all --feature` stays uncatalogued. |
+| `packages/app/src/index.ts:439` | Re-exports the catalog surface, the registry and `taskActionCommand`/`TASK_ACTION_NAMES`. |
+| `apps/web/src/modules/observability/run-recovery.ts:233` | Comment points at the catalog row; the string itself stays (web cannot import `packages/app`, ADR-021) and the tests compare it with `task.run`. |
+| `config/test-lanes.json` | `apps/server/tests/operation-parity.heavy.test.ts` registered in the heavy lane. |
+| `docs/design/spur-op-dispatch.md` §6.1 | Landing status recorded. |
+
+Tests: `packages/app/tests/services/operation-catalog.test.ts` (new) and `apps/server/tests/operation-parity.heavy.test.ts` (new); `spur-op-routes.test.ts` and `task-service.test.ts` expectations updated to the catalog rendering.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/operation-catalog.test.ts tests/services/planning-preflight.test.ts tests/services/spur-op.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
+| R2 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/operation-catalog.test.ts tests/services/planning-preflight.test.ts tests/services/spur-op.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
+| R3 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/operation-catalog.test.ts tests/services/planning-preflight.test.ts tests/services/spur-op.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
+| R4 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/operation-catalog.test.ts tests/services/planning-preflight.test.ts tests/services/spur-op.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/a2a/spur-op-routes.test.ts tests/operation-parity.heavy.test.ts (PASS) |
+| R5 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/operation-catalog.test.ts tests/services/planning-preflight.test.ts tests/services/spur-op.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS), cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts (PASS) |
+| R6 | MET | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/a2a/spur-op-routes.test.ts tests/operation-parity.heavy.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/operation-catalog.test.ts tests/services/planning-preflight.test.ts tests/services/spur-op.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/operation-catalog.test.ts tests/services/planning-preflight.test.ts tests/services/spur-op.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
+| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/operation-catalog.test.ts tests/services/planning-preflight.test.ts tests/services/spur-op.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/a2a/spur-op-routes.test.ts tests/operation-parity.heavy.test.ts (PASS) |
+| AC3 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/a2a/spur-op-routes.test.ts tests/operation-parity.heavy.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/operation-catalog.test.ts tests/services/planning-preflight.test.ts tests/services/spur-op.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 - Feature: G85
 
 ### History
+
+- 2026-12-23T01:10:20.387Z todo → wip (system)
+- 2026-12-23T01:11:40.431Z wip → testing (system)
+- 2026-12-23T01:11:41.388Z testing → done (system)
+

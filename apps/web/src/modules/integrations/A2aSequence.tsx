@@ -71,10 +71,16 @@ interface SequenceReceipt {
     remoteTaskId?: string | null;
     remoteContextId?: string | null;
     remoteBranch?: string | null;
+    /** E722 1690: the operation the message carries (name + target only). */
+    op?: { name: string; target: string };
 }
 
 /** An arrow's receipt, read on first open and then cached (1440 R2). */
-type ReceiptState = { status: 'loading' } | { status: 'ready'; row: SequenceReceipt } | { status: 'error' };
+type ReceiptState =
+    | { status: 'loading' }
+    | { status: 'ready'; row: SequenceReceipt }
+    | { status: 'missing' }
+    | { status: 'error' };
 
 /** The remote dialog read's state for one outbound receipt (1469 R1/R2): loading, or the 1468 union. */
 type RemoteDialogState = { status: 'loading' } | { status: 'done'; result: IntegrationsRemoteDialog };
@@ -574,6 +580,11 @@ function ArrowDetail({
                     The receipt for this message could not be read.
                 </p>
             ) : null}
+            {receipt?.status === 'missing' ? (
+                <p className="text-base-content/60" data-testid={`integrations-a2a-arrow-receipt-missing-${row.id}`}>
+                    message not found
+                </p>
+            ) : null}
             {link === null ? null : (
                 <a
                     className="link font-mono"
@@ -581,7 +592,9 @@ function ArrowDetail({
                     data-testid={`integrations-a2a-arrow-run-${row.id}`}
                     onClick={(event) => event.stopPropagation()}
                 >
-                    run {refs?.runId}
+                    {refs?.op === undefined
+                        ? `run ${refs?.runId}`
+                        : `${refs.op.name} ${refs.op.target} · run ${refs.runId}`}
                 </a>
             )}
             {refs === undefined ? null : (
@@ -824,9 +837,10 @@ export function A2aSequence({
             void client.requests({ messageId }).then(
                 (page) => {
                     const receipt = page[0];
+                    // 1690: an empty answer is `missing` (message not found); a failed request is `error`.
                     receipts.current.set(
                         messageId,
-                        receipt === undefined ? { status: 'error' } : { status: 'ready', row: receipt },
+                        receipt === undefined ? { status: 'missing' } : { status: 'ready', row: receipt },
                     );
                     rerender();
                 },
@@ -891,6 +905,14 @@ export function A2aSequence({
     const assignment = compact || expandLanes ? full : collapsed;
     const hiddenLanes = full.lanes.length - collapsed.lanes.length;
     const rowsById = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
+    const focusedMessageId = filters.messageId ?? null;
+    // 1690: a deep-linked message that is not in the listed rows is looked up directly — an empty
+    // answer is `missing` ("message not found"), a failed request stays an error.
+    useEffect(() => {
+        if (focusedMessageId === null) return;
+        if (rowsById.has(focusedMessageId)) return;
+        loadReceipt(focusedMessageId);
+    }, [focusedMessageId, rowsById, loadReceipt]);
     const columns = assignment.overflow.length > 0 ? [...assignment.lanes, OVERFLOW_LANE] : assignment.lanes;
     const columnOf = (address: string): number => {
         const index = assignment.lanes.indexOf(address);
@@ -913,6 +935,7 @@ export function A2aSequence({
 
     const arrowTooltip = (arrow: SequenceArrow, row: InboxRow) => (
         <PinnableTooltip
+            defaultPinned={focusedMessageId === row.id}
             trigger={<ArrowTrigger arrow={arrow} row={row} />}
             triggerLabel={`Message detail for ${row.id}`}
             triggerTestId={`integrations-a2a-arrow-trigger-${row.id}`}
@@ -1051,6 +1074,23 @@ export function A2aSequence({
                 {toolbarEnd === undefined ? null : <div className="ml-auto shrink-0">{toolbarEnd}</div>}
             </div>
             {banner}
+            {focusedMessageId !== null && !rowsById.has(focusedMessageId) ? (
+                <div className="p-3" data-testid="integrations-a2a-focused-message">
+                    {receipts.current.get(focusedMessageId)?.status === 'error' ? (
+                        <p className="text-error" data-testid="integrations-a2a-message-lookup-error">
+                            Failed to read message <span className="font-mono">{focusedMessageId}</span>.
+                        </p>
+                    ) : receipts.current.get(focusedMessageId)?.status === 'missing' ? (
+                        <p className="text-base-content/60" data-testid="integrations-a2a-message-missing">
+                            message not found
+                        </p>
+                    ) : (
+                        <p className="text-base-content/60" data-testid="integrations-a2a-message-loading">
+                            Reading message <span className="font-mono">{focusedMessageId}</span>…
+                        </p>
+                    )}
+                </div>
+            ) : null}
 
             {error !== null ? (
                 <div>

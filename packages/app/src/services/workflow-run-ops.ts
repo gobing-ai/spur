@@ -9,6 +9,7 @@ import { attachHostPause, selectsHostExecutor, withHostExecutorPause } from '../
 import { assertStartStateStartable, readContinuedFrom, StartStateRefusedError } from '../workflow/start-state';
 import { registeredWorkflowPaths, resolveWorkflowDefinition, resolveWorkflowFile } from '../workflow/workflow-resolver';
 import { bridgeEventBus, dropRetiredActionBoundaryAliases, withWorkflowIdentity } from './event-bridge';
+import { resolveOperationContext } from './operation-context';
 import { runStoragePaths } from './run-storage';
 import { assertTaskDispatchUnclaimed } from './task-claim-service';
 import type { WorkflowEngineFactory } from './workflow-engine-factory';
@@ -84,6 +85,22 @@ export class WorkflowRunOps {
         if (!isDry && workflow.name === TASK_PIPELINE_WORKFLOW && claimedWbs !== '') {
             await assertTaskDispatchUnclaimed(await this.ctx.getDb(), this.ctx.cwd, claimedWbs);
         }
+        const warnings: string[] = [];
+        // G85 1685: one operation context per task-pipeline start, resolved BEFORE the engine is
+        // created so the run row carries it from creation (a paused or crashed run keeps it).
+        // Precedence: explicit run option, then SPUR_OPERATION, then a fresh id with origin cli.
+        const operation =
+            isDry || workflow.name !== TASK_PIPELINE_WORKFLOW || claimedWbs === ''
+                ? undefined
+                : (opts.operation ??
+                  resolveOperationContext({
+                      op: 'task.run',
+                      target: claimedWbs,
+                      origin: 'cli',
+                      caller: 'cli',
+                      inherited: getEnvVars().SPUR_OPERATION,
+                      warn: (message) => warnings.push(message),
+                  }));
         const svc = await this.engine.createEngineService({
             recordSelfPid: opts.recordSelfPid === true,
             events: eventsBus,
@@ -94,6 +111,7 @@ export class WorkflowRunOps {
             // replays this exact definition even from another ambient cwd.
             definitionSource: { path: absolute, layer: resolved.layer, workdir: this.ctx.cwd },
             ...(isDry ? { dryRun: true } : {}),
+            ...(operation !== undefined ? { operation: { ...operation } } : {}),
         });
         // R8 (0366): inject __runId so discovery artifacts can stamp run provenance.
         // Survives pause/resume via the effective-vars snapshot (R1–R3). Inert for
@@ -110,7 +128,6 @@ export class WorkflowRunOps {
         // choice overrides config, and config in turn overrides the YAML literal.
         // (0485 R2) `implementAgent` is injected on the same seam so `agent.default` also
         // governs the implement hop; a stale default warns instead of failing dispatch.
-        const warnings: string[] = [];
         const callerVars = mapFleetExecutorVar(opts.vars);
         const mergedCallerVars = { ...(continued?.vars ?? {}), ...callerVars };
         if (continued?.digest !== undefined && continued.digest !== resolved.digest) {

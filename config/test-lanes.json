@@ -742,6 +742,24 @@
     },
     "heavy": [
         {
+            "path": "apps/web/tests/operation-trace.heavy.test.ts",
+            "lane": "concurrent",
+            "shares": [],
+            "reason": "happy-dom component render of the operation tree (apps/web/tests/operation-trace.heavy.test.ts); no browser, no port, no spawn, no elapsed assertion."
+        },
+        {
+            "path": "apps/server/tests/operation-trace.heavy.test.ts",
+            "lane": "concurrent",
+            "shares": ["sqlite"],
+            "reason": "Seeded temp project and in-memory db behind the operation read model and its two routes (apps/server/tests/operation-trace.heavy.test.ts); no port, no spawn, no elapsed assertion."
+        },
+        {
+            "path": "apps/server/tests/operation-parity.heavy.test.ts",
+            "lane": "concurrent",
+            "shares": ["cli-spawn"],
+            "reason": "Temp project and in-memory db behind the A2A message route and the REST task-action route (apps/server/tests/operation-parity.heavy.test.ts); a stub agent executable must never run on a refusal, no port, no elapsed assertion."
+        },
+        {
             "path": "apps/cli/tests/commands/rule-busy.heavy.test.ts",
             "lane": "serial",
             "shares": ["sqlite", "cli-spawn", "timing-sensitive"],

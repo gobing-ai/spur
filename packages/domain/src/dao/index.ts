@@ -118,6 +118,13 @@ export {
     readMemberSessions,
     recordMemberSession,
 } from './member-session';
+export {
+    type OperationActionRow,
+    type OperationCoordinationRow,
+    type OperationInboxRow,
+    type OperationRunRow,
+    OperationTraceDao,
+} from './operation-trace-dao';
 export { type CreatePhaseRunInput, PhaseRunDao, type PhaseRunRecord } from './phase-run-dao';
 export { type CreatePlanningEventInput, PlanningEventDao, type PlanningEventRow } from './planning-event-dao';
 export {

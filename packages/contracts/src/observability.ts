@@ -429,6 +429,8 @@ export const operationalA2aSummarySchema = z.object({
     recordedSince: z.string().nullable(),
     coverage: operationalA2aCoverageSchema,
     retention: operationalA2aRetentionSchema,
+    /** Present only when the request asked for `operations=1` (E722). */
+    operations: z.lazy(() => operationListSchema).optional(),
 });
 /**
  * Resolved operational A2A summary response.
@@ -791,3 +793,79 @@ export const decisionLogListResponseSchema = z.object({
  * Response for decision-log listings.
  */
 export type DecisionLogListResponse = z.infer<typeof decisionLogListResponseSchema>;
+
+/** Operation turn status vocabulary (E722, docs/design/operation-trace.md §2). */
+export const operationTurnSchema = z.enum([
+    'completed',
+    'failed',
+    'running',
+    'input-required',
+    'cancelled',
+    'not-recorded',
+]);
+
+/** Current work condition of one operation. */
+export const operationWorkSchema = z.enum(['done', 'not-done', 'not-recorded']);
+
+/** One operation view: the §2 fields, absent facts as null/`not-recorded`. */
+export const operationViewSchema = z.object({
+    /** The run this row links to (the operation's own run; absent for a bare inbox row). */
+    runId: z.string().nullable().optional(),
+    operationId: z.string().nullable(),
+    op: z.string().nullable(),
+    target: z.string().nullable(),
+    origin: z.string().nullable(),
+    caller: z.string().nullable(),
+    parentOperationId: z.string().nullable(),
+    workflow: z.string().nullable(),
+    stage: z.string().nullable(),
+    executor: z.string().nullable(),
+    message: z
+        .object({
+            id: z.string(),
+            threadId: z.string().nullable(),
+            createdAt: z.string().nullable(),
+        })
+        .nullable(),
+    turn: operationTurnSchema,
+    work: operationWorkSchema,
+    workDetail: z.string().nullable(),
+    cause: z.string().nullable(),
+    startedAt: z.string().nullable(),
+    durationMs: z.number().nullable(),
+    evidence: z.array(z.string()),
+});
+/** One operation view. */
+export type OperationView = z.infer<typeof operationViewSchema>;
+
+/** One trace step: an operation view plus the runs its message dispatched. */
+export const traceStepSchema = operationViewSchema.extend({
+    childRunIds: z.array(z.string()),
+});
+/** One trace step. */
+export type TraceStep = z.infer<typeof traceStepSchema>;
+
+/** One trace node on the operation-extended agent trace. */
+export const operationTraceNodeSchema = z.object({
+    runId: z.string(),
+    kind: z.enum(['workflow', 'agent']),
+    status: z.string(),
+    parentRunId: z.string().nullable(),
+    steps: z.array(traceStepSchema).optional(),
+});
+/** The operation-extended agent-trace response. */
+export const agentTraceResponseSchema = z.object({
+    rootRunId: z.string(),
+    requestedRunId: z.string(),
+    nodes: z.array(operationTraceNodeSchema),
+});
+/** Operation-extended agent-trace response. */
+export type AgentTraceResponse = z.infer<typeof agentTraceResponseSchema>;
+
+/** The bounded operations list (`?operations=1`), newest first with a truncation flag. */
+export const operationListSchema = z.object({
+    rows: z.array(operationViewSchema),
+    truncated: z.boolean(),
+});
+/** The bounded operations list. */
+export type OperationList = z.infer<typeof operationListSchema>;

@@ -117,7 +117,7 @@ function reviewSection(content: string): string | null {
  * The corpus readers `evaluateSpurOpDone` needs (1582). Each reader degrades to "not done" instead
  * of throwing, so an unreadable corpus never reports work as complete.
  */
-function buildOpDoneDeps(ctx: ServerContext): SpurOpDoneDeps | undefined {
+export function buildOpDoneDeps(ctx: ServerContext): SpurOpDoneDeps | undefined {
     return {
         taskStatus: async (wbs) => {
             try {

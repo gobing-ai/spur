@@ -5,6 +5,7 @@ import { Badge, Button, Card, CardBody, CopyValueButton, Loading } from '@/ui';
 import { formatDuration, formatLocalTime, statusBadgeVariant } from '../../lib/format';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
 import { timeRangeSince } from './ObservabilityFilters';
+import { OperationTree, type TraceStep, type TraceTreeNode } from './OperationTree';
 import {
     buildRecovery,
     type EvidenceStatus,
@@ -325,11 +326,62 @@ export async function loadRunDetail(runId: string, signal: AbortSignal): Promise
  * `GET /api/runs/by-wbs/:wbs` so the time window cannot hide linked runs (1307).
  */
 /** The exact-run lineage the deep link opens (1440 R3): identity and shape, no logs or sessions. */
-interface AgentTraceNode {
-    runId: string;
-    kind: 'workflow' | 'agent';
-    status: string;
-    parentRunId: string | null;
+/**
+ * One trace node. `steps` is absent when an older server does not send it, and when the response
+ * carries no steps, so the pre-1689 shape parses byte-identically.
+ */
+export type AgentTraceNode = TraceTreeNode;
+
+/** Parse one step tolerantly: known fields only, malformed values dropped, no prompt/body read. */
+function parseTraceStep(raw: unknown): TraceStep | null {
+    if (raw === null || typeof raw !== 'object') return null;
+    const step = raw as Record<string, unknown>;
+    const str = (value: unknown): string | null | undefined =>
+        typeof value === 'string' ? value : value === null ? null : undefined;
+    const childRunIds = Array.isArray(step.childRunIds)
+        ? step.childRunIds.filter((id): id is string => typeof id === 'string')
+        : undefined;
+    return {
+        ...(step.operationId !== undefined ? { operationId: str(step.operationId) } : {}),
+        ...(step.op !== undefined ? { op: str(step.op) } : {}),
+        ...(step.target !== undefined ? { target: str(step.target) } : {}),
+        ...(step.origin !== undefined ? { origin: str(step.origin) } : {}),
+        ...(step.caller !== undefined ? { caller: str(step.caller) } : {}),
+        ...(step.parentOperationId !== undefined ? { parentOperationId: str(step.parentOperationId) } : {}),
+        ...(step.workflow !== undefined ? { workflow: str(step.workflow) } : {}),
+        ...(step.stage !== undefined ? { stage: str(step.stage) } : {}),
+        ...(step.executor !== undefined ? { executor: str(step.executor) } : {}),
+        ...(step.message !== undefined
+            ? {
+                  message:
+                      typeof step.message === 'object' &&
+                      step.message !== null &&
+                      typeof (step.message as { id?: unknown }).id === 'string'
+                          ? {
+                                id: (step.message as { id: string }).id,
+                                threadId:
+                                    typeof (step.message as { threadId?: unknown }).threadId === 'string'
+                                        ? ((step.message as { threadId?: string }).threadId as string)
+                                        : null,
+                                createdAt:
+                                    typeof (step.message as { createdAt?: unknown }).createdAt === 'string'
+                                        ? ((step.message as { createdAt?: string }).createdAt as string)
+                                        : null,
+                            }
+                          : null,
+              }
+            : {}),
+        ...(typeof step.turn === 'string' ? { turn: step.turn } : {}),
+        ...(typeof step.work === 'string' ? { work: step.work } : {}),
+        ...(step.workDetail !== undefined ? { workDetail: str(step.workDetail) } : {}),
+        ...(step.cause !== undefined ? { cause: str(step.cause) } : {}),
+        ...(step.startedAt !== undefined ? { startedAt: str(step.startedAt) } : {}),
+        ...(typeof step.durationMs === 'number' ? { durationMs: step.durationMs } : {}),
+        ...(Array.isArray(step.evidence)
+            ? { evidence: step.evidence.filter((entry): entry is string => typeof entry === 'string') }
+            : {}),
+        ...(childRunIds !== undefined ? { childRunIds } : {}),
+    };
 }
 
 /** `GET /api/observability/agent-trace/:runId` as the tab reads it. */
@@ -342,12 +394,19 @@ export function parseAgentTrace(raw: unknown): { rootRunId: string; nodes: Agent
         const node = entry as Record<string, unknown>;
         if (typeof node.runId !== 'string' || typeof node.status !== 'string') return [];
         if (node.kind !== 'workflow' && node.kind !== 'agent') return [];
+        const steps = Array.isArray(node.steps)
+            ? node.steps.flatMap((step): TraceStep[] => {
+                  const parsed = parseTraceStep(step);
+                  return parsed === null ? [] : [parsed];
+              })
+            : [];
         return [
             {
                 runId: node.runId,
                 kind: node.kind,
                 status: node.status,
                 parentRunId: typeof node.parentRunId === 'string' ? node.parentRunId : null,
+                ...(steps.length > 0 ? { steps } : {}),
             },
         ];
     });
@@ -429,28 +488,7 @@ function ExactRunLineage({ runId }: { runId: string }) {
                         Root <span className="font-mono">{tree.rootRunId}</span> · {tree.nodes.length} run(s) in the
                         lineage
                     </p>
-                    <ul className="flex flex-col gap-1 text-xs" data-testid="trace-exact-run-nodes">
-                        {tree.nodes.map((node) => (
-                            <li
-                                key={node.runId}
-                                className="flex flex-wrap items-center gap-2"
-                                aria-current={node.runId === runId ? 'true' : undefined}
-                                data-trace-node={node.runId}
-                                data-trace-node-requested={node.runId === runId ? 'true' : undefined}
-                            >
-                                <span className="font-mono">{node.runId}</span>
-                                <span className="text-[10px] font-semibold uppercase text-spur-text-muted">
-                                    {node.kind}
-                                </span>
-                                <span>{node.status}</span>
-                                {node.parentRunId === null ? null : (
-                                    <span className="text-spur-text-muted">
-                                        parent <span className="font-mono">{node.parentRunId}</span>
-                                    </span>
-                                )}
-                            </li>
-                        ))}
-                    </ul>
+                    <OperationTree tree={tree} runId={runId} />
                 </>
             ) : null}
         </div>

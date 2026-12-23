@@ -8,6 +8,7 @@ import {
     type TaskSection,
     UNIVERSAL_SECTIONS,
 } from '@gobing-ai/spur-domain';
+import type { OperationContext } from './operation-context';
 import type { EntityRef, PlanningWriteService, WriteResult } from './planning-write-service';
 import type { TaskFeatureLink } from './task-feature-link';
 import type { TaskFiles } from './task-files';
@@ -31,10 +32,20 @@ export class TaskUpdateOps {
     ) {}
 
     /** Implementation of {@link TaskService.updateStatus} (see its doc comment for the contract). */
-    async updateStatus(wbs: string, toStatus: string, actor?: string): Promise<WriteResult> {
+    async updateStatus(
+        wbs: string,
+        toStatus: string,
+        actor?: string,
+        operation?: OperationContext,
+    ): Promise<WriteResult> {
         const filePath = await this.files.resolveTaskFile(wbs);
         const ref: EntityRef = { kind: 'task', id: wbs, filePath, folder: this.ctx.tasksDir };
-        const result = await this.writeService.transition(ref, toStatus, actor ?? this.ctx.actor ?? 'system');
+        const result = await this.writeService.transition(
+            ref,
+            toStatus,
+            actor ?? this.ctx.actor ?? 'system',
+            operation,
+        );
         if (toStatus === 'done' && result.toStatus === 'done') {
             try {
                 await this.ctx.onTaskReachedDone?.(wbs);

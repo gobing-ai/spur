@@ -677,6 +677,24 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                         firstClaim !== undefined && firstKey?.startsWith('a2a:')
                             ? await new InboxService({ getDb: deps.getDb }).get(firstClaim.id)
                             : null;
+                    // G85 1685: one claimed row with a stored SpurOp carries that message's
+                    // operation context (the inbox message id IS the operation id); a turn that
+                    // merges several messages gets none.
+                    const claimedRow =
+                        claimed.length === 1 && firstClaim !== undefined
+                            ? await new InboxService({ getDb: deps.getDb }).get(firstClaim.id)
+                            : null;
+                    const storedOp = parseStoredSpurOp(claimedRow?.op ?? null);
+                    const operationFlag =
+                        claimedRow !== null && storedOp !== null
+                            ? JSON.stringify({
+                                  operationId: claimedRow.id,
+                                  op: `${storedOp.type}.${storedOp.action}`,
+                                  target: storedOp.id,
+                                  origin: /^fleet:task:/.test(claimedRow.requestKey ?? '') ? 'gtd' : 'a2a',
+                                  caller: claimedRow.fromId ?? 'operator',
+                              })
+                            : undefined;
                     const isA2aRequest =
                         (firstKey?.startsWith(`a2a:${recipient}:`) === true ||
                             firstKey?.startsWith('a2a::') === true) &&
@@ -774,6 +792,7 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                             ...(laneCwd !== null ? { cwd: laneCwd } : {}),
                             ...(runId !== undefined ? { 'run-id': runId } : {}),
                             ...(executionId !== undefined ? { 'execution-id': executionId } : {}),
+                            ...(operationFlag !== undefined ? { operation: operationFlag } : {}),
                         };
                         const drainFlags =
                             memberSession.mode === 'resume' && memberSession.id !== undefined

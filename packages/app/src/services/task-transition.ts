@@ -40,6 +40,7 @@ import {
     type TaskSpecSummary,
     type VerdictAggregate,
 } from './done-transition-guard';
+import type { OperationContext } from './operation-context';
 import type { WriteResult } from './planning-write-service';
 import type { TaskCheckService } from './task-check';
 import type { TaskService } from './task-service';
@@ -75,6 +76,8 @@ export interface GuardedTransitionDeps {
      * by another caller refuses the transition with a typed TaskClaimError.
      */
     claimGuard?: (wbs: string, attemptToken?: string, requester?: string) => Promise<void>;
+    /** G85 1684: the operation call context carried on the `task.transitioned` event. */
+    operation?: OperationContext;
 }
 
 /**
@@ -93,6 +96,8 @@ export interface GuardedTransitionInput {
     reason?: string;
     /** 1656 R4: attempt token of the caller's live corpus claim (required while a claim is held). */
     attemptToken?: string;
+    /** G85 1686: caller identity checked against the claim owner (absent when no caller is known). */
+    requester?: string;
 }
 
 /**
@@ -219,7 +224,7 @@ export async function transitionTaskGuarded(
     const { wbs } = input;
     // 1656 R4: claim fencing runs FIRST — before the structural check gate or any status write.
     if (deps.claimGuard !== undefined) {
-        await deps.claimGuard(wbs, input.attemptToken, undefined);
+        await deps.claimGuard(wbs, input.attemptToken, input.requester);
     }
     // Alias-normalize BEFORE the `===` gate checks: the frontmatter schema
     // alias-normalizes legacy spellings (`Done`/`DONE` → `done`), so a
@@ -290,7 +295,7 @@ export async function transitionTaskGuarded(
         }
     }
 
-    const result = await deps.tasks.updateStatus(wbs, status, input.actor);
+    const result = await deps.tasks.updateStatus(wbs, status, input.actor, deps.operation);
 
     // 1040 R2 close-audit reconciliation: after EVERY successful done write.
     // Forced override retains the supplied reason + `done_forced: 'true'`; an

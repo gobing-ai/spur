@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import {
+    type AgentWorkOperationRow,
+    OPERATION_CATALOG,
+    OPERATION_ID_PATTERNS,
+    operationIsInternal,
+} from './operation-catalog';
 import { GIT_OBJECT_ID } from './remote-writer-receipt';
 
 /**
@@ -68,79 +74,23 @@ export interface SpurOpRow {
     internal?: true;
 }
 
-/** The per-type id pattern; `stage` ids are pipeline-owned and unchecked. */
-const ID_PATTERNS: Readonly<Partial<Record<SpurOpType, RegExp>>> = {
-    task: /^\d{4}$/,
-    feature: /^[A-Z]+\d+$/,
-};
-
 /**
- * The one closed registry (ADR-161). A new row is a public surface: adding one needs operator
- * consent, and nothing here extends itself dynamically.
+ * The agent-work slice of the operation catalog (ADR-163): the A2A fleet's SpurOp registry.
+ * Direct rows never reach `accepts` globs, Agent Card skills or the inbox.
  */
-export const SPUR_OP_REGISTRY: readonly SpurOpRow[] = [
-    {
-        type: 'task',
-        action: 'run',
-        command: '/sp:dev-run {id} --auto',
-        flags: { continue: { kind: 'boolean', token: '--continue' } },
-        vars: ['deferFeatureSync', 'gtdWriterBase', 'gtdWriterBinding', 'gtdWriterReviewer'],
-        mutation: 'code',
-        done: 'task-done',
-        role: 'coder',
-    },
-    {
-        type: 'task',
-        action: 'refine',
-        command: '/sp:dev-refine {id} --auto',
-        flags: { depth: { kind: 'enum', token: '--depth', values: ['standard', 'ready'] } },
-        vars: [],
-        mutation: 'corpus',
-        done: 'task-ready',
-        role: 'planner',
-    },
-    {
-        type: 'task',
-        action: 'verify',
-        command: '/sp:dev-verify {id}',
-        flags: {},
-        vars: [],
-        mutation: 'corpus',
-        done: 'verify-pass',
-        role: 'reviewer',
-    },
-    {
-        type: 'task',
-        action: 'review',
-        command: '/sp:dev-review {id}',
-        flags: {},
-        vars: [],
-        mutation: 'corpus',
-        done: 'review-written',
-        role: 'reviewer',
-    },
-    {
-        type: 'feature',
-        action: 'refine',
-        command: '/sp:dev-refine --all --feature {id} --auto',
-        flags: { depth: { kind: 'enum', token: '--depth', values: ['standard', 'ready'] } },
-        vars: [],
-        mutation: 'corpus',
-        done: 'feature-refined',
-        role: 'planner',
-    },
-    {
-        // Internal: declared so stage dispatch (task 1583) has a row, refused over HTTP (R4).
-        type: 'stage',
-        action: 'run',
-        command: '',
-        flags: {},
-        vars: [],
-        mutation: 'code',
-        done: 'stage-result',
-        internal: true,
-    },
-];
+export const SPUR_OP_REGISTRY: readonly SpurOpRow[] = OPERATION_CATALOG.filter(
+    (row): row is AgentWorkOperationRow => row.kind === 'agent-work',
+).map((row) => ({
+    type: row.type as SpurOpType,
+    action: row.action,
+    command: row.command,
+    flags: row.flags,
+    vars: row.vars,
+    mutation: row.effect === 'read' ? 'none' : row.effect,
+    done: row.done,
+    ...(row.role === undefined ? {} : { role: row.role }),
+    ...(operationIsInternal(row) ? { internal: true as const } : {}),
+}));
 
 /** The row for one key, or undefined when the pair is unregistered. */
 export function findSpurOpRow(type: string, action: string): SpurOpRow | undefined {
@@ -208,7 +158,7 @@ export function validateSpurOp(input: unknown): SpurOpValidation {
     const op = parsed.data;
     const row = findSpurOpRow(op.type, op.action);
     if (row === undefined) return refused(`unregistered operation ${op.type}.${op.action}`, 'op.unregistered');
-    const pattern = ID_PATTERNS[row.type];
+    const pattern = OPERATION_ID_PATTERNS[row.type];
     if (pattern !== undefined && !pattern.test(op.id)) {
         return refused(`id "${op.id}" does not match the ${row.type} pattern ${pattern.source}`);
     }
@@ -351,6 +301,8 @@ export interface SpurOpDoneDeps {
 export interface SpurOpDoneResult {
     done: boolean;
     detail: string;
+    /** A reader that threw: the read model shows `not-recorded`, never `not-done` (E722). */
+    unreadable?: true;
 }
 
 /**
@@ -403,6 +355,7 @@ export async function evaluateSpurOpDone(op: SpurOp, deps: SpurOpDoneDeps): Prom
     } catch (error) {
         return {
             done: false,
+            unreadable: true,
             detail: `done evaluation failed: ${error instanceof Error ? error.message : String(error)}`,
         };
     }

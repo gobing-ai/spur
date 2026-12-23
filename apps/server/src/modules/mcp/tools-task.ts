@@ -4,7 +4,7 @@
  * Task 1445 R7 split: the descriptors and handlers that used to sit in `index.ts`, moved here
  * verbatim so each domain owns one file.
  */
-import { createTaskClaimService } from '@gobing-ai/spur-app';
+import { createTaskClaimService, resolveOperationContext } from '@gobing-ai/spur-app';
 import { normalizeTaskStatus, TASK_STATUSES } from '@gobing-ai/spur-domain';
 import { InvalidArgumentsError, type McpToolDescriptor } from './protocol';
 import {
@@ -299,14 +299,26 @@ export const dispatch: Record<string, ToolHandler> = {
         } catch (error) {
             throw new InvalidArgumentsError(error instanceof Error ? error.message : String(error));
         }
-        // 1656 R4: claim fencing runs after argument validation and before the guarded transition.
-        await claimsFor(ctx)?.assertWritable(
-            wbs,
-            optionalString(args, 'attemptToken'),
-            principal?.callerId === 'anonymous' ? undefined : principal?.callerId,
-        );
+        // G85 1686: the one handler checks the claim with the caller's token and identity — the
+        // tool no longer checks it separately and then drops the token.
+        const requester = principal?.callerId === 'anonymous' ? undefined : principal?.callerId;
+        const attemptToken = optionalString(args, 'attemptToken');
+        const operation = resolveOperationContext({
+            op: 'task.transition',
+            target: wbs,
+            origin: 'mcp',
+            caller: principal?.callerId ?? 'mcp',
+        });
         try {
-            const transitioned = await ctx.transitionTask({ wbs, toStatus: to });
+            const transitioned = await ctx.transitionTask(
+                {
+                    wbs,
+                    toStatus: to,
+                    ...(attemptToken !== undefined ? { attemptToken } : {}),
+                    ...(requester !== undefined ? { requester } : {}),
+                },
+                operation,
+            );
             return { ...transitioned };
         } catch (error) {
             // 1392 R4: the guard's code and message travel together, exactly as the CLI

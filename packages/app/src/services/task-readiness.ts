@@ -28,6 +28,7 @@ import { MarkdownDocument, TASK_CANONICAL_SECTIONS, type TaskBatchItem, taskBatc
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { canonicalizeCheckboxMarkers } from '../workflow/proof-input-fingerprint';
 import type { AgentRunCaptureResult, AgentRunTracedResult } from './agent-service';
+import { renderOperationCommand } from './operation-catalog';
 import type { CheckFindings } from './planning-check-base';
 import { captureGateGitTree, readReceiptStatus } from './quality-gate';
 import { taskMetadata } from './task-metadata';
@@ -59,12 +60,12 @@ export const DEFAULT_READY_PREPARE_TIMEOUT_MS = 900_000;
 
 /** Recovery command for one unready task — the canonical ready competency. */
 export function readyRefineCommand(wbs: string): string {
-    return `/sp:dev-refine ${wbs} --auto --depth ready`;
+    return renderOperationCommand('task.refine', wbs, { flags: { depth: 'ready' } });
 }
 
 /** Recovery command for an unready batch under a feature. */
 export function readyRefineAllCommand(featureId: string): string {
-    return `/sp:dev-refine --all --feature ${featureId} --auto --depth ready`;
+    return renderOperationCommand('feature.refine', featureId, { flags: { depth: 'ready' } });
 }
 
 /** Stage where preparation stopped — surfaced verbatim in CLI error details. */

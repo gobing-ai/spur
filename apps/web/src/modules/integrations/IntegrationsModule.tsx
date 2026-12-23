@@ -32,7 +32,14 @@ function boardOrigin(): string | undefined {
  */
 export default function IntegrationsModule({ seams }: { seams?: IntegrationsSeams } = {}) {
     const data = useIntegrations(seams);
-    const [activeId, setActiveId] = useState<string>(INTEGRATIONS_TABS[0]?.id ?? 'summary');
+    // 1690: a deep link's `?tab=` selects its tab when it names a known tab, else the Summary tab.
+    const [activeId, setActiveId] = useState<string>(() => {
+        if (typeof window === 'undefined') return INTEGRATIONS_TABS[0]?.id ?? 'summary';
+        const requested = new URLSearchParams(window.location.search).get('tab');
+        return INTEGRATIONS_TABS.some((tab) => tab.id === requested)
+            ? (requested as string)
+            : (INTEGRATIONS_TABS[0]?.id ?? 'summary');
+    });
     // The A2A sequence's client seam, memoized: `api.a2a` is a proxy rebuilt per property access, so
     // an inline read would hand its effects a new identity every render and refetch in a loop. The
     // remote dialog lives on another noun, so the seam is built field by field (1469 R3).

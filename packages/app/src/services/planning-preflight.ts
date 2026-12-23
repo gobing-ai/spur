@@ -13,6 +13,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { renderOperationCommand } from './operation-catalog';
 import {
     classifyFeaturePreflightFindings,
     preflightTask,
@@ -29,13 +30,13 @@ export function recoveryHint(status: TaskStatus, wbs: string): { command: string
     const st = (status ?? '').toLowerCase();
     switch (st) {
         case 'backlog':
-            return { code: 'A1', command: `/sp:dev-refine ${wbs} --auto --next` };
+            return { code: 'A1', command: `${renderOperationCommand('task.refine', wbs)} --next` };
         case 'todo':
-            return { code: 'A3', command: `/sp:dev-run ${wbs} --auto --next` };
+            return { code: 'A3', command: `${renderOperationCommand('task.run', wbs)} --next` };
         case 'wip':
-            return { code: 'A5', command: `/sp:dev-run ${wbs} --mode implement --auto --next` };
+            return { code: 'A5', command: `${renderOperationCommand('task.run', wbs)} --mode implement --next` };
         case 'testing':
-            return { code: 'A6', command: `/sp:dev-verify ${wbs} --auto --next` };
+            return { code: 'A6', command: `${renderOperationCommand('task.verify', wbs)} --next` };
         case 'blocked':
             return {
                 code: 'A7',
@@ -132,7 +133,13 @@ export function nextRoutePlan(
     if (task.status === 'todo' && unmet(task).length > 0)
         return stop('A2', `unmet dependencies: ${unmet(task).join(', ')}`, task.wbs);
     if (task.status === 'todo')
-        return dispatch('A3', `/sp:dev-run ${task.wbs} --mode implement --auto --next`, task.wbs, true, true);
+        return dispatch(
+            'A3',
+            `${renderOperationCommand('task.run', task.wbs)} --mode implement --next`,
+            task.wbs,
+            true,
+            true,
+        );
     if (task.status === 'done') return dispatch('A8', `/sp:dev-wrap ${task.wbs}`, task.wbs);
     const hint = recoveryHint(task.status, task.wbs);
     if (hint) {

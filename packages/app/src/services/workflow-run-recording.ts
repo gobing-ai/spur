@@ -254,6 +254,8 @@ interface WorkflowRunIdentity {
     workflowVersion: string | null;
     source?: RunDefinitionSource;
     dryRun?: boolean;
+    /** The operation call context (G85 1685), stamped as `$.operation` in the same statement. */
+    operation?: Record<string, unknown>;
 }
 
 /**
@@ -280,7 +282,10 @@ export function withRunIdentityRecording(
                 identity.definitionDigest,
                 identity.workflowVersion,
                 identity.source,
-                { dryRun: true },
+                {
+                    dryRun: true,
+                    ...(identity.operation !== undefined ? { operation: identity.operation } : {}),
+                },
             );
         } else {
             await new RunDao(db).stampRunIdentity(
@@ -288,6 +293,7 @@ export function withRunIdentityRecording(
                 identity.definitionDigest,
                 identity.workflowVersion,
                 identity.source,
+                identity.operation !== undefined ? { operation: identity.operation } : undefined,
             );
         }
     };

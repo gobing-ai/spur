@@ -317,29 +317,35 @@ export class RunDao extends EntityDao<typeof runs, typeof runs.id> {
         definitionDigest: string,
         workflowVersion: string | null,
         source?: RunDefinitionSource,
-        opts?: { dryRun?: boolean },
+        opts?: { dryRun?: boolean; operation?: Record<string, unknown> },
     ): Promise<void> {
-        const sourceSet =
-            source === undefined
-                ? ''
-                : `,
-                 '$.definitionSource.path', ?4,
-                 '$.definitionSource.layer', ?5,
-                 '$.definitionSource.workdir', ?6`;
-        const dryRunSet = opts?.dryRun === true ? `,\n                 '$.dryRun', json('true')` : '';
+        // One json_set carries every identity field (digest, version, source, dryRun, operation)
+        // in the SAME statement, with positional placeholders numbered as the sets are built.
+        const sets: string[] = ["'$.definitionDigest', ?", "'$.workflowVersion', ?"];
+        const params: unknown[] = [definitionDigest, workflowVersion];
+        if (source !== undefined) {
+            sets.push(
+                "'$.definitionSource.path', ?",
+                "'$.definitionSource.layer', ?",
+                "'$.definitionSource.workdir', ?",
+            );
+            params.push(source.path, source.layer, source.workdir);
+        }
+        if (opts?.dryRun === true) sets.push("'$.dryRun', json('true')");
+        if (opts?.operation !== undefined) {
+            sets.push("'$.operation', json(?)");
+            params.push(JSON.stringify(opts.operation));
+        }
+        params.push(runId);
         return this.adapter.run(
             `UPDATE runs
              SET metadata_json = json_set(
                  COALESCE(NULLIF(metadata_json, ''), '{}'),
-                 '$.definitionDigest', ?1,
-                 '$.workflowVersion', ?2${sourceSet}${dryRunSet}
+                 ${sets.join(', ')}
              )
-             WHERE id = ?3
+             WHERE id = ?
                AND json_type(COALESCE(NULLIF(metadata_json, ''), '{}'), '$.definitionDigest') IS NULL`,
-            definitionDigest,
-            workflowVersion,
-            runId,
-            ...(source !== undefined ? [source.path, source.layer, source.workdir] : []),
+            ...params,
         );
     }
 

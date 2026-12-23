@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G85"
 name: "One operation core behind CLI, REST, MCP, A2A and GTD"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-23T00:18:10.940Z"
-updated_at: "2026-12-23T00:24:05.977Z"
+updated_at: "2026-12-23T01:11:41.018Z"
 ---
 
 # G85: One operation core behind CLI, REST, MCP, A2A and GTD
@@ -147,7 +147,7 @@ Feature: One operation core behind CLI, REST, MCP, A2A and GTD
 | 1687 | Prove operation parity end to end and complete one live GTD task.run | todo |
 | 1685 | Give every task.run start one operation identity and pass it to nested runs | todo |
 | 1686 | Move task.transition policy into one shared direct handler | todo |
-| 1684 | Add the operation catalog and derive SpurOp and Board commands from it | todo |
+| 1684 | Add the operation catalog and derive SpurOp and Board commands from it | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
@@ -157,3 +157,6 @@ Feature: One operation core behind CLI, REST, MCP, A2A and GTD
 - Duplicate maps at planning time: `packages/app/src/services/task-service.ts` (`TASK_ACTION_COMMANDS`), `packages/app/src/services/feature-service.ts` and `packages/app/src/services/spur-op.ts`.
 
 ## History
+
+- 2026-12-23T01:11:41.018Z backlog → active (system)
+

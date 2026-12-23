@@ -36,6 +36,7 @@ import {
     type WorkflowLayerId,
 } from '../workflow/workflow-resolver';
 import type { AgentService } from './agent-service';
+import type { OperationContext } from './operation-context';
 import type { RuleService } from './rule-service';
 import type { RunStorageMigrationResult } from './run-storage';
 import type { SystemEventAction, SystemEventProjectContext } from './system-event-envelope';
@@ -127,6 +128,12 @@ export interface WorkflowRunOptions {
      * resolved identity.
      */
     resolvedDefinition?: ResolvedWorkflowDefinition;
+    /**
+     * The operation call context (G85 1685) for a caller that already resolved it (foreground
+     * MCP). Wins over the inherited `SPUR_OPERATION` value; the task pipeline records it as
+     * `$.operation` on the run row when a `wbs` is claimed.
+     */
+    operation?: OperationContext;
 }
 
 /** A paused run discovered for `spur workflow continue` (E3). */

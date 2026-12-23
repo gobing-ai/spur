@@ -517,6 +517,15 @@ the Summary section order, then Jobs, Trace and Routing.
 Timestamps in Observability read as local `YYYY-MM-DD HH:mm:ss`. Chart ticks shorten to `HH:mm`, or
 `MM-DD HH:mm` once the window is longer than a day; the tooltip carries the full date.
 
+**Trace operation tree (E722).** The exact-run lineage is a nested semantic list — workflow run →
+stage step → member run — always expanded (no tree widget or ARIA tree role). Each status reads
+icon plus text (`✓` done/exited/completed in `text-success`, `✗` failed/errored/interrupted in
+`text-error`, `…` running/pending/paused in `text-warning`, else `•` muted) with no color-only
+meaning. A step shows stage, operation and target, executor or member and duration, then a `<dl>`
+with `Turn`, `Work (now)`, `Cause` and `Evidence`; missing values read "not recorded". IDs are
+shortened while the copy button keeps the full value. At 639 px and below the indent shrinks and
+values wrap; nothing is hidden.
+
 MCP groups by tool identity; A2A groups by direction, operation and outcome; Workflow groups by
 workflow name and current run outcome. Each detail view displays retention or coverage and
 unmeasured durations explicitly. Workflow's recent runs lead with the workflow name and show the

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Move task.transition policy into one shared direct handler
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-23T00:26:23.396Z
-updated_at: "2026-12-23T00:38:19.685Z"
+updated_at: "2026-12-23T01:30:13.979Z"
 feature_id: G85
 priority: P2
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 6
 
 dependencies: ["1684", "1685"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1686. Move task.transition policy into one shared direct handler
@@ -33,18 +35,18 @@ Sizing (feature): E2 D1 L2 C1 R1 = 7, decompose by deliverable boundary.
 
 ### Requirements
 
-- [ ] R1. One `task.transition` handler in `packages/app` assembles the claim, structural and verdict checks. CLI, REST and MCP pass input and context only.
-- [ ] R2. The claim is checked once, with the caller's token and, over MCP, its identity. The holder's token is accepted by the CLI and MCP; a caller without it gets the same claim code on all three surfaces and the claim stays active.
-- [ ] R3. An undeserved `done` is refused with the same guard code and reason on all three surfaces, and the task file is unchanged.
-- [ ] R4. The CLI keeps `--force-done`, `--reason`, `--verdict-dir`, `--no-lifecycle` and its warnings, and the structural check runs once.
-- [ ] R5. The CLI transition completes in-process without a server or fleet and writes no inbox row.
-- [ ] R6. The `task.transitioned` event carries the operation context in `data.operation`.
+- [x] R1. One `task.transition` handler in `packages/app` assembles the claim, structural and verdict checks. CLI, REST and MCP pass input and context only.
+- [x] R2. The claim is checked once, with the caller's token and, over MCP, its identity. The holder's token is accepted by the CLI and MCP; a caller without it gets the same claim code on all three surfaces and the claim stays active.
+- [x] R3. An undeserved `done` is refused with the same guard code and reason on all three surfaces, and the task file is unchanged.
+- [x] R4. The CLI keeps `--force-done`, `--reason`, `--verdict-dir`, `--no-lifecycle` and its warnings, and the structural check runs once.
+- [x] R5. The CLI transition completes in-process without a server or fleet and writes no inbox row.
+- [x] R6. The `task.transitioned` event carries the operation context in `data.operation`.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — task.transition applies the same guards from CLI, REST and MCP (req: R3)
-- [ ] AC2 — A live claim blocks a transition the same way on every surface (req: R2)
-- [ ] AC3 — A direct operation needs no fleet or server (req: R5)
+- [x] AC1 — task.transition applies the same guards from CLI, REST and MCP (req: R3)
+- [x] AC2 — A live claim blocks a transition the same way on every surface (req: R2)
+- [x] AC3 — A direct operation needs no fleet or server (req: R5)
 
 ### Q&A
 
@@ -78,18 +80,62 @@ Contract: `docs/design/spur-op-dispatch.md` §6.4.
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | Change |
+| --- | --- |
+| `packages/app/src/services/task-transition-op.ts:44` | New one handler `transitionTaskOperation(input, context, deps)`: wraps `transitionTaskGuarded`, runs the inline structural gate only when the lifecycle adapter is absent or the target is `wip`, forwards `verdictDir`/`attemptToken`/`requester` and stamps the operation context. |
+| `packages/app/src/services/task-transition.ts:227` | `GuardedTransitionInput.requester` passed to `claimGuard`; `GuardedTransitionDeps.operation` forwarded into `tasks.updateStatus`. |
+| `packages/app/src/services/task-claim-service.ts:39` | `claimErrorApiCode`: one shared mapping (`already-claimed` → `CONFLICT`, every other claim code → `GUARD_DENIED`). |
+| `packages/app/src/services/operation-catalog.ts` | The `task.transition` row points at `transitionTaskOperation` (its handler). |
+| `apps/cli/src/commands/task/update.ts:371` | The CLI transition routes through the one handler; keeps the lifecycle adapter (`lifecycleAdapter`), `--force-done`, `--verdict-dir` inputs and the adapter-availability warning; passes a context inheriting `SPUR_OPERATION` (a transition inside `task.run` records that run as parent); maps `TaskClaimError` with the shared code. |
+| `apps/server/src/context.ts:678` | `transitionTask` delegates to the one handler (inline gate, REST/MCP context default). |
+| `apps/server/src/modules/task/handlers.ts:107` | REST mints one context per call and maps claim refusals via the error handler. |
+| `apps/server/src/modules/mcp/tools-task.ts:306` | `sp_task_transition` removes the separate `assertWritable` and passes `attemptToken` + `requester` (`anonymous` → none) through; mints the MCP context. |
+| `apps/server/src/middleware/error-handler.ts:155` | `TaskClaimError` added to `resolveError` (409 `CONFLICT`/`GUARD_DENIED`, never 500) and to `toDomainORPCError`'s pass-through list. |
+| `packages/app/src/services/planning-write-service.ts` | `transition(..., operation)` carries the optional context into the existing `task.transitioned` event `data.operation`; other callers unchanged. |
+| `packages/app/src/services/task-service.ts`, `task-update-ops.ts` | `updateStatus` takes the optional operation and forwards it. |
+| `docs/design/spur-op-dispatch.md` §6.4 | Landing status recorded. |
+
+Tests: `1686 — …` blocks in `apps/server/tests/operation-parity.heavy.test.ts`; existing `task-transition.test.ts`, `task-claim-service.test.ts` and CLI `update.test.ts` pass.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/serve.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/agent-loop-service.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/operation-catalog.test.ts tests/services/operation-context.test.ts tests/services/planning-preflight.test.ts tests/services/planning-write-service.test.ts tests/services/spur-op.test.ts tests/services/task-claim-service.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/services/task-transition-op.test.ts tests/services/task-transition.test.ts tests/services/task-update-ops.test.ts tests/services/workflow-engine-factory.test.ts tests/services/workflow-run-ops.test.ts tests/services/workflow-run-recording.test.ts tests/services/workflow-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
+| R2 | MET | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/serve.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/agent-loop-service.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/operation-catalog.test.ts tests/services/operation-context.test.ts tests/services/planning-preflight.test.ts tests/services/planning-write-service.test.ts tests/services/spur-op.test.ts tests/services/task-claim-service.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/services/task-transition-op.test.ts tests/services/task-transition.test.ts tests/services/task-update-ops.test.ts tests/services/workflow-engine-factory.test.ts tests/services/workflow-run-ops.test.ts tests/services/workflow-run-recording.test.ts tests/services/workflow-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
+| R3 | MET | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/serve.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/agent-loop-service.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/operation-catalog.test.ts tests/services/operation-context.test.ts tests/services/planning-preflight.test.ts tests/services/planning-write-service.test.ts tests/services/spur-op.test.ts tests/services/task-claim-service.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/services/task-transition-op.test.ts tests/services/task-transition.test.ts tests/services/task-update-ops.test.ts tests/services/workflow-engine-factory.test.ts tests/services/workflow-run-ops.test.ts tests/services/workflow-run-recording.test.ts tests/services/workflow-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
+| R4 | MET | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/serve.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/agent-loop-service.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/operation-catalog.test.ts tests/services/operation-context.test.ts tests/services/planning-preflight.test.ts tests/services/planning-write-service.test.ts tests/services/spur-op.test.ts tests/services/task-claim-service.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/services/task-transition-op.test.ts tests/services/task-transition.test.ts tests/services/task-update-ops.test.ts tests/services/workflow-engine-factory.test.ts tests/services/workflow-run-ops.test.ts tests/services/workflow-run-recording.test.ts tests/services/workflow-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
+| R5 | MET | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/serve.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/agent-loop-service.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/operation-catalog.test.ts tests/services/operation-context.test.ts tests/services/planning-preflight.test.ts tests/services/planning-write-service.test.ts tests/services/spur-op.test.ts tests/services/task-claim-service.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/services/task-transition-op.test.ts tests/services/task-transition.test.ts tests/services/task-update-ops.test.ts tests/services/workflow-engine-factory.test.ts tests/services/workflow-run-ops.test.ts tests/services/workflow-run-recording.test.ts tests/services/workflow-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
+| R6 | MET | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/serve.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/agent-loop-service.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/operation-catalog.test.ts tests/services/operation-context.test.ts tests/services/planning-preflight.test.ts tests/services/planning-write-service.test.ts tests/services/spur-op.test.ts tests/services/task-claim-service.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/services/task-transition-op.test.ts tests/services/task-transition.test.ts tests/services/task-update-ops.test.ts tests/services/workflow-engine-factory.test.ts tests/services/workflow-run-ops.test.ts tests/services/workflow-run-recording.test.ts tests/services/workflow-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/serve.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/agent-loop-service.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/operation-catalog.test.ts tests/services/operation-context.test.ts tests/services/planning-preflight.test.ts tests/services/planning-write-service.test.ts tests/services/spur-op.test.ts tests/services/task-claim-service.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/services/task-transition-op.test.ts tests/services/task-transition.test.ts tests/services/task-update-ops.test.ts tests/services/workflow-engine-factory.test.ts tests/services/workflow-run-ops.test.ts tests/services/workflow-run-recording.test.ts tests/services/workflow-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
+| AC2 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/serve.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/agent-loop-service.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/operation-catalog.test.ts tests/services/operation-context.test.ts tests/services/planning-preflight.test.ts tests/services/planning-write-service.test.ts tests/services/spur-op.test.ts tests/services/task-claim-service.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/services/task-transition-op.test.ts tests/services/task-transition.test.ts tests/services/task-update-ops.test.ts tests/services/workflow-engine-factory.test.ts tests/services/workflow-run-ops.test.ts tests/services/workflow-run-recording.test.ts tests/services/workflow-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
+| AC3 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context.test.ts tests/middleware/context-injector.test.ts tests/middleware/error-handler.test.ts tests/modules/a2a/spur-op-routes.test.ts tests/modules/mcp/tools-task.test.ts tests/modules/mcp/tools-workflow.test.ts tests/modules/task/handlers.test.ts tests/operation-parity.heavy.test.ts tests/serve.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/agent-loop-service.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/operation-catalog.test.ts tests/services/operation-context.test.ts tests/services/planning-preflight.test.ts tests/services/planning-write-service.test.ts tests/services/spur-op.test.ts tests/services/task-claim-service.test.ts tests/services/task-readiness.test.ts tests/services/task-service-errors.test.ts tests/services/task-service.test.ts tests/services/task-transition-op.test.ts tests/services/task-transition.test.ts tests/services/task-update-ops.test.ts tests/services/workflow-engine-factory.test.ts tests/services/workflow-run-ops.test.ts tests/services/workflow-run-recording.test.ts tests/services/workflow-service.test.ts tests/workflow/idea-handoff-cli.test.ts tests/workflow/idea-handoff.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 - Feature: G85
 
 ### History
+
+- 2026-12-23T01:27:19.932Z todo → wip (system)
+- 2026-12-23T01:30:12.969Z wip → testing (system)
+- 2026-12-23T01:30:13.974Z testing → done (system)
+

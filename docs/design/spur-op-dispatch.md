@@ -242,10 +242,17 @@ dispatch path — `stage.run` stays refused over the inbound HTTP route (1580 R4
   settle in the registry task. Whether `feature.run` maps to a batch `/sp:dev-run` — settle when a
   feature-scoped flag is confirmed.
 
-## 6. Operation catalog (G85, ADR-163) — designed, not implemented
+## 6. Operation catalog (G85, ADR-163) — pilot landing
 
-Sections 1–5 describe shipped behavior. This section is the target for G85; until its tasks land,
-the registry in §4.2 and the per-surface maps remain current.
+Sections 1–5 describe shipped behavior. This section is the target for G85.
+
+Landed so far: the catalog module (`packages/app/src/services/operation-catalog.ts`) with the closed
+list, `findOperation`, `renderOperationCommand`, `checkOperationSurface` and the `task.transition`
+row; `SPUR_OP_REGISTRY` derived from its `agent-work` rows; the Board `run`, `refine`, `verify` and
+`evaluate` actions and the planning, readiness and handoff callers rendered from it; `verify` and
+`review` render with `--auto` and `--tasks`. Pending: call context (1685), the `task.transition`
+handler (1686) and the parity proof (1687). The registry table in §4.2 still describes the rows;
+its source of truth is now the catalog.
 
 ### 6.1 Catalog
 
@@ -281,6 +288,8 @@ compares it with the catalog.
 
 ### 6.2 Call context
 
+Landed (task 1685): `operation-context.ts` (type, `parseOperationContext`, `resolveOperationContext`), `SPUR_OPERATION` registered as an internal env var and set beside `SPUR_ROLE`/`SPUR_SPEC_ID`, the run row's `$.operation` stamped at creation, the REST job payload carrying it, the MCP foreground run option and background launcher variable, and the member loop building it from one claimed row. Idempotency stays with the inbox `requestKey`.
+
 `{ operationId, op, target, origin, caller, idempotencyKey?, parentOperationId? }`
 
 - **Minting.** A2A and GTD use the inbox message ID as the operation ID. Every other start mints one.
@@ -296,6 +305,8 @@ compares it with the catalog.
 - The context is lineage, not authorization. Claims, tokens and write fences still decide access.
 
 ### 6.3 `task.run` (agent work)
+
+Landed (task 1685): a task-pipeline start with a claimed `wbs` records the `task.run` context on `runs.metadata_json.$.operation` at creation — CLI/host, MCP (foreground option, background `SPUR_OPERATION`) and the REST task action (minted at enqueue); A2A and GTD use the inbox message id as the operation id. A dry run records none.
 
 | Entry point | Existing starter | Identity recorded on |
 | --- | --- | --- |
@@ -329,11 +340,19 @@ Transports pass input and context only.
 
 ### 6.5 Acceptance proof
 
-One end-to-end check, `apps/server/tests/operation-parity.heavy.test.ts`, run by
-`bun run test:heavy`. It uses a temporary project and database, the real CLI process, REST and
-`POST /mcp` routes, the A2A route and a GTD tick, with a stub agent executable. It writes
-`.spur/run/operation-parity.json` with effect, refusal code and record per surface, and fails on any
-difference. The live GTD run (R12) is separate, because it needs the real fleet.
+Landed (task 1687): `apps/server/tests/operation-parity.heavy.test.ts` runs the parity comparison
+over an isolated project and migrated database — `task.run` identity through CLI, REST, MCP, A2A
+and GTD, and `task.transition` claim refusal through CLI, REST and MCP — and writes
+`.spur/run/operation-parity.json` with `{ op, case, surface, effect, refusalCode, record }` per row.
+Ids and timestamps are stripped before comparison; a difference names the surface and field; two
+consecutive runs compare equal. The transport envelope (exit code, HTTP status, A2A `OP_INTERNAL`)
+stays an expected-envelope concern, not a parity difference.
+
+**Open limit (R12 / 1687 R4, recorded 2026-12-22):** the live GTD-dispatched `task.run` was not
+performed in this batch. The preconditions — 1684–1686 committed on the base branch, bundle
+rebuilt, `spur serve` restarted, an operator-approved eligible `todo` task tagged `fleet:auto` — do
+not hold inside the isolated worktree, and the operator chose to record R4 open rather than spend
+agent time now. R4/AC2 stay open until a live GTD tick runs after this feature lands.
 
 ### 6.6 Tradeoffs
 

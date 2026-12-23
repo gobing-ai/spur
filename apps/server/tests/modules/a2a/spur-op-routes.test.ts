@@ -118,7 +118,7 @@ describe('1580 — a SpurOp is accepted, rendered and projected (AC1, AC3)', () 
         const { messages } = await harness.inbox.list(MEMBER, 'in');
         expect(messages).toHaveLength(1);
         // The sender's text is display only: execution reads the row's rendering.
-        expect(messages[0]?.body).toBe('/sp:dev-review 1234');
+        expect(messages[0]?.body).toBe('/sp:dev-review --tasks 1234 --auto');
         expect(JSON.parse(messages[0]?.op ?? 'null')).toMatchObject({ schema: 'spur.op/v1', id: '1234' });
         // The projection is persisted truth, not just the send answer: a later read repeats it.
         const read = await harness.app.request(taskUrl(body.task.id), {
@@ -140,7 +140,7 @@ describe('1580 — a SpurOp is accepted, rendered and projected (AC1, AC3)', () 
         const res = await post('m-op-notext', [opPart(op({ action: 'verify' }))]);
         expect(res.status).toBe(200);
         const { messages } = await harness.inbox.list(MEMBER, 'in');
-        expect(messages[0]?.body).toBe('/sp:dev-verify 1234');
+        expect(messages[0]?.body).toBe('/sp:dev-verify 1234 --auto');
     });
 
     test('a code row is refused for an unfenced member (1581 R5)', async () => {

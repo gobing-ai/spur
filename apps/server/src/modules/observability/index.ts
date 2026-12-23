@@ -1,13 +1,15 @@
 import {
-    AgentTraceService,
+    configuredSecretValues,
     DecisionLogQueryService,
     type DecisionLogQuerySpec,
     InvalidWorkflowRunIdError,
+    OperationTraceService,
     readUnattributedMcpFailures,
     resolveRetentionQuotas,
     summarizeProjectOutcome,
     type ToolUseEvent,
 } from '@gobing-ai/spur-app';
+import { getEnvVars } from '@gobing-ai/spur-config';
 import type {
     ObservabilityRetention,
     ObservabilitySummaryResponse,
@@ -29,6 +31,7 @@ import {
 import type { Context, Hono } from 'hono';
 import type { ServerContext } from '../../context';
 import { eventRetentionConfig } from '../../server-config';
+import { buildOpDoneDeps } from '../a2a';
 import { enqueueSseFrame, sendSseKeepalive } from '../sse/stream-helpers';
 import type { ServerModule } from '../types';
 
@@ -651,6 +654,10 @@ function handleOperationalMcpSummary(ctx: ServerContext) {
 function handleOperationalA2aSummary(ctx: ServerContext) {
     return async (c: Context) => {
         try {
+            const operationsFlag = c.req.query('operations');
+            if (operationsFlag !== undefined && operationsFlag !== '1') {
+                return c.json({ error: 'operations must be 1', code: 'invalid-operations' }, 400);
+            }
             const parsed = parseObservabilityWindow(c, () => null);
             if ('error' in parsed) return c.json(parsed, 400);
             const until = new Date(parsed.untilMs).toISOString();
@@ -660,7 +667,22 @@ function handleOperationalA2aSummary(ctx: ServerContext) {
                 until,
                 ...(parsed.bucketMs === undefined ? {} : { bucketMs: parsed.bucketMs }),
             });
-            return c.json(summary);
+            if (operationsFlag !== '1') return c.json(summary);
+            // E722: the bounded operations list is a separate read (at most 100 rows, evaluated
+            // Work only for the returned rows); the Summary tab without the flag stays unchanged.
+            const service = new OperationTraceService({
+                projectPath: ctx.cwd,
+                openDb: () => ctx.getDb(),
+                secrets: configuredSecretValues(getEnvVars()),
+                opDoneDeps: () => buildOpDoneDeps(ctx),
+                inspectRunRecord: (id) => ctx.workflowService().inspectRunRecord(id),
+            });
+            const operations = await service.list({
+                ...(since === undefined ? {} : { since }),
+                until,
+                limit: 100,
+            });
+            return c.json({ ...summary, operations });
         } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
             return c.json({ error: message }, 500);
@@ -732,8 +754,6 @@ export const observabilityModule: ServerModule = {
             if (!RUN_ID_UUID.test(runId)) {
                 return c.json({ error: 'runId must be a UUID', code: 'invalid-run-id', runId }, 400);
             }
-            const service = new AgentTraceService({ projectPath: ctx.cwd, openDb: () => ctx.getDb() });
-            const tree = await service.trace(runId);
             // `trace` synthesizes a placeholder node for an id it cannot find, so existence is asked
             // of the store directly — a dead link must say 404, not render an "unknown" run.
             const db = await ctx.getDb();
@@ -743,7 +763,15 @@ export const observabilityModule: ServerModule = {
             if (!known) {
                 return c.json({ error: `no run ${runId}`, code: 'run-not-found', runId }, 404);
             }
-            return c.json(projectAgentTrace(tree, runId));
+            // E722: the operation-extended trace (same AgentTraceService tree + steps + lineage).
+            const service = new OperationTraceService({
+                projectPath: ctx.cwd,
+                openDb: () => ctx.getDb(),
+                secrets: configuredSecretValues(getEnvVars()),
+                opDoneDeps: () => buildOpDoneDeps(ctx),
+                inspectRunRecord: (id) => ctx.workflowService().inspectRunRecord(id),
+            });
+            return c.json(await service.trace(runId));
         });
     },
 };

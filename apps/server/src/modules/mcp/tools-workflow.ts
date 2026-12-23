@@ -7,6 +7,7 @@
 import {
     parseReceiptStrict,
     registeredWorkflowPaths,
+    resolveOperationContext,
     resolveWorkflowDefinition,
     type WorkItemReceipt,
 } from '@gobing-ai/spur-app';
@@ -123,21 +124,38 @@ export const dispatch: Record<string, ToolHandler> = {
         const runId = optionalString(args, 'runId');
         return runId === undefined ? ctx.workflowService().trace() : ctx.workflowService().trace(runId);
     },
-    sp_workflow_run: async (ctx, args) => {
+    sp_workflow_run: async (ctx, args, principal) => {
         const file = requiredString(args, 'file');
         const vars = stringRecord(args, 'vars');
         if (args.background !== undefined && typeof args.background !== 'boolean') {
             throw new InvalidArgumentsError('background must be a boolean');
         }
+        // G85 1685: one operation context per MCP start. Foreground passes it as a run option;
+        // background hands it to the child CLI through SPUR_OPERATION. A non-task workflow or no
+        // claimed wbs records none, so no context is minted for a call the run never stamps.
+        const wbs = vars?.wbs;
+        const operation =
+            wbs === undefined || wbs === ''
+                ? undefined
+                : resolveOperationContext({
+                      op: 'task.run',
+                      target: wbs,
+                      origin: 'mcp',
+                      caller: principal?.callerId ?? 'mcp',
+                  });
         if (args.background === true) {
             if (args.dryRun === true) throw new InvalidArgumentsError('background and dryRun cannot be combined');
             if (!ctx.launchWorkflow)
                 throw new InvalidArgumentsError('background requires a local Spur server with a workflow launcher');
-            return ctx.launchWorkflow(file, vars === undefined ? {} : { vars });
+            return ctx.launchWorkflow(file, {
+                ...(vars === undefined ? {} : { vars }),
+                ...(operation === undefined ? {} : { operation: { ...operation } }),
+            });
         }
         return ctx.workflowService().run(file, {
             vars,
             ...(args.dryRun === true ? { dryRun: true } : {}),
+            ...(operation === undefined ? {} : { operation }),
         });
     },
     sp_workflow_list: async (ctx, _args) => ctx.workflowService().list(registeredWorkflowPaths(ctx.spurConfig ?? null)),

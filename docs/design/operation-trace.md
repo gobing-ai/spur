@@ -16,6 +16,11 @@ tags: [E722, observability, trace, a2a]
 
 # Operation execution paths and results in Trace
 
+> **Landing status (2026-12-22).** Tasks 1688–1690 build this design. Landed by 1688: §2 read model
+> (`OperationTraceService.trace` / `.list`), §3 work, §4 cause, §5 both API additions
+> (`agent-trace/:runId` steps + lineage; `a2a?operations=1` bounded list) and the `unreadable` flag
+> on `evaluateSpurOpDone`. Board (§6) and the Chromium proof (§7) land with 1689–1690.
+
 ## 1. Issue and scope
 
 Trace shows lineage as a flat list of run ids and statuses. No API or Board surface returns the
@@ -86,6 +91,10 @@ Zod schemas in `packages/contracts/src/observability.ts`. Prompts, message bodie
 never returned.
 
 ## 6. Board
+
+Landed (task 1690): `OperationsList.tsx` (own `operations=1` request, separate states, row → Trace), `messageLink` + `a2a.messageId` focus (dropped on filter change), `PinnableTooltip.defaultPinned`, receipt `missing` vs `error` with "message not found", `?tab=` tab init, receipt `op` label. Open limit: the R6 Chromium proof (§7) was not completed; R1–R5 are component-tested.
+
+Landed (task 1689): the Trace operation tree (`OperationTree.tsx`, `TraceTab.tsx` ExactRunLineage + `parseAgentTrace`): nested runs → steps → member runs with `<runId>:<action>` folding, Turn/Work (now)/cause/evidence as a `<dl>`, inline cause with member-run link, icon+text status marks, "not recorded" for missing values and the 639 px wrap rules. The Operations list and message links are task 1690.
 
 - **Trace tree.** Replaces the flat list in `ExactRunLineage` with nested semantic lists: workflow →
   stage → operation and executor → member run. Each step shows status as icon and text, and duration

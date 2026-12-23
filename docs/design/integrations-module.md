@@ -314,6 +314,16 @@ The boundary with Projects › Inbox: Inbox is where you act (compose, reply, ma
 member's mail. The A2A sequence is where you observe cooperation across members, so it is
 read-only.
 
+**Message focus and operation label (E722 1690).** `a2a.messageId` is a focus parameter carried by the
+query codec (`decodeA2aFilters`/`encodeA2aFilters`) and never sent to `a2aTimelineInput`. Changing any
+filter removes it (the filter writer rewrites all `a2a.*` keys). When it is set and the message is
+listed, its arrow tooltip opens pinned on mount (`PinnableTooltip.defaultPinned`: scroll into view,
+focus, pin). When it is not listed, `inbox.requests({messageId})` is read directly: an empty answer
+is `missing` and shows "message not found"; a failed request shows an error. `?tab=` on the module
+route selects the named tab when known (the message link lands on `tab=a2a`). A receipt's `op`
+(`{name, target}` from the row's stored op, no payload) labels the existing `traceLink`, and the
+Trace tree links a step's message through `messageLink` (thread, own-time `a2a.since`, `messageId`).
+
 ## 4. Verification
 
 Two legs. The protocol leg is `scripts/commands/integrations-e2e.ts`, alongside the existing

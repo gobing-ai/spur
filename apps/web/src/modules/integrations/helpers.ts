@@ -569,6 +569,17 @@ export interface InboxRequestRow {
     remoteBranch?: string | null;
 }
 
+/** The A2A sequence link for one message (E722 1690): thread + own time bound + focus id. */
+export function messageLink(message: { id: string; threadId: string | null; createdAt: string | null }): string | null {
+    if (message.id === '') return null;
+    const params = new URLSearchParams({ tab: 'a2a' });
+    if (message.threadId !== null && message.threadId !== '') params.set('a2a.threadId', message.threadId);
+    // `since` is inclusive, so the message's own time puts it on the first page.
+    if (message.createdAt !== null && message.createdAt !== '') params.set('a2a.since', message.createdAt);
+    params.set('a2a.messageId', message.id);
+    return withBase(`/board/integrations?${params.toString()}`);
+}
+
 /**
  * The Observability › Trace deep link for one exact local run (1440 R3). Only a UUID can be a run id
  * here, so a receipt without one gets no link instead of a dead end.
@@ -832,6 +843,8 @@ export interface A2aFilters {
     since?: string;
     /** Inclusive ISO upper bound. */
     until?: string;
+    /** 1690: a focused message id; never sent to the timeline input, removed when a filter changes. */
+    messageId?: string;
 }
 
 /** The query-key prefix every filter carries, so another tab's params survive a write. */
@@ -852,7 +865,7 @@ export function encodeA2aFilters(filters: A2aFilters): URLSearchParams {
     for (const member of filters.members ?? []) {
         if (member !== '') params.append(`${A2A_FILTER_PREFIX}members`, member);
     }
-    for (const key of ['direction', 'kind', 'status', 'threadId', 'since', 'until'] as const) {
+    for (const key of ['direction', 'kind', 'status', 'threadId', 'since', 'until', 'messageId'] as const) {
         const value = filters[key];
         if (value !== undefined && value !== '') params.set(`${A2A_FILTER_PREFIX}${key}`, value);
     }
@@ -894,6 +907,8 @@ export function decodeA2aFilters(query: string | URLSearchParams): A2aFilters {
     if (since !== null && since !== '') filters.since = since;
     const until = params.get(`${A2A_FILTER_PREFIX}until`);
     if (until !== null && until !== '') filters.until = until;
+    const messageId = params.get(`${A2A_FILTER_PREFIX}messageId`);
+    if (messageId !== null && messageId !== '') filters.messageId = messageId;
     return filters;
 }
 

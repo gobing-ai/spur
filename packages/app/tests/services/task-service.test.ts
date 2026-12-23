@@ -12,7 +12,7 @@ import { TaskLocator } from '../../src/services/task-locator';
 import {
     DuplicateFollowUpError,
     sectionIsBare,
-    TASK_ACTION_COMMANDS,
+    TASK_ACTION_NAMES,
     type TaskActionJob,
     TaskCandidateInvalidError,
     TaskService,
@@ -1816,7 +1816,7 @@ Seeded.
             const created = await svc.create({ title: 'Action table task' });
             const wbs = created.ref.id;
             const commands: Record<string, string> = {};
-            for (const action of Object.keys(TASK_ACTION_COMMANDS)) {
+            for (const action of TASK_ACTION_NAMES) {
                 await svc.fulfillAction(wbs, action, async (job) => {
                     commands[action] = job.command;
                     return `run-${action}`;
@@ -1828,7 +1828,7 @@ Seeded.
                 run: `/sp:dev-run ${wbs} --auto`,
                 verify: `/sp:dev-verify ${wbs} --auto`,
                 decompose: `/sp:dev-plan "Decompose task ${wbs} into implementation subtasks" --auto`,
-                evaluate: `/sp:dev-review ${wbs} --auto`,
+                evaluate: `/sp:dev-review --tasks ${wbs} --auto`,
             });
         });
 

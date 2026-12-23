@@ -30,6 +30,8 @@ import {
     listWatches,
     loadSectionMatrix,
     normalizeProjectPath,
+    type OperationContext,
+    OperationContextSchema,
     ProjectRegistry,
     prepareBoardModules,
     previousCronTime,
@@ -723,6 +725,8 @@ interface EntityActionJobBase {
     command: string;
     channel?: string;
     skipDeps?: boolean;
+    /** The operation call context (G85 1685); absent on jobs queued before the field existed. */
+    context?: OperationContext;
 }
 
 function parseEntityActionPayload<K extends 'wbs' | 'featureId'>(
@@ -746,7 +750,16 @@ function parseEntityActionPayload<K extends 'wbs' | 'featureId'>(
         command: candidate.command,
         channel: typeof candidate.channel === 'string' ? candidate.channel : undefined,
         skipDeps: typeof candidate.skipDeps === 'boolean' ? candidate.skipDeps : undefined,
+        ...parseActionContext(candidate.context, kindLabel),
     } as unknown as Record<K, string> & EntityActionJobBase;
+}
+
+/** Parse the optional action context; an old job without one is accepted, a malformed one refused. */
+function parseActionContext(value: unknown, kindLabel: string): { context?: OperationContext } {
+    if (value === undefined) return {};
+    const parsed = OperationContextSchema.safeParse(value);
+    if (!parsed.success) throw new Error(`Invalid ${kindLabel} payload: malformed context`);
+    return { context: parsed.data };
 }
 
 async function runEntityActionJob(
@@ -773,6 +786,7 @@ async function runEntityActionJob(
         cwd: ctx.cwd,
         json: true,
         ...(job.channel !== undefined ? { agent: job.channel } : {}),
+        ...(job.context !== undefined ? { operation: JSON.stringify(job.context) } : {}),
     };
     const exitCode = await agentService.run(job.command, flags);
     if (exitCode !== 0) {

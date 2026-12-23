@@ -13,6 +13,7 @@ import {
     computePlanningDigest,
     lintPremiseEvidence,
     type PremiseLintIo,
+    readyRefineAllCommand,
     readyRefineCommand,
     verifyReadyChecks,
 } from '../services/task-readiness';
@@ -577,7 +578,7 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
 
         const anyFailed = checkResults.some((c) => !c.pass);
         const nextCommand = anyFailed
-            ? `/sp:dev-refine --all --feature ${featureId} --auto --depth ready`
+            ? readyRefineAllCommand(featureId)
             : `/sp:dev-run --all --feature ${featureId} --auto`;
 
         const reportLines = [

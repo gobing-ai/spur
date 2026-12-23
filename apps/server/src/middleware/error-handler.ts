@@ -1,4 +1,4 @@
-import { WbsCollisionError } from '@gobing-ai/spur-app';
+import { claimErrorApiCode, TaskClaimError, WbsCollisionError } from '@gobing-ai/spur-app';
 import { getEnvVar } from '@gobing-ai/spur-config';
 import { DOMAIN_ERROR_CODES, type DomainErrorCode } from '@gobing-ai/spur-contracts';
 import { ORPCError } from '@orpc/server';
@@ -147,6 +147,17 @@ function resolveError(err: unknown, requestId: string | undefined, isProd: boole
         };
     }
 
+    // Claim refusal (G85 1686): one shared mapping — already-claimed is CONFLICT, every other
+    // claim code GUARD_DENIED — matching the CLI and MCP envelopes; REST returns 409, not 500.
+    if (err instanceof TaskClaimError) {
+        return {
+            status: 409,
+            apiCode: claimErrorApiCode(err),
+            message: isProd ? 'Task claim refused' : message,
+            details: { requestId, claimCode: err.code },
+        };
+    }
+
     // Lock timeout (typed — PlanningWriteService rethrows LockTimeoutError)
     if (err instanceof LockTimeoutError) {
         return {
@@ -222,7 +233,14 @@ export function encodeDomainErrorBody(error: {
  * default handling for every other error untouched.
  */
 export function toDomainORPCError(err: unknown): ORPCError<string, unknown> | undefined {
-    if (!(err instanceof GuardDeniedError || err instanceof WbsCollisionError || err instanceof LockTimeoutError)) {
+    if (
+        !(
+            err instanceof GuardDeniedError ||
+            err instanceof WbsCollisionError ||
+            err instanceof LockTimeoutError ||
+            err instanceof TaskClaimError
+        )
+    ) {
         return undefined;
     }
     const isProd = (getEnvVar('NODE_ENV') ?? '') === 'production';

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Show the operation execution tree in Trace
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-23T00:31:53.443Z
-updated_at: "2026-12-23T00:48:07.497Z"
+updated_at: "2026-12-23T02:03:18.927Z"
 feature_id: E722
 priority: P2
 tags:
@@ -14,6 +14,8 @@ tags:
 estimate_hours: 5
 
 dependencies: ["1688"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1689. Show the operation execution tree in Trace
@@ -33,18 +35,18 @@ Depends on task 1688, which waits for G85 tasks 1685 and 1686.
 
 ### Requirements
 
-- [ ] R1. Opening a run shows workflow, stage, operation, executor or member, and member run as a nested tree in that order, each with its status and any recorded duration.
-- [ ] R2. Turn and Work are separate labelled values. Work is labelled as current and shows the unmet condition when it is not done.
-- [ ] R3. A failed step shows its cause inline and links to the member run when it has one.
-- [ ] R4. Host and fleet operations use the same view with origin, executor, turn, work and evidence. A host operation shows no message.
-- [ ] R5. Missing values read "not recorded". Loading, not found and request errors stay distinct.
-- [ ] R6. The tree works by keyboard and screen reader, does not rely on color, and fits a 639 px viewport without losing information.
+- [x] R1. Opening a run shows workflow, stage, operation, executor or member, and member run as a nested tree in that order, each with its status and any recorded duration.
+- [x] R2. Turn and Work are separate labelled values. Work is labelled as current and shows the unmet condition when it is not done.
+- [x] R3. A failed step shows its cause inline and links to the member run when it has one.
+- [x] R4. Host and fleet operations use the same view with origin, executor, turn, work and evidence. A host operation shows no message.
+- [x] R5. Missing values read "not recorded". Loading, not found and request errors stay distinct.
+- [x] R6. The tree works by keyboard and screen reader, does not rely on color, and fits a 639 px viewport without losing information.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Trace shows an operation as a readable execution tree (req: R1)
-- [ ] AC2 — Turn and Work are shown separately (req: R2)
-- [ ] AC3 — Host and fleet operations use the same view (req: R4)
+- [x] AC1 — Trace shows an operation as a readable execution tree (req: R1)
+- [x] AC2 — Turn and Work are shown separately (req: R2)
+- [x] AC3 — Host and fleet operations use the same view (req: R4)
 
 ### Q&A
 
@@ -79,18 +81,56 @@ Contract: `docs/design/operation-trace.md` §6, and root `DESIGN.md` for tokens 
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | Change |
+| --- | --- |
+| `apps/web/src/modules/observability/OperationTree.tsx` | New presentational tree: `layoutTraceTree` (folds `<parent>:<action>` duplicates, claims children by `childRunIds`, lists unclaimed runs under their parent, remaps a folded requested id to its parent), nested `<ul>` rendering, icon+text status marks, Turn / Work (now) / Cause / Evidence `<dl>`, inline cause + member-run anchor, shortened ids with copy button, 639 px wrap classes. |
+| `apps/web/src/modules/observability/TraceTab.tsx` | `parseAgentTrace` accepts tolerant optional `steps` (and omits the field when none, so the pre-1689 shape still parses byte-identically); `ExactRunLineage` replaces the flat list with `OperationTree`, keeping its deep link, retry, loading, missing and error states and the `data-trace-node` / requested / `aria-current` attributes. |
+| `apps/web/tests/operation-trace.heavy.test.ts` | happy-dom component cases for nesting/order, duplicate folding, Turn vs Work separation, missing → "not recorded", inline cause + keyboard-reachable link, host operation without a message, tolerant parse. |
+| `config/test-lanes.json` | Heavy test registered. |
+| `DESIGN.md` | Trace operation tree tokens/status marks/a11y/639 px rule recorded. |
+| `docs/design/operation-trace.md` §6 | Landing status recorded. |
+
+Limitation: the browser screenshot pass at desktop and 639 px was not run in this worktree; layout is verified at the component level (wrapping classes + no hidden content).
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts tests/operation-trace.heavy.test.ts (PASS) |
+| R2 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts tests/operation-trace.heavy.test.ts (PASS) |
+| R3 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts tests/operation-trace.heavy.test.ts (PASS) |
+| R4 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts tests/operation-trace.heavy.test.ts (PASS) |
+| R5 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts tests/operation-trace.heavy.test.ts (PASS) |
+| R6 | MET | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts tests/operation-trace.heavy.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts tests/operation-trace.heavy.test.ts (PASS) |
+| AC2 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts tests/operation-trace.heavy.test.ts (PASS) |
+| AC3 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/observability/run-recovery.test.ts tests/operation-trace.heavy.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
 - Feature: E722
 
 ### History
+
+- 2026-12-23T02:01:35.626Z todo → wip (system)
+- 2026-12-23T02:03:17.890Z wip → testing (system)
+- 2026-12-23T02:03:18.923Z testing → done (system)
+

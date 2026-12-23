@@ -1,4 +1,5 @@
 import type { WriteResult } from '@gobing-ai/spur-app';
+import { resolveOperationContext } from '@gobing-ai/spur-app';
 import { contract } from '@gobing-ai/spur-contracts';
 import { normalizeTaskStatusSafe, TASK_TYPES } from '@gobing-ai/spur-domain/schema';
 import { implement } from '@orpc/server';
@@ -102,7 +103,14 @@ export function createTaskHandlers(ctx: ServerContext) {
             // Guarded transition (task 0966 R3): one shared gate with the CLI — the
             // structural `testing`/`done` check plus the done-verdict gate. A denial
             // throws GuardDeniedError → 409 GUARD_DENIED via the error handler.
-            const guarded = await ctx.transitionTask(input);
+            // G85 1686: REST has no token field; the caller's operation context is minted per call.
+            const operation = resolveOperationContext({
+                op: 'task.transition',
+                target: input.wbs,
+                origin: 'rest',
+                caller: 'board',
+            });
+            const guarded = await ctx.transitionTask(input, operation);
             // 1051 R3: a post-commit bookkeeping failure (task-lifecycle row
             // reconciliation) must reach the operator log through the existing server
             // logger — dropping the guarded result also dropped the only record of the

@@ -1,6 +1,8 @@
 import type { TaskFolderEntry, TaskFoldersConfig } from '@gobing-ai/spur-config/loader';
 import type { DbAdapter, TaskSection } from '@gobing-ai/spur-domain';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
+import { checkOperationSurface, findOperation, renderOperationCommand } from './operation-catalog';
+import { type OperationContext, resolveOperationContext } from './operation-context';
 import type { SectionMatrix } from './planning-check-base';
 import type { EntityRef, PlanningEventName, PlanningWriteService, WriteResult } from './planning-write-service';
 import { TaskFeatureLink } from './task-feature-link';
@@ -135,6 +137,8 @@ export interface TaskActionJob {
     command: string;
     channel?: string;
     skipDeps?: boolean;
+    /** The operation call context (G85 1685): catalogued agent-work actions carry one. */
+    context?: OperationContext;
 }
 
 /** Result returned by fulfillAction when a job is enqueued. */
@@ -147,18 +151,45 @@ export interface TaskActionResult {
 /** Supported task workflow action names. */
 export type TaskActionName = 'refine' | 'plan' | 'run' | 'verify' | 'decompose' | 'evaluate';
 
-/** Action-to-slash-command table used by the task board action queue. */
-export const TASK_ACTION_COMMANDS: Record<TaskActionName, (wbs: string) => string> = {
-    refine: (wbs) => `/sp:dev-refine ${wbs} --auto`,
+/** Every Board task action name (closed). `plan` and `decompose` stay uncatalogued. */
+export const TASK_ACTION_NAMES: readonly TaskActionName[] = [
+    'refine',
+    'plan',
+    'run',
+    'verify',
+    'decompose',
+    'evaluate',
+];
+
+/**
+ * Action-to-slash-command table for the two Board actions that have no catalog row. The four
+ * catalogued actions (`run`, `refine`, `verify`, `evaluate` → `task.review`) render from the
+ * operation catalog instead (feature G85).
+ */
+export const TASK_ACTION_COMMANDS: Partial<Record<TaskActionName, (wbs: string) => string>> = {
     plan: (wbs) => `/sp:dev-plan ${wbs} --auto`,
-    run: (wbs) => `/sp:dev-run ${wbs} --auto`,
-    verify: (wbs) => `/sp:dev-verify ${wbs} --auto`,
     decompose: (wbs) => `/sp:dev-plan "Decompose task ${wbs} into implementation subtasks" --auto`,
-    evaluate: (wbs) => `/sp:dev-review ${wbs} --auto`,
 };
 
+/** The catalog operation id each catalogued Board action maps to. */
+const TASK_ACTION_OPERATIONS: Partial<Record<TaskActionName, string>> = {
+    run: 'task.run',
+    refine: 'task.refine',
+    verify: 'task.verify',
+    evaluate: 'task.review',
+};
+
+/** Render one Board action's command: from the catalog when catalogued, else the local map. */
+export function taskActionCommand(action: TaskActionName, wbs: string): string {
+    const operation = TASK_ACTION_OPERATIONS[action];
+    if (operation !== undefined) return renderOperationCommand(operation, wbs);
+    const render = TASK_ACTION_COMMANDS[action];
+    if (render === undefined) throw new Error(`Unsupported task action: ${action}`);
+    return render(wbs);
+}
+
 function isTaskActionName(action: string): action is TaskActionName {
-    return Object.hasOwn(TASK_ACTION_COMMANDS, action);
+    return (TASK_ACTION_NAMES as readonly string[]).includes(action);
 }
 
 /** Task summary returned by list/show. */
@@ -328,8 +359,13 @@ export class TaskService {
 
     // ── update (status transition) ──
 
-    async updateStatus(wbs: string, toStatus: string, actor?: string): Promise<WriteResult> {
-        return this.updateOps.updateStatus(wbs, toStatus, actor);
+    async updateStatus(
+        wbs: string,
+        toStatus: string,
+        actor?: string,
+        operation?: OperationContext,
+    ): Promise<WriteResult> {
+        return this.updateOps.updateStatus(wbs, toStatus, actor, operation);
     }
 
     // ── updateField (scalar frontmatter write) ──
@@ -468,13 +504,28 @@ export class TaskService {
         if (!isTaskActionName(action)) {
             throw new Error(`Unsupported task action: ${action}`);
         }
+        // R6: the Board surface is checked before any enqueue — a row that does not list `rest`
+        // is refused here, before the job exists.
+        const operation = TASK_ACTION_OPERATIONS[action];
+        const row = operation === undefined ? undefined : findOperation(operation);
+        if (row !== undefined) {
+            const refused = checkOperationSurface(row, 'rest');
+            if (refused !== null) throw new Error(refused.reason);
+        }
 
+        // G85 1685: the ID is minted at enqueue for a catalogued agent-work action; `plan`,
+        // `decompose` and feature actions carry none.
+        const context =
+            operation === undefined
+                ? undefined
+                : resolveOperationContext({ op: operation, target: wbs, origin: 'rest', caller: 'board' });
         const runId = await enqueue({
             wbs,
             action,
-            command: TASK_ACTION_COMMANDS[action](wbs),
+            command: taskActionCommand(action, wbs),
             channel: options?.channel,
             skipDeps: options?.skipDeps,
+            ...(context === undefined ? {} : { context }),
         });
         return { runId, action, status: 'queued' };
     }

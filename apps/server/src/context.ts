@@ -32,12 +32,12 @@ import {
     FeatureService as FeatureServiceImpl,
     FleetService as FleetServiceImpl,
     type GuardedFeatureTransitionInput,
-    type GuardedTransitionInput,
     type GuardedTransitionResult,
     hitlConfirmDefault,
     InboxService as InboxServiceImpl,
     LiveHistoryBoardService,
     systemEventProjectContext as makeSystemEventProjectContext,
+    type OperationContext,
     PlanningDocumentService,
     type PlanningEventMap,
     PlanningReadinessService,
@@ -46,6 +46,7 @@ import {
     RuleService as RuleServiceImpl,
     RunStoreService as RunStoreServiceImpl,
     reconcileExistingLifecycleRow,
+    resolveOperationContext,
     SupervisorService as SupervisorServiceImpl,
     type SystemEventProjectContext,
     TASK_LIFECYCLE_PROFILE,
@@ -53,9 +54,10 @@ import {
     type TaskClaimService,
     TaskLocator,
     TaskService as TaskServiceImpl,
+    type TaskTransitionOperationInput,
     TokenLedgerService as TokenLedgerServiceImpl,
     transitionFeatureGuarded,
-    transitionTaskGuarded,
+    transitionTaskOperation,
     WorkflowAppService as WorkflowAppServiceImpl,
     type WriteResult,
 } from '@gobing-ai/spur-app';
@@ -216,7 +218,7 @@ export interface ServerContext {
      * present) and every `done` transition passes the verdict gate. A denial throws
      * `GuardDeniedError`, which the error handler maps to HTTP 409 GUARD_DENIED.
      */
-    transitionTask(input: GuardedTransitionInput): Promise<GuardedTransitionResult>;
+    transitionTask(input: TaskTransitionOperationInput, context?: OperationContext): Promise<GuardedTransitionResult>;
 
     /**
      * One guarded feature-status transition (task 1137 R2) — the server-side peer of
@@ -304,7 +306,11 @@ export interface ServerContext {
     workflowService(): WorkflowAppService;
     launchWorkflow?(
         file: string,
-        options: { vars?: Record<string, string> },
+        options: {
+            vars?: Record<string, string>;
+            /** The operation call context (G85 1685), handed to the child as `SPUR_OPERATION`. */
+            operation?: Record<string, unknown>;
+        },
     ): Promise<{ status: 'started'; runId: string }>;
 
     /**
@@ -652,29 +658,40 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
             return checkSvc;
         },
 
-        async transitionTask(input: GuardedTransitionInput): Promise<GuardedTransitionResult> {
+        async transitionTask(
+            input: TaskTransitionOperationInput,
+            operation?: OperationContext,
+        ): Promise<GuardedTransitionResult> {
             const check = this.checkService();
             // 1656 R4: claim fencing — a live claim held by another caller refuses the transition.
             const claims = claimServiceForContext(this, fs);
-            return transitionTaskGuarded(
-                {
-                    tasks: this.taskService(),
-                    fs,
-                    runDir: this.runDir,
-                    claimGuard: (guardWbs, attemptToken) => claims.assertWritable(guardWbs, attemptToken),
-                    ...(check !== undefined
-                        ? {
-                              checkGate: {
-                                  service: check,
-                                  ...(folders.severityOverrides !== undefined
-                                      ? { severityOverrides: folders.severityOverrides }
-                                      : {}),
-                              },
-                          }
-                        : {}),
-                },
-                input,
-            );
+            // G85 1686: REST and MCP mint one operation context per call; the one handler owns
+            // the claim, structural and verdict policy around transitionTaskGuarded.
+            const context =
+                operation ??
+                resolveOperationContext({
+                    op: 'task.transition',
+                    target: input.wbs,
+                    origin: 'rest',
+                    caller: 'board',
+                });
+            return transitionTaskOperation({ ...input, lifecycleAdapter: false }, context, {
+                tasks: this.taskService(),
+                fs,
+                runDir: this.runDir,
+                claimGuard: (guardWbs, attemptToken, requester) =>
+                    claims.assertWritable(guardWbs, attemptToken, requester),
+                ...(check !== undefined
+                    ? {
+                          checkGate: {
+                              service: check,
+                              ...(folders.severityOverrides !== undefined
+                                  ? { severityOverrides: folders.severityOverrides }
+                                  : {}),
+                          },
+                      }
+                    : {}),
+            });
         },
 
         async transitionFeature(input: GuardedFeatureTransitionInput): Promise<WriteResult> {
@@ -803,7 +820,10 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
 
         ...(options.spurInvocation?.length && dbUrl !== ':memory:'
             ? {
-                  async launchWorkflow(file: string, { vars }: { vars?: Record<string, string> }) {
+                  async launchWorkflow(
+                      file: string,
+                      { vars, operation }: { vars?: Record<string, string>; operation?: Record<string, unknown> },
+                  ) {
                       const [command, ...leadingArgs] = options.spurInvocation ?? [];
                       if (!command) throw new Error('Detached workflow launcher is unavailable');
                       const runId = crypto.randomUUID();
@@ -825,7 +845,15 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
                               file,
                           ],
                           cwd,
-                          env: { ...getEnvVars(), ...options.env, DATABASE_URL: dbUrl },
+                          // The operation context rides the same variable a nested child reads; the
+                          // server's own inherited value is never adopted as the caller's, so an
+                          // absent operation strips it instead of leaking the server's environment.
+                          env: {
+                              ...getEnvVars(),
+                              ...options.env,
+                              DATABASE_URL: dbUrl,
+                              SPUR_OPERATION: operation === undefined ? '' : JSON.stringify(operation),
+                          },
                           rejectOnError: false,
                       });
                       if (child.exitCode === 0) {
