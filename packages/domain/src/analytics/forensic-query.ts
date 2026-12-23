@@ -1698,7 +1698,7 @@ async function queryTimelineEvents(
     );
 
     // ── Step 2: Batch-fetch tool calls for the N selected message hashes.
-    // idx_history_tool_call_message_hash makes this a fast indexed scan without a redundant
+    // idx_history_tool_call_msg_tool makes this a fast indexed scan without a redundant
     // join back to history_message; chunking stays safely under SQLite's bind-variable cap.
     interface TcRow {
         messageHash: string;

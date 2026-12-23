@@ -36,6 +36,11 @@ describe('config/test-lanes.json', () => {
         );
     });
 
+    test('the per-task pre-check catches lane drift too, not only the feature gate', () => {
+        const { scripts } = JSON.parse(readFileSync(resolve(REPO_ROOT, 'package.json'), 'utf8'));
+        expect(scripts['test-pre-check']).toContain('test-lanes --check');
+    });
+
     test('matches the tree classification', () => {
         const result = spawnSync(process.execPath, ['scripts/spur-dev.ts', 'test-lanes', '--check'], {
             cwd: REPO_ROOT,

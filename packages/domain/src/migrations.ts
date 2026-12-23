@@ -1399,11 +1399,10 @@ ALTER TABLE history_board_source_daily ADD COLUMN last_imported_at TEXT;
  *   index answers only after reading rows until one carries a model. Without it the fallback
  *   is O(rows-in-session) per row and the refresh went from ~60s to over 600s.
  *
- * Deliberately NOT here: `idx_history_tool_call_message_hash` (89 MiB, also a strict prefix
- * of `idx_history_tool_call_msg_tool`). The importer package owns that DDL
- * (`schema-sql.js`'s `HISTORY_IMPORT_SCHEMA_SQL` applies `CREATE INDEX IF NOT EXISTS` on every
- * import), so a Spur drop is re-created by the next tick — verified on the dogfood database.
- * It belongs in the same upstream change as the ledger's write-only columns.
+ * Deliberately NOT here: `idx_history_tool_call_message_hash` and
+ * `idx_history_tool_call_tool_name`, strict prefixes of `idx_history_tool_call_msg_tool` and
+ * `idx_history_tool_call_tool_msg`. The importer package owns that DDL and drops both itself
+ * from 0.9.9 on, the next time `HISTORY_IMPORT_SCHEMA_SQL` is applied.
  *
  * `IF EXISTS` keeps it idempotent and harmless on a database that never had one (a fresh
  * database still runs the historical CREATEs first, then this drop — the journal orders it).
