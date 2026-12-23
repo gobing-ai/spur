@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A89"
 name: "Retire the Integrations Board module into Settings, Observability and the gateway page"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-23T06:39:14.145Z"
-updated_at: "2026-12-23T06:55:13.493Z"
+updated_at: "2026-12-23T08:27:36.060Z"
 ---
 
 # A89: Retire the Integrations Board module into Settings, Observability and the gateway page
@@ -167,4 +167,6 @@ Feature: Retire the Integrations Board module into Settings, Observability and t
 ## History
 
 - 2026-12-23T06:55:13.493Z backlog → active (system)
+- 2026-12-23T08:27:35.197Z active → verifying (system)
+- 2026-12-23T08:27:36.060Z verifying → done (system)
 
