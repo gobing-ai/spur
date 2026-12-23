@@ -1,0 +1,121 @@
+---
+schema_version: 1
+name: Close feature verification receipts and parent status drift from the conflict audit
+status: todo
+template: standard
+created_at: 2026-12-23T23:17:28.930Z
+updated_at: "2026-12-23T23:26:06.318Z"
+
+feature_id: I628
+ac_altitude: task-local
+ac_numbering: task-local
+priority: P3
+estimate_hours: 2
+---
+
+## 1702. Close feature verification receipts and parent status drift from the conflict audit
+
+### Background
+
+The 2026-12-23 conflict audit found active features whose tasks are done but which have no valid verification receipt, done features with open children, one task without a feature and one feature without a task.
+
+**Refine corrections (2026-12-23)**
+
+- "The cause of G92's FAIL is unknown" → already fixed. Every stage of run_cb27244b passed, and the old verdict had only one other way to fail: a checked input changing during the run. That was not logged at the time, so this is by elimination and the changed file is unknown. Commit `377e71a83d` now names that condition and refuses to certify. R1 is removed; its number stays unused.
+- "This task records G92's receipt" → owned elsewhere. G92 cannot close before task 1701, so its receipt moved to 1701's handoff. R2 now covers E5 and D9612 only.
+- I628's receipt is recorded when I628 closes. This task belongs to I628, so it cannot be required here.
+- "Parent status drift" → no checker rule found forbids a done feature with an open child. The search was limited, so R3 treats this as a policy question and not a defect.
+- The title still says "receipts and parent status drift"; the CLI cannot rename a task.
+
+### Requirements
+
+- [ ] R2. E5 and D9612 each have a current PASS receipt and are done, or have a recorded reason for staying active.
+- [ ] R3. Each done parent with an open child (A34/A342, D961/D9612, E/E5, G9/G92, I62/I628) has a recorded disposition.
+- [ ] R4. Task 1683 has a feature, or a recorded reason for having none.
+- [ ] R5. Feature A342 is planned into tasks, or explicitly deferred with an owner.
+
+**Out of scope:** receipts for G92 (task 1701) and I628 (its own close); implementing 1683 or A342; new checker rules; fixing product defects that a verification run exposes (file those separately).
+
+### Acceptance Criteria
+
+```gherkin
+Scenario: AC1 — E5 and D9612 are settled by a real run (req: R2)
+  Given a working tree that nobody else is editing
+  When `spur feature check <id> --verify` has run for E5 and then D9612
+  Then each feature with a PASS receipt passes `feature check --as done` and is done
+  And each feature without one stays active with the failing stage recorded in Testing
+
+Scenario: AC2 — Every done parent has a disposition (req: R3)
+  Given the five done parents with open children
+  When the review is finished
+  Then Solution lists each pair with its current statuses, the disposition and the reason
+
+Scenario: AC3 — Task 1683 is accounted for (req: R4)
+  Given B92, the natural owner of 1683, is done
+  When this task closes
+  Then 1683 is linked to a feature or Solution records why it is not
+
+Scenario: AC4 — A342 is accounted for (req: R5)
+  Given A342 is in backlog without a task
+  When this task closes
+  Then A342 has a linked task or its Notes record the deferral and its owner
+```
+
+### Q&A
+
+<!-- Open questions and their resolutions. Delete if none. -->
+
+#### Q&A entry — 2026-12-23T23:25:47.513Z
+
+**Q1. Reopen done parents that have an open child? — Closed: no.** The children are follow-ups added after the parent shipped. Reopening would void valid completions. Record the pair and leave the parent done, unless the review finds that a parent's own acceptance criteria depend on the child.
+
+**Q2. Reopen B92 so 1683 can link to it? — Deferred, owner: Robin.** Asked on 2026-12-23, not answered. Default: leave 1683 unlinked and record this reason, which satisfies R4. 1683 needs seven days of data from 2026-12-22, so nothing is lost before about 2026-12-29.
+
+**Q3. Plan A342 now? — Deferred, owner: Robin.** Its Goal and Scope are empty and it is P2. Default: record the deferral. Planning it needs product intent that is not in the repository.
+
+### Design
+
+**What:** operate existing gates and record dispositions. No source change and no new API.
+**Why:** the missing receipts are missing runs, not a product defect.
+
+**Rules**
+- Receipts come only from `spur feature check <id> --verify`; `spur-check-feature` alone records nothing.
+- Run one feature at a time on a quiet tree. Any edit to a checked input during a run refuses certification, and a later one makes the receipt stale.
+- If a run fails on a product defect, file a task, leave the feature active and record the stage. Do not weaken the check.
+- Close each feature right after its PASS, before other corpus writes.
+
+**Where:** features E5, D9612 and A342 through `spur feature`; task 1683 only if Robin answers Q2 with yes. Dispositions go in this task's Solution and run results in Testing.
+
+**Do not** hand-edit corpus files, edit receipts, or reopen a parent to make a table look consistent.
+
+**Handoff:** I628 can close only after this task and 1703, and then needs its own fresh receipt.
+
+### Plan
+
+- [ ] 1. Confirm that no other writer is active and the tree is committed or stable. (R2)
+- [ ] 2. Verify E5; close it on PASS, otherwise record the stage. (R2)
+- [ ] 3. Do the same for D9612. (R2)
+- [ ] 4. Check the five parents' own criteria against their open children and record each disposition. (R3)
+- [ ] 5. Apply Robin's answers for 1683 and A342, or the defaults in Q&A. (R4, R5)
+- [ ] 6. Run `bun run corpus-check` and record the remaining warnings. No unit tests: nothing executable changes.
+
+### Solution
+
+<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+
+### Testing
+
+<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+
+### Review
+
+<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+
+### References
+
+<!-- Links to design docs, ADRs, related tasks/features. -->
+
+### History
+
+- 2026-12-23T23:26:06.318Z backlog → todo (system)
+
