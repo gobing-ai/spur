@@ -4,7 +4,7 @@ name: Move feature.transition and feature sync onto one shared direct handler
 status: todo
 template: feature-impl
 created_at: 2026-12-23T00:52:08.894Z
-updated_at: "2026-12-23T00:56:09.196Z"
+updated_at: "2026-12-23T04:45:58.754Z"
 feature_id: G86
 priority: P2
 tags:
@@ -12,7 +12,7 @@ tags:
   - features
 estimate_hours: 6
 
-dependencies: ["1686", "1687"]
+dependencies: ["1686"]
 ---
 
 ## 1691. Move feature.transition and feature sync onto one shared direct handler
@@ -22,19 +22,24 @@ dependencies: ["1686", "1687"]
 A feature status change has three policies today:
 
 - **REST and MCP transition** use `transitionFeatureGuarded` (`packages/app/src/services/feature-transition.ts:95`): declared edge, in-process check, receipt check, and refusal of `verifying`, because entering it runs verification.
-- **REST and MCP sync** call `FeatureService.syncFeature` (`apps/server/src/modules/feature/handlers.ts:144`, `apps/server/src/modules/mcp/tools-feature.ts:247`). Each hop calls `this.transition`, and the server's write service has no lifecycle adapter (`apps/server/src/context.ts:707`), so it uses the permissive port. From the code, sync can write `verifying` without running verification. Plan step 1 confirms it.
+- **REST and MCP sync** call `FeatureService.syncFeature` (`apps/server/src/modules/feature/handlers.ts:144`, `apps/server/src/modules/mcp/tools-feature.ts:255`). Each hop calls `this.transition`, and the server's write service has no lifecycle adapter (`apps/server/src/context.ts:725`), so it uses the permissive port. From the code, sync can write `verifying` without running verification. Plan step 1 confirms it.
 - **The CLI** (`update`, `advance`, `check --fix`, `sync`) relies on the spawning `LifecycleAdapter`, which sits inside its write service (`apps/cli/src/commands/feature/shared.ts:26`). Every CLI write, sync hops included, is therefore already guarded when the graph resolves. `advance` also runs its own non-strict check first (`apps/cli/src/commands/feature/advance.ts:62`), although the graph guard for `done` is strict. If the graph cannot be resolved, `makeLifecycleAdapter` returns nothing and the CLI falls back to the permissive port, while the server refuses. `update` reports refusals without a code.
 
-Depends on G85 tasks 1686 and 1687: the direct-handler pattern and the parity check must exist first.
+Depends on G85 task 1686. The parity check from 1687 has landed; its open live GTD run does not block this task (operator decision, 2026-12-22).
 
 **Refine corrections (2026-12-22)**
 
 - Claim: the CLI handler runs its adapter and then commits. Reality: the adapter is already inside the write service, so that would run the guards and verification twice. Resolution: the CLI enforcer is that adapter; the handler checks it exists and commits once.
 - Claim: CLI sync, `check --fix`, GTD sync and task-side reopens need new guards. Reality: all already go through a guarded write service. Resolution: they gain only the operation context and the missing-graph refusal.
-- Claim: wiring the hook is enough for server sync. Reality: REST and MCP sync pass no `receiptRunPort` (`handlers.ts:144`, `tools-feature.ts:247`), although the server builds one for transitions (`context.ts:696`). Resolution: pass the same port, so sync and transition judge a receipt alike.
+- Claim: wiring the hook is enough for server sync. Reality: REST and MCP sync pass no `receiptRunPort` (`handlers.ts:144`, `tools-feature.ts:255`), although the server builds one for transitions (`context.ts:714`). Resolution: pass the same port, so sync and transition judge a receipt alike.
 - Claim: MCP sync will return `GUARD_DENIED`. Reality: `sp_feature_sync` has no `withServiceCode` wrapper. Resolution: add it.
 - Claim: a sync result names the receipt finding. Reality: the REST sync response has no such field, and sync treats a pending receipt as a no-op. Resolution: only a refused transition must name it; the G86 scenario is amended. No field is added.
 - Claim: delete the check in `advance.ts`. Reality: it gives readable findings, and `apps/cli/tests/commands/feature/advance.test.ts:228` asserts its message. It never decides alone, because the graph guard runs afterwards. Resolution: keep it as a report and give its refusal the shared code.
+
+**Premise recheck after G85 landed (2026-12-22, `4da785af18`)**
+
+- Claim: the handler file follows `task-transition-operation.ts`. Reality: 1686 landed as `packages/app/src/services/task-transition-op.ts`. Resolution: use `feature-transition-op.ts`.
+- Claim: the event path from 1686 is enough for R7. Reality: `PlanningWriteService.transition` accepts an operation, but `FeatureService.transition` (`feature-service.ts:299`) does not forward one. Resolution: Design adds the parameter.
 
 ### Requirements
 
@@ -64,7 +69,7 @@ Depends on G85 tasks 1686 and 1687: the direct-handler pattern and the parity ch
 
 Contract: `docs/design/spur-op-dispatch.md` §6.7.
 
-- Frozen name: `transitionFeatureOperation(input, context, deps)` in `packages/app/src/services/feature-transition-operation.ts`. It wraps `transitionFeatureGuarded`; do not rewrite that function.
+- Frozen name: `transitionFeatureOperation(input, context, deps)` in `packages/app/src/services/feature-transition-op.ts`. It wraps `transitionFeatureGuarded`; do not rewrite that function.
 - Frozen shape: `deps = { features, enforcer }`, where `enforcer` is `{ kind: 'lifecycle', available: boolean }` (CLI) or `{ kind: 'in-process', guard: GuardedFeatureTransitionDeps }` (server).
   - **CLI:** the adapter stays inside the write service and runs guards and `onEnter` during the commit. The handler refuses with `GUARD_DENIED` when `available` is false, then calls `features.transition` once. It must never call the adapter itself, or verification runs twice.
   - **Server:** the handler calls `transitionFeatureGuarded`, which checks and commits.
@@ -75,8 +80,9 @@ Contract: `docs/design/spur-op-dispatch.md` §6.7.
 - Keep `assertFeatureCheckPass` in `advance.ts` for its readable findings and message. Its refusal carries `GUARD_DENIED`. The graph guard still decides.
 - Switch every CLI caller: `update`, `advance`, `check --fix`, `sync`, the task-side reopen (`apps/cli/src/commands/task/shared.ts:102`) and the GTD sync in `apps/cli/src/commands/agent/shared.ts:776`.
 - Error text stays; only the CLI's missing `GUARD_DENIED` code is added.
-- Event context uses the path task 1686 adds to `PlanningWriteService.transition`.
-- Assumes from G85: the catalog, `OperationContext`, the event path and the parity check. Recheck names and line numbers once G85 lands.
+- **Event context:** add an optional fourth `operation` parameter to `FeatureService.transition`, as `TaskService.updateStatus` has, and forward it to `PlanningWriteService.transition`. Add the same optional field to `GuardedFeatureTransitionDeps` for both commits in `transitionFeatureGuarded`, and an optional context to the server's `transitionFeature`.
+- **Catalog row:** copy the landed `task.transition` direct row in `operation-catalog.ts`. The pattern to follow is `task-transition-op.ts`.
+- The G85 names were rechecked at `4da785af18`; the parity harness is `collectParityRows` in `operation-parity.heavy.test.ts`.
 
 ### Plan
 

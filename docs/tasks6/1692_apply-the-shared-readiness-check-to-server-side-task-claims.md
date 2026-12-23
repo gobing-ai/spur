@@ -4,7 +4,7 @@ name: Apply the shared readiness check to server-side task claims
 status: todo
 template: feature-impl
 created_at: 2026-12-23T00:52:08.896Z
-updated_at: "2026-12-23T00:56:12.595Z"
+updated_at: "2026-12-23T04:45:59.440Z"
 feature_id: G86
 priority: P2
 tags:
@@ -13,26 +13,31 @@ tags:
   - mcp
 estimate_hours: 3
 
-dependencies: ["1686", "1687", "1691"]
+dependencies: ["1686", "1691"]
 ---
 
 ## 1692. Apply the shared readiness check to server-side task claims
 
 ### Background
 
-Claiming a `todo` task moves it to `wip`. The CLI wires that move through `transitionTaskGuarded` with the `wip` check (`apps/cli/src/commands/task/shared.ts:189`). The server builds the claim service in three places without it. Only `sp_task_claim` claims through one; the other two only check an existing claim (`apps/server/src/context.ts:440`, `apps/server/src/modules/mcp/tools-pull-claim.ts:121`, `apps/server/src/modules/mcp/tools-task.ts:209`), so `TaskClaimService` falls back to a plain `updateStatus` (`packages/app/src/services/task-claim-service.ts:202`). From the code, `sp_task_claim` can start a task that the CLI would refuse. Plan step 1 confirms it.
+Claiming a `todo` task moves it to `wip`. The CLI wires that move through `transitionTaskGuarded` with the `wip` check (`apps/cli/src/commands/task/shared.ts:189`). The server builds the claim service in three places without it. Only `sp_task_claim` claims through one; the other two only check an existing claim (`apps/server/src/context.ts:446`, `apps/server/src/modules/mcp/tools-pull-claim.ts:121`, `apps/server/src/modules/mcp/tools-task.ts:212`), so `TaskClaimService` falls back to a plain `updateStatus` (`packages/app/src/services/task-claim-service.ts:210`). From the code, `sp_task_claim` can start a task that the CLI would refuse. Plan step 1 confirms it.
 
 Task 1686 keeps this as a deliberate exception for the pilot. This task removes it.
 
-Depends on G85 tasks 1686 and 1687, and on 1691, whose parity rows it extends.
+Depends on 1686, and on 1691, whose parity rows it extends. The open live GTD run in 1687 does not block it (operator decision, 2026-12-22).
 
 **Refine corrections (2026-12-22)**
 
 - Claim: all three server wirings can start an unready task. Reality: only `tools-pull-claim.ts:121` claims. Resolution: one behavior fix; merging the other two removes duplication.
-- Claim: a refused claim returns `GUARD_DENIED`. Reality: `handleClaimFailure` maps only `TaskClaimError` and rethrows the rest (`apps/cli/src/commands/task/claim.ts:111`), and `sp_task_claim` has no `withServiceCode` wrapper (`tools-pull-claim.ts:148`). Resolution: both must map the guard error.
+- Claim: a refused claim returns `GUARD_DENIED`. Reality: `handleClaimFailure` maps only `TaskClaimError` and rethrows the rest (`apps/cli/src/commands/task/claim.ts:111`), and `sp_task_claim` has no `withServiceCode` wrapper (`tools-pull-claim.ts:149`). Resolution: both must map the guard error.
 - Claim: the claim can reuse the server's `transitionTask`. Reality: that path checks the claim under the per-task lock the claim already holds. Resolution: build the guarded transition without a claim guard.
 - Claim: the server always has a check gate. Reality: `checkService()` is undefined without a section matrix; `serve.ts` always supplies one. Resolution: refuse the claim when it is missing.
 - Claim: existing tests pass unchanged. Reality: `apps/server/tests/modules/mcp/tools-pull-claim.test.ts:26` uses a fake context without a claim service. Resolution: update that harness, not its assertions.
+
+**Premise recheck after G85 landed (2026-12-22, `4da785af18`)**
+
+- Claim: wrapping `sp_task_claim` in `withServiceCode` keeps claim conflicts unchanged. Reality: it prefixes any error that has a `code`, so a `TaskClaimError` would change too (`tools-shared.ts:76`). Resolution: map only `GuardDeniedError`; rethrow claim errors as they are.
+- Claim: G85 leaves the server claim path alone. Reality: confirmed: claims still use a plain `updateStatus`. Resolution: the finding stands.
 
 ### Requirements
 
@@ -56,8 +61,8 @@ Depends on G85 tasks 1686 and 1687, and on 1691, whose parity rows it extends.
 Contract: `docs/design/spur-op-dispatch.md` §6.7.
 
 - The server builds one claim service in `context.ts`, with its `transition` set, and the two MCP modules use it. Remove their local copies.
-- Reuse the check gate the server already builds for `transitionTask` (`apps/server/src/context.ts:655`). Call `transitionTaskGuarded` without a claim guard, as the CLI does. Do not call `ctx.transitionTask`: its claim guard takes the per-task lock that `claim` already holds.
-- Map the guard error in both transports: extend `handleClaimFailure` on the CLI and wrap `sp_task_claim` in `withServiceCode`. Claim conflicts keep their current codes.
+- Reuse the check gate the server already builds for `transitionTask` (`apps/server/src/context.ts:661`). Call `transitionTaskGuarded` without a claim guard, as the CLI does. Do not call `ctx.transitionTask`: its claim guard takes the per-task lock that `claim` already holds.
+- Map the guard error in both transports: extend `handleClaimFailure` on the CLI and in `sp_task_claim` pass only a `GuardDeniedError` through `withServiceCode`. `TaskClaimError` is rethrown unchanged.
 - Without a check service, the transition throws `GuardDeniedError`. Never fall back to `updateStatus` on the server.
 - `TaskClaimService` already deletes the pending claim when the transition throws. Keep that behavior.
 - Keep the MCP modules working with a context that has no database: they return no claim service today.

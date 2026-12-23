@@ -6,7 +6,7 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-12-23T00:51:25.074Z"
-updated_at: "2026-12-23T00:56:13.207Z"
+updated_at: "2026-12-23T04:46:00.682Z"
 ---
 
 # G86: Move duplicated transition policy onto the operation core
@@ -91,7 +91,7 @@ Feature: Move duplicated transition policy onto the operation core
 ## Notes
 
 - Decision: ADR-163, which migrates further operations only where duplication is shown. This feature does not change it.
-- Depends on G85: both pilots and the parity check must pass first (tasks 1686 and 1687).
+- Depends on G85 task 1686 and the parity check, both landed. The open live GTD run in 1687 does not block this feature (operator decision, 2026-12-22).
 - Independent of E722. Do not run both at once in one working tree.
 - Evidence and the operations left out: `docs/design/spur-op-dispatch.md` §6.7.
 
