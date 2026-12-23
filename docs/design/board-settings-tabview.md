@@ -65,7 +65,7 @@ no new dependencies; secrets never leave the server.
 | `config` | Config | `ConfigView` (v0.4.70 YAML viewer) | `api.settings.configs` |
 | `status` | Status | `StatusView` | `api.settings.status` |
 | `decisions` | Decisions | `DecisionsView` (new) | `api.settings.decisions` |
-| `agents` | Agents | `AgentsView` (roles, fleet, stages, executors) | unchanged |
+| `agents` | Agents | `AgentsView` (roles, fleet, A2A members, MCP readiness, stages, executors) | existing fleet/process reads, `api.integrations.status`, `api.a2a.requests`, `api.a2a.threads.list`, `api.integrations.agentReadiness` |
 | `workflows` | Workflows | `WorkflowsView` (unchanged) | `api.settings.workflows` |
 
 `DEFAULT_SETTINGS_TAB` stays `general`. While the Status probe reports cards in state
@@ -196,14 +196,14 @@ New views live beside the existing ones in `apps/web/src/modules/settings/`, use
 DESIGN.md tokens and daisyUI classes, reuse `YamlViewer` for all YAML, and follow DESIGN.md §
 Empty, loading and diagnostic states. Each fetches on mount and on an accessible refresh icon action.
 
-- **General** — runtime start time and uptime, gateway/A2A/MCP state from the existing Integrations status reader, scoped path inventory, dependency table with copy-fix buttons, and Name/Description/Value environment tables with search and show-unset.
+- **General** — runtime start time and uptime, Services cards for gateway, gateway MCP, project MCP and A2A listener from the existing Integrations status reader, scoped path inventory, dependency table with copy-fix buttons, and Name/Description/Value environment tables with search and show-unset. Services includes config-load and gateway/project MCP mismatch remedies. An enabled project MCP endpoint offers a copyable `spur mcp --url …` command even in standalone mode.
 - **Status** — summary chips, All / Needs attention filter, card grid; each card: state badge,
   metrics, remedy with copy, JSON inspect dialog (copy), link when `link` is set.
 - **Config** — global/project file switch and syntax-highlighted YAML from the v0.4.70 General view. The effective-config API remains available to callers.
 - **Decisions** — left list grouped by shared/project/registered layer, filenames in tooltips and name filtering; right detail: question, answers with fallback
   marked, parameters, collapsible maker instructions, Raw YAML dialog, reliability KPIs and a
   "View invocations" link into Observability → Decisions filtered by decision id.
-- **Agents** — Fleet follows Agent Roles in both section order and filter strip.
+- **Agents** — Fleet follows Agent Roles, then A2A Members and MCP Readiness in both section order and filter strip. The new sections read independently once per mount, outside the fleet/process polling loop. Members show inbound roles, write fences, card URLs, on-demand card JSON and request examples, plus outbound targets, credential variable names and presence, and receipts. Readiness reports each agent's state, detail and remedy; HTTP 404/503 or an unavailable probe yields a not-reported note. A failed section read leaves the other sections visible. Credential values are never displayed.
 
 ### 3.7 Tests (failure cases first)
 

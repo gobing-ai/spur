@@ -41,6 +41,10 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 [
                     'version: "1.2"',
                     'name: settings-e2e',
+                    'server:',
+                    '    mcp:',
+                    '        enabled: true',
+                    '        authEnv: SPUR_MCP_TOKEN',
                     'agent:',
                     '    executors:',
                     '        - name: probe',
@@ -96,6 +100,7 @@ test.skipIf(availableBrowserBinary() === undefined)(
             const serverRoot = join(WEB_ROOT, '../server');
             const contextUrl = pathToFileURL(join(serverRoot, 'src/context.ts')).href;
             const bootstrapUrl = pathToFileURL(join(serverRoot, 'src/bootstrap.ts')).href;
+            const serverConfigUrl = pathToFileURL(join(serverRoot, 'src/server-config.ts')).href;
             const helpersUrl = pathToFileURL(join(serverRoot, 'tests/middleware/helpers.ts')).href;
             server = Bun.spawn(
                 [
@@ -105,10 +110,12 @@ test.skipIf(availableBrowserBinary() === undefined)(
                     const { createServerContext } = await import(${JSON.stringify(contextUrl)});
                     const { mockRuntime } = await import(${JSON.stringify(helpersUrl)});
                     const { createApp } = await import(${JSON.stringify(bootstrapUrl)});
+                    const { serverBootstrapConfig } = await import(${JSON.stringify(serverConfigUrl)});
                     const { createNodeFileSystem } = await import('@gobing-ai/ts-runtime');
+                    const { getEnvVars } = await import('@gobing-ai/spur-config');
                     const fs = createNodeFileSystem(root);
                     const appRt = mockRuntime();
-                    const ctx = createServerContext(appRt, { cwd: root, webDistPath: build, fs, dbUrl: ':memory:' });
+                    const ctx = createServerContext(appRt, { cwd: root, webDistPath: build, fs, dbUrl: ':memory:', bootConfig: serverBootstrapConfig(getEnvVars()) });
                     const app = createApp(appRt, { fs, ctx });
                     const srv = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
                     console.log(srv.url.href);`,
@@ -125,6 +132,7 @@ test.skipIf(availableBrowserBinary() === undefined)(
                         SPUR_GATEWAY_PORT: String(gateway.port),
                         SPUR_A2A_AUTH_ENV: 'SPUR_MCP_NAMESPACE',
                         SPUR_MCP_AUTH_ENV: 'SPUR_MCP_TOKEN',
+                        SPUR_MCP_ENABLED: 'true',
                         SPUR_FAKE_API_TOKEN: ENV_SECRET,
                         SPUR_MCP_TOKEN: ENV_SECRET,
                         SPUR_MCP_NAMESPACE: AUTH_SELECTED_SECRET,
@@ -240,6 +248,10 @@ test.skipIf(availableBrowserBinary() === undefined)(
             expect(await evaluate<string>(`document.querySelector('[data-services]').textContent`)).toContain(
                 'Standalone backend',
             );
+            expect(await evaluate<number>(`document.querySelectorAll('[data-service-surface]').length`)).toBe(4);
+            expect(
+                await evaluate<string>(`document.querySelector('[data-service-surface="project-mcp"]').textContent`),
+            ).toContain('spur mcp --url ');
 
             // Count Board requests and route the integrations status call under a gateway prefix.
             await evaluate(`(() => {
@@ -277,6 +289,7 @@ test.skipIf(availableBrowserBinary() === undefined)(
             expect(servedGatewayText).toContain('http://127.0.0.1:');
             expect(servedGatewayText).toContain('·');
             expect(servedGatewayText).not.toContain('Startup time unavailable');
+            expect(await evaluate<number>(`document.querySelectorAll('[data-service-surface]').length`)).toBe(4);
 
             // Both themes render the General tab.
             await evaluate(`document.documentElement.setAttribute('data-theme', 'dark')`);
@@ -471,6 +484,13 @@ test.skipIf(availableBrowserBinary() === undefined)(
             });
             await wait('[data-roles-section]');
             await wait('[data-fleet-section]');
+            await wait('[data-a2a-members-section]');
+            await wait('[data-mcp-readiness-section]');
+            await click('[data-section-filter="a2a"]');
+            expect(await evaluate<boolean>(`document.querySelector('[data-mcp-readiness-section]').hidden`)).toBe(true);
+            await click('[data-section-filter="mcp"]');
+            expect(await evaluate<boolean>(`document.querySelector('[data-a2a-members-section]').hidden`)).toBe(true);
+            await click('[data-section-filter="all"]');
             expect(
                 await evaluate<boolean>(
                     `Boolean(document.querySelector('[data-roles-section]').compareDocumentPosition(document.querySelector('[data-fleet-section]')) & Node.DOCUMENT_POSITION_FOLLOWING)`,

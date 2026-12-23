@@ -226,7 +226,7 @@ describe('1424 — hook data assembly', () => {
         expect(receipts[0]?.rows[0]?.runId).toBe('run-1');
     });
 
-    test('an unreadable outbound member degrades to no receipts instead of failing the module', async () => {
+    test('an unreadable outbound member reports unavailable receipts instead of failing the module', async () => {
         const seams = makeSeams({
             list: async () => {
                 throw new Error('member unreachable');
@@ -235,7 +235,7 @@ describe('1424 — hook data assembly', () => {
         const { result } = renderHook(() => useIntegrations(seams));
         await waitFor(() => expect(result.current.loading).toBe(false));
         expect(result.current.error).toBeNull();
-        expect(result.current.receipts).toEqual([{ member: 'proj-peer', rows: [] }]);
+        expect(result.current.receipts).toEqual([{ member: 'proj-peer', rows: [], unavailable: true }]);
     });
 
     test('the usage window is sent to the procedure, and changing it refetches', async () => {

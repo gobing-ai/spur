@@ -1,8 +1,8 @@
 import type { Dependency, EnvVar, GeneralResponse, IntegrationsStatus } from '@gobing-ai/spur-contracts';
 import { RotateCw } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Badge, Button, Checkbox, Input } from '@/ui';
-import { surfaceState } from '../../lib/integration-helpers';
+import { Badge, Button, Checkbox, CopyValueButton, Input } from '@/ui';
+import { gatewayWithoutProjectMcp, projectMcpCommand, surfaceState } from '../../lib/integration-helpers';
 import { api } from '../../lib/rpc-client';
 import { formatUptime } from '../projects/roster';
 
@@ -177,58 +177,7 @@ export default function GeneralView() {
             <section className="space-y-2" aria-label="Services" data-services>
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-spur-text-muted">Services</h3>
                 {integrationError && <p className="text-xs text-spur-text-muted">{integrationError}</p>}
-                {integrations && (
-                    <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
-                        <div className="rounded-xl border border-spur-border/60 bg-spur-surface-2 px-3 py-2">
-                            <div className="text-xs font-semibold">Gateway</div>
-                            {integrations.gateway.served && (
-                                <div className="text-xs font-mono break-all">
-                                    {new URL(integrations.gateway.rootMcpUrl).origin}
-                                </div>
-                            )}
-                            <div className="text-xs text-spur-text-muted">
-                                {integrations.gateway.served
-                                    ? integrations.gateway.counters
-                                        ? `${new Date(integrations.gateway.counters.since).toLocaleString()} · ${formatUptime(integrations.gateway.counters.since) ?? 'unknown'}`
-                                        : 'Startup time unavailable'
-                                    : 'Standalone backend'}
-                            </div>
-                        </div>
-                        {(['mcp', 'a2a'] as const).map((name) => {
-                            const surface = integrations[name];
-                            return (
-                                <div
-                                    key={name}
-                                    className="rounded-xl border border-spur-border/60 bg-spur-surface-2 px-3 py-2 space-y-1"
-                                >
-                                    <div className="flex items-center justify-between gap-2">
-                                        <span className="text-xs font-semibold">{name.toUpperCase()}</span>
-                                        <Badge
-                                            size="sm"
-                                            variant={
-                                                surface.enabled
-                                                    ? surfaceState(surface) === 'on'
-                                                        ? 'success'
-                                                        : 'warning'
-                                                    : 'ghost'
-                                            }
-                                        >
-                                            {surfaceState(surface)}
-                                        </Badge>
-                                    </div>
-                                    <div className="text-xs font-mono break-all">{surface.url ?? '—'}</div>
-                                    <div className="text-xs text-spur-text-muted">
-                                        {surface.auth.allowUnauthenticated
-                                            ? 'Unauthenticated access allowed'
-                                            : surface.auth.envName
-                                              ? `Bearer auth · ${surface.auth.envName}`
-                                              : 'Bearer auth · no variable configured'}
-                                    </div>
-                                </div>
-                            );
-                        })}
-                    </div>
-                )}
+                {integrations && <Services status={integrations} />}
             </section>
             <section className="space-y-2" aria-label="Paths" data-paths>
                 <h3 className="text-xs font-semibold uppercase tracking-wide text-spur-text-muted">Paths</h3>
@@ -367,5 +316,88 @@ export default function GeneralView() {
                 )}
             </section>
         </div>
+    );
+}
+
+function Services({ status }: { status: IntegrationsStatus }) {
+    const gateway = status.gateway.served ? status.gateway : null;
+    const command = status.mcp.enabled ? projectMcpCommand(status) : null;
+    const surfaces = [
+        { id: 'gateway-mcp', label: 'Gateway MCP', surface: gateway?.mcp, url: gateway?.rootMcpUrl },
+        { id: 'project-mcp', label: 'Project MCP', surface: status.mcp, url: status.mcp.url },
+        { id: 'a2a', label: 'A2A listener', surface: status.a2a, url: status.a2a.url },
+    ];
+    return (
+        <>
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2">
+                <div
+                    className="rounded-xl border border-spur-border/60 bg-spur-surface-2 px-3 py-2 space-y-1"
+                    data-service-surface="gateway"
+                >
+                    <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold">Gateway</span>
+                        <Badge size="sm" variant={gateway ? 'success' : 'ghost'}>
+                            {gateway ? 'on' : 'off'}
+                        </Badge>
+                    </div>
+                    <div className="text-xs font-mono break-all">
+                        {gateway ? new URL(gateway.rootMcpUrl).origin : '—'}
+                    </div>
+                    <div className="text-xs text-spur-text-muted">
+                        {gateway
+                            ? gateway.counters
+                                ? `${new Date(gateway.counters.since).toLocaleString()} · ${formatUptime(gateway.counters.since) ?? 'unknown'}`
+                                : 'Startup time unavailable'
+                            : 'Standalone backend'}
+                    </div>
+                </div>
+                {surfaces.map(({ id, label, surface, url }) => (
+                    <div
+                        key={id}
+                        data-service-surface={id}
+                        className="rounded-xl border border-spur-border/60 bg-spur-surface-2 px-3 py-2 space-y-1"
+                    >
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold">{label}</span>
+                            <Badge
+                                size="sm"
+                                variant={
+                                    surface?.enabled
+                                        ? surfaceState(surface) === 'on'
+                                            ? 'success'
+                                            : 'warning'
+                                        : 'ghost'
+                                }
+                            >
+                                {surface ? surfaceState(surface) : gateway ? 'unknown' : 'off'}
+                            </Badge>
+                        </div>
+                        <div className="text-xs font-mono break-all">{url ?? '—'}</div>
+                        <div className="text-xs text-spur-text-muted">
+                            {surface ? `Bearer auth · ${surface.auth.envName || 'no variable configured'}` : '—'}
+                            {surface?.auth.allowUnauthenticated && ' · Unauthenticated access allowed'}
+                        </div>
+                        {id === 'project-mcp' && command !== null && (
+                            <div className="flex flex-wrap items-center gap-2">
+                                <code className="text-xs break-all">{command}</code>
+                                <CopyValueButton value={command} label="project MCP command" />
+                            </div>
+                        )}
+                    </div>
+                ))}
+            </div>
+            {status.configDiagnostic !== undefined && (
+                <p role="status" className="text-xs text-warning">
+                    The project config could not be loaded at startup: {status.configDiagnostic}. Surface state reflects
+                    env-only defaults. Fix the named file, then restart spur self serve.
+                </p>
+            )}
+            {gatewayWithoutProjectMcp(status) && (
+                <p role="status" className="text-xs text-warning">
+                    Gateway MCP is on but project MCP is off. Enable server.mcp.enabled on every target project and
+                    restart the backend.
+                </p>
+            )}
+        </>
     );
 }

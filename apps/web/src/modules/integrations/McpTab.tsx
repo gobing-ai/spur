@@ -25,6 +25,7 @@ import {
 } from '../../lib/integration-helpers';
 import { type SortableColumn, SortableTableHead } from '../../lib/SortableTableHead';
 import { McpActivity } from '../observability/McpActivity';
+import { McpReadiness } from '../settings/McpReadiness';
 import { IntegrationDetails } from './IntegrationDetails';
 
 /** The transport choices the Client config card offers, in recommendation order. */
@@ -56,18 +57,6 @@ const UNADVERTISED_TOOL_COLUMNS: ReadonlyArray<SortableColumn<UnadvertisedToolCo
     { key: 'p95', label: 'P95', unit: '(ms)', align: 'right' },
     { key: 'measured', label: 'Measured' },
 ];
-
-/** How a readiness state reads as a badge tone. */
-const READINESS_TONE: Record<
-    IntegrationsAgentReadiness['agents'][number]['state'],
-    'success' | 'primary' | 'warning' | 'ghost' | 'error'
-> = {
-    active: 'success',
-    configured: 'primary',
-    misconfigured: 'warning',
-    'not-configured': 'ghost',
-    'not-installed': 'error',
-};
 
 /**
  * Integrations › MCP (task 1424 R4; namespace and exposure diagnostics 1438 R2).
@@ -300,34 +289,7 @@ export function McpTab({
                 <Card>
                     <CardBody>
                         <h3 className="text-sm font-semibold mb-2">Agent readiness</h3>
-                        {readiness === null || !readiness.available ? (
-                            <p
-                                className="text-sm text-base-content/70"
-                                data-testid="integrations-mcp-readiness-unavailable"
-                            >
-                                {readiness?.reason ?? 'This server does not report per-agent readiness.'}
-                            </p>
-                        ) : (
-                            <ul className="flex flex-col gap-2 text-xs" data-testid="integrations-mcp-readiness">
-                                {readiness.agents.map((entry) => (
-                                    <li key={entry.agent} data-testid={`integrations-readiness-${entry.agent}`}>
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <span className="font-semibold">{entry.label}</span>
-                                            <Badge variant={READINESS_TONE[entry.state]} size="sm">
-                                                {entry.state}
-                                            </Badge>
-                                            <span className="font-mono text-[11px] text-base-content/60">
-                                                {entry.transport ?? 'no entry'} · {entry.observedCalls} calls
-                                            </span>
-                                        </div>
-                                        <div className="text-base-content/70">{entry.detail}</div>
-                                        {entry.remedy === null ? null : (
-                                            <div className="text-base-content/60">→ {entry.remedy}</div>
-                                        )}
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
+                        <McpReadiness readiness={readiness} />
                     </CardBody>
                 </Card>
 

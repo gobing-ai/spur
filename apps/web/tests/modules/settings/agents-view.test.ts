@@ -3,6 +3,7 @@ registerHappyDom();
 import { afterAll, afterEach, expect, test } from 'bun:test';
 import { REGISTERED_CANONICAL_STAGES } from '@gobing-ai/spur-domain';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import type { Window as HappyWindow } from 'happy-dom';
 import { createElement } from 'react';
 import { resetFetchForTesting, setFetchForTesting } from '../../../src/lib/rpc-client';
 import AgentsView from '../../../src/modules/settings/AgentsView';
@@ -47,6 +48,139 @@ afterEach(() => {
 
 afterAll(async () => {
     await teardownHappyDom();
+});
+
+test('member and readiness reads fail independently of each other and Fleet', async () => {
+    for (const failed of ['status', 'agent-readiness']) {
+        setFetchForTesting((async (input: Request) => {
+            if (input.url.endsWith('/project/fleet')) return json(FLEET);
+            if (input.url.endsWith('/processes')) return json({ processes: [] });
+            if (input.url.endsWith(`/integrations/${failed}`)) return json({}, 500);
+            if (input.url.endsWith('/integrations/status')) return json({ a2a: { members: [] } });
+            return json({
+                available: true,
+                agents: [
+                    {
+                        agent: 'claude',
+                        label: 'Claude Code',
+                        state: 'active',
+                        detail: 'Ready',
+                        remedy: null,
+                        observedCalls: 0,
+                    },
+                ],
+            });
+        }) as typeof fetch);
+        const view = render(createElement(AgentsView, { pollMs: 60_000 }));
+        await waitFor(() => expect(view.container.textContent).toContain('auditor'));
+        await waitFor(() =>
+            expect(view.container.textContent).toContain(
+                failed === 'status' ? 'A2A members unavailable' : 'MCP readiness unavailable',
+            ),
+        );
+        expect(view.container.textContent).toContain(
+            failed === 'status' ? 'Claude Code' : 'No members declare an A2A surface.',
+        );
+        cleanup();
+    }
+});
+
+test('readiness absence and section filters survive a failed fleet read without rereading', async () => {
+    for (const status of [404, 503]) {
+        let reads = 0;
+        setFetchForTesting((async (input: Request) => {
+            if (input.url.endsWith('/integrations/status')) return json({ a2a: { members: [] } });
+            if (input.url.endsWith('/integrations/agent-readiness')) {
+                reads += 1;
+                return json({}, status);
+            }
+            return json({}, 500);
+        }) as typeof fetch);
+        const view = render(createElement(AgentsView, { pollMs: 60_000 }));
+        await waitFor(() =>
+            expect(view.container.textContent).toContain('This server does not report per-agent readiness.'),
+        );
+        fireEvent.click(view.container.querySelector('[data-section-filter="mcp"]') as HTMLElement);
+        expect((view.container.querySelector('[data-a2a-members-section]') as HTMLElement).hidden).toBe(true);
+        fireEvent.click(view.container.querySelector('[data-section-filter="a2a"]') as HTMLElement);
+        expect((view.container.querySelector('[data-mcp-readiness-section]') as HTMLElement).hidden).toBe(true);
+        fireEvent.click(view.container.querySelector('[data-section-filter="all"]') as HTMLElement);
+        expect(reads).toBe(1);
+        cleanup();
+    }
+});
+
+test('Settings renders member credentials, receipts, readiness and on-demand card JSON', async () => {
+    let cards = 0;
+    setFetchForTesting((async (input: Request) => {
+        const url = new URL(input.url, 'http://localhost');
+        if (url.pathname.endsWith('/project/fleet')) return json(FLEET);
+        if (url.pathname.endsWith('/processes')) return json({ processes: [] });
+        if (url.pathname.endsWith('/integrations/status'))
+            return json({
+                a2a: {
+                    enabled: true,
+                    auth: { envName: 'A2A_TOKEN' },
+                    members: [
+                        {
+                            member: 'local',
+                            direction: 'inbound',
+                            role: 'coder',
+                            writeFenced: true,
+                            cardUrl: 'http://localhost/a2a/members/local/.well-known/agent-card.json',
+                        },
+                        {
+                            member: 'peer',
+                            direction: 'outbound',
+                            kind: 'a2a',
+                            target: 'https://peer.example',
+                            auth: { envName: 'PEER_TOKEN', tokenPresent: false },
+                        },
+                    ],
+                },
+            });
+        if (url.pathname.endsWith('/a2a/requests')) return json([]);
+        if (url.pathname.endsWith('/a2a/threads/messages'))
+            return json({
+                messages: [{ id: 'receipt-1', kind: 'request', status: 'sent', taskId: null, requestKey: 'a2a:1' }],
+            });
+        if (url.pathname.endsWith('/integrations/agent-readiness'))
+            return json({
+                available: true,
+                agents: [
+                    {
+                        agent: 'claude',
+                        label: 'Claude Code',
+                        state: 'not-configured',
+                        detail: 'Missing entry',
+                        remedy: 'Configure MCP',
+                        transport: null,
+                        observedCalls: 0,
+                    },
+                ],
+            });
+        if (url.pathname.endsWith('/agent-card.json')) {
+            cards += 1;
+            return json({ name: 'local-card' });
+        }
+        return json({}, 500);
+    }) as typeof fetch);
+    const view = render(createElement(AgentsView, { pollMs: 60_000 }));
+    await waitFor(() => expect(view.container.textContent).toContain('receipt-1'));
+    expect(view.container.textContent).toContain('write-fenced');
+    expect(view.container.textContent).toContain('PEER_TOKEN');
+    expect(view.container.textContent).toContain('unset');
+    expect(view.container.textContent).toContain('Configure MCP');
+    expect(cards).toBe(0);
+    const browser = window as unknown as HappyWindow;
+    browser.happyDOM.setURL('http://localhost');
+    fireEvent.click(view.getByTestId('integrations-a2a-card-load'));
+    try {
+        await waitFor(() => expect(view.getByTestId('integrations-a2a-card-json').textContent).toContain('local-card'));
+        expect(cards).toBe(1);
+    } finally {
+        browser.happyDOM.setURL('about:blank');
+    }
 });
 
 test('configured roles render when the process feed fails', async () => {

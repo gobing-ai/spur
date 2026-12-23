@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     a2aRequests,
     type InboxRequestRow,
-    outboundMembers,
     type ProtocolEventRow,
     projectProtocolEvent,
     type ServerRuntime,
@@ -14,6 +13,7 @@ import {
 import type { ApiClient } from '../../lib/rpc-client';
 import { api, apiFetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
 import { eventsHistoryUrl } from '../observability/events-history';
+import { loadMemberReceipts } from '../settings/A2aMembers';
 
 /**
  * The Integrations module's one data hook (task 1424).
@@ -35,7 +35,7 @@ export interface IntegrationsData {
     /** Inbox request rows; the A2A tab filters them to the `a2a:` request-key family. */
     requests: InboxRequestRow[];
     /** Outbound receipts, one small list per declared outbound member. */
-    receipts: Array<{ member: string; rows: InboxRequestRow[] }>;
+    receipts: Array<{ member: string; rows: InboxRequestRow[]; unavailable?: boolean }>;
     /** The served build's version + uptime; `null` when `/api/health` cannot be read. */
     server: ServerRuntime | null;
     /**
@@ -143,26 +143,7 @@ async function load(
         );
     }
     const status = parsed.data;
-    // One receipt page serves both the A2A task list and the per-member outbound receipts: the
-    // receipt row IS the request row, so no second read and no N+1 per message.
-    const receiptById = new Map(requestRows.map((row) => [row.messageId, row]));
-    const receipts = await Promise.all(
-        outboundMembers(status).map(async (member) => {
-            try {
-                const page = await client.a2a.threads.list({ member: member.member, direction: 'in', limit: 20 });
-                // Only request rows are outbound traffic; plain chat is not a receipt.
-                return {
-                    member: member.member,
-                    rows: page.messages
-                        .filter((message) => message.kind === 'request')
-                        .map((message) => receiptById.get(message.id) ?? deliveryRow(message)),
-                };
-            } catch {
-                // One unreadable outbound member must not blank the whole tab.
-                return { member: member.member, rows: [] };
-            }
-        }),
-    );
+    const receipts = await loadMemberReceipts(client, status, requestRows);
     return {
         status,
         usage,
@@ -171,23 +152,6 @@ async function load(
         requests: a2aRequests(requestRows),
         receipts,
         readiness,
-    };
-}
-
-/** A request message's delivery state, for the window before its receipt row exists. */
-function deliveryRow(message: {
-    id: string;
-    requestKey: string | null;
-    status: string;
-    taskId: string | null;
-}): InboxRequestRow {
-    return {
-        messageId: message.id,
-        requestKey: message.requestKey,
-        status: message.status,
-        runId: null,
-        taskId: message.taskId,
-        outcome: null,
     };
 }
 
@@ -200,7 +164,7 @@ export function useIntegrations(seams: IntegrationsSeams = {}): IntegrationsData
         mcpEvents: ProtocolEventRow[];
         a2aEvents: ProtocolEventRow[];
         requests: InboxRequestRow[];
-        receipts: Array<{ member: string; rows: InboxRequestRow[] }>;
+        receipts: Array<{ member: string; rows: InboxRequestRow[]; unavailable?: boolean }>;
         server: ServerRuntime | null;
         readiness: IntegrationsAgentReadiness | null;
         loading: boolean;

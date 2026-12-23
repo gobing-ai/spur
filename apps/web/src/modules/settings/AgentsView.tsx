@@ -11,6 +11,9 @@ import type {
 } from '../projects/useProjectContext';
 import { isRemoteMember, remoteMemberTarget, transportBadge, useProjectContext } from '../projects/useProjectContext';
 
+import { A2aMembersSection } from './A2aMembers';
+import { McpReadinessSection } from './McpReadiness';
+
 const fleetUrl = () => `${resolveApiUrl()}/project/fleet`;
 const processesUrl = () => `${resolveApiUrl()}/processes`;
 const toggleExecutorUrl = () => `${resolveApiUrl()}/project/executors/availability`;
@@ -221,7 +224,7 @@ const TIER_ORDER: Record<string, number> = {
     'capable-3': 5,
 };
 
-type AgentsSection = 'all' | 'roles' | 'stages' | 'executors' | 'fleet';
+type AgentsSection = 'all' | 'roles' | 'stages' | 'executors' | 'fleet' | 'a2a' | 'mcp';
 
 /**
  * Agents tab: displays configured agent roles, executor profiles, and the
@@ -340,264 +343,261 @@ export default function AgentsView({ pollMs = STATUS_POLL_MS }: { pollMs?: numbe
                     </div>
                 )}
 
-                {fleetSnapshot !== null && (
-                    <>
-                        {/* Sub-navigation / Filter Strip */}
-                        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-spur-border/50">
-                            <div className="flex items-center gap-1.5 p-1 bg-spur-surface-2 rounded-xl border border-spur-border">
-                                {(
-                                    [
-                                        { id: 'all' as const, label: 'All' },
-                                        { id: 'roles' as const, label: 'Roles', count: roles.length },
-                                        { id: 'fleet' as const, label: 'Fleet', count: entries?.length ?? 0 },
-                                        { id: 'stages' as const, label: 'Stages', count: stages.length },
-                                        { id: 'executors' as const, label: 'Executors', count: executors.length },
-                                    ] as const
-                                ).map((sec) => (
-                                    <button
-                                        key={sec.id}
-                                        type="button"
-                                        onClick={() => setActiveSection(sec.id)}
-                                        className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
-                                            activeSection === sec.id
-                                                ? 'bg-spur-accent text-white shadow-sm'
-                                                : 'text-spur-text-muted hover:text-spur-text hover:bg-spur-surface-3'
-                                        }`}
-                                        data-section-filter={sec.id}
-                                    >
-                                        <span>{sec.label}</span>
-                                        {'count' in sec && (
-                                            <span
-                                                className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono transition-colors ${
-                                                    activeSection === sec.id
-                                                        ? 'bg-white/20 text-white'
-                                                        : 'bg-spur-surface-3 text-spur-text-muted'
-                                                }`}
-                                            >
-                                                {sec.count}
-                                            </span>
-                                        )}
-                                    </button>
-                                ))}
-                            </div>
-
-                            {activeSection === 'stages' && stages.length > 0 && (
-                                <input
-                                    type="text"
-                                    placeholder="Filter stages by id, role, alias..."
-                                    value={stageFilter}
-                                    onChange={(e) => setStageFilter(e.target.value)}
-                                    className="px-3 py-1.5 bg-spur-surface border border-spur-border rounded-lg text-xs text-spur-text placeholder:text-spur-text-muted/60 focus:outline-none focus:ring-1 focus:ring-spur-accent min-w-[240px]"
-                                    data-stage-filter
-                                />
-                            )}
-
-                            {activeSection === 'executors' && executors.length > 0 && (
-                                <input
-                                    type="text"
-                                    placeholder="Filter executors by name, agent, model..."
-                                    value={executorFilter}
-                                    onChange={(e) => setExecutorFilter(e.target.value)}
-                                    className="px-3 py-1.5 bg-spur-surface border border-spur-border rounded-lg text-xs text-spur-text placeholder:text-spur-text-muted/60 focus:outline-none focus:ring-1 focus:ring-spur-accent min-w-[240px]"
-                                />
-                            )}
+                <div className="space-y-6">
+                    {/* Sub-navigation / Filter Strip */}
+                    <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-spur-border/50">
+                        <div className="flex flex-wrap items-center gap-1.5 p-1 bg-spur-surface-2 rounded-xl border border-spur-border">
+                            {(
+                                [
+                                    { id: 'all' as const, label: 'All' },
+                                    { id: 'roles' as const, label: 'Roles', count: roles.length },
+                                    { id: 'fleet' as const, label: 'Fleet', count: entries?.length ?? 0 },
+                                    { id: 'a2a' as const, label: 'A2A Members' },
+                                    { id: 'mcp' as const, label: 'MCP Readiness' },
+                                    { id: 'stages' as const, label: 'Stages', count: stages.length },
+                                    { id: 'executors' as const, label: 'Executors', count: executors.length },
+                                ] as const
+                            ).map((sec) => (
+                                <button
+                                    key={sec.id}
+                                    type="button"
+                                    onClick={() => setActiveSection(sec.id)}
+                                    className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-all cursor-pointer flex items-center gap-1.5 ${
+                                        activeSection === sec.id
+                                            ? 'bg-spur-accent text-white shadow-sm'
+                                            : 'text-spur-text-muted hover:text-spur-text hover:bg-spur-surface-3'
+                                    }`}
+                                    aria-pressed={activeSection === sec.id}
+                                    data-section-filter={sec.id}
+                                >
+                                    <span>{sec.label}</span>
+                                    {'count' in sec && (
+                                        <span
+                                            className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono transition-colors ${
+                                                activeSection === sec.id
+                                                    ? 'bg-white/20 text-white'
+                                                    : 'bg-spur-surface-3 text-spur-text-muted'
+                                            }`}
+                                        >
+                                            {sec.count}
+                                        </span>
+                                    )}
+                                </button>
+                            ))}
                         </div>
 
-                        {/* Section 1: Agent Roles */}
-                        {(activeSection === 'all' || activeSection === 'roles') && (
-                            <section className="space-y-3" data-roles-section>
-                                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                                    <div className="flex items-center gap-2">
-                                        <h2 className="text-sm font-semibold tracking-tight text-spur-text">
-                                            Agent Roles
-                                        </h2>
-                                        <code className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-spur-surface-2 border border-spur-border text-spur-accent">
-                                            agent.roles
-                                        </code>
-                                    </div>
-                                    <span className="text-xs text-spur-text-muted">
-                                        Routing roles mapped to capability tiers and folded stages
-                                    </span>
+                        {activeSection === 'stages' && stages.length > 0 && (
+                            <input
+                                type="text"
+                                placeholder="Filter stages by id, role, alias..."
+                                value={stageFilter}
+                                onChange={(e) => setStageFilter(e.target.value)}
+                                className="px-3 py-1.5 bg-spur-surface border border-spur-border rounded-lg text-xs text-spur-text placeholder:text-spur-text-muted/60 focus:outline-none focus:ring-1 focus:ring-spur-accent min-w-[240px]"
+                                data-stage-filter
+                            />
+                        )}
+
+                        {activeSection === 'executors' && executors.length > 0 && (
+                            <input
+                                type="text"
+                                placeholder="Filter executors by name, agent, model..."
+                                value={executorFilter}
+                                onChange={(e) => setExecutorFilter(e.target.value)}
+                                className="px-3 py-1.5 bg-spur-surface border border-spur-border rounded-lg text-xs text-spur-text placeholder:text-spur-text-muted/60 focus:outline-none focus:ring-1 focus:ring-spur-accent min-w-[240px]"
+                            />
+                        )}
+                    </div>
+
+                    {/* Section 1: Agent Roles */}
+                    {fleetSnapshot !== null && (activeSection === 'all' || activeSection === 'roles') && (
+                        <section className="space-y-3" data-roles-section>
+                            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                                <div className="flex items-center gap-2">
+                                    <h2 className="text-sm font-semibold tracking-tight text-spur-text">Agent Roles</h2>
+                                    <code className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-spur-surface-2 border border-spur-border text-spur-accent">
+                                        agent.roles
+                                    </code>
                                 </div>
-                                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" data-roles-grid>
-                                    {roles.map((role) => (
-                                        <RoleCard key={role.name} role={role} executors={executors} />
+                                <span className="text-xs text-spur-text-muted">
+                                    Routing roles mapped to capability tiers and folded stages
+                                </span>
+                            </div>
+                            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" data-roles-grid>
+                                {roles.map((role) => (
+                                    <RoleCard key={role.name} role={role} executors={executors} />
+                                ))}
+                            </div>
+                        </section>
+                    )}
+
+                    {activeSection === 'all' && <hr className="border-0 border-t border-spur-border/50 my-1" />}
+
+                    {/* Section 2: Agent Fleet */}
+                    {fleetSnapshot !== null && (activeSection === 'all' || activeSection === 'fleet') && (
+                        <section className="space-y-3" data-fleet-section>
+                            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                                <div className="flex items-center gap-2">
+                                    <h2 className="text-sm font-semibold tracking-tight text-spur-text">Agent Fleet</h2>
+                                    <code className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-spur-surface-2 border border-spur-border text-spur-accent">
+                                        agent.fleet
+                                    </code>
+                                </div>
+                                {fleetSnapshot && (
+                                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                                        <span
+                                            className={`px-2 py-0.5 rounded-md font-medium text-[11px] ${
+                                                fleetSnapshot.enabled
+                                                    ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                                                    : 'bg-spur-surface-2 border border-spur-border text-spur-text-muted'
+                                            }`}
+                                        >
+                                            {fleetSnapshot.enabled ? 'Fleet Enabled' : 'Fleet Disabled'}
+                                        </span>
+                                        {fleetSnapshot.strategy && (
+                                            <span className="px-2 py-0.5 rounded-md bg-spur-surface-2 border border-spur-border text-spur-text text-[11px]">
+                                                strategy:{' '}
+                                                <strong className="font-mono text-spur-accent">
+                                                    {fleetSnapshot.strategy.name}
+                                                </strong>
+                                            </span>
+                                        )}
+                                        <span className="px-2 py-0.5 rounded-md bg-spur-surface-2 border border-spur-border text-spur-text text-[11px]">
+                                            orchestrator:{' '}
+                                            <span className="font-mono text-spur-text-muted">
+                                                {fleetSnapshot.orchestrator.state}
+                                            </span>
+                                        </span>
+                                    </div>
+                                )}
+                            </div>
+
+                            {entries === null && (
+                                <div
+                                    className="p-4 text-sm text-spur-text-muted bg-spur-surface border border-spur-border rounded-xl"
+                                    data-roster-fetch-failed={rosterFailed ? 'true' : undefined}
+                                    role={rosterFailed ? 'alert' : undefined}
+                                >
+                                    {rosterFailed
+                                        ? 'Fleet roster unavailable — the process feed could not be read.'
+                                        : 'Loading fleet roster…'}
+                                </div>
+                            )}
+
+                            {entries?.length === 0 && (
+                                <div
+                                    className="p-4 text-sm text-spur-text-muted italic bg-spur-surface border border-spur-border rounded-xl"
+                                    data-roster-empty
+                                >
+                                    No agents for this project — declare members under{' '}
+                                    <code className="font-mono text-spur-accent">agent.fleet</code> in{' '}
+                                    <code className="font-mono text-spur-accent">{`${project.path ?? 'this project'}/.spur/config.yaml`}</code>
+                                    .
+                                </div>
+                            )}
+
+                            {entries !== null && entries.length > 0 && (
+                                <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3" data-roster-grid>
+                                    {entries.map((entry) => (
+                                        <RosterCard
+                                            key={entry.instanceId}
+                                            entry={entry}
+                                            orchestratorOffline={orchOffline}
+                                        />
                                     ))}
                                 </div>
-                            </section>
-                        )}
+                            )}
+                        </section>
+                    )}
 
-                        {activeSection === 'all' && <hr className="border-0 border-t border-spur-border/50 my-1" />}
+                    {activeSection === 'all' && <hr className="border-0 border-t border-spur-border/50 my-1" />}
 
-                        {/* Section 2: Agent Fleet */}
-                        {(activeSection === 'all' || activeSection === 'fleet') && (
-                            <section className="space-y-3" data-fleet-section>
-                                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
-                                    <div className="flex items-center gap-2">
-                                        <h2 className="text-sm font-semibold tracking-tight text-spur-text">
-                                            Agent Fleet
-                                        </h2>
-                                        <code className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-spur-surface-2 border border-spur-border text-spur-accent">
-                                            agent.fleet
-                                        </code>
-                                    </div>
-                                    {fleetSnapshot && (
-                                        <div className="flex flex-wrap items-center gap-2 text-xs">
-                                            <span
-                                                className={`px-2 py-0.5 rounded-md font-medium text-[11px] ${
-                                                    fleetSnapshot.enabled
-                                                        ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                                                        : 'bg-spur-surface-2 border border-spur-border text-spur-text-muted'
-                                                }`}
-                                            >
-                                                {fleetSnapshot.enabled ? 'Fleet Enabled' : 'Fleet Disabled'}
-                                            </span>
-                                            {fleetSnapshot.strategy && (
-                                                <span className="px-2 py-0.5 rounded-md bg-spur-surface-2 border border-spur-border text-spur-text text-[11px]">
-                                                    strategy:{' '}
-                                                    <strong className="font-mono text-spur-accent">
-                                                        {fleetSnapshot.strategy.name}
-                                                    </strong>
-                                                </span>
-                                            )}
-                                            <span className="px-2 py-0.5 rounded-md bg-spur-surface-2 border border-spur-border text-spur-text text-[11px]">
-                                                orchestrator:{' '}
-                                                <span className="font-mono text-spur-text-muted">
-                                                    {fleetSnapshot.orchestrator.state}
-                                                </span>
-                                            </span>
-                                        </div>
+                    <A2aMembersSection hidden={activeSection !== 'all' && activeSection !== 'a2a'} />
+                    <McpReadinessSection hidden={activeSection !== 'all' && activeSection !== 'mcp'} />
+                    {/* Section 3: Pipeline Stages */}
+                    {fleetSnapshot !== null && (activeSection === 'all' || activeSection === 'stages') && (
+                        <section className="space-y-3" data-stages-section>
+                            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                                <div className="flex items-center gap-2">
+                                    <h2 className="text-sm font-semibold tracking-tight text-spur-text">
+                                        Pipeline Stages
+                                    </h2>
+                                    <code className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-spur-surface-2 border border-spur-border text-spur-accent">
+                                        pipeline.stages
+                                    </code>
+                                    {stages.length > 0 && (
+                                        <span className="text-xs text-spur-text-muted font-mono">
+                                            ({stages.length} defined)
+                                        </span>
                                     )}
                                 </div>
-
-                                {entries === null && (
-                                    <div
-                                        className="p-4 text-sm text-spur-text-muted bg-spur-surface border border-spur-border rounded-xl"
-                                        data-roster-fetch-failed={rosterFailed ? 'true' : undefined}
-                                        role={rosterFailed ? 'alert' : undefined}
-                                    >
-                                        {rosterFailed
-                                            ? 'Fleet roster unavailable — the process feed could not be read.'
-                                            : 'Loading fleet roster…'}
-                                    </div>
-                                )}
-
-                                {entries?.length === 0 && (
-                                    <div
-                                        className="p-4 text-sm text-spur-text-muted italic bg-spur-surface border border-spur-border rounded-xl"
-                                        data-roster-empty
-                                    >
-                                        No agents for this project — declare members under{' '}
-                                        <code className="font-mono text-spur-accent">agent.fleet</code> in{' '}
-                                        <code className="font-mono text-spur-accent">{`${project.path ?? 'this project'}/.spur/config.yaml`}</code>
-                                        .
-                                    </div>
-                                )}
-
-                                {entries !== null && entries.length > 0 && (
-                                    <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3" data-roster-grid>
-                                        {entries.map((entry) => (
-                                            <RosterCard
-                                                key={entry.instanceId}
-                                                entry={entry}
-                                                orchestratorOffline={orchOffline}
-                                            />
-                                        ))}
-                                    </div>
-                                )}
-                            </section>
-                        )}
-
-                        {activeSection === 'all' && <hr className="border-0 border-t border-spur-border/50 my-1" />}
-
-                        {/* Section 3: Pipeline Stages */}
-                        {(activeSection === 'all' || activeSection === 'stages') && (
-                            <section className="space-y-3" data-stages-section>
-                                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                                    <div className="flex items-center gap-2">
-                                        <h2 className="text-sm font-semibold tracking-tight text-spur-text">
-                                            Pipeline Stages
-                                        </h2>
-                                        <code className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-spur-surface-2 border border-spur-border text-spur-accent">
-                                            pipeline.stages
-                                        </code>
-                                        {stages.length > 0 && (
-                                            <span className="text-xs text-spur-text-muted font-mono">
-                                                ({stages.length} defined)
-                                            </span>
-                                        )}
-                                    </div>
-                                    <span className="text-xs text-spur-text-muted">
-                                        Pipeline execution stages from the perspective of agent executors and capability
-                                        tiers
-                                    </span>
+                                <span className="text-xs text-spur-text-muted">
+                                    Pipeline execution stages from the perspective of agent executors and capability
+                                    tiers
+                                </span>
+                            </div>
+                            {filteredStages.length === 0 ? (
+                                <div className="p-4 rounded-xl bg-spur-surface border border-spur-border text-xs text-spur-text-muted">
+                                    {stages.length === 0 ? 'No pipeline stages defined.' : 'No stages match filter.'}
                                 </div>
-                                {filteredStages.length === 0 ? (
-                                    <div className="p-4 rounded-xl bg-spur-surface border border-spur-border text-xs text-spur-text-muted">
-                                        {stages.length === 0
-                                            ? 'No pipeline stages defined.'
-                                            : 'No stages match filter.'}
-                                    </div>
-                                ) : (
-                                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-stages-grid>
-                                        {filteredStages.map((st) => (
-                                            <StageCard key={st.id} stage={st} executors={executors} />
-                                        ))}
-                                    </div>
-                                )}
-                            </section>
-                        )}
-
-                        {activeSection === 'all' && <hr className="border-0 border-t border-spur-border/50 my-1" />}
-
-                        {/* Section 4: Agent Executors */}
-                        {(activeSection === 'all' || activeSection === 'executors') && (
-                            <section className="space-y-3" data-executors-section>
-                                <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-                                    <div className="flex items-center gap-2">
-                                        <h2 className="text-sm font-semibold tracking-tight text-spur-text">
-                                            Agent Executors
-                                        </h2>
-                                        <code className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-spur-surface-2 border border-spur-border text-spur-accent">
-                                            agent.executors
-                                        </code>
-                                        {executors.length > 0 && (
-                                            <span className="text-xs text-spur-text-muted font-mono">
-                                                ({executors.filter((e) => !e.disabled).length} active,{' '}
-                                                {executors.filter((e) => e.disabled).length} disabled)
-                                            </span>
-                                        )}
-                                    </div>
-                                    <span className="text-xs text-spur-text-muted">
-                                        Execution profiles pairing CLI runtimes with models and capability tiers
-                                    </span>
+                            ) : (
+                                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" data-stages-grid>
+                                    {filteredStages.map((st) => (
+                                        <StageCard key={st.id} stage={st} executors={executors} />
+                                    ))}
                                 </div>
-                                {filteredExecutors.length === 0 ? (
-                                    <div className="p-4 rounded-xl bg-spur-surface border border-spur-border text-xs text-spur-text-muted">
-                                        {executors.length === 0
-                                            ? 'No executor profiles defined in config.'
-                                            : 'No executors match filter.'}
-                                    </div>
-                                ) : (
-                                    <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3" data-executors-grid>
-                                        {filteredExecutors.map((ex) => (
-                                            <ExecutorCard
-                                                key={ex.name}
-                                                executor={ex}
-                                                onToggle={(executor) =>
-                                                    setConfirmingExecutor({
-                                                        executor,
-                                                        targetDisabled: !executor.disabled,
-                                                    })
-                                                }
-                                            />
-                                        ))}
-                                    </div>
-                                )}
-                            </section>
-                        )}
-                    </>
-                )}
+                            )}
+                        </section>
+                    )}
+
+                    {activeSection === 'all' && <hr className="border-0 border-t border-spur-border/50 my-1" />}
+
+                    {/* Section 4: Agent Executors */}
+                    {fleetSnapshot !== null && (activeSection === 'all' || activeSection === 'executors') && (
+                        <section className="space-y-3" data-executors-section>
+                            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+                                <div className="flex items-center gap-2">
+                                    <h2 className="text-sm font-semibold tracking-tight text-spur-text">
+                                        Agent Executors
+                                    </h2>
+                                    <code className="text-[11px] font-mono px-2 py-0.5 rounded-md bg-spur-surface-2 border border-spur-border text-spur-accent">
+                                        agent.executors
+                                    </code>
+                                    {executors.length > 0 && (
+                                        <span className="text-xs text-spur-text-muted font-mono">
+                                            ({executors.filter((e) => !e.disabled).length} active,{' '}
+                                            {executors.filter((e) => e.disabled).length} disabled)
+                                        </span>
+                                    )}
+                                </div>
+                                <span className="text-xs text-spur-text-muted">
+                                    Execution profiles pairing CLI runtimes with models and capability tiers
+                                </span>
+                            </div>
+                            {filteredExecutors.length === 0 ? (
+                                <div className="p-4 rounded-xl bg-spur-surface border border-spur-border text-xs text-spur-text-muted">
+                                    {executors.length === 0
+                                        ? 'No executor profiles defined in config.'
+                                        : 'No executors match filter.'}
+                                </div>
+                            ) : (
+                                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3" data-executors-grid>
+                                    {filteredExecutors.map((ex) => (
+                                        <ExecutorCard
+                                            key={ex.name}
+                                            executor={ex}
+                                            onToggle={(executor) =>
+                                                setConfirmingExecutor({
+                                                    executor,
+                                                    targetDisabled: !executor.disabled,
+                                                })
+                                            }
+                                        />
+                                    ))}
+                                </div>
+                            )}
+                        </section>
+                    )}
+                </div>
             </div>
             {confirmingExecutor !== null && (
                 <ExecutorToggleModal
