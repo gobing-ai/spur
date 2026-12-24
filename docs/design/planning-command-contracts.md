@@ -193,7 +193,7 @@ valid outcome. (6) Report — the command performs no `spur feature move` and wr
 structure proposal to a changed tree. (7) **`--task` only (task 0498, resolving OQ1 toward the
 planning half):** offer the rank-1 candidate (or the id passed to `--task`), then route on the tier
 step 4 assigned — T3 with valid AC and zero tasks → `/sp:dev-plan --feature <id>` then
-`/sp:dev-refineall --feature <id> --auto --depth ready`; T1 → refineall only (a live frontier already
+`/sp:dev-refine --feature <id> --auto --depth ready`; T1 → feature refinement only (a live frontier already
 exists; a second decomposition duplicates it); T3 with invalid AC → stop with next-router's B4 hop,
 never inventing idea text; T2 (blocked) and T4 (stale-done) → refuse with the reason. The skill
 **creates no tasks itself** — decomposition and the `spur task batch-create` schema gate belong to

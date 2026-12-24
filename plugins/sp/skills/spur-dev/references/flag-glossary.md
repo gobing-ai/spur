@@ -275,7 +275,7 @@ or irreversible HITL gates.
 
 **Anchor:** `#flag-feature`.
 
-Scope the operation to tasks under a feature id (`^[A-Z][1-9]*$`). On `dev-run --all`, `dev-verify --all`, `dev-wrap --all`, `dev-review`, `dev-find --lens conflict`, and `dev-gtd` it takes a comma list (`--feature <id>[,<id>]`) — the union of the feature task sets, resolved once and frozen. Explicit multi-feature verification certifies each selected feature independently after all task legs. With `--next`, advance only after the batch and all selected strict checks PASS.
+Scope the operation to tasks under a feature id (`^[A-Z][1-9]*$`). `dev-refine --feature <id>` implies batch mode. On `dev-run --all`, `dev-verify --all`, `dev-wrap --all`, `dev-review`, `dev-find --lens conflict`, and `dev-gtd` it takes a comma list (`--feature <id>[,<id>]`) — the union of the feature task sets, resolved once and frozen. Explicit multi-feature verification certifies each selected feature independently after all task legs. With `--next`, advance only after the batch and all selected strict checks PASS.
 
 ### `--check <cmd>` — validation command for iterate-and-check loops
 
@@ -401,8 +401,7 @@ Batch operation (`dev-find`, `dev-gtd`, `dev-refine`, `dev-review`, `dev-run`, `
 explicit selector — WBS list, status pseudo-list (`todo`, `wip`), `feature:<id>[,<id>]`, or `ready` —
 resolving to the set the batch runs over. On `dev-review` and `dev-find --lens conflict` the selector is restricted to the
 review-safe forms: comma WBS list and `feature:<id>` — status pseudo-lists and `ready` are
-rejected (they select work to do, not work to review). Wrap accepts comma WBS and feature unions. On `dev-run --all` and `dev-verify --all` supply `--tasks` or `--feature`; `--tasks` takes precedence. On `dev-refine --all` it is instead
-one of a required pair — supply exactly one of `--feature` or `--tasks`.
+rejected (they select work to do, not work to review). Wrap accepts comma WBS and feature unions. On `dev-run --all` and `dev-verify --all` supply `--tasks` or `--feature`; `--tasks` takes precedence. On batch `dev-refine`, supply `--feature` or `--tasks`. `--tasks` takes precedence if both are supplied and requires `--all` when used without `--feature`.
 
 ### `--mode <kind>` — select an execution mode
 

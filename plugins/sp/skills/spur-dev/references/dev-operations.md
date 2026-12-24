@@ -359,7 +359,7 @@ check receipt (`receipt.runId === runId`), otherwise `n/a (<reason>)`. Any value
 
 - **Purpose:** Batch-refine a set of tasks (or all refine-eligible tasks under a feature) — resolve a set, topo-sort by dependencies, run per-task `refine`, emit a summary report. Planning-half counterpart of `verifyall` / `runall` for the just-in-time spec-completion gate. With `--depth ready`, batch **implement-ready** freeze before multi-agent implement or runall.
 - **Inputs:**
-  - `--feature <id>` **or** `--tasks <selector>` (required — at least one). `--feature` is sugar for `--tasks feature:<id>` (shared selector grammar: explicit WBS list, `feature:<id>`, `ready`, status pseudo-list — [execution-batch.md](execution-batch.md) Step 1). If both are present, `--tasks` wins (one-line note in the report).
+  - `--feature <id>` **or** `--tasks <selector>` (required — at least one). The command routes `--feature <id>` to batch refine with or without `--all`; named WBS selectors require explicit `--all` when no feature is supplied. `--feature` is sugar for `--tasks feature:<id>` (shared selector grammar: explicit WBS list, `feature:<id>`, `ready`, status pseudo-list — [execution-batch.md](execution-batch.md) Step 1). If both are present, `--tasks` wins (one-line note in the report).
   - Shared refine flags (passed through to each per-task refine): `--focus <mode>`, `--description <text>`, `--depth <standard|ready>`, `--agent <inline|auto|name>`, `--auto`.
   - Batch-only flags: `--keep-going` (continue independents after a failure; default halt), `--status <s>` (filter resolved membership; default **`backlog` + `todo`** — planning-side fill candidates. The filter is applied in-agent against the frozen set; `spur task list --status` takes exactly one canonical status per call (see `execution-batch.md` Step 1).), `--json` (machine-readable batch report).
 - **Backing:** `sp:spur-dev` skill, `refineall` operation (orchestrates; per-task body is the single-task `refine` operation — never a second refine implementation).
@@ -374,7 +374,7 @@ check receipt (`receipt.runId === runId`), otherwise `n/a (<reason>)`. Any value
 - **Per-task outcome vocabulary:** `refined` (synthesis wrote sections; readiness may be pending as recorded in the checklist) | `SKIP` (already meets the active depth bar under `--auto`) | `cancelled` (no valid issue left, or merged away by directive) | `failed` | `skipped` (dep failed under `--keep-going`) | `not-attempted` (halted) | `blocked` (missing prerequisite evidence prevents meaningful refinement).
 - **Batch verdict:** `clean` (all attempted tasks `refined`, `SKIP` or `cancelled`; report pending implementation readiness separately) | `halted` (a failure stopped the batch) | `aborted` (cycle / unknown selector / empty set after filter).
 - **`--next` is not accepted** (dropped by feature H8, 2026-07-31 — see `plugins/sp/commands/dev-refine.md` for the removal record). Chain execution explicitly: refineall, then `/sp:dev-run --all --feature <id>`.
-- **`--auto` recommendation:** Batch refine without `--auto` requires per-task interactive Q&A and does not scale. Default operator path: `/sp:dev-refine --all --feature <id> --auto`. For implement handoffs, or to re-audit a feature's filed tasks: `/sp:dev-refine --all --feature <id> --auto --depth ready`.
+- **`--auto` recommendation:** Batch refine without `--auto` requires per-task interactive Q&A and does not scale. Default operator path: `/sp:dev-refine --feature <id> --auto`. For implement handoffs, or to re-audit a feature's filed tasks: `/sp:dev-refine --all --feature <id> --auto --depth ready`.
 - **Delegation:** `Skill(skill="sp:spur-dev", args="refineall $ARGUMENTS")` → per task `Skill(skill="sp:spur-dev", args="refine <wbs> $SHARED_FLAGS")` (shared flags include `--depth` when set).
 
 ### 6. plan
@@ -1077,5 +1077,6 @@ host instructions does not add one. An opt-in gate is explicit: `gitmsg --check 
 
 The former `*all` commands (`dev-runall`, `dev-refineall`, `dev-verifyall`, `dev-wrapall`) were
 merged in task 1390 (feature H84) and their one-release redirects removed in task 1476: a batch is a
-scope, so pass `--all` to `dev-run` / `dev-refine` / `dev-verify` / `dev-wrap`. The operations (`runall`, `refineall`,
+scope, so pass `--all` to `dev-run` / `dev-refine` / `dev-verify` / `dev-wrap`. A feature selector on
+`dev-refine` also selects batch scope. The operations (`runall`, `refineall`,
 `verifyall`, `wrapall`) and their workflow YAML are unchanged.

@@ -24,6 +24,15 @@ const COMMANDS_DIR = join(ROOT, 'plugins', 'sp', 'commands');
 const DEV_OPS_PATH = join(ROOT, 'plugins', 'sp', 'skills', 'spur-dev', 'references', 'dev-operations.md');
 const GLOSSARY_PATH = join(ROOT, 'plugins', 'sp', 'skills', 'spur-dev', 'references', 'flag-glossary.md');
 
+test('dev-refine routes a feature selector to batch mode without requiring --all', () => {
+    const command = readFileSync(join(COMMANDS_DIR, 'dev-refine.md'), 'utf8');
+    const glossary = readFileSync(GLOSSARY_PATH, 'utf8');
+    expect(command).toContain('`--feature <id>` implies batch mode');
+    expect(command).toContain('`<wbs>` is exclusive with either batch trigger');
+    expect(command).toContain('args="refineall $ARGUMENTS"');
+    expect(glossary).toContain('`dev-refine --feature <id>` implies batch mode');
+});
+
 // R9 — deprecated-flag ignore-list. Each entry names the command + flag + reason.
 // dev-review --next was dropped entirely in task 0401 (not deprecated) — no entry here.
 const DEPRECATED_FLAGS: Record<string, Record<string, string>> = {

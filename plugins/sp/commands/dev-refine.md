@@ -31,20 +31,20 @@ that feature `verifying → active`.
 
 | Flag | Description | Default |
 | --- | --- | --- |
-| `<wbs>` | Task WBS to refine. Exclusive with `--all`. | required unless `--all` |
+| `<wbs>` | Task WBS to refine. Exclusive with `--all` and `--feature`. | required in single-task mode |
 | `--all` | Batch scope: refine every task in the resolved set in dependency order (the former `/sp:dev-refine --all`). Exclusive with `<wbs>`. | off |
-| `--feature` `<id>` | Batch selector. Requires `--all`. | omitted |
-| `--tasks` `<selector>` | Batch selector — explicit WBS list or status pseudo-list. Requires `--all`. | — |
+| `--feature` `<id>` | Batch selector. Implies `--all`. | omitted |
+| `--tasks` `<selector>` | Batch selector — explicit WBS list or status pseudo-list. Requires batch mode. | — |
 | `--keep-going` | Continue past per-task failures. | off |
-| `--status` `<s>` | Batch filter by task status. Requires `--all`. | — |
+| `--status` `<s>` | Batch filter by task status. Requires batch mode. | — |
 | `--json` | Emit the batch report as structured JSON. | off |
-| `--worktree` `[<name>]` | Run the batch in an isolated worktree (FF-merge on success, retain on failure). Requires `--all`. | off |
+| `--worktree` `[<name>]` | Run the batch in an isolated worktree (FF-merge on success, retain on failure). Requires batch mode. | off |
 | `--focus` `<mode>` | Gap-analysis focus: `all\|requirements\|background\|constraints\|acceptance\|quick`. | `all` |
 | `--description` `<text>` | Operator framing injected into Q&A/synthesis. | omitted |
 | `--depth` `<standard\|ready>` | Spec depth bar (see flag glossary). | `standard` |
 | `--agent` `<inline\|auto\|name>` | Who runs the model-bearing refinement. | omit |
 | `--auto` | Skip objective HITL gates. | off |
-| `--next` | Hand off to the next-router on success. Single task only; not accepted with `--all`. | off |
+| `--next` | Hand off to the next-router on success. Single-task mode only. | off |
 
 For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag-glossary.md).
 
@@ -52,6 +52,7 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
 
 ```
 /sp:dev-refine <wbs> [--focus <mode>] [--description <text>] [--depth <standard|ready>] [--agent <inline|auto|name>] [--auto] [--next]
+/sp:dev-refine --feature <id> --auto --agent inline --depth ready
 ```
 
 Under `--auto` with **`--depth standard`** (default), SKIP only when target sections have no L3
@@ -82,11 +83,12 @@ ready synthesis may use a higher tier when the task spans packages/seams.
 ## Implementation
 
 - Apply the [inline-default execution-surface contract](../skills/spur-dev/references/cross-cutting.md#inline-default-execution-surface).
-- **Batch scope (`--all`, task 1390):** `--all` dispatches the former `dev-refine --all` operation —
-  `Skill(skill="sp:spur-dev", args="refineall $ARGUMENTS")` (drop `--all` from the args), whose inner per-task leg is
-  `refine`. Every former `dev-refine --all` flag keeps its meaning; `--all` and `<wbs>` are mutually
-  exclusive. `--next` is not accepted here (removed from batch refine by feature H8): chain with
-  `/sp:dev-run --all --feature <id>` instead. Report specification refinement and implementation readiness separately.
+- **Batch scope (task 1390).** `--feature <id>` implies batch mode. `--all` also selects batch
+  mode. `<wbs>` is exclusive with either batch trigger. Reject `--next` in batch mode and reject a
+  batch with neither `--feature` nor `--tasks`. Forward the selector and flags to
+  `Skill(skill="sp:spur-dev", args="refineall $ARGUMENTS")`, dropping an explicit `--all`.
+  The inner operation is `refine`. Report specification refinement and implementation readiness
+  separately. Chain execution explicitly with `/sp:dev-run --all --feature <id>`.
 - Single task: `Skill(skill="sp:spur-dev", args="refine $ARGUMENTS")`
 - Contract: `plugins/sp/skills/spur-dev/references/dev-operations.md` § refine.
 
