@@ -9,6 +9,7 @@
 // wiring — `--strict` from the YAML guard command plus `runDir` + the run-store
 // port, so the D63 digest-chained completion receipt fires over HTTP too.
 import { describe, expect, test } from 'bun:test';
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -51,6 +52,25 @@ function setup(status: string, sections?: string[], content?: string) {
     const tasksDir = join(root, 'tasks');
     mkdirSync(featuresDir, { recursive: true });
     mkdirSync(tasksDir, { recursive: true });
+    if (status === 'verifying') {
+        execFileSync('git', ['init', '-q'], { cwd: root });
+        execFileSync(
+            'git',
+            [
+                '-c',
+                'user.name=Spur fixture',
+                '-c',
+                'user.email=fixture@example.test',
+                'commit',
+                '--allow-empty',
+                '--no-gpg-sign',
+                '-qm',
+                'fixture',
+            ],
+            { cwd: root },
+        );
+        writeFileSync(join(root, '.gitignore'), '/.spur/\n');
+    }
     const featFile = join(featuresDir, 'F9_probe.md');
     writeFileSync(featFile, content ?? featureFile('F9', status, sections));
     const fs = createNodeFileSystem(root);
@@ -62,7 +82,7 @@ function setup(status: string, sections?: string[], content?: string) {
     });
     const deps = {
         features,
-        check: new FeatureCheckService(fs),
+        check: new FeatureCheckService(fs, undefined, root),
         cwd: root,
         featuresDir,
         tasksDirs: [tasksDir],
@@ -98,11 +118,7 @@ const strictCleanFeature = (id: string, status: string): string =>
     ].join('\n');
 
 /**
- * Record a current PASS receipt exactly as the production verification pass
- * would (D63 task 0915). The guard's in-process check captures its digest
- * against the PROCESS cwd (`FeatureCheckService.checkFeatureVerificationReceipt`),
- * so the fixture mirrors that even though the receipt itself is confined to the
- * temp project's run dir.
+ * Record a current PASS receipt against the fixture's own Git tree.
  */
 async function recordValidReceipt(
     fs: FileSystem,
@@ -111,15 +127,8 @@ async function recordValidReceipt(
     runDir: string,
     workdir: string,
 ): Promise<void> {
-    const raw = readFileSync(featFile, 'utf8');
-    let learnings: string | undefined;
-    try {
-        learnings = readFileSync(join(process.cwd(), '.spur', 'context', 'learnings.md'), 'utf8');
-    } catch {
-        learnings = undefined;
-    }
-    const inputDigest = await captureFeatureReceiptDigest(process.cwd(), raw, learnings);
-    const selected = await resolveWorkflowDefinition(process.cwd(), 'feature-lifecycle');
+    const inputDigest = await captureFeatureReceiptDigest(workdir, readFileSync(featFile, 'utf8'));
+    const selected = await resolveWorkflowDefinition(workdir, 'feature-lifecycle');
     const verificationCmd = DEFAULT_FEATURE_VERIFICATION_CMD;
     const runId = `run-${featureId.toLowerCase()}`;
     const running = await startFeatureVerificationReceipt(fs, runDir, {
@@ -280,15 +289,14 @@ describe('1137 R2 — transitionFeatureGuarded', () => {
     });
 
     test('P2: the check service pins its project root at construction — a foreign cwd mid-flight cannot stale the receipt', async () => {
-        // Parallel-suite race (1198 false-FAIL): a sibling test chdirs while this
-        // flow is mid-verify; the service must use the root it was built with.
+        // Both receipt creation and verification must use the project root with an unrelated cwd.
         const { featFile, deps, cleanup } = setup('verifying', undefined, strictCleanFeature('F9', 'verifying'));
         const foreign = mkdtempSync(join(tmpdir(), 'spur-foreign-cwd-'));
         const prev = process.cwd();
         try {
-            const fs = createNodeFileSystem();
-            await recordValidReceipt(fs, featFile, 'F9', deps.runDir, deps.cwd);
             process.chdir(foreign);
+            const fs = createNodeFileSystem(deps.cwd);
+            await recordValidReceipt(fs, featFile, 'F9', deps.runDir, deps.cwd);
             const result = await transitionFeatureGuarded(deps, { id: 'F9', to: 'done' });
             expect(result.toStatus).toBe('done');
             expect(readFileSync(featFile, 'utf8')).toContain('status: done');

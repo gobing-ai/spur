@@ -335,6 +335,10 @@
                 "reason": "direct"
             },
             {
+                "path": "packages/app/tests/services/feature-transition.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "packages/app/tests/services/fixgha-run.test.ts",
                 "reason": "direct"
             },

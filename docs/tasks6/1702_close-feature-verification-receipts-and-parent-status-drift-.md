@@ -4,7 +4,7 @@ name: Close feature verification receipts and parent status drift from the confl
 status: done
 template: standard
 created_at: 2026-12-23T23:17:28.930Z
-updated_at: "2026-12-24T04:57:16.019Z"
+updated_at: "2026-12-24T05:42:17.758Z"
 
 feature_id: I628
 ac_altitude: task-local
@@ -133,7 +133,7 @@ Scenario: AC4 — A342 is accounted for (req: R5)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R2 | MET | docs/tasks6/1702_close-feature-verification-receipts-and-parent-status-drift-.md:110, .spur/run/1702-main-E5-strict.json:8, .spur/run/1702-main-D9612-strict.json:8 |
+| R2 | MET | docs/tasks6/1702_close-feature-verification-receipts-and-parent-status-drift-.md:110, .spur/run/session-review-final-E5-strict.json:8, .spur/run/session-review-final-D9612-strict.json:8 |
 | R3 | MET | docs/tasks6/1702_close-feature-verification-receipts-and-parent-status-drift-.md:112, docs/tasks6/1702_close-feature-verification-receipts-and-parent-status-drift-.md:120 |
 | R4 | MET | docs/tasks6/1702_close-feature-verification-receipts-and-parent-status-drift-.md:122, docs/tasks6/1683_align-spur-cli-skill-docs-and-examples-with-mcp-first-tool-u.md:12 |
 | R5 | MET | docs/tasks6/1702_close-feature-verification-receipts-and-parent-status-drift-.md:124, docs/features/A342_global-command-palette-shortcut-for-board-search.md:41 |
