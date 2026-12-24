@@ -4,7 +4,7 @@ name: Resolve low-severity code and design leftovers from the conflict audit
 status: done
 template: standard
 created_at: 2026-12-23T23:17:29.343Z
-updated_at: "2026-12-24T00:53:31.581Z"
+updated_at: "2026-12-24T04:32:29.009Z"
 
 feature_id: I628
 ac_altitude: task-local
@@ -127,17 +127,17 @@ Scenario: AC4 — The obsolete filter is gone (req: R4)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | `docs/00_ADR.md:3173`; `docs/design/unified-mcp-a2a-orchestration.md:26` |
-| R2 | MET | `packages/app/src/services/history-refresh-service.ts:65`; `apps/server/src/serve.ts:1405` |
-| R3 | MET | `AGENTS.md:142`; `docs/03_ARCHITECTURE.md:86`; `repo-wide-tests/a94-shipped-surface.test.ts:15` |
-| R4 | MET | `packages/app/src/rules/transition-shims.ts:44`; `docs/help/cmd_migrate.md:4` |
+| R1 | MET | docs/00_ADR.md:3173, docs/design/unified-mcp-a2a-orchestration.md:54 |
+| R2 | MET | packages/app/src/services/history-refresh-service.ts:65, packages/app/src/workflow/actions/evolution.ts:45, apps/server/src/serve.ts:1407 |
+| R3 | MET | AGENTS.md:142, docs/03_ARCHITECTURE.md:86, repo-wide-tests/a94-shipped-surface.test.ts:15 |
+| R4 | MET | packages/app/src/rules/transition-shims.ts:44, docs/help/cmd_migrate.md:4 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — The orchestration documents match the finished work (req: R1) | MET | command | `sed -n 3173p docs/00_ADR.md` and `sed -n 26,52p docs/design/unified-mcp-a2a-orchestration.md` show the gaps closed and the performance promise retired |
-| AC2 — Comments describe the live settlement path (req: R2) | MET | command | `rg -n rsi-loop packages/app/src apps/server/src` returns only the lease name and "retired" statements |
-| AC3 — The import rule and the tree agree (req: R3) | MET | test | `repo-wide-tests/a94-shipped-surface.test.ts:15` passes; the remaining deep imports are all in tests |
-| AC4 — The obsolete filter is gone (req: R4) | MET | command | `rg _legacy_reference packages/app/src docs/help` returns no match; transition-shim tests pass |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -62,8 +62,8 @@ export interface HistoryRefreshPayload {
     /**
      * Optional post-refresh hook (feature I623 1495 R4): the serve bootstrap passes a best-effort
      * Canary Watch settlement here so the promoted-override probation advances on the refresh
-     * cadence. This is the only settlement caller since the rsi-loop retired, and it is best effort:
-     * a throw is swallowed and the next refresh retries.
+     * cadence. This is the only scheduled settlement path since the rsi-loop retired. A throw is
+     * swallowed and the next refresh retries.
      */
     onRefreshed?: () => Promise<void>;
 }
@@ -297,8 +297,8 @@ export interface HistoryRefreshJobDeps {
     /**
      * Optional post-refresh hook (feature I623 1495 R4): the serve bootstrap passes a best-effort
      * Canary Watch settlement here so a promoted override's probation advances on the refresh
-     * cadence. This is the only settlement caller since the rsi-loop retired, and it is best effort:
-     * a throw is swallowed and the next refresh retries.
+     * cadence. This is the only scheduled settlement path since the rsi-loop retired. A throw is
+     * swallowed and the next refresh retries.
      */
     onRefreshed?: () => Promise<void>;
 }

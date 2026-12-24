@@ -112,7 +112,7 @@ export function readSettlement(projectRoot: string, trialId: string): CanarySett
     return readJsonFile<CanarySettlementRecord>(settledMarkerPath(projectRoot, trialId));
 }
 
-/** A settle pass wired to a project database: the one-call entry point a server or loop uses. */
+/** Inputs for a settlement pass, called on the server's history refresh cadence. */
 export interface CanarySettlementDeps {
     db: DbAdapter;
     projectRoot: string;

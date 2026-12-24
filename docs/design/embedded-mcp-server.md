@@ -220,20 +220,22 @@ executor, so an edit between authorization and dispatch cannot substitute a diff
 origin and effect separate from descriptor annotations; derive the required scope in an app-owned
 policy shared by gateway and project dispatcher, using the verified G93 principal, not request fields.
 Resolve fresh on each request; upstream revalidates the original scoped bearer and current manifest.
-The gateway's local route inventory retains internal origin/effect metadata with descriptors, filters
-manifest discovery for the caller and denies missing/excess scope or forbidden project before
-`ensureUpstream` or forwarding. It preserves the existing root project and namespace resolution,
-legacy operator rewrite and no actor-header authorization. Upstream policy is definitive if the
-manifest changes after gateway discovery. Do not leak internal authorization metadata into the public
+The root gateway's local route inventory retains internal origin/effect metadata with descriptors,
+filters manifest discovery for the caller and denies effect/scope mismatch before `ensureUpstream`.
+Both root and project-prefixed routes enforce the project binding before warming. The prefixed
+route keeps the existing proxy and delegates exact tool authorization to the project before spawn.
+Preserve root project and namespace resolution and the existing operator rewrite. Forward a scoped
+caller's original credential for upstream revalidation. Upstream policy is definitive if the manifest
+changes after gateway discovery. Do not leak internal authorization metadata into the public
 MCP descriptor schema unless already supported by the protocol.
 
 Preserve the current fixed argv/typed validation and no-shell executor, project cwd, timeout and
 stdout cap. Blank active configured operator token environment names (unified and still-supported
 legacy names) rather than removing keys, because executor env merging restores omitted keys; never
 inject the inbound caller bearer. Keep manifest failure response generic and sanitize audit reasons,
-identity and argument keys without values or untrusted raw child output. The scope-denied outcome is
-`refused` / `forbidden_scope`; record only one authoritative attempt per route, including refusals
-before an upstream exists. Same-user filesystem/network access remains within the existing trust model.
+identity and argument keys without values or untrusted raw child output. A scope denial uses MCP HTTP
+403 and the `refused` / `forbidden_scope` audit outcome. The project records the authoritative tool
+attempt when it handles the call. The gateway records its own pre-forward refusals. Same-user filesystem/network access remains within the existing trust model.
 
 #### B94 integrated acceptance proof
 

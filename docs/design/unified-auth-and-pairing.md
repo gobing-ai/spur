@@ -67,8 +67,11 @@ MCP tools for scoped callers are B94. Ideation record:
 - **Board session.** `POST /api/session` exchanges a credential for an HttpOnly, SameSite=Strict cookie,
   `Secure` when the public scheme is HTTPS. The value is signed with a key derived from the operator
   credential and names the principal and expiry (12 hours), so every local project server can verify it
-  without shared state, and rotating the credential ends all sessions. Sign-out clears the cookie. CSRF
-  checks stay on for cookie requests; bearer requests do not need them.
+  without a shared session table. Operator credential rotation invalidates sessions signed by that key.
+  Caller expiry, revocation or rotation ends the affected session and closes an open protected stream
+  on its next keepalive. Sign-out clears the signing-out browser’s cookie and closes its event sources.
+  Individual server-side revocation of a copied stateless cookie is outside this contract. CSRF checks
+  stay on for cookie requests.
 - **Callers.** `expiresAt` defaults to 90 days, with an option on `caller-issue` to change it. A record may
   carry `projects`, enforced for every scope. The file is written as registry version 2 only when a record
   uses a version 2 field, so machines that do not use the feature are unaffected and an older process
@@ -107,8 +110,12 @@ A: spur projects pair --host B
 - **Scopes.** Default `a2a:send` and `mcp:read`. `--scope` sets what the other machine may do here, and what
   this machine asks for there. The exchange never grants more than the invite allows. `api`, needed to open
   a peer's Board, must be named on both sides.
-- **Refresh.** Pairing the same host again replaces both tokens in place. Tokens within 30 days of expiry
-  are rotated by the sync tick; the old token stays valid until the new one is first used.
+- **Interrupted exchange.** Staged credentials and inventory stay inactive while commitments or
+  acknowledgments are uncertain. Retries reconcile the same pending exchange or let it expire.
+  Report a completed pair with a failed reverse reachability check as one-way.
+- **Refresh.** Pairing the same host again replaces both tokens in place. The sync tick stages a
+  replacement within 30 days of expiry. The old token retires at first authorized use of the new
+  generation or its original expiry, whichever comes first.
 - **Unpair.** Revoke the inbound token, delete the peer record, then tell the peer. When the peer cannot be
   reached, the result names the command to run there.
 - **Dry run.** Uses the exchange route in a read-only mode that neither consumes the invite nor stores
@@ -153,10 +160,12 @@ together, or neither, is a usage error. `--host` on `unpair` matches the peer's 
 | `server.auth.localApi` | `warn` | Policy for uncredentialed local `/api/*` calls |
 | `server.gateway.peerPort` | gateway port | Peer listener port |
 
-`server.mcp.authEnv`, `server.a2a.authEnv`, their `allowUnauthenticated` flags and
-`server.allowUnauthenticatedApi` keep their meaning for one release and log one warning that names the
-replacement. A legacy token opens only the surface it opened before. When both forms are set, both tokens
-are accepted.
+G93 accepts the legacy `server.mcp.authEnv`, `server.a2a.authEnv`, their `allowUnauthenticated`
+flags and `server.allowUnauthenticatedApi` for one release with warnings naming the replacements.
+Legacy MCP/A2A auth remains surface-bound, subject to the existing listener policy. The legacy API
+flag retains startup compatibility where consistent with the new ingress policy. External and
+tunneled API calls still require credentials. Explicit or default `warn` applies only to strictly
+local requests with absent credentials.
 
 ### G94 retirement contract (following release)
 
