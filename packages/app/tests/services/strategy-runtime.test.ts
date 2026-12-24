@@ -179,12 +179,17 @@ interface Rig {
 }
 
 /**
- * Temp project + fleet declaration + migrated in-memory db + wired StrategyRuntime.
+ * Temp project + fleet declaration + migrated DB + wired StrategyRuntime.
  *
  * `noFleet` builds the rig WITHOUT the `agent.fleet` section — the 0858 carrier's
  * "no declaration" state (the retired `.spur/fleet.json` file no longer models it).
  */
-async function makeRig(opts?: { strategy?: string; noFleet?: boolean; fleet?: Record<string, unknown> }): Promise<Rig> {
+async function makeRig(opts?: {
+    strategy?: string;
+    noFleet?: boolean;
+    fleet?: Record<string, unknown>;
+    diskDb?: boolean;
+}): Promise<Rig> {
     const { project, cleanup } = await makeProject();
     // Lane mode runs `git worktree list` against the project, so a lane-bearing rig needs a repo.
     if (opts?.fleet?.maxWriters !== undefined) {
@@ -201,7 +206,7 @@ async function makeRig(opts?: { strategy?: string; noFleet?: boolean; fleet?: Re
             },
         });
     }
-    const db = await createMigratedDb();
+    const db = await createMigratedDb(opts?.diskDb ? join(project, '.spur', 'spur.db') : undefined);
     if (opts?.strategy !== undefined) {
         await new ProjectStrategyDao(db).set(project, opts.strategy);
     }
@@ -1054,21 +1059,28 @@ describe('managed GTD dispatch and reconciliation (G62)', () => {
     });
 
     test('1701 AC4: a member whose stored report is blocked is held by the runtime', async () => {
-        const rig = await makeRig({ strategy: 'gtd' });
+        const rig = await makeRig({ strategy: 'gtd', diskDb: true });
         try {
-            // The same service call `spur agent report` makes, then the row is read back by the tick.
-            const reporter = new FleetService({
-                cwd: rig.project,
-                fs: createNodeFileSystem(rig.project),
-                openDb: async () => rig.db,
-            });
-            expect((await reporter.reportLifecycle('proj-coder', 'blocked', 1)).accepted).toBe(true);
+            const cli = join(import.meta.dir, '../../../../apps/cli/src/index.ts');
+            const report = Bun.spawnSync(
+                [process.execPath, cli, 'agent', 'report', '--state', 'blocked', '--seq', '1'],
+                {
+                    cwd: rig.project,
+                    env: {
+                        ...getEnvVars(),
+                        SPUR_SPEC_ID: 'proj-coder',
+                        DATABASE_URL: join(rig.project, '.spur', 'spur.db'),
+                    },
+                },
+            );
+            expect(report.exitCode, report.stderr.toString()).toBe(0);
             await rig.claims.claim(rig.project, 'orchestrator', 'proj-orch', 30_000);
             const ticked = await rig.runtime.tick(rig.project, { ownerEpoch: 1, orchestratorId: 'proj-orch' });
             expect(ticked.dispatched.map((d) => d.instanceId)).not.toContain('proj-coder');
             expect(ticked.holds.some((hold) => hold.reason === 'member-blocked')).toBe(true);
-            rig.runtime.stop();
         } finally {
+            rig.runtime.stop();
+            await rig.db.close();
             await rig.cleanup();
         }
     });

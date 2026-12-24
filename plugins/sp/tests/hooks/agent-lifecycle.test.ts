@@ -97,21 +97,31 @@ describe('agent lifecycle hook against the real CLI (1701)', () => {
             });
             expect(row?.length).toBe(1);
             expect(row?.[0]?.actor).toBe('proj-worker');
-            expect(JSON.parse(row?.[0]?.payload_json ?? '{}')).toMatchObject({
+            const observation = JSON.parse(row?.[0]?.payload_json ?? '{}');
+            expect(observation).toMatchObject({
                 member: 'proj-worker',
                 state: 'blocked',
             });
 
-            // AC3: a stale sequence is ignored, not an error.
-            const stale = Bun.spawnSync(['bun', CLI, 'agent', 'report', '--state', 'idle', '--seq', '1', '--json'], {
-                cwd: dir,
-                env: { ...getEnvVars(), [SPEC_ID_ENV]: 'proj-worker' } as Record<string, string>,
-            });
-            expect(stale.exitCode).toBe(0);
-            expect(JSON.parse(stale.stdout.toString())).toMatchObject({
-                accepted: false,
-                observation: { state: 'blocked' },
-            });
+            for (const seq of [1, observation.seq]) {
+                const stale = Bun.spawnSync(
+                    ['bun', CLI, 'agent', 'report', '--state', 'idle', '--seq', String(seq), '--json'],
+                    { cwd: dir, env: { ...getEnvVars(), [SPEC_ID_ENV]: 'proj-worker' } },
+                );
+                expect(stale.exitCode).toBe(0);
+                expect(JSON.parse(stale.stdout.toString())).toMatchObject({
+                    accepted: false,
+                    observation: { state: 'blocked' },
+                });
+            }
+            const db = new Database(join(dir, '.spur', 'spur.db'), { readonly: true });
+            try {
+                expect(
+                    db.query("SELECT actor FROM system_events WHERE event_name = 'agent.lifecycle.changed'").all(),
+                ).toEqual([{ actor: 'proj-worker' }]);
+            } finally {
+                db.close();
+            }
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }

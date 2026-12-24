@@ -4,7 +4,7 @@ name: "Fix fleet member lifecycle reporting: hook calls the removed spur agent r
 status: done
 template: issue
 created_at: 2026-12-23T23:17:28.536Z
-updated_at: "2026-12-24T00:53:28.691Z"
+updated_at: "2026-12-24T04:31:45.913Z"
 feature_id: G92
 
 ac_altitude: task-local
@@ -155,18 +155,18 @@ Not proven: a live fleet run. By reading, the supervisor's `SPUR_SPEC_ID` matche
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | Q&A Q1 closed 2026-12-23 by Robin, option (a), before implementation |
-| R3 | MET | `plugins/sp/tests/hooks/agent-lifecycle.test.ts:79`; `packages/app/tests/services/strategy-runtime.test.ts:1056` |
-| R5 | MET | `plugins/sp/tests/hooks/agent-lifecycle.test.ts:79`, failing before the fix, passing after |
-| R6 | MET | `plugins/sp/tests/hooks/agent-lifecycle.test.ts:120`; `plugins/sp/scripts/hooks/agent-lifecycle.ts:94` |
+| R1 | MET | docs/tasks6/1701_fix-fleet-member-lifecycle-reporting-hook-calls-the-removed-.md:85 |
+| R3 | MET | plugins/sp/tests/hooks/agent-lifecycle.test.ts:79, packages/app/tests/services/strategy-runtime.test.ts:1061 |
+| R5 | MET | plugins/sp/tests/hooks/agent-lifecycle.test.ts:79, .spur/run/1701-before-ac2.log:17 |
+| R6 | MET | plugins/sp/tests/hooks/agent-lifecycle.test.ts:130, plugins/sp/scripts/hooks/agent-lifecycle.ts:109 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 — The operator's decision is on record (req: R1) | MET | command | `rg -n "Closed: option \(a\)" docs/tasks6/1701_*.md` matches the dated decision |
-| AC2 — A hook event becomes a stored member state (req: R3; R5) | MET | test | `plugins/sp/tests/hooks/agent-lifecycle.test.ts:79` |
-| AC3 — A stale report changes nothing (req: R3) | MET | test | `plugins/sp/tests/hooks/agent-lifecycle.test.ts:79`; `apps/cli/tests/commands/agent/report.test.ts:27` |
-| AC4 — A blocked member is held (req: R3) | MET | test | `packages/app/tests/services/strategy-runtime.test.ts:1056` |
-| AC5 — A failed report is diagnosable and harmless (req: R6) | MET | test | `plugins/sp/tests/hooks/agent-lifecycle.test.ts:120` |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC5 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
