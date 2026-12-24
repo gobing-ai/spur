@@ -169,6 +169,8 @@ delete env.SPUR_WORKFLOW_RUN_ACTIVE;
 // substitution fails on the caller's role instead of on its own fixture. Tests that need an
 // inherited role set SPUR_ROLE themselves.
 delete env.SPUR_ROLE;
+// The workflow launcher can point DATABASE_URL at its live project ledger.
+delete env.DATABASE_URL;
 // "No backend" assertions must not reach the operator's live decision backend.
 delete env.TYPESAFE_API_KEY;
 delete env.TYPESAFE_BASE_URL;

@@ -173,6 +173,23 @@ test('the test-repo-wide shape is not laned and never reads the manifest (1463 R
     expect(result.ran).toEqual(['wide']);
 }, 60_000);
 
+test('an inherited project database URL never reaches test workers', () => {
+    const { dir, log } = project({ noManifest: true });
+    const probe = join(dir, 'scripts', 'database-env.test.ts');
+    writeFileSync(
+        probe,
+        [
+            "import { expect, test } from 'bun:test';",
+            `import { getEnvVar } from ${JSON.stringify(import.meta.resolve('@gobing-ai/spur-config'))};`,
+            "test('database URL is isolated', () => expect(getEnvVar('DATABASE_URL')).toBeUndefined());",
+        ].join('\n'),
+    );
+    const result = launch(dir, log, ['--config=bunfig.heavy.toml', 'test', probe], {
+        DATABASE_URL: join(dir, 'operator.db'),
+    });
+    expect(result.code, result.stderr).toBe(0);
+});
+
 test('SIGTERM to the launcher reaps the parallel suite and its detached workers', async () => {
     if (process.platform === 'win32') return;
     const { dir, log } = project({ heavy: [{ name: 'one' }, { name: 'two' }, { name: 'later', lane: 'serial' }] });

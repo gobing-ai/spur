@@ -73,6 +73,9 @@ process.env.SPUR_SKIP_GLOBAL_CONFIG = 'true';
 // that pass an explicit `cwd` are unaffected.
 process.env.SPUR_SKIP_PROJECT_CONFIG = 'true';
 
+// Bare `bun test` must also preserve fixture-local database resolution.
+delete process.env.DATABASE_URL;
+
 // Mirror `scripts/commands/run-tests.ts`: when invoked directly via bare `bun test <file>`,
 // a bloated macOS `$TMPDIR` (`/var/folders/.../T` with tens of thousands of entries) makes
 // Bun's ancestor `readdir()` walk stall spawned `bun test` children past the 5 s default timeout.
