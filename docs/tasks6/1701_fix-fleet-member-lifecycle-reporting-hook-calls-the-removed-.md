@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: "Fix fleet member lifecycle reporting: hook calls the removed spur agent report verb"
-status: wip
+status: done
 template: issue
 created_at: 2026-12-23T23:17:28.536Z
-updated_at: "2026-12-24T00:35:08.216Z"
+updated_at: "2026-12-24T00:53:28.691Z"
 feature_id: G92
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P1
 estimate_hours: 4
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1701. Fix fleet member lifecycle reporting: hook calls the removed spur agent report verb
@@ -28,10 +30,10 @@ Fleet members report `working`/`blocked`/`idle` through a host hook, and the str
 
 ### Requirements
 
-- [ ] R1. Robin's restore-or-retire decision is recorded in Q&A before implementation starts. The items below specify option (a), restore; option (b) needs a new refine.
-- [ ] R3. When the hook runs for a fleet member, the member's state is stored as one `agent.lifecycle.changed` ledger row, a stale or repeated sequence writes nothing, and the strategy runtime holds work for a member whose latest state is `blocked`.
-- [ ] R5. An end-to-end check runs the real hook against the real CLI and a temporary project database, and is shown failing before the fix.
-- [ ] R6. A failed report leaves its error text in a project log file, while the hook still exits 0 and does not wait for the child.
+- [x] R1. Robin's restore-or-retire decision is recorded in Q&A before implementation starts. The items below specify option (a), restore; option (b) needs a new refine.
+- [x] R3. When the hook runs for a fleet member, the member's state is stored as one `agent.lifecycle.changed` ledger row, a stale or repeated sequence writes nothing, and the strategy runtime holds work for a member whose latest state is `blocked`.
+- [x] R5. An end-to-end check runs the real hook against the real CLI and a temporary project database, and is shown failing before the fix.
+- [x] R6. A failed report leaves its error text in a project log file, while the hook still exits 0 and does not wait for the child.
 
 **Out of scope:** `agent join`, `leave` and `wait` stay removed; guest records and binding pins are not restored; no server route or MCP tool; no change to the lifecycle table, event name or Board contract.
 
@@ -137,7 +139,7 @@ It stayed hidden for two reasons: the hook starts the child detached with `stdio
 | `apps/cli/src/commands/agent/index.ts:10` | Registers the verb. |
 | `plugins/sp/scripts/hooks/agent-lifecycle.ts:94` | The child's stderr is appended to `.spur/logs/agent-lifecycle.log`. |
 | `plugins/sp/tests/hooks/agent-lifecycle.test.ts:79` | End-to-end checks: real hook, real CLI, temporary database. |
-| `apps/cli/tests/commands/agent/report.test.ts:17` | Worktree-lane and usage-error checks. |
+| `apps/cli/tests/commands/agent/report.test.ts:27` | Worktree-lane and usage-error checks. |
 | `packages/app/tests/services/strategy-runtime.test.ts:1056` | A stored `blocked` report makes the runtime hold the member. |
 | `apps/cli/tests/commands/agent/help-visibility.test.ts:18` | `report` is hidden, not retired. |
 | `config/test-lanes.json:14` | Lists the new spawning test file. |
@@ -147,7 +149,25 @@ Not proven: a live fleet run. By reading, the supervisor's `SPUR_SPEC_ID` matche
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | Q&A Q1 closed 2026-12-23 by Robin, option (a), before implementation |
+| R3 | MET | `plugins/sp/tests/hooks/agent-lifecycle.test.ts:79`; `packages/app/tests/services/strategy-runtime.test.ts:1056` |
+| R5 | MET | `plugins/sp/tests/hooks/agent-lifecycle.test.ts:79`, failing before the fix, passing after |
+| R6 | MET | `plugins/sp/tests/hooks/agent-lifecycle.test.ts:120`; `plugins/sp/scripts/hooks/agent-lifecycle.ts:94` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — The operator's decision is on record (req: R1) | MET | command | `rg -n "Closed: option \(a\)" docs/tasks6/1701_*.md` matches the dated decision |
+| AC2 — A hook event becomes a stored member state (req: R3; R5) | MET | test | `plugins/sp/tests/hooks/agent-lifecycle.test.ts:79` |
+| AC3 — A stale report changes nothing (req: R3) | MET | test | `plugins/sp/tests/hooks/agent-lifecycle.test.ts:79`; `apps/cli/tests/commands/agent/report.test.ts:27` |
+| AC4 — A blocked member is held (req: R3) | MET | test | `packages/app/tests/services/strategy-runtime.test.ts:1056` |
+| AC5 — A failed report is diagnosable and harmless (req: R6) | MET | test | `plugins/sp/tests/hooks/agent-lifecycle.test.ts:120` |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
@@ -164,4 +184,6 @@ Reviewed inline by the implementing session, not by an independent reviewer. The
 ### History
 
 - 2026-12-24T00:24:28.711Z todo → wip (system)
+- 2026-12-24T00:53:28.038Z wip → testing (system)
+- 2026-12-24T00:53:28.568Z testing → done (system)
 

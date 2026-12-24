@@ -242,6 +242,25 @@ describe('agent lifecycle hook (1080 R4)', () => {
         }
     });
 
+    test('a missing `spur` binary never crashes the host', async () => {
+        // The spawn error arrives asynchronously: without a listener it would be an uncaught exception.
+        const dir = mkdtempSync(join(tmpdir(), 'spur-lifecycle-nobin-'));
+        const previousPath = getEnvVar('PATH');
+        setEnvVar('PATH', dir);
+        try {
+            const outcome = reportLifecycleHook(
+                { hook_event_name: 'Stop' },
+                { env: { [SPEC_ID_ENV]: 'proj-worker' }, seq: '1' },
+            );
+            expect(outcome.state).toBe('idle');
+            await new Promise((r) => setTimeout(r, 100));
+        } finally {
+            if (previousPath === undefined) removeEnvVar('PATH');
+            else setEnvVar('PATH', previousPath);
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     test('the entrypoint behavior parses stdin, reports, and swallows malformed input', () => {
         const spawned: string[][] = [];
         const deps: ReportDeps = {
