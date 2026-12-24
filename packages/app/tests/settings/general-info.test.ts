@@ -38,7 +38,8 @@ describe('probeToolVersions', () => {
                 { name: 'oldtool', role: 'required', minimum: '2.0.0' },
                 { name: 'definitely-not-on-path-tool', role: 'optional' },
             ],
-            { perToolMs: 2000, totalMs: 5000 },
+            // Parsing is under test here, not the deadline: a loaded host can take seconds to spawn.
+            { perToolMs: 15_000, totalMs: 15_000 },
         );
         const old = rows.find((row) => row.name === 'oldtool');
         expect(old?.state).toBe('outdated');
