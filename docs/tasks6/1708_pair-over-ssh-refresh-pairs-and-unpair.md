@@ -4,7 +4,7 @@ name: Pair over SSH, refresh pairs and unpair
 status: todo
 template: feature-impl
 created_at: 2026-12-24T01:24:59.743Z
-updated_at: "2026-12-24T01:26:32.293Z"
+updated_at: "2026-12-24T02:57:41.120Z"
 feature_id: G93
 priority: P1
 tags:
@@ -13,6 +13,8 @@ tags:
 estimate_hours: 6
 
 dependencies: ["1707"]
+ac_altitude: graduating
+ac_numbering: task-local
 ---
 
 ## 1708. Pair over SSH, refresh pairs and unpair
@@ -30,6 +32,11 @@ Verified premises (2026-12-23):
 - Caller records carry expiry, which rotation uses: `packages/app/src/services/caller-registry.ts:43`
 - `projects` has no `unpair` verb today: `apps/cli/src/commands/projects.ts:128`
 
+**Refine corrections (2026-12-23)**
+
+- Current `rotateCaller` replaces the digest immediately (`packages/app/src/services/caller-registry.ts:273`); it cannot implement the proposed overlapping peer-token rotation. Define a peer-only staged generation with bounded overlap and explicit first-use retirement.
+- SSH invitation and unpair were covered but SSH diagnostics and interrupted rotation had no executable acceptance mapping. Add the stub and real peer route tests. Await 1707 stable identity, pinned exchange and pending-store contract.
+
 ### Requirements
 
 - [ ] R1. `spur projects pair --host <h>` without `--code` gets an invite over SSH and completes the exchange with nothing to type beyond what SSH itself asks.
@@ -40,29 +47,39 @@ Verified premises (2026-12-23):
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Pairing by SSH connects two machines with one command (req: R1; R3)
-- [ ] AC2 — Unpair revokes access even when the peer is offline (req: R5)
+```gherkin
+Scenario: AC1 — Pairing by SSH connects two machines with one command (req: R1; R2; R3; R4)
+  Given two isolated peers with a fixed-command SSH stub and controllable expiry
+  When the operator pairs, repeats pairing, exercises distinct SSH failures and rotates near expiry
+  Then one record survives, failures give the correct recovery, and the old token retires on first authorized new-token use or original expiry
 
-Task checks: after unpair with the peer stopped, the peer's old token is refused here on its next request.
+Scenario: AC2 — Unpair revokes access even when the peer is offline (req: R5)
+  Given a live local gateway paired to an unreachable peer
+  When unpair runs locally and the old credential is presented on the next request
+  Then local access is revoked, imported entries disappear and output names the remote cleanup step
+```
 
 ### Q&A
 
 <!-- Open questions and their resolutions. Delete if none. -->
 
+#### Q&A entry — 2026-12-24T02:57:17.941Z
+
+Closed: staged overlap applies only to paired peer credentials, ending on first authorized use of the replacement or the original expiry. Ordinary caller rotation retains its current semantics.
+
 ### Design
 
-- SSH only runs `spur projects pair --invite --json` on the peer; the exchange is the same as with a code. Rejected: sending tokens through SSH, a second trust path.
-- SSH runs in the CLI process, because the LaunchAgent gateway may have no SSH agent.
-- Start `ssh` with an argument array and reject a host beginning with `-`; keep the user's own SSH config and host key checks.
-- Order in unpair: revoke, delete, notify. An unreachable peer never keeps its access here.
+- Keep SSH in the CLI process under the existing named `spur projects pair` command. Use existing argv executor to invoke the fixed remote `spur projects pair --invite --json` command. Validate host and local options before spawn; no option-shaped host, shell expansion or ambient secret arguments. Preserve OpenSSH host verification and interactive prompts; parse bounded structured output and distinguish SSH failure, missing/incompatible Spur and stopped gateway; provide the existing `--code` route as recovery. Use the same 1707 exchange and approved scopes.
+- Re-pair matches the 1707 stable peer identity and updates it in place through the gateway, preserving one record. Rotate peer token generations only inside the authenticated pinned gateway exchange, using private staged storage and shared registry locking. Within 30 days of expiry, stage replacement; accept old token only until successful new-token use or original expiry, whichever comes first. Retire old generation as part of the first authorized new-token path, with retry/restart recovery and no extension past original expiry. Leave ordinary `caller-rotate` behavior out of scope. Reconnect/re-pair cannot keep a revoked generation alive.
+- `spur projects unpair --host <h> [--json]` resolves one canonical peer identity; fail ambiguity. Revoke all local peer generations before removing local inventory/state or notifying remote. If notification fails, return local-revoked plus an actionable remote removal command without credentials; subsequent repeats are safe. 1709 sees revocation/removal immediately and never dials a removed record. Keep process stderr and outputs free of invite/bearer values except the explicit invite response already owned by 1707.
 
 ### Plan
 
-- [ ] 1. Write failing tests with an `ssh` stub for success, refusal, missing Spur and option-shaped hosts.
-- [ ] 2. Add the SSH invite step to `pair`.
-- [ ] 3. Add re-pair and rotation to the gateway sync tick, with an interrupted rotation test.
-- [ ] 4. Add `unpair` with help, JSON output and the CLI reference entry.
-- [ ] 5. Run focused tests, then `bun run spur-check`.
+- [ ] 1. Verify 1707 contracts for peer identity, invite response, partial exchange and gateway ownership; write failing positive/negative SSH stub cases and rotation/unpair replay tests.
+- [ ] 2. Plug fixed SSH argv into the existing pair path, add bounded error handling and verify --code recovery without changing SSH config.
+- [ ] 3. Implement and exercise overlapping generation rotation and re-pair with injectable clock, partial write, cold restart and old/new credential requests against the peer listener.
+- [ ] 4. Wire unpair and verify local revocation while unreachable, stale generation refusal and repeated invocations; update the named command reference.
+- [ ] 5. Run focused CLI/app/server tests and task gate; hand off active identity, expiry and removal handling to 1709.
 
 ### Solution
 

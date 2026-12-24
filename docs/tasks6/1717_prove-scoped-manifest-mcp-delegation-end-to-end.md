@@ -4,7 +4,7 @@ name: Prove scoped manifest MCP delegation end to end
 status: todo
 template: standard
 created_at: 2026-12-24T02:32:48.072Z
-updated_at: "2026-12-24T02:33:23.328Z"
+updated_at: "2026-12-24T03:13:24.547Z"
 ac_altitude: graduating
 ac_numbering: task-local
 feature_id: B94
@@ -22,11 +22,16 @@ Feature R10 and integrated verification R1–R9. Existing actual HTTP direct, pr
 
 Execution prerequisite: G93 task 1704 (unified principal, expiry and general project restrictions), currently planned. Refresh file targets against its landed contract before implementation; G93 release/pairing is outside B94. Manual handoff. Contract: docs/design/embedded-mcp-server.md § Scoped manifest delegation; ADR-152 and proposed ADR-162 amendment. Whole sizing E13 D3 L3 C2 R2 = 23; split distinct manifest execution, gateway authorization and integrated proof boundaries. Auto planning selected.
 
+**Refine corrections (2026-12-23)**
+
+- Current `apps/server/tests/gateway-mcp-routing.test.ts:288` is real HTTP but does not exercise actual manifest subprocesses. The existing subprocess lane lists `apps/server/tests/mcp-e2e.test.ts` and `apps/server/tests/modules/mcp-module.test.ts` in `config/test-lanes.json:218`; register the extended routing test if the real marker fixture lives there.
+- One HTTP harness must separately observe warm, forwarding and spawn, redacted response and audit, and fresh-definition behavior. Root effect denial is pre-warm; prefixed remains upstream-authorized before spawn with target binding checked before warm. Task 1716 and its transitive 1715/1704 prerequisites are pending.
+
 ### Requirements
 
-- [ ] R1. Extend existing isolated real HTTP gateway/project fixture with two projects, distinct namespaces, scoped and operator credentials and actual marker-file subprocesses. Verify R1–R7 and project binding before warm.
-- [ ] R2. Verify R8/R9 with fixed argv/invalid inputs, timeout/output limit, no-spawn/side-effect markers, sanitized outcomes and no configured synthetic credential leak; record a repeatable per-scenario receipt.
-- [ ] R3. Verify R10 and retained operator/built-in/workflow/schema behavior, update docs and opt-in migration guidance; run feature gate on integrated tree before certification.
+- [ ] R1. Extend real HTTP fixtures with two temporary distinct namespaces, isolated registry and actual marker subprocesses; verify feature R1–R7 across direct and root MCP and prefixed compatibility with correct warm/forward/spawn assertions.
+- [ ] R2. Observe R8/R9 through real HTTP and actual child lifecycle. Test bounded responses, invalid argv, role/identity attribution and sanitized outcomes, with per-scenario evidence of no unauthorized effects or synthetic secret disclosure.
+- [ ] R3. Verify R10 schema, operator/built-in/workflow backwards compatibility and opt-in guidance. Save the integrated receipt for task verification and run feature verification once lifecycle prerequisites hold.
 
 ### Acceptance Criteria
 
@@ -69,7 +74,7 @@ Scenario: AC6 — Gateway calls preserve caller identity and target restrictions
   Given equivalent delegated tools are exposed under unique namespaces by two distinct projects and a scoped caller has an applicable restriction to one project
   When the caller invokes the permitted project and then the forbidden project through the gateway
   Then the permitted call forwards the original bearer and is revalidated upstream
-  And the forbidden project is refused before warming or spawning any process
+  And the forbidden project is refused before warming at both gateway ingresses; a forbidden root effect never warms and a forbidden prefixed effect never spawns
   And caller-supplied actor metadata cannot replace the verified principal
 
 Scenario: AC7 — Every call rechecks the current manifest and credential (req: R1)
@@ -89,7 +94,7 @@ Scenario: AC9 — Audit records identify scoped manifest authorization outcomes 
   Given a verified caller invokes one permitted manifest tool and one forbidden manifest tool on a project
   When the calls complete
   Then the existing MCP and authorization events identify the actual caller, target project, tool and outcome
-  And the refusal has a stable reason such as forbidden_scope
+  And root and upstream HTTP refusals preserve the 403 class and the audited forbidden_scope reason with a single authoritative attempt
   And no bearer, argument values or raw child error output are persisted in audit events
 
 Scenario: AC10 — Existing MCP consumers remain compatible during opt-in migration (req: R3)
@@ -104,16 +109,22 @@ Scenario: AC10 — Existing MCP consumers remain compatible during opt-in migrat
 
 <!-- Open questions and their resolutions. Delete if none. -->
 
+#### Q&A entry — 2026-12-24T03:13:24.074Z
+
+Closed: integrated proof must use real HTTP and child-marker observations, with pre-warm versus pre-spawn assertions appropriate to each gateway hop; prerecorded or mocked receipt evidence is insufficient.
+
 ### Design
 
-Extend the existing real HTTP gateway fixture rather than new product tooling. Two temporary project namespaces and registry, loopback ephemeral listeners, synthetic credentials, cold-gateway warm counters and actual marker executables. Exercise direct, gateway root and prefixed routes for permission matrix (read/write/both/none/operator), no-effect and contradictory entry, scope/project denial before side effects or warming, caller identity and reclassification/revocation/expiry. Verify schema compatibility and bounded failures; inspect child env, responses and events for synthetic credentials; no actual operator token or environment store. Use focused server/app fixture commands, register subprocess lane per policy if necessary. Produce sanitized `docs/reports/b94-manifest-mcp-e2e-receipt.json` with R1–R10 observations and failing evidence; feature check --verify only after tasks complete. No browser interaction requested by B94.
+- Extend `apps/server/tests/gateway-mcp-routing.test.ts`'s existing actual HTTP fixture using local isolated Bun listeners, two unique namespace projects, synthetic caller/operator credentials, temp registry, cold gateway warm/forward counters and real argv marker executables. Never read operator config or actual credentials. Any new concrete subprocess use must be recorded by the test lane policy in `config/test-lanes.json`, then run its registered command as well as focused server tests. Check exact additive Zod and mirrored JSON schema in `packages/app/tests/services/mcp-manifest-tools.test.ts`; build and inspect docs/help for the existing opt-in and trust semantics.
+- Attach a labeled observation matrix for R1–R10: legacy valid entry and invalid neighbors, exact read/write/both/worker/A2A-only/operator rights, withheld catalog entries and collision compatibility, two different project identities, correct bearer/actor at upstream, no warm for wrong target on either gateway route, no root warm for unauthorized effect, and no spawn for any denied direct/root/prefixed call. Reclassify a manifest and revoke/expire caller between actual requests; test matching rule/command snapshot in direct fixture alongside end-to-end freshness. Inspect HTTP status and case classification, not merely exception text. Preserve a known write tool call without read/list permission.
+- Validate typed argv, real child cwd, timeout, returned stdout size cap, nonzero diagnostic, credential exclusion after environment merge and exactly one authoritative tool attempt with verified caller/project. Use only synthetic secret canaries and assert absence in request-facing errors, audited outcomes and persisted proof without echoing the canaries. Reject any passing result based only on mocked dispatch/warm. Record run/tree/runtime and each scenario with observed results and receipt path `docs/reports/b94-manifest-mcp-e2e-receipt.json`, including failure evidence. No browser required for protocol AC; confirm maintained descriptor consumers through existing parity fixtures. Run feature verification after task closure, no release publish or G93 pairing gate.
 
 ### Plan
 
-- [ ] 1. After dependency tasks and 1704 verification, implement failing isolated integrated assertions and actual marker executable fixture.
-- [ ] 2. Run from apps/server `bun test tests/gateway-mcp-routing.test.ts tests/modules/mcp-module.test.ts` and packages/app `bun test tests/services/mcp-manifest-tools.test.ts`; include subprocess lane if required; exercise bound project, revocation and expiry, manifest change and all permission cases.
-- [ ] 3. Check sanitized receipts, no unauthorized warm/spawn and legacy compatibility; update migration guidance and schema docs; preserve failure evidence.
-- [ ] 4. Run task gate then feature certification via `spur feature check B94 --verify` after task completion, recording actual fixture/receipt path.
+- [ ] 1. Verify 1716 and its transitive exact-object policy and G93 project-binding dependencies. Validate Bun and lockfile versions against the running test environment; enumerate direct/root/prefixed entry points and safe per-hop observation hooks.
+- [ ] 2. Extend real HTTP fixture and actual temporary subprocesses, declare the test lane if required, and assert negative/auth compatibility, reclassification and credential lifecycle, evidence and redaction cases. Add resolver/schema compatibility checks alongside the existing tests.
+- [ ] 3. Run from `apps/server` `bun test tests/gateway-mcp-routing.test.ts tests/modules/mcp-module.test.ts` and from `packages/app` `bun test tests/services/mcp-manifest-tools.test.ts`, plus any registered subprocess lane. Capture R1–R10 proof and sanitized failure evidence, and align supported manifest and migration docs.
+- [ ] 4. Run task gate and close the task with the receipt path. Verify B94 via `spur feature check B94 --verify` when eligible through the feature lifecycle.
 
 ### Solution
 

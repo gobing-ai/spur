@@ -4,7 +4,7 @@ name: Enforce scoped manifest discovery and routing at the MCP gateway
 status: todo
 template: standard
 created_at: 2026-12-24T02:32:48.071Z
-updated_at: "2026-12-24T02:33:22.660Z"
+updated_at: "2026-12-24T03:13:20.732Z"
 ac_altitude: graduating
 ac_numbering: task-local
 feature_id: B94
@@ -22,11 +22,17 @@ Feature R5, R6, R9. Gateway verified principal and bearer context `apps/server/s
 
 Execution prerequisite: G93 task 1704 (unified principal, expiry and general project restrictions), currently planned. Refresh file targets against its landed contract before implementation; G93 release/pairing is outside B94. Manual handoff. Contract: docs/design/embedded-mcp-server.md § Scoped manifest delegation; ADR-152 and proposed ADR-162 amendment. Whole sizing E13 D3 L3 C2 R2 = 23; split distinct manifest execution, gateway authorization and integrated proof boundaries. Auto planning selected.
 
+**Refine corrections (2026-12-23)**
+
+- Gateway root consumes verified principal but `GatewayMcpRegistry.listTools()` and route inventory currently have no caller/effect input (`packages/app/src/services/project-gateway.ts:103`, `:1417`). Preserve public descriptor shape while passing principal and origin/effect internally.
+- Root gateway converts upstream JSON-RPC errors into ordinary errors (`packages/app/src/services/project-gateway.ts:1373`); the server wire adapter then uses its generic 500. Preserve recognized scope/project refusals as typed 403 with a stable safe reason. Retain separate gateway counters and one authoritative tool event.
+- Prefixed MCP is an exposure-checked proxy today (`packages/app/src/services/project-gateway.ts:1639`), not the root manifest router. Consume 1704 project binding before warming for that hop, and let the upstream 1715 exact-tool guard remain definitive without inventing a second MCP parser. Await 1704 and 1715.
+
 ### Requirements
 
-- [ ] R1. Retain resolved internal origin/effect metadata in local gateway route inventory, and use verified caller scope/project context to filter manifest discovery consistently with the direct project endpoint.
-- [ ] R2. Authorize manifest call target, exact effect and applicable project restriction before ensureUpstream or forwarding; preserve original caller bearer for upstream revalidation, forbid fallback and spoofed identity.
-- [ ] R3. Preserve existing namespaces/collisions, built-in/workflow/resource discovery and operator compatibility; emit stable sanitized forbidden_scope and project refusal with exactly one authoritative attempt and caller attribution.
+- [ ] R1. Keep resolved internal origin/effect metadata in root route inventory and filter scoped manifest discovery using the verified caller and project restriction. Preserve operator and other tool/resource listing behavior.
+- [ ] R2. Enforce target-project binding before gateway warming or forwarding. On root manifest calls also enforce exact effect/scope before warming; forward the original scoped bearer to the project for revalidation and never substitute operator identity. Prefixed proxy preserves project binding before warm and downstream exact-tool authorization before spawn.
+- [ ] R3. Preserve existing namespaces/collisions, built-in/workflow behavior and operator compatibility. Return stable sanitized scope/project refusals through the MCP protocol and record one authoritative tool attempt with verified caller attribution.
 
 ### Acceptance Criteria
 
@@ -43,14 +49,14 @@ Scenario: AC2 — Gateway calls preserve caller identity and target restrictions
   Given equivalent delegated tools are exposed under unique namespaces by two distinct projects and a scoped caller has an applicable restriction to one project
   When the caller invokes the permitted project and then the forbidden project through the gateway
   Then the permitted call forwards the original bearer and is revalidated upstream
-  And the forbidden project is refused before warming or spawning any process
+  And a forbidden project is refused before warming on both root and project-prefixed ingress, and root manifest scope denial never warms or spawns
   And caller-supplied actor metadata cannot replace the verified principal
 
 Scenario: AC3 — Audit records identify scoped manifest authorization outcomes (req: R3)
   Given a verified caller invokes one permitted manifest tool and one forbidden manifest tool on a project
   When the calls complete
   Then the existing MCP and authorization events identify the actual caller, target project, tool and outcome
-  And the refusal has a stable reason such as forbidden_scope
+  And the refusal remains HTTP 403 rather than an internal error, with the stable forbidden_scope audit classification where applicable
   And no bearer, argument values or raw child error output are persisted in audit events
 ```
 
@@ -58,16 +64,22 @@ Scenario: AC3 — Audit records identify scoped manifest authorization outcomes 
 
 <!-- Open questions and their resolutions. Delete if none. -->
 
+#### Q&A entry — 2026-12-24T03:13:20.309Z
+
+Closed: root manifest policy is enforced before warming; the existing prefixed proxy relies on 1704 for target restrictions before warm and 1715 for exact effect checks before execution. Upstream refusal remains authoritative when it processed the request.
+
 ### Design
 
-Use the first task shared effect policy and G93 principal contract, extend gateway internal registry metadata to carry verified principal/scopes and route origin/effect (do not authorize from public annotations or request headers). Evaluate existing resolved project restrictions before warming and original caller bearer forward; project dispatcher revalidates current manifest, including changed effect. Keep root built-in selector, legacy operator rewrite, namespace collisions and resources unchanged. Avoid duplicate event counting when upstream records the attempt, and ensure pre-warm refusals carry sanitized stable reason and actual caller. Direct and gateway list behavior use same manifest policy; write-only may call known tool. Use existing route fixtures and actual HTTP E2E in last task.
+- Use task 1715's resolved manifest policy and 1704's verified principal and canonical project binding. Extend internal `GatewayMcpRequestMeta` / `McpGatewayRegistry.listTools(meta)` structurally in `packages/app/src/services/project-gateway.ts` and use the existing adapter at `apps/server/src/gateway.ts:136` and protocol dispatch. Route inventory retains per-entry origin and resolved effect internally; public descriptors remain the existing shape. Preserve namespace collision withholding and built-in selector precedence. Scoped root discovery requires `mcp:read` for manifest entries and returns only permitted manifest descriptors, honoring target project restriction. No changes to operator catalogs, built-in/workflow listing or resource policy. A write-only principal may call a known allowed write tool without discovery.
+- Root `routeTool` evaluates the selected project and manifest effect before `ensureUpstream`, with no operator cache/fallback when a scoped bearer is missing. Forward that bearer upstream for fresh G93 principal and 1715 exact manifest authorization; if the manifest changed since route discovery, upstream refusal wins. On `/<prefix>/mcp`, retain the existing proxy, ensuring the gateway invokes 1704’s shared verified-project check before warming even if 1704 only delivered the reusable check; let 1715's upstream dispatcher reject an effect/scope mismatch before spawn. No duplicate JSON-RPC parsers or generalized raw proxy behavior change. Test root denial with neither warm nor spawn; wrong project never warms via either ingress.
+- Carry typed safe scope/project denial from app routing through the existing server MCP error adapter to HTTP 403/JSON-RPC refusal, including recognized upstream scope denial; use stable wire and `forbidden_scope` audit classifications, not untrusted message text or new public protocol codes. Generic unknown failures remain generic; no raw upstream stderr, bearer or args in response/ledger. Direct/upstream records the authoritative attempt when it handled one; pre-warm denials use the gateway's existing `onMcpCallFailed` owner with the verified caller rather than actor header. Keep aggregate metrics separate; do not emit a duplicate per-tool row. Hand route classifications/counters to 1717.
 
 ### Plan
 
-- [ ] 1. Read 1704 and direct-task final contracts, identify route inventory, listing and call sites.
-- [ ] 2. Create failing tests for scoped catalog matrix, wrong project, wrong scope and undeclared effect with warm/executor counters; update shared gateway registry context and inventory metadata.
-- [ ] 3. Apply policy before ensureUpstream, carry original scoped bearer unchanged, preserve route resolution and sanitized refusal propagation/audit.
-- [ ] 4. Run gateway routing, project MCP, protocol and existing catalog tests; update owning gateway/MCP contracts.
+- [ ] 1. Verify 1704's received project identity/bearer contract and 1715's policy/wire refusal. Trace root and prefixed paths separately through `apps/server/src/gateway.ts` and the app gateway.
+- [ ] 2. Add failing tests in `apps/server/tests/gateway-mcp-routing.test.ts` for per-principal root catalogs, namespace collisions, wrong target/scope/no effect, identity/credential forwarding, pre-warm counters and upstream typed 403 preservation. Test prefix-denied project neither warms nor forwards and prefix effect denial never spawns.
+- [ ] 3. Propagate verified request context and internal route metadata, apply shared policy before root warm, sanitize refusal mapping and ensure authoritative audit belongs to exactly one hop. Retain operator and other tool/resource policy.
+- [ ] 4. Run focused gateway/project MCP and existing catalog/protocol tests and the task gate. Update the owned gateway and MCP contract references and hand the evidence hooks to 1717.
 
 ### Solution
 
