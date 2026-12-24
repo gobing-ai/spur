@@ -1202,6 +1202,35 @@ describe('ProjectRegistry', () => {
             }
         });
 
+        it('list() is a read: it never signals a live server whose gateway owner has restarted', async () => {
+            const { writeSupervisorLedger } = await import('../../src/services/supervisor-ledger');
+            const { createPsProcessIdentityReader } = await import('../../src/services/process-identity');
+            const projectDir = mkdtempSync(join(tmpdir(), 'spur-list-owner-'));
+            const child = Bun.spawn(['sleep', '30'], { stdio: ['ignore', 'ignore', 'ignore'] });
+            try {
+                const self = await createPsProcessIdentityReader().read(child.pid);
+                if (!self) throw new Error('expected a fingerprint for the fixture process');
+                await registry.upsert({ name: 'Survivor', path: projectDir, port: 0 });
+                await writeSupervisorLedger(join(projectDir, '.spur', 'run', 'supervised.json'), [
+                    {
+                        kind: 'project-server',
+                        id: projectDir,
+                        pid: child.pid,
+                        startedAt: self.startedAt,
+                        ownerPid: 99999999,
+                        ownerStartedAt: 'gone',
+                        startedBy: 'gateway',
+                    },
+                ]);
+                await registry.list();
+                const exited = await Promise.race([child.exited.then(() => true), Bun.sleep(100).then(() => false)]);
+                expect(exited).toBe(false);
+            } finally {
+                child.kill('SIGKILL');
+                rmSync(projectDir, { recursive: true, force: true });
+            }
+        });
+
         it('orphans a null-owner project-server whose registry port is held by a different process (K46 R4)', async () => {
             const { writeSupervisorLedger } = await import('../../src/services/supervisor-ledger');
             const heldDir = mkdtempSync(join(tmpdir(), 'spur-sweep-held-'));

@@ -7,6 +7,7 @@ import {
     sendSignalToPid,
     type TerminatedProcessInfo,
 } from './project-process';
+import { defaultResolveOwnerPort } from './project-start';
 
 /**
  * Verified ownership-based stop for a registered project's listener (1156).
@@ -26,6 +27,8 @@ import {
 
 /** Options for {@link stopRegisteredProject}. */
 export interface StopRegisteredProjectOptions {
+    /** Injectable lookup of the port the project's live owner really serves (tests). */
+    resolveOwnerPort?: (projectRoot: string) => Promise<number | null>;
     /** Maximum wait in milliseconds before escalating SIGTERM to SIGKILL (default: 2000). */
     killTimeoutMs?: number;
     /** Per-request timeout in milliseconds for the identity probes (default: 1000). */
@@ -162,7 +165,9 @@ async function waitForPortDeath(port: number, timeoutMs: number): Promise<boolea
 /**
  * Stop the listener registered for a project, only after ownership verification.
  *
- * - Absent listener (or port <= 0): idempotent success, no signal, no terminated record.
+ * - Registered port 0 or dead: the registry can forget a live serve, so the owner claim's real
+ *   port is used when there is one.
+ * - Absent listener: idempotent success, no signal, no terminated record.
  * - Unverified live listener: refusal; the caller preserves the port and reports
  *   through its existing error channel.
  * - Verified listener: SIGTERM, bounded wait, SIGKILL only when ownership fully
@@ -170,17 +175,17 @@ async function waitForPortDeath(port: number, timeoutMs: number): Promise<boolea
  *   original listener is observed gone; a replacement PID is never signaled.
  */
 export async function stopRegisteredProject(
-    entry: ProjectEntry,
+    registered: ProjectEntry,
     options: StopRegisteredProjectOptions = {},
 ): Promise<StopRegisteredProjectResult> {
-    const port = entry.port;
     const killTimeoutMs = options.killTimeoutMs ?? 2000;
-    if (port <= 0) {
-        return { stopped: true };
+    let entry = registered;
+    if (entry.port <= 0 || !(await isPortLive(entry.port))) {
+        const ownerPort = await (options.resolveOwnerPort ?? defaultResolveOwnerPort)(normalizeProjectPath(entry.path));
+        if (ownerPort === null) return { stopped: true };
+        entry = { ...entry, port: ownerPort };
     }
-    if (!(await isPortLive(port))) {
-        return { stopped: true };
-    }
+    const port = entry.port;
 
     const refuse = (detail: string): StopRegisteredProjectResult => ({
         stopped: false,

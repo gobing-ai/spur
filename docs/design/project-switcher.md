@@ -95,7 +95,7 @@ entry becomes stale and any lingering serve process becomes an orphaned backgrou
 3. **Atomic registry purge**: remove the missing project entry from `projects.json` under `withLock`.
 
 **Invocation seams**:
-- **Automatic self-healing**: `ProjectRegistry.list()` calls `refreshProjects()` before returning project entries, so every `projects list` call or switcher UI load purges stale entries.
+- **Automatic self-healing**: `ProjectRegistry.list()` calls `refreshProjects()` before returning project entries, so every `projects list` call or switcher UI load purges stale entries. It passes `sweepLedger: false`: a read never signals a supervised process (§15).
 - **Explicit CLI command**: `spur projects clean` (and alias `spur projects refresh`) executes `refreshProjects` and prints purged entries and terminated process IDs.
 - **Worktree lifecycle integration**: `plugins/sp/skills/spur-dev/references/execution-batch.md` WT-4 (create mode worktree teardown) and `branch-workflow` worktree removal steps invoke `spur projects remove <worktree-path>` or `spur projects clean` to ensure immediate cleanup upon merge or deletion.
 
@@ -500,7 +500,9 @@ Status: **proposed**. §9's "hub death does not kill children" is superseded onl
    whose own fingerprint is live and that are classified orphaned: a `member` whose owner
    fingerprint is dead, or a `project-server` whose non-null owner fingerprint is dead, whose
    project is unregistered, or whose registry port is held by a different fingerprint (`null`-owner
-   entries are never orphaned by the owner rule). It reuses the `supervisor-service.ts:333-351`
+   entries are never orphaned by the owner rule). Only this explicit command sweeps; `list()` does
+   not. A gateway that adopts a live serve becomes the owner of its gateway-started entry, so a
+   gateway restart followed by re-adoption leaves no orphan. It reuses the `supervisor-service.ts:333-351`
    ladder, reports each terminated entry, and leaves fingerprint mismatches alone.
 6. **Surface (C5-b).** `projects start --gateway` routes to the gateway entry through the same path.
    `self serve --gateway` stays the foreground primitive. Without consent, no verb moves.

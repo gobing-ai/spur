@@ -112,7 +112,6 @@ async function startOne(
  * A refusal never clears the port: only a verified stop writes `port: 0`.
  */
 async function stopOne(registry: ProjectRegistry, entry: ProjectEntry): Promise<{ stopped: boolean; reason?: string }> {
-    if (entry.port <= 0) return { stopped: true };
     const result = await stopRegisteredProject(entry, { processExecutor: new NodeProcessExecutor() });
     if (!result.stopped) {
         return { stopped: false, ...(result.reason === undefined ? {} : { reason: result.reason }) };

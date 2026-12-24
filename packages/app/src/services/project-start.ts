@@ -426,6 +426,23 @@ async function isForeignProjectListener(port: number, expectedProjectPath: strin
     }
 }
 
+/**
+ * Hand an adopted serve's ledger entry to its new long-lived owner. Without this, a restarted
+ * gateway leaves its serves owned by the dead gateway, and `projects clean` sweeps them as orphans.
+ * CLI-started entries carry no owner and stay that way.
+ */
+async function reownAdoptedServer(projectPath: string, owner: ProcessFingerprint | null | undefined): Promise<void> {
+    if (!owner) return;
+    const ledgerPath = join(projectPath, '.spur', 'run', 'supervised.json');
+    const entries = await readSupervisorLedger(ledgerPath);
+    const entry = entries.find((item) => item.kind === 'project-server' && item.id === projectPath);
+    if (!entry || entry.ownerPid === null) return;
+    if (entry.ownerPid === owner.pid && entry.ownerStartedAt === owner.startedAt) return;
+    entry.ownerPid = owner.pid;
+    entry.ownerStartedAt = owner.startedAt;
+    await writeSupervisorLedger(ledgerPath, entries);
+}
+
 /** Start or attach to a registered project's serve instance, refreshing a foreign listener's port. */
 export async function startRegisteredProject(
     registry: ProjectRegistry,
@@ -482,6 +499,7 @@ export async function startRegisteredProject(
 
     if (entry.port > 0 && (await isPortLive(entry.port))) {
         if (!(await isForeignProjectListener(entry.port, projectPath))) {
+            await reownAdoptedServer(projectPath, options.owner);
             return {
                 name: entry.name,
                 path: projectPath,
@@ -503,6 +521,7 @@ export async function startRegisteredProject(
     const ownerPort = await (options.resolveOwnerPort ?? defaultResolveOwnerPort)(projectPath);
     if (ownerPort !== null) {
         await registry.setPort(projectPath, ownerPort, entry.host);
+        await reownAdoptedServer(projectPath, options.owner);
         return {
             name: entry.name,
             path: projectPath,

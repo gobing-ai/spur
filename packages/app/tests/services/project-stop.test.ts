@@ -118,6 +118,27 @@ describe('stopRegisteredProject', () => {
         fetchImpl,
     });
 
+    it('stops a live serve whose registry port was forgotten (0) or went stale', async () => {
+        for (const port of [0, PORT + 1]) {
+            signals = [];
+            liveState = true;
+            setProcessHelpersForTests({
+                pidFinder: () => PID,
+                processKiller: (pid, signal) => {
+                    signals.push({ pid, signal });
+                    liveState = false;
+                    return true;
+                },
+            });
+            const result = await stopRegisteredProject(
+                { ...entry(), port },
+                { ...opts(ownedFetch()), resolveOwnerPort: async () => PORT },
+            );
+            expect(result).toEqual({ stopped: true, terminated: { pid: PID, port: PORT, signal: 'SIGTERM' } });
+            expect(signals).toEqual([{ pid: PID, signal: 'SIGTERM' }]);
+        }
+    });
+
     it('stops a verified same-owned listener with SIGTERM and reports termination', async () => {
         setProcessHelpersForTests({
             pidFinder: () => {

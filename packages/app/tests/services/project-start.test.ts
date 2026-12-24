@@ -852,6 +852,41 @@ describe('startRegisteredProject — supervisor ledger (task 1520)', () => {
         }
     });
 
+    it('adopting a live serve hands a gateway-owned entry to the new gateway, and leaves CLI entries unowned', async () => {
+        const dir = realpathSync(mkdtempSync(join(tmpdir(), 'spur-start-readopt-')));
+        const ledgerPath = join(dir, '.spur', 'run', 'supervised.json');
+        const entry = { kind: 'project-server', id: dir, pid: 5601, startedAt: 'started-5601' };
+        const adopt = async (owned: Record<string, unknown>, viaOwnerClaim: boolean) => {
+            mkdirSync(join(dir, '.spur', 'run'), { recursive: true });
+            writeFileSync(ledgerPath, JSON.stringify([{ ...entry, ...owned }]));
+            const registry = new ProjectRegistry(join(dir, 'registry.json'));
+            await registry.upsert({ name: 'readopt', path: dir, port: viaOwnerClaim ? 0 : 43125 });
+            const result = await startRegisteredProject(registry, 'readopt', {
+                resolveOwnerPort: async () => 43125,
+                owner: { pid: 9902, startedAt: 'started-9902' },
+                startedBy: 'gateway',
+            });
+            expect(result.alreadyRunning).toBe(true);
+            return JSON.parse(readFileSync(ledgerPath, 'utf8'))[0];
+        };
+        try {
+            setPortProbeForTests(async (p) => (p === 43125 ? 'in-use' : 'available'));
+            const stale = { ownerPid: 9901, ownerStartedAt: 'started-9901', startedBy: 'gateway' };
+            for (const viaOwnerClaim of [false, true]) {
+                expect(await adopt(stale, viaOwnerClaim)).toMatchObject({
+                    pid: 5601,
+                    ownerPid: 9902,
+                    ownerStartedAt: 'started-9902',
+                });
+            }
+            const cli = { ownerPid: null, ownerStartedAt: null, startedBy: 'cli' };
+            expect(await adopt(cli, false)).toMatchObject(cli);
+        } finally {
+            setPortProbeForTests(undefined);
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     it('writes no ledger entry when the serve fails to bind', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'spur-start-ledger-fail-'));
         try {

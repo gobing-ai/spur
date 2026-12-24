@@ -379,7 +379,10 @@ Requirement: the gateway is always on. Surface: `spur self install --daemon`, `s
   `StandardErrorPath` = `~/Library/Logs/spur/gateway.{out,err}.log`.
 - **`AbandonProcessGroup: true`** — project serves spawned by the gateway survive a gateway restart
   (launchd otherwise kills the job's process group, terminating running agents); the restarted
-  gateway re-adopts them through the registry. Stopping a project stays `spur projects stop`.
+  gateway re-adopts them through the registry and takes over their supervisor-ledger ownership
+  (`startRegisteredProject`). Until a serve is re-adopted (scheduled projects at startup, others on
+  their first routed request), `spur projects clean` still treats it as an orphan. Stopping a project
+  stays `spur projects stop`.
 - install: fixed port held by a non-gateway listener → exit 1 naming the port, nothing written;
   render → atomic write → `launchctl bootstrap gui/<uid> <plist>`; loaded with identical bytes →
   `unchanged`; differing bytes → `bootout` then `bootstrap`; bootstrap failure → plist removed.

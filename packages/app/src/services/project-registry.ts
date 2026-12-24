@@ -171,6 +171,8 @@ export interface RefreshProjectsOptions {
     isAlive?: (pid: number) => boolean;
     /** Injectable sleep for ledger orphan sweep tests (1521). */
     sleep?: (ms: number) => Promise<void>;
+    /** Whether to classify and sweep the supervised-process ledgers (default: true). */
+    sweepLedger?: boolean;
     /** Optional warning sink for corrupt ledger recovery (1521). */
     warn?: (message: string) => void;
 }
@@ -387,7 +389,9 @@ export class ProjectRegistry {
     /** List all registered projects, healing paths, refreshing missing directories, and clearing stale ports first. */
     async list(): Promise<ProjectEntry[]> {
         await this.healTildePaths();
-        await this.refreshProjects();
+        // A read must not sweep ledgers: after a gateway restart every healthy server it spawned
+        // has a dead owner until it is re-adopted. `projects clean` owns that sweep.
+        await this.refreshProjects({ sweepLedger: false });
         return this.readRaw().projects;
     }
 
@@ -689,6 +693,15 @@ export class ProjectRegistry {
 
         // Port sweep: reset closed local ports to 0 (remote ports are hints, never healed — see healStale)
         const resetPorts = await this.healStale();
+        if (options?.sweepLedger === false) {
+            return {
+                removed,
+                terminated,
+                purgedProjects: removed,
+                terminatedProcesses: terminated,
+                resetPorts,
+            };
+        }
 
         // Ledger sweep (1521): classify supervised.json across local registered + removed projects.
         const reader = options?.identityReader ?? createPsProcessIdentityReader();
