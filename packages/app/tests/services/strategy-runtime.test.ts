@@ -1053,6 +1053,26 @@ describe('managed GTD dispatch and reconciliation (G62)', () => {
         }
     });
 
+    test('1701 AC4: a member whose stored report is blocked is held by the runtime', async () => {
+        const rig = await makeRig({ strategy: 'gtd' });
+        try {
+            // The same service call `spur agent report` makes, then the row is read back by the tick.
+            const reporter = new FleetService({
+                cwd: rig.project,
+                fs: createNodeFileSystem(rig.project),
+                openDb: async () => rig.db,
+            });
+            expect((await reporter.reportLifecycle('proj-coder', 'blocked', 1)).accepted).toBe(true);
+            await rig.claims.claim(rig.project, 'orchestrator', 'proj-orch', 30_000);
+            const ticked = await rig.runtime.tick(rig.project, { ownerEpoch: 1, orchestratorId: 'proj-orch' });
+            expect(ticked.dispatched.map((d) => d.instanceId)).not.toContain('proj-coder');
+            expect(ticked.holds.some((hold) => hold.reason === 'member-blocked')).toBe(true);
+            rig.runtime.stop();
+        } finally {
+            await rig.cleanup();
+        }
+    });
+
     test('G71 R1: a wip task is dispatched with --continue', async () => {
         const rig = await makeRig({ strategy: 'gtd' });
         try {

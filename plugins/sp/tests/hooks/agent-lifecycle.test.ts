@@ -10,8 +10,9 @@
  * The binary path is exercised too: the hook must exit 0 with a stdin payload and
  * make no CLI call without `SPUR_SPEC_ID`.
  */
+import { Database } from 'bun:sqlite';
 import { describe, expect, test } from 'bun:test';
-import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { getEnvVar, getEnvVars, removeEnvVar, setEnvVar } from '../../lib/env';
@@ -37,6 +38,102 @@ async function runHook(payload: unknown, env: Record<string, string> = {}): Prom
     });
     return await proc.exited;
 }
+
+const CLI = resolve(import.meta.dir, '../../../../apps/cli/src/index.ts');
+
+/** Poll `read` until it returns a value: the hook's child is detached, so its effect lands later. */
+async function eventually<T>(read: () => T | undefined, timeoutMs = 20_000): Promise<T | undefined> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+        const value = read();
+        if (value !== undefined || Date.now() > deadline) return value;
+        await new Promise((r) => setTimeout(r, 50));
+    }
+}
+
+/** A temp project whose PATH resolves `spur` to `script`; the hook runs with it as cwd. */
+function projectWithSpur(script: string): { dir: string; hook: (payload: unknown) => Promise<number> } {
+    const dir = mkdtempSync(join(tmpdir(), 'spur-lifecycle-e2e-'));
+    mkdirSync(join(dir, '.spur'));
+    mkdirSync(join(dir, 'bin'));
+    writeFileSync(join(dir, 'bin', 'spur'), `#!/bin/sh\n${script}\n`);
+    chmodSync(join(dir, 'bin', 'spur'), 0o755);
+    const hook = async (payload: unknown): Promise<number> =>
+        await Bun.spawn(['bun', HOOK], {
+            cwd: dir,
+            stdin: new TextEncoder().encode(JSON.stringify(payload)),
+            env: {
+                ...getEnvVars(),
+                PATH: `${join(dir, 'bin')}:${getEnvVar('PATH') ?? ''}`,
+                [SPEC_ID_ENV]: 'proj-worker',
+            } as Record<string, string>,
+            stdout: 'ignore',
+            stderr: 'ignore',
+        }).exited;
+    return { dir, hook };
+}
+
+describe('agent lifecycle hook against the real CLI (1701)', () => {
+    const blocked = { hook_event_name: 'Notification', notification_type: 'permission_prompt' };
+
+    test('AC2/AC3: a permission prompt becomes one blocked ledger row, and a stale report changes nothing', async () => {
+        const { dir, hook } = projectWithSpur(`exec bun '${CLI}' "$@"`);
+        try {
+            const migrate = Bun.spawnSync(['bun', CLI, 'self', 'migrate'], { cwd: dir });
+            expect(migrate.exitCode).toBe(0);
+            expect(await hook(blocked)).toBe(0);
+            const row = await eventually(() => {
+                const db = new Database(join(dir, '.spur', 'spur.db'), { readonly: true });
+                try {
+                    const rows = db
+                        .query(
+                            "SELECT actor, payload_json FROM system_events WHERE event_name = 'agent.lifecycle.changed'",
+                        )
+                        .all() as Array<{ actor: string; payload_json: string }>;
+                    return rows.length > 0 ? rows : undefined;
+                } finally {
+                    db.close();
+                }
+            });
+            expect(row?.length).toBe(1);
+            expect(row?.[0]?.actor).toBe('proj-worker');
+            expect(JSON.parse(row?.[0]?.payload_json ?? '{}')).toMatchObject({
+                member: 'proj-worker',
+                state: 'blocked',
+            });
+
+            // AC3: a stale sequence is ignored, not an error.
+            const stale = Bun.spawnSync(['bun', CLI, 'agent', 'report', '--state', 'idle', '--seq', '1', '--json'], {
+                cwd: dir,
+                env: { ...getEnvVars(), [SPEC_ID_ENV]: 'proj-worker' } as Record<string, string>,
+            });
+            expect(stale.exitCode).toBe(0);
+            expect(JSON.parse(stale.stdout.toString())).toMatchObject({
+                accepted: false,
+                observation: { state: 'blocked' },
+            });
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    }, 40_000);
+
+    test('AC5: a failed report leaves its error in the project log and never blocks the host', async () => {
+        const { dir, hook } = projectWithSpur("sleep 1; echo 'report exploded' >&2; exit 1");
+        const log = join(dir, '.spur', 'logs', 'agent-lifecycle.log');
+        try {
+            expect(await hook(blocked)).toBe(0);
+            // The child is still sleeping, so the hook cannot have waited for it.
+            expect(existsSync(log) ? readFileSync(log, 'utf-8') : '').not.toContain('report exploded');
+            const text = await eventually(() => {
+                const body = existsSync(log) ? readFileSync(log, 'utf-8') : '';
+                return body.includes('report exploded') ? body : undefined;
+            }, 5_000);
+            expect(text).toContain('report exploded');
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    }, 15_000);
+});
 
 describe('agent lifecycle hook (1080 R4)', () => {
     test('maps the host events to states, and reports nothing for an unknown event', () => {

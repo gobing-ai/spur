@@ -289,7 +289,7 @@ caller (StrategyRuntime · agent.run · spur agent run · Board A2A thread APIs)
 | Result | One mapping module produces A2A `TaskState` plus metadata. `outcome-unknown` never re-dispatches; `not-started` is the only state that may step to another member. It replaces `MemberDispatchResult`, `FleetReceiptStatus`, `A2aTurnResult` and `ReceiptExecutor` |
 | Ephemeral member | `agent-loop-service` in one-task mode: claim, run the member executor, settle, exit. A non-zero exit becomes `FAILED` with the exit code, a timeout becomes `FAILED` with reason timeout, and partial work is kept. A crash mid-turn becomes `outcome-unknown` after the lease expires |
 | Cost gate | Ephemeral p50 ≤ 1.10× cold p50 on `fleet-e2e-turn-perf`. Above that bound, the ephemeral loop runs the subprocess executor as an adapter behind the same contract |
-| Removed | `fleet-guest-service`, the guest paths of `occupant-wait`, the hidden `agent join\|leave\|wait\|report` verbs, `agent-coordination-service` (folded into `InboxService`/`FleetService`), and the worktree batch prose |
+| Removed | `fleet-guest-service`, the guest paths of `occupant-wait`, the hidden `agent join\|leave\|wait\|report` verbs (`report` restored as hook plumbing, task 1701), `agent-coordination-service` (folded into `InboxService`/`FleetService`), and the worktree batch prose |
 | Kept | Inbox keyed requests and leases (ADR-143), warm turns (ADR-145), StrategyRuntime, lanes, the integration queue, write fencing (`urn:spur:write-fencing:v1`), and the public card / bearer-only routes |
 | Interactive sessions | Use `spur agent run` or workflow dispatch for member work; the Board uses `a2a.threads.*`. Public message MCP tools and guest verbs are retired |
 | Proof | The existing stub E2Es, `docs/reports/g81-ephemeral-turn-perf.json` (ephemeral p50 ratio `1.0337 <= 1.10`), and `docs/reports/g81-real-agent-a2a-receipt.json` (real `codex-cli` round trip: send, get, queued-cancel, replay) |
@@ -425,7 +425,8 @@ Operator decisions (2026-11-14, ADR-051 consent):
 2. **Accepted** — `a2a` / `authEnv` on fleet members; the Homebrew `a2a` binary is an optional
    prerequisite (task 1334).
 3. **Accepted, in G8** — `join`, `leave`, `wait` and `report` are hidden from default
-   `spur agent --help` and keep working (task 1335).
+   `spur agent --help` and keep working (task 1335). Superseded: G81 1512 removed all four, and task
+   1701 restored only the hidden `report`.
 4. **Planned as feature G9** — `spur self serve` as an A2A server (tasks 1336, 1337; P3 until a caller
    exists).
 

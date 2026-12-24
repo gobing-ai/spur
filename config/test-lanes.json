@@ -11,6 +11,10 @@
                 "reason": "direct"
             },
             {
+                "path": "apps/cli/tests/commands/agent/report.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "apps/cli/tests/commands/builder/artifacts.e2e.test.ts",
                 "reason": "direct"
             },

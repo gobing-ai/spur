@@ -13,10 +13,10 @@ import type { CommandOutput } from '../../../src/output';
  * rendered from — never by scanning prose (descriptions legitimately contain the words "report" and
  * "wait").
  *
- * `loop` is the existing precedent; these four join it.
+ * `loop` is supervisor plumbing; `report` is the lifecycle hook's call (restored by task 1701).
  */
-const PLUMBING = ['loop'] as const;
-const RETIRED_GUEST_VERBS = ['join', 'leave', 'wait', 'report'] as const;
+const PLUMBING = ['loop', 'report'] as const;
+const RETIRED_GUEST_VERBS = ['join', 'leave', 'wait'] as const;
 const DAILY = ['run', 'list', 'status', 'doctor', 'trace', 'start', 'stop', 'usage'] as const;
 
 interface CmdLike {
@@ -66,7 +66,7 @@ describe('spur agent — fleet plumbing verb visibility (1335)', () => {
         }
     });
 
-    test('G81 1512 AC1: retired guest verbs (join/leave/wait/report) are completely unregistered and omitted from help', () => {
+    test('G81 1512 AC1: retired guest verbs (join/leave/wait) are completely unregistered and omitted from help', () => {
         const agent = agentCommand();
         const visible = visibleVerbNames(agent);
         const help = agent.helpInformation();

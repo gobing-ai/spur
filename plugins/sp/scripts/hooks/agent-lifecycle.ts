@@ -26,6 +26,8 @@
  */
 
 import { spawn } from 'node:child_process';
+import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs';
+import { join } from 'node:path';
 import { getEnvVars } from '../../lib/env';
 
 /** Lifecycle states `spur agent report` accepts — mirrors MEMBER_LIFECYCLE_STATES in the domain. */
@@ -83,12 +85,34 @@ export function reportSeq(now: number = Date.now(), hrtimeNs: bigint = process.h
 /** Dispatch seam — tests inject a recorder instead of spawning. */
 export type LifecycleSpawn = (argv: readonly string[]) => void;
 
-/** The one child we ever spawn: detached + unref'd + silent, so the agent is never delayed. */
+/** Append handle for the child's stderr, or null outside a spur project / when it cannot be opened. */
+function openErrorLog(): number | null {
+    if (!existsSync('.spur')) return null;
+    try {
+        const dir = join('.spur', 'logs');
+        mkdirSync(dir, { recursive: true });
+        return openSync(join(dir, 'agent-lifecycle.log'), 'a');
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * The one child we ever spawn: detached + unref'd, so the agent is never delayed. Only its
+ * stderr is kept (task 1701): a silent child once hid a removed CLI verb.
+ */
 const spawnDetached: LifecycleSpawn = (argv) => {
     const [command, ...args] = argv;
     if (command === undefined) return;
-    const child = spawn(command, args, { stdio: 'ignore', detached: true });
-    child.unref();
+    const log = openErrorLog();
+    try {
+        const child = spawn(command, args, { stdio: ['ignore', 'ignore', log ?? 'ignore'], detached: true });
+        // A missing binary surfaces as an async 'error' event; unhandled, it would crash the hook.
+        child.on('error', () => {});
+        child.unref();
+    } finally {
+        if (log !== null) closeSync(log);
+    }
 };
 
 /** Injectable seams for tests. */

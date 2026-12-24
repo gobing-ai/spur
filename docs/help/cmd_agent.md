@@ -13,8 +13,7 @@
 | `list` | List detected coding agents; with `--specs`, list agent specs |
 | `status` | Live status per agent spec (supervisor-backed) |
 | `usage` | Run-once provider usage capture that refreshes quota-owned executor availability |
-| `report` | Report a fleet member lifecycle state (`working`/`idle`/`blocked`) from a host hook |
-| `join` / `leave` | Join or leave the fleet as a guest occupant (a live session that pulls its own work) |
+| `report` | *Hidden hook plumbing.* Report a fleet member lifecycle state (`working`/`idle`/`blocked`) from a host hook |
 | `doctor-hosts` | Probe each installed host's wake channel and version, and write the capability report |
 | `doctor [agent]` | Check agent readiness (usable, authenticated, version) |
 | `dogfood-gate` / `dogfood-validate-report` | Dogfood-testing gates: pipeline-driving refusal and report validation |
@@ -249,6 +248,21 @@ Each iteration: check the agent inbox → drain pending messages into a prompt �
 Not a public verb: do not invoke it from skills, workflows, or scripts — use `spur agent start` / `stop`
 (or `agent.fleet.enabled: true` + `spur self serve`) instead.
 
+## spur agent report
+
+```
+spur agent report --state <state> --seq <n> [--json]
+```
+
+Hidden hook plumbing: the `agent-lifecycle` plugin hook calls it; not run by hand. The member id is
+`SPUR_SPEC_ID`. Exit `0` accepted or stale, `2` missing member id, unknown state or non-numeric sequence.
+
+| Option | Description |
+|--------|-------------|
+| `--state <state>` | `working`, `idle` or `blocked` |
+| `--seq <n>` | Monotonic sequence; a stale one is ignored |
+| `--json` | Print `{accepted, observation}` |
+
 ## spur agent start
 
 ```
@@ -369,7 +383,6 @@ agent:
 
 Preview the resolved fleet with `spur projects list --fleet`. Pipelines dispatch into it with
 `--agent fleet` (`executor: 'fleet'`; `executorFallback: traditional` falls back when no member is free).
-Guests (`join`/`leave`) are live sessions that occupy a role without being supervised.
 
 ## See Also
 

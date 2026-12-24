@@ -7,6 +7,7 @@ import { registerAgentDoctorHostsCommand } from './doctor-hosts';
 import { registerAgentDogfoodCommand } from './dogfood';
 import { registerAgentListCommand } from './list';
 import { registerAgentLoopCommand } from './loop';
+import { registerAgentReportCommand } from './report';
 import { registerAgentRunCommand } from './run';
 import { registerAgentStartCommand } from './start';
 import { registerAgentStatusCommand } from './status';
@@ -42,6 +43,7 @@ export function registerAgentCommand(program: Command, context: CliContext): voi
     registerAgentDogfoodCommand(agent, context);
     registerAgentRunCommand(agent, context);
     registerAgentLoopCommand(agent, context);
+    registerAgentReportCommand(agent, context);
     registerAgentTraceCommand(agent, context);
     registerAgentStartCommand(agent, context);
     registerAgentStopCommand(agent, context);

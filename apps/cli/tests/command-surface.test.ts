@@ -16,7 +16,7 @@ describe('A37 1516 R1 — commandSurface snapshot', () => {
         const loopRow = rows.find((r) => r.noun === 'agent' && r.verb === 'loop');
         expect(loopRow).toBeDefined();
         expect(loopRow?.hidden).toBe(true);
-        for (const retired of ['join', 'leave', 'wait', 'report']) {
+        for (const retired of ['join', 'leave', 'wait']) {
             expect(rows.find((r) => r.noun === 'agent' && r.verb === retired)).toBeUndefined();
         }
 

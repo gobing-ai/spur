@@ -834,9 +834,19 @@ through `spur agent status` (`spur agent list --specs` is a hidden alias since A
 
 <a id="spur-agent-wait-specid---role-name---run-runid---until-state---timeout-ms---json--spur-message-send---to-id--role-name-body---from-id---json"></a>
 
-#### `spur agent report` · `join` · `leave` · `wait` — retired (G81 1512)
+#### `spur agent report --state <working|idle|blocked> --seq <n> [--json]` (hidden)
 
-The four guest and occupant verbs are removed from the CLI; invoking one exits 1 with
+Hook plumbing, called only by the `agent-lifecycle` plugin hook. The member id is always
+`SPUR_SPEC_ID`; there is no `--spec` or `--pin`. An accepted report appends one
+`agent.lifecycle.changed` row; a stale `--seq` appends nothing. Both exit 0, and `--json` returns
+`{accepted, observation}`. From a linked worktree (a member's lane) the row goes to the main checkout's
+database, which the supervisor and Board read. A missing member id, unknown state or non-numeric sequence exits 2.
+The hook appends the command's stderr to `.spur/logs/agent-lifecycle.log`. Removed by G81 1512 and
+restored without its guest and pin forms by task 1701.
+
+#### `spur agent join` · `leave` · `wait` — retired (G81 1512)
+
+The three guest and occupant verbs are removed from the CLI; invoking one exits 1 with
 `unknown command`. Operator conversations use A2A `contextId` threads, and member liveness comes
 from `spur agent status`. See [architecture](../03_ARCHITECTURE.md) for the current coordination model.
 

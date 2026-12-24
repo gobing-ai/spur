@@ -275,8 +275,8 @@ members for addressing, with the declaration winning an id clash.
 
 ## 12. Guest occupancy (task 1081, ADR-121 A2)
 
-Historical protocol: guest occupancy and its join/leave/wait/report commands were retired in
-G81. The following records the old design; current member dispatch uses A2aTaskService and
+Historical protocol: guest occupancy and its join/leave/wait commands were retired in
+G81; `report` remains as the lifecycle hook's hidden command (task 1701). The following records the old design; current member dispatch uses A2aTaskService and
 `spur agent run`, with Board conversations under `a2a.threads.*`.
 
 A live interactive session may join as a **guest occupant** (`spur agent join`) to *pull* work

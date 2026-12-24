@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: "Fix fleet member lifecycle reporting: hook calls the removed spur agent report verb"
-status: todo
+status: wip
 template: issue
 created_at: 2026-12-23T23:17:28.536Z
-updated_at: "2026-12-23T23:25:54.704Z"
+updated_at: "2026-12-24T00:35:08.216Z"
 feature_id: G92
 
 ac_altitude: task-local
@@ -80,6 +80,8 @@ Scenario: AC5 — A failed report is diagnosable and harmless (req: R6)
 
 **Q2. Why not a server route or MCP tool? — Closed.** `SPUR_SERVE_URL` is set only by the supervisor, and only when it has one, so a route would miss members started by `agent run`. No MCP tool reports lifecycle, and a hook cannot call one anyway.
 
+**Q1. Restore lifecycle reporting or retire it? — Closed: option (a), restore.** Decided by Robin on 2026-12-23, before implementation: put back a hidden `spur agent report --state --seq` that calls the existing writer. This is the consent the public-surface rule requires.
+
 ### Design
 
 Specifies option (a). Do not implement it before Q1 is answered.
@@ -112,13 +114,13 @@ Specifies option (a). Do not implement it before Q1 is answered.
 
 ### Plan
 
-- [ ] 1. Record Robin's answer to Q1. If it is (b), stop and refine again. (R1)
-- [ ] 2. Add the AC2 end-to-end check in `plugins/sp/tests/hooks/agent-lifecycle.test.ts` and record it failing. (R5)
-- [ ] 3. Add the hidden verb and update the visibility test. AC2 and AC3 pass. (R3)
-- [ ] 4. Prove AC4 in the strategy-runtime tests, starting from a row written by the CLI report. (R3)
-- [ ] 5. Add the AC5 check with a failing `spur`, then the stderr log. (R6)
-- [ ] 6. Update the four documents and rebuild the bundle.
-- [ ] 7. Run the plugin, agent-command and strategy tests, then `bun run spur-check`.
+- [x] 1. Record Robin's answer to Q1. If it is (b), stop and refine again. (R1)
+- [x] 2. Add the AC2 end-to-end check in `plugins/sp/tests/hooks/agent-lifecycle.test.ts` and record it failing. (R5)
+- [x] 3. Add the hidden verb and update the visibility test. AC2 and AC3 pass. (R3)
+- [x] 4. Prove AC4 in the strategy-runtime tests, starting from a row written by the CLI report. (R3)
+- [x] 5. Add the AC5 check with a failing `spur`, then the stderr log. (R6)
+- [x] 6. Update the four documents and rebuild the bundle.
+- [x] 7. Run the plugin, agent-command and strategy tests, then `bun run spur-check`.
 
 ### Root Cause
 
@@ -128,7 +130,20 @@ It stayed hidden for two reasons: the hook starts the child detached with `stdio
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | Change |
+| --- | --- |
+| `apps/cli/src/commands/agent/report.ts:46` | New hidden verb. Validates state, sequence and `SPUR_SPEC_ID` (exit 2 on a usage error), then calls `FleetService.reportLifecycle`. |
+| `apps/cli/src/commands/agent/report.ts:32` | Found during the work: a member in a linked worktree reported into the worktree's own database, which the supervisor and Board never read. The report now goes to the main checkout's ledger. |
+| `apps/cli/src/commands/agent/index.ts:10` | Registers the verb. |
+| `plugins/sp/scripts/hooks/agent-lifecycle.ts:94` | The child's stderr is appended to `.spur/logs/agent-lifecycle.log`. |
+| `plugins/sp/tests/hooks/agent-lifecycle.test.ts:79` | End-to-end checks: real hook, real CLI, temporary database. |
+| `apps/cli/tests/commands/agent/report.test.ts:17` | Worktree-lane and usage-error checks. |
+| `packages/app/tests/services/strategy-runtime.test.ts:1056` | A stored `blocked` report makes the runtime hold the member. |
+| `apps/cli/tests/commands/agent/help-visibility.test.ts:18` | `report` is hidden, not retired. |
+| `config/test-lanes.json:14` | Lists the new spawning test file. |
+| `docs/design/cli-contracts.md:837`, `docs/04_DESIGN.md:220`, `docs/03_ARCHITECTURE.md:1028`, `plugins/sp/README.md`, `plugins/sp/skills/spur-cli/references/agent.md` | Describe `report` as hidden hook plumbing. |
+
+Not proven: a live fleet run. By reading, the supervisor's `SPUR_SPEC_ID` matches the id that dispatch looks up.
 
 ### Testing
 
@@ -136,10 +151,17 @@ It stayed hidden for two reasons: the hook starts the child detached with `stdio
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Priority | Dimension | Location | Finding |
+| --- | --- | --- | --- |
+| P4 | Coverage | `packages/app/src/services/supervisor-service.ts:357` | Member id matching between the supervisor and the ledger was checked by reading, not by a live fleet run. |
+
+Reviewed inline by the implementing session, not by an independent reviewer. The worktree-lane defect it found was fixed in this task.
 
 ### References
 
 <!-- Links to design docs, ADRs, related tasks/features. -->
 
 ### History
+
+- 2026-12-24T00:24:28.711Z todo → wip (system)
+

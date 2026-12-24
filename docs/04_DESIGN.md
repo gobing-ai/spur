@@ -217,7 +217,7 @@ evidence intact.
 
 See [contract detail](design/cli-contracts.md#spur-agent-usage---dry-run---source-name---json---json-envelope).
 
-#### `spur agent report` · `join` · `leave` · `wait` — retired (G81 1512)
+#### `spur agent report` (hidden hook plumbing) · `join` · `leave` · `wait` (retired, G81 1512)
 
 See [contract detail](design/cli-contracts.md#spur-agent-report---state-workingidleblocked---seq-ns---spec-id---json--spur-agent-join---role-name---id-id---session-id-sid---pid-n---executor-name---json--spur-agent-leave-id---session-id-sid---json).
 

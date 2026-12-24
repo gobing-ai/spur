@@ -89,6 +89,7 @@ Join with a member:
 
 Bound pull resolves the caller's binding to the declared member inbox and validates the epoch on
 claim, acceptance, completion and renewal. Guest-only pull still addresses its concrete guest ID.
+Historical (retired by G81 1512; the restored hidden `agent report` has no `--pin`):
 `agent report --pin <ownerEpoch>:<occupancyGeneration>` updates a bound member only when both pin
 halves match (task 1282): a pinless or malformed report and a stale pin both exit 2 before any
 lifecycle write, the first matching report writes `handshakeAt` once (earliest kept) and sets

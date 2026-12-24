@@ -83,7 +83,8 @@ packages/domain ► @gobing-ai/ts-db (persistence owner — §8.1)
 3. `apps/web` uses oRPC contracts and shared domain status vocabulary — never server internals
    or persistence implementations.
 4. CLI commands are transport wrappers over package APIs — no domain logic reimplemented inline.
-5. Cross-workspace imports use `@gobing-ai/*` aliases, never deep relative paths.
+5. Cross-workspace imports use `@gobing-ai/*` aliases, never deep relative paths. Exempt: repo scripts
+   and tests that inspect app internals no package exports.
 6. `.spur/config.yaml` is loaded only through `@gobing-ai/spur-config` — no surface parses or
    schema-validates the config itself (§1.2, ADR-027).
 
@@ -939,7 +940,8 @@ display merge left to un-merge.
 
 Guest occupancy and attached occupants (tasks 1081, 1279, 1281, 1282; feature G75) were **retired by
 feature G81 (task 1512)**: `fleet-guest-service`, `.spur/run/guests/`, and the hidden
-`spur agent join|leave|wait|report` verbs are removed; the orphaned `attached-turn-dispatch.ts` and
+`spur agent join|leave|wait` verbs are removed (`report` returned as hidden hook plumbing in task
+1701); the orphaned `attached-turn-dispatch.ts` and
 `occupant-wait.ts` modules and the stale `member-busy` hold reason followed in feature G82 (task
 1544). Board conversations use `a2a.threads.*`; coding-agent dispatch uses `spur agent run` or the
 workflow executor. The `sp_message_*` tools retired in G82 1551.
@@ -1023,7 +1025,8 @@ The process pipe stays the operator attach path. It is not the agent-to-agent co
 7. Coordination commands live under `agent`; the public message noun retired under ADR-160.
    New public nouns or verbs require operator consent under the surface governance contract.
 8. Semantic wait targets (`idle`, `working`, `blocked`) are derived only from cataloged events
-   or an explicit lifecycle reporting API. The guest `spur agent report` command is retired.
+   or an explicit lifecycle reporting API: the hidden `spur agent report` command, called by the
+   `agent-lifecycle` hook.
    Presentation fields (titles, tokens, Board
    timeline rows) never satisfy a wait.
 9. Coordination-run rows store artifact **paths**, not stdout/stderr bodies. Redaction runs

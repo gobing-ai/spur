@@ -19,8 +19,8 @@ that before using `run` for fan-out dispatch.
 
 ## Verb map
 
-The supervisor-internal `loop` plumbing verb is **hidden from default `spur agent --help`** (1335 /
-ADR-148): operator conversations flow through A2A `contextId` threads (`a2a.threads.*` / `A2aTaskService`; the legacy guest verbs `join`, `leave`, `wait`, `report` were retired in G81 1512 and `spur message` / `sp_message_*` were retired in G82 1551).
+The supervisor-internal `loop` and the lifecycle hook's `report` are plumbing verbs **hidden from default `spur agent --help`** (1335 /
+ADR-148): operator conversations flow through A2A `contextId` threads (`a2a.threads.*` / `A2aTaskService`; the legacy guest verbs `join`, `leave`, `wait` were retired in G81 1512 and `spur message` / `sp_message_*` were retired in G82 1551).
 
 <!-- generated:inventory:noun:agent -->
 | Verb | Purpose | Key flags |
@@ -35,6 +35,7 @@ ADR-148): operator conversations flow through A2A `contextId` threads (`a2a.thre
 | `dogfood-validate-report` | *Plumbing (hidden).* Usage: spur agent dogfood-validate-report --file <report.md> [--json] Exit codes: 0 report validates clean (complete-report shape) 2 validation failed (errors on stdout / --json) 1 usage error Cost evidence (task 0913): a complete report must carry the Cost block (Ledger estimate / Method / Meter), percentages within 0..100, totals equal to the ledger sums of observable rows (fresh + cached), and 'n/a' (never a fabricated number) when no observable rows exist. Display-rounding tolerance for the cache share is ±1 percentage point. Phase 4 finalize MUST run this before status: complete (task 0278 R6). On exit 2: set status: aborted and list error codes under #### Unresolved. | `--file` `--json` |
 | `list` | List detected coding agents. Agent specs are listed by `spur agent status`. | `--json` `--json-envelope` `--server` `--specs` |
 | `loop` | *Plumbing (hidden).* Run the persistent self-draining loop for a supervised agent spec. | `--poll` `--spec` |
+| `report` | *Plumbing (hidden).* Report the calling fleet member lifecycle state from a host hook. | `--json` `--seq` `--state` |
 | `run` | Execute a prompt or slash command via a coding agent. | `--agent` `--continue` `--cwd` `--drain` `--json` `--json-envelope` `--mode` `--model` `--spec` |
 | `start` | Start a supervised agent process (requires spur self serve). | `--json` `--json-envelope` `--server` |
 | `status` | `sp_agent_status` (MCP) — CLI fallback: `spur agent status --json` | `--json` `--json-envelope` `--server` |
