@@ -304,6 +304,11 @@ reviewed allowance in `SELF_CONTAINED_STAGE_ALLOWANCES` — keyed `<workflow nam
 its exact normalized paths and the task that removes it. The list is an editor-reviewed exception
 set, not a generated snapshot: adding a stage or a path still fails.
 
+It also runs `collectGuardTemplateViolations`: every `${…}` in a transition guard or flow-edge
+condition must resolve with what the engine gives a guard, which is declared `vars` and allowed
+`env` but no built-ins. The engine's own load check covers actions only, so a shell default such as
+`${r:-0}` in a guard used to validate and then fail the run.
+
 ### 4.5 Gate decision modes
 
 Declared per `hitl.*` gate via the existing `decision:` option; the profile table in §3.4 is the

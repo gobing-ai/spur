@@ -9,12 +9,13 @@
 import { basename } from 'node:path';
 import { AGENT_ROLE_NAMES } from '@gobing-ai/spur-config';
 import type { DecisionType } from '@gobing-ai/ts-ai-decision';
-import type {
-    ActionDef,
-    GuardDef,
-    StateMachineWorkflowDef,
-    TransitionFlowWorkflowDef,
-    WorkflowDef,
+import {
+    type ActionDef,
+    type GuardDef,
+    resolveTemplates,
+    type StateMachineWorkflowDef,
+    type TransitionFlowWorkflowDef,
+    type WorkflowDef,
 } from '@gobing-ai/ts-dual-workflow-engine';
 import { DECIDE_KIND, DecideOptionsSchema, isCatalogDecideOptions } from './actions/decide';
 import { validateEvidenceChoices } from './actions/hitl-select';
@@ -840,6 +841,34 @@ export function collectUndeclaredShellVarViolations(def: WorkflowDef): string[] 
         }
     }
     return violations;
+}
+
+/**
+ * Guards whose `${…}` the engine cannot resolve. The engine's own load check reads action options
+ * only, so a shell default such as `${r:-0}` in a guard validated and then failed the run when the
+ * guard was first evaluated. This calls the engine's resolver with what it gives a guard: declared
+ * vars and allowed env, and no built-ins (`${runId}` works in an action but not in a guard).
+ */
+export function collectGuardTemplateViolations(def: WorkflowDef): string[] {
+    const context = {
+        vars: Object.fromEntries(Object.keys(def.vars ?? {}).map((name) => [name, ''])),
+        env: Object.fromEntries((def.env?.allow ?? []).map((name) => [name, ''])),
+    };
+    const guards =
+        def.kind === 'transition-flow' || def.kind === undefined
+            ? ((def as TransitionFlowWorkflowDef).edges ?? []).map((e) => ({ ...e, guard: e.condition }))
+            : ((def as StateMachineWorkflowDef).transitions ?? []);
+    return guards.flatMap(({ from, to, guard }) => {
+        try {
+            resolveTemplates(guard?.options ?? {}, context);
+            return [];
+        } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error);
+            return [
+                `Guard at ${from}→${to}: ${reason} — the engine reads \${…} as its own template, so use $name in shell text`,
+            ];
+        }
+    });
 }
 
 /** Bare shell structure tokens never count as a logical command (ADR-115 unit). */

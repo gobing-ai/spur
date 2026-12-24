@@ -17,6 +17,7 @@ import {
     collectAgentRunRoleViolations,
     collectCompositionAdvisory,
     collectDecideViolations,
+    collectGuardTemplateViolations,
     collectHitlDecisionViolations,
     collectInlineDecideWarnings,
     collectJobAwaitViolations,
@@ -201,6 +202,13 @@ export class WorkflowInspectOps {
             const varErrors = collectUndeclaredShellVarViolations(workflow);
             if (varErrors.length > 0) {
                 return { ok: false, valid: false, file, errors: varErrors };
+            }
+
+            // Guard template check: the engine validates `${…}` in actions only, so an unresolvable
+            // one in a guard would otherwise surface as a failed run.
+            const guardTemplateErrors = collectGuardTemplateViolations(workflow);
+            if (guardTemplateErrors.length > 0) {
+                return { ok: false, valid: false, file, errors: guardTemplateErrors };
             }
 
             // Decision-policy check (0911 D2/D5): decision: options on hitl.* actions are parsed

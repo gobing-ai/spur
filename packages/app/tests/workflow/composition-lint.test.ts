@@ -4,6 +4,7 @@ import {
     COMPOSITION_CAPS,
     collectAgentRunRoleViolations,
     collectDecideViolations,
+    collectGuardTemplateViolations,
     collectTerminalReasonViolations,
     countLogicalCommands,
 } from '../../src/workflow/composition-lint';
@@ -58,6 +59,39 @@ describe('collectAgentRunRoleViolations (0538 R2)', () => {
     test('accepts a declared role from the closed vocabulary', () => {
         const def = sm([{ id: 'implement', onEnter: [{ kind: 'agent.run', options: { role: 'coder' } }] }]);
         expect(collectAgentRunRoleViolations(def)).toEqual([]);
+    });
+});
+
+// Ways this check can go wrong: a shell default passes and fails the run later; a built-in passes
+// because actions accept it; declared vars, allowed env or plain `$name` are refused; flow edges are missed.
+describe('collectGuardTemplateViolations', () => {
+    const guarded = (command: string): WorkflowDef => ({
+        ...sm([{ id: 'a' }], [{ from: 'a', to: 'b', guard: { kind: 'shell', options: { command } } }], { mode: '' }),
+        env: { allow: ['HOME'] },
+    });
+
+    test.each([
+        [`test "\${r:-0}" -lt 3`],
+        [`test "\${runId}" = x`],
+        [`test "\${vars.missing}" = x`],
+        [`\${env.SECRET}`],
+    ])('refuses %s and names the transition', (command) => {
+        const violations = collectGuardTemplateViolations(guarded(command));
+        expect(violations).toHaveLength(1);
+        expect(violations[0]).toContain('a→b');
+    });
+
+    test('accepts declared vars, allowed env and plain shell variables', () => {
+        expect(collectGuardTemplateViolations(guarded(`test "\${vars.mode}\${env.HOME}$r" = x`))).toEqual([]);
+    });
+
+    test('checks transition-flow edge conditions', () => {
+        const flow = {
+            kind: 'transition-flow',
+            nodes: [],
+            edges: [{ from: 'a', to: 'b', condition: { kind: 'shell', options: { command: `\${r:-0}` } } }],
+        } as unknown as WorkflowDef;
+        expect(collectGuardTemplateViolations(flow)).toHaveLength(1);
     });
 });
 
