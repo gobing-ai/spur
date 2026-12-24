@@ -1402,8 +1402,8 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                                     // `bootstrap.options` key.
                                     timeoutMs: resolveHistoryRefreshTimeoutMs(spurConfig),
                                     // 1495 R4: cadence-only Canary Watch settlement after a successful
-                                    // refresh. Best effort by contract (the rsi-loop's canary-settle step
-                                    // is authoritative), so the handler logs and swallows a failure.
+                                    // refresh. Best effort by contract: the handler swallows a failure and
+                                    // the next refresh retries.
                                     onRefreshed: () => settleEvolutionCanaries(ctx, spurConfig, env),
                                 },
                                 job,
@@ -1594,7 +1594,15 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                     const hostAllowlist = allowedHostnames(options.host, trimOrigins(env.SPUR_CORS_ORIGINS ?? ''));
                     await checkBootCancellation();
                     server = Bun.serve({
-                        fetch: (req, srv) => (isAllowedHost(req, hostAllowlist) ? app.fetch(req, srv) : rejectHost()),
+                        fetch: (req, srv) => {
+                            if (!isAllowedHost(req, hostAllowlist)) return rejectHost();
+                            // The listener outlives the drain so stop/start can still verify who owns the
+                            // port, but a write must not reach a service that is already stopped.
+                            if (servicesCleanup !== undefined && req.method !== 'GET' && req.method !== 'HEAD') {
+                                return Response.json({ ok: false, error: 'Server is shutting down' }, { status: 503 });
+                            }
+                            return app.fetch(req, srv);
+                        },
                         port: options.port,
                         hostname: options.host,
                         // Idle SSE streams (`/api/events/planning`, 15s keepalive) must not be cut by Bun's 10s default.

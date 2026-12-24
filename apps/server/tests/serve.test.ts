@@ -1501,6 +1501,37 @@ describe('startServer', () => {
         }
     }
 
+    test('writes are refused while services drain, reads still answer', async () => {
+        const { sigHandlers, exitCalled } = installProcessMocks();
+        let handler: ((req: Request) => Response | Promise<Response>) | undefined;
+        Bun.serve = ((opts: { fetch: typeof handler }) => {
+            handler = opts.fetch;
+            return { stop: () => {} };
+        }) as unknown as typeof Bun.serve;
+        const send = async (method: string) =>
+            (await handler?.(new Request('http://127.0.0.1:5003/api/health', { method })))?.status;
+        const drained: Array<number | undefined> = [];
+        await startServer(
+            { port: 5003, host: '127.0.0.1', openBrowser: false, keepAlive: false },
+            makeDeps({
+                createServerContext: (() => ({
+                    cwd: '/tmp/project',
+                    eventBus: () => new EventBus(),
+                    supervisor: () => ({
+                        stopAll: async () => {
+                            drained.push(await send('POST'), await send('GET'));
+                        },
+                    }),
+                })) as unknown as StartServerDeps['createServerContext'],
+            }),
+        );
+        const before = [await send('POST'), await send('GET')];
+        sigHandlers.SIGTERM?.();
+        await exitCalled;
+        expect(before[0]).not.toBe(503);
+        expect(drained).toEqual([503, before[1]]);
+    });
+
     test('a later runtime plugin failure drains callback services before releasing ownership', async () => {
         const { sigHandlers } = installProcessMocks();
         const order: string[] = [];
