@@ -214,7 +214,9 @@ intentionally validate with `--no-schema` and own the compatibility tradeoff.
 Authoring is not done until the workflow is proven. The core (full steps in
 [operations.md](operations.md#sub-procedure-validate-and-dry-run)):
 
-1. `spur workflow validate <file> --json` — schema + semantic. Fix until clean.
+1. `spur workflow validate <file> --json` — check the exit status and `.composition.findings`
+   before running the project gate. `valid: true` confirms structural/semantic validation only
+   and can coexist with exit 1 when an action exceeds the composition budget.
 2. `spur workflow run <file> --run-id dryrun-<unique> --json` — **`status` is authoritative for
    pass/fail** (`done` success / `failed` failure); then assert `finalState === <expected>`.
    Use a fresh `--run-id` (duplicates raise `RunCollisionError`).

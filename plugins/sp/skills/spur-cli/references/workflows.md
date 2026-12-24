@@ -237,20 +237,22 @@ spur workflow run ./workflows/approval.yaml --steer                # interactive
 
 ## Composition measures and the advisory (0615)
 
-`workflow validate` (valid path only) also reports a **warn-only composition advisory** covering the
-two detectable measures from ADR-069. It answers "does this workflow lean on ad-hoc shell or raw
-agent prompts where a first-class surface would own it better?" — nothing more.
+`workflow validate` reports composition findings after structural and semantic validation.
+Use the [composition budget posture](workflows/workflow-fit-and-tuning.md) for
+warning and error thresholds.
 
 **The two triggers:**
 
 - **Shell measure** — a `shell` action (state hooks `onEnter`/`onExit`; guards are exempt) flags when
   its `command` has **≥6** non-comment units (split on newline and `;`, blank/`#` units skipped).
-- **agent.run measure** — an `agent.run` action flags when its `input` is a **non-slash** prompt;
-  raw prompt length only sets the reported severity (<200 low / ≤1000 medium / >1000 high).
+- **agent.run measure** — a non-slash prompt within budget produces a warning. Any prompt over
+  1,000 characters produces an error, including slash-led input.
 
 **How to run it:** it is not a separate command — `spur workflow validate <file> --json` returns
-`composition: {findings[]}` on the valid path; human mode prints the advisory to stderr
-with exit 0. Findings are derived from the workflow definition itself
+`composition: {findings[]}` on the structurally valid path. A JSON result can have `valid: true`
+and still exit 1 if `.composition.findings` contains a `level: "error"` entry. Capture the command
+exit status before filtering the JSON. Human mode prints findings to stderr. Findings are derived
+from the workflow definition itself
 (`extractResolvedWorkflowFacts`, guarded by `composition-baseline.test.ts`); 0775 retired the
 suppression snapshot, so every finding is reported — none are suppressed.
 
@@ -263,11 +265,10 @@ suppression snapshot, so every finding is reported — none are suppressed.
 - **agent.run finding** → move the operation behind a centralized agent skill or slash command and
   make the action's `input` reference it (ADR-043 preference).
 
-**Advisory-only posture (binding):** findings never justify blocking a run, failing a gate, or
-editing a pipeline that is currently executing. The advisory never changes `validate`'s exit status,
-never blocks `workflow run`, and is not part of `spur-check`. Treat a finding as
-a to-be-enhanced note for the workflow's owner — surface it in your report, apply the fix only when
-the operator accepts it, and never hot-edit a running workflow's shell in place.
+**Enforcement:** Warning-only findings leave `validate` at exit 0. Errors fail validation and the
+shared workflow gate. Composition findings do not block `run`, `run --dry-run`, or `continue`.
+Resolve authoring failures on the source definition before the project gate and avoid editing
+a running definition in place.
 
 ## Command surface
 
