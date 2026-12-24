@@ -52,6 +52,24 @@ function edgeIndex(from: string, to: string): number {
 }
 
 describe('idea-pipeline definition — pre-approval bypass ordering (R4/R5 of 0366)', () => {
+    test('existing feature planning assesses maturity before decomposition and preserves scenario identity', () => {
+        const discovery = DEF.states
+            .find((state) => state.id === 'discovery')
+            ?.onEnter?.find((action) => action.kind === 'agent.run')?.options?.input;
+        const feature = DEF.states
+            .find((state) => state.id === 'feature-create')
+            ?.onEnter?.find((action) => action.kind === 'agent.run')?.options?.input;
+        const ac = DEF.states
+            .find((state) => state.id === 'ac-generate')
+            ?.onEnter?.find((action) => action.kind === 'agent.run')?.options?.input;
+        expect(discovery).toContain('feature maturity');
+        expect(discovery).toContain('spur feature show');
+        expect(discovery).toContain('spur task list');
+        expect(feature).toContain('reuse that exact feature');
+        expect(ac).toContain('preserve existing linked scenario titles');
+        expect(ac).toContain('placeholder');
+    });
+
     test('design and decomposition identify integrated acceptance proofs before implementation', () => {
         for (const id of ['system-design', 'decompose']) {
             const prompt = DEF.states

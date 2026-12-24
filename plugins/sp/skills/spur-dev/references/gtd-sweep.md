@@ -39,7 +39,8 @@ Resolve the candidate domain once and freeze it before execution:
      `cancelled`, `deprecated`) are excluded.
 2. **Explicit restrictors (intersect with base domain; explicit IDs bypass the kicked-off filter):**
    - `--feature <id>[,<id>]`: limit to the named feature(s) and their linked tasks (even if a named
-     feature is still `backlog`).
+     feature is still `backlog`). Every linked non-terminal task is in scope, `backlog` included,
+     because the feature cannot close while one remains.
    - `--tasks <selector>`: limit to the resolved task set (comma WBS list, `feature:<id>`, status
      pseudo-list, or `ready`), plus their parent feature(s) for closeout sync when all linked tasks
      reach `done`.
@@ -47,10 +48,13 @@ Resolve the candidate domain once and freeze it before execution:
      task statuses `backlog|todo|wip|testing|blocked` and feature statuses
      `backlog|active|verifying|blocked`). `blocked` is inspectable under `--dry-run` and reported
      as held during execution.
+   - Restrictors narrow which tasks are driven, never the closeout check: the parent feature of any
+     driven task stays eligible for step 6 of §4.
 3. **Budget (`--max-items <n>`):** cap how many actionable items are driven in one invocation
-   (default `5` for the default sweep; under `--all`, default `10` unless `--max-items` is
-   explicitly given). Overflow items remain recorded in the durable handoff for
-   `/sp:dev-job-continue`.
+   (default `5` for the default sweep; `10` under `--all`; all linked non-terminal tasks under
+   `--feature`, which takes precedence over `--all`). An explicit `--max-items` always wins.
+   Feature closeout does not count toward the budget. Overflow items remain recorded in the durable
+   handoff for `/sp:dev-job-continue`.
 
 ## 2. Priority order (closest-to-done first)
 
@@ -63,14 +67,20 @@ sweep closes existing WIP instead of opening new unfinished branches:
 3. **`wip` tasks** with prior checkpoints, retained worktrees, or active/interrupted fleet attempts.
 4. **Ready `todo` tasks** under kicked-off (`active`/`verifying`) features, topo-sorted by
    `spur task batch-plan order` (dependencies first).
-5. **Under `--all` only:** `backlog` tasks under kicked-off features, then unstarted `backlog`
-   features and their `backlog`/`todo` tasks (ordered by feature priority and dependencies).
+5. **Under `--all` or explicit `--feature`:** `backlog` tasks under kicked-off features, then
+   unstarted `backlog` features and their `backlog`/`todo` tasks (ordered by feature priority and
+   dependencies). In a default sweep, only `backlog` tasks whose sibling work has started (§1).
+
+This order picks the next task; it is not a single pass. A feature whose last task finishes
+mid-sweep returns to position 1 (§4 step 6).
 
 ## 3. Durable handoff and `--dry-run`
 
 - Use the job-dump Markdown format at `.spur/run/gtd-sweep-<YYYYMMDD-HHMMSS>.md`.
 - **`--dry-run`:** print the classified inventory table (bucket, ID, status, planned action, or hold
-  reason) and stop without mutating corpus files, tags, worktrees, or handoff state.
+  reason), then one line per in-scope feature: `closable this sweep`, or the task IDs that keep it
+  open and why (held, over budget, outside the filter). Stop without mutating corpus files, tags,
+  worktrees, or handoff state.
 - **Live run:** write the frozen scope and initial plan to the handoff file before the first
   dispatch, and update it after every observed terminal result or hold. Reconcile any recorded
   in-flight run before starting another writer. On session/quota pause or `--max-items` exhaustion,
@@ -85,11 +95,18 @@ taste gate, mark it `held` (and skip its in-set dependents) and continue indepen
    - Never force-unblock, replay an `outcome-unknown` delivery, or auto-resolve scope conflicts.
    - Record the exact blocker, worktree/run pointer, and required operator action in the handoff
      and final report.
-2. **`verifying` features (or `active` features with all tasks `done`):**
+2. **`verifying` features (or `active` features with every linked task terminal and at least one
+   `done`):**
+   - Verify on a quiet tree: no in-flight writer or pending landing, and corpus updates settled. An
+     edit to a checked input during the run refuses certification. If `spur feature check <id> --as
+     done --json` reports `L4.feature-receipt-run`, another pass may be live: observe it instead of
+     starting a second one, and hold the feature if its owner is unclear.
    - Verify no child task is missing wrap evidence; run `/sp:dev-wrap --all --feature <id>` if
      wrap is incomplete.
    - Run `spur feature check <id> --verify --json` (producing the guarded verification receipt)
-     and `spur feature sync <id> --json` to transition cleanly to `done`.
+     and, on PASS, `spur feature sync <id> --json` right away to transition cleanly to `done`.
+   - Read back `spur feature show <id> --json`; sync can succeed without applying a hop, so report
+     the feature closed only when its status is `done`.
    - If `feature check --verify` reports failing scenarios or missing task evidence, reopen/route
      the failing task instead of forcing feature status.
 3. **`testing` tasks:**
@@ -119,14 +136,24 @@ taste gate, mark it `held` (and skip its in-set dependents) and continue indepen
        enroll each dependency-ready task with
        `spur task update <wbs> --add-tag fleet:auto --json` (committed on clean base per
        `daily-delivery.md` §3), stagger dependents until prerequisites land, and follow receipts
-       via `spur agent trace <run-id> --follow --json`.
+       via `spur agent trace <run-id> --follow --json`. Enrollment is not completion: on a
+       successful terminal receipt, continue to step 3. If the session must stop first, report the
+       task as enrolled and its feature as still open.
      - **Direct dispatch** (when managed GTD prerequisites are not met or an explicit non-fleet
        `--agent` is supplied, and the task has no active fleet tag/attempt/writer): dispatch
        `/sp:dev-run <wbs> --auto --worktree --wrap` on the resolved standard executor, land the
        worktree on success, then continue to step 3 (`testing` → verified `done`).
-6. **Final gate and report:**
+6. **Feature closeout re-entry (after every task that reaches a terminal status):**
+   - Re-read the parent feature's linked tasks. If all are terminal and at least one is `done`, run
+     step 2 for that feature before the next `todo`/`backlog` task and before the final gate. This
+     does not consume `--max-items`.
+   - Otherwise leave the feature open and record its remaining task IDs in the handoff. Never
+     cancel, unlink or defer a task just to make its feature closable.
+7. **Final gate and report:**
    - If any code changes landed during the sweep, run the project's quality gate (`bun run
      spur-check` or `spur self exec check`) on the integrated base; on failure, route to
      `/sp:dev-fixall` (up to bounded retries) and re-verify before reporting completion.
    - Print a concise sweep summary grouping: **Closed (`done`)**, **Advanced / Enrolled**,
      **Held (HITL required)**, and **Remaining (handoff path)** with per-item evidence.
+   - Add **Closure blockers**: for each in-scope feature still open, list every unfinished task with
+     its status and reason, any failed verification stage, and the one command to run next.

@@ -38,6 +38,40 @@ When given a feature description, clarify before creating:
 Ask only what is ambiguous. A crisp description needs no Q&A loop — proceed directly to feature
 creation.
 
+### Existing feature maturity
+
+`/sp:dev-plan --feature <id>` works without a description. Resolve the exact feature via
+`spur feature show <id> --json`, inspect `spur task list --feature <id> --json` and
+`spur feature check <id> --json`, and read the authoritative linked decisions, design, and relevant
+current code/tests. Keep operator-added description and existing approved intent in scope.
+A structural PASS is insufficient to establish maturity: a starter Gherkin scenario can be valid
+syntax yet express no testable behavior.
+
+During discovery, record a concise maturity assessment in the evaluation report (mature or
+needs enrichment, evidence and specific gaps). A feature is mature when its Goal states a concrete
+outcome, Scope defines in/out boundaries and prerequisites, and its AC describes observable core
+behavior plus relevant denial, failure and compatibility cases. Every required behavior must be
+traceable to the requirement inventory and a repeatable verification path. Include material
+interfaces, permission matrices or data contracts where they clarify behavior, and cite current
+implementation premises with `path:line`. Distinguish future decisions from existing behavior;
+compare viable alternatives for unresolved design choices. Ask only about material ambiguity or
+scope changes, and honor the existing taste gates and `--auto` contract. `--skip-design` does not
+waive this feature-level assessment.
+
+If enrichment is needed, use the evidence to improve the Goal and Scope in feature-create and
+replace template placeholders or add missing observable R-numbered scenarios in ac-generate.
+Mature sections retain their substance; preserve existing linked scenario titles and numbers, and
+append new numbers for new behavior. Carry every non-deferred inventory item into `# covers:`
+comments; record any exclusions or follow-ups through the existing ledger. The engine persists the
+section artifacts through `spur feature update` and checks them with the inventory gate before
+decomposition. Keep the feature ID and existing task links. Never add a duplicate feature or task
+batch to satisfy a maturity check. If a linked roster already covers the agreed scope, do not start a second batch. Assess maturity in the
+calling session; if enrichment is needed, present the proposed feature-only change under the same
+operator approval semantics and persist the affected Goal, Scope and AC via `spur feature update
+--section <name> --from-file <path>` (preserve linked titles and numbers), then run `spur feature check`
+and refine the existing tasks as applicable. For a genuinely uncovered scope, plan only the missing work. Record changed sections and rationale in the handoff. An orphan-scenario
+warning for a taskless feature is expected before decomposition; it is not proof of maturity.
+
 ## Step 2: Feature creation + AC generation
 
 ```bash

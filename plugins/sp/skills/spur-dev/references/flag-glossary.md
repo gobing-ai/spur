@@ -603,8 +603,9 @@ commit and any residual failure; discovery remains read-only.
 **Anchor:** `#flag-max-items`.
 
 Cap the number of actionable features/tasks processed in one `/sp:dev-gtd` sweep invocation
-(default `5`, or `10` under `--all`). Remaining items stay recorded in the resumable job-dump
-handoff for `/sp:dev-job-continue`.
+(default `5`; `10` under `--all`; all linked non-terminal tasks under `--feature`). Closing a
+feature whose tasks are all finished does not count. Remaining items stay recorded in the
+resumable job-dump handoff for `/sp:dev-job-continue`.
 
 ### `--full` — rewrite a `--next` run as full pipeline
 

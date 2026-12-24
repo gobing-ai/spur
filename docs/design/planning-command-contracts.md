@@ -3,7 +3,7 @@ kind: design
 title: "Feature sync and agent command contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-12-14
+updated_at: 2026-12-23
 related: []
 tags: [contract, planning, cli]
 ---
@@ -205,6 +205,17 @@ verb, or subagent. SSOT:
 `plugins/sp/skills/next-feature/SKILL.md` + its four references
 (`signal-derivation`, `ranking-rubric`, `proposal-contract`, `handoff-routing`).
 
+### Existing feature planning (`/sp:dev-plan --feature <id>`)
+
+A feature ID alone is sufficient input. The command resolves the existing feature and linked tasks,
+assesses semantic maturity against current evidence, and retains mature content. Discovery records
+missing scope, constraints, prerequisites and observable acceptance behavior; the existing feature and
+AC authoring stages concretize only those gaps under the normal gates, including when `--skip-design`
+is used. The existing feature ID and linked scenario identities remain stable. A new task batch covers
+only uncovered work, while fully covered task rosters use the feature-only enrichment and refinement
+route. Both host and delegated work items follow the same maturity contract in
+[planning workflow](../../plugins/sp/skills/spur-dev/references/planning-workflow.md#existing-feature-maturity).
+
 ### Automatic idea delivery
 
 The idea slash command with `--auto` owns local delivery after planning and selects manual
@@ -226,12 +237,14 @@ single-idea delivery. Its default domain is already-kicked-off unfinished work (
 features, `backlog` features with started sibling tasks, and orphaned `wip`/`testing` tasks);
 `--all` widens the domain to every non-terminal pending feature and task (`backlog`, `active`,
 `verifying`, `todo`, `wip`, `testing`). Optional `--feature <id>[,<id>]`, `--tasks <selector>`, and
-`--status <s>[,<s>]` restrictors narrow the frozen candidate set, and `--max-items <n>` bounds one
-invocation with a durable job-dump handoff at `.spur/run/gtd-sweep-<timestamp>.md`.
+`--status <s>[,<s>]` restrictors narrow the frozen candidate set. An explicit `--feature` drives
+every linked non-terminal task, `backlog` included, and `--max-items <n>` bounds one invocation
+with a durable job-dump handoff at `.spur/run/gtd-sweep-<timestamp>.md`.
 
 The controller drains closest-to-done first (`verifying` features → `testing` tasks → `wip` tasks →
-ready `todo` tasks → `--all` backlog), reuses the single-owner managed-GTD-vs-direct dispatch rule
-from `daily-delivery.md`, requires recorded verification evidence (`spur task record`,
+ready `todo` tasks → `--all` / `--feature` backlog), re-enters feature closeout as soon as a
+feature's last linked task is terminal, reports what blocks each feature still open, reuses the
+single-owner managed-GTD-vs-direct dispatch rule from `daily-delivery.md`, requires recorded verification evidence (`spur task record`,
 `spur feature check <id> --verify`), and holds `blocked`, `outcome-unknown`, and merge-conflict
 items without forcing through. Contract SSOT:
 [gtd-sweep.md](../../plugins/sp/skills/spur-dev/references/gtd-sweep.md).

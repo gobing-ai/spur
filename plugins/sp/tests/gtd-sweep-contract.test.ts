@@ -24,6 +24,9 @@ const DAILY_DELIVERY = readFileSync(
 const ROLES_MD = readFileSync(join(PLUGIN_ROOT, 'references', 'roles.md'), 'utf-8');
 const FLAG_GLOSSARY = readFileSync(join(PLUGIN_ROOT, 'skills', 'spur-dev', 'references', 'flag-glossary.md'), 'utf-8');
 
+/** Collapse prose line wraps so reflowing a paragraph cannot break a contract check. */
+const unwrap = (text: string) => text.replace(/\s+/g, ' ');
+
 describe('dev-gtd sweep and closeout contract (G68 / 1566)', () => {
     test('dev-gtd.md declares planner role, cli:spur requires, and all sweep selectors', () => {
         expect(DEV_GTD).toContain('role: planner');
@@ -75,6 +78,29 @@ describe('dev-gtd sweep and closeout contract (G68 / 1566)', () => {
         expect(GTD_SWEEP).toContain('spur task record');
         expect(GTD_SWEEP).toContain('outcome-unknown');
         expect(GTD_SWEEP).toContain('--dry-run');
+    });
+
+    test('a feature closes in the same sweep once its last linked task is terminal', () => {
+        const sweep = unwrap(GTD_SWEEP);
+        const closeout = sweep.slice(sweep.indexOf('6. **Feature closeout re-entry'));
+        expect(closeout).toStartWith('6. **Feature closeout re-entry');
+        expect(closeout.indexOf('run step 2')).toBeGreaterThan(-1);
+        // Re-entry must precede the final gate, or the sweep reports before closing the feature.
+        expect(closeout.indexOf('run step 2')).toBeLessThan(closeout.indexOf('7. **Final gate and report'));
+        expect(closeout).toContain('does not consume `--max-items`');
+        expect(closeout).toContain('**Closure blockers**');
+        expect(DEV_GTD).toContain('Closure blockers');
+        // An enrolled fleet task is not done; the sweep must carry it through verification.
+        expect(unwrap(GTD_SWEEP)).toContain('Enrollment is not completion');
+        // A second verifier or writer would invalidate a running receipt.
+        expect(unwrap(GTD_SWEEP)).toContain('L4.feature-receipt-run');
+    });
+
+    test('--feature drives every linked task by default, with one budget stated everywhere', () => {
+        expect(unwrap(GTD_SWEEP)).toContain('all linked non-terminal tasks under `--feature`');
+        expect(unwrap(GTD_SWEEP)).toContain('**Under `--all` or explicit `--feature`:**');
+        expect(DEV_GTD).toContain('all linked tasks with `--feature`');
+        expect(unwrap(FLAG_GLOSSARY)).toContain('all linked non-terminal tasks under `--feature`');
     });
 
     test('flag-glossary.md documents --max-items and dev-gtd domain widening', () => {
