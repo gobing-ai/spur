@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Resolve low-severity code and design leftovers from the conflict audit
-status: wip
+status: done
 template: standard
 created_at: 2026-12-23T23:17:29.343Z
-updated_at: "2026-12-24T00:35:10.912Z"
+updated_at: "2026-12-24T00:53:31.581Z"
 
 feature_id: I628
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P3
 estimate_hours: 2
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1703. Resolve low-severity code and design leftovers from the conflict audit
@@ -31,10 +33,10 @@ Leftovers from the 2026-12-23 conflict audit: documents and comments that descri
 
 ### Requirements
 
-- [ ] R1. ADR-160 and `docs/design/unified-mcp-a2a-orchestration.md` describe the 0.4.58 review gaps as closed by task 1555 and the performance target as retired by task 1558, including the measured miss.
-- [ ] R2. Comments no longer describe the retired `rsi-loop` workflow as running, and they name the server refresh hook as the canary settlement caller.
-- [ ] R3. The import rule states its exemption for repository scripts and tests that inspect app internals no package exports, and `repo-wide-tests/a94-shipped-surface.test.ts` imports `SDLC_PRESET_ACTIONS` from `@gobing-ai/spur-config`.
-- [ ] R4. Neither the transition-shim scan nor `docs/help/cmd_migrate.md` mentions `_legacy_reference`.
+- [x] R1. ADR-160 and `docs/design/unified-mcp-a2a-orchestration.md` describe the 0.4.58 review gaps as closed by task 1555 and the performance target as retired by task 1558, including the measured miss.
+- [x] R2. Comments no longer describe the retired `rsi-loop` workflow as running, and they name the server refresh hook as the canary settlement caller.
+- [x] R3. The import rule states its exemption for repository scripts and tests that inspect app internals no package exports, and `repo-wide-tests/a94-shipped-surface.test.ts` imports `SDLC_PRESET_ACTIONS` from `@gobing-ai/spur-config`.
+- [x] R4. Neither the transition-shim scan nor `docs/help/cmd_migrate.md` mentions `_legacy_reference`.
 
 **Out of scope:** deleting or rewiring canary code; renaming the lease; exporting app internals; a new lint rule for imports; `config/workflow-candidates.json`; any runtime behavior change.
 
@@ -117,11 +119,26 @@ Scenario: AC4 — The obsolete filter is gone (req: R4)
 | `repo-wide-tests/a94-shipped-surface.test.ts:15` | Imports `SDLC_PRESET_ACTIONS` from `@gobing-ai/spur-config`. |
 | `packages/app/src/rules/transition-shims.ts:44`, `docs/help/cmd_migrate.md:4` | `_legacy_reference` removed. |
 
-`apps/server/src/serve.ts` also holds another session's uncommitted edit near line 1597. Only the comment at 1405 belongs to this task.
-
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | `docs/00_ADR.md:3173`; `docs/design/unified-mcp-a2a-orchestration.md:26` |
+| R2 | MET | `packages/app/src/services/history-refresh-service.ts:65`; `apps/server/src/serve.ts:1405` |
+| R3 | MET | `AGENTS.md:142`; `docs/03_ARCHITECTURE.md:86`; `repo-wide-tests/a94-shipped-surface.test.ts:15` |
+| R4 | MET | `packages/app/src/rules/transition-shims.ts:44`; `docs/help/cmd_migrate.md:4` |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 — The orchestration documents match the finished work (req: R1) | MET | command | `sed -n 3173p docs/00_ADR.md` and `sed -n 26,52p docs/design/unified-mcp-a2a-orchestration.md` show the gaps closed and the performance promise retired |
+| AC2 — Comments describe the live settlement path (req: R2) | MET | command | `rg -n rsi-loop packages/app/src apps/server/src` returns only the lease name and "retired" statements |
+| AC3 — The import rule and the tree agree (req: R3) | MET | test | `repo-wide-tests/a94-shipped-surface.test.ts:15` passes; the remaining deep imports are all in tests |
+| AC4 — The obsolete filter is gone (req: R4) | MET | command | `rg _legacy_reference packages/app/src docs/help` returns no match; transition-shim tests pass |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
@@ -139,4 +156,6 @@ Reviewed inline by the implementing session, not by an independent reviewer.
 
 - 2026-12-23T23:26:07.018Z backlog → todo (system)
 - 2026-12-24T00:35:08.886Z todo → wip (system)
+- 2026-12-24T00:53:30.713Z wip → testing (system)
+- 2026-12-24T00:53:31.484Z testing → done (system)
 
