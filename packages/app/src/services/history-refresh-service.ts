@@ -62,8 +62,8 @@ export interface HistoryRefreshPayload {
     /**
      * Optional post-refresh hook (feature I623 1495 R4): the serve bootstrap passes a best-effort
      * Canary Watch settlement here so the promoted-override probation advances on the refresh
-     * cadence. Correctness never depends on it — the rsi-loop's `canary-settle` step is the
-     * authoritative caller — so a throw is logged and swallowed.
+     * cadence. This is the only settlement caller since the rsi-loop retired, and it is best effort:
+     * a throw is swallowed and the next refresh retries.
      */
     onRefreshed?: () => Promise<void>;
 }
@@ -297,8 +297,8 @@ export interface HistoryRefreshJobDeps {
     /**
      * Optional post-refresh hook (feature I623 1495 R4): the serve bootstrap passes a best-effort
      * Canary Watch settlement here so a promoted override's probation advances on the refresh
-     * cadence. Correctness never depends on it — the rsi-loop's `canary-settle` step is the
-     * authoritative caller — so a throw is logged and swallowed.
+     * cadence. This is the only settlement caller since the rsi-loop retired, and it is best effort:
+     * a throw is swallowed and the next refresh retries.
      */
     onRefreshed?: () => Promise<void>;
 }
@@ -436,8 +436,8 @@ export async function handleHistoryRefreshJob(deps: HistoryRefreshJobDeps, job: 
         try {
             await deps.onRefreshed();
         } catch {
-            // Best effort by contract: the refresh already succeeded, and the rsi-loop's
-            // `canary-settle` step remains the authoritative settlement caller.
+            // Best effort by contract: the refresh already succeeded, and the next one
+            // retries settlement.
         }
     }
 }

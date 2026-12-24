@@ -12,8 +12,8 @@
 import { describe, expect, test } from 'bun:test';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { SDLC_PRESET_ACTIONS } from '@gobing-ai/spur-config';
 import { EXCLUDE } from '../packages/app/src/builder/bundle-plugins';
-import { SDLC_PRESET_ACTIONS } from '../packages/config/src/index';
 
 const REPO_ROOT = join(import.meta.dir, '..');
 const REPORT = JSON.parse(readFileSync(join(REPO_ROOT, 'docs/reports/A94-script-ownership.json'), 'utf-8')) as {

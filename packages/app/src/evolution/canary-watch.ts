@@ -8,8 +8,8 @@ import { listWatches, readJsonFile, restore, type WatchRecord, writeJsonFile } f
  *
  * After a Tier-1 promotion the live override is on probation: a regression inside the watch window
  * is rolled back automatically, a clean window locks the promotion. Settlement is a *pull* — one
- * callable method invoked from the rsi-loop's `canary-settle` step and at the end of the serve
- * `history.refresh` handler — because neither `history.refresh` nor `workflow.completed` exists as
+ * callable method invoked at the end of the serve `history.refresh` handler (the rsi-loop that also
+ * called it is retired) — because neither `history.refresh` nor `workflow.completed` exists as
  * an event to subscribe to (the first is a queue job type, the second has no catalog entry).
  *
  * Every rule is written so a missing measurement cannot masquerade as a regression: a null
@@ -129,7 +129,7 @@ export interface CanarySettlementDeps {
 
 /**
  * Build the settle pass over a project database: the cohort comes from the run/event planes, so a
- * caller with a DB (the rsi-loop, or a serve tick) settles with one call and no extra plumbing.
+ * caller with a DB (a serve tick) settles with one call and no extra plumbing.
  */
 export function createCanarySettlement(input: CanarySettlementDeps): () => Promise<CanarySettleOutcome[]> {
     return () =>

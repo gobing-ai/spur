@@ -41,8 +41,8 @@ export async function releaseRsiLoopLease(db: DbAdapter, runId: string): Promise
 /**
  * RSI loop builtins (feature I623 R4/R5, AC1/AC3; cycle frozen in I626).
  *
- * Four actions keep `rsi-loop.yaml` thin: the loop's control flow (lease → settle → cycle →
- * release) is orchestration, while settlement lives in `settleCanaries`. None of these is a
+ * The `rsi-loop.yaml` workflow that composed these four actions (lease → settle → cycle → release)
+ * is retired; settlement lives in `settleCanaries`. None of these is a
  * public verb. `evolution.cycle` degrades to `evolution-not-configured` now that the cycle
  * engine is retired.
  */

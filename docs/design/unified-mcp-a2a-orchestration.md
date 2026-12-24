@@ -23,9 +23,9 @@ Accepted under [ADR-160](../00_ADR.md#adr-160-unified-mcp-and-a2a-multi-agent-or
 
 G82 addressed four structural frictions left by G8, G9, G76, G81, B9, and D65. Current status:
 1. **Split dispatch stacks (resolved by Phase 1, tasks 1544/1545):** CLI, inbound A2A, workflow `agent.run` (`fleet-dispatch.ts`), `strategy-runtime.ts` and `member-dispatch.ts` now all route through `A2aTaskService`; the orphaned pre-G81 services (`attached-turn-dispatch.ts`, `occupant-wait.ts`) and the retired `FleetDispatcher` + `LegacyReceiptStatus` bridge are gone.
-2. **External A2A CLI & text scraping (original problem):** G82 replaced external CLI spawns with native fetch and delegation inbox scraping with typed artifacts. Input-required is no longer cancelled by the transport, but workflow escalation and same-task continuation still need repair.
-3. **Handoff seams (partially resolved):** The idea pipeline emits a typed twin and can tag ready tasks, but execution requires a running GTD consumer. Stage-handoff delivery/settlement, final-feature completion and quota failover still have production gaps.
-4. **Warm sessions and surface cleanup (partially resolved):** Warm pooling is wired, but active-turn retention and doctor-synthesized roster projections need repair. Public message CLI/MCP surfaces are removed; conversation context preservation remains incomplete.
+2. **External A2A CLI & text scraping (original problem):** G82 replaced external CLI spawns with native fetch and delegation inbox scraping with typed artifacts. Workflow escalation and same-task continuation on input-required were repaired by task 1555.
+3. **Handoff seams (resolved):** The idea pipeline emits a typed twin and can tag ready tasks; execution requires a running GTD consumer. Task 1555 closed the stage-handoff delivery/settlement, final-feature completion and quota-failover gaps.
+4. **Warm sessions and surface cleanup (resolved):** Warm pooling is wired and public message CLI/MCP surfaces are removed. Task 1555 closed the active-turn retention, doctor-synthesized roster and conversation-context gaps.
 
 ## 2. Two-Layer Architecture & Invariants
 
@@ -49,10 +49,10 @@ Layer 2 — Runtime Execution Plane (A2A Task Plane; SQLite + .spur/run)
 
 ## 3. Five-Phase Solution Design
 
-The phases below specify the intended contract. The 0.4.58 review found remaining runtime gaps
-in busy-session protection, doctor synthesis, automatic chaining, handoff settlement, input
-recovery, failover, conversation identity, receipt validation, and performance qualification.
-Do not infer end-to-end completion from a helper or a feature's done status; see the
+The phases below specify the contract. The 0.4.58 review found runtime gaps in it; task 1555 closed
+them. Performance qualification is no longer a shipping promise: the operator retired it on
+2026-12-09 (task 1558) after the measured ratio and overhead (0.663 and 11.9% first, 0.632 and 17.0%
+final) missed the ≤0.60 and <5% targets. For the original findings see the
 post-release review and triage (pruned; `git show fb7aa4581b^:docs/reports/2026-12-07-g82-g83-post-release-review.md`).
 
 ### Phase 1 — Immediate Cleanup & A2A Kernel Convergence (landed: 1544, 1545)

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Resolve low-severity code and design leftovers from the conflict audit
-status: todo
+status: wip
 template: standard
 created_at: 2026-12-23T23:17:29.343Z
-updated_at: "2026-12-23T23:26:07.018Z"
+updated_at: "2026-12-24T00:35:10.912Z"
 
 feature_id: I628
 ac_altitude: task-local
@@ -99,15 +99,25 @@ Scenario: AC4 — The obsolete filter is gone (req: R4)
 
 ### Plan
 
-- [ ] 1. Update ADR-160 and the orchestration design. (R1)
-- [ ] 2. Correct the comments; leave `serve.ts` until the other writer's change lands. (R2)
-- [ ] 3. State the import exemption in both documents and fix the a94 import. (R3)
-- [ ] 4. Remove the filter entry and the help-page mention. (R4)
-- [ ] 5. Run the searches in AC2–AC4, the existing transition-shim and a94 tests, then `bun run spur-check`. No new tests: behavior does not change.
+- [x] 1. Update ADR-160 and the orchestration design. (R1)
+- [x] 2. Correct the comments; leave `serve.ts` until the other writer's change lands. (R2)
+- [x] 3. State the import exemption in both documents and fix the a94 import. (R3)
+- [x] 4. Remove the filter entry and the help-page mention. (R4)
+- [x] 5. Run the searches in AC2–AC4, the existing transition-shim and a94 tests, then `bun run spur-check`. No new tests: behavior does not change.
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | Change |
+| --- | --- |
+| `docs/00_ADR.md:3173` | ADR-160 is implemented; its gaps were closed by 1555 and the performance promise retired by 1558. |
+| `docs/design/unified-mcp-a2a-orchestration.md:26`, `docs/design/unified-mcp-a2a-orchestration.md:52` | Gaps shown as resolved, with the measured miss (0.663 and 11.9%, then 0.632 and 17.0%). |
+| `packages/app/src/services/history-refresh-service.ts:65`, `packages/app/src/services/history-refresh-service.ts:300`, `packages/app/src/services/history-refresh-service.ts:439` | Comments name the refresh job as the only settlement caller, best effort. |
+| `packages/app/src/evolution/canary-watch.ts:11`, `packages/app/src/workflow/actions/evolution.ts:44`, `apps/server/src/serve.ts:1405` | Comments state that `rsi-loop` is retired. |
+| `AGENTS.md:142`, `docs/03_ARCHITECTURE.md:86` | State the import exemption. |
+| `repo-wide-tests/a94-shipped-surface.test.ts:15` | Imports `SDLC_PRESET_ACTIONS` from `@gobing-ai/spur-config`. |
+| `packages/app/src/rules/transition-shims.ts:44`, `docs/help/cmd_migrate.md:4` | `_legacy_reference` removed. |
+
+`apps/server/src/serve.ts` also holds another session's uncommitted edit near line 1597. Only the comment at 1405 belongs to this task.
 
 ### Testing
 
@@ -115,7 +125,11 @@ Scenario: AC4 — The obsolete filter is gone (req: R4)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Priority | Dimension | Location | Finding |
+| --- | --- | --- | --- |
+| P4 | — | — | No findings. Text corrections, one import and one unused filter entry; no behavior change. |
+
+Reviewed inline by the implementing session, not by an independent reviewer.
 
 ### References
 
@@ -124,4 +138,5 @@ Scenario: AC4 — The obsolete filter is gone (req: R4)
 ### History
 
 - 2026-12-23T23:26:07.018Z backlog → todo (system)
+- 2026-12-24T00:35:08.886Z todo → wip (system)
 

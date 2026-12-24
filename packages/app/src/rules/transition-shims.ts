@@ -42,7 +42,6 @@ const SKIP_DIRS = new Set([
     '.venv',
     '__pycache__',
     'vendors',
-    '_legacy_reference',
     'artifacts',
     'tests',
     'test',
