@@ -1,0 +1,245 @@
+---
+kind: design
+title: Unified Spur auth and machine pairing
+status: proposed
+created_at: 2026-12-23
+updated_at: 2026-12-23
+related: [G93, G94, B94, ADR-164, ADR-151, ADR-162]
+tags: [auth, gateway, a2a, mcp, pairing]
+---
+
+# Unified Spur auth and machine pairing
+
+## 1. Issue and scope
+
+Proposed; nothing here is implemented. MCP and A2A share one bearer guard but have separate operator
+tokens and settings, `/api/*` has no credential check, and connecting two machines means exporting URLs
+and copying the operator token by hand. This design gives every surface one credential model, then adds
+one approval step that connects two machines, then imports and routes the peer's projects.
+
+Owning feature: G93. The later switch to refusing local uncredentialed calls is G94. Generic manifest
+MCP tools for scoped callers are B94. Ideation record:
+[brainstorm](../plans/2026-12-23-unified-auth-and-pairing-brainstorm.md).
+
+## 2. Context and constraints
+
+- `apps/server/src/middleware/bearer-guard.ts` and `packages/app/src/services/caller-registry.ts` already
+  authenticate MCP, A2A and the gateway root endpoint. They are extended, not replaced.
+- The registry parser drops unknown fields, so a new restriction needs a new schema version.
+- `EventSource` cannot send an Authorization header, so the Board needs a cookie.
+- A tunnel or reverse proxy on this machine connects over loopback. A loopback socket alone therefore
+  does not prove that a call is local.
+- The gateway runs as a LaunchAgent and may have no SSH agent. SSH must run in the CLI process.
+- Bun 1.3.14, tested locally on 2026-12-23:
+  - `fetch` with `tls: { ca: <peer certificate>, serverName: 'spur-peer' }` refuses any other certificate
+    before the request is sent.
+  - A rejecting `checkServerIdentity` still let the request, token included, reach the server, and with
+    `rejectUnauthorized: false` it did not reject at all. **Neither may be used for pinning.**
+  - `node:tls` can read the peer certificate without sending an HTTP request.
+  - macOS `/usr/bin/openssl` (LibreSSL 3.3.6) writes EC keys that Bun cannot load unless
+    `-pkeyopt ec_param_enc:named_curve` is given.
+  - A TLS listener on a LAN address can use the same port number as a plain listener on `localhost`.
+
+## 3. Solution
+
+### 3.1 Credentials
+
+| Credential | Source | Accepted |
+| --- | --- | --- |
+| Machine-local token | Random, created on first use in `~/.config/spur/local-token` (0600) | As `operator`, local calls only |
+| Operator token | Variable named by `server.auth.tokenEnv` | As `operator`, every surface |
+| Caller token | `spur agent caller-issue`, digest in `callers.json` | Its scopes, projects and lifetime |
+| Peer token | Pairing exchange, digest in `callers.json` | As a caller token, on the peer listener only |
+| Board session | Sign-in with an operator or `api` credential | `/api/*` and event streams |
+
+- **One guard.** Every surface resolves a principal through the same function. Middleware on `/api/*`
+  requires the `api` scope, so new routes are covered without their own check. The bootstrap and raw
+  routes both mount behind it. The gateway's own lifecycle routes use the same check.
+- **Public routes.** `/api/health` answers liveness only when uncredentialed. A2A agent cards stay
+  public on existing listeners. Static Board assets and the sign-in route carry no project data.
+- **Local call.** The listener and the remote address are loopback, the `Host` is a loopback name, and no
+  forwarding header is present. Anything else is external, including tunnel traffic.
+- **Local policy.** `server.auth.localApi` is `warn` (default for this release) or `require`. Under `warn`
+  an uncredentialed local `/api/*` call succeeds and records one deprecation event per client and route
+  per process. External calls always need a credential.
+- **The gateway decides first.** It classifies the call before proxying, because the project server only
+  sees the gateway's loopback connection. It never forwards an external uncredentialed call.
+- **Board session.** `POST /api/session` exchanges a credential for an HttpOnly, SameSite=Strict cookie,
+  `Secure` when the public scheme is HTTPS. The value is signed with a key derived from the operator
+  credential and names the principal and expiry (12 hours), so every local project server can verify it
+  without shared state, and rotating the credential ends all sessions. Sign-out clears the cookie. CSRF
+  checks stay on for cookie requests; bearer requests do not need them.
+- **Callers.** `expiresAt` defaults to 90 days, with an option on `caller-issue` to change it. A record may
+  carry `projects`, enforced for every scope. The file is written as registry version 2 only when a record
+  uses a version 2 field, so machines that do not use the feature are unaffected and an older process
+  otherwise refuses the file. Event streams re-check their principal on each keepalive.
+- **Spur's own callers.** One client helper adds the machine-local token to requests aimed at a loopback
+  Spur listener. It never adds it to another host.
+
+### 3.2 Pairing
+
+The gateway on each machine owns pairing. The CLI is a thin client of its local gateway, except that SSH
+runs in the CLI process.
+
+```text
+A: spur projects pair --host B
+   ├─ no --code: ssh B "spur projects pair --invite --json"  → code
+   └─ local gateway A: POST /api/peers {host, port, code, scopes, name}
+        1. read B's certificate with node:tls, compare it with the fingerprint in the code
+        2. pinned POST https://B:<port>/api/peers/exchange {secret, A's certificate, A's port, token A issues to B}
+        3. B checks the secret, stores the peer, answers {token B issues to A, identity, inventory}
+        4. both sides dial the other with the new token; failure of B → A is reported as one-way
+```
+
+- **Code.** `<fingerprint>-<secret>` in Crockford base32: the first 128 bits of the certificate's SHA-256
+  and an 80-bit random secret. Valid for 10 minutes, one success, five attempts in total. The gateway keeps
+  invites in memory, so a restart cancels them. Every failure returns the same error.
+- **Peer listener.** TLS, opened only while an invite or a peer exists, on this machine's non-loopback
+  addresses. Its port is the gateway port unless `server.gateway.peerPort` is set, which is required when
+  the plain gateway already binds externally. Address changes are picked up by the sync tick. It serves the
+  exchange route and peer-credentialed routes only: no Board assets, no sign-in, no cookies.
+- **Certificate.** One self-signed P-256 certificate per machine, created with the system `openssl` and kept
+  in `~/.config/spur/` (key 0600). A missing `openssl` stops pairing with an install hint. Replacing the
+  certificate requires pairing again.
+- **Store.** `~/.config/spur/peers.json` (0600), written only by the gateway: peer id, name, address,
+  certificate, outbound token, granted scopes and last inventory. Inbound tokens are caller records named
+  `peer:<peer id>`.
+- **Scopes.** Default `a2a:send` and `mcp:read`. `--scope` sets what the other machine may do here, and what
+  this machine asks for there. The exchange never grants more than the invite allows. `api`, needed to open
+  a peer's Board, must be named on both sides.
+- **Refresh.** Pairing the same host again replaces both tokens in place. Tokens within 30 days of expiry
+  are rotated by the sync tick; the old token stays valid until the new one is first used.
+- **Unpair.** Revoke the inbound token, delete the peer record, then tell the peer. When the peer cannot be
+  reached, the result names the command to run there.
+- **Dry run.** Uses the exchange route in a read-only mode that neither consumes the invite nor stores
+  anything.
+
+### 3.3 Import, sync and routing
+
+- **Inventory.** Any paired caller may read one list: the peer's own local projects (name, prefix,
+  description, state) and fleet members (id, agent, capabilities, state). Paths, configuration and imported
+  entries are not included.
+- **Merge.** The inventory stays in the peer store. Project and fleet listings merge it at read time under
+  `<peer name>-<prefix>` and mark its origin. `projects.json` and project configuration are never written,
+  so a hand-written entry always wins a name conflict and `unpair` leaves nothing behind.
+- **Sync.** The gateway refreshes each peer every 60 seconds with backoff to 10 minutes. A failed peer, or an
+  entry missing from a good answer, is shown as unavailable; a missing entry is dropped after 7 days.
+- **Routing.** Only the gateway dials peers. For `/<peer name>-<prefix>/*` it authorizes the local caller,
+  removes the local bearer, cookies and forwarding headers, adds the peer token, and uses the pinned
+  connection. The existing response rebasing applies.
+- **Fleet work.** An imported member's address is the local gateway route, reached with the machine-local
+  token. The member transport needs no TLS or peer-token code. Declared members with `a2aEnv` and `authEnv`
+  behave as before.
+
+## 4. Contract and compatibility
+
+### CLI
+
+| Command | Options |
+| --- | --- |
+| `spur projects pair` | `--host <h>`, `--port <n>` (default 3000, the gateway schema default), `--code <c>`, `--scope <s>` (repeatable), `--name <n>`, `--dry-run`, `--json` |
+| `spur projects pair --invite` | `--scope <s>` (repeatable), `--json` |
+| `spur projects unpair` | `--host <h>`, `--json` |
+| `spur agent caller-issue` | existing form plus `--expires-in <days>`; `--project` also limits non-worker scopes |
+
+New verbs take named options only. Existing positional commands do not change. `--host` and `--invite`
+together, or neither, is a usage error. `--host` on `unpair` matches the peer's name or address.
+
+### Config
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `server.auth.tokenEnv` | unset | Variable holding the operator token |
+| `server.auth.localApi` | `warn` | Policy for uncredentialed local `/api/*` calls |
+| `server.gateway.peerPort` | gateway port | Peer listener port |
+
+`server.mcp.authEnv`, `server.a2a.authEnv`, their `allowUnauthenticated` flags and
+`server.allowUnauthenticatedApi` keep their meaning for one release and log one warning that names the
+replacement. A legacy token opens only the surface it opened before. When both forms are set, both tokens
+are accepted.
+
+### G94 retirement contract (following release)
+
+G94 begins only after task 1711 is verified and a release containing G93 has shipped. Record the
+release tag and verification reference in the G94 task before implementation. G93 retains the warning
+period described above. In G94 the default of `server.auth.localApi` becomes `require`; explicit `warn`
+retains the strictly local compatibility route. Public liveness, agent cards, static assets and sign-in
+retain their G93 contract. External and tunnel requests always require credentials, including under
+`warn`.
+
+The configuration loader rejects retired keys in each raw global and project layer before schema
+parsing or merging can strip them. Report all offending key paths, their originating files and migration
+instructions, without values. The five retired paths are `server.mcp.authEnv`, `server.a2a.authEnv`,
+`server.mcp.allowUnauthenticated`, `server.a2a.allowUnauthenticated` and `server.allowUnauthenticatedApi`.
+For the token settings use `server.auth.tokenEnv`; for the flags use credentialed access (or explicit
+`server.auth.localApi: warn` for local API compatibility only). Reject `SPUR_MCP_AUTH_ENV` and
+`SPUR_A2A_AUTH_ENV` when present, including an empty value, and name the unified config setting.
+Preserve `agent.fleet` member `authEnv`; it is an outbound credential reference. No automatic operator
+config changes. Remove legacy compatibility branches and retired options from schemas, templates,
+settings DTOs, Board and integration snippets; keep migration instructions discoverable.
+
+The shared loader is the rejection seam (existing raw-layer guard in `packages/config/src/loader.ts`);
+G93's shared authenticator and gateway classification remain the request authorization seam. Ignoring
+obsolete keys would silently change access. Automatic rewriting cannot safely select between two
+legacy tokens or preserve operator intent. Failing visibly at load makes migration explicit at the cost
+of requiring config edits before startup.
+
+#### G94 integrated acceptance proof
+
+Extend the existing isolated two-install harness (`bun run a2a-two-install-e2e`) with a G94 lane in the
+implementation task. Use temporary HOME/config/project/ports and synthetic credentials. Verify the
+release prerequisite against the actual G93 release and 1711 receipt first. Boot the actual gateway and
+project server with clean configs, exercise protected API reads and mutations locally and via forwarded
+requests, and assert 401 with no mutation when credentials are absent; verify local/operator/session
+credentials succeed only within their authorized scope. Explicit warn must succeed only locally,
+with the deprecation event; external requests still fail. Test liveness and sign-in and a real browser
+Board session through direct and gateway routes including live events. Restart isolated processes with
+each retired key in each config layer, both retired environment variables and mixed legacy keys; assert
+startup fails with all relevant key/file/replacement diagnostics and no synthetic credential values.
+Demonstrate a declared fleet member using its own `authEnv` still authenticates. Inspect built schema,
+templates, settings, client snippets and help for removed options and available migration guidance.
+Record per-scenario observations and release prerequisite in
+`docs/reports/g94-auth-retirement-e2e-receipt.json`, browser evidence under `.spur/run/`, and retain
+failure output. Run focused config/server/Board tests and the feature verification gate on the integrated
+tree. The receipt is a planned deliverable, not a current result.
+
+### Errors
+
+| Case | Result |
+| --- | --- |
+| No or invalid credential | 401, no detail about which check failed |
+| Scope or project not allowed | 403 naming the missing scope |
+| Invite wrong, used, expired or exhausted | One identical refusal |
+| Peer certificate changed | Refused before any request; message says to pair again |
+| Peer offline, or its token expired or revoked | 502 or 503 naming the peer; never the peer's raw 401 |
+| Local gateway not running | Pair and unpair stop with the start command |
+
+No token, invite secret or cookie appears in logs, events, errors or process arguments. The invite code is
+the one exception on the command line: it works once and expires in minutes.
+
+### Integrated acceptance proof
+
+`bun run a2a-two-install-e2e` is extended with a pairing lane. It runs two isolated installs, each with its
+own HOME, config directory, ports and project, and never touches the operator's gateway or registry. An
+`ssh` stub on PATH runs the command in the second install. The lane covers pair by SSH and by code, reuse and
+guessing of a code, a swapped certificate, dry run, sync after a change, delivery to an imported member,
+routing with allowed and refused scopes, and unpair while the peer is stopped. It also searches both installs'
+logs and events for every issued token. A real browser signs in to the Board directly and through the gateway,
+receives a live event, and signs out. Evidence: the lane's receipt
+`docs/reports/a2a-two-install-e2e-receipt.json`, plus screenshots under `.spur/run/`.
+
+One manual check on two real machines follows, because the stub cannot prove LAN reachability or firewall
+behavior.
+
+## 5. Tradeoffs and open questions
+
+Decision and alternatives: [ADR-164](../00_ADR.md).
+
+- Only the gateway dials peers, so remote work needs it running. In return there is one place that holds peer
+  tokens and TLS rules.
+- Any process running as the same user can read the machine-local token. This model separates machines, scopes
+  and other users, not programs of one user.
+- Tunnel users must sign in from the first release, because tunnel traffic counts as external (operator
+  decision, 2026-12-23).
+- macOS may ask to allow incoming connections the first time the peer listener opens. Not tested.
+- Finding machines on the network is out of scope. It could later suggest hosts, never approve them.

@@ -3272,3 +3272,26 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
   ADR-051, ADR-160 and ADR-162 stand.
 - **Detail:** feature G85 (scope and acceptance); [SpurOp dispatch](design/spur-op-dispatch.md)
   for the wire form.
+
+## ADR-164: One Credential Model for Every Surface, and Explicit Machine Pairing over Pinned TLS
+
+- **Status:** Accepted 2026-12-23 (operator approval; not implemented) · **Date:** 2026-12-23 · **Feature:** G93 · **Amends:** ADR-151 (remote entries
+  never proxied; access control only at the tunnel), ADR-162 (scopes, bindings and external exposure)
+- **Context:** MCP and A2A share a guard but not a credential, `/api/*` has none and can start agents, and
+  connecting two machines requires copying an operator token that opens everything on the other side.
+- **Decision:** (a) One principal model authorizes MCP, A2A, `/api/*` and gateway control routes: an operator
+  credential, scoped caller credentials that can be limited to projects, and a Board session derived from
+  either. External calls always need a credential; traffic arriving through a local tunnel is external.
+  (b) Trust between machines starts only with an explicit approval, by SSH access or a single-use code, never
+  by discovery. Each side issues the other its own scoped credential, and trust does not extend to a peer's
+  peers. (c) Peers talk only over a separate TLS listener with a certificate pinned at pairing. (d) The
+  gateway is the only process that dials peers; it authorizes the local caller, then replaces the local
+  credential with the peer's.
+- **Alternatives:** OAuth or mTLS with a certificate authority adds an identity service for a one-operator
+  setup; requiring Tailscale or HTTPS is less code but adds setup before every pairing, and stays usable
+  underneath; trusting LAN discovery would let any host on the network start agents; letting every project
+  server dial peers spreads peer tokens and pinning rules over all of them.
+- **Consequence:** the Board needs a sign-in, scripts that call `/api/*` need a credential, Spur manages a
+  certificate per machine, and remote work depends on the local gateway. Programs of the same OS user are not
+  separated from each other.
+- **Detail:** [unified auth and machine pairing](design/unified-auth-and-pairing.md).

@@ -2,11 +2,11 @@
 schema_version: 1
 id: "D9612"
 name: "Complete decision maker support and measured adoption"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-09T05:35:26.737Z"
-updated_at: "2026-12-21T20:00:11.487Z"
+updated_at: "2026-12-24T01:12:24.553Z"
 ---
 
 # D9612: Complete decision maker support and measured adoption
@@ -110,4 +110,6 @@ R4 uses the deterministic baseline from F97 (1589) and the shadow observations f
 - 2026-12-15T06:25:04.716Z verifying → done (system)
 - 2026-12-20T01:03:58.056Z moved P2 → D9612 (system)
 - 2026-12-21T20:00:10.012Z done → active (system)
+- 2026-12-24T01:12:23.637Z active → verifying (system)
+- 2026-12-24T01:12:24.553Z verifying → done (system)
 

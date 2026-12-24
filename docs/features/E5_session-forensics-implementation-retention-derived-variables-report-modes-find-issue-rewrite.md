@@ -2,11 +2,11 @@
 schema_version: 1
 id: "E5"
 name: "Session forensics implementation: retention, derived variables, report modes, find-issue rewrite"
-status: active
+status: verifying
 priority: P2
 tags: []
 created_at: "2026-08-14T01:03:25.438Z"
-updated_at: "2026-12-21T20:00:14.599Z"
+updated_at: "2026-12-24T01:42:51.801Z"
 ---
 
 # E5: Session forensics implementation: retention, derived variables, report modes, find-issue rewrite
@@ -251,4 +251,5 @@ Follow-up: inspect the feature’s receipt findings, run `/sp-dev-verify --all -
 - 2026-11-22T07:52:46.839Z active → verifying (system)
 - 2026-12-15T16:29:18.827Z verifying → done (system)
 - 2026-12-21T20:00:12.940Z done → active (system)
+- 2026-12-24T01:42:51.801Z active → verifying (system)
 
