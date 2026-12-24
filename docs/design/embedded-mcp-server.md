@@ -3,7 +3,7 @@ kind: design
 title: "Embedded MCP 2.0+ server in spur self serve"
 status: accepted
 created_at: 2026-11-17
-updated_at: 2026-12-21
+updated_at: 2026-12-23
 related:
   - docs/features/B9_embedded-mcp-2-0-server-in-spur-serve.md
   - docs/design/configuration-contracts.md
@@ -186,6 +186,70 @@ throwing. Execution runs via `NodeProcessExecutor` (no shell), validates argumen
 (including a 1024-char limit and a leading-`-` option-injection guard on non-enum strings), blanks
 the `server.mcp.authEnv` variable from `childProcessEnv()`, enforces a 1 MiB stdout cap, and
 reports `origin: 'manifest'` in `mcp.tool.called` / `mcp.tool.failed` and the Board McpTab.
+
+### Scoped manifest delegation (B94, proposed)
+
+B94 depends on the shared principal and project-limit contract from G93 task 1704. It does not
+require the G93 release or pairing implementation. The current blanket scoped denial remains in
+force until B94 ships. Add optional `effect: read | write` to the existing manifest version 1 entry in
+both the runtime schema and mirrored JSON schema. Missing effect is valid and never delegates a
+scoped call. `read` requires `readOnlyHint: true` and `destructiveHint: false`; `write` requires
+`readOnlyHint: false` (destructive and idempotent hints retain their respective meanings). Invalid or
+contradictory declarations produce the existing entry-level `invalid-manifest` exposure diagnostic;
+valid siblings survive. No automatic annotation-based migration, including `sp_plugin_smoke`.
+
+| Verified principal | No effect | `read` | `write` |
+| --- | --- | --- | --- |
+| Operator | Existing policy | Allow | Allow |
+| `mcp:read` | Deny | Allow | Deny |
+| `mcp:write` | Deny | Deny | Allow |
+| Both MCP scopes | Deny | Allow | Allow |
+| Neither MCP scope | Deny | Deny | Deny |
+
+An applicable project restriction is required independently of scope. Anonymous behavior follows
+existing listener rules. Direct scoped `tools/list` requires `mcp:read`; the root gateway uses that
+same requirement for manifest discovery only. A write-only caller can call a known delegated write
+tool. Preserve built-in/workflow/resource behavior and namespace collision policy. A manifest author
+attests to all allowed argument variants and executable targets under ADR-152; Spur does not prove or
+sandbox a same-user subprocess. Implicitly trusting `readOnlyHint` would grant existing tools access
+without operator opt-in. Per-caller tool ACLs would expand registry state and issuance semantics and
+are outside B94.
+
+Resolve the manifest once per project call and authorize the exact resolved object passed to the argv
+executor, so an edit between authorization and dispatch cannot substitute a different command. Keep
+origin and effect separate from descriptor annotations; derive the required scope in an app-owned
+policy shared by gateway and project dispatcher, using the verified G93 principal, not request fields.
+Resolve fresh on each request; upstream revalidates the original scoped bearer and current manifest.
+The gateway's local route inventory retains internal origin/effect metadata with descriptors, filters
+manifest discovery for the caller and denies missing/excess scope or forbidden project before
+`ensureUpstream` or forwarding. It preserves the existing root project and namespace resolution,
+legacy operator rewrite and no actor-header authorization. Upstream policy is definitive if the
+manifest changes after gateway discovery. Do not leak internal authorization metadata into the public
+MCP descriptor schema unless already supported by the protocol.
+
+Preserve the current fixed argv/typed validation and no-shell executor, project cwd, timeout and
+stdout cap. Blank active configured operator token environment names (unified and still-supported
+legacy names) rather than removing keys, because executor env merging restores omitted keys; never
+inject the inbound caller bearer. Keep manifest failure response generic and sanitize audit reasons,
+identity and argument keys without values or untrusted raw child output. The scope-denied outcome is
+`refused` / `forbidden_scope`; record only one authoritative attempt per route, including refusals
+before an upstream exists. Same-user filesystem/network access remains within the existing trust model.
+
+#### B94 integrated acceptance proof
+
+Extend `apps/server/tests/gateway-mcp-routing.test.ts`'s existing real HTTP direct, prefixed, and root
+MCP fixture with two temporary projects, distinct namespaces, temporary caller registry, synthetic
+operator and scoped credentials, known effects and executable marker files. Run from the server
+workspace using `bun test tests/gateway-mcp-routing.test.ts tests/modules/mcp-module.test.ts`; if the
+real subprocess fixture requires a separate lane, register it using the existing test-lane policy and
+run its documented command. Add strict schema parity tests in `packages/app/tests/services/mcp-manifest-tools.test.ts`.
+Verify R1–R4 and R10 with old, opted-in and invalid neighboring entries; R2/R3/R6 by checking every
+scope and project restriction against marker counts and gateway warm counters; R5 via actual lists;
+R7 by reclassifying a tool and revoking/expiring its credential between requests; R8 via malformed argv,
+nonzero/timeout/oversized output and synthetic environment redaction; R9 via sanitized call and
+routing observations. Record pass/fail per R1–R10 in `docs/reports/b94-manifest-mcp-e2e-receipt.json`
+and retain failure evidence, without tokens, real operator files or production listeners. Task-owned
+implementation must make this proof repeatable before feature certification.
 
 **Tool annotations (task 1421 R2).** Every advertised descriptor — the 41 built-ins and every
 exposed workflow tool — carries the three MCP hints. Reads are `{readOnlyHint: true,

@@ -3234,6 +3234,12 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
 - **Consequence:** additive CLI verbs under existing `agent`/`task` nouns, additive MCP tools, additive
   A2A member routes, additive config (`remote: 'pull'`) and additive nullable columns; direct loopback
   use and the legacy operator token keep working. Extends ADR-116, ADR-143, ADR-148, ADR-160.
+- **Proposed amendment (B94, 2026-12-23):** Delegate project-trusted manifest MCP tools only when an
+  explicit read/write effect opts in and the verified caller holds the corresponding existing scope
+  and project permission. Absent effects retain the scoped refusal. Preserve the G93 principal and
+  original-bearer revalidation rather than adding tool-specific credentials. Descriptive MCP hints
+  alone cannot grant access; the operator attests to the trusted executable's behavior and all
+  permitted argument variants. Detail: [scoped manifest delegation](design/embedded-mcp-server.md#scoped-manifest-delegation-b94-proposed).
 - **Detail:** [hub client profile](design/hub-client-profile.md), [a2a member transport](design/a2a-member-transport.md),
   [unified MCP + A2A orchestration](design/unified-mcp-a2a-orchestration.md), [project gateway](design/project-gateway.md),
   [event tracking](design/event-tracking.md).

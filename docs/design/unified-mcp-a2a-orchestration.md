@@ -3,7 +3,7 @@ kind: design
 title: "Unified MCP and A2A Multi-Agent Orchestration, Handoff Automation, Warm Pool, and Surface Simplification"
 status: accepted
 created_at: 2026-12-06
-updated_at: 2026-12-07
+updated_at: 2026-12-23
 related:
   - docs/00_ADR.md#adr-160-unified-mcp-and-a2a-multi-agent-orchestration-handoff-automation-and-surface-simplification
   - docs/features/G82_unified-mcp-and-a2a-multi-agent-orchestration-handoff-automation-warm-pool-and-surface-simplification.md
@@ -98,7 +98,8 @@ replacement under a lock) are issued by `spur agent caller-issue|caller-rotate|c
 resolve on every request, including gateway forwarding. Scopes: `mcp:read` (read tools, `resources/read`,
 `tools/list`), `mcp:write` (write tools), `a2a:send` (standard A2A send/get/cancel), `worker`
 (worker-only pull/claim tools and routes, requires an exact `{project, member}` binding). Scoped callers
-may not invoke generic manifest tools; loopback anonymous compatibility cannot claim, heartbeat or
+may not invoke generic manifest tools under the currently shipped contract (B94 proposes explicit
+manifest delegation in [the embedded MCP contract](embedded-mcp-server.md#scoped-manifest-delegation-b94-proposed)); loopback anonymous compatibility cannot claim, heartbeat or
 complete. The verified principal is a server-side value: forwarding carries the caller's original
 bearer upstream for revalidation and drops untrusted actor headers for authorization. `sp_hub_status`
 returns only the principal's own callerId/scopes/binding. Corpus claim tools (`sp_task_claim`,

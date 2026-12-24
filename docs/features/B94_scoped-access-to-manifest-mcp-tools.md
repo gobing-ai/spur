@@ -6,7 +6,7 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-12-24T01:17:40.000Z"
-updated_at: "2026-12-24T01:44:08.618Z"
+updated_at: "2026-12-24T02:31:15.636Z"
 ---
 
 # B94: Scoped access to manifest MCP tools
@@ -26,6 +26,8 @@ Allow agents using scoped caller credentials to discover and execute explicitly 
 - Keep the existing fixed argv execution, typed parameter validation, per-project working directory, timeout and stdout limits, bounded error handling, and credential exclusion from child environment and audit output. Apply the active server credential model (legacy MCP token now, unified token when G93 lands). The manifest author must review executable behavior and all parameter variants before declaring an effect. Existing scope refusal semantics and structured audit events identify caller, tool, project, decision and reason without request values or credentials.
 - Document the additive manifest contract, migration/opt-in procedure, permission examples and trust assumptions. Validate with an isolated project/gateway fixture using actual MCP requests, executable marker files for side-effect checks and synthetic credentials.
 
+- Implementation depends on G93 task 1704 (unified caller principal, expiry and project restrictions); G93 release completion is not required. Verify the shared principal contract before B94 execution.
+
 **Out of scope**
 
 - New credential scopes, credential issuance/rotation changes, pairing, unified API auth or project binding implementation (G93 owns these). Consume existing principal restrictions when available.
@@ -40,6 +42,7 @@ Feature: Scoped access to manifest MCP tools
 
   @core
   Scenario: R1 — Manifest authors explicitly declare a scoped authorization effect
+    # covers: I1
     Given a trusted project manifest declares one read tool, one write tool and one legacy tool without an effect
     When Spur resolves the manifest
     Then read and write effects are available to the authorization policy
@@ -48,6 +51,7 @@ Feature: Scoped access to manifest MCP tools
 
   @core
   Scenario: R2 — Read and write scopes authorize delegated tools independently
+    # covers: I2
     Given a delegated read tool and a delegated write tool
     When callers with read-only, write-only, both scopes, or only worker or a2a scopes call each tool by name
     Then each read call succeeds only for callers holding mcp:read
@@ -56,6 +60,7 @@ Feature: Scoped access to manifest MCP tools
 
   @core
   Scenario: R3 — Unclassified tools remain unavailable to scoped callers
+    # covers: I3
     Given a legacy manifest tool with readOnlyHint true and no explicit effect
     When a caller holding both MCP scopes attempts to invoke it
     Then the call is refused before spawning a process
@@ -63,6 +68,7 @@ Feature: Scoped access to manifest MCP tools
 
   @core
   Scenario: R4 — Invalid authorization declarations fail closed without hiding valid siblings
+    # covers: I4
     Given a manifest has an unknown effect, a read effect paired with destructive or non-read-only hints, or a write effect paired with read-only hints
     When the resolver reads the manifest
     Then the invalid tool is withheld and a diagnostic names its entry and required correction
@@ -70,6 +76,7 @@ Feature: Scoped access to manifest MCP tools
 
   @core
   Scenario: R5 — Manifest discovery reflects caller permissions on both MCP entry points
+    # covers: I5
     Given a read-scoped caller and a caller holding both MCP scopes
     When each lists tools at the project or root gateway MCP endpoint
     Then the read-scoped caller sees delegated read manifest tools only
@@ -79,6 +86,7 @@ Feature: Scoped access to manifest MCP tools
 
   @core
   Scenario: R6 — Gateway calls preserve caller identity and target restrictions
+    # covers: I6, I11
     Given equivalent delegated tools are exposed under unique namespaces by two distinct projects and a scoped caller has an applicable restriction to one project
     When the caller invokes the permitted project and then the forbidden project through the gateway
     Then the permitted call forwards the original bearer and is revalidated upstream
@@ -87,6 +95,7 @@ Feature: Scoped access to manifest MCP tools
 
   @core
   Scenario: R7 — Every call rechecks the current manifest and credential
+    # covers: I7
     Given a caller discovered a delegated read tool when its token was valid
     When the effect is removed or changed to write, or the credential is revoked or expires under the active credential model
     Then subsequent calls use the current manifest and current credential state
@@ -94,6 +103,7 @@ Feature: Scoped access to manifest MCP tools
 
   @core
   Scenario: R8 — Authorized manifest calls retain bounded and typed execution
+    # covers: I8, I11
     Given an authorized manifest tool declares fixed command arguments and typed parameters
     When the caller sends valid input, then malformed or undeclared input, then invokes a timing-out or oversized-output fixture
     Then only valid input reaches the fixed argv executor in the selected project directory
@@ -102,6 +112,7 @@ Feature: Scoped access to manifest MCP tools
 
   @core
   Scenario: R9 — Audit records identify scoped manifest authorization outcomes
+    # covers: I9, I11
     Given a verified caller invokes one permitted manifest tool and one forbidden manifest tool on a project
     When the calls complete
     Then the existing MCP and authorization events identify the actual caller, target project, tool and outcome
@@ -110,6 +121,7 @@ Feature: Scoped access to manifest MCP tools
 
   @core
   Scenario: R10 — Existing MCP consumers remain compatible during opt-in migration
+    # covers: I10
     Given an unchanged version 1 manifest and the existing built-in and workflow tools
     When an operator upgrades Spur and explicitly opts in one reviewed manifest entry
     Then unchanged operator-facing tool names, schemas and supported calls remain compatible
@@ -120,6 +132,11 @@ Feature: Scoped access to manifest MCP tools
 ## Tasks
 
 <!-- AUTO-GENERATED by spur feature refresh -->
+| WBS | Task | Status |
+| --- | ---- | ------ |
+| 1716 | Enforce scoped manifest discovery and routing at the MCP gateway | todo |
+| 1715 | Delegate explicit manifest effects to scoped project MCP callers | todo |
+| 1717 | Prove scoped manifest MCP delegation end to end | todo |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
