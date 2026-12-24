@@ -21,7 +21,7 @@ Wraps the **sp:spur-dev** skill.
 | `--skip-design` | Omit the system-design hop. | off |
 | `--auto` | Accept the pipeline's recommendation at every operator gate (same gate table as `/sp:dev-idea`). | off |
 
-For shared semantics, see `plugins/sp/skills/spur-dev/references/flag-glossary.md`.
+For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag-glossary.md).
 
 ## Usage
 
