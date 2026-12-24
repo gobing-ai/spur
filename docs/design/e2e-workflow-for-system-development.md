@@ -612,7 +612,7 @@ paused run ids back to the operator.
 | `/sp:dev-refine` | (no pipeline) | `<wbs>`, `--focus`, `--auto`, `--next`, `--agent` | Task requirements gap analysis + section writes; chains to `dev-run --mode implement` under `--next`. |
 | `/sp:dev-run` | `.spur/workflows/task-pipeline.yaml` | `<wbs>`, `--mode full\|implement`, `--auto`, `--wrap`, `--continue`, `--agent` | One task through execution; implement mode is inline by default, while full workflow actions remain subprocess-backed. |
 | `/sp:dev-runall` | `.spur/workflows/task-pipeline.yaml` per selected task | `--tasks <selector>`, `--mode sequential\|parallel`, `--keep-going`, `--auto`, `--wrap`, `--agent` | Batch orchestrator starts inline; each full per-task workflow keeps its explicit subprocess boundary. |
-| `/sp:dev-idea` | `.spur/workflows/idea-pipeline.yaml` | `"<idea>"` \| `--from-file`, `--skip-design`, `--agent`, `--auto` | Vague idea to feature + task batch handoff (no execution). |
+| `/sp:dev-idea` | `.spur/workflows/idea-pipeline.yaml` | `"<idea>"` \| `--from-file`, `--skip-design`, `--agent`, `--auto`, `--skip-plan`, `--skip-run` | Vague idea to features, each with a task batch; `--skip-plan` stops at the features. |
 | `/sp:dev-wrap` | `.spur/workflows/wrapup-pipeline.yaml` | `<wbs>`, `--auto`, `--merge`, `--dry-run` | Single-task wrap-up. |
 | `/sp:dev-wrapall` | `.spur/workflows/wrapup-pipeline.yaml` | `--since`, `--feature`, `--status`, `--auto`, `--merge`, `--dry-run` | Batch wrap-up. |
 | `/sp:dev-unit` | (no pipeline) | `<target>`, `--coverage`, `--auto`, `--agent` | Coverage-driven test extension via `sp:code-testing`. |

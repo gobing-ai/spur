@@ -120,6 +120,7 @@ describe('idea-pipeline definition — pre-approval bypass ordering (R4/R5 of 03
         const dir = mkdtempSync(join(tmpdir(), 'idea-rec-'));
         const report = join(dir, '.spur', 'run', 'r-idea-eval-report.md');
         spawnSync('mkdir', ['-p', join(dir, '.spur', 'run')]);
+        writeFileSync(join(dir, '.spur', 'run', 'r-idea-input-check.status'), 'PASS\n');
         const env = { ...getEnvVars(), profile: 'auto', idea_approved: 'true', __runId: 'r' };
         const derive = DEF.states
             .find((s) => s.id === 'discovery')
@@ -150,6 +151,48 @@ describe('idea-pipeline definition — pre-approval bypass ordering (R4/R5 of 03
             expect(route()).toBe('idea-eval');
             rmSync(report);
             expect(route()).toBe('idea-eval');
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a loss check retries its own stage twice, then fails; skipPlan leaves before any planning', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'idea-loss-'));
+        const run = join(dir, '.spur', 'run');
+        spawnSync('mkdir', ['-p', run]);
+        const route = (from: string, vars: Record<string, string> = {}): string | undefined =>
+            DEF.transitions
+                .filter((t) => t.from === from)
+                .find((t) => {
+                    if (t.guard?.kind === 'always') return true;
+                    const cmd = (t.guard?.options?.command ?? 'false').replaceAll(`\${vars.handoffMode}`, 'auto');
+                    const env = { ...getEnvVars(), profile: '', skipPlan: 'false', __runId: 'r', ...vars };
+                    return spawnSync('sh', ['-c', cmd], { cwd: dir, env }).status === 0;
+                })?.to;
+        const put = (name: string, text: string): void => writeFileSync(join(run, `r-idea-${name}`), text);
+        try {
+            for (const [state, check, next] of [
+                ['discovery', 'input', 'idea-eval'],
+                ['feature-create', 'followups', 'ac-generate'],
+            ] as const) {
+                // No recorded status is a FAIL, never a pass.
+                put(`${check}-retry-count`, '1\n');
+                expect(route(state)).toBe(state);
+                put(`${check}-check.status`, 'FAIL\n');
+                put(`${check}-retry-count`, '2\n');
+                expect(route(state)).toBe(state);
+                put(`${check}-retry-count`, '3\n');
+                expect(route(state)).toBe('failed');
+                put(`${check}-check.status`, 'PASS\n');
+                expect(route(state)).toBe(next);
+            }
+            // A failed AC check still wins over skipPlan.
+            put('ac-ready.status', 'FAIL\n');
+            expect(route('ac-generate', { skipPlan: 'true' })).not.toBe('plan-skip');
+            put('ac-ready.status', 'PASS\n');
+            expect(route('ac-generate', { skipPlan: 'true' })).toBe('plan-skip');
+            expect(route('ac-generate')).not.toBe('plan-skip');
+            expect(route('handoff-finalize', { skipPlan: 'true' })).toBe('handoff');
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }
@@ -303,16 +346,18 @@ describe('idea-pipeline definition — Goal/Scope intent artifacts (0515 R1)', (
     });
 
     // Lost-follow-up fix: a `[deferred: follow-up — …]` inventory item is filed at feature-create and
-    // recorded in a run-scoped ledger; the shell fails closed on a malformed ledger or a dangling id.
+    // recorded in a run-scoped ledger; the idea.check gate records a FAIL that re-enters the stage.
     test('feature-create files deferred follow-ups into a fail-closed ledger', () => {
         const agent = (featureCreate?.onEnter ?? []).find((a) => a.kind === 'agent.run');
-        const shell = actions.find((a) => a.kind === 'shell' && a.command.includes('idea-followups.json'));
 
         expect(agent?.options?.expectFiles).toContain(`.spur/run/\${vars.__runId}-idea-followups.json`);
         expect(agent?.options?.input).toContain('[deferred: follow-up');
         expect(agent?.options?.input).toContain('Never file `[deferred: excluded');
-        expect(shell?.command).toContain('jq -e \'type == "array"');
-        expect(shell?.command).toContain('$spurBin feature show "$id" --json >/dev/null || exit 1');
+        // Last, so it judges what every earlier action of the stage wrote.
+        expect((featureCreate?.onEnter ?? []).at(-1)).toMatchObject({
+            kind: 'idea.check',
+            options: { check: 'followups' },
+        });
     });
 
     test('Goal/Scope are persisted through spur feature update and required non-empty', () => {
@@ -589,7 +634,9 @@ describe('idea-pipeline definition — task ordering, roster refresh, handoff re
     test('batch-create-run success flows through ready-prepare to finalize, then terminal handoff', () => {
         const toPrepare = edgeIndex('batch-create-run', 'ready-prepare');
         const prepareToFinalize = edgeIndex('ready-prepare', 'handoff-finalize');
-        const toHandoff = edgeIndex('handoff-finalize', 'handoff');
+        const toHandoff = DEF.transitions.findIndex(
+            (t) => t.from === 'handoff-finalize' && t.to === 'handoff' && t.guard?.kind === 'always',
+        );
 
         expect(toPrepare).toBeGreaterThanOrEqual(0);
         expect(prepareToFinalize).toBeGreaterThanOrEqual(0);
@@ -598,7 +645,6 @@ describe('idea-pipeline definition — task ordering, roster refresh, handoff re
         // terminal edge are unconditional (evidence absence degrades, never blocks)
         expect(DEF.transitions[toPrepare]?.guard?.options?.command).toContain('idea-batch-create.done');
         expect(DEF.transitions[prepareToFinalize]?.guard?.kind).toBe('always');
-        expect(DEF.transitions[toHandoff]?.guard?.kind).toBe('always');
     });
 
     test('ready-prepare writes and validates the run-scoped ready evidence sidecar (0788)', () => {

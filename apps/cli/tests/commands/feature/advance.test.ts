@@ -55,6 +55,20 @@ function createdId(output: CapturedOutput): string {
     return id;
 }
 
+/** Give a new feature a real Goal, Scope and AC, so a denial comes from the lifecycle guard. */
+function authorFeature(id: string): void {
+    const dir = join(cwd, 'docs', 'features');
+    const file = join(dir, readdirSync(dir).find((f) => f.startsWith(`${id}_`)) ?? '');
+    const head = readFileSync(file, 'utf8').split(/^## /m)[0];
+    const body = [
+        '## Goal\n\nSave a preview as PDF.\n',
+        '## Scope\n\n- **In:** PDF\n- **Out:** print\n',
+        '## Acceptance Criteria\n\n```gherkin\nFeature: Export\n\n  Scenario: Export a preview',
+        '    Given a rendered preview\n    When I export it\n    Then a PDF is saved\n```\n',
+    ];
+    writeFileSync(file, `${head}${body.join('\n')}`);
+}
+
 describe('spur feature CLI', () => {
     test('advance walks the forward lifecycle path to a reachable target', async () => {
         const cOut = createCapturedOutput();
@@ -134,12 +148,32 @@ describe('spur feature CLI', () => {
         const cOut = createCapturedOutput();
         await main(['feature', 'create', 'Advance Guarded'], { cwd, output: cOut });
         const id = createdId(cOut);
+        authorFeature(id);
         await main(['feature', 'update', id, 'active'], { cwd, output: createCapturedOutput() });
 
         const output = createCapturedOutput();
         const exitCode = await main(['feature', 'advance', id, '--to', 'verifying'], { cwd, output });
         expect(exitCode).toBe(1);
         expect(output.errors.at(-1)).toContain('Lifecycle transition denied');
+    });
+
+    test('advance refuses a skeleton feature and names its unwritten sections', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'spur-advance-skeleton-'));
+        const folder = ['--folder', join(root, 'features')];
+        try {
+            const cOut = createCapturedOutput();
+            await main(['feature', 'create', 'Advance Skeleton', ...folder], { cwd: root, output: cOut });
+            const id = createdId(cOut);
+            const output = createCapturedOutput();
+            expect(await main(['feature', 'advance', id, '--to', 'verifying', ...folder], { cwd: root, output })).toBe(
+                1,
+            );
+            for (const section of ['Goal', 'Scope', 'Acceptance Criteria']) {
+                expect(output.errors.at(-1)).toContain(`L3 ${section}:`);
+            }
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
     });
 
     test('advance on a deprecated feature exits 1 with the un-deprecate hint (human)', async () => {
@@ -218,6 +252,7 @@ describe('spur feature advance branch coverage (per-verb split)', () => {
         const cOut = createCapturedOutput();
         await main(['feature', 'create', 'Advance Multi Hop'], { cwd, output: cOut });
         const id = createdId(cOut);
+        authorFeature(id);
 
         const output = createCapturedOutput();
         const exitCode = await main(['feature', 'advance', id, '--to', 'verifying'], { cwd, output });

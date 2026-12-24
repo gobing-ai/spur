@@ -156,13 +156,25 @@
             "from": "start",
             "to": "failed",
             "kind": "shell",
-            "command": "head -1 .spur/run/$__runId-idea-precheck-doctor.status 2>/dev/null >&2; exit 0"
+            "command": "head -1 .spur/run/$__runId-idea-precheck-doctor.status >&2 2>/dev/null; exit 0"
         },
         {
             "from": "discovery",
             "to": "cancelled",
             "kind": "shell",
             "command": "test \"$profile\" = auto && test \"$idea_approved\" = true && grep -qx drop .spur/run/$__runId-idea-recommendation.txt"
+        },
+        {
+            "from": "discovery",
+            "to": "discovery",
+            "kind": "shell",
+            "command": "r=$(cat .spur/run/$__runId-idea-input-retry-count 2>/dev/null); test \"$(cat .spur/run/$__runId-idea-input-check.status 2>/dev/null)\" != PASS && test \"0$r\" -lt 3"
+        },
+        {
+            "from": "discovery",
+            "to": "failed",
+            "kind": "shell",
+            "command": "test \"$(cat .spur/run/$__runId-idea-input-check.status 2>/dev/null)\" != PASS"
         },
         {
             "from": "discovery",
@@ -196,7 +208,31 @@
         },
         {
             "from": "feature-create",
+            "to": "feature-create",
+            "kind": "shell",
+            "command": "r=$(cat .spur/run/$__runId-idea-followups-retry-count 2>/dev/null); test \"$(cat .spur/run/$__runId-idea-followups-check.status 2>/dev/null)\" != PASS && test \"0$r\" -lt 3"
+        },
+        {
+            "from": "feature-create",
+            "to": "failed",
+            "kind": "shell",
+            "command": "test \"$(cat .spur/run/$__runId-idea-followups-check.status 2>/dev/null)\" != PASS"
+        },
+        {
+            "from": "feature-create",
             "to": "ac-generate",
+            "kind": "always",
+            "command": null
+        },
+        {
+            "from": "ac-generate",
+            "to": "plan-skip",
+            "kind": "shell",
+            "command": "test \"$skipPlan\" = true && test \"$(cat .spur/run/$__runId-idea-ac-ready.status 2>/dev/null)\" = PASS"
+        },
+        {
+            "from": "plan-skip",
+            "to": "handoff-finalize",
             "kind": "always",
             "command": null
         },
@@ -216,13 +252,13 @@
             "from": "ac-generate",
             "to": "ac-generate",
             "kind": "shell",
-            "command": "ac_status=\"$(cat .spur/run/$__runId-idea-ac-check.status 2>/dev/null)\" retry=\"$(cat .spur/run/$__runId-idea-ac-retry-count 2>/dev/null || echo 0)\"; test \"$ac_status\" != PASS && test \"$retry\" -lt 3"
+            "command": "r=$(cat .spur/run/$__runId-idea-ac-retry-count 2>/dev/null); test \"$(cat .spur/run/$__runId-idea-ac-check.status 2>/dev/null)\" != PASS && test \"0$r\" -lt 3"
         },
         {
             "from": "ac-generate",
             "to": "failed",
             "kind": "shell",
-            "command": "ac_status=\"$(cat .spur/run/$__runId-idea-ac-check.status 2>/dev/null)\" retry=\"$(cat .spur/run/$__runId-idea-ac-retry-count 2>/dev/null || echo 0)\"; test \"$ac_status\" != PASS && test \"$retry\" -ge 3"
+            "command": "r=$(cat .spur/run/$__runId-idea-ac-retry-count 2>/dev/null); test \"$(cat .spur/run/$__runId-idea-ac-check.status 2>/dev/null)\" != PASS && test \"0$r\" -ge 3"
         },
         {
             "from": "system-design",
@@ -295,6 +331,12 @@
             "to": "handoff-finalize",
             "kind": "always",
             "command": null
+        },
+        {
+            "from": "handoff-finalize",
+            "to": "handoff",
+            "kind": "shell",
+            "command": "test \"$skipPlan\" = true"
         },
         {
             "from": "handoff-finalize",

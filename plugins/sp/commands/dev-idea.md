@@ -2,7 +2,7 @@
 description: Plan an idea into features and ready tasks, or deliver it through implementation and verification when automatic delivery is requested
 requires: [cli:spur, local-fs]
 role: planner
-argument-hint: "\"<idea>\" | --from-file <path> [--skip-design] [--agent <inline|auto|name>] [--auto] [--skip-run]"
+argument-hint: "\"<idea>\" | --from-file <path> [--skip-design] [--agent <inline|auto|name>] [--auto] [--skip-plan] [--skip-run]"
 allowed-tools: ["Bash", "Read", "Skill", "AskUserQuestion"]
 ---
 
@@ -20,6 +20,7 @@ contract below maps to that workflow's transitions.
 | `--skip-design` | Omit system-design (and its approval gate) and per-task Design. | off |
 | `--agent` `<inline\|auto\|name>` | Who runs the model-bearing ideation. Omission and `inline` run `idea-pipeline.yaml` on the engine with `executor=host`, so each stage pauses with a work item this session performs; `auto` tier-resolves an executor and a name pins one, both dispatched as child processes. | inline |
 | `--auto` | Accept the pipeline's recommendation at every operator gate (see below). | off |
+| `--skip-plan` | Stop after the features: create each one with Goal, Scope and AC, but no design and no tasks. Implies `--skip-run`. | off |
 | `--skip-run` | Return the planning handoff without dispatching implementation. With `--auto` alone, continue through verified local delivery. | off |
 
 For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag-glossary.md).
@@ -31,6 +32,7 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
   [--skip-design]                # design package off (system-design + task Design)
   [--agent <inline|auto|name>]   # inline is the current session; auto/name are async workers
   [--auto] [--skip-run]          # automatic delivery or planning handoff only
+  [--skip-plan]                  # features only, no tasks for any of them
 ```
 
 An explicit request such as “use dev-idea to plan and deliver this idea automatically”
@@ -62,7 +64,15 @@ Neither ever pauses, under any profile.
 Deferred follow-ups never vanish: feature-create files every `[deferred: follow-up — …]` inventory
 item as its own backlog feature (or links an existing one) and records it in
 `.spur/run/<runId>-idea-followups.json`. Operator-excluded items (`[deferred: excluded — …]`) are
-not filed. Outside automatic delivery, plan each filed follow-up afterwards with `/sp:dev-plan --feature <id>`.
+not filed.
+
+Two recorded checks keep features whole; each re-enters its stage with the problems named (cap 3), then
+fails the run:
+
+- **Input coverage (discovery):** every statement of the ask must be quoted in the report's
+  `## Requirement inventory`, or in `## Input context` when it asks for nothing.
+- **Feature substance (feature-create):** every filed follow-up must resolve and carry a real Goal, Scope
+  and AC (`spur feature check <id> --as active`). A title-only skeleton does not pass.
 
 The rescue decisions and the gate answers are catalog decision points; their rows and switches
 are in [decision points](../skills/spur-dev/references/decision-points.md). With both switches off
@@ -70,7 +80,7 @@ are in [decision points](../skills/spur-dev/references/decision-points.md). With
 idea-eval as a denial rather than creating a feature.
 
 Flag → vars: `--auto` sets `profile=auto`, `idea_approved=true`, `design_approved=true`;
-`--skip-design` sets `design=skip`.
+`--skip-design` sets `design=skip`; `--skip-plan` sets `skipPlan=true` and `handoffMode=manual`.
 
 ## Implementation
 
@@ -105,17 +115,25 @@ Flag → vars: `--auto` sets `profile=auto`, `idea_approved=true`, `design_appro
   The current dispatch hop tags tasks for a running GTD consumer; it does not start execution on a
   rest/offline fleet. Report authorization separately from actual dispatch.
 
+**Plan every feature**
+
+A run plans one primary feature. Unless `--skip-plan` is set, once it reaches `handoff`, plan every other
+feature in its ledger in this session, following
+[planning workflow § Plan every feature](../skills/spur-dev/references/planning-workflow.md#plan-every-feature).
+This applies with and without `--auto` or `--skip-run`, and comes before any delivery. Do not finish by
+telling the operator to run `/sp:dev-plan` per feature. End with the feature table that section defines;
+a feature without tasks makes the result INCOMPLETE.
 
 **Automatic delivery**
 
-For `--auto` without `--skip-run`, set the existing workflow var `handoffMode=manual`
+For `--auto` without `--skip-run` or `--skip-plan`, set the existing workflow var `handoffMode=manual`
 **before starting** the idea engine. This command owns delivery after terminal handoff.
 Follow [daily delivery](../skills/spur-dev/references/daily-delivery.md) in the invoking
 session. Complete its delivery preflight before dispatch, run the planned integrated acceptance
 proof on the landed tree, and reuse only current eligible full-gate evidence. Cancellation, denial,
 or failed planning ends the chain. With `--skip-run`, also set `handoffMode=manual` and stop at the
 handoff.
-Interactive invocations without either flag preserve the existing handoff policy.
+Interactive invocations without these flags preserve the existing handoff policy.
 
 Publish the structured [delivery report](../skills/spur-dev/references/daily-delivery.md#delivery-report)
 alongside the handoff, including planning-only, blocked and cancelled outcomes. Report actual task

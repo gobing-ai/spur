@@ -279,11 +279,17 @@ spur feature update <id> --section Scope --from-file .spur/run/<runId>-idea-scop
 
 **Follow-up ledger (feature-create).** Every inventory item marked `[deferred: follow-up — <title>]`
 (a bare `[deferred: <reason>]` counts as follow-up) is filed in the same stage, with
-`spur feature create --parent` plus Goal/Scope, or linked to an existing feature. It is recorded in
+`spur feature create --parent` plus its own Goal, Scope and Acceptance Criteria, or linked to an existing feature. It is recorded in
 `.spur/run/<runId>-idea-followups.json` (`[{item, disposition: filed|existing, featureId, title}]`,
-`[]` when none). `[deferred: excluded — <reason>]` items are never filed. The stage fails closed on a
-malformed ledger or a featureId that does not resolve, so a follow-up the idea names cannot be lost
-when a later stage fails. Each filed follow-up gets its AC and tasks from `/sp:dev-plan --feature <id>`.
+`[]` when none). `[deferred: excluded — <reason>]` items are never filed. Write each filed feature as completely as the primary one: carry its items' full text and evidence,
+bound its scope, and give every item an observable scenario. The stage's `idea.check` then requires
+that the ledger is complete, that each featureId resolves, and that each `filed` feature passes
+`spur feature check <id> --as active`, so neither a lost follow-up nor a title-only skeleton leaves it.
+
+**Follow-up retry.** When `.spur/run/<runId>-idea-followups-check.md` exists, the previous attempt left the
+problems it lists. Keep the ids in `.spur/run/<runId>-idea-followups-prev.json`, repair those features
+through the CLI, create only the missing ones, and write the full ledger again. Never file an item
+twice. The third failed attempt ends the run.
 
 At handoff, `finalizeIdeaHandoff` re-checks ledger completeness against the run-scoped eval report
 (`.spur/run/<runId>-idea-eval-report.md`, re-resolving every ledger featureId through
@@ -362,6 +368,26 @@ Finally write `.spur/run/<runId>-idea-ready.json` with exactly this shape:
 
 A task you cannot fully prepare gets status `failed` or `skipped` — never fabricate evidence;
 the handoff degrades to refineall.
+
+### Plan every feature
+
+The `dev-idea` controller owns this step. One pipeline run decomposes one feature. After the primary
+run reaches `handoff`, and unless `--skip-plan` is set, the invoking session plans the rest:
+
+1. Read the ledger and take its distinct feature IDs. Skip a feature that already has tasks
+   (`spur task list --feature <id> --json`).
+2. For each remaining feature, in ledger order, run
+   `/sp:dev-plan "<items>" --feature <id> --auto --agent inline` with `handoffMode=manual` on its engine
+   run, where `<items>` is the full text of its inventory items from the eval report, never a summary. Pass
+   `--skip-design` along when it was given. Under an interactive `dev-idea`, keep `--auto` here: the
+   operator already accepted the split.
+3. A failed plan does not stop the others. Retry it once, then record the reason.
+4. List new follow-ups that a nested plan filed, with their plan commands. Do not plan them recursively.
+5. End with one row per feature: ID, title, task WBS IDs, and status. Read the task counts from the CLI.
+   Any feature without tasks makes the result INCOMPLETE; give the reason and its plan command.
+
+With `--skip-plan` (`skipPlan=true`) the run stops after the AC check with an empty task batch. The
+handoff report lists the plan command for every feature.
 
 ## Step 6: Refine before execute (the spec-completion gate)
 

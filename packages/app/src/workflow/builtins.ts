@@ -37,6 +37,7 @@ import { HitlConfirmActionRunner } from './actions/hitl-confirm';
 import { HitlInputActionRunner } from './actions/hitl-input';
 import { HitlSelectActionRunner } from './actions/hitl-select';
 import { type HostAllowlist, HttpRequestActionRunner, type HttpRequester } from './actions/http-request';
+import { IdeaCheckActionRunner } from './actions/idea-check';
 import { ImprovementCampaignActionRunner } from './actions/improvement-campaign';
 import { ImprovementReviewActionRunner } from './actions/improvement-review';
 import { JobAwaitActionRunner } from './actions/job-await';
@@ -155,6 +156,10 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
                 ...(options.processExecutor !== undefined ? { processExecutor: options.processExecutor } : {}),
             },
         ),
+        'builtin',
+    );
+    host.registerAction(
+        new IdeaCheckActionRunner(options.processExecutor ?? new NodeProcessExecutor(), fileSystem),
         'builtin',
     );
     if (options.evolution !== undefined) {

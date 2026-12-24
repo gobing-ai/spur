@@ -37,6 +37,17 @@ export interface InventoryDisposition {
     text: string;
 }
 
+/** Body of one report section: the lines after its heading up to the next heading, or null when absent. */
+function reportSection(report: string, title: string): string | null {
+    const lines = report.split('\n');
+    const start = lines.findIndex(
+        (line) => /^#{1,6}/.test(line) && line.replace(/^#+/, '').trim().toLowerCase() === title.toLowerCase(),
+    );
+    if (start === -1) return null;
+    const length = lines.slice(start + 1).findIndex((line) => /^#{1,6}\s/.test(line));
+    return lines.slice(start + 1, length === -1 ? undefined : start + 1 + length).join('\n');
+}
+
 /**
  * Inventory ids from the report's `## Requirement inventory` section, split into
  * covered-owing (no `[deferred:` marker) and exempt (deferred) ids. An `[unclear:`
@@ -52,16 +63,15 @@ function parseInventory(report: string): {
     dispositions: Map<string, InventoryDisposition>;
     hasSection: boolean;
 } {
-    const lines = report.split('\n');
-    const start = lines.findIndex((line) => /^#{1,6}\s*Requirement inventory\s*$/i.test(line));
-    if (start === -1) {
+    const section = reportSection(report, 'Requirement inventory');
+    if (section === null) {
         return { owing: new Set(), deferred: new Set(), dispositions: new Map(), hasSection: false };
     }
+    const lines = section.split('\n');
     const owing = new Set<string>();
     const deferred = new Set<string>();
     const dispositions = new Map<string, InventoryDisposition>();
-    for (let i = start + 1; i < lines.length; i++) {
-        if (/^#{1,6}\s/.test(lines[i] ?? '')) break;
+    for (let i = 0; i < lines.length; i++) {
         const match = INVENTORY_ITEM_RE.exec(lines[i] ?? '');
         if (match === null) continue;
         const id = `I${match[1]}`;
@@ -72,7 +82,7 @@ function parseInventory(report: string): {
         const body = [match[2] ?? ''];
         for (let j = i + 1; j < lines.length; j++) {
             const next = lines[j] ?? '';
-            if (/^#{1,6}\s/.test(next) || INVENTORY_ITEM_RE.test(next)) break;
+            if (INVENTORY_ITEM_RE.test(next)) break;
             body.push(next);
         }
         const text = body.join('\n');
@@ -139,6 +149,62 @@ export function checkInventoryCoverage(reportText: string, acText: string): Chec
         section: 'Requirements',
         message: `Requirement ${id} is not covered by any AC scenario and is not [deferred:]`,
     }));
+}
+
+/** Lowercased words; CJK text has no spaces, so each of its characters counts as one word. */
+function words(text: string): string[] {
+    return (
+        text
+            .toLowerCase()
+            .match(
+                /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]|(?:(?![\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])[\p{L}\p{N}])+/gu,
+            ) ?? []
+    );
+}
+
+/** Statements of the operator's input: sentences and list lines, with a fenced block kept whole. */
+function inputStatements(input: string): Array<{ text: string; fenced: boolean }> {
+    return input.split(/^(```[\s\S]*?^```[^\n]*$)/m).flatMap((part) =>
+        part.startsWith('```')
+            ? [{ text: part, fenced: true }]
+            : part
+                  .split(/\n|(?<=[.!?;])\s+|(?<=[。！？；])/)
+                  .map((text) => ({ text: text.trim(), fenced: false }))
+                  .filter((statement) => statement.text !== ''),
+    );
+}
+
+/**
+ * Statements of the operator's input that the idea-evaluation report lost. Every statement must be
+ * quoted in `## Requirement inventory`, or in `## Input context` when it asks for nothing. This is
+ * the only point where the model-authored inventory meets the text it came from: each later gate
+ * trusts the inventory, so an ask missing here would never be noticed again.
+ *
+ * ponytail: overlap heuristic — half of a statement's words must sit in a three-word run the report
+ * repeats, and one run is enough for a fenced block. It proves the text was carried over, not that
+ * its requirement was understood; the idea-eval review owns that judgement.
+ */
+export function findUncoveredInput(inputText: string, reportText: string): string[] {
+    const quoted = new Set<string>();
+    for (const title of ['Requirement inventory', 'Input context']) {
+        const section = words(reportSection(reportText, title) ?? '');
+        for (const run of [2, 3])
+            for (let i = 0; i + run <= section.length; i++) quoted.add(section.slice(i, i + run).join(' '));
+    }
+    return inputStatements(inputText)
+        .filter(({ text, fenced }) => {
+            const statement = words(text);
+            // A two-word ask ("Add tests.") must appear whole; one word is a list number or "Thanks.".
+            const run = Math.min(3, statement.length);
+            if (run < 2) return false;
+            const covered = new Set<number>();
+            for (let i = 0; i + run <= statement.length; i++) {
+                if (quoted.has(statement.slice(i, i + run).join(' ')))
+                    for (let at = i; at < i + run; at++) covered.add(at);
+            }
+            return fenced ? covered.size === 0 : covered.size * 2 < statement.length;
+        })
+        .map(({ text }) => text);
 }
 
 /** One row of `<runId>-idea-followups.json`, shaped by the feature-create shell gate (idea-pipeline.yaml). */

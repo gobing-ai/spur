@@ -34,12 +34,16 @@ before any processing); the `## Requirement inventory` items trace back to it.
 
 ## Requirement inventory
 <mandatory — the coverage gate (`feature check --inventory`) parses this section, so keep the exact `- I<n> — ` item form>
-- I1 — <requirement stated as an ask, quoting or paraphrasing the source line from the run's idea-input artifact> (source: "<quoted fragment from the operator's idea>")
+- I1 — <requirement stated as an ask, not shortened> (source: "<the operator's statement, copied verbatim and in full from the run's idea-input artifact>")
 - I2 — <next requirement>
 - I<n> — <optional: something the operator ruled out> [deferred: excluded — <reason>]
 - I<n> — <optional: work the idea calls for that belongs in its own feature> [deferred: follow-up — <feature title>]
 - I<n> — <optional: a gap discovery found outside the ask> (source: discovery — <path:line evidence>) [deferred: follow-up — <feature title>]
 - I<n> — <optional: an ambiguous ask> [unclear: <why it is ambiguous>] — an unclear marker does not exempt the item; it still needs coverage or an explicit deferral
+
+## Input context
+<statements of the ask that request nothing (background, thanks, examples), each quoted verbatim with why it asks for nothing; "None" when there are none>
+- "<quoted statement>" — <why it asks for nothing>
 
 ## Scores
 
@@ -95,6 +99,20 @@ the ask (a gap found while verifying premises, a stale doc, an unproven claim) a
 too, sourced `(source: discovery — <path:line>)`. Give each one a disposition; never leave a finding
 only in prose.
 
+## Input coverage
+
+Later stages read the inventory, not the ask, so text missing here is lost for good. The discovery
+state's `idea.check` compares the two: each sentence, list line and fenced block of the idea-input
+artifact must appear, copied word for word, under `## Requirement inventory` or `## Input context`.
+Several items may split one statement, and one item may quote several. Never merge or summarize
+statements to shorten the list. A fenced block may be quoted in part.
+
+**Input coverage retry.** When `.spur/run/<run-id>-idea-input-check.md` exists, the previous report lost
+the statements it lists, and the run re-entered discovery. Start from
+`.spur/run/<run-id>-idea-eval-report-prev.md`, keep its items and their numbers, and add each listed
+statement as a new item, to an existing item's source, or under `## Input context` with the reason. Do
+not file a real request as context. The third failed attempt ends the run.
+
 ## Pipeline contract
 
 | Item | Value |
@@ -102,6 +120,7 @@ only in prose.
 | Filled instance path | `.spur/run/<run-id>-idea-eval-report.md` |
 | Template home | this file |
 | Requirement inventory | mandatory `## Requirement inventory` section (0887 R3); consumed by the `feature check --inventory` coverage gate (R4) |
+| Input coverage | every statement of the ask quoted in the inventory or `## Input context`; checked by `idea.check` on leaving discovery |
 | HITL state | `idea-eval` in `idea-pipeline.yaml` |
 | Approve | continue → `feature-create` |
 | Reject / cancel | → `cancelled` (no feature) |

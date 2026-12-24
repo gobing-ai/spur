@@ -32,6 +32,85 @@ function seedFeaturesDir(files: Record<string, string>): {
     };
 }
 
+// Ways the substance check can go wrong: a skeleton passes because its headings exist; bare In:/Out:
+// labels count as scope; the template scenario counts as AC; a written feature is refused; closed
+// features written before the check start failing.
+describe('feature substance before planning', () => {
+    const TEMPLATE_AC = [
+        'Scenario: Sample',
+        '  Given a precondition',
+        '  When an action',
+        '  Then an expected outcome',
+    ];
+    const REAL_AC = [
+        'Scenario: Export a preview',
+        '  Given a rendered preview',
+        '  When I export it',
+        '  Then a PDF is saved',
+    ];
+
+    async function check(body: { goal: string; scope: string; ac: string[]; status?: string; asStatus?: string }) {
+        const seeded = seedFile(
+            [
+                '---',
+                'schema_version: 1',
+                'id: "A"',
+                'name: "Export"',
+                `status: ${body.status ?? 'backlog'}`,
+                'priority: P1',
+                'created_at: 2026-06-14T00:00:00.000Z',
+                'updated_at: 2026-06-14T00:00:00.000Z',
+                '---',
+                '',
+                '# A: Export',
+                '',
+                '## Goal',
+                '',
+                body.goal,
+                '',
+                '## Scope',
+                '',
+                body.scope,
+                '',
+                '## Acceptance Criteria',
+                '',
+                '```gherkin',
+                'Feature: Export',
+                ...body.ac,
+                '```',
+                '',
+            ].join('\n'),
+        );
+        try {
+            const options = body.asStatus === undefined ? undefined : { asStatus: body.asStatus };
+            const result = await new FeatureCheckService(seeded.fs).check(seeded.path, 'A', options);
+            const codes = ['L3.required-section-placeholder', 'L3.ac-empty'];
+            return result.findings.filter((f) => codes.includes(f.code)).map((f) => f.section);
+        } finally {
+            seeded.cleanup();
+        }
+    }
+    const SKELETON = { goal: '', scope: '- **In:**\n- **Out:**', ac: TEMPLATE_AC };
+    const SOLID = { goal: 'Save a preview as PDF.', scope: '- **In:** PDF\n- **Out:** print', ac: REAL_AC };
+
+    test('a skeleton may not become active: each unwritten section is named', async () => {
+        expect(await check({ ...SKELETON, asStatus: 'active' })).toEqual(['Goal', 'Scope', 'Acceptance Criteria']);
+    });
+
+    test('a written feature may become active', async () => {
+        expect(await check({ ...SOLID, asStatus: 'active' })).toEqual([]);
+    });
+
+    test('scope written under bare labels counts as written', async () => {
+        expect(await check({ ...SOLID, scope: '- In:\n  - PDF\n- Out:\n  - print', asStatus: 'active' })).toEqual([]);
+    });
+
+    test('a feature already done is not reopened, but moving one to done is checked', async () => {
+        expect(await check({ ...SKELETON, status: 'done' })).toEqual([]);
+        expect(await check({ ...SKELETON, status: 'verifying', asStatus: 'done' })).not.toEqual([]);
+    });
+});
+
 describe('FeatureCheckService', () => {
     // ── L1: Schema validation ────────────────────────────────────────────
 

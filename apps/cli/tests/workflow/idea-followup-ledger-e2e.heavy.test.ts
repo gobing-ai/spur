@@ -14,6 +14,9 @@ import { createTempProject, runCli, runMain } from '../helpers';
  * feature-create step files I3/I5 with real `spur feature create` calls and writes the follow-up
  * ledger (shape per checkFollowupLedger, packages/app/src/workflow/idea-handoff.ts). The negative
  * leg removes the I5 row and proves `spur feature handoff` fails closed naming I5 with no report.
+ * The first discovery answer drops half of the ask and the first feature-create answer files a bare
+ * skeleton; both must re-enter their stage naming the gap. A second run proves `skipPlan=true` ends
+ * at handoff with solid features and no tasks.
  * The observed outcome lands in .spur/run/idea-followup-ledger-e2e-receipt.json; publish a
  * successful preview to docs/reports deliberately, outside a feature verification run.
  */
@@ -27,7 +30,7 @@ const REPO_ROOT = join(import.meta.dir, '..', '..', '..', '..');
 const IDEA_PIPELINE = join(REPO_ROOT, 'config', 'workflows', 'idea-pipeline.yaml');
 const RECEIPT_PATH = join(REPO_ROOT, '.spur', 'run', 'idea-followup-ledger-e2e-receipt.json');
 
-const IDEA = 'Add a preview command with export and cache handling';
+const IDEA = 'Render a preview of the selected file with a cache. Export the rendered preview to PDF.';
 const EXCLUDED_I4 = 'operator ruled out';
 const MAIN_GOAL = 'Polish the preview command so the operator can render files quickly.\n';
 const MAIN_SCOPE = '- In: preview rendering and caching.\n- Out: export formats.\n';
@@ -35,6 +38,7 @@ const MAIN_SCOPE = '- In: preview rendering and caching.\n- Out: export formats.
 interface WorkItemView {
     state: string;
     expectFiles: string[];
+    inputs: unknown;
 }
 
 interface RunView {
@@ -57,6 +61,9 @@ interface E2eReceipt {
     ledger: LedgerRow[];
     followupsFiled: string[];
     excluded: string[];
+    /** What the two loss checks reported on the deliberately bad first attempts. */
+    inputGap: string;
+    skeletonGap: string;
     negativeLeg: { exitCode: number | null; message: string };
 }
 
@@ -74,7 +81,9 @@ function asRun(json: unknown): RunView {
     return {
         status: String(run.status),
         ...(typeof run.finalState === 'string' ? { finalState: run.finalState } : {}),
-        ...(pause && item !== undefined ? { pause: { workItem: { state: String(item.state), expectFiles } } } : {}),
+        ...(pause && item !== undefined
+            ? { pause: { workItem: { state: String(item.state), expectFiles, inputs: item.inputs } } }
+            : {}),
     };
 }
 
@@ -125,9 +134,9 @@ function evalReport(runId: string): string {
         '',
         '## Requirement inventory',
         '',
-        '- **I1** — The operator can render a preview of the selected file',
+        '- **I1** — The operator can render a preview (source: "Render a preview of the selected file with a cache.")',
         '- **I2** — Preview output is cached so repeated opens are fast',
-        '- **I3** — Export the rendered preview to PDF [deferred: follow-up — Preview export]',
+        '- **I3** — Export the rendered preview to PDF. [deferred: follow-up — Preview export]',
         `- **I4** — Reintroduce the legacy --raw flag [deferred: excluded — ${EXCLUDED_I4}]`,
         '- **I5** — (source: discovery — src/preview.ts:12) [deferred: follow-up — Preview cache invalidation]',
         '',
@@ -151,6 +160,19 @@ const AC_CONTENT = [
     '```',
     '',
 ].join('\n');
+
+const followupAc = (title: string): string =>
+    [
+        '```gherkin',
+        `Feature: ${title}`,
+        '',
+        `  Scenario: ${title} works for the operator`,
+        '    Given a rendered preview',
+        `    When the operator uses ${title}`,
+        '    Then the preview directory shows the result',
+        '```',
+        '',
+    ].join('\n');
 
 const TASK_BATCH = [
     [
@@ -193,6 +215,28 @@ async function writeWorkItemReceipt(dir: string, runId: string, state: string, f
     return relative;
 }
 
+/** Start a host-executor idea run; `resume` answers one work item and returns the next pause. */
+async function startIdeaRun(dir: string, runId: string, vars: Record<string, string> = {}) {
+    await mkdir(join(dir, '.spur'), { recursive: true });
+    await writeFile(join(dir, '.spur', 'config.yaml'), 'workflow:\n  decideDecisionMaker: false\n');
+    const all = { executor: 'host', profile: 'auto', design: 'skip', idea_approved: 'true', idea: IDEA, ...vars };
+    const run = await runCli(
+        ['workflow', 'run', IDEA_PIPELINE, '--run-id', runId, '--vars', JSON.stringify(all), '--json'],
+        dir,
+    );
+    // Assert the pause names the state and write the stage files AFTER the pause appears (stage
+    // onEnter shells delete stale artifacts), then receipt + continue.
+    const resume = async (view: RunView, state: string, writeFiles: () => Promise<void>): Promise<RunView> => {
+        const item = view.pause?.workItem;
+        expect(item?.state, `expected a work-item pause at ${state}`).toBe(state);
+        await writeFiles();
+        const receipt = await writeWorkItemReceipt(dir, runId, state, item?.expectFiles ?? []);
+        const next = await runCli(['workflow', 'continue', runId, '--yes', '--answer-text', receipt, '--json'], dir);
+        return asRun(next.json);
+    };
+    return { started: asRun(run.json), resume };
+}
+
 test('I15 1435: an idea run files follow-ups and discovery findings and leaves a receipt', async () => {
     expect(RECEIPT_PATH).toStartWith(join(REPO_ROOT, '.spur', 'run'));
     const dir = await createTempProject();
@@ -206,53 +250,34 @@ test('I15 1435: an idea run files follow-ups and discovery findings and leaves a
         ledger: [],
         followupsFiled: [],
         excluded: [],
+        inputGap: '',
+        skeletonGap: '',
         negativeLeg: { exitCode: null, message: '' },
     };
     try {
-        await mkdir(join(dir, '.spur'), { recursive: true });
-        await writeFile(join(dir, '.spur', 'config.yaml'), 'workflow:\n  decideDecisionMaker: false\n');
-        // Answer one host work item: assert the pause names the state, write the stage files AFTER
-        // the pause appears (stage onEnter shells delete stale artifacts), then receipt + continue.
-        const resume = async (view: RunView, state: string, writeFiles: () => Promise<void>): Promise<RunView> => {
-            const item = view.pause?.workItem;
-            expect(item?.state, `expected a work-item pause at ${state}`).toBe(state);
-            await writeFiles();
-            const receipt = await writeWorkItemReceipt(dir, runId, state, item?.expectFiles ?? []);
-            const next = await runCli(
-                ['workflow', 'continue', runId, '--yes', '--answer-text', receipt, '--json'],
-                dir,
-            );
-            return asRun(next.json);
-        };
-
-        const started = asRun(
-            (
-                await runCli(
-                    [
-                        'workflow',
-                        'run',
-                        IDEA_PIPELINE,
-                        '--run-id',
-                        runId,
-                        '--vars',
-                        JSON.stringify({
-                            executor: 'host',
-                            profile: 'auto',
-                            design: 'skip',
-                            idea_approved: 'true',
-                            idea: IDEA,
-                        }),
-                        '--json',
-                    ],
-                    dir,
-                )
-            ).json,
-        );
+        const { started, resume } = await startIdeaRun(dir, runId);
         expect(started).toMatchObject({ status: 'paused', finalState: 'discovery' });
         observed.runId = runId;
 
+        // discovery, first attempt — the report loses the export sentence, so the run may not leave.
+        const reportPath = join(runDir, `${runId}-idea-eval-report.md`);
+        const lossy = evalReport(runId)
+            .split('\n')
+            .filter((line) => !line.includes('Export the rendered preview'))
+            .join('\n');
+        const rediscoverView = await resume(started, 'discovery', async () => {
+            await writeFile(reportPath, lossy);
+            await writeFile(join(runDir, `${runId}-idea-needs-design.json`), '{"needs_design": false}\n');
+        });
+        expect(rediscoverView).toMatchObject({ status: 'paused', finalState: 'discovery' });
+        observed.inputGap = await readFile(join(runDir, `${runId}-idea-input-check.md`), 'utf8');
+        expect(observed.inputGap).toBe('- not in the report: Export the rendered preview to PDF.\n');
+        // Dispatch deleted the report; the retry starts from the copy.
+        expect(await readFile(join(runDir, `${runId}-idea-eval-report-prev.md`), 'utf8')).toBe(lossy);
+        expect(JSON.stringify(rediscoverView.pause?.workItem?.inputs)).toContain('idea-input-check.md');
+
         // discovery — the scripted eval report (I1–I5 per R2) plus the needs-design signal.
-        const featureCreateView = await resume(started, 'discovery', async () => {
+        const featureCreateView = await resume(rediscoverView, 'discovery', async () => {
             await writeFile(join(runDir, `${runId}-idea-eval-report.md`), evalReport(runId));
             await writeFile(join(runDir, `${runId}-idea-needs-design.json`), '{"needs_design": false}\n');
         });
@@ -275,7 +300,7 @@ test('I15 1435: an idea run files follow-ups and discovery findings and leaves a
                 scope: '- In: cache key derivation.\n',
             },
         ];
-        const acView = await resume(featureCreateView, 'feature-create', async () => {
+        const refileView = await resume(featureCreateView, 'feature-create', async () => {
             const goal = join(runDir, `${runId}-idea-goal.md`);
             const scope = join(runDir, `${runId}-idea-scope.md`);
             const followupGoal = join(dir, 'followup-goal.md');
@@ -297,6 +322,24 @@ test('I15 1435: an idea run files follow-ups and discovery findings and leaves a
             observed.ledger = ledger;
             await writeFile(join(runDir, `${runId}-idea-feature-id.txt`), `${mainId}\n`);
             await writeFile(join(runDir, `${runId}-idea-followups.json`), `${JSON.stringify(ledger, null, 2)}\n`);
+        });
+        // Both follow-ups still hold the template AC: re-enter, name them, keep their ids.
+        expect(refileView).toMatchObject({ status: 'paused', finalState: 'feature-create' });
+        observed.skeletonGap = await readFile(join(runDir, `${runId}-idea-followups-check.md`), 'utf8');
+        for (const row of observed.ledger)
+            expect(observed.skeletonGap).toContain(`${row.featureId}: Acceptance Criteria`);
+        const prev = await readFile(join(runDir, `${runId}-idea-followups-prev.json`), 'utf8');
+        expect(asLedgerRows(JSON.parse(prev))).toEqual(observed.ledger);
+        const acView = await resume(refileView, 'feature-create', async () => {
+            const ac = join(dir, 'followup-ac.md');
+            for (const row of observed.ledger) {
+                await writeFile(ac, followupAc(row.title));
+                await updateSection(dir, row.featureId, 'Acceptance Criteria', ac);
+            }
+            await writeFile(join(runDir, `${runId}-idea-goal.md`), MAIN_GOAL);
+            await writeFile(join(runDir, `${runId}-idea-scope.md`), MAIN_SCOPE);
+            await writeFile(join(runDir, `${runId}-idea-feature-id.txt`), `${mainId}\n`);
+            await writeFile(join(runDir, `${runId}-idea-followups.json`), prev);
         });
         const followupIds = observed.ledger.map((row) => row.featureId);
         expect(acView).toMatchObject({ status: 'paused', finalState: 'ac-generate' });
@@ -385,6 +428,46 @@ test('I15 1435: an idea run files follow-ups and discovery findings and leaves a
         observed.generatedAt = new Date().toISOString();
         await mkdir(join(REPO_ROOT, '.spur', 'run'), { recursive: true });
         await writeFile(RECEIPT_PATH, `${JSON.stringify(observed, null, 4)}\n`);
+        await rm(dir, { recursive: true, force: true });
+    }
+});
+
+test('skipPlan ends at handoff with a solid feature, an empty batch and its plan command', async () => {
+    const dir = await createTempProject();
+    const runId = 'idea-skip-plan-e2e';
+    const runDir = join(dir, '.spur', 'run');
+    try {
+        const { started, resume } = await startIdeaRun(dir, runId, { skipPlan: 'true', handoffMode: 'manual' });
+        const createView = await resume(started, 'discovery', async () => {
+            const report = `## Recommendation\n\nproceed\n\n## Requirement inventory\n\n- I1 — Preview and export (source: "${IDEA}")\n`;
+            await writeFile(join(runDir, `${runId}-idea-eval-report.md`), report);
+            await writeFile(join(runDir, `${runId}-idea-needs-design.json`), '{"needs_design": true}\n');
+        });
+        let id = '';
+        const acView = await resume(createView, 'feature-create', async () => {
+            id = await createFeature(dir, 'Preview command polish');
+            await writeFile(join(runDir, `${runId}-idea-goal.md`), MAIN_GOAL);
+            await writeFile(join(runDir, `${runId}-idea-scope.md`), MAIN_SCOPE);
+            await writeFile(join(runDir, `${runId}-idea-feature-id.txt`), `${id}\n`);
+            await writeFile(join(runDir, `${runId}-idea-followups.json`), '[]\n');
+        });
+        // An AC that covers no inventory item re-enters its stage through the retry guard.
+        const acRetryView = await resume(acView, 'ac-generate', async () => {
+            await writeFile(join(runDir, `${runId}-idea-ac-content.md`), AC_CONTENT.replace('# covers: I1, I2', '#'));
+        });
+        expect(acRetryView).toMatchObject({ status: 'paused', finalState: 'ac-generate' });
+        const finalView = await resume(acRetryView, 'ac-generate', async () => {
+            await writeFile(join(runDir, `${runId}-idea-ac-content.md`), AC_CONTENT.replace('I1, I2', 'I1'));
+        });
+        expect(finalView).toMatchObject({ status: 'done', finalState: 'handoff' });
+        const tasks = await runCli(['task', 'list', '--feature', id, '--json'], dir);
+        expect(tasks.json).toEqual([]);
+        const check = await runCli(['feature', 'check', id, '--as', 'active', '--json'], dir);
+        expect(check.code, check.stdout).toBe(0);
+        const report = await readFile(join(runDir, `${runId}-idea-handoff.md`), 'utf8');
+        expect(report).toContain('planning was skipped');
+        expect(sectionOf(report, '## Next command')).toContain(`/sp:dev-plan --feature ${id} --auto --agent inline`);
+    } finally {
         await rm(dir, { recursive: true, force: true });
     }
 });

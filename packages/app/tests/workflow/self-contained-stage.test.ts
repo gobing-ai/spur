@@ -275,7 +275,7 @@ describe('shipped workflows are self-contained (1241)', () => {
         delete agentRunOptions(def, 'discovery').expectFiles;
         const v = collectSelfContainedStageViolations(def);
         expect(v.length).toBe(1);
-        expect(v[0]).toContain('discovery/agent.run[0]');
+        expect(v[0]).toContain('discovery/agent.run[1]');
         expect(v[0]).toContain(`.spur/run/${VAR}-idea-needs-design.json`);
     });
 

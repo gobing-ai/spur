@@ -34,6 +34,7 @@ import {
     type CheckFindings,
     FINDING_CODES,
     type FindingCode,
+    isPlaceholderBody,
     type MatrixEntry,
     PlanningCheckService,
     type SectionMatrix,
@@ -70,6 +71,9 @@ export interface CheckFeatureResult {
     /** Structural repairs applied by `--fix` (empty when `--fix` was not given or nothing was repairable). */
     repairs?: StructuralRepair[];
 }
+
+/** The sample steps the default feature template ships in every new feature. */
+const TEMPLATE_SCENARIO_RE = /^\s*(?:Given a precondition|When an action|Then an expected outcome)\s*$/im;
 
 /** Default feature section matrix — matches the canonical section vocabulary. */
 export const DEFAULT_FEATURE_MATRIX: FeatureSectionMatrix = {
@@ -350,6 +354,16 @@ export class FeatureCheckService extends PlanningCheckService {
         // ── L3: Format rules — BDD AC validation + structural rules ──
         this.runL3(doc, findings, fm);
 
+        // ── L3: Substance — a required section must say something ──
+        // Presence alone let a freshly created template pass as an authored feature. An idea run
+        // (`--inventory`) checks all three sections whatever the status, because it has just
+        // authored them. A feature already on disk as `done` is an archive read, not a transition.
+        if (typeof options?.inventory === 'string') {
+            this.checkSubstance(doc, findings, fm, ['Goal', 'Scope', 'Acceptance Criteria']);
+        } else if (options?.asStatus !== undefined || status !== 'done') {
+            this.checkSubstance(doc, findings, fm, entry?.required ?? []);
+        }
+
         // ── L3: One-active-goal + children-limit (corpus-derived) ──
         if (options?.featuresDir) {
             await this.checkOneActiveGoal(fm, featureId, options.featuresDir, findings, options.asStatus);
@@ -393,6 +407,43 @@ export class FeatureCheckService extends PlanningCheckService {
             ...this.summarizeWithStatus(effectiveStatus, findings, strict, options?.severityOverrides),
             repairs,
         };
+    }
+
+    /** Error per named section that still holds only its template: empty, bare labels or the sample scenario. */
+    private checkSubstance(
+        doc: MarkdownDocument,
+        findings: CheckFeatureFindings[],
+        fm: Record<string, unknown>,
+        sections: readonly string[],
+    ): void {
+        const report = (section: string, code: FindingCode, message: string) =>
+            findings.push({ layer: 'L3', code, severity: 'error', section, message });
+        for (const section of ['Goal', 'Scope']) {
+            const body = doc.getSection(section);
+            // `- In:` with nothing after it, bold or not, and with no nested content, is only a label.
+            const authored = body?.replace(
+                /^\s*(?:[-*]\s+)?\**(?:in|out)(?:[ -]of)?(?:[ -]scope)?\**\s*:?\**\s*$/gim,
+                '',
+            );
+            if (sections.includes(section) && authored !== undefined && isPlaceholderBody(authored)) {
+                report(
+                    section,
+                    FINDING_CODES.L3_REQUIRED_SECTION_PLACEHOLDER,
+                    `${section} is placeholder-only — state it before the feature is planned`,
+                );
+            }
+        }
+        const tags = Array.isArray(fm.tags) ? (fm.tags as unknown[]) : [];
+        const ac = doc.getSection('Acceptance Criteria');
+        if (!sections.includes('Acceptance Criteria') || ac === null || tags.includes(WAYFINDER_MAP_TAG)) return;
+        const acBody = stripAcFence(ac);
+        if (isPlaceholderBody(acBody) || TEMPLATE_SCENARIO_RE.test(acBody)) {
+            report(
+                'Acceptance Criteria',
+                FINDING_CODES.L3_AC_EMPTY,
+                'Acceptance Criteria is empty or still holds the template scenario — write real scenarios',
+            );
+        }
     }
 
     // ── L3: Format rules ──

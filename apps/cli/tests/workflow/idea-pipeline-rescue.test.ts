@@ -39,11 +39,11 @@ const discoveryOnEnter = def.states.find((s) => s.id === 'discovery')?.onEnter ?
 const shellCommands = discoveryOnEnter
     .filter((a) => a.kind === 'shell')
     .map((a) => String(a.options?.command ?? '').trim());
-// [0] awk recommendation derivation (0769), [1] recommendation projection (1250 R3),
-// [2] needs-design projection (1250 R3). The rescue itself is the `decide` action between them.
-const REC_PROJECTION = shellCommands[1];
-if (shellCommands.length !== 3 || REC_PROJECTION === undefined) {
-    throw new Error('expected 3 discovery onEnter shell actions (derivation + two projections)');
+// [0] retry copy of the last report, [1] awk recommendation derivation (0769), [2] recommendation
+// projection (1250 R3), [3] needs-design projection (1250 R3). The rescue itself is the `decide` action between them.
+const REC_PROJECTION = shellCommands[2];
+if (shellCommands.length !== 4 || REC_PROJECTION === undefined) {
+    throw new Error('expected 4 discovery onEnter shell actions (retry copy + derivation + two projections)');
 }
 
 /** 1250 R3: the catalog decides that replaced the two `spur decision run` rescue shells. */

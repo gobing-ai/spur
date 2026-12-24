@@ -152,6 +152,20 @@ export interface CheckResultBase {
     notes: string[];
 }
 
+/**
+ * A section body is a placeholder when, after stripping HTML guidance comments
+ * (`<!-- … -->`) and blockquote `> TBD`-style markers, nothing substantive
+ * remains. Shared by the task and feature checks for sections required at the
+ * effective status.
+ */
+export function isPlaceholderBody(body: string): boolean {
+    const stripped = body
+        .replace(/<!--[\s\S]*?-->/g, '')
+        .replace(/^\s*>\s*TBD\s*$/gim, '')
+        .trim();
+    return stripped.length === 0;
+}
+
 /** Doc kind passed to {@link MarkdownDocument.parse}. */
 export type DocKind = 'task' | 'feature';
 

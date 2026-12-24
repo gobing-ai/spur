@@ -75,7 +75,7 @@ function categorizeAction(kind: string): ActionCategory {
     if (kind === 'agent.run') return 'agent';
     if (kind === 'shell') return 'shell';
     if (kind.startsWith('hitl.')) return 'hitl';
-    if (kind === 'command.gate' || kind === 'doctor.probe') return 'gate';
+    if (kind === 'command.gate' || kind === 'doctor.probe' || kind === 'idea.check') return 'gate';
     if (kind === 'note' || kind === 'proof.fingerprint' || kind === 'file.read.into-var' || kind === 'run.artifact')
         return 'system';
     return 'other';

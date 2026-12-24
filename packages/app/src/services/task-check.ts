@@ -14,6 +14,7 @@ import { isFeatureFile } from './feature-check';
 import {
     type CheckFindings,
     FINDING_CODES,
+    isPlaceholderBody,
     type MatrixEntry,
     PlanningCheckService,
     type SectionMatrix,
@@ -49,20 +50,6 @@ interface TaskSnapshot {
     wbs: string;
     status: string;
     dependencies: string[];
-}
-
-/**
- * A section body is a placeholder when, after stripping HTML guidance comments
- * (`<!-- … -->`) and blockquote `> TBD`-style markers, nothing substantive
- * remains. Used to skip format rules for sections not yet authored (e.g. an
- * empty Solution at todo/wip before implementation).
- */
-function isPlaceholderBody(body: string): boolean {
-    const stripped = body
-        .replace(/<!--[\s\S]*?-->/g, '')
-        .replace(/^\s*>\s*TBD\s*$/gim, '')
-        .trim();
-    return stripped.length === 0;
 }
 
 // ─── TaskCheckService ───────────────────────────────────────────────────

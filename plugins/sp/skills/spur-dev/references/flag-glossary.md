@@ -538,6 +538,16 @@ tokens from the host transcript. Procedure: [dev-operations.md § Execution summ
 Omit the design package (system-design satellite + task `### Design`) on planning commands
 (`dev-plan`, `dev-idea`). The task is created without the design section; refine supplies it later.
 
+### `--skip-plan` — create features without tasks (dev-idea)
+
+<a id="flag-skip-plan"></a>
+
+**Anchor:** `#flag-skip-plan`.
+
+`dev-idea` stops once its features exist with Goal, Scope and AC. No feature gets a design or tasks, and
+nothing is delivered, so it implies `--skip-run`. Omitted (the default), every feature the idea produced
+is planned into tasks. Plan one later with `/sp:dev-plan --feature <id>`.
+
 ### `--from-file <path>` — read the idea from a file (dev-idea)
 
 <a id="flag-from-file"></a>

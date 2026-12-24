@@ -216,11 +216,30 @@ only uncovered work, while fully covered task rosters use the feature-only enric
 route. Both host and delegated work items follow the same maturity contract in
 [planning workflow](../../plugins/sp/skills/spur-dev/references/planning-workflow.md#existing-feature-maturity).
 
+### Idea completeness
+
+An idea run checks at the stage where each loss happens, because later stages read only that stage's
+output:
+
+- **Input → inventory (discovery).** `idea.check` with `check: input` requires every statement of the
+  verbatim ask to be quoted in `## Requirement inventory` or `## Input context`. It matches three-word
+  runs and needs half a statement's words, so it finds dropped text, not a misread request.
+- **Inventory → features (feature-create).** `check: followups` requires a complete ledger, resolvable
+  features, and `spur feature check <id> --as active` for each filed one. The handoff repeats it.
+- **Substance.** `spur feature check` reports `L3_REQUIRED_SECTION_PLACEHOLDER` and `L3_AC_EMPTY` as
+  errors when a required Goal, Scope or AC holds only labels or template text. This applies to every
+  move out of `backlog`, not only to idea runs.
+- **Features → tasks (command).** `/sp:dev-idea` plans every ledger feature after the primary handoff.
+  `--skip-plan` (`skipPlan=true`) leaves through `plan-skip` with an empty batch instead.
+
+A failed check is a recorded outcome that re-enters its own stage; the third failure ends the run as
+`retry-exhausted`. Both stages keep a copy of their last artifact, since dispatch deletes the original.
+
 ### Automatic idea delivery
 
 The idea slash command with `--auto` owns local delivery after planning and selects manual
 engine handoff to avoid competing with the fleet consumer. `--skip-run` returns the handoff
-without dispatch. The [delivery contract](../../plugins/sp/skills/spur-dev/references/daily-delivery.md)
+without dispatch; `--skip-plan` implies it. The [delivery contract](../../plugins/sp/skills/spur-dev/references/daily-delivery.md)
 defines scope, executor selection, landing, independent verification and integrated gate recovery.
 
 The controller selects the managed GTD path using the registry's live fleet and persisted

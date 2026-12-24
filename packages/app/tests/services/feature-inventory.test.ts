@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { checkFollowupLedger, checkInventoryCoverage } from '../../src/services/feature-inventory';
+import { checkFollowupLedger, checkInventoryCoverage, findUncoveredInput } from '../../src/services/feature-inventory';
 import { FINDING_CODES } from '../../src/services/finding-codes';
 
 // 1004 R1: behavioral port of the deleted plugin coverage-checker test suite —
@@ -278,5 +278,41 @@ describe('checkFollowupLedger (1434 R2)', () => {
         expect(result.findings).toEqual([]);
         expect(result.filed).toEqual([]);
         expect(result.excluded).toEqual([]);
+    });
+});
+
+// How this check can fail: pass a report that dropped or summarized a statement; accept text quoted
+// outside the two sections it reads; flag text that was carried over but wrapped, split across items
+// or declared as context; or be blind to short asks, text without spaces, or fenced blocks.
+describe('findUncoveredInput', () => {
+    const report = (inventory: string, context = 'None') =>
+        `# Report\n\n## Enhanced Idea\nExport the preview to PDF for offline review.\n\n## Requirement inventory\n${inventory}\n\n## Input context\n${context}\n\n## Scores\n`;
+
+    test('names each dropped or summarized statement, even one the report repeats elsewhere', () => {
+        const input = 'Render a preview of the selected file. Export the preview to PDF for offline review. Add tests.';
+        expect(findUncoveredInput(input, report('- I1 — Render a preview of the selected file'))).toEqual([
+            'Export the preview to PDF for offline review.',
+            'Add tests.',
+        ]);
+        expect(findUncoveredInput(input, report('- I1 — Preview support'))).toHaveLength(3);
+        expect(findUncoveredInput(input, '# Report without either section')).toHaveLength(3);
+    });
+
+    test('accepts a statement split over items, wrapped in the input, or declared as context', () => {
+        const input =
+            'We use this tool every day.\n- Render a preview\n  of the selected file, and cache the rendered output\n';
+        const inventory = '- I1 — "Render a preview of the selected file"\n- I2 — "and cache the rendered output"';
+        expect(findUncoveredInput(input, report(inventory, '- "We use this tool every day." — background'))).toEqual(
+            [],
+        );
+    });
+
+    test('reads text without spaces and quotes from fenced blocks', () => {
+        const input =
+            '支持导出预览文件。清理过期的缓存。\n```\n$ spur task list\nerror: cannot open the database\n```\n';
+        expect(findUncoveredInput(input, report('- I1 — 支持导出预览文件 (log: "cannot open the database")'))).toEqual([
+            '清理过期的缓存。',
+        ]);
+        expect(findUncoveredInput(input, report('- I1 — 支持导出预览文件，清理过期的缓存'))).toHaveLength(1);
     });
 });

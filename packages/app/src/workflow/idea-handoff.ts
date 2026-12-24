@@ -7,7 +7,6 @@ import {
     type ProcessExecutor,
     type ProcessResult,
 } from '@gobing-ai/ts-runtime';
-import { checkFollowupLedger, type FollowupLedgerResult, type FollowupLedgerRow } from '../services/feature-inventory';
 import { isTaskFrozen, undeprecateTaskCommand } from '../services/task-freeze';
 import {
     computePlanningDigest,
@@ -18,6 +17,7 @@ import {
     verifyReadyChecks,
 } from '../services/task-readiness';
 import { parseSpurHandoff, SPUR_HANDOFF_SCHEMA_ID } from './handoff-schema';
+import { checkIdeaFollowups } from './idea-checks';
 import { splitLaunchCommand } from './split-launch-command';
 
 /**
@@ -101,24 +101,9 @@ function premiseLintIo(root: string, fs: FileSystem): PremiseLintIo {
     };
 }
 
-/**
- * Ledger rows must match the documented array shape the feature-create shell gate
- * writes (idea-pipeline.yaml): `[{item: "I<n>", disposition: "filed"|"existing",
- * featureId, title}]`. Returns null for anything else (1434 R3 fail closed).
- */
-function parseFollowupLedgerRows(parsed: unknown): FollowupLedgerRow[] | null {
-    if (!Array.isArray(parsed)) return null;
-    const rows: FollowupLedgerRow[] = [];
-    for (const row of parsed) {
-        if (typeof row !== 'object' || row === null) return null;
-        const r = row as Record<string, unknown>;
-        if (typeof r.item !== 'string' || !/^I\d+$/.test(r.item)) return null;
-        if (r.disposition !== 'filed' && r.disposition !== 'existing') return null;
-        if (typeof r.featureId !== 'string' || r.featureId === '') return null;
-        if (typeof r.title !== 'string') return null;
-        rows.push({ item: r.item, disposition: r.disposition, featureId: r.featureId, title: r.title });
-    }
-    return rows;
+/** The command that gives one existing feature its tasks without stopping for questions. */
+function planFeatureCommand(featureId: string): string {
+    return `/sp:dev-plan --feature ${featureId} --auto --agent inline`;
 }
 
 /**
@@ -236,80 +221,23 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
             };
         }
 
-        // ── I15 1434: fail-closed follow-up ledger completeness ──
-        // Runs before any dependency write or report so a bad ledger costs no side effects.
-        let followupFiled: FollowupLedgerResult['filed'] = [];
-        let followupExcluded: FollowupLedgerResult['excluded'] = [];
-        let ledgerSkipLine: string | undefined;
-        let ledgerRows: FollowupLedgerRow[] | undefined;
-        if (await fs.exists(ledgerPath)) {
-            let parsedLedger: unknown;
-            try {
-                parsedLedger = JSON.parse(await fs.readFile(ledgerPath));
-            } catch {
-                parsedLedger = undefined;
-            }
-            const parsedRows = parseFollowupLedgerRows(parsedLedger);
-            if (parsedRows === null) {
-                return {
-                    ok: false,
-                    wbsList: result.wbs,
-                    nextCommand: '',
-                    reportPath,
-                    handoffPath: handoffPathOf(runDir, runId),
-                    error:
-                        'Malformed follow-up ledger: expected a JSON array of ' +
-                        '{item: "I<n>", disposition: "filed"|"existing", featureId, title}',
-                };
-            }
-            ledgerRows = parsedRows;
-        }
-        if (await fs.exists(evalReportPath)) {
-            // Re-resolve every distinct ledger featureId here (feature-create checked them
-            // at creation): features can change between the two stages (1434 R3).
-            const resolvable = new Set<string>();
-            for (const id of new Set((ledgerRows ?? []).map((r) => r.featureId))) {
-                const showRes = await executor.run({
-                    command: spurCommand,
-                    args: [...spurArgsPrefix, 'feature', 'show', id, '--json'],
-                    cwd: root,
-                    forceBuffered: true,
-                    rejectOnError: false,
-                });
-                if (showRes.exitCode === 0) {
-                    try {
-                        const feature: unknown = JSON.parse(showRes.stdout);
-                        if (typeof feature === 'object' && feature !== null && 'id' in feature && feature.id === id) {
-                            resolvable.add(id);
-                        }
-                    } catch {
-                        // Help text or other non-JSON output does not prove feature identity.
-                    }
-                }
-            }
-            const ledgerCheck = checkFollowupLedger(await fs.readFile(evalReportPath), ledgerRows, resolvable);
-            followupFiled = ledgerCheck.filed;
-            followupExcluded = ledgerCheck.excluded;
-            if (ledgerCheck.findings.length > 0) {
-                return {
-                    ok: false,
-                    wbsList: result.wbs,
-                    nextCommand: '',
-                    reportPath,
-                    handoffPath: handoffPathOf(runDir, runId),
-                    error: `Follow-up ledger incomplete: ${ledgerCheck.findings.map((f) => f.message).join('; ')}`,
-                };
-            }
-        } else {
-            // Pre-I15 runs have no eval report contract to enforce (1434 R4) — skip the
-            // check and record the skip; ledger rows still list as filed.
-            ledgerSkipLine = 'Follow-up ledger check: skipped — this run has no idea-eval report.';
-            followupFiled = (ledgerRows ?? []).map((r) => ({
-                item: r.item,
-                featureId: r.featureId,
-                title: r.title,
-                disposition: r.disposition,
-            }));
+        // ── I15 1434: fail-closed follow-up completeness ──
+        // Runs before any dependency write or report so a bad ledger costs no side effects, and
+        // re-reads each feature because it can change after feature-create checked it (1434 R3).
+        const followups = await checkIdeaFollowups(
+            fs,
+            { input: resolve(runDir, `${runId}-idea-input.md`), report: evalReportPath, ledger: ledgerPath },
+            { command: spurCommand, leadingArgs: spurArgsPrefix, cwd: root, executor },
+        );
+        if (followups.problems.length > 0) {
+            return {
+                ok: false,
+                wbsList: result.wbs,
+                nextCommand: '',
+                reportPath,
+                handoffPath: handoffPathOf(runDir, runId),
+                error: `Follow-up ledger incomplete: ${followups.problems.join('; ')}`,
+            };
         }
 
         const names = batch.map((b) => b.name);
@@ -577,9 +505,13 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
         }
 
         const anyFailed = checkResults.some((c) => !c.pass);
-        const nextCommand = anyFailed
-            ? readyRefineAllCommand(featureId)
-            : `/sp:dev-run --all --feature ${featureId} --auto`;
+        // An empty batch is a `--skip-plan` run: the features exist, their tasks do not yet.
+        const unplanned = result.wbs.length === 0;
+        const nextCommand = unplanned
+            ? planFeatureCommand(featureId)
+            : anyFailed
+              ? readyRefineAllCommand(featureId)
+              : `/sp:dev-run --all --feature ${featureId} --auto`;
 
         const reportLines = [
             '# Idea pipeline handoff report',
@@ -588,7 +520,7 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
             `Run ID: ${runId}`,
             '',
             '## Created tasks',
-            ...result.wbs.map((w) => `  - ${w}`),
+            ...(unplanned ? ['none — planning was skipped (`--skip-plan`)'] : result.wbs.map((w) => `  - ${w}`)),
             '',
             '## Per-task readiness (evidence + digest + task check)',
             '',
@@ -604,18 +536,18 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
                       '',
                   ]
                 : []),
-            ...(ledgerSkipLine === undefined ? [] : [ledgerSkipLine, '']),
+            ...(followups.skipLine === undefined ? [] : [followups.skipLine, '']),
             '## Follow-ups filed',
             '',
-            ...(followupFiled.length > 0
-                ? followupFiled.map(
-                      (f) => `${f.item} → ${f.featureId} (${f.title}) — next: /sp:dev-plan --feature ${f.featureId}`,
+            ...(followups.filed.length > 0
+                ? followups.filed.map(
+                      (f) => `${f.item} → ${f.featureId} (${f.title}) — next: ${planFeatureCommand(f.featureId)}`,
                   )
                 : ['none']),
             '',
             '## Excluded',
             '',
-            ...(followupExcluded.length > 0 ? followupExcluded.map((e) => `${e.item} — ${e.reason}`) : ['none']),
+            ...(followups.excluded.length > 0 ? followups.excluded.map((e) => `${e.item} — ${e.reason}`) : ['none']),
             '',
             '## Next command',
             '',
@@ -639,14 +571,16 @@ export async function finalizeIdeaHandoff(options: FinalizeIdeaHandoffOptions): 
             featureId,
             ready: readyRows,
             recommendedNext: {
-                workflow: anyFailed ? 'refine' : 'task-pipeline',
+                workflow: unplanned ? 'idea-pipeline' : anyFailed ? 'refine' : 'task-pipeline',
                 vars: { featureId, runId },
                 command: nextCommand,
             },
-            summary: anyFailed
-                ? `${readyRows.filter((row) => !row.ready).length} of ${readyRows.length} task(s) need refinement before execution`
-                : `${readyRows.length} task(s) ready for execution`,
-            autoEligible: !anyFailed,
+            summary: unplanned
+                ? 'planning was skipped; the feature has no new tasks yet'
+                : anyFailed
+                  ? `${readyRows.filter((row) => !row.ready).length} of ${readyRows.length} task(s) need refinement before execution`
+                  : `${readyRows.length} task(s) ready for execution`,
+            autoEligible: !unplanned && !anyFailed,
         });
         const handoffPath = handoffPathOf(runDir, runId);
         await fs.writeFile(handoffPath, `${JSON.stringify(handoff, null, 2)}\n`);

@@ -22,10 +22,9 @@ from that file. Reconcile any recorded in-flight run before starting another wri
 Keep the companion [delivery report](#delivery-report) current at each of these boundaries.
 
 1. Freeze the primary feature and distinct filed/existing feature IDs in this run's follow-up
-   ledger. Exclude excluded items. For each follow-up with no tasks, run
-   `/sp:dev-plan --feature <id> --auto --agent inline` with its recorded intent and
-   `handoffMode=manual` on its engine run. Reuse existing plans. Do not recursively enroll
-   new follow-ups or unrelated tasks on a reused feature. Record exact in-scope WBS IDs,
+   ledger. Exclude excluded items. Plan each follow-up with no tasks first, per
+   [planning workflow § Plan every feature](planning-workflow.md#plan-every-feature). Reuse
+   existing plans. Do not enroll new follow-ups or unrelated tasks on a reused feature. Record exact in-scope WBS IDs,
    dependency order and owning run IDs in the job handoff. If membership on an existing
    feature is ambiguous, resolve it before dispatch.
 2. Check each frozen task against the current ready-depth evidence. Refine missing, stale or

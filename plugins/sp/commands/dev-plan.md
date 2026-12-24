@@ -15,7 +15,7 @@ Wraps the **sp:spur-dev** skill.
 | Flag | Description | Default |
 | --- | --- | --- |
 | `"<description>"` | Feature description or additional planning intent. | required unless `--feature` is supplied |
-| `--feature` `<id>` | Reuse an existing feature, assess its maturity, and concretize gaps before decomposition. | omitted |
+| `--feature` `<id>` | Reuse an existing feature, assess its maturity, and concretize gaps before decomposition. A description passed with it is the ask to cover, such as the source items of a follow-up. | omitted |
 | `--parent` `<feature-id>` | Create under a parent feature. | omitted |
 | `--agent` `<inline\|auto\|name>` | Who runs the model-bearing planning. Omission and `inline` run `idea-pipeline.yaml` on the engine with `executor=host`, so each stage pauses with a work item this session performs; `auto` tier-resolves an executor and a name pins one, both dispatched as child processes. | inline |
 | `--skip-design` | Omit the system-design hop. | off |

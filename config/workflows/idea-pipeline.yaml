@@ -6,6 +6,8 @@
 # Shape: start -> discovery -> idea-eval -> feature-create -> ac-generate
 #        -> system-design (conditional: needs_design signal) -> design-approval (taste)
 #        -> decompose -> batch-create-run -> ready-prepare -> handoff-finalize -> handoff.
+#        skipPlan=true leaves ac-generate through plan-skip straight to handoff-finalize.
+#        Lost input (discovery) and thin follow-ups (feature-create) -> their own capped retry loops.
 #        idea-eval rejection (or auto + `drop`) -> cancelled; ac-generate check failure and
 #        batch-create failure -> their own capped retry loops -> failed.
 #
@@ -30,6 +32,7 @@
 # design_approved / idea_approved ("true" lets profile=auto route around that taste gate, default
 # "false"); spurBin; agent (agent.run steps; default auto → `agent.default`); executor ("host" |
 # "fleet" | "" for the tier ladder — read by the entry check and every agent.run stage).
+# skipPlan ("true" stops after the features and their AC: no design, no tasks; default "false").
 # CLI --auto on dev-idea / dev-plan sets profile=auto AND both pre-clear vars to true.
 
 "$schema": "@gobing-ai/spur/schemas/state-machine-workflow.schema.json"
@@ -37,9 +40,9 @@ kind: state-machine
 name: idea-pipeline
 version: "3"
 description: "Idea to feature + AC + task batch: discovery, idea-eval, feature-create, ac-generate, system-design, decompose, ready-prepare, handoff"
-# Worst legal path with advertised caps ≈20 transitions; the cushion keeps the explicit retry caps
+# Worst legal path with advertised caps ≈24 transitions; the cushion keeps the explicit retry caps
 # failing first, not the engine bound.
-iterationBound: 25
+iterationBound: 30
 initialState: start
 terminalStates: [handoff, cancelled, failed]
 failureStates: [failed, cancelled]
@@ -47,6 +50,8 @@ vars:
   idea: ""
   profile: "standard"
   design: "auto"
+  # "true" creates the features without decomposing them into tasks (dev-idea --skip-plan).
+  skipPlan: "false"
   design_approved: "false"
   idea_approved: "false"
   featureId: ""
@@ -94,8 +99,13 @@ states:
             printf 'FAIL: idea text is empty\n' > ".spur/run/$__runId-idea-precheck-doctor.status"
 
   - id: discovery
-    description: "Dispatch sp:brainstorm: approaches with trade-offs, a design summary, the needs_design signal, and the idea-evaluation report (.spur/run/${vars.__runId}-idea-eval-report.md, per the `sp:spur-dev` `idea-evaluation` reference — named by skill, not repo path). The operator's verbatim idea is persisted at .spur/run/${vars.__runId}-idea-input.md by start. expectFile fails a silent no-op discovery. D66 1250 R3: the two rescues are typed `decide` actions whose projections keep the pre-1250 fallback semantics."
+    description: "Dispatch sp:brainstorm: approaches with trade-offs, a design summary, the needs_design signal, and the idea-evaluation report (.spur/run/${vars.__runId}-idea-eval-report.md, per the `sp:spur-dev` `idea-evaluation` reference — named by skill, not repo path). The operator's verbatim idea is persisted at .spur/run/${vars.__runId}-idea-input.md by start. expectFile fails a silent no-op discovery. D66 1250 R3: the two rescues are typed `decide` actions whose projections keep the pre-1250 fallback semantics. The `idea.check` input gate then compares the report with the verbatim ask: a statement the report does not quote is a recorded FAIL that re-enters this state with the lost text named (cap 3)."
     onEnter:
+      # agent.run deletes the report before each dispatch, so a retry repairs from this copy.
+      - kind: shell
+        options:
+          command: >-
+            P=".spur/run/$__runId-idea"; cp "$P-eval-report.md" "$P-eval-report-prev.md" 2>/dev/null; r=$(cat "$P-input-retry-count" 2>/dev/null || echo 0); echo $((r + 1)) > "$P-input-retry-count"
       - kind: agent.run
         options:
           # 1608 R1: this stage mutates the tree; the executor must attest these capabilities.
@@ -103,10 +113,16 @@ states:
               fsWrite: available
               processSpawn: available
           agent: ${vars.planningAgent}
-          input: "The operator's ask of record is .spur/run/${vars.__runId}-idea-input.md — authoritative, read first. For featureId (${vars.featureId}), use spur feature show, spur task list and feature check; assess feature maturity per planning-workflow § Existing feature maturity. Run sp:brainstorm. The skill owns the approach-generation, design summary, and `needs_design` signal criteria. Emit .spur/run/${vars.__runId}-idea-needs-design.json ({\"needs_design\": true|false}) plus the design summary. Emit the idea-evaluation report to .spur/run/${vars.__runId}-idea-eval-report.md per the `sp:spur-dev` `idea-evaluation` reference, including its mandatory `## Requirement inventory` (I<n> items; `[unclear: ...]` and `[deferred: excluded|follow-up — ...]` markers; discovery gaps sourced `(source: discovery — <path:line>)`; see its deferral dispositions). End with this exact footer: `---\\nrun_id: ${vars.__runId}\\ngenerated_at: <RFC3339>\\n---` (omit if run_id is empty)."
+          input: "The operator's ask of record is .spur/run/${vars.__runId}-idea-input.md — authoritative, read first. For featureId (${vars.featureId}), use spur feature show, spur task list and feature check; assess feature maturity per planning-workflow § Existing feature maturity. Run sp:brainstorm. The skill owns the approach-generation, design summary, and `needs_design` signal criteria. Emit .spur/run/${vars.__runId}-idea-needs-design.json ({\"needs_design\": true|false}) and .spur/run/${vars.__runId}-idea-eval-report.md per the `sp:spur-dev` `idea-evaluation` reference: mandatory `## Requirement inventory` (I<n> items quoting the ask verbatim; `[unclear: ...]`, `[deferred: excluded|follow-up — ...]`, `(source: discovery — <path:line>)`) and `## Input context`. If .spur/run/${vars.__runId}-idea-input-check.md exists, follow its § Input coverage retry. End with this exact footer: `---\\nrun_id: ${vars.__runId}\\ngenerated_at: <RFC3339>\\n---` (omit if run_id is empty)."
           # Declared Layer-1 role (0538 R2) + declared fresh policy (B7 R6 / 0894).
           role: planner
           session: fresh
+          # Produced by this state's own check on a rejected attempt; the retry prompt names them.
+          inputs:
+            - path: .spur/run/${vars.__runId}-idea-input-check.md
+              kind: artifact
+            - path: .spur/run/${vars.__runId}-idea-eval-report-prev.md
+              kind: artifact
           expectFile: .spur/run/${vars.__runId}-idea-eval-report.md
           # The signal is this stage's own output; the plural form declares it to the work item
           # (host/fleet) while the singular expectFile stays the subprocess post-exit guard.
@@ -154,6 +170,13 @@ states:
           command: >-
             jq -e '.needs_design|type=="boolean"' ".spur/run/$__runId-idea-needs-design.json" >/dev/null 2>&1 && exit 0; jq -e '.source=="model" and .value=="skip"' ".spur/run/$__runId-idea-needs-design.decision" >/dev/null 2>&1 && printf '{"needs_design": false}\n' > ".spur/run/$__runId-idea-needs-design.json" || printf '{"needs_design": true}\n' > ".spur/run/$__runId-idea-needs-design.json"
 
+      # Last, so the routing facts above exist whatever this records. No later gate reads the ask
+      # again: they all trust the inventory, so text lost here would stay lost.
+      - kind: idea.check
+        options:
+          check: input
+          runId: "${vars.__runId}"
+
   - id: idea-eval
     description: "HITL taste gate over the idea-evaluation report. Routed around only when profile=auto AND vars.idea_approved=true AND the recommendation is proceed/reshape; a drop recommendation cancels and a missing one asks the gate, whose evidence binding then answers under profile=auto (1236/1241)."
     onEnter:
@@ -185,8 +208,14 @@ states:
             inv=$(jq -r '.invocationId // empty' ".spur/run/$__runId-idea-recommendation.decision" 2>/dev/null); [ -n "$inv" ] && $spurBin decision outcome "$inv" "$(jq -rn --arg a "$(cat .spur/run/$__runId-idea-eval-answer.txt 2>/dev/null)" 'if $a == "yes" then "approved" else "rejected" end')" --source idea-eval >/dev/null 2>&1; exit 0
 
   - id: feature-create
-    description: "Create a feature via `spur feature create` (or select an existing id). The agent writes the feature id plus body-only Goal/Scope intent artifacts; the shell persists both sections through `spur feature update --from-file` and fails closed on an empty artifact. Goal carries intent only — task breakdowns and checklists never enter it. The operator's verbatim ask of record stays .spur/run/${vars.__runId}-idea-input.md. Every deferred follow-up inventory item is filed (or linked) here and recorded in .spur/run/${vars.__runId}-idea-followups.json; the shell fails closed on a malformed ledger or an unresolvable featureId."
+    description: "Create a feature via `spur feature create` (or select an existing id). The agent writes the feature id plus body-only Goal/Scope intent artifacts; the shell persists both sections through `spur feature update --from-file` and fails closed on an empty artifact. Goal carries intent only — task breakdowns and checklists never enter it. The operator's verbatim ask of record stays .spur/run/${vars.__runId}-idea-input.md. Every deferred follow-up inventory item is filed (or linked) here and recorded in .spur/run/${vars.__runId}-idea-followups.json; the `idea.check` follow-up gate records a FAIL for a malformed or incomplete ledger, an unresolvable featureId, or a filed feature that is still a skeleton, and re-enters this state with the problems named (cap 3)."
     onEnter:
+      # agent.run deletes the ledger before each dispatch; without this copy a retry would not know
+      # which features it already filed and would create them twice.
+      - kind: shell
+        options:
+          command: >-
+            P=".spur/run/$__runId-idea-followups"; cp "$P.json" "$P-prev.json" 2>/dev/null; r=$(cat "$P-retry-count" 2>/dev/null || echo 0); echo $((r + 1)) > "$P-retry-count"
       - kind: agent.run
         options:
           # 1608 R1: this stage mutates the tree; the executor must attest these capabilities.
@@ -194,9 +223,15 @@ states:
               fsWrite: available
               processSpawn: available
           agent: ${vars.planningAgent}
-          input: 'The operator''s ask of record is .spur/run/${vars.__runId}-idea-input.md (verbatim, authoritative). Read .spur/run/${vars.__runId}-idea-eval-report.md. Create with ''spur feature create "<name>" --json'' (id under .ref.id, not .id) or reuse existing feature; if featureId (${vars.featureId}) is set, reuse that exact feature and apply Existing feature maturity to Goal/Scope; write the id to .spur/run/${vars.__runId}-idea-feature-id.txt. Write body-only .spur/run/${vars.__runId}-idea-goal.md (concise Goal intent only; never task breakdowns, checklists, or how-to steps) and .spur/run/${vars.__runId}-idea-scope.md (in-scope and out-of-scope boundary bullets). File every `[deferred: follow-up — <title>]` (or bare `[deferred: …]`) inventory item now and write .spur/run/${vars.__runId}-idea-followups.json ([{item, disposition: filed|existing, featureId, title}], `[]` when none) per the `sp:spur-dev` `planning-workflow` reference § Follow-up ledger. Never file `[deferred: excluded — …]` items.'
+          input: 'The operator''s ask of record is .spur/run/${vars.__runId}-idea-input.md (verbatim, authoritative). Read .spur/run/${vars.__runId}-idea-eval-report.md. Create with ''spur feature create "<name>" --json'' (id under .ref.id, not .id) or, if featureId (${vars.featureId}) is set, reuse that exact feature and apply Existing feature maturity; write the id to .spur/run/${vars.__runId}-idea-feature-id.txt. Write body-only .spur/run/${vars.__runId}-idea-goal.md (concise Goal intent only; never task breakdowns, checklists, or how-to steps) and .spur/run/${vars.__runId}-idea-scope.md (in-scope and out-of-scope boundary bullets). Per `sp:spur-dev` `planning-workflow` § Follow-up ledger, file every `[deferred: follow-up — <title>]` (or bare) item with its own Goal, Scope and AC, and write .spur/run/${vars.__runId}-idea-followups.json (`[]` when none). Never file `[deferred: excluded — …]` items. If .spur/run/${vars.__runId}-idea-followups-check.md exists, repair what it lists per that section.'
           role: planner
           session: fresh
+          # Produced by this state's own check on a rejected attempt; the retry prompt names them.
+          inputs:
+            - path: .spur/run/${vars.__runId}-idea-followups-check.md
+              kind: artifact
+            - path: .spur/run/${vars.__runId}-idea-followups-prev.json
+              kind: artifact
           expectFile: .spur/run/${vars.__runId}-idea-feature-id.txt
           # Intent artifacts this stage writes; the shell below fails closed when either is missing,
           # so declaring them adds the work-item contract, not a new precondition.
@@ -233,14 +268,13 @@ states:
           resultFile: .spur/run/${vars.__runId}-idea-scope-section.status
           softFail: false
           timeoutMs: 120000
-      # Follow-up ledger (dev-idea lost-follow-up fix): fails closed on a malformed ledger or a
-      # featureId that does not resolve, so a deferred follow-up is filed or the run stops.
-      # Completeness against the inventory is checked in TS (finalizeIdeaHandoff), not here.
-      - kind: shell
+      # Follow-up ledger (dev-idea lost-follow-up fix): the same check handoff-finalize runs, made
+      # here first because this is where a missing or thin feature can still be repaired.
+      - kind: idea.check
         options:
-          command: >-
-            jq -e 'type == "array" and all(.[]; (.item | test("^I[0-9]+$")) and (.disposition == "filed" or .disposition == "existing") and (.featureId | type == "string" and length > 0) and (.title | type == "string"))' .spur/run/$__runId-idea-followups.json >/dev/null &&
-            for id in $(jq -r ".[].featureId" .spur/run/$__runId-idea-followups.json); do $spurBin feature show "$id" --json >/dev/null || exit 1; done
+          check: followups
+          runId: "${vars.__runId}"
+          spurBin: "${vars.spurBin}"
 
   - id: ac-generate
     description: "Author R-numbered BDD scenarios tied to the requirement inventory and persist them through `spur feature update --section \"Acceptance Criteria\" --from-file`. AC quality and requirement coverage are MEASURED once at this boundary by the `idea-ac-check` command.gate (0769; 1004 R2 folds coverage in via --inventory): a FAIL is recorded, never a run abort, so the capped retry edges can route it."
@@ -297,6 +331,14 @@ states:
         options:
           command: >-
             { test "$(cat .spur/run/$__runId-idea-ac-check.status 2>/dev/null)" = PASS && printf 'PASS\n' > .spur/run/$__runId-idea-ac-ready.status || printf 'FAIL\n' > .spur/run/$__runId-idea-ac-ready.status; }
+
+  - id: plan-skip
+    description: "Reached only with skipPlan=true once the AC check passed: record an empty batch so handoff-finalize still checks the follow-ups and writes the report, whose next command plans the feature."
+    onEnter:
+      - kind: shell
+        options:
+          command: >-
+            P=".spur/run/$__runId-idea"; echo '[]' > "$P-task-batch.json" && echo '[]' > "$P-task-order.json" && echo '{"created":0,"wbs":[]}' > "$P-batch-create-result.json"
 
   - id: system-design
     description: "Dispatch sp:sys-architecture (runs only on the needs_design signal) to produce ADR entries, architecture updates and design satellites. The run-scoped design-review artifact (.spur/run/${vars.__runId}-idea-design-review.md) with fixed headings `## Proposed design`, `## Operator feedback`, `## Reconciliation` carries operator rejection feedback into a revision pass, which reconciles invalidated AC through `spur feature update`. Design quality is MEASURED once at this boundary by the `idea-design-check` command.gate (0769)."
@@ -498,7 +540,7 @@ states:
     description: "Terminal — pipeline cancelled by operator or error."
 
   - id: failed
-    description: "Terminal — the entry check failed, or a capped retry loop exhausted (ac-generate → ac-generate or batch-create-run → decompose). The recorded status file's first line names the reason; the terminal reason identifies the exhausted edge."
+    description: "Terminal — the entry check failed, or a capped retry loop exhausted (discovery, feature-create or ac-generate re-entering itself, or batch-create-run → decompose). The recorded status file's first line names the reason; the terminal reason identifies the exhausted edge."
 
 # ── Routing table ──
 # Declaration order is load-bearing: the engine takes the first passing guard. start's PASS edge
@@ -513,18 +555,26 @@ transitions:
   # /dev/null with it.
   - {from: start, to: failed, terminalReason: failed-check, guard: {kind: shell, options: {command: 'head -1 .spur/run/$__runId-idea-precheck-doctor.status >&2 2>/dev/null; exit 0'}}}
   - {from: discovery, to: cancelled, terminalReason: cancelled, guard: {kind: shell, options: {command: 'test "$profile" = auto && test "$idea_approved" = true && grep -qx drop .spur/run/$__runId-idea-recommendation.txt'}}}
+  # A dropped idea creates nothing, so it may leave above with text unaccounted for; nothing else may.
+  - {from: discovery, to: discovery, guard: {kind: shell, options: {command: 'r=$(cat .spur/run/$__runId-idea-input-retry-count 2>/dev/null); test "$(cat .spur/run/$__runId-idea-input-check.status 2>/dev/null)" != PASS && test "0$r" -lt 3'}}}
+  - {from: discovery, to: failed, terminalReason: retry-exhausted, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-idea-input-check.status 2>/dev/null)" != PASS'}}}
   - {from: discovery, to: feature-create, guard: {kind: shell, options: {command: 'test "$profile" = auto && test "$idea_approved" = true && grep -qxE "proceed|reshape" .spur/run/$__runId-idea-recommendation.txt'}}}
   - {from: discovery, to: idea-eval, guard: {kind: always}}
   - {from: idea-eval, to: feature-create, guard: {kind: shell, options: {command: 'test "$profile" = auto && test "$idea_approved" = true && grep -qxE "proceed|reshape" .spur/run/$__runId-idea-recommendation.txt'}}}
   - {from: idea-eval, to: feature-create, guard: {kind: shell, options: {command: 'test "$__hitlAnswer" = yes'}}}
   - {from: idea-eval, to: cancelled, terminalReason: cancelled, guard: {kind: shell, options: {command: 'test "$__hitlAnswer" = no || test "$__hitlAnswer" = cancel'}}}
+  - {from: feature-create, to: feature-create, guard: {kind: shell, options: {command: 'r=$(cat .spur/run/$__runId-idea-followups-retry-count 2>/dev/null); test "$(cat .spur/run/$__runId-idea-followups-check.status 2>/dev/null)" != PASS && test "0$r" -lt 3'}}}
+  - {from: feature-create, to: failed, terminalReason: retry-exhausted, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-idea-followups-check.status 2>/dev/null)" != PASS'}}}
   - {from: feature-create, to: ac-generate, guard: {kind: always}}
+  # Before the design and decompose edges: both would start planning.
+  - {from: ac-generate, to: plan-skip, guard: {kind: shell, options: {command: 'test "$skipPlan" = true && test "$(cat .spur/run/$__runId-idea-ac-ready.status 2>/dev/null)" = PASS'}}}
+  - {from: plan-skip, to: handoff-finalize, guard: {kind: always}}
   - {from: ac-generate, to: system-design, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-idea-ac-ready.status 2>/dev/null)" = PASS && test "$(cat .spur/run/$__runId-idea-design-route.txt 2>/dev/null)" = design'}}}
   - {from: ac-generate, to: decompose, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-idea-ac-ready.status 2>/dev/null)" = PASS && test "$(cat .spur/run/$__runId-idea-design-route.txt 2>/dev/null)" = skip'}}}
-  # 1608 R3: three commands each — one retry-count read (default 0 via `${r:-0}`, no `|| echo`),
+  # 1608 R3: three commands each — one retry-count read (default 0 via `"0$r"`: the engine reads `${…}` as its own template and fails the run),
   # then the same status + cap test-chain pair, so the cap boundary stays auditable (0769).
-  - {from: ac-generate, to: ac-generate, guard: {kind: shell, options: {command: 'r=$(cat .spur/run/$__runId-idea-ac-retry-count 2>/dev/null); test "$(cat .spur/run/$__runId-idea-ac-check.status 2>/dev/null)" != PASS && test "${r:-0}" -lt 3'}}}
-  - {from: ac-generate, to: failed, terminalReason: retry-exhausted, guard: {kind: shell, options: {command: 'r=$(cat .spur/run/$__runId-idea-ac-retry-count 2>/dev/null); test "$(cat .spur/run/$__runId-idea-ac-check.status 2>/dev/null)" != PASS && test "${r:-0}" -ge 3'}}}
+  - {from: ac-generate, to: ac-generate, guard: {kind: shell, options: {command: 'r=$(cat .spur/run/$__runId-idea-ac-retry-count 2>/dev/null); test "$(cat .spur/run/$__runId-idea-ac-check.status 2>/dev/null)" != PASS && test "0$r" -lt 3'}}}
+  - {from: ac-generate, to: failed, terminalReason: retry-exhausted, guard: {kind: shell, options: {command: 'r=$(cat .spur/run/$__runId-idea-ac-retry-count 2>/dev/null); test "$(cat .spur/run/$__runId-idea-ac-check.status 2>/dev/null)" != PASS && test "0$r" -ge 3'}}}
   - {from: system-design, to: decompose, guard: {kind: shell, options: {command: 'test "$profile" = auto && test "$design_approved" = true && test "$(cat .spur/run/$__runId-idea-design-check.status 2>/dev/null)" = PASS'}}}
   - {from: system-design, to: design-approval, guard: {kind: always}}
   - {from: design-approval, to: decompose, guard: {kind: shell, options: {command: 'test "$__hitlAnswer" = yes && test "$(cat .spur/run/$__runId-idea-design-check.status 2>/dev/null)" = PASS'}}}
@@ -542,6 +592,8 @@ transitions:
   # G82 1548 R3 chaining. Order is load-bearing: each mode edge precedes the always fallback.
   # An explicit `handoffMode` wins; unset falls back to the profile (auto under `--auto`, else
   # confirm). Nothing is written to disk — the two vars ARE the resolved mode.
+  # No tasks exist after plan-skip, so there is nothing to dispatch or ask about.
+  - {from: handoff-finalize, to: handoff, guard: {kind: shell, options: {command: 'test "$skipPlan" = true'}}}
   - {from: handoff-finalize, to: handoff-dispatch, guard: {kind: shell, options: {command: 'test "${vars.handoffMode}" = auto'}}}
   - {from: handoff-finalize, to: handoff-dispatch, guard: {kind: shell, options: {command: 'test -z "${vars.handoffMode}" && test "$profile" = auto'}}}
   - {from: handoff-finalize, to: handoff-confirm, guard: {kind: shell, options: {command: 'test "${vars.handoffMode}" = confirm'}}}

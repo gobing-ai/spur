@@ -33,7 +33,10 @@ test('D66: the bundled idea pipeline records host discovery, pauses for the oper
         expect(await readFile(join(runDir, `${runId}-idea-precheck-doctor.status`), 'utf8')).toBe('PASS\n');
         expect(await readFile(join(runDir, `${runId}-idea-input.md`), 'utf8')).toBe('Add a preview command\n');
 
-        await writeFile(join(runDir, `${runId}-idea-eval-report.md`), '## Recommendation\n\nproceed\n');
+        await writeFile(
+            join(runDir, `${runId}-idea-eval-report.md`),
+            '## Recommendation\n\nproceed\n\n## Requirement inventory\n\n- I1 — Add a preview command\n',
+        );
         await writeFile(join(runDir, `${runId}-idea-needs-design.json`), '{"needs_design":false}\n');
         const receipt = join(runDir, 'discovery-receipt.json');
         await writeFile(
