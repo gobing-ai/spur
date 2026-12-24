@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Close feature verification receipts and parent status drift from the conflict audit
-status: todo
+status: wip
 template: standard
 created_at: 2026-12-23T23:17:28.930Z
-updated_at: "2026-12-23T23:26:06.318Z"
+updated_at: "2026-12-24T00:35:32.218Z"
 
 feature_id: I628
 ac_altitude: task-local
@@ -73,6 +73,10 @@ Scenario: AC4 — A342 is accounted for (req: R5)
 
 **Q3. Plan A342 now? — Deferred, owner: Robin.** Its Goal and Scope are empty and it is P2. Default: record the deferral. Planning it needs product intent that is not in the repository.
 
+**Q2. Reopen B92 so 1683 can link to it? — Closed: yes.** Decided by Robin on 2026-12-23. B92 stays active until 1683 is done, not before about 2026-12-29.
+
+**Q3. Plan A342 now? — Closed: deferred.** Decided by Robin on 2026-12-23. It stays in backlog; the reason is in its Notes.
+
 ### Design
 
 **What:** operate existing gates and record dispositions. No source change and no new API.
@@ -101,7 +105,19 @@ Scenario: AC4 — A342 is accounted for (req: R5)
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+**Done parents with an open child (R3).** Each parent stays done: its own acceptance criteria do not depend on the child.
+
+| Parent (done) | Child | Reason |
+| --- | --- | --- |
+| A34 | A342 (backlog) | A34 covers `spur self search` and the Board search module. A keyboard shortcut is not in its scope; A342 is a later follow-up. |
+| D961 | D9612 (active) | D961 covers the decision catalogs and the `spur decision` noun. It places reliability and adoption work in child features. |
+| E | E5 (active) | E covers history import and analytics. E5 is a later rewrite of the forensics report. |
+| G9 | G92 (active) | G9 covers the cross-machine A2A transport. G92 is the later worker hub built on it. |
+| I62 | I628 (active) | I62 accepts on I621–I624 only. I628 was added afterwards. |
+
+**1683 (R4).** Linked to B92, `docs/features/B92_mcp-as-the-primary-agent-interface-guarded-corpus-write-tools-and-adoption.md`, which Robin agreed to reopen. B92 stays active until 1683 is done.
+
+**A342 (R5).** Deferred by Robin; the reason and owner are in `docs/features/A342_global-command-palette-shortcut-for-board-search.md`, Notes.
 
 ### Testing
 
@@ -118,4 +134,5 @@ Scenario: AC4 — A342 is accounted for (req: R5)
 ### History
 
 - 2026-12-23T23:26:06.318Z backlog → todo (system)
+- 2026-12-24T00:35:11.503Z todo → wip (system)
 

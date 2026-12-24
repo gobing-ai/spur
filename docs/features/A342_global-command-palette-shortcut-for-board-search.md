@@ -6,7 +6,7 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-12-21T22:46:39.346Z"
-updated_at: "2026-12-21T22:46:39.347Z"
+updated_at: "2026-12-24T00:35:12.956Z"
 ---
 
 # A342: Global command-palette shortcut for Board search
@@ -37,5 +37,7 @@ Feature: Global command-palette shortcut for Board search
 <!-- END AUTO-GENERATED -->
 
 ## Notes
+
+**Deferred — owner: Robin, 2026-12-23.** The Goal and Scope are still empty, so there is nothing to plan into tasks. The Board search it would open already ships under A34. Before planning, fill in Goal, Scope and acceptance criteria. Until then `corpus-check` reports this feature as having no task; that is expected (task 1702).
 
 ## History

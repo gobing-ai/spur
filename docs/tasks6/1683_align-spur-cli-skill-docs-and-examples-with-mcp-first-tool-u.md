@@ -4,11 +4,12 @@ name: Align spur-cli skill docs and examples with MCP-first tool use
 status: backlog
 template: standard
 created_at: 2026-12-22T20:29:26.039Z
-updated_at: "2026-12-22T20:49:49.500Z"
+updated_at: "2026-12-24T00:35:14.328Z"
 
 dependencies: ["1681", "1682"]
 priority: P2
 estimate_hours: 4
+feature_id: B92
 ---
 
 ## 1683. Align spur-cli skill docs and examples with MCP-first tool use
