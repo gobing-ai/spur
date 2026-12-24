@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Close feature verification receipts and parent status drift from the conflict audit
-status: wip
+status: done
 template: standard
 created_at: 2026-12-23T23:17:28.930Z
-updated_at: "2026-12-24T00:35:32.218Z"
+updated_at: "2026-12-24T04:57:16.019Z"
 
 feature_id: I628
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P3
 estimate_hours: 2
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1702. Close feature verification receipts and parent status drift from the conflict audit
@@ -29,10 +31,10 @@ The 2026-12-23 conflict audit found active features whose tasks are done but whi
 
 ### Requirements
 
-- [ ] R2. E5 and D9612 each have a current PASS receipt and are done, or have a recorded reason for staying active.
-- [ ] R3. Each done parent with an open child (A34/A342, D961/D9612, E/E5, G9/G92, I62/I628) has a recorded disposition.
-- [ ] R4. Task 1683 has a feature, or a recorded reason for having none.
-- [ ] R5. Feature A342 is planned into tasks, or explicitly deferred with an owner.
+- [x] R2. E5 and D9612 each have a current PASS receipt and are done, or have a recorded reason for staying active.
+- [x] R3. Each done parent with an open child (A34/A342, D961/D9612, E/E5, G9/G92, I62/I628) has a recorded disposition.
+- [x] R4. Task 1683 has a feature, or a recorded reason for having none.
+- [x] R5. Feature A342 is planned into tasks, or explicitly deferred with an owner.
 
 **Out of scope:** receipts for G92 (task 1701) and I628 (its own close); implementing 1683 or A342; new checker rules; fixing product defects that a verification run exposes (file those separately).
 
@@ -96,22 +98,24 @@ Scenario: AC4 — A342 is accounted for (req: R5)
 
 ### Plan
 
-- [ ] 1. Confirm that no other writer is active and the tree is committed or stable. (R2)
-- [ ] 2. Verify E5; close it on PASS, otherwise record the stage. (R2)
-- [ ] 3. Do the same for D9612. (R2)
-- [ ] 4. Check the five parents' own criteria against their open children and record each disposition. (R3)
-- [ ] 5. Apply Robin's answers for 1683 and A342, or the defaults in Q&A. (R4, R5)
-- [ ] 6. Run `bun run corpus-check` and record the remaining warnings. No unit tests: nothing executable changes.
+- [x] 1. Confirm that no other writer is active and the tree is committed or stable. (R2)
+- [x] 2. Verify E5; close it on PASS, otherwise record the stage. (R2)
+- [x] 3. Do the same for D9612. (R2)
+- [x] 4. Check the five parents' own criteria against their open children and record each disposition. (R3)
+- [x] 5. Apply Robin's answers for 1683 and A342, or the defaults in Q&A. (R4, R5)
+- [x] 6. Run `bun run corpus-check` and record the remaining warnings. No unit tests: nothing executable changes.
 
 ### Solution
 
-**Done parents with an open child (R3).** Each parent stays done: its own acceptance criteria do not depend on the child.
+**Feature receipts (R2).** E5 first passed on main in `run_406f9a2d-335d-4201-b4fd-d0e72a38de50` and advanced to `done`. Later source edits made that receipt stale. D9612 passed on the new snapshot in `run_0cd8cb5e-4f7f-427a-b7b8-530ad881928a`. E5 then recorded a current receipt in `run_f1dad372-9bca-44d1-a006-a325e7216e10` through Spur’s same-tree reuse. Both passed the strict completion check and are `done`.
+
+**Parent audit dispositions (R3).** Each parent stays done because its acceptance criteria are independent of the child. Child statuses are as of the task verification.
 
 | Parent (done) | Child | Reason |
 | --- | --- | --- |
 | A34 | A342 (backlog) | A34 covers `spur self search` and the Board search module. A keyboard shortcut is not in its scope; A342 is a later follow-up. |
-| D961 | D9612 (active) | D961 covers the decision catalogs and the `spur decision` noun. It places reliability and adoption work in child features. |
-| E | E5 (active) | E covers history import and analytics. E5 is a later rewrite of the forensics report. |
+| D961 | D9612 (done) | D961 covers the decision catalogs and the `spur decision` noun. It places reliability and adoption work in child features. |
+| E | E5 (done) | E covers history import and analytics. E5 is a later rewrite of the forensics report. |
 | G9 | G92 (active) | G9 covers the cross-machine A2A transport. G92 is the later worker hub built on it. |
 | I62 | I628 (active) | I62 accepts on I621–I624 only. I628 was added afterwards. |
 
@@ -119,13 +123,38 @@ Scenario: AC4 — A342 is accounted for (req: R5)
 
 **A342 (R5).** Deferred by Robin; the reason and owner are in `docs/features/A342_global-command-palette-shortcut-for-board-search.md`, Notes.
 
+**Corpus audit.** `bun run corpus-check` reported zero errors and 72 warnings, including 71 `L4.prerequisite-not-done` warnings and one `L4.orphan-scenarios` warning.
+
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R2 | MET | docs/tasks6/1702_close-feature-verification-receipts-and-parent-status-drift-.md:110, .spur/run/1702-main-E5-strict.json:8, .spur/run/1702-main-D9612-strict.json:8 |
+| R3 | MET | docs/tasks6/1702_close-feature-verification-receipts-and-parent-status-drift-.md:112, docs/tasks6/1702_close-feature-verification-receipts-and-parent-status-drift-.md:120 |
+| R4 | MET | docs/tasks6/1702_close-feature-verification-receipts-and-parent-status-drift-.md:122, docs/tasks6/1683_align-spur-cli-skill-docs-and-examples-with-mcp-first-tool-u.md:12 |
+| R5 | MET | docs/tasks6/1702_close-feature-verification-receipts-and-parent-status-drift-.md:124, docs/features/A342_global-command-palette-shortcut-for-board-search.md:41 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -135,4 +164,6 @@ Scenario: AC4 — A342 is accounted for (req: R5)
 
 - 2026-12-23T23:26:06.318Z backlog → todo (system)
 - 2026-12-24T00:35:11.503Z todo → wip (system)
+- 2026-12-24T04:54:17.933Z wip → testing (system)
+- 2026-12-24T04:54:19.639Z testing → done (system)
 

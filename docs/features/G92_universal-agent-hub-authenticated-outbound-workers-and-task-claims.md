@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G92"
 name: "Universal agent hub: authenticated outbound workers and task claims"
-status: active
+status: done
 priority: P1
 tags: []
 created_at: "2026-12-21T03:32:57.950Z"
-updated_at: "2026-12-21T20:10:53.246Z"
+updated_at: "2026-12-24T04:57:30.762Z"
 ---
 
 # G92: Universal agent hub: authenticated outbound workers and task claims
@@ -106,4 +106,6 @@ Follow-up to G9/G91 (cross-machine transport), G81/G82/G84 (dispatch and typed o
 ## History
 
 - 2026-12-21T20:10:53.246Z backlog → active (system)
+- 2026-12-24T04:57:28.129Z active → verifying (system)
+- 2026-12-24T04:57:30.762Z verifying → done (system)
 
