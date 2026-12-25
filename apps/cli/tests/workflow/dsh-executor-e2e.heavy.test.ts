@@ -83,9 +83,11 @@ async function run(command: string[], cwd: string): Promise<{ code: number | nul
     // rule forbids reading the raw environment in tests, and the child needs HOME/PATH for dsh.
     const env = getEnvVars() as Record<string, string>;
     // The suite preload skips both real config layers; this E2E needs the temp project's own
-    // `.spur/config.yaml` to supply the `deepseek` executor, so drop only those two switches.
+    // `.spur/config.yaml` to supply the `deepseek` executor, so drop ONLY the project skip.
+    // Keeping `SPUR_SKIP_GLOBAL_CONFIG` keeps the child hermetic: without it the CLI loads the
+    // operator's `~/.config/spur/{.env,config.yaml}`, so a retired-keyed operator config fails
+    // this test even though the temp project is valid.
     delete env.SPUR_SKIP_PROJECT_CONFIG;
-    delete env.SPUR_SKIP_GLOBAL_CONFIG;
     const child = Bun.spawn(command, { cwd, stdout: 'pipe', stderr: 'pipe', env });
     const stdout = await new Response(child.stdout as ReadableStream).text();
     const stderr = await new Response(child.stderr as ReadableStream).text();
