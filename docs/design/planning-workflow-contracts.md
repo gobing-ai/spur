@@ -3,7 +3,7 @@ kind: design
 title: "Planning workflow and operation contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-12-18
+updated_at: 2026-12-24
 related: ["0889", "0898", "0949", "0976", "0958", "1090", "1111", "1147", "1505"]
 tags: [contract, planning, workflow]
 ---
@@ -121,7 +121,8 @@ action, gate, and artifact shapes are in [`workflow-composition-contract.md`](wo
 `qualityGateCmd`, `qualityGateMaxFixAttempts`, `reviewGateMaxFixAttempts` (independent, run-scoped
 gate- and review-lane repair caps; default `2` each), `gateProbeCmd`,
 `deferQualityGate` (default `"true"` = incremental gate: each task writes `DEFERRED` from the light
-tier — changed-scope lint, rules, typecheck, related tests, per-file coverage floor on changed files —
+tier — changed-scope lint, rules, typecheck, related tests, advisory changed-file coverage, and
+bounded affected heavy proofs (`test-heavy:<ws>`, task 1721) —
 and the `full` gate runs once per feature (`spur feature verify`) or per batch on the integrated base
 ref; `"false"` = full gate on every task — ADR-124's 2026-10-07 clarification, detail in
 [`workflow-catalogue-refactor.md`](workflow-catalogue-refactor.md) §4),
