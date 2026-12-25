@@ -338,12 +338,3 @@ agent:
       model: gemini-3.8-flash-high
       tier: capable-1
       disabled: true
-
-# Per-surface bearer-token variable names required by this checkout's server schema
-# (server.{a2a,mcp}.authEnv when enabled); the global layer is written for the
-# planned unified server.auth.tokenEnv key, which 0.4.78 strips as unknown.
-server:
-  mcp:
-    authEnv: SPUR_MCP_TOKEN
-  a2a:
-    authEnv: SPUR_A2A_TOKEN
