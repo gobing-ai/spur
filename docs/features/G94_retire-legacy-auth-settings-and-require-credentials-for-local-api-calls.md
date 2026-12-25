@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G94"
 name: "Retire legacy auth settings and require credentials for local API calls"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-24T01:18:13.105Z"
-updated_at: "2026-12-25T17:35:12.964Z"
+updated_at: "2026-12-25T18:51:07.680Z"
 ---
 
 # G94: Retire legacy auth settings and require credentials for local API calls
@@ -102,4 +102,6 @@ Feature: Retire legacy auth settings and require credentials for local API calls
 ## History
 
 - 2026-12-24T18:02:57.447Z backlog → active (system)
+- 2026-12-25T18:51:06.139Z active → verifying (system)
+- 2026-12-25T18:51:07.680Z verifying → done (system)
 
