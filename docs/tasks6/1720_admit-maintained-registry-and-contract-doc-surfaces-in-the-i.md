@@ -4,7 +4,7 @@ name: Admit maintained registry and contract-doc surfaces in the implement scope
 status: todo
 template: feature-impl
 created_at: 2026-12-25T02:05:41.759Z
-updated_at: "2026-12-25T03:58:01.248Z"
+updated_at: "2026-12-25T04:15:47.335Z"
 feature_id: F53
 
 ac_altitude: task-local
@@ -36,7 +36,7 @@ Task 0487 R1 (feature F53) fails the implement step when it changes non-corpus f
 - [ ] R3. The list is applied only after the existing fail-open check, so a task body that names no paths still fails open. The config file `.spur/config.yaml` itself is never admitted through the list, so an implementer cannot widen its own scope.
 - [ ] R4. This repository declares exactly: `config/test-lanes.json`, `docs/help/**`, `docs/help2/**`, `docs/reports/**`.
 - [ ] R5. Any other change outside the task's declared surfaces still fails by name. When the list is non-empty the failure message adds `Always allowed here (workflows.implementScopeAllowlist): <entries>`.
-- [ ] R6. An unreadable or invalid config counts as an empty list: the guard stays strict and does not fall into the outer fail-open `catch`. An entry that is absolute, contains `..`, or uses `*` anywhere except a final `/**` is a config error.
+- [ ] R6. An unreadable or invalid config counts as an empty list: once the task file is found, the guard stays strict and does not fall into the outer fail-open `catch`. (Existing limit, unchanged: with an unreadable config only the legacy task folders are searched, so a task stored elsewhere is not found and the guard fails open.) An entry that is absolute, contains `..`, or uses `*` anywhere except a final `/**` is a config error.
 - [ ] R7. `implementScopeGuard: "off"`, `requireDiff`, the pre-dispatch snapshot and the sibling rule for task-declared files are unchanged. The three documents that describe the guard state the new rule.
 
 ### Acceptance Criteria
@@ -65,7 +65,7 @@ Scenario: AC4 — The list cannot weaken the guard's other rules (req: R3; R6; R
   Given a list entry that would match .spur/config.yaml
   When the implement step changes .spur/config.yaml
   Then the step fails naming that file
-  Given an unreadable config
+  Given an unreadable config and a task file in a legacy task folder
   When an undeclared source file changes
   Then the step still fails
 
@@ -105,13 +105,13 @@ Scenario: AC5 — Invalid entries are config errors (req: R6)
 | `docs/design/configuration-contracts.md` | the key's contract |
 | `docs/design/planning-workflow-contracts.md`, `plugins/sp/skills/spur-dev/references/execution-workflow.md`, `plugins/sp/skills/code-implementation/SKILL.md` | the admission rule, one sentence each where the 0487 guard is described |
 
-**Precondition.** `agent-run.test.ts` has an unrelated uncommitted edit; commit or park it first. Until this task lands, the guard still applies to its own run, which is why every target above is named exactly.
+**Note.** Until this task lands, the guard still applies to its own run, which is why every target above is named exactly.
 
 **Rejected.** A constant in the app package (opens paths downstream); asking authors to backtick every registry and help page (cannot be foreseen); admitting by extension (too wide); keeping the guard off for batches (removes the protection).
 
 ### Plan
 
-- [ ] 1. Add the failing guard cases to `agent-run.test.ts`: admitted exact file and prefix, undeclared source rejected with the new message, `config/other.json` rejected, prose-only body still fails open, `.spur/config.yaml` rejected, unreadable config stays strict.
+- [ ] 1. Add the failing guard cases to `agent-run.test.ts`: admitted exact file and prefix, undeclared source rejected with the new message, `config/other.json` rejected, prose-only body still fails open, `.spur/config.yaml` rejected, unreadable config stays strict (use the fixture's default legacy folder; with a configured-only folder the task is not found).
 - [ ] 2. Add the schema key, validation and loader function, with loader tests for valid, absent and invalid entries; update the JSON schema and the example config.
 - [ ] 3. Implement the guard change and the message; the step 1 cases pass and the existing scope-guard cases are unchanged.
 - [ ] 4. Declare the four entries in `.spur/config.yaml`.

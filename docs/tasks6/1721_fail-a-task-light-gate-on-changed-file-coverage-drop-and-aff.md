@@ -4,7 +4,7 @@ name: Fail a task light gate on changed-file coverage drop and affected heavy-pr
 status: todo
 template: feature-impl
 created_at: 2026-12-25T02:05:42.545Z
-updated_at: "2026-12-25T03:58:01.541Z"
+updated_at: "2026-12-25T04:09:30.978Z"
 feature_id: H16
 
 ac_altitude: task-local
@@ -70,6 +70,7 @@ Scenario: AC3 — A task is not charged with earlier tasks' files (req: R1)
   And the task changes a different file
   When the light gate runs
   Then the earlier file produces no advisory and selects no heavy proof
+  And precheck leaves the base commit file holding one valid commit hash
   And without a baseline file the gate uses the full change set and logs that it did
 
 Scenario: AC4 — An affected heavy proof fails the light gate (req: R5)
@@ -110,7 +111,7 @@ Coverage is advisory in this task, so the word "Fail" in the title applies to af
 
 All gate logic stays in `packages/app/src/services/quality-gate.ts`, inside `runLightGate`; no new command, flag or action.
 
-**1. Baseline.** In `config/workflows/task-pipeline.yaml`, the shell action that writes the base commit (~:248), append:
+**1. Baseline.** In `config/workflows/task-pipeline.yaml`, the shell action that writes the base commit (~:248), append the statement below. The current last statement has **no trailing `;`** and the YAML scalar is folded onto one line, so add `;` after it first. Without it the new words become arguments of `git rev-parse` and corrupt the base commit file while the action still exits 0 (reproduced 2026-12-24).
 
 ```sh
 [ -f ".spur/run/$wbs-base.tree" ] || { GIT_INDEX_FILE=".spur/run/$wbs-base.index" sh -c 'git read-tree HEAD && git add -A -- . && git write-tree' > ".spur/run/$wbs-base.tree" || rm -f ".spur/run/$wbs-base.tree"; rm -f ".spur/run/$wbs-base.index"; }
@@ -118,7 +119,7 @@ All gate logic stays in `packages/app/src/services/quality-gate.ts`, inside `run
 
 The run folder is gitignored, so the temporary index is not captured. In `runLightGate`, after `captureGateGitTree`, run `git diff --name-only <base.tree> <captured tree>`, drop corpus paths with the same exclude globs, and keep existing files. A missing file, malformed hash or failed diff (for example a pruned object) falls back to `changed`. The existing checks keep using `changed`; only the two new checks use the delta.
 
-**2. Coverage advisory.** Restore `readCoverageConfig` and `changedCoverageShortfalls` from `git show 662092b31e` (they were deleted there and already handle re-rooting and ignore globs). Do **not** restore `changedCoverageCheck`, which contains the workspace-wide re-run. Call the restored function on `result.output` after each passing `test:<ws>` row with the task delta.
+**2. Coverage advisory.** Restore `readCoverageConfig` and `changedCoverageShortfalls` from the parent of 662092b31e: `git show 662092b31e^:packages/app/src/services/quality-gate.ts` (~:907 and ~:927; they already handle re-rooting and ignore globs). Do **not** restore `changedCoverageCheck`, which contains the workspace-wide re-run. Call the restored function on `result.output` after each passing `test:<ws>` row with the task delta.
 
 **3. Heavy selection.** `lightScope` returns a new `heavyTests` list: any selected path matching `.heavy.test.ts` or `.heavy.test.tsx` goes there instead of `tests`. The sibling-suite glob in `runLightGate` applies the same split. This also stops a changed heavy file from running inside `test:<ws>`, and keeps heavy files out of the coverage precheck, which reads `tests`. For the heavy check, call `lightScope` on the task delta and take `heavyTests`; apply the cap; plan one `test-heavy:<ws>` row per workspace through the existing `test-changed` action. Run it with the smaller of the gate timeout and 120 s. Running from the workspace is enough: the root config's heavy ignore does not apply there (verified).
 
@@ -142,7 +143,7 @@ The mapping is declared because these proofs load the server through built bundl
 
 | File | Change |
 | --- | --- |
-| `packages/app/src/services/quality-gate.ts` | sections 1–4 |
+| `packages/app/src/services/quality-gate.ts` | sections 1–4; correct the sibling-suite comment (~:1060) that still mentions a workspace-wide coverage re-measure |
 | `config/workflows/task-pipeline.yaml` | baseline capture |
 | `.spur/config.yaml` | mapping; correct the `rules-post` comment |
 | `packages/app/tests/services/quality-gate-affected-scope.test.ts` | selection, delta, exemptions, cap |
@@ -150,7 +151,7 @@ The mapping is declared because these proofs load the server through built bundl
 | `packages/app/tests/services/quality-gate-timeout.test.ts` | heavy check timeout |
 | `packages/app/tests/workflow/task-pipeline-proof-chain.test.ts` | baseline written once, real index untouched |
 | `packages/app/tests/workflow/composition-baseline.test.ts` | only if the YAML edit moves its recorded baseline |
-| `docs/design/sdlc-actions.md` | `test-changed` row (~:101), the `scopeTestMap` paragraph (~:143) and the light-tier row (~:196, which also still lists `rules-post`) |
+| `docs/design/sdlc-actions.md` | `rules-post` row (~:95, says light + full; it is full only), `test-changed` row (~:101), the `scopeTestMap` paragraph (~:143) and the light-tier row (~:196, which also still lists `rules-post`) |
 
 **Promotion to blocking (not part of this task).** Coverage may become blocking after at least 10 tasks with a following full gate, when at least 90 % of advisories were real shortfalls there and none of the gate's shortfalls was missing from them. The receipts hold the data. That change is an operator decision.
 
@@ -163,7 +164,7 @@ The mapping is declared because these proofs load the server through built bundl
 - [ ] 3. Restore the two coverage helpers and add the advisory output, receipt field and reuse carry-over.
 - [ ] 4. Split `heavyTests` out of `lightScope`; add the capped, time-bounded `test-heavy:<ws>` rows and `skippedChecks`.
 - [ ] 5. Add the mapping to `.spur/config.yaml`; prove AC7 by resolving the real config against a middleware path.
-- [ ] 6. Correct the design document and the config comment.
+- [ ] 6. Correct the design document, the config comment and the sibling-suite comment in the gate.
 - [ ] 7. Record light-gate time on one unmapped change before and after (expected difference under 2 s) and on one mapped change (expected about 45 s more).
 - [ ] 8. Run the listed test files in their workspace, then the full project gate once, because the gate itself changed; record the output in Testing.
 

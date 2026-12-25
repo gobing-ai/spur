@@ -4,7 +4,7 @@ name: Require a writable native subagent for review stages that own verdict arti
 status: todo
 template: feature-impl
 created_at: 2026-12-25T02:05:36.360Z
-updated_at: "2026-12-25T03:57:57.645Z"
+updated_at: "2026-12-25T04:15:47.036Z"
 feature_id: H1
 
 ac_altitude: task-local
@@ -83,7 +83,6 @@ Scenario: AC4 — The contract is pinned by a test (req: R1; R3; R4)
 
 **Constraints.**
 - cross-cutting.md is part of the bootstrap budget test. On 2026-12-24 the measured sizes were well below the caps, so a block of about 12 lines fits; confirm by running the test.
-- cross-cutting.md has an unrelated uncommitted edit (~:612, "hang is not load"). It must be committed or parked before this task starts.
 
 **Rejected.** Giving the built-in reviewer a shell (breaks its read-only role); banning subagents for review stages (loses 0508 for capable agents); letting a read-only agent return artifacts for the host to re-type (the failure this task removes).
 
