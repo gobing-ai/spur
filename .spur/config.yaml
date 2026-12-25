@@ -307,11 +307,6 @@ agent:
         } # outbound A2A peer → ts-libs coder-1 (address spur-new-tslibs-coder)
       - { id: macmini-coder, a2aEnv: MACMINI_A2A_URL, authEnv: SPUR_A2A_TOKEN } # remote peer; URL is per-machine in ~/.config/spur/.env
 
-  # Routing-ladder kill-switch (111 R1) — merges into the global agent.executors entry by
-  # name: the agy-gemini flash-high reviewer burned its turn budget on 1276's large diff
-  # twice on 2026-10-22 (exit 0 with an EMPTY answer file, 8.7 min then 2.4 min); the
-  # reviewer ladder falls through to agy-opus-5.5. Flip back when the model holds a full
-  # review turn again.
   executors:
     # CommandCode refused a standard-tier smoke run for insufficient credits.
     - { name: pi-dsv4.1-flash-cc, agent: pi, disabled: false }
@@ -324,8 +319,8 @@ agent:
           fsWrite: { state: available, provenance: operator-configured }
           processSpawn: { state: available, provenance: operator-configured }
       disabled: true
-    - name: agy-gemini
-      agent: antigravity-cli
-      model: gemini-3.8-flash-high
-      tier: capable-1
-      disabled: true
+    # 111 R1 kill-switch (2026-10-22) retired 2026-12-24: the agy-gemini flash-high reviewer
+    # burned its turn budget on 1276's large diff twice; that pin (`gemini-3.8-flash-high`)
+    # has since left the catalog and the global layer disables the name. reviewer-1 now
+    # elects agy-gemini-helium (capable-1) through the global ladder — if a large-diff
+    # review truncates again, pin `executor: agy-gemini-neon` on the member instead.
