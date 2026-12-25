@@ -66,6 +66,9 @@ async function fixture(): Promise<Fixture> {
         PATH: [dirname(process.execPath), bin, '/usr/bin', '/bin'].join(':'),
         SPUR_GLOBAL_RULES_DIR: join(home, '.config', 'spur'),
         SPUR_PROJECTS_FILE: join(home, 'projects.json'),
+        // install-kev.sh treats any KEV_BASE_URL as a configured remote endpoint; the fixtures
+        // exercise the default local one unless a case sets it, so never inherit the ambient value.
+        KEV_BASE_URL: undefined,
     };
     return { root, cwd, home, bin, env, cleanup: () => rm(root, { recursive: true, force: true }) };
 }

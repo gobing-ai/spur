@@ -7,6 +7,7 @@ import type {
 } from '@gobing-ai/spur-contracts';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { parse as parseYaml } from 'yaml';
+import { GATEWAY_MCP_COMMAND } from './mcp-client-config';
 
 /**
  * Read-only per-agent MCP readiness (1449 R4; design `docs/design/integrations-module.md` §2).
@@ -148,6 +149,19 @@ export const READINESS_AGENTS: readonly AgentSpec[] = [
         needsEnvVars: false,
     },
     {
+        // agy global configs and the project-shared `.agents` file all hold `mcpServers` JSON.
+        id: 'antigravity',
+        label: 'Antigravity',
+        binary: 'agy',
+        format: 'json',
+        paths: ['~/.gemini/antigravity/mcp_config.json', '~/.gemini/config/mcp_config.json', '.agents/mcp_config.json'],
+        entry: jsonMcpServers,
+        actors: ['antigravity', 'antigravity-cli', 'agy'],
+        // Unobserved in the interop receipt: direct HTTP is unproven, so only stdio is expected.
+        legacyRevision: true,
+        needsEnvVars: false,
+    },
+    {
         id: 'grok',
         label: 'Grok CLI',
         binary: 'grok',
@@ -167,6 +181,19 @@ export const READINESS_AGENTS: readonly AgentSpec[] = [
         entry: openclawEntry,
         actors: ['openclaw'],
         legacyRevision: false,
+        needsEnvVars: false,
+    },
+    {
+        // Hermes stores MCP servers under the root `mcp_servers` key of its config.yaml.
+        id: 'hermes',
+        label: 'Hermes',
+        binary: 'hermes',
+        format: 'yaml',
+        paths: ['~/.hermes/config.yaml', '.hermes/config.yaml'],
+        entry: underscoredServers,
+        actors: ['hermes'],
+        // Unobserved in the interop receipt: direct HTTP is unproven, so only stdio is expected.
+        legacyRevision: true,
         needsEnvVars: false,
     },
     {
@@ -292,18 +319,15 @@ function entryIssue(spec: AgentSpec, entry: NativeEntry, surface: AgentReadiness
 }
 
 /** The remedy for one state, or null when nothing needs fixing. */
-function remedyFor(
-    spec: AgentSpec,
-    state: IntegrationsAgentReadinessState,
-    surface: AgentReadinessSurface,
-): string | null {
-    const target = surface.projectUrl ?? `http://localhost:${surface.gatewayPort}/mcp`;
+function remedyFor(spec: AgentSpec, state: IntegrationsAgentReadinessState): string | null {
     if (state === 'not-installed') return `install ${spec.binary} and re-run this check (docs/install.md)`;
-    if (state === 'not-configured')
-        return spec.legacyRevision
-            ? `add a \`spur\` entry running \`spur mcp --url ${target}\` to ${spec.paths[0]}`
-            : `add a \`spur\` entry pointing at ${target} to ${spec.paths[0]}`;
-    return null;
+    if (state !== 'not-configured') return null;
+    const where = spec.paths[0];
+    // Every client uses the stdio bridge: only omp passed direct HTTP in the interop receipt.
+    if (spec.id === 'deepseek')
+        return `add a \`@deepseek-ai/dsh-mcp-client\` entry with serverName \`spur\` running \`${GATEWAY_MCP_COMMAND}\` to ${where}`;
+    const envNote = spec.needsEnvVars ? ' with `env_vars` allowlisting the bridge variables' : '';
+    return `add a \`spur\` entry running \`${GATEWAY_MCP_COMMAND}\`${envNote} to ${where}`;
 }
 
 /** Probe one agent: binary, native entry, traffic. */
@@ -346,7 +370,7 @@ async function probeAgent(spec: AgentSpec, deps: AgentMcpReadinessDeps): Promise
         transport: entry?.transport ?? null,
         configPath,
         detail,
-        remedy: remedyFor(spec, state, deps.surface),
+        remedy: remedyFor(spec, state),
         observedCalls: calls,
     };
 }

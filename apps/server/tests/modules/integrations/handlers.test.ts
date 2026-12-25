@@ -7,7 +7,7 @@
  */
 import { afterAll, describe, expect, test } from 'bun:test';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ProjectRegistry } from '@gobing-ai/spur-app';
 import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
@@ -847,8 +847,10 @@ describe('1449 — per-agent MCP readiness (R4)', () => {
                 'pi',
                 'omp',
                 'opencode',
+                'antigravity',
                 'grok',
                 'openclaw',
+                'hermes',
                 'deepseek',
             ]);
             const states = ['active', 'configured', 'misconfigured', 'not-configured', 'not-installed'];
@@ -861,40 +863,48 @@ describe('1449 — per-agent MCP readiness (R4)', () => {
         }
     });
 
-    test('uses the loopback x-forwarded-host port in readiness remedies when SPUR_GATEWAY_PORT is unset', async () => {
+    test('uses the loopback x-forwarded-host port as the expected gateway port when SPUR_GATEWAY_PORT is unset', async () => {
         const root = mkdtempSync(join(tmpdir(), 'spur-readiness-fwd-'));
         const binDir = join(root, 'bin');
         mkdirSync(binDir, { recursive: true });
-        const claudeBin = join(binDir, 'claude');
-        writeFileSync(claudeBin, '#!/bin/sh\nexit 0\n', 'utf8');
-        chmodSync(claudeBin, 0o755);
+        const geminiBin = join(binDir, 'gemini');
+        writeFileSync(geminiBin, '#!/bin/sh\nexit 0\n', 'utf8');
+        chmodSync(geminiBin, 0o755);
+        const settingsPath = join(homedir(), '.gemini', 'settings.json');
+        const settings = JSON.stringify({ mcpServers: { spur: { httpUrl: 'http://localhost:3070/mcp' } } });
 
         const prevPath = getEnvVar('PATH');
         setEnvVar('PATH', binDir);
-        const baseFs = createNodeFileSystem(root);
         const { ctx, close } = await makeCtx({
             cwd: root,
-            mcp: { enabled: false, authEnv: null },
+            mcp: { enabled: true, authEnv: null },
             env: {},
-            fs: { ...baseFs, exists: async () => false },
+            fs: {
+                ...createNodeFileSystem(root),
+                exists: async (path: string) => path === settingsPath,
+                readFile: async (path: string) => (path === settingsPath ? settings : ''),
+            },
         });
         try {
-            const res = (await appFor(ctx).fetch(
-                new Request('http://127.0.0.1:3007/api/integrations/agent-readiness', {
-                    headers: {
-                        authorization: `Bearer ${TEST_OPERATOR_TOKEN}`,
-                        'x-forwarded-host': 'localhost:3070',
-                        'x-forwarded-prefix': '/integrations-test',
-                    },
-                }),
-            )) as Response;
-            expect(res.status).toBe(200);
-            const body = (await res.json()) as {
-                agents: Array<{ agent: string; state: string; remedy: string | null }>;
-            };
-            const claude = body.agents.find((entry) => entry.agent === 'claude');
-            expect(claude?.state).toBe('not-configured');
-            expect(claude?.remedy).toContain('http://localhost:3070/mcp');
+            const read = async (forwardedHost: string) =>
+                (await (
+                    await appFor(ctx).fetch(
+                        new Request('http://127.0.0.1:3007/api/integrations/agent-readiness', {
+                            headers: {
+                                authorization: `Bearer ${TEST_OPERATOR_TOKEN}`,
+                                'x-forwarded-host': forwardedHost,
+                                'x-forwarded-prefix': '/integrations-test',
+                            },
+                        }),
+                    )
+                ).json()) as { agents: Array<{ agent: string; state: string; detail: string }> };
+
+            const matching = (await read('localhost:3070')).agents.find((entry) => entry.agent === 'gemini');
+            expect(matching?.state).toBe('configured');
+
+            const mismatched = (await read('localhost:9999')).agents.find((entry) => entry.agent === 'gemini');
+            expect(mismatched?.state).toBe('misconfigured');
+            expect(mismatched?.detail).toContain('gateway port is 9999');
         } finally {
             if (prevPath === undefined) removeEnvVar('PATH');
             else setEnvVar('PATH', prevPath);

@@ -119,7 +119,7 @@ describe('1449 — the five readiness states', () => {
         expect(state.gemini?.transport).toBe('http');
 
         expect(state.pi?.state).toBe('not-configured');
-        expect(state.pi?.remedy).toContain('spur mcp --url');
+        expect(state.pi?.remedy).toContain('spur mcp --gateway');
 
         expect(state.grok?.state).toBe('misconfigured');
         expect(state.grok?.detail).toContain('port 9999');
@@ -129,6 +129,37 @@ describe('1449 — the five readiness states', () => {
         expect(state.omp?.remedy).toContain('install omp');
 
         expect(state.opencode?.state).toBe('not-installed');
+    });
+
+    test('every missing-entry remedy names the stdio bridge, never a direct HTTP endpoint', async () => {
+        const { cwd, home } = workspace();
+        const result = await probeAgentMcpReadiness(deps(cwd, home));
+        for (const entry of result.agents) {
+            expect(entry.state).toBe('not-configured');
+            expect(entry.remedy).toContain('spur mcp --gateway');
+            expect(entry.remedy).not.toContain('http://');
+        }
+        const byId = Object.fromEntries(result.agents.map((entry) => [entry.agent, entry]));
+        expect(byId.codex?.remedy).toContain('env_vars');
+        expect(byId.deepseek?.remedy).toContain('@deepseek-ai/dsh-mcp-client');
+    });
+
+    test('Antigravity and Hermes read their own native MCP configs', async () => {
+        const { cwd, home } = workspace();
+        write(
+            join(home, '.gemini', 'antigravity', 'mcp_config.json'),
+            JSON.stringify({ mcpServers: { spur: { command: 'spur', args: ['mcp', '--gateway'] } } }),
+        );
+        write(
+            join(home, '.hermes', 'config.yaml'),
+            'mcp_servers:\n  spur:\n    command: spur\n    args: [mcp, --gateway]\n',
+        );
+        const result = await probeAgentMcpReadiness(deps(cwd, home));
+        const byId = Object.fromEntries(result.agents.map((entry) => [entry.agent, entry]));
+        expect(byId.antigravity?.state).toBe('configured');
+        expect(byId.antigravity?.transport).toBe('stdio');
+        expect(byId.hermes?.state).toBe('configured');
+        expect(byId.hermes?.transport).toBe('stdio');
     });
 
     test('a legacy-revision client defaults to a stdio remedy, and an HTTP entry is a misconfiguration', async () => {
