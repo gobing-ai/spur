@@ -1008,6 +1008,12 @@
             "reason": "Asserts a serial-vs-parallel ratio (scripts/commands/fleet-e2e-batch-perf.heavy.test.ts:16,23); any concurrent load changes the denominator. Forced serial by classification rule as well as by shares."
         },
         {
+            "path": "scripts/commands/spawn-exit-race.heavy.test.ts",
+            "lane": "concurrent",
+            "shares": [],
+            "reason": "Compiles a temp-dir posix_spawn interposer and runs two child bun tests against it (scripts/commands/spawn-exit-race.heavy.test.ts); the forced 100 ms delay makes the race load-independent, no elapsed assertion."
+        },
+        {
             "path": "scripts/commands/fleet-e2e-turn-perf.heavy.test.ts",
             "lane": "serial",
             "shares": ["cli-spawn", "timing-sensitive"],

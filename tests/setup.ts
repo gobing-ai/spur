@@ -61,7 +61,18 @@ const logtapeReady = reset().then(() =>
         ],
     }),
 );
-beforeAll(() => logtapeReady);
+
+// Bun (1.4.3 and 1.4.4) can enter a hook or test body on a stack where a child that exits before
+// Bun registers its exit watcher never delivers `exit`/`close`: `node:child_process` (so execa and
+// NodeProcessExecutor) then waits forever and the test times out. Host load widens that window.
+// Entering from a fresh event-loop turn avoids it. Proof: scripts/commands/spawn-exit-race.heavy.test.ts.
+// Captured here so a suite's fake timers cannot replace it.
+const realSetImmediate = setImmediate;
+const enterFromEventLoop = (): Promise<void> => new Promise((resolve) => void realSetImmediate(() => resolve()));
+beforeAll(async () => {
+    await logtapeReady;
+    await enterFromEventLoop();
+});
 
 // Prevent tests from resolving the global ~/.config/spur/config.yaml fallback,
 // ensuring they hit the direct (no-config) code path.
@@ -163,6 +174,7 @@ beforeEach(() => {
     process.env.SPUR_SKIP_PROJECT_CONFIG = 'true';
     process.env.SPUR_PROJECTS_FILE = testRegistryFile;
     process.env.SPUR_SLASH_COMMANDS_FILE = testSlashCommandsFile;
+    return enterFromEventLoop();
 });
 afterAll(() => {
     // The test entry (scripts/commands/run-tests.ts) owns the directory it exports, and under
