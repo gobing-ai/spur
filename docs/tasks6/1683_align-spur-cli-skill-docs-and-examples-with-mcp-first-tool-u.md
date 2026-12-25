@@ -1,15 +1,16 @@
 ---
 schema_version: 1
 name: Align spur-cli skill docs and examples with MCP-first tool use
-status: backlog
+status: todo
 template: standard
 created_at: 2026-12-22T20:29:26.039Z
-updated_at: "2026-12-24T00:35:14.328Z"
+updated_at: "2026-12-25T19:17:32.127Z"
 
 dependencies: ["1681", "1682"]
 priority: P2
 estimate_hours: 4
 feature_id: B92
+ac_altitude: task-local
 ---
 
 ## 1683. Align spur-cli skill docs and examples with MCP-first tool use
@@ -25,7 +26,9 @@ Baseline, 2026-11-29 to 2026-12-22, before the 1681 and 1682 fixes:
 | Imported history, sessions with this repo as `cwd` | Claude: 1,148 tool calls containing a `spur` corpus command, 0 `sp_*` calls. pi: 200 and 0 |
 | `system_events` MCP rows | 239: Codex 214, pi 17, others 8 |
 
-The history figures are lower bounds. Codex rows have no `cwd`, about half of Claude's have none, and the ledger holds pi calls that history does not show.
+The history figures are lower bounds, and history cannot show Codex MCP calls by tool name (see the 2026-12-25 corrections).
+
+After the fixes, 2026-12-22T21:28Z to 2026-12-25: 103 `sp_*` calls in `system_events`, all from Codex, the last at 2026-12-24T05:03Z. Claude made 0 `sp_*` calls against 390 Bash calls containing a `spur` corpus command, in 18 sessions across all projects.
 
 **Refine corrections (2026-12-22)**
 
@@ -34,27 +37,41 @@ The history figures are lower bounds. Codex rows have no `cwd`, about half of Cl
 - "CLI examples cause the low use" is unproven → now a hypothesis; tool availability is checked first.
 - `mcp-tools.md` says 41 tools but lists 45 → added as R2.
 
+**Refine corrections (2026-12-25)**
+
+- "The build went live 2026-12-22" is not a stable start → MCP began requiring a token later that day (`b6a0e088b8`), and auth keys were retired on 2026-12-24 (G94) → the window now starts 2026-12-26T00:00Z.
+- "About half of Claude's rows have no `cwd`" counts messages, not sessions → 187 of 188 Claude sessions since 2026-11-29 have one, so the project is resolved per session.
+- "Codex rows have no `cwd`" is true in the database only → the first line (`session_meta`) of each rollout file has it, and `source_file` points there.
+- Counting Codex MCP calls by tool name in history finds none → Codex records every call as `exec`, with `tools.mcp__spur__sp_*` inside the script → Codex MCP counts come from `system_events`.
+- "Sessions where the tools were available" cannot be read from the database → Claude transcripts list deferred tools in `deferred_tools_delta` attachments, which name `sp_*` tools in the 8 newest sessions for this repo → availability is read from transcripts.
+- "Command `allowed-tools` may block MCP tools" is false for Claude Code → the field pre-approves tools and does not restrict them (https://code.claude.com/docs/en/skills.md) → replaced by two other causes: a permission prompt or denial, and tools listed by name only that must be loaded first.
+- The wrong count of 41 is also in `docs/03_ARCHITECTURE.md`, `docs/04_DESIGN.md` and `docs/design/embedded-mcp-server.md` → R2 widened.
+- AC2 cited the parity test as proof, but it checks table rows, not prose → AC2 now uses a search.
+- The title still says "examples"; the CLI cannot rename a task. The scope is measurement, count fixes and conditional pointers.
+
 ### Requirements
 
-- [ ] R1. Measure MCP and CLI use per agent for the corpus operations that have an `sp_*` tool, counting only sessions where the tools were available, over at least 7 days after the 1681/1682 build went live (2026-12-22). Record the query, window and exclusions.
-- [ ] R2. The tool count in `plugins/sp/skills/spur-cli/references/mcp-tools.md` cannot disagree with its table.
-- [ ] R3. For each agent with low MCP use, record the most likely cause with evidence: tools not available, tools not permitted by the command, or tools available but the CLI chosen.
-- [ ] R4. Only if R3 finds "available but the CLI chosen", procedural docs that lead with a CLI corpus command point to the MCP-first rule at that place. The rule text stays in `cross-cutting.md`.
-- [ ] R5. Every MCP-covered operation keeps its CLI fallback, and no guidance branches on agent identity.
-- [ ] R6. If R4 changed docs, repeat R1 over an equal window and report the difference, including no change.
+- [ ] R1. Report MCP and CLI use per agent for the corpus operations that have both an `sp_*` tool and a CLI verb, over 2026-12-26T00:00Z to 2027-01-02T00:00Z or later. The report includes the script, window, exclusions, and how many sessions had the tools, did not, or are unknown.
+- [ ] R2. No doc states a hand-written total of `sp_*` tools: `plugins/sp/skills/spur-cli/references/mcp-tools.md`, `docs/03_ARCHITECTURE.md`, `docs/04_DESIGN.md` and `docs/design/embedded-mcp-server.md`. Dated observations, such as "lists 45 tools" in `mcp-agent-adoption.md`, stay.
+- [ ] R3. Each agent with low MCP use has one recorded cause with evidence: tools not available, tools listed but not loaded, call denied or failed, or tools usable but the CLI chosen. Otherwise it is marked unknown.
+- [ ] R4. Only if R3 finds "listed but not loaded" or "usable but the CLI chosen", procedural docs that lead with a CLI corpus command point to the MCP-first rule at that place. The rule text stays in `cross-cutting.md`.
+- [ ] R5. Every operation with both surfaces keeps its CLI fallback, and no guidance branches on agent identity.
+- [ ] R6. If R4 changed docs, repeat R1 over an equal window that starts after the changed plugin is installed, and report the difference, including no change.
+
+**Out of scope:** rewriting CLI examples, a new `spur` command or flag, changes to MCP server, permission or agent configuration, and removing the CLI fallback.
 
 ### Acceptance Criteria
 
 - [ ] AC1 — Use is measured per agent (req: R1)
-  - Given 7 days of data after the fix, when the recorded query runs, then it reports MCP calls, CLI calls and sessions with tools per agent, and lists what it cannot attribute. Observed by rerunning the query in `docs/reports/`.
-- [ ] AC2 — The tool map states no wrong count (req: R2)
-  - Given the map, then its prose carries no hand-written total. Observed by `plugins/sp/tests/mcp-tool-map-parity.test.ts`, which already checks the rows against the server.
+  - Given the window has closed and history is imported past its end, when the recorded script runs, then it reports MCP calls, CLI calls and session availability per agent, and lists what it cannot attribute. Observed by rerunning the script saved with the report in `docs/reports/`.
+- [ ] AC2 — No doc states a tool total (req: R2)
+  - Given the four files in R2, when `grep -nE '\b[0-9]+ (built-in )?.?sp_|catalog \([0-9]+ tools'` runs on them, then it finds nothing. Today it finds one line in each.
 - [ ] AC3 — Each low-use agent has an evidenced cause (req: R3)
-  - Given the report, then each agent below 50% MCP share has one cause with a session or receipt reference, or is marked unknown.
+  - Given the report, then each agent below 50% MCP share has one cause with a session or receipt reference, or is marked unknown. An agent with fewer than 20 counted operations is marked "too little data".
 - [ ] AC4 — Doc changes follow the evidence (req: R4)
-  - Given no agent with "available but the CLI chosen", then no procedural doc changes; otherwise each changed file links the shared rule without repeating it. Observed by diff review and `plugins/sp/tests/bootstrap-budget.test.ts`.
+  - Given no agent with a cause that R4 names, then no procedural doc changes; otherwise each changed file links the shared rule without repeating it. Observed by diff review and `plugins/sp/tests/bootstrap-budget.test.ts`.
 - [ ] AC5 — The CLI fallback is intact (req: R5)
-  - Given the final docs, then `mcp-tool-map-parity`, `cli-surface-parity` and `help-docs-parity` tests and `bun run plugin-smoke` pass.
+  - Given the final docs, then the `mcp-tool-map-parity`, `cli-surface-parity` and `help-docs-parity` tests and `bun run plugin-smoke` pass, and diff review finds no agent-specific rule.
 - [ ] AC6 — The effect is reported (req: R6)
   - Given changed docs and a second equal window, then the report shows before and after per agent; given no doc change, then it says so.
 
@@ -69,27 +86,57 @@ The history figures are lower bounds. Codex rows have no `cwd`, about half of Cl
 - **What counts as low use?** Closed: under 50% of MCP-covered operations in sessions with the tools. This is a working threshold, not a measured one.
 - **Drop the CLI fallback once MCP use is high?** Closed: out of scope; `spur-cli/SKILL.md` lists the retirement preconditions.
 
+#### Q&A entry — 2026-12-25
+
+- **When does the window start?** Closed: 2026-12-26T00:00Z, after the last MCP auth change. Data from 2026-12-22 to 2026-12-25 is context only.
+- **Must R2 wait for the window?** Closed: no. It does not depend on the measurement.
+- **Match the B92 scenario titles?** Closed: no. The ACs measure and follow up on B92 R4, so the task is marked `ac_altitude: task-local`.
+- **Agents with little data?** Closed: under 20 counted operations gives no verdict. Like the 50% line, this is a working threshold.
+
 ### Design
 
 **Approach:** measure, find the cause, then make the smallest doc change the cause supports. Editing docs first was rejected because the effect could not be told apart from the 1681/1682 fixes.
 
-- **Data:** MCP calls come from `system_events` (`mcp.tool.called` / `mcp.tool.failed`, by `actor`). CLI calls come from `history_tool_call.args_raw` joined to `history_message`. Count only verbs in the tool map.
-- **Attribution:** `cwd` is missing for Codex and many Claude rows, so resolve the project per session and report the unattributed share. Do not treat missing rows as zero use.
-- **Availability:** use the interop receipt, `docs/design/mcp-agent-adoption.md` and session tool lists. Command `allowed-tools` lists were seen to omit MCP tools; whether that blocks them is unverified and belongs to R3.
-- **Candidate docs for R4:** `spur-dev/references/{execution-workflow,planning-workflow,dev-operations,execution-batch}.md`, `code-verification/SKILL.md`, `code-implementation/SKILL.md`, `spec-decomposition/references/decomposition.md`. One pointer per file, before its first CLI corpus command.
-- **Leave alone:** shell blocks that pipe `--json`, CLI-only operations, and `wayfinder/SKILL.md`, which rules out MCP tools on purpose.
-- **R2:** remove the number from the prose; the parity test already guards the rows.
-- **If the cause is availability or permissions:** record it and propose a separate task. This one changes docs only.
+**No new API.** The outputs are `docs/reports/mcp-cli-usage.md`, its read-only script `docs/reports/mcp-cli-usage.ts`, and doc edits. The script opens `.spur/spur.db` with `readonly: true` and takes the window start and end as arguments.
+
+**What counts**
+
+- Operations: rows of the tool map with a CLI verb. The MCP-only tools (`sp_self_actions`, `sp_worker_*`) are left out.
+- MCP calls: `system_events` rows named `mcp.tool.called` or `mcp.tool.failed`, with `$.data.origin` = `built-in` and `$.context.project.name` = `spur-new`, grouped by `actor`. This is the only source for Codex. For Claude and pi, compare with `history_tool_call.tool_name` and report any gap.
+- CLI calls: `history_tool_call.args_raw` for shell tools (`Bash`, `bash`, Codex `exec`). Count each `spur <noun> <verb>` or `apps/cli/src/index.ts <noun> <verb>`, since one call can hold several. Skip `--help`. Check 20 random matches per agent by hand and report the error rate, because search patterns and heredocs also match.
+- Report CLI calls that pipe or redirect output separately. They stay in the share.
+- Share = MCP / (MCP + CLI), per agent.
+
+**Which sessions count**
+
+- Project: `history_message.cwd` per session; for Codex, `payload.cwd` in the first line of the rollout at `source_file`. A session with neither is unattributed, not zero use.
+- Leave out sessions with a `cwd` under `.spur/run/` or a temp folder: they are test fixtures. Count `.spur/worktrees/` sessions as this project.
+- Availability: for Claude, `sp_*` names in the transcript's `deferred_tools_delta` attachments. For Codex and pi, an `sp_*` call in the session proves the tools were there; without one, the session is unknown. `docs/reports/mcp-agent-interop-receipt.json` gives context per agent, not proof per session.
+- `system_events` rows have no session id, so MCP calls join to agents, not to sessions. Report the share over all project sessions, and availability beside it.
+
+**Causes (R3)**
+
+- Listed but not loaded: the Claude transcript names the tools and has no `ToolSearch` call that loads them.
+- Denied or failed: an error result in the transcript, or an `mcp.tool.failed` row.
+- If the cause is availability, denial or failure, record it and propose a separate task. This one changes docs only.
+
+**Docs**
+
+- R2: remove the number from the prose. Do not replace it with 45. The parity test already guards the rows.
+- Candidates for R4: `spur-dev/references/{execution-workflow,planning-workflow,dev-operations,execution-batch}.md`, `code-verification/SKILL.md`, `code-implementation/SKILL.md`, `spec-decomposition/references/decomposition.md`. One pointer per file, before its first CLI corpus command. For "listed but not loaded", the rule in `cross-cutting.md` also says to load the tools first.
+- Leave alone: shell blocks that pipe `--json`, CLI-only operations, and `wayfinder/SKILL.md`, which rules out MCP tools on purpose.
+
+**Dependencies:** 1681 supplies complete MCP events and 1682 supplies Codex access; both are done. No other task is open or in progress as of 2026-12-25.
 
 ### Plan
 
-- [ ] Confirm 1681 and 1682 are done and 7 days of data exist after 2026-12-22.
-- [ ] Remove the hand-written tool count from `mcp-tools.md`.
-- [ ] Write and run the per-agent query; save the query and results in `docs/reports/`.
-- [ ] Record a cause for each low-use agent.
-- [ ] If the evidence supports it, add the pointers to the candidate docs.
-- [ ] Run the parity and budget tests, `bun run plugin-smoke` and `bun run spur-check`.
-- [ ] If docs changed, measure a second equal window and report the difference.
+- [ ] R2, any time: remove the hand-written tool totals from the four files; run the AC2 search and `mcp-tool-map-parity`.
+- [ ] Before measuring, confirm the date is 2027-01-02T00:00Z or later, history is imported past the window end, and no MCP auth or server change landed inside the window. If one did, restart the window after it.
+- [ ] R1: write and run `docs/reports/mcp-cli-usage.ts`; save the results in `docs/reports/mcp-cli-usage.md`.
+- [ ] R3: record a cause for each low-use agent.
+- [ ] R4: if the evidence supports it, add the pointers to the candidate docs.
+- [ ] R5: run the parity and budget tests, `bun run plugin-smoke` and `bun run spur-check`.
+- [ ] R6: if docs changed, install the plugin, measure a second equal window and report the difference. If not, say so in the report.
 
 ### Solution
 
@@ -110,3 +157,6 @@ The history figures are lower bounds. Codex rows have no `cwd`, about half of Cl
 - `plugins/sp/skills/spur-cli/references/mcp-tools.md`
 
 ### History
+
+- 2026-12-25T19:17:32.127Z backlog → todo (system)
+
