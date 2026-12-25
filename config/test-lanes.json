@@ -810,6 +810,12 @@
             "reason": "Temp project and in-memory db behind the A2A message route and the REST task-action route (apps/server/tests/operation-parity.heavy.test.ts); a stub agent executable must never run on a refusal, no port, no elapsed assertion."
         },
         {
+            "path": "apps/server/tests/peer-listener.heavy.test.ts",
+            "lane": "serial",
+            "shares": [],
+            "reason": "Real TLS peer listeners over temp homes on port 0 (apps/server/tests/peer-listener.heavy.test.ts); the 14 s quiet window must outlast Bun's 10 s idle default, and the one-way bound (< 8 s) leaves 3 s over its 5 s dial timeout."
+        },
+        {
             "path": "apps/cli/tests/commands/rule-busy.heavy.test.ts",
             "lane": "serial",
             "shares": ["sqlite", "cli-spawn", "timing-sensitive"],
