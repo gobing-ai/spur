@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEnvVars } from '@gobing-ai/spur-config';
 
-// Proof for `enterFromEventLoop` in tests/setup.ts. The race needs a child that exits before Bun
+// Proof for the `Bun.spawn` wrapper in tests/setup.ts. The race needs a child that exits before Bun
 // registers its exit watcher, so an interposed `posix_spawn` that sleeps after spawning forces it.
 // macOS only: it relies on dyld interposing and the system `cc`.
 const ROOT = join(import.meta.dir, '..', '..');
@@ -25,13 +25,18 @@ __attribute__((used, section("__DATA,__interpose"))) static struct { const void 
   (const void *)slow, (const void *)posix_spawn};
 `;
 
-const FIXTURE = `import { expect, test } from 'bun:test';
+// Covers a test body and a file's own beforeAll. The second file matters: in a serial run the
+// preload's hooks do not run again before it.
+const FIXTURE = `import { beforeAll, expect, test } from 'bun:test';
 import { spawn } from 'node:child_process';
-test('first body sees its child exit', async () => {
-    const code = await new Promise((resolve) => {
-        spawn('/usr/bin/false', [], { stdio: ['ignore', 'pipe', 'pipe'] }).on('exit', resolve);
-    });
-    expect(code).toBe(1);
+const exitCode = () => new Promise((resolve) => {
+    spawn('/usr/bin/false', [], { stdio: ['ignore', 'pipe', 'pipe'] }).on('exit', resolve);
+});
+let fromHook;
+beforeAll(async () => { fromHook = await exitCode(); }, 5_000);
+test('hook and body see their child exit', async () => {
+    expect(fromHook).toBe(1);
+    expect(await exitCode()).toBe(1);
 }, 5_000);
 `;
 
@@ -40,15 +45,15 @@ test.skipIf(!HAS_CC)(
     () => {
         const source = join(dir, 'slow-spawn.c');
         const library = join(dir, 'slow-spawn.dylib');
-        const fixture = join(dir, 'fixture.test.ts');
+        const fixtures = ['a.test.ts', 'b.test.ts'].map((name) => join(dir, name));
         const noPreload = join(dir, 'empty.toml');
         writeFileSync(source, INTERPOSE);
-        writeFileSync(fixture, FIXTURE);
+        for (const fixture of fixtures) writeFileSync(fixture, FIXTURE);
         writeFileSync(noPreload, '');
         expect(spawnSync('cc', ['-dynamiclib', '-o', library, source]).status).toBe(0);
 
         const run = (config: string) => {
-            const result = spawnSync(process.execPath, ['test', `--config=${config}`, fixture], {
+            const result = spawnSync(process.execPath, ['test', `--config=${config}`, ...fixtures], {
                 cwd: ROOT,
                 env: { ...getEnvVars(), DYLD_INSERT_LIBRARIES: library },
                 encoding: 'utf-8',
@@ -57,10 +62,10 @@ test.skipIf(!HAS_CC)(
         };
 
         // Control: without the preload the exit is lost. When a Bun upgrade makes this line fail,
-        // the upstream bug is fixed and `enterFromEventLoop` can be removed.
+        // the upstream bug is fixed and the `Bun.spawn` wrapper can be removed.
         expect(run(noPreload).output).toContain('timed out');
         const guarded = run(join(ROOT, 'bunfig.heavy.toml'));
-        expect(guarded.output).toContain('1 pass');
+        expect(guarded.output).toContain('2 pass');
         expect(guarded.status).toBe(0);
     },
     60_000,

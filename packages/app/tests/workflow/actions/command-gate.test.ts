@@ -132,22 +132,12 @@ describe('CommandGateActionRunner', () => {
         expect(res.error).toContain('must resolve beneath .spur/run/');
     });
 
-    /**
-     * Hermetic by protocol (cross-cutting.md § Isolation rerun for load-flakes, step 4): this
-     * case load-flaked even with a 60s budget (2026-10-14) and bigger budgets were measured NOT
-     * to help under sibling-suite load. The softFail behavior lives in the runner's exit-code
-     * handling, so a stub executor exercises it without a real spawn; the sibling hard-fail test
-     * below keeps the real-`false` integration coverage.
-     */
     test('softFail records FAIL without failing the action (soft probe)', async () => {
         const workdir = join(tmpdir(), `test-gate-${crypto.randomUUID()}`);
         const fs = createNodeFileSystem(workdir);
         await fs.ensureDir(join(workdir, '.spur', 'run'));
 
-        const executor = {
-            run: async () => ({ command: 'false', args: [], durationMs: 0, stdout: '', stderr: '', exitCode: 1 }),
-        };
-        const runner = new CommandGateActionRunner(executor as unknown as NodeProcessExecutor, fs);
+        const runner = new CommandGateActionRunner(undefined, fs);
         const resultFile = '.spur/run/soft.status';
         // A soft probe must keep the run alive so a transition guard can read the status
         // file and route to `failed` itself — the schema exposes no `onError` to do this.
@@ -175,11 +165,7 @@ describe('CommandGateActionRunner', () => {
 
         expect(res.ok).toBe(false);
         expect((await fs.readFile(join(workdir, resultFile))).trim()).toBe('FAIL');
-        // Session review: this test spawns a real process, so a saturated host can stretch it past
-        // the suite's 20 s default (observed once at 20 000 ms with three suites running, while it
-        // finishes in ~0.3 s alone). The explicit ceiling keeps a contention stall from reading as a
-        // behavioural failure without weakening the assertion.
-    }, 60_000);
+    });
 
     test('splits a multi-token executable into argv without a shell', async () => {
         const workdir = join(tmpdir(), `test-gate-${crypto.randomUUID()}`);

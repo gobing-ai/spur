@@ -62,17 +62,36 @@ const logtapeReady = reset().then(() =>
     }),
 );
 
-// Bun (1.4.3 and 1.4.4) can enter a hook or test body on a stack where a child that exits before
-// Bun registers its exit watcher never delivers `exit`/`close`: `node:child_process` (so execa and
-// NodeProcessExecutor) then waits forever and the test times out. Host load widens that window.
-// Entering from a fresh event-loop turn avoids it. Proof: scripts/commands/spawn-exit-race.heavy.test.ts.
-// Captured here so a suite's fake timers cannot replace it.
-const realSetImmediate = setImmediate;
-const enterFromEventLoop = (): Promise<void> => new Promise((resolve) => void realSetImmediate(() => resolve()));
-beforeAll(async () => {
-    await logtapeReady;
-    await enterFromEventLoop();
-});
+// Bun (1.4.3 and 1.4.4) can call `onExit` before `Bun.spawn` returns when the child is already dead.
+// Under the test runner `node:child_process` then emits `exit`/`close` before its caller can attach a
+// listener, so execa and NodeProcessExecutor wait forever and the test times out. Host load widens
+// that window. Hold an early exit until the spawn has returned.
+// Proof: scripts/commands/spawn-exit-race.heavy.test.ts.
+interface SpawnOptions {
+    onExit?: (...exit: unknown[]) => void;
+}
+const nativeSpawn = Bun.spawn as (...args: unknown[]) => unknown;
+Bun.spawn = ((...args: unknown[]) => {
+    const index = Array.isArray(args[0]) ? 1 : 0;
+    const options = args[index] as SpawnOptions | undefined;
+    const onExit = options?.onExit;
+    if (onExit === undefined) return nativeSpawn(...args);
+    let returned = false;
+    let early: unknown[] | undefined;
+    args[index] = {
+        ...options,
+        onExit: (...exit: unknown[]) => {
+            if (returned) onExit(...exit);
+            else early = exit;
+        },
+    };
+    const child = nativeSpawn(...args);
+    returned = true;
+    if (early !== undefined) process.nextTick(onExit, ...early);
+    return child;
+}) as typeof Bun.spawn;
+
+beforeAll(() => logtapeReady);
 
 // Prevent tests from resolving the global ~/.config/spur/config.yaml fallback,
 // ensuring they hit the direct (no-config) code path.
@@ -174,7 +193,6 @@ beforeEach(() => {
     process.env.SPUR_SKIP_PROJECT_CONFIG = 'true';
     process.env.SPUR_PROJECTS_FILE = testRegistryFile;
     process.env.SPUR_SLASH_COMMANDS_FILE = testSlashCommandsFile;
-    return enterFromEventLoop();
 });
 afterAll(() => {
     // The test entry (scripts/commands/run-tests.ts) owns the directory it exports, and under
