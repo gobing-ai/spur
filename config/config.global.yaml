@@ -72,7 +72,7 @@ agent:
             tier: capable-2
             stages: [plan, refine, brainstorm]
 
-    # Canonical coding-agent ids (ts-ai-runner 0.9.3 DISPLAY_ORDER): claude, codex,
+    # Canonical coding-agent ids (ts-ai-runner 0.9.10 DISPLAY_ORDER): claude, codex,
     # gemini, gemini-api, pi, omp, opencode, antigravity-cli, openclaw, hermes,
     # grok, deepseek (binary `dsh`; the runner's canonical id, not the CLI name),
     # fx, fm. Grok auth: non-empty XAI_API_KEY and/or ~/.grok/auth.json (no CLI
@@ -218,6 +218,10 @@ decisions:
 server:
     auth:
         tokenEnv: SPUR_MCP_TOKEN
+        # localApi: require # default; `warn` admits uncredentialed strictly-local /api/* calls
+    # gateway:
+    #     port: 3000
+    #     peerPort: 3000 # TLS listener for paired machines; defaults to the gateway port
     mcp:
         enabled: true
     # Enable the peer-facing A2A endpoint only on installs that receive fleet work.

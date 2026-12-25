@@ -14,7 +14,8 @@ name: my-project
 # runNodeApplication) ──
 # Shared across spur and (future) spur-server. Keys map 1:1 to ts-infra's
 # LoggingOptions / TelemetryOptions / database / SchedulerOptions.
-# Not validated by spurConfigSchema (bootstrap is owned by runNodeApplication).
+# spurConfigSchema validates `options`, `scheduler` and `modules`; logging, telemetry and
+# database are owned by runNodeApplication alone.
 bootstrap:
   logging:
     enabled: true
@@ -36,8 +37,8 @@ bootstrap:
     enabled: false # CLI is run-once; no scheduler
     # Periodic executions live here and nowhere else (task 0750). A tick
     # enqueues `scheduler.custom`, which the server's job worker runs through
-    # /bin/sh -c in the project root. Use the repo-local CLI, never a global
-    # `spur` that may be a stale bundle (AGENTS.md history-validation rule).
+    # /bin/sh -c in the project root, with the `spur` on the server's PATH.
+    # The server reads this list at start: restart it after an edit.
     jobs:
       # Incremental refresh, waking hours only (07:00-23:50; the cron hour range
       # keeps 00:00-06:59 quiet). `history daily` = import + analyze; analyze is
@@ -49,7 +50,7 @@ bootstrap:
         cron: "*/10 7-23 * * *"
         command: spur --no-logo history daily
 
-      # 05:00 daily: full-corpus import (checkpoint resume self-heals gaps),
+      # 05:03 daily: full-corpus import (checkpoint resume self-heals gaps),
       # then the twelve-section history-anatomy diagnostic report headless. On
       # a cache hit the workflow skips the token-expensive model stages and
       # republishes provenance (ADR-079), so a ready report costs no tokens.
@@ -76,8 +77,7 @@ bootstrap:
 
 # ── Spur app section (validated by spurConfigSchema in
 # @gobing-ai/spur-config) ──
-# Server runtime (port/host/openBrowser) is env-backed via PORT/HOST — not a
-# project-config key. See design §2.2.
+# Server port and host are `server.port` / `server.host`; PORT / HOST override them.
 agent:
   # `default` is the role used for `--agent auto` when the caller declares
   # nothing (task 0542 R2 — the value domain moved from executor names to
@@ -108,7 +108,7 @@ agent:
   #   coder:
   #     stages: [implement]    # e.g. stop folding test/wrap into coder
 
-  # Canonical coding-agent ids (ts-ai-runner 0.9.3 DISPLAY_ORDER):
+  # Canonical coding-agent ids (ts-ai-runner 0.9.10 DISPLAY_ORDER):
   #   claude, codex, gemini, gemini-api, pi, omp, opencode, antigravity-cli,
   #   openclaw, hermes, grok, deepseek (binary `dsh`), fx, fm
   # Grok auth: non-empty XAI_API_KEY and/or ~/.grok/auth.json (no CLI
@@ -166,6 +166,8 @@ agent:
   #         - { role: coder, executor: omp }
   #         - { role: reviewer, enabled: false }
   #         - { id: remote-pull-1, remote: pull, role: coder }   # 1656 R3 pull-lane member: no executor/a2a/project; claimed by its bound worker via urn:spur:worker-pull:v1
+  # Members on another machine need no entry here: `spur projects pair --host <host>` imports
+  # them. A hand-written `a2aEnv`/`authEnv` peer still works and wins an id conflict.
   # `enabled: false` keeps the member's derived `<role>-<n>` id index, so later
   # members never silently reallocate ids. The retired per-team config key is no
   # longer read — a leftover block fails the load and names `agent.fleet` as the
@@ -219,7 +221,7 @@ workflows:
 # server:
 #   auth:
 #     # NAME of the env var holding the one operator token (never the token itself).
-#     tokenEnv: SPUR_OPERATOR_TOKEN
+#     tokenEnv: SPUR_MCP_TOKEN
 #     # Uncredentialed strictly-local /api/* call policy: require (default) or explicit warn.
 #     localApi: require
 #   gateway:
