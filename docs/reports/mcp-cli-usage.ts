@@ -16,16 +16,18 @@
  * - CLI calls: `history_tool_call.args_raw` of shell tools (`Bash`, `bash`, `exec`, `shell`); each
  *   `spur <noun> <verb>` or `apps/cli/src/index.ts <noun> <verb>` occurrence counts once; `--help`
  *   occurrences are skipped; piped/redirected calls are reported separately and stay in the share;
- * - sessions: `history_message.cwd`, or for Codex the `session_meta` line of the rollout at
+ *   only calls from this project's sessions count, matching the MCP side;
+ * - sessions: the first `history_message.cwd`, or for Codex and pi the first line of the transcript at
  *   `source_file`; a session with neither is unattributed, never zero use; `.spur/run/` and temp
- *   cwd sessions are test fixtures and excluded (`.spur/worktrees/` counts as this project);
+ *   cwd sessions are test fixtures and excluded (`.spur/worktrees/` and sibling `<root>-*` worktrees count as this project);
  * - availability: Claude — `sp_*` names in the transcript's `deferred_tools_delta` attachments;
  *   every other agent — an `sp_*` call in the session proves the tools were there, otherwise the
  *   session is unknown.
  *
  * The hand-check sample at the end is deterministic (even stride over record_hash order): inspect
- * those matches by hand and record the false-positive rate, because search patterns and heredocs
- * also match.
+ * those matches by hand (open the ref) and record the false-positive rate, because search patterns
+ * and heredocs also match. The report prints only the verb and ref, never raw command text, which
+ * may carry credentials.
  */
 import { Database } from 'bun:sqlite';
 import { closeSync, existsSync, openSync, readFileSync, readSync } from 'node:fs';
@@ -74,6 +76,7 @@ interface SessionRow {
 }
 interface AgentStats {
     mcp: number;
+    mcpInHistory: number;
     cli: number;
     pipedOrRedirected: number;
     skippedHelp: number;
@@ -122,6 +125,7 @@ function statsFor(stats: Map<string, AgentStats>, agent: string): AgentStats {
     if (existing !== undefined) return existing;
     const fresh: AgentStats = {
         mcp: 0,
+        mcpInHistory: 0,
         cli: 0,
         pipedOrRedirected: 0,
         skippedHelp: 0,
@@ -135,11 +139,8 @@ function statsFor(stats: Map<string, AgentStats>, agent: string): AgentStats {
     return fresh;
 }
 
-function cliMatches(
-    text: string,
-    pairs: Set<string>,
-): { noun: string; verb: string; tail: string; help: boolean; piped: boolean }[] {
-    const matches: { noun: string; verb: string; tail: string; help: boolean; piped: boolean }[] = [];
+function cliMatches(text: string, pairs: Set<string>): { noun: string; verb: string; help: boolean; piped: boolean }[] {
+    const matches: { noun: string; verb: string; help: boolean; piped: boolean }[] = [];
     const patterns = [
         /\bspur\s+([a-z][a-z-]*)\s+([a-z][a-z-]*)\b/g,
         /apps\/cli\/src\/index\.ts\s+([a-z][a-z-]*)\s+([a-z][a-z-]*)\b/g,
@@ -155,7 +156,6 @@ function cliMatches(
                 matches.push({
                     noun,
                     verb,
-                    tail: tail.trim(),
                     help: /(^|\s)(--help|-h)(\s|$)/.test(tail),
                     piped: /[|>]/.test(tail),
                 });
@@ -166,8 +166,8 @@ function cliMatches(
     return matches;
 }
 
-/** First line of a Codex rollout: `session_meta` carries the session cwd. */
-function codexRolloutCwd(sourceFile: string): string | null {
+/** First transcript line: Codex keeps the session cwd in `payload.cwd`, pi in `cwd`. */
+function transcriptHeaderCwd(sourceFile: string): string | null {
     if (!existsSync(sourceFile)) return null;
     const fd = openSync(sourceFile, 'r');
     try {
@@ -184,8 +184,12 @@ function codexRolloutCwd(sourceFile: string): string | null {
             if (newline >= 0) break;
         }
         if (chunks.length === 0) return null;
-        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { payload?: { cwd?: unknown } };
-        return typeof parsed.payload?.cwd === 'string' && parsed.payload.cwd !== '' ? parsed.payload.cwd : null;
+        const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as {
+            cwd?: unknown;
+            payload?: { cwd?: unknown };
+        };
+        const cwd = parsed.payload?.cwd ?? parsed.cwd;
+        return typeof cwd === 'string' && cwd !== '' ? cwd : null;
     } catch {
         return null;
     } finally {
@@ -210,7 +214,9 @@ function classifyCwd(cwd: string | null): CwdClass {
     if (cwd === null || cwd === '') return 'unattributed';
     if (cwd.includes('/.spur/run/')) return 'excluded';
     if (cwd.startsWith('/tmp') || TEMP_PREFIXES.some((prefix) => cwd.startsWith(prefix))) return 'excluded';
-    if (cwd === PROJECT_ROOT || cwd.startsWith(`${PROJECT_ROOT}${sep}`)) return 'project';
+    // Batch runs use sibling worktrees named `<root>-<run>`.
+    if (cwd === PROJECT_ROOT || cwd.startsWith(`${PROJECT_ROOT}${sep}`) || cwd.startsWith(`${PROJECT_ROOT}-`))
+        return 'project';
     return 'other';
 }
 
@@ -286,6 +292,86 @@ function main(): void {
         if (row.event_name === 'mcp.tool.failed') mcpFailed += row.n;
     }
 
+    // Sessions in the window: cwd per session (Codex and pi fall back to the transcript header) and
+    // whether an `sp_*` call proves the tools were available in that session.
+    const sessionRows = db
+        .query<SessionRow, [string, string]>(`
+            select m.source,
+                   m.session_id,
+                   (select c.cwd from history_message c
+                     where c.source = m.source and c.session_id = m.session_id and c.cwd != ''
+                     order by c.seq limit 1) as cwd,
+                   max(m.source_file) as source_file
+              from history_message m
+             where m.ts >= ?1 and m.ts < ?2
+             group by 1, 2`)
+        .all(from, to);
+    const proofRows = db
+        .query<{ source: string; session_id: string; n: number }, [string, string]>(`
+            select source, session_id, count(*) as n
+              from history_tool_call
+             where coalesce(started_at, completed_at) >= ?1
+               and coalesce(started_at, completed_at) < ?2
+               and (instr(tool_name, 'mcp__spur__sp_') = 1
+                    or (source = 'codex' and tool_name = 'exec' and instr(args_raw, 'tools.mcp__spur__sp_') > 0)
+                    or (tool_name not in ('Bash', 'bash', 'exec', 'shell')
+                        and (instr(args_raw, '"tool":"sp_') > 0 or instr(args_raw, '"tool": "sp_') > 0)))
+             group by 1, 2`)
+        .all(from, to);
+    const proofSessions = new Map(proofRows.map((row) => [`${row.source}:${row.session_id}`, row.n]));
+    const classBySession = new Map<string, CwdClass>();
+    const sessionClass = new Map<CwdClass, number>([
+        ['project', 0],
+        ['other', 0],
+        ['excluded', 0],
+        ['unattributed', 0],
+    ]);
+    const unattributed: string[] = [];
+    const excluded: string[] = [];
+    const unknownAvailability: string[] = [];
+    const sessionsByAgent = new Map<string, { tools: number; none: number; unknown: number; total: number }>();
+    for (const row of sessionRows) {
+        const cwd =
+            row.cwd ??
+            (['codex', 'pi'].includes(row.source) && row.source_file !== null
+                ? transcriptHeaderCwd(row.source_file)
+                : null);
+        const klass = classifyCwd(cwd);
+        sessionClass.set(klass, (sessionClass.get(klass) ?? 0) + 1);
+        classBySession.set(`${row.source}:${row.session_id}`, klass);
+        if (klass === 'unattributed') unattributed.push(`${row.source}:${row.session_id}`);
+        if (klass === 'excluded') excluded.push(`${row.source}:${row.session_id}`);
+        if (klass !== 'project') continue;
+        const agent = row.source;
+        const tally = sessionsByAgent.get(agent) ?? { tools: 0, none: 0, unknown: 0, total: 0 };
+        sessionsByAgent.set(agent, tally);
+        tally.total += 1;
+        const agentStats = statsFor(stats, agent);
+        agentStats.sessions += 1;
+        const key = `${row.source}:${row.session_id}`;
+        agentStats.mcpInHistory += proofSessions.get(key) ?? 0;
+        let availability: 'tools' | 'none' | 'unknown';
+        if (row.source === 'claude' && row.source_file !== null) {
+            const listed = claudeTranscriptListsTools(row.source_file);
+            if (proofSessions.has(key)) availability = 'tools';
+            else if (listed === null) availability = 'unknown';
+            else availability = listed ? 'tools' : 'none';
+        } else {
+            availability = proofSessions.has(key) ? 'tools' : 'unknown';
+        }
+        if (availability === 'tools') {
+            tally.tools += 1;
+            agentStats.toolsListed += 1;
+        } else if (availability === 'none') {
+            tally.none += 1;
+            agentStats.noTools += 1;
+        } else {
+            tally.unknown += 1;
+            agentStats.unknown += 1;
+            unknownAvailability.push(`${row.source}:${row.session_id}`);
+        }
+    }
+
     // CLI calls (history_tool_call.args_raw of shell tools).
     const shellRows = db
         .query<ShellRow, [string, string, string, string]>(`
@@ -310,10 +396,18 @@ function main(): void {
              where tool_name in (?1, ?2, ?3, ?4) and started_at is null and completed_at is null`)
             .get(...SHELL_TOOL_NAMES)?.n ?? 0;
 
+    const cliOutsideProject = new Map<CwdClass, number>();
     const matchesByAgent = new Map<string, { text: string; ref: string; id: string; piped: boolean }[]>();
     for (const row of shellRows) {
         const found = cliMatches(row.args_raw, pairs);
         if (found.length === 0) continue;
+        // MCP events are project-scoped, so the CLI side must be too or the share is skewed.
+        const klass = classBySession.get(`${row.source}:${row.session_id}`) ?? 'unattributed';
+        if (klass !== 'project') {
+            const kept = found.filter((match) => !match.help).length;
+            cliOutsideProject.set(klass, (cliOutsideProject.get(klass) ?? 0) + kept);
+            continue;
+        }
         const agent = row.source;
         const agentStats = statsFor(stats, agent);
         let list = matchesByAgent.get(agent);
@@ -329,7 +423,7 @@ function main(): void {
             agentStats.cli += 1;
             if (match.piped) agentStats.pipedOrRedirected += 1;
             list.push({
-                text: match.tail.length > 160 ? `${match.tail.slice(0, 157)}...` : match.tail,
+                text: `spur ${match.noun} ${match.verb}`,
                 ref: `${row.source_file}:${row.source_line}`,
                 id: row.record_hash,
                 piped: match.piped,
@@ -350,77 +444,6 @@ function main(): void {
         statsFor(stats, agent).samples = sample;
     }
 
-    // Sessions in the window: cwd per session (Codex falls back to the rollout's session_meta) and
-    // whether an `sp_*` call proves the tools were available in that session.
-    const sessionRows = db
-        .query<SessionRow, [string, string]>(`
-            select source,
-                   session_id,
-                   max(case when cwd is not null and cwd != '' then cwd end) as cwd,
-                   max(source_file) as source_file
-              from history_message
-             where ts >= ?1 and ts < ?2
-             group by 1, 2`)
-        .all(from, to);
-    const proofRows = db
-        .query<{ source: string; session_id: string }, [string, string]>(`
-            select distinct source, session_id
-              from history_tool_call
-             where coalesce(started_at, completed_at) >= ?1
-               and coalesce(started_at, completed_at) < ?2
-               and (tool_name like 'mcp__spur__sp_%'
-                    or args_raw like '%mcp__spur__sp_%'
-                    or args_raw like '%"tool":"sp_%'
-                    or args_raw like '%"tool": "sp_%')`)
-        .all(from, to);
-    const proofSessions = new Set(proofRows.map((row) => `${row.source}:${row.session_id}`));
-    const sessionClass = new Map<CwdClass, number>([
-        ['project', 0],
-        ['other', 0],
-        ['excluded', 0],
-        ['unattributed', 0],
-    ]);
-    const unattributed: string[] = [];
-    const excluded: string[] = [];
-    const unknownAvailability: string[] = [];
-    const sessionsByAgent = new Map<string, { tools: number; none: number; unknown: number; total: number }>();
-    for (const row of sessionRows) {
-        const cwd =
-            row.cwd ?? (row.source === 'codex' && row.source_file !== null ? codexRolloutCwd(row.source_file) : null);
-        const klass = classifyCwd(cwd);
-        sessionClass.set(klass, (sessionClass.get(klass) ?? 0) + 1);
-        if (klass === 'unattributed') unattributed.push(`${row.source}:${row.session_id}`);
-        if (klass === 'excluded') excluded.push(`${row.source}:${row.session_id}`);
-        if (klass !== 'project') continue;
-        const agent = row.source;
-        const tally = sessionsByAgent.get(agent) ?? { tools: 0, none: 0, unknown: 0, total: 0 };
-        sessionsByAgent.set(agent, tally);
-        tally.total += 1;
-        const agentStats = statsFor(stats, agent);
-        agentStats.sessions += 1;
-        const key = `${row.source}:${row.session_id}`;
-        let availability: 'tools' | 'none' | 'unknown';
-        if (row.source === 'claude' && row.source_file !== null) {
-            const listed = claudeTranscriptListsTools(row.source_file);
-            if (proofSessions.has(key)) availability = 'tools';
-            else if (listed === null) availability = 'unknown';
-            else availability = listed ? 'tools' : 'none';
-        } else {
-            availability = proofSessions.has(key) ? 'tools' : 'unknown';
-        }
-        if (availability === 'tools') {
-            tally.tools += 1;
-            agentStats.toolsListed += 1;
-        } else if (availability === 'none') {
-            tally.none += 1;
-            agentStats.noTools += 1;
-        } else {
-            tally.unknown += 1;
-            agentStats.unknown += 1;
-            unknownAvailability.push(`${row.source}:${row.session_id}`);
-        }
-    }
-
     const lines: string[] = [];
     lines.push('# MCP vs CLI usage', '');
     lines.push(
@@ -433,9 +456,14 @@ function main(): void {
     lines.push(`- Operations counted: ${operations.length} tool-map rows with a CLI verb (MCP-only rows excluded)`);
     lines.push('- Share = MCP / (MCP + CLI), per agent; CLI calls that pipe or redirect stay in the share', '');
     lines.push('## Per agent', '');
+    lines.push(
+        '"MCP in history" counts tool calls that imported history shows; a Codex `exec` holding several `sp_*` calls counts once. Compare it with "MCP calls" and explain any gap.',
+        '',
+    );
     const header = [
         'Agent',
         'MCP calls',
+        'MCP in history',
         'CLI calls',
         'Share',
         'Piped/redirected CLI',
@@ -449,6 +477,7 @@ function main(): void {
         rows.push([
             agent,
             String(agentStats.mcp),
+            String(agentStats.mcpInHistory),
             String(agentStats.cli),
             pct(agentStats.mcp, agentStats.mcp + agentStats.cli),
             String(agentStats.pipedOrRedirected),
@@ -461,7 +490,7 @@ function main(): void {
     lines.push(...table(header, rows), '');
     lines.push('## Sessions', '');
     lines.push(
-        `- Project sessions (this repo as cwd, including \`.spur/worktrees/\`): ${sessionClass.get('project') ?? 0}`,
+        `- Project sessions (this repo as cwd, including \`.spur/worktrees/\` and sibling \`spur-new-*\` worktrees): ${sessionClass.get('project') ?? 0}`,
     );
     lines.push(`- Other-project sessions: ${sessionClass.get('other') ?? 0}`);
     lines.push(`- Excluded test/temp sessions (\`.spur/run/\`, temp dirs): ${sessionClass.get('excluded') ?? 0}`);
@@ -470,6 +499,9 @@ function main(): void {
     lines.push('## Not attributed', '');
     lines.push(
         `- MCP event rows excluded — other project: ${mcpExcludedOtherProject}, other origin: ${mcpExcludedOtherOrigin}, uncovered tool: ${mcpExcludedUncoveredTool}, no actor: ${mcpNoActor}`,
+    );
+    lines.push(
+        `- CLI calls excluded — other project: ${cliOutsideProject.get('other') ?? 0}, test/temp session: ${cliOutsideProject.get('excluded') ?? 0}, unattributed session: ${cliOutsideProject.get('unattributed') ?? 0}`,
     );
     lines.push(`- MCP failed events among counted calls: ${mcpFailed}`);
     lines.push(

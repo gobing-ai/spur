@@ -4,7 +4,7 @@ name: Align spur-cli skill docs and examples with MCP-first tool use
 status: wip
 template: standard
 created_at: 2026-12-22T20:29:26.039Z
-updated_at: "2026-12-25T21:10:20.630Z"
+updated_at: "2026-12-25T22:40:55.578Z"
 
 dependencies: ["1681", "1682"]
 priority: P2
@@ -92,6 +92,14 @@ After the fixes, 2026-12-22T21:28Z to 2026-12-25: 103 `sp_*` calls in `system_ev
 - **Must R2 wait for the window?** Closed: no. It does not depend on the measurement.
 - **Match the B92 scenario titles?** Closed: no. The ACs measure and follow up on B92 R4, so the task is marked `ac_altitude: task-local`.
 - **Agents with little data?** Closed: under 20 counted operations gives no verdict. Like the 50% line, this is a working threshold.
+
+#### Q&A entry — 2026-12-25T22:40:55.578Z
+
+- **Which CLI calls count in the share?** Closed: only those from this project's sessions, because the MCP events are already limited to `spur-new`. The first version of the script counted CLI calls from every project.
+- **Where do pi sessions get their project?** Closed: from `cwd` in the first transcript line, like Codex. Most pi sessions have no `cwd` in the database.
+- **Do sibling worktrees count?** Closed: yes. Batch runs use `spur-new-<run>` folders beside the repo, as well as `.spur/worktrees/`.
+- **Can the hand-check sample leak secrets?** Closed: no longer. It prints the verb and a transcript reference, not the command text, which resolves the P3 finding in Review.
+- **What is Claude Code's `actor` in `system_events`?** Closed: `claude-code`, seen on a real `sp_task_check` call at 2026-12-25T19:16:28Z.
 
 ### Design
 
