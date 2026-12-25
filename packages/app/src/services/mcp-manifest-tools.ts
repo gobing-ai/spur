@@ -141,13 +141,13 @@ function validateEntrySemantics(entry: z.infer<typeof manifestToolEntrySchema>):
     const argKeys = Object.keys(args);
 
     for (const key of argKeys) {
-        if (!(key in params)) {
+        if (!Object.hasOwn(params, key)) {
             return `args declares "${key}" which is not in params`;
         }
     }
 
     for (const [key, param] of Object.entries(params)) {
-        const fragment = args[key];
+        const fragment = Object.hasOwn(args, key) ? args[key] : undefined;
         if (fragment === undefined) {
             return `param "${key}" has no matching args fragment`;
         }
@@ -429,7 +429,7 @@ export function buildManifestArgv(tool: ManifestTool, args: Record<string, unkno
     const accepted = Object.keys(tool.params);
     for (const [key, value] of Object.entries(args)) {
         if (value === undefined) continue;
-        if (!(key in tool.params)) {
+        if (!Object.hasOwn(tool.params, key)) {
             throw new ManifestInvalidArgumentsError(
                 `invalid_arguments: tool "${tool.tool}" accepts only ${accepted.length === 0 ? 'no arguments' : accepted.join(', ')}; got "${key}"`,
             );
@@ -439,7 +439,7 @@ export function buildManifestArgv(tool: ManifestTool, args: Record<string, unkno
     const argv: string[] = [...tool.command];
 
     for (const [key, spec] of Object.entries(tool.params)) {
-        const supplied = args[key];
+        const supplied = Object.hasOwn(args, key) ? args[key] : undefined;
         const value = supplied !== undefined ? supplied : spec.default;
         if (value === undefined) {
             if (spec.required === true) {

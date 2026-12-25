@@ -234,6 +234,29 @@ terminalStates:
         expect(issues[0]?.tool).toBe('cc_bad_params');
     });
 
+    test('a metadata.mcp.params key that only Object.prototype has is not in vars', async () => {
+        const yaml = `name: inherited-params
+kind: state-machine
+metadata:
+  mcp:
+    expose: true
+    params:
+      constructor:
+        type: string
+vars:
+  real: "1"
+initialState: start
+states:
+  - id: start
+terminalStates:
+  - start
+`;
+        writeWorkflow(join(root, '.spur', 'workflows'), 'inherited-params.yaml', yaml);
+        const { tools, issues } = await resolve('cc');
+        expect(tools).toEqual([]);
+        expect(issues[0]?.reason).toBe('invalid-params');
+    });
+
     test('R5: resolveProjectMcpTools combines workflow and manifest tools with workflow winning collisions', async () => {
         writeWorkflow(join(root, '.spur', 'workflows'), 'shared.yaml', EXPOSED('shared'));
         mkdirSync(join(root, 'plugins', 'cc'), { recursive: true });

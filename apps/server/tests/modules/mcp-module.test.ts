@@ -1045,7 +1045,11 @@ describe('1421 R1 — argument-validation failures classify as invalid_arguments
         expect(failed.message).toContain('vars must be a map of strings');
     });
 
-    test('a workflow tool refuses an argument it does not declare', async () => {
+    test.each([
+        ['bogus', ''],
+        ['constructor', ''],
+        ['constructor', '\n    params:\n      target:\n        type: string'],
+    ])('a workflow tool refuses the undeclared argument "%s" (params: %j)', async (key, params) => {
         // A real project layer: the exposed workflow is what makes a non-built-in tool exist.
         const root = mkdtempSync(join(tmpdir(), 'spur-mcp-wf-'));
         mkdirSync(join(root, '.spur', 'workflows'), { recursive: true });
@@ -1055,7 +1059,7 @@ describe('1421 R1 — argument-validation failures classify as invalid_arguments
 kind: state-machine
 metadata:
   mcp:
-    expose: true
+    expose: true${params}
 vars:
   target: default
 initialState: start
@@ -1095,7 +1099,7 @@ terminalStates:
                     jsonrpc: '2.0',
                     id: 1,
                     method: 'tools/call',
-                    params: { name: 'ops_daily_report', arguments: { bogus: 'x' } },
+                    params: { name: 'ops_daily_report', arguments: { [key]: 'x' } },
                 },
             });
             expect(res.status).toBe(500);

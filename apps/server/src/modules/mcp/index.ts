@@ -291,14 +291,14 @@ class McpDispatcher implements McpHandlerRegistry {
             const accepted = Object.keys(tool.params);
             for (const [key, value] of Object.entries(args)) {
                 if (value === undefined) continue;
-                if (!(key in tool.params)) {
+                if (!Object.hasOwn(tool.params, key)) {
                     throw new InvalidArgumentsError(
                         `invalid_arguments: tool "${tool.tool}" accepts only ${accepted.length === 0 ? 'no arguments' : accepted.join(', ')}; got "${key}"`,
                     );
                 }
             }
             for (const [key, spec] of Object.entries(tool.params)) {
-                const value = args[key];
+                const value = Object.hasOwn(args, key) ? args[key] : undefined;
                 if (value === undefined) {
                     if (spec.required === true) {
                         throw new InvalidArgumentsError(
@@ -334,7 +334,7 @@ class McpDispatcher implements McpHandlerRegistry {
 
         const accepted = Object.keys(tool.vars);
         for (const [key, value] of Object.entries(args)) {
-            if (!(key in tool.vars)) {
+            if (!Object.hasOwn(tool.vars, key)) {
                 throw new InvalidArgumentsError(
                     `invalid_arguments: tool "${tool.tool}" accepts only ${accepted.length === 0 ? 'no arguments' : accepted.join(', ')}; got "${key}"`,
                 );

@@ -35,6 +35,15 @@ describe('mcp tools-shared', () => {
         expect(validateToolArguments(TOOL, { wbs: '1', values: 'x' })).toBe('values must be an array');
     });
 
+    test('names inherited from Object.prototype are neither declared nor supplied', () => {
+        for (const key of ['constructor', 'toString', '__proto__']) {
+            const args = JSON.parse(`{"wbs":"1","${key}":"x"}`) as Record<string, unknown>;
+            expect(validateToolArguments(TOOL, args)).toBe(`unknown argument "${key}"; accepted: wbs, op, values`);
+        }
+        const required = { ...TOOL, inputSchema: { type: 'object', properties: {}, required: ['constructor'] } };
+        expect(validateToolArguments(required, {})).toBe('constructor is required');
+    });
+
     test('a schema-valid call passes and an unknown tool name stays unknown_tool', () => {
         expect(validateToolArguments(TOOL, { wbs: '1', op: 'add', values: ['2'] })).toBeNull();
         expect(toolErrorCode(new Error('unknown tool "x"'))).toBe('unknown_tool');

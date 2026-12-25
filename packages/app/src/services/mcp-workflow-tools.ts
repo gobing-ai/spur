@@ -93,7 +93,7 @@ function parseWorkflowMcpParams(
         return { error: `invalid metadata.mcp.params (${detail})` };
     }
     for (const [key, spec] of Object.entries(parsed.data)) {
-        if (!(key in vars)) {
+        if (!Object.hasOwn(vars, key)) {
             return { error: `metadata.mcp.params declares "${key}" which is not in vars` };
         }
         if (spec.enum !== undefined) {

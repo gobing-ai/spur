@@ -405,6 +405,18 @@ describe('1180 R1 — deprecated link guard', () => {
         }
     });
 
+    test('updateField refuses a field name that only Object.prototype has', async () => {
+        const env = seed({ A: 'active' });
+        try {
+            const created = await env.svc.create({ title: 'inherited field', dedupeWithinSec: null });
+            await expect(env.svc.updateField(created.ref.id, 'constructor', 'x')).rejects.toThrow(
+                /"constructor" is not settable via update/,
+            );
+        } finally {
+            rmSync(env.root, { recursive: true, force: true });
+        }
+    });
+
     test('R1: update --feature refuses a deprecated parent and leaves the task unlinked', async () => {
         const env = seed({ A: 'deprecated' });
         try {

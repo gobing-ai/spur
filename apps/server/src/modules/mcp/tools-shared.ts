@@ -41,12 +41,12 @@ export function validateToolArguments(tool: McpToolDescriptor, args: Record<stri
         ? schema.required.filter((key): key is string => typeof key === 'string')
         : [];
     for (const key of required) {
-        if (args[key] === undefined) return `${key} is required`;
+        if (!Object.hasOwn(args, key) || args[key] === undefined) return `${key} is required`;
     }
     if (schema.additionalProperties === false) {
         for (const key of Object.keys(args)) {
             if (args[key] === undefined) continue;
-            if (!(key in properties)) {
+            if (!Object.hasOwn(properties, key)) {
                 const accepted = Object.keys(properties);
                 return accepted.length > 0
                     ? `unknown argument "${key}"; accepted: ${accepted.join(', ')}`
@@ -56,7 +56,7 @@ export function validateToolArguments(tool: McpToolDescriptor, args: Record<stri
     }
     for (const [key, value] of Object.entries(args)) {
         if (value === undefined) continue;
-        const spec = properties[key];
+        const spec = Object.hasOwn(properties, key) ? properties[key] : undefined;
         if (typeof spec !== 'object' || spec === null) continue;
         const rules = spec as { enum?: unknown; type?: unknown };
         if (Array.isArray(rules.enum) && !rules.enum.includes(value)) {

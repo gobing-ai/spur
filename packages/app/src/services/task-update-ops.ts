@@ -88,7 +88,7 @@ export class TaskUpdateOps {
             ac_altitude: true,
             estimate_hours: true,
         };
-        if (!(key in allowed)) {
+        if (!Object.hasOwn(allowed, key)) {
             throw new Error(`Field "${key}" is not settable via update; allowed: ${Object.keys(allowed).join(', ')}.`);
         }
         // estimate_hours is a YAML number; a string write would quote it (`"4"`).

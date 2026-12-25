@@ -333,6 +333,27 @@ tools:
         expect(issues.get('zz_read_not_ro')?.remedy).toContain('readOnlyHint');
         expect(issues.get('zz_write_ro')?.remedy).toContain('readOnlyHint');
     });
+
+    test('R4: a param named after an Object.prototype member is withheld without hiding valid siblings', async () => {
+        const entry = (name: string, extra = '') =>
+            `  - name: ${name}\n    description: d\n    effect: read\n    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }\n    command: [echo]\n${extra}`;
+        writeManifest(
+            'zz',
+            `schema_version: 1\ntools:\n${entry('ok')}${entry('bad_param', '    params: { constructor: { type: string } }\n')}${entry('bad_args', '    args: { constructor: ["x"] }\n')}`,
+        );
+        const result = await resolveManifestTools({ namespace: 'zz', projectRoot: root, fs: createNodeFileSystem() });
+        expect(result.tools.map((tool) => tool.name)).toEqual(['ok']);
+        expect(result.issues.map((issue) => [issue.tool, issue.reason])).toEqual([
+            ['zz_bad_param', 'invalid-manifest'],
+            ['zz_bad_args', 'invalid-manifest'],
+        ]);
+        // R8: undeclared arguments are refused even when Object.prototype has a member of that name.
+        for (const key of ['constructor', 'toString', '__proto__']) {
+            expect(() => buildManifestArgv(result.tools[0] as ManifestTool, JSON.parse(`{"${key}":"v"}`))).toThrow(
+                ManifestInvalidArgumentsError,
+            );
+        }
+    });
 });
 
 describe('manifest authorization policy (R1/R2)', () => {
