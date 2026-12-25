@@ -132,6 +132,11 @@ export async function runTestLanes(argv: string[]): Promise<number> {
 
         const rendered = renderManifest(entries, readCommitted(manifestPath));
         writeFileSync(manifestPath, `${JSON.stringify(rendered, null, 4)}\n`);
+        // JSON.stringify expands short arrays that Biome keeps inline, so an unformatted write fails lint.
+        const format = Bun.spawnSync([join(REPO_ROOT, 'node_modules/.bin/biome'), 'format', '--write', manifestPath], {
+            cwd: REPO_ROOT,
+        });
+        if (format.exitCode !== 0) throw new Error(`biome format failed: ${format.stderr.toString().trim()}`);
         console.log(`test-lanes: ${entries.length} subprocess-lane file(s) → ${LANE_MANIFEST_PATH}`);
         return 0;
     } catch (error) {
