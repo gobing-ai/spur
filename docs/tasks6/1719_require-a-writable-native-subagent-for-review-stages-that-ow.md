@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Require a writable native subagent for review stages that own verdict artifacts
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-25T02:05:36.360Z
-updated_at: "2026-12-25T04:15:47.036Z"
+updated_at: "2026-12-25T04:48:50.286Z"
 feature_id: H1
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P2
 estimate_hours: 2
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1719. Require a writable native subagent for review stages that own verdict artifacts
@@ -30,11 +32,11 @@ Task 0508, generalized to explicit inline by 0687, lets the host driver dispatch
 
 ### Requirements
 
-- [ ] R1. Before dispatching an `agent.run` stage to a native subagent, the driver checks the declared tools of the specific agent it is about to dispatch. The agent is capable when it has a **shell tool**. Write and Edit tools are not required, because a shell can write files and run the Spur CLI.
-- [ ] R2. No shell tool, or a tool set the driver cannot determine, is a pre-dispatch eligibility failure: nothing is dispatched and the stage runs once in the host session. The driver may instead pick another available agent that passes R1.
-- [ ] R3. On that failure the run log line is `stage <id> executed inline in session <session-id> (subagent <name> not eligible: <no shell tool|tools unknown>)`. The two existing log lines are otherwise unchanged.
-- [ ] R4. The reference states how to read the capability: pi — the agent file's `tools:` line; Claude Code — the agent definition's `tools:` line, where a missing line means all tools; any other host — unknown unless the host exposes the agent's tool list, therefore inline. The rule never depends on the agent's name.
-- [ ] R5. All other eligibility rules stay: pure-slash input, non-interactive state, the `estimate_hours` floor, the triage-diffstat exception, one dispatch, no host replay after dispatch. No workflow YAML or engine change.
+- [x] R1. Before dispatching an `agent.run` stage to a native subagent, the driver checks the declared tools of the specific agent it is about to dispatch. The agent is capable when it has a **shell tool**. Write and Edit tools are not required, because a shell can write files and run the Spur CLI.
+- [x] R2. No shell tool, or a tool set the driver cannot determine, is a pre-dispatch eligibility failure: nothing is dispatched and the stage runs once in the host session. The driver may instead pick another available agent that passes R1.
+- [x] R3. On that failure the run log line is `stage <id> executed inline in session <session-id> (subagent <name> not eligible: <no shell tool|tools unknown>)`. The two existing log lines are otherwise unchanged.
+- [x] R4. The reference states how to read the capability: pi — the agent file's `tools:` line; Claude Code — the agent definition's `tools:` line, where a missing line means all tools; any other host — unknown unless the host exposes the agent's tool list, therefore inline. The rule never depends on the agent's name.
+- [x] R5. All other eligibility rules stay: pure-slash input, non-interactive state, the `estimate_hours` floor, the triage-diffstat exception, one dispatch, no host replay after dispatch. No workflow YAML or engine change.
 
 ### Acceptance Criteria
 
@@ -96,15 +98,46 @@ Scenario: AC4 — The contract is pinned by a test (req: R1; R3; R4)
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+**Change map**
+
+| File | Where | Change |
+| --- | --- | --- |
+| `plugins/sp/skills/spur-dev/references/cross-cutting.md` | `:156` | The eligibility clause requires "a native subagent that shares the worktree and whose own declared tools include a shell", pointing to the capability block below. |
+| `plugins/sp/skills/spur-dev/references/cross-cutting.md` | `:177` | New **Dispatch capability check** block: shell rule (a declared shell tool; Write/Edit not required), per-host tool lookup (pi agent file `tools:` line; Claude Code definition `tools:` line with a missing line meaning all tools; any other host unknown), unknown/no-shell = pre-dispatch eligibility failure running the stage once in the host session, and the exact run-log line `stage <id> executed inline in session <session-id> (subagent <name> not eligible: <no shell tool|tools unknown>)`; the rule never depends on the agent's name. |
+| `plugins/sp/skills/parallel-execution/references/dispatch-surface.md` | `:110` | Host-executor composition paragraph links the cross-cutting Dispatch capability check instead of restating a capability requirement. |
+| `plugins/sp/tests/dispatch-handoff-contract.test.ts` | `:96` | New `1719` suite: R1 shell rule + name-independence, R2 pre-dispatch failure running inline, R3 exact log line, R4 host lookup texts, R5 dispatch-surface link, AC4 every shipped agent declares `Bash` or has no `tools:` line. |
+
+No workflow YAML, engine or flag changed; the other 0508 eligibility rules (pure-slash input, non-interactive state, `estimate_hours` floor, triage-diffstat exception, one dispatch, no host replay) are untouched.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/dispatch-handoff-contract.test.ts tests/skill-structure.test.ts (PASS) |
+| R2 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/dispatch-handoff-contract.test.ts tests/skill-structure.test.ts (PASS) |
+| R3 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/dispatch-handoff-contract.test.ts tests/skill-structure.test.ts (PASS) |
+| R4 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/dispatch-handoff-contract.test.ts tests/skill-structure.test.ts (PASS) |
+| R5 | MET | env -u SPUR_MCP_AUTH_ENV -u SPUR_A2A_AUTH_ENV -u SPUR_MCP_ENABLED -u SPUR_A2A_ENABLED -u SPUR_AUTH_TOKEN_ENV -u SPUR_AUTH_LOCAL_API SPUR_SKIP_GLOBAL_CONFIG=true bun run test-pre-check (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/dispatch-handoff-contract.test.ts tests/skill-structure.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/dispatch-handoff-contract.test.ts tests/skill-structure.test.ts (PASS) |
+| AC2 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/dispatch-handoff-contract.test.ts tests/skill-structure.test.ts (PASS) |
+| AC3 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/dispatch-handoff-contract.test.ts tests/skill-structure.test.ts (PASS) |
+| AC4 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/dispatch-handoff-contract.test.ts tests/skill-structure.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| — | — | No P1–P4 findings. R1–R5 and AC1–AC4 all MET (verdict PASS, `.spur/run/1719-verdict.json`); contract prose + one test file changed, no engine/YAML/flag surface. | — |
+
+**Verification:** `plugins/sp` suite 1399 pass / 0 fail; `scripts/commands/flag-contract-parity.test.ts` 40 pass / 0 fail; `bun run lint` (biome + typecheck) exit 0.
 
 ### References
 
@@ -113,4 +146,7 @@ Scenario: AC4 — The contract is pinned by a test (req: R1; R3; R4)
 ### History
 
 - 2026-12-25T02:09:32.749Z backlog → todo (system)
+- 2026-12-25T04:48:00.600Z todo → wip (system)
+- 2026-12-25T04:48:48.628Z wip → testing (system)
+- 2026-12-25T04:48:50.279Z testing → done (system)
 

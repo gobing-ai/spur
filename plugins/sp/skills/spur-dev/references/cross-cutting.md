@@ -153,7 +153,8 @@ inline` run the existing `task-pipeline.yaml` on the host executor — the engin
 and never redirect silently to `agent.default`. Interactive **omit** is
 **host-controlled and non-subprocess**, but no longer guarantees host-context execution for every
 model stage (task 0508): an eligible `agent.run` stage — pure-slash input, non-interactive state,
-native subagent with shared-worktree read/write/shell capability, and a task above the
+a native subagent that shares the worktree and whose own declared tools include a shell (see
+**Dispatch capability check** below), and a task above the
 `estimate_hours` dispatch floor — a small, non-sensitive triage diffstat
 (`.spur/run/<wbs>-diffstat.json`, verify only) keeps that stage host-inline (2026-09-15
 subagent-dispatch evaluation; the floor and the
@@ -172,6 +173,23 @@ name, parallel batches, and every headless `spur workflow run` / `spur agent run
 dev-command workflow subprocesses launch `--async` so cancellation owns a process group and only
 `killed: true` means a live run stopped. `dev-run --mode implement` continues to run its single competency in-session under omitted
 `--agent` or explicit `--agent inline` (identical values, 0687 R1).
+
+**Dispatch capability check** (task 1719). Before dispatching an `agent.run` stage to a native
+subagent, the driver checks the declared tools of the specific agent it is about to dispatch. An
+agent is capable when its declared tools include a **shell tool** — `Bash`, or the host's
+equivalent. Write and Edit tools are not required: a shell can write run artifacts and run the
+Spur CLI (Spur's own agents declare `Bash` without Write or Edit). Read the tool list per host:
+
+- **pi** — the agent file's `tools:` line.
+- **Claude Code** — the agent definition's `tools:` line; a missing line means all tools.
+- **any other host** — unknown unless the host exposes the agent's tool list.
+
+No shell tool, or a tool set the driver cannot determine, is a pre-dispatch eligibility failure:
+nothing is dispatched and the stage runs once in the host session; the driver may instead pick
+another available agent that passes this check. The rule never depends on the agent's name. On that
+failure the run log reads
+`stage <id> executed inline in session <session-id> (subagent <name> not eligible: <no shell tool|tools unknown>)`;
+the two existing log lines are unchanged.
 
 ### Executor precedence chain (R7)
 
