@@ -104,6 +104,12 @@ rules:
     - .spur/rules/**/*.yaml
 workflows:
   paths: [] # extra registered folders only; the project and shared layers are implicit (ADR-113)
+  # Task 1720 — repo-relative paths the implement scope guard always admits: an exact file or a
+  # `dir/**` prefix. Relative only, no `..`, `*` only as a final `/**`. Absent/empty keeps the
+  # task-body-only guard; `.spur/config.yaml` itself is never admitted.
+  # implementScopeAllowlist:
+  #   - config/test-lanes.json
+  #   - docs/help/**
 redaction:
   enabled: false
 tasks:
@@ -118,6 +124,14 @@ features:
 
 `${ENV_VAR}` interpolation works via `ts-runtime` `interpolateTree` (used inside
 `runNodeApplication`).
+
+The implement scope guard's project-level allowlist is `workflows.implementScopeAllowlist` (task
+1720): each entry is a repo-relative exact file or a `dir/**` prefix the guard admits even when the
+task body does not name it. An exact entry admits that file only (no new siblings); an absent or
+empty list keeps today's task-body-only behavior; an absolute entry, a `..` segment, or a `*`
+anywhere except a final `/**` is a config error naming the key and the entry index. An unreadable or
+invalid config is an empty list, so the guard stays strict. The config file itself
+(`.spur/config.yaml`) is never admitted.
 
 <a id="22-app-config--gobing-aispur-config-zod"></a>
 

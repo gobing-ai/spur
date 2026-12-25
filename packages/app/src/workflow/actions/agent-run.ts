@@ -2,6 +2,7 @@ import { tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative } from 'node:path';
 import type { ExecutorAvailability } from '@gobing-ai/spur-config';
 import { AGENT_ROLE_NAMES, getEnvVars } from '@gobing-ai/spur-config';
+import { resolveImplementScopeAllowlist } from '@gobing-ai/spur-config/loader';
 import { ActionRunDao, atomicWriteAsync, type DbAdapter } from '@gobing-ai/spur-domain';
 import { getAgentSessionCapability, resolveAgentName } from '@gobing-ai/ts-ai-runner';
 import type { ActionResult, ActionRunContext, ActionRunner } from '@gobing-ai/ts-dual-workflow-engine';
@@ -231,7 +232,9 @@ export function parseExecutorPin(raw: unknown): ExecutorPin | undefined {
  *   silent no-op defect — "agent exited 0 but did nothing" (R3, task 0424).
  *   Also gates diff *scope* (R1, task 0487): when `vars.wbs` names a task whose
  *   body backticks at least one path, changes outside those paths fail
- *   the step by name. Bypass with the run var `implementScopeGuard: "off"`.
+ *   the step by name; the project config's `workflows.implementScopeAllowlist`
+ *   (task 1720) admits its exact files and `dir/**` prefixes on top.
+ *   Bypass with the run var `implementScopeGuard: "off"`.
  * - `requireDiffAllowCleanCheck` (boolean, optional): admission for
  *   verification-only re-runs (task 0976). When `requireDiff` is about to fail
  *   on zero non-corpus changes, run `<vars.spurBin> task check <vars.wbs>
@@ -1959,14 +1962,18 @@ export class AgentRunActionRunner implements ActionRunner {
                 // just partly someone else's. Reject on the way out, naming the file.
                 const wbs = String(context.vars.wbs ?? '');
                 const guardOff = String(context.vars.implementScopeGuard ?? '') === 'off';
-                const rogue = guardOff ? [] : await findOutOfScopeChanges(cwd, wbs, changed);
-                if (rogue.length > 0) {
+                const scope = guardOff ? { rogue: [], allowed: [] } : await findOutOfScopeChanges(cwd, wbs, changed);
+                if (scope.rogue.length > 0) {
+                    const allowNote =
+                        scope.allowed.length > 0
+                            ? ` Always allowed here (workflows.implementScopeAllowlist): ${scope.allowed.join(', ')}.`
+                            : '';
                     return this.contractViolation(
                         context,
                         agentLabel,
                         'requireDiff',
-                        `out-of-scope: ${rogue.join(', ')}`,
-                        `agent.run '${stepLabel}' (${agentLabel}) changed files outside task ${wbs}'s declared surfaces: ${rogue.join(', ')}. Implement only the target WBS; revert the out-of-scope changes (or name those paths in the task body). Set the run var implementScopeGuard: "off" to bypass.`,
+                        `out-of-scope: ${scope.rogue.join(', ')}`,
+                        `agent.run '${stepLabel}' (${agentLabel}) changed files outside task ${wbs}'s declared surfaces: ${scope.rogue.join(', ')}. Implement only the target WBS; revert the out-of-scope changes (or name those paths in the task body).${allowNote} Set the run var implementScopeGuard: "off" to bypass.`,
                         postConditionData(),
                     );
                 }
@@ -2844,6 +2851,20 @@ function isInScope(change: ChangedPath, allowlist: readonly TaskScopeRule[]): bo
     });
 }
 
+/** The project config file the always-allowed list can never admit (task 1720 R3). */
+const IMPLEMENT_SCOPE_CONFIG_PATH = '.spur/config.yaml';
+
+/**
+ * Admitted by a `workflows.implementScopeAllowlist` entry (task 1720 R2/R3): an exact file admits
+ * that file only (never new siblings), and the config file itself is never admitted.
+ */
+function isAlwaysAllowed(path: string, entries: readonly string[]): boolean {
+    if (path === IMPLEMENT_SCOPE_CONFIG_PATH) return false;
+    return entries.some((entry) =>
+        entry.endsWith('/**') ? path.startsWith(`${entry.slice(0, -3)}/`) : path === entry,
+    );
+}
+
 /**
  * Changed files outside the target task's declared surfaces (R1, task 0487).
  *
@@ -2859,8 +2880,12 @@ function isInScope(change: ChangedPath, allowlist: readonly TaskScopeRule[]): bo
  * finding after 1088: a rework dispatch changed files far outside the task body's declared
  * surface and nothing reported it). A miss stays fail-open, but it is now a genuine miss.
  */
-async function findOutOfScopeChanges(cwd: string, wbs: string, changed: readonly ChangedPath[]): Promise<string[]> {
-    if (!wbs) return [];
+async function findOutOfScopeChanges(
+    cwd: string,
+    wbs: string,
+    changed: readonly ChangedPath[],
+): Promise<{ rogue: string[]; allowed: readonly string[] }> {
+    if (!wbs) return { rogue: [], allowed: [] };
     try {
         const fs = createNodeFileSystem(cwd);
         const legacy = [join(cwd, 'docs', 'tasks3'), join(cwd, 'docs', 'tasks2'), join(cwd, 'docs', 'tasks')];
@@ -2875,12 +2900,23 @@ async function findOutOfScopeChanges(cwd: string, wbs: string, changed: readonly
         }
         const locator = TaskLocator.forDirs(fs, [...new Set([...configured, ...legacy])]);
         const hit = await locator.findByWbs(wbs);
-        if (!hit) return [];
+        if (!hit) return { rogue: [], allowed: [] };
         const allowlist = extractTaskScopeAllowlist(await fs.readFile(hit.filePath));
-        if (allowlist.length === 0) return [];
-        return changed.filter((change) => !isInScope(change, allowlist)).map((change) => change.path);
+        if (allowlist.length === 0) return { rogue: [], allowed: [] };
+        // Task 1720 R3/R6: the project list is read only after the fail-open check, in its own try
+        // so an unreadable/invalid config becomes an empty list and the guard stays strict.
+        let allowed: string[] = [];
+        try {
+            allowed = await resolveImplementScopeAllowlist(cwd);
+        } catch {
+            allowed = [];
+        }
+        const rogue = changed
+            .filter((change) => !isInScope(change, allowlist) && !isAlwaysAllowed(change.path, allowed))
+            .map((change) => change.path);
+        return { rogue, allowed };
     } catch {
-        return [];
+        return { rogue: [], allowed: [] };
     }
 }
 

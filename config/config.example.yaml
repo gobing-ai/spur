@@ -179,6 +179,12 @@ rules:
 # Spur discovers .spur/workflows automatically. Use paths for extra catalogs.
 workflows:
   paths: []
+  # Repo-relative paths the implement scope guard always admits (task 1720): an exact
+  # file or a `dir/**` prefix. Entries must be relative, contain no "..", and use "*"
+  # only as a final "/**". Absent or empty keeps the task-body-only guard.
+  # implementScopeAllowlist:
+  #   - config/test-lanes.json
+  #   - docs/help/**
 
 # The shipped global layer and the built-in baseline select kev-local.
 # The project can omit this block or override the maker for the whole project

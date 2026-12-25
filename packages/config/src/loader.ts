@@ -276,6 +276,20 @@ export async function resolveDecideDecisionMakerEnabled(cwd?: string, opts?: Loa
 }
 
 /**
+ * Project the `workflows.implementScopeAllowlist` surface from a merged load (task 1720).
+ *
+ * The implement scope guard's always-allowed paths. An unreadable or invalid config counts as an
+ * empty list, so the guard stays strict and never falls into its own fail-open path.
+ */
+export async function resolveImplementScopeAllowlist(cwd?: string, opts?: LoadSpurConfigOptions): Promise<string[]> {
+    try {
+        return (await loadSpurConfig(cwd, opts)).workflows?.implementScopeAllowlist ?? [];
+    } catch {
+        return [];
+    }
+}
+
+/**
  * Current `enabled` flag of one configured scheduler job, re-read from config so an edit reaches a
  * running scheduler. `fallback` answers when the config cannot be loaded or no longer names the job.
  */

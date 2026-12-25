@@ -97,10 +97,11 @@ A third agent reproduced it. The scope creep had to be detected and reverted fou
 
 The pipeline enforces this on the way out: the implement step's `requireDiff` gate also checks diff
 *scope* against the files and explicit directory/glob prefixes the task body backticks, and routes
-the run to `failed` naming any file outside them (new files beside a declared file are allowed;
-bypass: run var `implementScopeGuard: "off"`). It compares snapshots taken immediately before and
-after dispatch, so dirt already in the tree is not attributed to this pass. Keeping the diff to one task's
-surfaces is what keeps that gate quiet.
+the run to `failed` naming any file outside them (new files beside a declared file are allowed; the
+config's `workflows.implementScopeAllowlist` admits exact files and `dir/**` prefixes, never
+`.spur/config.yaml`; bypass: run var `implementScopeGuard: "off"`). It compares pre/post-dispatch
+snapshots, so dirt already in the tree is not attributed to this pass. Keeping the diff to one
+task's surfaces is what keeps that gate quiet.
 
 ## Implement scope: do not run the project quality gate
 

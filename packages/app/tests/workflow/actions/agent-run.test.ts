@@ -1372,6 +1372,129 @@ describe('AgentRunActionRunner diff-scope guard (R1, task 0487)', () => {
 
         expect(result.ok).toBe(true);
     });
+
+    // ---- task 1720: project-level workflows.implementScopeAllowlist ----
+
+    const writeScopeConfig = (repo: string, entries: readonly string[]): void => {
+        const lines = entries.map((entry) => `    - ${JSON.stringify(entry)}`).join('\n');
+        writeFileSync(join(repo, '.spur', 'config.yaml'), `workflows:\n  implementScopeAllowlist:\n${lines}\n`);
+    };
+
+    test('a configured always-allowed path is admitted even when the task body names it not (1720 AC1)', async () => {
+        dir = seedConflationRepo('agent-run-scope-allow-ok-', TASK_0486);
+        writeScopeConfig(dir, ['config/test-lanes.json', 'docs/help/**']);
+        const svc = svcWithEffect(() => {
+            writeFileSync(join(dir, 'plugins/sp/commands/dev-find-conflict.md'), 'implemented');
+            mkdirSync(join(dir, 'config'), { recursive: true });
+            writeFileSync(join(dir, 'config/test-lanes.json'), '{}');
+            mkdirSync(join(dir, 'docs', 'help'), { recursive: true });
+            writeFileSync(join(dir, 'docs', 'help', 'cmd_agent.md'), '# help');
+        });
+        const runner = new AgentRunActionRunner(svc);
+        const result = await runner.execute(
+            { role: 'coder', input: 'implement', requireDiff: true, cwd: dir },
+            makeCtx({ vars: { wbs: '0486' } }),
+        );
+        expect(result.ok).toBe(true);
+    });
+
+    test('an undeclared source change still fails and the message lists the always-allowed entries (1720 AC2)', async () => {
+        dir = seedConflationRepo('agent-run-scope-allow-rogue-', TASK_0486);
+        writeScopeConfig(dir, ['config/test-lanes.json', 'docs/help/**']);
+        const rogue = join(dir, 'packages/app/src/undeclared.ts');
+        const svc = svcWithEffect(() => {
+            writeFileSync(join(dir, 'plugins/sp/commands/dev-find-conflict.md'), 'implemented');
+            mkdirSync(join(dir, 'config'), { recursive: true });
+            writeFileSync(join(dir, 'config/test-lanes.json'), '{}');
+            mkdirSync(join(dir, 'docs', 'help'), { recursive: true });
+            writeFileSync(join(dir, 'docs', 'help', 'cmd_agent.md'), '# help');
+            mkdirSync(dirname(rogue), { recursive: true });
+            writeFileSync(rogue, 'export const undeclared = true;');
+        });
+        const runner = new AgentRunActionRunner(svc);
+        const result = await runner.execute(
+            { role: 'coder', input: 'implement', requireDiff: true, cwd: dir },
+            makeCtx({ vars: { wbs: '0486' } }),
+        );
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('declared surfaces: packages/app/src/undeclared.ts.');
+        expect(result.error).not.toContain('docs/help/cmd_agent.md');
+        expect(result.error).toContain(
+            'Always allowed here (workflows.implementScopeAllowlist): config/test-lanes.json, docs/help/**',
+        );
+    });
+
+    test('an exact-file entry does not open new siblings in its folder (1720 AC3)', async () => {
+        dir = seedConflationRepo('agent-run-scope-allow-exact-', TASK_0486);
+        writeScopeConfig(dir, ['config/test-lanes.json']);
+        const sibling = join(dir, 'config/other.json');
+        const svc = svcWithEffect(() => {
+            writeFileSync(join(dir, 'plugins/sp/commands/dev-find-conflict.md'), 'implemented');
+            mkdirSync(dirname(sibling), { recursive: true });
+            writeFileSync(sibling, '{}');
+        });
+        const runner = new AgentRunActionRunner(svc);
+        const result = await runner.execute(
+            { role: 'coder', input: 'implement', requireDiff: true, cwd: dir },
+            makeCtx({ vars: { wbs: '0486' } }),
+        );
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('config/other.json');
+    });
+
+    test('the list never admits .spur/config.yaml itself (1720 AC4)', async () => {
+        dir = seedConflationRepo('agent-run-scope-allow-config-', TASK_0486);
+        writeScopeConfig(dir, ['.spur/**']);
+        const svc = svcWithEffect(() => {
+            writeFileSync(join(dir, 'plugins/sp/commands/dev-find-conflict.md'), 'implemented');
+            writeFileSync(
+                join(dir, '.spur', 'config.yaml'),
+                'workflows:\n  implementScopeAllowlist:\n    - ".spur/**"\n# widened\n',
+            );
+        });
+        const runner = new AgentRunActionRunner(svc);
+        const result = await runner.execute(
+            { role: 'coder', input: 'implement', requireDiff: true, cwd: dir },
+            makeCtx({ vars: { wbs: '0486' } }),
+        );
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('.spur/config.yaml');
+    });
+
+    test('a task body that names no paths still fails open with a configured list (1720 AC4)', async () => {
+        dir = seedConflationRepo('agent-run-scope-allow-open-', '## 0486. prose only\n\nNo backticked paths here.\n');
+        writeScopeConfig(dir, ['docs/help/**']);
+        const anywhere = join(dir, 'packages/app/src/anything.ts');
+        const svc = svcWithEffect(() => {
+            mkdirSync(dirname(anywhere), { recursive: true });
+            writeFileSync(anywhere, 'change');
+        });
+        const runner = new AgentRunActionRunner(svc);
+        const result = await runner.execute(
+            { role: 'coder', input: 'implement', requireDiff: true, cwd: dir },
+            makeCtx({ vars: { wbs: '0486' } }),
+        );
+        expect(result.ok).toBe(true);
+    });
+
+    test('an invalid config is an empty list and the guard stays strict (1720 AC4)', async () => {
+        dir = seedConflationRepo('agent-run-scope-allow-invalid-', TASK_0486);
+        writeScopeConfig(dir, ['docs/*/x.md']);
+        const rogue = join(dir, 'packages/app/src/undeclared.ts');
+        const svc = svcWithEffect(() => {
+            writeFileSync(join(dir, 'plugins/sp/commands/dev-find-conflict.md'), 'implemented');
+            mkdirSync(dirname(rogue), { recursive: true });
+            writeFileSync(rogue, 'export const undeclared = true;');
+        });
+        const runner = new AgentRunActionRunner(svc);
+        const result = await runner.execute(
+            { role: 'coder', input: 'implement', requireDiff: true, cwd: dir },
+            makeCtx({ vars: { wbs: '0486' } }),
+        );
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain('packages/app/src/undeclared.ts');
+        expect(result.error).not.toContain('Always allowed here');
+    });
 });
 
 // ---------------------------------------------------------------------------

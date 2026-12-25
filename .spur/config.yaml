@@ -165,6 +165,12 @@ decisions:
 #     - .spur/workflows/
 workflows:
   executorFailureDecisionMaker: true
+  # Paths the implement scope guard always admits (task 1720 R4).
+  implementScopeAllowlist:
+    - config/test-lanes.json
+    - docs/help/**
+    - docs/help2/**
+    - docs/reports/**
 
 redaction:
   enabled: false
