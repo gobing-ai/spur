@@ -222,3 +222,7 @@ config/@gobing-ai/
 /.spur/server-owner.lock/
 /docs/features/*.lock
 /.spur/evolution
+
+# bun cache written into the tree when HOME is not set (gitmsg --all must not see it)
+/Library/
+/plugins/sp/Library/
