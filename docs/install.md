@@ -101,7 +101,7 @@ spur projects add . --json
 
 Every agent reaches Spur the same way: a `spur` MCP entry that runs `spur mcp --gateway`, a stdio
 bridge in front of the local gateway's `/mcp`. The bridge resolves `http://localhost:<port>/mcp`
-from `server.gateway` and reads the bearer from the variable `server.mcp.authEnv` names, so no
+from `server.gateway` and reads the bearer from the variable `server.auth.tokenEnv` names, so no
 token ever lands in an agent config file. Set up the machine once (2.1–2.2), then add the entry
 to each agent you use (2.3).
 
@@ -115,14 +115,12 @@ from [`config/config.global.yaml`](../config/config.global.yaml):
 
 ```yaml
 server:
-    mcp:                         # drives the gateway root /mcp AND each project's /<prefix>/mcp
+    auth:
+        tokenEnv: SPUR_MCP_TOKEN  # the NAME of the unified operator token variable, never the token
+    mcp:                          # drives the gateway root /mcp AND each project's /<prefix>/mcp
         enabled: true
-        authEnv: SPUR_MCP_TOKEN   # the NAME of a variable, never the token
-        allowUnauthenticated: false
-    a2a:                         # enable for installs that receive fleet work
+    a2a:                          # enable for installs that receive fleet work
         enabled: false
-        authEnv: SPUR_A2A_TOKEN   # the NAME of a variable, never the token
-        allowUnauthenticated: false
     # gateway:
     #     port: 3000             # set only when 3000 is taken; the bridge reads the same value
 ```
@@ -134,31 +132,30 @@ release is ignored; delete it.
 
 `server.a2a` is the fleet surface a member exposes for other Spur installs
 ([A2A member transport](design/a2a-member-transport.md)): with `enabled: true` a peer can send
-SpurOp work to a member's inbox over HTTP+JSON. It is a separate listener with its own token, and it
-is **off unless the block enables it**.
+SpurOp work to a member's inbox over HTTP+JSON. It is **off unless the block enables it** and is
+authenticated by the same unified operator token as MCP.
 
-Existing configs are never changed. If yours still has `server.mcp.allowUnauthenticated: true` (the
-default before this one), the gateway refuses to forward MCP calls to your projects
-([project gateway](design/project-gateway.md)). Set it to `false`, put a token in
-`~/.config/spur/.env` (the machine-wide env file the CLI and the LaunchAgent gateway both read), and
-restart the gateway:
+Existing configs are never rewritten: G94 rejects the retired per-surface keys
+`server.mcp.authEnv`, `server.a2a.authEnv`, `server.mcp.allowUnauthenticated`,
+`server.a2a.allowUnauthenticated` and `server.allowUnauthenticatedApi` at load (and the
+`SPUR_MCP_AUTH_ENV` / `SPUR_A2A_AUTH_ENV` variables when present), naming every file, key and
+replacement. Migrate to `server.auth.tokenEnv` and `server.auth.localApi`, put the operator token
+value in `~/.config/spur/.env` (the machine-wide env file the CLI and the LaunchAgent gateway both
+read), and restart the gateway:
 
 ```sh
 openssl rand -hex 32
 # Privately save the generated value as SPUR_MCP_TOKEN=<value> in ~/.config/spur/.env.
-# For token-protected A2A, generate a separate value for SPUR_A2A_TOKEN.
 chmod 600 ~/.config/spur/.env
 ```
 
-With `allowUnauthenticated: true` and no token set, any local process can call the endpoint. MCP can
-drive an agent, and an enabled A2A endpoint can enqueue work into a project's inbox, with loopback
-binding as the only barrier. With `false`, an enabled endpoint that names no token variable fails the
-config load rather than accepting everyone
+An enabled MCP/A2A surface with no declared `server.auth.tokenEnv` fails the config load rather
+than accepting everyone, and an unset or empty token value fails closed at request time
 ([`packages/config/src/index.ts`](../packages/config/src/index.ts)).
 
 An explicit shell export still wins over the file, which is handy for a one-off session.
 
-Process variables (`SPUR_GATEWAY_PORT`, `SPUR_MCP_ENABLED`, `SPUR_MCP_AUTH_ENV`) override the file
+Process variables (`SPUR_GATEWAY_PORT`, `SPUR_MCP_ENABLED`, `SPUR_AUTH_TOKEN_ENV`) override the file
 for one session. Config and env are read at startup, so restart the gateway after editing either.
 
 ### 2.2 Keep the gateway running
@@ -249,14 +246,14 @@ Claude Code, Gemini CLI, pi (and any `mcpServers` JSON client):
 ```
 
 Codex filters the child environment, so allowlist the variables the bridge reads. Use your own
-token variable name in place of `SPUR_MCP_TOKEN` if you changed `authEnv`:
+token variable name in place of `SPUR_MCP_TOKEN` if you changed `server.auth.tokenEnv`:
 
 ```toml
 [mcp_servers.spur]
 enabled = true
 command = "spur"
 args = ["mcp", "--gateway"]
-env_vars = ["SPUR_GATEWAY_PORT", "SPUR_MCP_ENABLED", "SPUR_MCP_AUTH_ENV", "SPUR_MCP_TOKEN"]
+env_vars = ["SPUR_GATEWAY_PORT", "SPUR_MCP_ENABLED", "SPUR_AUTH_TOKEN_ENV", "SPUR_MCP_TOKEN"]
 ```
 
 Grok CLI uses the same TOML without `env_vars`. omp (YAML):
@@ -332,7 +329,16 @@ and leave the shared `SPUR_MCP_NAMESPACE` override unset for multi-project disco
 and validation rules.
 
 Check whether the fresh agent session sees the tools. Call `sp_task_list` with `project` set to the
-registered name or prefix to confirm end-to-end routing. The bridge supports discovery and calls
+registered name or prefix to confirm end-to-end routing.
+
+To expose a project-owned `plugins/<namespace>/mcp-tools.yaml` tool to a scoped caller, review its
+fixed executable and all argument variants, add an explicit `effect: read` or `effect: write` that
+matches its annotations, and issue that caller the matching `mcp:read` or `mcp:write` scope (plus an
+applicable project restriction when limited). An entry without an effect stays operator-only for
+scoped callers and its hints grant no access; there is no automatic migration, and manifest
+executables remain operator-trusted same-user subprocesses (not sandboxed, ADR-152). See the
+[scoped manifest delegation](design/embedded-mcp-server.md#scoped-manifest-delegation-b94) contract
+for the permission matrix, opt-in migration and trust assumptions. The bridge supports discovery and calls
 from legacy stdio clients. If the agent does not expose the tools, check its MCP config and
 startup diagnostics, then use the
 [Spur CLI equivalents](../plugins/sp/skills/spur-cli/references/mcp-tools.md) if needed.

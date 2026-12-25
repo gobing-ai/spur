@@ -32,26 +32,19 @@ describe('serverBootstrapConfig', () => {
         expect(config.scheduler.enabled).toBe(true);
     });
 
-    test('reads server.mcp and server.a2a from spurConfig (.spur/config.yaml) and lets env vars override', () => {
+    test('reads server.mcp, server.a2a and server.auth from spurConfig (.spur/config.yaml) and lets env vars override', () => {
         const spurConfig = spurConfigSchema.parse({
             server: {
-                mcp: { enabled: true, authEnv: 'SPUR_MCP_TOKEN', allowUnauthenticated: true, namespace: 'sp' },
-                a2a: { enabled: true, authEnv: 'SPUR_A2A_TOKEN', allowUnauthenticated: true },
+                auth: { tokenEnv: 'SPUR_MCP_TOKEN' },
+                mcp: { enabled: true, namespace: 'sp' },
+                a2a: { enabled: true },
                 gateway: { port: 3070 },
             },
         });
         const fromYaml = serverBootstrapConfig({ NODE_ENV: 'test' }, spurConfig);
-        expect(fromYaml.mcp).toEqual({
-            enabled: true,
-            authEnv: 'SPUR_MCP_TOKEN',
-            allowUnauthenticated: true,
-            namespace: 'sp',
-        });
-        expect(fromYaml.a2a).toEqual({
-            enabled: true,
-            authEnv: 'SPUR_A2A_TOKEN',
-            allowUnauthenticated: true,
-        });
+        expect(fromYaml.mcp).toEqual({ enabled: true, namespace: 'sp' });
+        expect(fromYaml.a2a).toEqual({ enabled: true });
+        expect(fromYaml.auth).toEqual({ tokenEnv: 'SPUR_MCP_TOKEN' });
         // K44 1450: the gateway carries no MCP config of its own; server.mcp drives its root /mcp.
         expect(fromYaml.gateway).toEqual({ port: 3070, explicit: true });
 
@@ -59,24 +52,27 @@ describe('serverBootstrapConfig', () => {
             {
                 NODE_ENV: 'test',
                 SPUR_MCP_ENABLED: 'false',
-                SPUR_A2A_AUTH_ENV: 'OVERRIDE_A2A_TOKEN',
+                SPUR_AUTH_TOKEN_ENV: 'OVERRIDE_TOKEN',
                 SPUR_GATEWAY_PORT: '4123',
             },
             spurConfig,
         );
         expect(overridden.mcp?.enabled).toBe(false);
-        expect(overridden.a2a?.authEnv).toBe('OVERRIDE_A2A_TOKEN');
+        expect(overridden.auth?.tokenEnv).toBe('OVERRIDE_TOKEN');
         expect(overridden.gateway).toEqual({ port: 4123, explicit: true });
     });
 
-    test('spurConfigSchema refuses server.mcp.enabled or server.a2a.enabled without authEnv unless allowUnauthenticated is true', () => {
+    test('spurConfigSchema refuses server.mcp.enabled or server.a2a.enabled without the unified token variable', () => {
         expect(spurConfigSchema.safeParse({ server: { mcp: { enabled: true } } }).success).toBe(false);
         expect(spurConfigSchema.safeParse({ server: { a2a: { enabled: true } } }).success).toBe(false);
+        // G94 retired the unauthenticated escape hatch: it no longer satisfies the requirement.
         expect(
             spurConfigSchema.safeParse({ server: { mcp: { enabled: true, allowUnauthenticated: true } } }).success,
-        ).toBe(true);
+        ).toBe(false);
         expect(
-            spurConfigSchema.safeParse({ server: { a2a: { enabled: true, allowUnauthenticated: true } } }).success,
+            spurConfigSchema.safeParse({
+                server: { auth: { tokenEnv: 'SPUR_OPERATOR_TOKEN' }, mcp: { enabled: true }, a2a: { enabled: true } },
+            }).success,
         ).toBe(true);
     });
 });

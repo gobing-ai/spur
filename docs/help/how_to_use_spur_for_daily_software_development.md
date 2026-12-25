@@ -578,7 +578,7 @@ retired in G82 1551.
 ```bash
 # Start the Spur web server (local fallback)
 spur self serve                         # default: localhost:3000, opens browser
-spur self serve --port 8080 --host 0.0.0.0  # all interfaces; needs server.allowUnauthenticatedApi: true
+spur self serve --port 8080 --host 0.0.0.0  # all interfaces; requires an operator token (server.auth.tokenEnv)
 spur self serve --no-open               # skip opening the browser
 spur self serve --json                  # output { port, url, pid } and exit
 ```

@@ -6,6 +6,8 @@ import { compress } from 'hono/compress';
 import { cors } from 'hono/cors';
 import { csrf } from 'hono/csrf';
 import { secureHeaders } from 'hono/secure-headers';
+import type { ServerContext } from '../context';
+import { mountApiAuth } from './api-auth';
 import { contextInjector } from './context-injector';
 import { globalErrorHandler } from './error-handler';
 import { requestId } from './request-id';
@@ -55,7 +57,7 @@ export const trimOrigins = (origins: string): string[] =>
  * `Origin` / `Sec-Fetch-Site` on exactly those request shapes; JSON-typed API calls are
  * unaffected, so the board (same-origin) and CLI clients keep working.
  */
-export function mountMiddleware(app: Hono, appRt?: ApplicationRuntime): void {
+export function mountMiddleware(app: Hono, appRt?: ApplicationRuntime, ctx?: ServerContext): void {
     const rawOrigins = getEnvVar('SPUR_CORS_ORIGINS');
     const corsOrigins = rawOrigins ? trimOrigins(rawOrigins) : [];
 
@@ -75,7 +77,7 @@ export function mountMiddleware(app: Hono, appRt?: ApplicationRuntime): void {
         // Content-Type on `task cancel`, which is the shape csrf() rejects with a 403.
         if (c.req.path.startsWith('/a2a/')) return next();
         // `/mcp` is exempt (feature B9, task 1372): the embedded MCP endpoint is bearer-only
-        // (server.mcp.authEnv) and is called machine-to-machine with JSON-RPC bodies — the same
+        // (server.auth.tokenEnv) and is called machine-to-machine with JSON-RPC bodies — the same
         // shape csrf() rejects, and the token header is unforgeable cross-site.
         if (c.req.path === '/mcp') return next();
         return csrfGuard(c, next);
@@ -90,4 +92,6 @@ export function mountMiddleware(app: Hono, appRt?: ApplicationRuntime): void {
     if (appRt) {
         app.use('*', contextInjector(appRt));
     }
+    // G93 1705: shared `/api/*` authorization mounts here, before raw modules and typed oRPC.
+    mountApiAuth(app, ctx);
 }

@@ -1,7 +1,27 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { type ProjectEntry, projectEntrySchema } from '@gobing-ai/spur-config/loader';
-import { createGatewayHandler } from '../../src/services/project-gateway';
+import { createGatewayHandler as rawCreateGatewayHandler } from '../../src/services/project-gateway';
 import { collectProjectsView } from '../../src/services/projects-summary';
+
+const TEST_GATEWAY_API_TOKEN = 'synthetic-gateway-api-token-1705';
+function createGatewayHandler(
+    deps: Parameters<typeof rawCreateGatewayHandler>[0],
+): (req: Request) => Promise<Response> {
+    const handler = rawCreateGatewayHandler({
+        tokenEnv: 'OP',
+        env: { OP: TEST_GATEWAY_API_TOKEN },
+        bindHost: 'localhost',
+        remoteAddress: () => '127.0.0.1',
+        ...deps,
+    });
+    return (req: Request) => {
+        const headers = new Headers(req.headers);
+        if (new URL(req.url).pathname.includes('/api/')) {
+            headers.set('authorization', `Bearer ${TEST_GATEWAY_API_TOKEN}`);
+        }
+        return handler(new Request(req, { headers }));
+    };
+}
 
 const SINCE = '2026-11-18T00:00:00.000Z';
 

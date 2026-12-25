@@ -1,5 +1,18 @@
-import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import {
+    chmodSync,
+    closeSync,
+    linkSync,
+    lstatSync,
+    mkdirSync,
+    mkdtempSync,
+    openSync,
+    readFileSync,
+    rmSync,
+    unlinkSync,
+    writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { atomicWriteFileSync, isProcessAlive } from './planning/locks';
 
 /**
@@ -65,6 +78,71 @@ export function tryAcquireFileLockSync(lockPath: string, ttlMs: number = LOCK_TT
         }
     }
     return null;
+}
+
+/** Outcome of validating one machine-local private regular file. */
+export type PrivateRegularFileRead =
+    | { kind: 'ok'; text: string }
+    | { kind: 'absent' }
+    | { kind: 'insecure' }
+    | { kind: 'unreadable' };
+
+/**
+ * Read a user-only (no group/other bits) private regular file. Missing paths report `absent`;
+ * symlinks, directories, group/other permissions, a foreign owner or an unreadable file fail closed.
+ */
+export function readPrivateRegularFile(path: string): PrivateRegularFileRead {
+    let stat: ReturnType<typeof lstatSync>;
+    try {
+        stat = lstatSync(path);
+    } catch (error) {
+        return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { kind: 'absent' } : { kind: 'insecure' };
+    }
+    if (!stat.isFile()) return { kind: 'insecure' };
+    if ((stat.mode & 0o077) !== 0 || (stat.mode & 0o400) === 0) return { kind: 'insecure' };
+    const getuid = (process as { getuid?: () => number }).getuid;
+    if (typeof getuid === 'function' && stat.uid !== getuid.call(process)) return { kind: 'insecure' };
+    try {
+        return { kind: 'ok', text: readFileSync(path, 'utf8') };
+    } catch {
+        return { kind: 'unreadable' };
+    }
+}
+
+/**
+ * Exclusively create a private 0600 regular file: write a 0600 temp file then hard-link it into
+ * place, so a concurrent creator either wins (`created`) or observes the winner (`exists`) and no
+ * half-written token is ever visible at `path`.
+ */
+export function createPrivateRegularFileExclusive(path: string, content: string): 'created' | 'exists' {
+    mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+    const tmp = `${path}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2)}.tmp`;
+    writeFileSync(tmp, content, { mode: 0o600, flag: 'wx' });
+    try {
+        linkSync(tmp, path);
+        return 'created';
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'EEXIST') return 'exists';
+        throw error;
+    } finally {
+        try {
+            unlinkSync(tmp);
+        } catch {
+            // Best-effort temp cleanup; the final path never holds partial content.
+        }
+    }
+}
+
+/** Create a 0700 temp directory (G93 1707: private staging for generated TLS key material). */
+export function createPrivateTempDirectorySync(prefix: string): string {
+    const dir = mkdtempSync(join(tmpdir(), prefix));
+    chmodSync(dir, 0o700);
+    return dir;
+}
+
+/** Remove a temp directory tree (best-effort, recursive); absent paths are a no-op. */
+export function removePathSync(path: string): void {
+    rmSync(path, { recursive: true, force: true });
 }
 
 /** Read a UTF-8 text file, or `null` when it does not exist or cannot be read. */

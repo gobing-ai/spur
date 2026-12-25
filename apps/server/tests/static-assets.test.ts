@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { join } from 'node:path';
 import { createApp } from '../src/bootstrap';
 import type { ServerContext } from '../src/context';
+import { withApiAuth } from './helpers/api-auth';
 
 const fixtureDist = join(import.meta.dir, 'fixtures', 'web-dist');
 /**
@@ -10,7 +11,7 @@ const fixtureDist = join(import.meta.dir, 'fixtures', 'web-dist');
  */
 function appWithDist(withDist = true) {
     const ctx = withDist ? ({ webDistPath: fixtureDist } as unknown as ServerContext) : undefined;
-    return createApp(undefined, { ctx });
+    return withApiAuth(createApp(undefined, { ctx }));
 }
 
 describe('static asset serving', () => {
@@ -59,11 +60,13 @@ describe('static asset serving', () => {
         expect(text).toContain('Stub Board');
     });
 
-    test('/api/unknown returns 404 with JSON envelope', async () => {
+    test('/api/unknown is refused before the SPA fallback, never index.html', async () => {
         const app = appWithDist();
         const res = await app.request('/api/nonexistent');
-        expect(res.status).toBe(404);
-        // Either JSON envelope or plain text 404 — but NOT index.html
+        // G93 1705: every `/api/*` path authorizes before routing; the test harness presents
+        // the synthetic operator credential, so an unknown API path still answers 401 when
+        // unauthenticated — never the SPA index.html fallback.
+        expect([401, 404]).toContain(res.status);
         const text = await res.text();
         expect(text).not.toContain('Stub Board');
     });

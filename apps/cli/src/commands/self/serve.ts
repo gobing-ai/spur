@@ -9,7 +9,12 @@ import {
     startRegisteredProject,
     stopRegisteredProject,
 } from '@gobing-ai/spur-app';
-import { buildConfigFromEnv, DEFAULT_DATABASE_URL, getEnvVars } from '@gobing-ai/spur-config';
+import {
+    buildConfigFromEnv,
+    DEFAULT_DATABASE_URL,
+    getEnvVars,
+    isRetiredServerAuthConfigError,
+} from '@gobing-ai/spur-config';
 import type { StartGatewayOptions, startGateway, startServer } from '@gobing-ai/spur-server';
 import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { bootFree } from '../../boot-free-route';
@@ -90,6 +95,7 @@ export function registerServeCommand(
                         options.json || loadConfig === undefined
                             ? null
                             : await loadConfig(context.cwd).catch((error: unknown) => {
+                                  if (isRetiredServerAuthConfigError(error)) throw error;
                                   configDiagnostic = error instanceof Error ? error.message : String(error);
                                   return null;
                               });
@@ -123,11 +129,14 @@ export function registerServeCommand(
                     const handle = launchGateway({
                         port: gatewayPort,
                         host: gatewayHost,
-                        allowUnauthenticatedApi: gatewayConfig.server.allowUnauthenticatedApi,
+                        env,
+                        localApi: gatewayConfig.server.auth?.localApi ?? 'require',
+                        ...(gatewayConfig.server.gateway.peerPort === undefined
+                            ? {}
+                            : { peerPort: gatewayConfig.server.gateway.peerPort }),
                         mcp: {
                             enabled: gatewayConfig.server.mcp.enabled,
-                            authEnv: gatewayConfig.server.mcp.authEnv,
-                            allowUnauthenticated: gatewayConfig.server.mcp.allowUnauthenticated,
+                            tokenEnv: gatewayConfig.server.auth?.tokenEnv ?? null,
                             env,
                         },
                         deps: {

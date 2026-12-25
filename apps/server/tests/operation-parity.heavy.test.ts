@@ -96,7 +96,7 @@ beforeAll(async () => {
         env: { SPUR_A2A_TOKEN: TOKEN },
         eventBus: () => ({ emit: (name: string, payload: unknown) => bus.emit(name, payload) }),
         logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
-        bootConfig: () => ({ a2a: { enabled: true, authEnv: 'SPUR_A2A_TOKEN' } }),
+        bootConfig: () => ({ auth: { tokenEnv: 'SPUR_A2A_TOKEN' }, a2a: { enabled: true } }),
     } as unknown as ServerContext;
     app = new Hono();
     a2aModule.mount(app, ctx);

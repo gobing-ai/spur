@@ -34,7 +34,7 @@ async function runAgentList(
     // overrides it. Unreachable server ⇒ every spec `stopped` plus a stderr warning,
     // so offline listing still works.
     const server = await resolveAgentServer(context.cwd, opts.server, { warn: (m) => context.output.error(m) });
-    const live = await fetchServerProcesses(server);
+    const live = await fetchServerProcesses(server, context.env);
     if (live === null) {
         context.output.error(
             `Cannot reach server at ${server} — showing local specs as stopped. Is spur self serve running?`,
@@ -82,7 +82,12 @@ async function runAgentList(
                 const executor = spec.executor ?? 'unset';
                 const { status, pid, session } = specFacts(spec.id);
                 const pidSuffix = pid === undefined ? '' : ` pid=${pid}`;
-                return `${spec.id}\t${spec.type}\t${role}\t${executor}\t${spec.purpose}\t${status}${pidSuffix}\t${formatSessionColumn(session)}`;
+                const origin = specOrigin(spec);
+                const originSuffix =
+                    origin.source === 'imported'
+                        ? `\timported from ${origin.origin}${origin.available ? '' : ' (unavailable)'}`
+                        : '';
+                return `${spec.id}\t${spec.type}\t${role}\t${executor}\t${spec.purpose}\t${status}${pidSuffix}\t${formatSessionColumn(session)}${originSuffix}`;
             })
             .join('\n'),
     );

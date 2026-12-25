@@ -47,6 +47,10 @@ export interface GatewayIndexProject {
      * registry port is not liveness: a serve that died without deregistering still records one.
      */
     live: boolean;
+    /** G93 1709: imported peer project (navigates by alias; no local lifecycle controls). */
+    imported?: boolean;
+    /** G93 1709: paired peer name the imported project originates from. */
+    origin?: string;
 }
 
 /** One local project's gateway-root MCP namespace; `null` means the project claims none (1442 R1). */
@@ -67,7 +71,7 @@ export interface GatewayIndexDiagnostic {
 export interface GatewayIndexMcp {
     enabled: boolean;
     /** The credential variable NAME and whether it resolved — never the value. */
-    auth: { envName: string; tokenPresent: boolean; allowUnauthenticated?: boolean };
+    auth: { envName: string; tokenPresent: boolean };
     namespaces: GatewayIndexNamespace[];
     diagnostics: GatewayIndexDiagnostic[];
     /** The discovery resolver failed: the page says so and keeps everything else usable. */
@@ -253,31 +257,43 @@ export function renderGatewayIndex(input: GatewayIndexInput): string {
             </div>`
             : `<div class="project-grid" id="project-grid">
                 ${projects
-                    .map(({ entry, prefix, live }) => {
+                    .map(({ entry, prefix, live, imported, origin }) => {
                         const safeName = escapeHtml(entry.name);
                         const safePath = escapeHtml(entry.path);
                         const isRemote = prefix === null;
+                        const isImported = imported === true;
                         const host = entry.host?.trim() || 'localhost';
                         const hostPort = formatRemoteAuthority(host, entry.port);
-                        const safeTag = escapeHtml(isRemote ? hostPort : prefix);
+                        const safeTag = escapeHtml(isRemote ? hostPort : (prefix ?? ''));
                         const href = escapeHtml(
                             isRemote ? resolveRemoteBoardUrl(host, entry.port, '/board') : `${prefix}/board`,
                         );
                         const targetAttrs = isRemote ? ' target="_blank" rel="noopener noreferrer"' : '';
                         const safeHostAttr = isRemote ? ` data-host="${escapeHtml(host)}"` : '';
                         const state = live ? 'running' : 'stopped';
-                        const stateText = live ? 'Running' : 'Stopped';
-                        const remoteBadge = isRemote ? '<span class="remote-pill">Remote</span>' : '';
-                        const searchText = `${safeName.toLowerCase()} ${safeTag.toLowerCase()} ${safePath.toLowerCase()} ${isRemote ? 'remote' : 'local'} ${stateText.toLowerCase()}`;
+                        const stateText = isImported
+                            ? live
+                                ? 'Available'
+                                : 'Unavailable'
+                            : live
+                              ? 'Running'
+                              : 'Stopped';
+                        const remoteBadge = isImported
+                            ? `<span class="remote-pill" data-imported-origin="${escapeHtml(origin ?? '')}">Imported from ${escapeHtml(origin ?? 'peer')}</span>`
+                            : isRemote
+                              ? '<span class="remote-pill">Remote</span>'
+                              : '';
+                        const searchText = `${safeName.toLowerCase()} ${safeTag.toLowerCase()} ${safePath.toLowerCase()} ${isImported ? `imported ${escapeHtml((origin ?? '').toLowerCase())}` : isRemote ? 'remote' : 'local'} ${stateText.toLowerCase()}`;
                         // Lifecycle buttons exist on local cards only, all rendered so the page script
                         // can flip state in place; `hidden` carries the initial state.
-                        const lifecycle = isRemote
-                            ? ''
-                            : [
-                                  `<button type="button" class="card-action" data-action="start" data-path="${safePath}" aria-label="Start ${safeName}" title="Start project"${live ? ' hidden' : ''}>${startIcon}</button>`,
-                                  `<button type="button" class="card-action" data-action="stop" data-path="${safePath}" aria-label="Stop ${safeName}" title="Stop project"${live ? '' : ' hidden'}>${stopIcon}</button>`,
-                                  `<button type="button" class="card-action" data-action="restart" data-path="${safePath}" aria-label="Restart ${safeName}" title="Restart project"${live ? '' : ' hidden'}>${restartIcon}</button>`,
-                              ].join('');
+                        const lifecycle =
+                            isRemote || isImported
+                                ? ''
+                                : [
+                                      `<button type="button" class="card-action" data-action="start" data-path="${safePath}" aria-label="Start ${safeName}" title="Start project"${live ? ' hidden' : ''}>${startIcon}</button>`,
+                                      `<button type="button" class="card-action" data-action="stop" data-path="${safePath}" aria-label="Stop ${safeName}" title="Stop project"${live ? '' : ' hidden'}>${stopIcon}</button>`,
+                                      `<button type="button" class="card-action" data-action="restart" data-path="${safePath}" aria-label="Restart ${safeName}" title="Restart project"${live ? '' : ' hidden'}>${restartIcon}</button>`,
+                                  ].join('');
                         // A stopped entry's registry port is 0: show the pin it will bind, or a dash.
                         const pinned = entry.preferredPort;
                         const shownPort = entry.port > 0 ? entry.port : pinned;
@@ -288,8 +304,14 @@ export function renderGatewayIndex(input: GatewayIndexInput): string {
                             : `<span class="badge" data-port-badge${pinned === undefined ? '' : ` data-pinned-port="${pinned}"`} title="${portLabel}" aria-label="${portLabel}">${portIcon}<span class="badge-value"><span data-port-value>${shownPort ?? '—'}</span>${pinned === undefined ? '' : '<span class="pin-mark" aria-hidden="true">*</span>'}</span></span>`;
                         const prefixBadge = isRemote
                             ? `<span class="badge" title="Host ${escapeHtml(hostPort)}" aria-label="Host ${escapeHtml(hostPort)}">${prefixIcon}<span class="badge-value">${escapeHtml(hostPort)}</span></span>`
-                            : `<span class="badge" title="Gateway prefix ${escapeHtml(prefix)}" aria-label="Gateway prefix ${escapeHtml(prefix)}">${prefixIcon}<span class="badge-value">${escapeHtml(prefix)}</span></span>`;
-                        return `<div class="project-card${isRemote ? ' is-remote' : ''}" data-state="${state}" data-name="${safeName}" data-path="${safePath}" data-search="${searchText}">
+                            : `<span class="badge" title="Gateway prefix ${escapeHtml(prefix ?? '')}" aria-label="Gateway prefix ${escapeHtml(prefix ?? '')}">${prefixIcon}<span class="badge-value">${escapeHtml(prefix ?? '')}</span></span>`;
+                        const pathBadge = isImported
+                            ? `<span class="badge" title="Imported from ${escapeHtml(origin ?? 'peer')}" aria-label="Imported from ${escapeHtml(origin ?? 'peer')}"><span class="badge-value">from ${escapeHtml(origin ?? 'peer')}</span></span>`
+                            : `<span class="badge badge-path" title="${safePath}" aria-label="Project path ${safePath}">${pathIcon}<span class="badge-value">${safePath}</span></span>`;
+                        const removeButton = isImported
+                            ? ''
+                            : `<button type="button" class="card-remove" data-name="${safeName}" data-path="${safePath}"${safeHostAttr} aria-label="Remove ${safeName} from projects.json" title="Remove project">${trashSvg}</button>`;
+                        return `<div class="project-card${isRemote ? ' is-remote' : ''}${isImported ? ' is-imported' : ''}" data-state="${state}" data-name="${safeName}" data-path="${safePath}" data-search="${searchText}">
                     <div class="card-top">
                         <a class="card-link" href="${href}"${targetAttrs}>
                             <span class="card-title">${safeName}</span>
@@ -297,11 +319,11 @@ export function renderGatewayIndex(input: GatewayIndexInput): string {
                         <div class="card-top-actions">
                             <span class="status" data-status><span class="status-dot" aria-hidden="true"></span><span class="status-text">${stateText}</span></span>
                             ${remoteBadge}${lifecycle}
-                            <button type="button" class="card-remove" data-name="${safeName}" data-path="${safePath}"${safeHostAttr} aria-label="Remove ${safeName} from projects.json" title="Remove project">${trashSvg}</button>
+                            ${removeButton}
                         </div>
                     </div>
                     <div class="card-badges">
-                        ${portBadge}${prefixBadge}<span class="badge badge-path" title="${safePath}" aria-label="Project path ${safePath}">${pathIcon}<span class="badge-value">${safePath}</span></span>
+                        ${portBadge}${prefixBadge}${pathBadge}
                     </div>
                     <p class="card-error" data-card-error role="status" hidden></p>
                 </div>`;

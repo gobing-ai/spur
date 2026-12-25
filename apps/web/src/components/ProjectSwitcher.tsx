@@ -14,6 +14,14 @@ export interface RegistryProject {
     prefix?: string | null;
     /** Server-resolved Board URL: `${prefix}/board` for locals, `http://host:port/board` for remotes. */
     url?: string;
+    /** G93 1709: project imported from a paired machine, addressed by its local alias prefix. */
+    imported?: boolean;
+    /** G93 1709: paired peer name the imported project originates from. */
+    origin?: string;
+    /** G93 1709: false when the peer or entry is currently unavailable. */
+    available?: boolean;
+    unavailableReason?: string;
+    description?: string;
 }
 
 interface ProjectSwitcherProps {
@@ -304,6 +312,10 @@ export default function ProjectSwitcher({ currentName, collapsed = false }: Proj
             setIsOpen(false);
             return;
         }
+        if (project.imported === true && project.available === false) {
+            setIsOpen(false);
+            return;
+        }
 
         const direct = directBoardUrl(project) ?? (basePath() !== '/' ? (project.url ?? null) : null);
         if (direct) {
@@ -435,7 +447,18 @@ export default function ProjectSwitcher({ currentName, collapsed = false }: Proj
                                         : 'text-spur-text hover:bg-spur-border/30'
                                 }`}
                             >
-                                <span className="min-w-0 flex-1 truncate">{projectDisplayName(p)}</span>
+                                <span className="min-w-0 flex-1 truncate">
+                                    {projectDisplayName(p)}
+                                    {p.imported === true && (
+                                        <span
+                                            data-testid={`project-origin-${p.name}`}
+                                            className="ml-1 text-[10px] font-normal text-spur-text-muted"
+                                        >
+                                            from {p.origin ?? 'peer'}
+                                            {p.available === false ? ' · unavailable' : ''}
+                                        </span>
+                                    )}
+                                </span>
                                 {p.current ? (
                                     <span className="shrink-0 text-[10px] font-semibold text-spur-accent">current</span>
                                 ) : (

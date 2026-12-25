@@ -1,6 +1,26 @@
 import { describe, expect, it } from 'bun:test';
 import { type ProjectEntry, projectEntrySchema } from '@gobing-ai/spur-config/loader';
-import { createGatewayHandler, type GatewayDeps } from '../../src/services/project-gateway';
+import { type GatewayDeps, createGatewayHandler as rawCreateGatewayHandler } from '../../src/services/project-gateway';
+
+const TEST_GATEWAY_API_TOKEN = 'synthetic-gateway-api-token-1705';
+function createGatewayHandler(
+    deps: Parameters<typeof rawCreateGatewayHandler>[0],
+): (req: Request) => Promise<Response> {
+    const handler = rawCreateGatewayHandler({
+        tokenEnv: 'OP',
+        env: { OP: TEST_GATEWAY_API_TOKEN },
+        bindHost: 'localhost',
+        remoteAddress: () => '127.0.0.1',
+        ...deps,
+    });
+    return (req: Request) => {
+        const headers = new Headers(req.headers);
+        if (new URL(req.url).pathname.includes('/api/')) {
+            headers.set('authorization', `Bearer ${TEST_GATEWAY_API_TOKEN}`);
+        }
+        return handler(new Request(req, { headers }));
+    };
+}
 
 function entry(name: string, path: string, extra: Partial<ProjectEntry> = {}): ProjectEntry {
     return projectEntrySchema.parse({ name, path, ...extra });

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setGatewayProbeForTests } from '@gobing-ai/spur-app';
-import { removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
+import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { main } from '../../src/index';
 
 /** K4 R7: `projects list` resolves gateway URLs and reports derived prefix collisions. */
@@ -95,5 +95,111 @@ describe('spur projects list --url (K4 R7)', () => {
         expect(text).toContain('Gateway: http://localhost:3000 [UNAVAILABLE]');
         expect(text).toContain('Prefix /kk is claimed by "kk" and "KK"');
         expect(text).toContain('--prefix /<other>');
+    });
+
+    it('merges imported peer projects at read time in JSON and text (G93 1709 R3)', async () => {
+        const home = mkdtempSync(join(tmpdir(), 'spur-projects-imported-home-'));
+        const prevHome = getEnvVar('HOME');
+        try {
+            mkdirSync(join(home, '.config', 'spur'), { recursive: true });
+            const peerStore = {
+                schemaVersion: 1,
+                peers: [
+                    {
+                        id: 'PEER-A',
+                        name: 'alpha-peer',
+                        host: '10.0.0.2',
+                        port: 4100,
+                        certificate: 'CERT',
+                        outboundToken: 'tok',
+                        scopes: ['mcp:read'],
+                        status: 'active',
+                        pairedAt: '2026-12-24T00:00:00.000Z',
+                        inventory: {
+                            projects: [
+                                {
+                                    name: 'proj',
+                                    prefix: '/proj',
+                                    description: 'peer project',
+                                    state: 'running',
+                                },
+                            ],
+                            members: [],
+                        },
+                        sync: { consecutiveFailures: 0, available: true },
+                    },
+                    {
+                        id: 'PEER-B',
+                        name: 'beta-peer',
+                        host: '10.0.0.3',
+                        port: 4200,
+                        certificate: 'CERT',
+                        outboundToken: 'tok',
+                        scopes: ['mcp:read'],
+                        status: 'active',
+                        pairedAt: '2026-12-24T00:00:00.000Z',
+                        inventory: {
+                            projects: [{ name: 'down', prefix: '/down', state: 'stopped' }],
+                            members: [],
+                        },
+                        sync: { consecutiveFailures: 1, available: false },
+                    },
+                ],
+                pending: [],
+            };
+            writeFileSync(join(home, '.config', 'spur', 'peers.json'), JSON.stringify(peerStore, null, 2), {
+                mode: 0o600,
+            });
+            setEnvVar('HOME', home);
+            writeFileSync(projectsFile, JSON.stringify({ schema_version: 1, projects: [] }), 'utf8');
+
+            expect(await list(['--json'])).toBe(0);
+            const parsed = JSON.parse(out.join('')) as {
+                projects: Array<{
+                    name: string;
+                    path: string | null;
+                    imported?: boolean;
+                    available?: boolean;
+                    origin?: string;
+                    prefix: string;
+                    url: string;
+                    unavailableReason?: string;
+                    description?: string;
+                }>;
+            };
+            expect(parsed.projects).toHaveLength(2);
+            const available = parsed.projects.find((p) => p.name === 'alpha-peer-proj');
+            expect(available).toMatchObject({
+                path: null,
+                imported: true,
+                origin: 'alpha-peer',
+                available: true,
+                prefix: '/alpha-peer-proj',
+                url: 'http://localhost:3000/alpha-peer-proj/board',
+                description: 'peer project',
+            });
+            expect(available?.unavailableReason).toBeUndefined();
+            const unavailable = parsed.projects.find((p) => p.name === 'beta-peer-down');
+            expect(unavailable).toMatchObject({
+                imported: true,
+                origin: 'beta-peer',
+                available: false,
+                unavailableReason: 'peer-unavailable',
+            });
+            expect(unavailable?.description).toBeUndefined();
+
+            out = [];
+            expect(await list()).toBe(0);
+            const text = out.join('');
+            expect(text).toContain('- alpha-peer-proj (imported from alpha-peer) [AVAILABLE]');
+            expect(text).toContain('    prefix: /alpha-peer-proj');
+            expect(text).toContain('    url: http://localhost:3000/alpha-peer-proj/board');
+            expect(text).toContain('- beta-peer-down (imported from beta-peer) [UNAVAILABLE]');
+            expect(text).toContain('    prefix: /beta-peer-down');
+        } finally {
+            if (prevHome === undefined) removeEnvVar('HOME');
+            else setEnvVar('HOME', prevHome);
+            if (existsSync(home)) rmSync(home, { recursive: true, force: true });
+        }
     });
 });

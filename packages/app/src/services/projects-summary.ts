@@ -7,6 +7,7 @@
  * through their stable gateway paths, with bounded health and history reads.
  */
 import { isLocalHost, type ProjectEntry, resolveProjectPrefix } from '@gobing-ai/spur-config/loader';
+import { loopbackFetch } from './loopback-client';
 import { probeGatewayHealth } from './project-gateway';
 
 /** One project's status in the daily view. */
@@ -40,6 +41,8 @@ export interface ProjectsViewInput {
     /** Day start ISO instant — the event read is "since today". */
     since: string;
     fetchImpl?: typeof fetch;
+    /** Environment the machine-local token is read from. */
+    env?: Record<string, string | undefined>;
     /** Budget for the health probe or for reading the full event history (default 3 s, R1). */
     timeoutMs?: number;
 }
@@ -89,6 +92,7 @@ async function probeGateway(input: ProjectsViewInput): Promise<string | null> {
         timeoutMs: input.timeoutMs ?? PROJECTS_VIEW_TIMEOUT_MS,
         redirect: 'error',
         fetchImpl: input.fetchImpl ?? fetch,
+        ...(input.env !== undefined ? { env: input.env } : {}),
     });
     if (probe.kind === 'gateway') return null;
     if (probe.kind === 'foreign') {
@@ -99,7 +103,9 @@ async function probeGateway(input: ProjectsViewInput): Promise<string | null> {
 
 /** One running project: health, then the day's events. Either failure makes the row unreachable. */
 async function readProject(input: ProjectsViewInput, name: string, prefix: string): Promise<ProjectViewRow> {
-    const fetchImpl = input.fetchImpl ?? fetch;
+    const fetchImpl = loopbackFetch(input.fetchImpl ?? fetch, {
+        ...(input.env !== undefined ? { env: input.env } : {}),
+    });
     const base = `http://localhost:${input.gatewayPort}${prefix}`;
     const timeoutMs = input.timeoutMs ?? PROJECTS_VIEW_TIMEOUT_MS;
     try {

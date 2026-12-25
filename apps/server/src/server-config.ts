@@ -15,22 +15,22 @@ export interface ServerBootConfig {
     };
     jobqueue: { enabled: boolean };
     scheduler: { enabled: boolean };
-    /** Operator opt-in to serve the unauthenticated `/api/*` on a non-loopback bind. */
-    allowUnauthenticatedApi?: boolean;
     /**
-     * A2A listener switch (feature G9, task 1336): off unless `SPUR_A2A_ENABLED` is set, and the
-     * token variable's NAME (`SPUR_A2A_AUTH_ENV`) rather than its value — the module resolves the
-     * value through the env funnel at mount and never stores it.
+     * Unified operator auth (G93 1704): the NAME of the token variable (`server.auth.tokenEnv`),
+     * never its value; null when unset. Every protocol surface accepts this one token (G94).
      */
-    a2a?: { enabled: boolean; authEnv: string | null; allowUnauthenticated?: boolean };
+    auth?: { tokenEnv: string | null };
+    /**
+     * A2A listener switch (feature G9, task 1336): off unless `SPUR_A2A_ENABLED` is set. The
+     * unified operator token authenticates it; G94 retired the surface token variable.
+     */
+    a2a?: { enabled: boolean };
     /**
      * Embedded MCP 2.0+ server switch (feature B9, task 1370): same contract as `a2a` — off unless
-     * `SPUR_MCP_ENABLED` is set, and the token variable's NAME (`SPUR_MCP_AUTH_ENV`), never its value.
+     * `SPUR_MCP_ENABLED` is set; the unified token authenticates it.
      */
     mcp?: {
         enabled: boolean;
-        authEnv: string | null;
-        allowUnauthenticated?: boolean;
         namespace?: string | null;
     };
     /**
@@ -80,16 +80,12 @@ export function serverBootstrapConfig(
         },
         jobqueue: { enabled: !isTest },
         scheduler: { enabled: spurConfig?.bootstrap?.scheduler?.enabled ?? !isTest },
-        allowUnauthenticatedApi: appConfig.server.allowUnauthenticatedApi,
+        auth: { tokenEnv: appConfig.server.auth?.tokenEnv ?? null },
         a2a: {
             enabled: appConfig.server.a2a.enabled,
-            authEnv: appConfig.server.a2a.authEnv ?? null,
-            allowUnauthenticated: appConfig.server.a2a.allowUnauthenticated,
         },
         mcp: {
             enabled: appConfig.server.mcp.enabled,
-            authEnv: appConfig.server.mcp.authEnv ?? null,
-            allowUnauthenticated: appConfig.server.mcp.allowUnauthenticated,
             namespace: appConfig.server.mcp.namespace ?? null,
         },
         gateway: {

@@ -7,6 +7,7 @@ import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { createApp } from '../../../src/bootstrap';
 import { createServerContext, type ServerContext } from '../../../src/context';
 import { createFeatureHandlers } from '../../../src/modules/feature';
+import { withApiAuth } from '../../helpers/api-auth';
 import { mockRuntime } from '../../middleware/helpers';
 
 describe('feature handlers', () => {
@@ -63,10 +64,13 @@ describe('feature handlers', () => {
                     },
                 },
             });
-            const response = await createApp(undefined, { ctx }).request('http://localhost/api/features/F2/check', {
-                method: 'POST',
-                headers: { origin: 'http://localhost' },
-            });
+            const response = await withApiAuth(createApp(undefined, { ctx })).request(
+                'http://localhost/api/features/F2/check',
+                {
+                    method: 'POST',
+                    headers: { origin: 'http://localhost' },
+                },
+            );
             expect(response.status).toBe(200);
             const result = (await response.json()) as { ok: boolean; data: { findings: Array<{ message: string }> } };
             expect(result.ok).toBe(true);

@@ -3,7 +3,7 @@ kind: design
 title: "CLI grammar, initialization, agents, teams and rules"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-12-19
+updated_at: 2026-12-24
 related: ["0822", "0850", "0856", "0857", "0860", "0861", "1064", "1080", "1081", "1326"]
 tags: [contract, cli, agent]
 ---
@@ -880,7 +880,7 @@ Thin stdio→HTTP bridge to the embedded MCP 2.0+ server (`POST /mcp` on `spur s
 ADR-152): reads NDJSON from stdin, proxies stateless calls and translates the legacy stdio tool
 lifecycle. Always sends `Mcp-Protocol-Version: 2026-07-28` and
 `Content-Type: application/json`; attaches `Authorization: Bearer` only when the environment
-variable `server.mcp.authEnv` names is set — unset/empty is a loud `CommandError`, never a silent
+variable `server.auth.tokenEnv` names is set — unset/empty is a loud `CommandError`, never a silent
 unauthenticated call. URL resolution: `--url` → the cwd project's canonical gateway prefix
 (`http://localhost:<gateway.port><prefix>/mcp` for every registered local entry, independent of
 gateway liveness) → direct `server.port` only when unregistered. `--gateway` uses the fixed gateway port

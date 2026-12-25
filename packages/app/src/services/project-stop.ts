@@ -1,5 +1,6 @@
 import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import { NodeProcessExecutor, type ProcessExecutor } from '@gobing-ai/ts-runtime';
+import { loopbackFetch } from './loopback-client';
 import {
     findListeningPid,
     isPortLive,
@@ -127,7 +128,7 @@ async function verifyProjectListener(
     options: StopRegisteredProjectOptions,
 ): Promise<{ pid: number } | { error: string }> {
     const executor = options.processExecutor ?? new NodeProcessExecutor();
-    const fetchImpl = options.fetchImpl ?? testFetchImpl ?? fetch;
+    const fetchImpl = loopbackFetch(options.fetchImpl ?? testFetchImpl ?? fetch);
     const requestTimeoutMs = options.requestTimeoutMs ?? 1000;
     const expectedPath = normalizeProjectPath(entry.path);
 

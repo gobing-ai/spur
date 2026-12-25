@@ -92,11 +92,11 @@ Use the [Spur install guide](https://github.com/gobing-ai/spur/blob/main/docs/in
 and live `tools/list` and `server/discover` probes. The plugin ships one server in `mcp.json`,
 `spur` → `spur mcp --gateway`. Superskill owns writing the entry for supported targets.
 `--gateway` targets `http://localhost:<server.gateway.port>/mcp` and takes its bearer from the
-variable named by `server.mcp.authEnv` (one token for the gateway and every project) — the token stays in the environment, never in an agent
+variable named by `server.auth.tokenEnv` (one operator token for the gateway and every project) — the token stays in the environment, never in an agent
 config file. `--gateway` and `--url` are mutually exclusive. A disabled `server.mcp`, a required token
 that is unset or empty, or a gateway that is not answering each fail with the remedy named.
-`server.mcp.allowUnauthenticated: true` permits an unset token; a configured token is still enforced.
-The gateway never forwards to a project with that setting, even when a token is set: use `false` plus a token.
+G94 retired `server.mcp.authEnv`, `server.mcp.allowUnauthenticated` and `server.allowUnauthenticatedApi`:
+configs declaring them fail to load; migrate to `server.auth.tokenEnv` and `server.auth.localApi`.
 Through the gateway, the `project` argument accepts a registered project's name or its path.
 
 ## When the tools are absent

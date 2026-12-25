@@ -5,6 +5,7 @@ import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import { APIClient } from '@gobing-ai/ts-infra';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { GATEWAY_LABEL, type GatewayDaemonDeps, gatewayDaemonStatus } from './gateway-daemon';
+import { loopbackAuthHeaders } from './loopback-client';
 import { createPsProcessIdentityReader, type ProcessFingerprint, type ProcessIdentityReader } from './process-identity';
 import { findListeningPid, isPortAvailable } from './project-process';
 import { isLocalHost, isPidAlive, isPortLive, normalizeProjectPath, ProjectRegistry } from './project-registry';
@@ -415,7 +416,12 @@ async function withPortAllocationLock<T>(fn: () => Promise<T>): Promise<T> {
 async function isForeignProjectListener(port: number, expectedProjectPath: string): Promise<boolean> {
     try {
         // Centralized APIClient (no-direct-fetch rule): the loopback probe is a 500 ms GET.
-        const client = new APIClient({ baseUrl: `http://127.0.0.1:${port}`, timeout: 500 });
+        const baseUrl = `http://127.0.0.1:${port}`;
+        const client = new APIClient({
+            baseUrl,
+            timeout: 500,
+            defaultHeaders: loopbackAuthHeaders(baseUrl),
+        });
         const res = await client.rawRequest('GET', '/api/project');
         if (res.status < 200 || res.status >= 300) return false;
         const body = JSON.parse(res.body) as { path?: unknown };

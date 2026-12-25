@@ -13,7 +13,7 @@ import { resolveGatewayMcpUrl, runMcpStdioBridge } from '../../src/commands/mcp'
  */
 const env = (overrides: Record<string, string | undefined> = {}) => ({
     SPUR_MCP_ENABLED: 'true',
-    SPUR_MCP_AUTH_ENV: 'MCP_TOKEN',
+    SPUR_AUTH_TOKEN_ENV: 'MCP_TOKEN',
     MCP_TOKEN: 'mcp-secret',
     ...overrides,
 });
@@ -39,9 +39,9 @@ describe('spur mcp --gateway resolution (task 1401 R1)', () => {
     test('refuses when server.mcp is disabled or has no token variable', async () => {
         probe(true);
         await expect(resolveGatewayMcpUrl(env({ SPUR_MCP_ENABLED: 'false' }))).rejects.toThrow(/disabled/);
-        // The config schema refuses `enabled` without `authEnv` at load time, so the bridge never
-        // sees that state; the message still names the variable.
-        await expect(resolveGatewayMcpUrl(env({ SPUR_MCP_AUTH_ENV: undefined }))).rejects.toThrow(/authEnv/);
+        // The config refuses `enabled` without the unified token variable at load time, so the
+        // bridge never sees that state; the message still names the missing variable.
+        await expect(resolveGatewayMcpUrl(env({ SPUR_AUTH_TOKEN_ENV: undefined }))).rejects.toThrow(/tokenEnv/);
     });
 
     test('refuses an unset or empty token variable without echoing a value', async () => {
@@ -50,6 +50,23 @@ describe('spur mcp --gateway resolution (task 1401 R1)', () => {
         await expect(unset).rejects.toThrow(/unset or empty/);
         await expect(unset).rejects.not.toThrow(/mcp-secret/);
         await expect(resolveGatewayMcpUrl(env({ MCP_TOKEN: '' }))).rejects.toThrow(/unset or empty/);
+    });
+
+    test('accepts a unified server.auth.tokenEnv token when the legacy authEnv is unset (1704 P3)', async () => {
+        probe(true);
+        const resolved = await resolveGatewayMcpUrl({
+            SPUR_MCP_ENABLED: 'true',
+            SPUR_AUTH_TOKEN_ENV: 'OP_TOKEN',
+            OP_TOKEN: 'unified-secret',
+        });
+        expect(resolved).toEqual({ url: 'http://localhost:3000/mcp' });
+    });
+
+    test('refuses an unset unified token variable naming server.auth.tokenEnv (1704 P3)', async () => {
+        probe(true);
+        await expect(
+            resolveGatewayMcpUrl({ SPUR_MCP_ENABLED: 'true', SPUR_AUTH_TOKEN_ENV: 'OP_TOKEN' }),
+        ).rejects.toThrow(/server\.auth\.tokenEnv.*unset or empty/);
     });
 
     test('refuses when no gateway is answering, naming the way to start it', async () => {

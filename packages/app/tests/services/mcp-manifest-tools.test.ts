@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createNodeFileSystem, parseYamlObject } from '@gobing-ai/ts-runtime';
 import {
+    authorizeManifestTool,
     buildManifestArgv,
     ManifestInvalidArgumentsError,
     type ManifestTool,
@@ -237,6 +238,174 @@ tools:
         expect(entryResult.tools).toEqual([]);
         expect(entryResult.issues[0]?.reason).toBe('invalid-manifest');
     });
+
+    test('R1/AC1: explicit read, write and legacy effects resolve; descriptors omit the internal effect', async () => {
+        writeManifest(
+            'zz',
+            `schema_version: 1
+tools:
+  - name: reader
+    description: Read tool
+    effect: read
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+    command: [echo, read]
+  - name: writer
+    description: Write tool
+    effect: write
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false }
+    command: [echo, write]
+  - name: legacy
+    description: Legacy tool
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+    command: [echo, legacy]
+`,
+        );
+
+        const result = await resolveManifestTools({
+            namespace: 'zz',
+            projectRoot: root,
+            fs: createNodeFileSystem(),
+        });
+        expect(result.issues).toEqual([]);
+        const byName = new Map(result.tools.map((tool) => [tool.name, tool]));
+        expect(byName.get('reader')?.effect).toBe('read');
+        expect(byName.get('writer')?.effect).toBe('write');
+        expect(byName.get('legacy')?.effect).toBeUndefined();
+        expect(manifestToolDescriptor(byName.get('reader') as ManifestTool)).not.toHaveProperty('effect');
+        expect(manifestToolDescriptor(byName.get('legacy') as ManifestTool)).not.toHaveProperty('effect');
+    });
+
+    test('R1/AC4: invalid effects are withheld with entry-level diagnostics while valid siblings survive', async () => {
+        writeManifest(
+            'zz',
+            `schema_version: 1
+tools:
+  - name: unknown_effect
+    description: Unknown effect
+    effect: admin
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+    command: [echo, bad1]
+  - name: read_destructive
+    description: Read with destructive hint
+    effect: read
+    annotations: { readOnlyHint: true, destructiveHint: true, idempotentHint: true }
+    command: [echo, bad2]
+  - name: read_not_ro
+    description: Read without readOnlyHint
+    effect: read
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+    command: [echo, bad3]
+  - name: write_ro
+    description: Write with readOnlyHint
+    effect: write
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+    command: [echo, bad4]
+  - name: good_read
+    description: Valid read sibling
+    effect: read
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+    command: [echo, ok-read]
+  - name: good_write
+    description: Valid write sibling
+    effect: write
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true }
+    command: [echo, ok-write]
+`,
+        );
+
+        const result = await resolveManifestTools({
+            namespace: 'zz',
+            projectRoot: root,
+            fs: createNodeFileSystem(),
+        });
+        expect(result.tools.map((tool) => tool.name)).toEqual(['good_read', 'good_write']);
+        expect(result.tools.find((tool) => tool.name === 'good_read')?.effect).toBe('read');
+        expect(result.tools.find((tool) => tool.name === 'good_write')?.effect).toBe('write');
+        const issues = new Map(result.issues.map((issue) => [issue.tool, issue]));
+        for (const name of ['zz_unknown_effect', 'zz_read_destructive', 'zz_read_not_ro', 'zz_write_ro']) {
+            const issue = issues.get(name);
+            expect(issue, name).toBeDefined();
+            expect(issue?.reason).toBe('invalid-manifest');
+            expect(issue?.remedy).toContain(name.slice(3));
+            expect(issue?.remedy).toContain('effect');
+        }
+        expect(issues.get('zz_read_destructive')?.remedy).toContain('destructiveHint');
+        expect(issues.get('zz_read_not_ro')?.remedy).toContain('readOnlyHint');
+        expect(issues.get('zz_write_ro')?.remedy).toContain('readOnlyHint');
+    });
+});
+
+describe('manifest authorization policy (R1/R2)', () => {
+    const both = { scopes: ['mcp:read', 'mcp:write'] };
+    const readOnly = { scopes: ['mcp:read'] };
+    const writeOnly = { scopes: ['mcp:write'] };
+    const unrelated = { scopes: ['worker', 'a2a:send'] };
+    const target = '/tmp/project-a';
+
+    test('AC2: read and write effects require their exact independent scope', () => {
+        expect(authorizeManifestTool({ effect: 'read', principal: readOnly, targetProject: target })).toEqual({
+            allowed: true,
+            effect: 'read',
+        });
+        expect(authorizeManifestTool({ effect: 'read', principal: writeOnly, targetProject: target })).toMatchObject({
+            allowed: false,
+            reason: 'insufficient_scope',
+            requiredScope: 'mcp:read',
+        });
+        expect(authorizeManifestTool({ effect: 'write', principal: writeOnly, targetProject: target })).toEqual({
+            allowed: true,
+            effect: 'write',
+        });
+        expect(authorizeManifestTool({ effect: 'write', principal: readOnly, targetProject: target })).toMatchObject({
+            allowed: false,
+            reason: 'insufficient_scope',
+            requiredScope: 'mcp:write',
+        });
+        expect(authorizeManifestTool({ effect: 'read', principal: both, targetProject: target }).allowed).toBe(true);
+        expect(authorizeManifestTool({ effect: 'write', principal: both, targetProject: target }).allowed).toBe(true);
+        expect(authorizeManifestTool({ effect: 'read', principal: unrelated, targetProject: target }).allowed).toBe(
+            false,
+        );
+        expect(authorizeManifestTool({ effect: 'write', principal: unrelated, targetProject: target }).allowed).toBe(
+            false,
+        );
+    });
+
+    test('AC3: missing effect never delegates a scoped call; operator and anonymous keep existing policy', () => {
+        expect(authorizeManifestTool({ principal: both, targetProject: target })).toMatchObject({
+            allowed: false,
+            reason: 'missing_effect',
+        });
+        expect(authorizeManifestTool({ principal: both, targetProject: target }).allowed).toBe(false);
+        expect(
+            authorizeManifestTool({
+                principal: { scopes: ['mcp:read', 'mcp:write'], legacyOperator: true },
+                targetProject: target,
+            }).allowed,
+        ).toBe(true);
+        expect(
+            authorizeManifestTool({
+                principal: { scopes: [], anonymous: true },
+                targetProject: target,
+            }).allowed,
+        ).toBe(true);
+        expect(authorizeManifestTool({ principal: null, targetProject: target }).allowed).toBe(true);
+    });
+
+    test('R2: project restriction is enforced independently of scope', () => {
+        const restricted = { scopes: ['mcp:read', 'mcp:write'], projects: ['/tmp/project-a'] };
+        expect(authorizeManifestTool({ effect: 'read', principal: restricted, targetProject: target }).allowed).toBe(
+            true,
+        );
+        expect(
+            authorizeManifestTool({ effect: 'write', principal: restricted, targetProject: '/tmp/project-b' }),
+        ).toMatchObject({ allowed: false, reason: 'project_forbidden' });
+        // A restricted principal must not bypass the limit by omitting the target.
+        expect(authorizeManifestTool({ effect: 'read', principal: restricted })).toMatchObject({
+            allowed: false,
+            reason: 'project_forbidden',
+        });
+    });
 });
 
 describe('buildManifestArgv (R3, AC3)', () => {
@@ -315,5 +484,112 @@ describe('R6 dogfood manifest & JSON Schema parity', () => {
             'command',
         ]);
         expect(schemaJson.properties?.tools?.items?.additionalProperties).toBe(false);
+    });
+
+    test('R10: unchanged version 1 manifests stay valid and the effect stays an additive mirrored field', () => {
+        const legacyManifest = parseYamlObject(
+            `schema_version: 1
+tools:
+  - name: legacy_tool
+    description: Existing tool
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+    command: [echo, hi]
+`,
+        );
+        expect(manifestSchema.safeParse(legacyManifest).success).toBe(true);
+
+        const optedIn = parseYamlObject(
+            `schema_version: 1
+tools:
+  - name: reader
+    description: Read tool
+    effect: read
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+    command: [echo, read]
+  - name: writer
+    description: Write tool
+    effect: write
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+    command: [echo, write]
+`,
+        );
+        expect(manifestSchema.safeParse(optedIn).success).toBe(true);
+        expect(
+            manifestSchema.safeParse(
+                parseYamlObject(
+                    `schema_version: 1
+tools:
+  - name: unknown
+    description: Unknown effect
+    effect: admin
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+    command: [echo, hi]
+`,
+                ),
+            ).success,
+        ).toBe(false);
+
+        const repoRoot = resolve(import.meta.dir, '../../../..');
+        const schemaJson = JSON.parse(
+            readFileSync(join(repoRoot, 'apps/cli/schemas/mcp-tools.schema.json'), 'utf8'),
+        ) as {
+            properties?: {
+                tools?: {
+                    items?: {
+                        required?: string[];
+                        properties?: Record<string, unknown> & {
+                            effect?: { enum?: string[] };
+                            annotations?: { required?: string[]; additionalProperties?: boolean };
+                            output?: { enum?: string[]; default?: string };
+                            timeoutMs?: { minimum?: number; maximum?: number; default?: number };
+                            command?: { minItems?: number };
+                        };
+                        allOf?: unknown[];
+                    };
+                };
+            };
+        };
+        const item = schemaJson.properties?.tools?.items;
+        expect(item?.required).toEqual(['name', 'description', 'annotations', 'command']);
+        expect(Object.keys(item?.properties ?? {}).sort()).toEqual(
+            ['annotations', 'args', 'command', 'description', 'effect', 'name', 'output', 'params', 'timeoutMs'].sort(),
+        );
+        expect(item?.properties?.effect?.enum).toEqual(['read', 'write']);
+        expect(item?.properties?.annotations?.required).toEqual(['readOnlyHint', 'destructiveHint', 'idempotentHint']);
+        expect(item?.properties?.annotations?.additionalProperties).toBe(false);
+        expect(item?.properties?.command?.minItems).toBe(1);
+        expect(item?.properties?.output).toMatchObject({ enum: ['json', 'text'], default: 'text' });
+        expect(item?.properties?.timeoutMs).toMatchObject({ minimum: 1000, maximum: 120000, default: 30000 });
+        expect(item?.allOf).toEqual(
+            JSON.parse(
+                '[{"if":{"properties":{"effect":{"const":"read"}},"required":["effect"]},"then":{"properties":{"annotations":{"properties":{"readOnlyHint":{"const":true},"destructiveHint":{"const":false}}}}}},{"if":{"properties":{"effect":{"const":"write"}},"required":["effect"]},"then":{"properties":{"annotations":{"properties":{"readOnlyHint":{"const":false}}}}}}]',
+            ) as unknown[],
+        );
+    });
+
+    test('R1: mirrored JSON schema declares optional effect and its hint combinations', () => {
+        const repoRoot = resolve(import.meta.dir, '../../../..');
+        const schemaJson = JSON.parse(
+            readFileSync(join(repoRoot, 'apps/cli/schemas/mcp-tools.schema.json'), 'utf8'),
+        ) as {
+            properties?: {
+                tools?: {
+                    items?: {
+                        required?: string[];
+                        properties?: {
+                            effect?: { enum?: string[] };
+                            annotations?: { properties?: Record<string, unknown> };
+                        };
+                        allOf?: unknown[];
+                    };
+                };
+            };
+        };
+        const item = schemaJson.properties?.tools?.items;
+        expect(item?.required).not.toContain('effect');
+        expect(item?.properties?.effect?.enum).toEqual(['read', 'write']);
+        expect(item?.allOf).toHaveLength(2);
+        expect(JSON.stringify(item?.allOf)).toContain('destructiveHint');
+        expect(JSON.stringify(item?.allOf)).toContain('readOnlyHint');
     });
 });

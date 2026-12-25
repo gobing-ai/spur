@@ -11,7 +11,9 @@ import {
     PlanningDocumentService,
     ProjectRegistry,
     type ResolvedFleetMember,
+    readImportedProjection,
     resolveAgentRoles,
+    resolveImportedAgainstLocal,
     type StrategyName,
     StrategyRuntime,
     startRegisteredProject,
@@ -474,6 +476,28 @@ export const healthModule: ServerModule = {
                 }),
             );
 
+            // G93 1709 R3: imported peer projects merge as `<peer name>-<prefix>` with origin;
+            // hand-written local entries win conflicts and no peer path or credential is exposed.
+            const importedProjects = resolveImportedAgainstLocal(
+                readImportedProjection(getEnvVars()).projects,
+                rawProjects,
+            ).map((row) => ({
+                name: row.alias,
+                path: `peer:${row.peerId}:${row.sourcePrefix}`,
+                host: 'localhost',
+                port: 0,
+                running: row.available,
+                current: false,
+                prefix: row.prefix,
+                url: forwardedPrefix
+                    ? `${row.prefix}/board`
+                    : `http://${serverConfig.host}:${serverConfig.gateway.port}${row.prefix}/board`,
+                imported: true,
+                origin: row.peerName,
+                available: row.available,
+                ...(row.description === undefined ? {} : { description: row.description }),
+                ...(row.unavailableReason === undefined ? {} : { unavailableReason: row.unavailableReason }),
+            }));
             // Same derivation the CLI warns from: an ambiguous prefix or a path registered for two
             // hosts explains a route failure the Board would otherwise surface as a bare 502.
             const registryFindings = findRegistryFindings(rawProjects);
@@ -484,7 +508,7 @@ export const healthModule: ServerModule = {
                 s.reasons.some((r) => r !== 'duplicate-path'),
             );
             return c.json({
-                projects,
+                projects: [...projects, ...importedProjects],
                 findings: [...registryFindings, ...suspects],
             });
         });
@@ -510,6 +534,29 @@ export const healthModule: ServerModule = {
             const target = body.name ?? body.path;
             if (!target) {
                 return c.json({ error: 'Missing name or path in request body' }, 400);
+            }
+
+            // G93 1709: imported peer projects cannot be controlled locally (409 before any lookup).
+            const identifiers = [body.name, body.path, body.host]
+                .filter((value): value is string => typeof value === 'string' && value.trim() !== '')
+                .map((value) => value.trim());
+            const importedHit = readImportedProjection(getEnvVars()).projects.find((row) =>
+                identifiers.some(
+                    (id) =>
+                        id === row.alias ||
+                        id === row.prefix ||
+                        id === row.peerName ||
+                        id === `peer:${row.peerId}:${row.sourcePrefix}`,
+                ),
+            );
+            if (importedHit !== undefined) {
+                return c.json(
+                    {
+                        error: `Imported project "${importedHit.alias}" belongs to peer "${importedHit.peerName}"; start it on ${importedHit.peerName}.`,
+                        code: 'IMPORTED_PROJECT',
+                    },
+                    409,
+                );
             }
 
             try {

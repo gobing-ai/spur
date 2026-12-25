@@ -24,6 +24,7 @@ import { createApp } from '../../../src/bootstrap';
 import { createServerContext, type ServerContext } from '../../../src/context';
 import { createFeatureHandlers } from '../../../src/modules/feature';
 import { dispatch as featureTools } from '../../../src/modules/mcp/tools-feature';
+import { withApiAuth } from '../../helpers/api-auth';
 import { mockRuntime } from '../../middleware/helpers';
 
 /** Minimal task matrix (mirrors the 1132 server guard test): task create validates against it. */
@@ -300,7 +301,7 @@ updated_at: 2026-10-01T00:00:00Z
     }
 
     const restSync = async (ctx: ServerContext, id: string) => {
-        const res = await createApp(undefined, { ctx }).request(`/api/features/${id}/sync`, {
+        const res = await withApiAuth(createApp(undefined, { ctx })).request(`/api/features/${id}/sync`, {
             method: 'POST',
             headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ direction: 'pull' }),
@@ -394,7 +395,7 @@ describe('denied transition over the /api oRPC path (task 1181 R4)', () => {
             // `/api/*` is served by oRPC's OpenAPIHandler, which serializes
             // procedure errors itself — the denial must still reach the client
             // as the documented status + envelope the Board's error path reads.
-            const app = createApp(undefined, { ctx });
+            const app = withApiAuth(createApp(undefined, { ctx }));
             const res = await app.request('/api/features/F9/status', {
                 method: 'PATCH',
                 headers: { 'content-type': 'application/json' },

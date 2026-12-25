@@ -31,7 +31,7 @@ spur self serve [options]
 ```bash
 spur self serve                         # default: localhost:3000, opens browser
 spur self serve --port 8080             # custom port
-spur self serve --host 0.0.0.0          # all interfaces; needs server.allowUnauthenticatedApi: true
+spur self serve --host 0.0.0.0          # all interfaces; requires an operator token (server.auth.tokenEnv)
 spur self serve --no-open               # skip opening the browser
 spur self serve --json                  # output { port, url, pid } and exit (no server started)
 ```

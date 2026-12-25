@@ -1,0 +1,535 @@
+{
+    "schemaVersion": 1,
+    "generatedAt": "2026-12-24T14:15:56.156Z",
+    "command": "bun run a2a-two-install-e2e",
+    "a2aVersion": "a2a 0.4.0",
+    "scratch": "/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/a2a-two-install-563koyb5",
+    "tools": {
+        "bun": "1.4.3",
+        "a2a": "a2a 0.4.0",
+        "openssl": "LibreSSL 3.3.6",
+        "browser": "/Users/robin/Library/Caches/ms-playwright/chromium_headless_shell-1259/chrome-headless-shell-mac-arm64/chrome-headless-shell"
+    },
+    "browserVersion": "HeadlessChrome/160.0.8195.19",
+    "steps": [
+        {
+            "step": "read-only-two-install",
+            "requirement": "R1/R2/AC1",
+            "command": "A: spur agent run \"read only two install\" --agent remoteB --json",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "exit=0; status=completed; output=exec-answer: read only two install\n; A runs=1; B runs=1"
+        },
+        {
+            "step": "write-fencing-card",
+            "requirement": "R3",
+            "command": "a2a -a http://127.0.0.1:55691/a2a/members/writer-writer/.well-known/agent-card.json card get",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "{\n  \"supportedInterfaces\": [\n    {\n      \"url\": \"http://localhost:3070/writer/a2a/members/writer-writer\",\n      \"protocolBinding\": \"HTTP+JSON\",\n      \"protocolVersion\": \"1.0\"\n    }\n  ],\n  \"capabilities\": {\n    \"extensions\": [\n      {\n        \"description\": \"The member fences its own working tree\",\n        \"uri\": \"urn:spur:write-fencing:v1\"\n      },\n      {\n        \"uri\": \"urn:spur:gtd-writer-receipt:v1\"\n      }\n    ],\n    \"pushNotifications\": false,\n    \"streaming\": false\n  },\n  \"defaultInputModes\": [\n    \"text/plain\"\n  ],\n  \"defaultOutputModes\": [\n    \"text/plain\"\n  ],\n  \"description\": \"Spur fleet member writer-writer (fixture-writer)\",\n  \"name\": \"writer-writer\",\n  \"skills\": [\n    {\n      \"description\": \"Spur fleet member writer-writer (fixture-writer)\",\n      \"id\": \"coder\",\n      \"name\": \"coder\",\n      \"tags\": [\n        \"coder\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-run {id} --auto\",\n      \"id\": \"spur.op:task.run\",\n      \"name\": \"task.run\",\n      \"tags\": [\n        \"task\",\n        \"run\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-refine {id} --auto\",\n      \"id\": \"spur.op:task.refine\",\n      \"name\": \"task.refine\",\n      \"tags\": [\n        \"task\",\n        \"refine\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-verify {id} --auto\",\n      \"id\": \"spur.op:task.verify\",\n      \"name\": \"task.verify\",\n      \"tags\": [\n        \"task\",\n        \"verify\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-review --tasks {id} --auto\",\n      \"id\": \"spur.op:task.review\",\n      \"name\": \"task.review\",\n      \"tags\": [\n        \"task\",\n        \"review\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-refine --all --feature {id} --auto\",\n      \"id\": \"spur.op:feature.refine\",\n      \"name\": \"feature.refine\",\n      \"tags\": [\n        \"feature\",\n        \"refine\"\n      ]\n    }\n  ],\n  \"version\": \"1.0.0\"\n}"
+        },
+        {
+            "step": "extension-free-refusal",
+            "requirement": "R3/AC2",
+            "command": "A2aMemberTransport.dispatch(requireDiff) to card without extension",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "status=not-started; reason=member \"a-unfenced\": A2A members accept read-only work only: expectFile(s), requireDiff and owned sections are refused before any send"
+        },
+        {
+            "step": "token-mismatch",
+            "requirement": "failure: wrong bearer token",
+            "command": "A2aMemberTransport.dispatch with a different A/B token",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "status=not-started; B request present=false; reason=member \"a-remote-b\" A2A turn: A2A POST /message:send to \"a-remote-b\" answered 401: a bearer token is required"
+        },
+        {
+            "step": "fenced-mutation-and-branch",
+            "requirement": "R3/R4/AC2",
+            "command": "A2aMemberTransport.dispatch(requireDiff) to B write-fencing card",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "status=completed; remoteBranch=lane/writer; lane mutated=true; receiver base mutated=false"
+        },
+        {
+            "step": "fenced-workflow-stage",
+            "requirement": "R3",
+            "command": "spur workflow run requireDiff=true --vars {\"executor\":\"fleet\"}",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "exit=0; status=done; reason=; stderr=; stdout={\n  \"runId\": \"4ebb4216-3918-44c7-a7dd-1034342e6bab\",\n  \"workflowName\": \"a2a-two-install-proof\",\n  \"mode\": \"state-machine\",\n  \"status\": \"done\",\n  \"finalState\": \"done\",\n  \"transitionsTaken\": 1,\n  \"definitionDigest\": \"sha256:307230e3a5860326387e0fb076597db5935a0b5d053326f908241f0e6593bda5\",\n  \"version\": \"1\",\n  \"summaryFile\": \".spur/run/4ebb4216-3918-44c7-a7dd-1034342e6bab-summary.md\"\n}"
+        },
+        {
+            "step": "b-down",
+            "requirement": "failure: B unavailable",
+            "command": "A2aMemberTransport.dispatch with B stopped",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "status=not-started; reason=member \"a-remote-b\" A2A turn: A2A GET /.well-known/agent-card.json to \"a-remote-b\" failed: ECONNREFUSED: Unable to connect. Is the computer able to access the url?"
+        },
+        {
+            "step": "restart-reattach",
+            "requirement": "failure: B restarted mid-run",
+            "command": "dispatch(timeout=50ms) → stop/start B → runMessage",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "first=outcome-unknown; resumed=completed; remoteBranch=sp/remote-e2e; sends=1; worker turns=1/2"
+        },
+        {
+            "step": "no-fetch-or-merge",
+            "requirement": "R4",
+            "command": "inspect A .git/FETCH_HEAD and current branch",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "FETCH_HEAD=false; branch=sp/sender-e2e"
+        },
+        {
+            "step": "killable-local-ephemeral",
+            "requirement": "1511 AC2",
+            "command": "runAgentLoopCore(messageId) nonzero exit + mid-turn orphan + older queued untouched",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "failState=TASK_STATE_FAILED; exitCode=3; older=queued; killOutcome=outcome-unknown; runId=3d68bdab-dca4-4d02-bc66-e78092335d7a"
+        },
+        {
+            "step": "G93-R1",
+            "requirement": "R1",
+            "command": "One credential model authorizes every surface",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "operator token on project MCP /mcp → HTTP 200; operator token on project A2A /a2a/message:send → HTTP 400; operator token on project /api/project → HTTP 200; operator token on gateway root MCP /mcp → HTTP 200; api-scoped caller on gateway /api/health detail → HTTP 200; api-scoped caller on project /api/project → HTTP 200; api-scoped caller refused on MCP read tool (no mcp:read scope) → HTTP 403; mcp:read caller on MCP read tool → HTTP 200; mcp:read caller refused on /api/* (no api scope) → HTTP 403; mcp:read caller reaches bare liveness /api/health → HTTP 200; a2a:send caller on A2A → HTTP 400; a2a:send caller refused on /api/* → HTTP 403"
+        },
+        {
+            "step": "G93-R2",
+            "requirement": "R2",
+            "command": "Old auth settings keep working for one release",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "legacy server.mcp.authEnv token on /mcp → HTTP 200; legacy server.a2a.authEnv token on /a2a → HTTP 400; legacy MCP token refused on A2A surface → HTTP 401; legacy A2A token refused on MCP surface → HTTP 401; startup warning names server.auth.tokenEnv for legacy MCP setting (1 line); startup warning names server.auth.tokenEnv for legacy A2A setting (1 line); warning text carries no legacy token value"
+        },
+        {
+            "step": "G93-R3",
+            "requirement": "R3",
+            "command": "Uncredentialed API calls warn locally and are refused from elsewhere",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "default warn loopback POST /gamma/api/inbox/messages → HTTP 200; gateway event log records guard.deprecated (1 record); tunnel-shaped (X-Forwarded-For) uncredentialed API call refused → HTTP 401; tunnel-refused call created no inbox message (HTTP 200: {\"messages\":[{\"id\":\"msg_2281d7d4-698f-46a7-8e9e-42a89ae6ecd8\",\"fromId\":\"operator\",\"toId\":\"operator\",\"body\":\"warn-local-proof-1711\",\"kind\":\"chat\",\"status\":\"queue); external listener uncredentialed lifecycle call refused → HTTP 401; external refusal ran no handler (project port still 0); server.auth.localApi=require loopback uncredentialed call refused → HTTP 401"
+        },
+        {
+            "step": "G93-R4",
+            "requirement": "R4",
+            "command": "Board works after one sign-in",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "direct: one sign-in opened Board pages (sign-in view → shell); direct: session cookie HttpOnly SameSite=Strict, unreadable by page script; direct: authenticated write action succeeded → HTTP 200; direct: live event stream connected (connected); direct: cross-site session write refused → HTTP 403; direct: cross-site inbox write refused → HTTP 403; direct: sign-out cleared cookie, closed streams and ended access (last read HTTP 401); gateway: one sign-in opened Board pages (sign-in view → shell); gateway: session cookie HttpOnly SameSite=Strict, unreadable by page script; gateway: authenticated write action succeeded → HTTP 200; gateway: live event stream connected (connected); gateway: cross-site session write refused → HTTP 403; gateway: cross-site inbox write refused → HTTP 403; gateway: sign-out cleared cookie, closed streams and ended access (last read HTTP 401)"
+        },
+        {
+            "step": "G93-R5",
+            "requirement": "R5",
+            "command": "Callers expire by default and can be limited to projects",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "caller-issue with no --expires-in sets default lifetime ~90.0 days (expiresAt=2027-03-24T14:15:24.987Z); registry without project limits stays schemaVersion 1 (version=1); project-limited caller wrote schemaVersion 2 registry (raw envelope unchanged); project-limited caller on its own project API → HTTP 200; project-limited caller refused on another project's API → HTTP 403; valid call on own project also passed via project server; project-limited caller reaches bare liveness /api/health → HTTP 200; expired caller refused on API/MCP/A2A → HTTP 401/401/401; caller limited elsewhere refused on MCP and A2A → HTTP 403/403; unsupported registry schemaVersion is rejected, not ignored (call HTTP 401)"
+        },
+        {
+            "step": "G93-R6",
+            "requirement": "R6",
+            "command": "Spur own commands and gateway controls authenticate",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "spur projects status under require → exit 0; gateway restart route with machine-local credential → HTTP 200; spur projects stop alpha under require → exit 0; spur projects start alpha under require → exit 0; spur projects status after restart cycle → exit 0; gateway lifecycle route without credential refused → HTTP 401; remote dialog API with machine-local credential → HTTP 200; remote dialog API without credential refused → HTTP 401; machine-local token stored 0600"
+        },
+        {
+            "step": "G93-R7",
+            "requirement": "R7",
+            "command": "Pairing by SSH connects two machines with one command",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "spur projects pair --host 192.168.87.38 without --port → exit 0, ok=true; peer listener port used the gateway port default (57651 = 57651); SSH stub invoked the fixed remote invite command; each side stores one peer record (A=1, B=1); each side issued its own scoped token for the other; scopes default to a2a:send, mcp:read (a2a:send, mcp:read); credential files private 0600 (peers.json, peer-key.pem, local-token); caller registry holds peer record each side (A=1, B=1); pairing output / ssh log carry no issued token; repeat pair command → exit 0; repeat pairing refreshed tokens without a second record; old pair token refused after refresh (401); replacement accepted (200)"
+        },
+        {
+            "step": "G93-R10",
+            "requirement": "R10",
+            "command": "Dry run shows the plan and changes nothing",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "invite code created on reachable C → ok; dry run reports plan without consuming or storing (dryRun=true, consumed=false, stored=false); dry run lists scopes (a2a:send, mcp:read); dry run lists peer projects (gamma); dry run lists peer fleet members (gamma-coder); both machines stored state unchanged"
+        },
+        {
+            "step": "G93-R8",
+            "requirement": "R8",
+            "command": "Pairing by invite code works once and expires quickly",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "invite code used once creates a pair (ok=true, consumed=true, stored=true); both sides stored a pair with its own token; reusing the used code is refused; guessing a wrong code is refused; used-code and wrong-code refusals are identical (same message); exchange route answers replay and guess with byte-identical refusals; five failed attempts exhaust the invite; the correct code is then refused identically; a reachable machine without an invite/peer refuses the TLS listener (nothing trusted); invite expiry proven with the deterministic service clock (peers.test.ts invite expiry)"
+        },
+        {
+            "step": "G93-R12",
+            "requirement": "R12",
+            "command": "Peer projects and members appear and stay current",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "A lists imported B project beta-peer-beta with origin beta-peer (imported=true, origin=beta-peer); A hand-written entries unchanged (local alpha and remote-not-proxied entry present); imported listing contains only peer-local projects (beta-peer-beta); B pairs with C by code → exit 0; B itself shows its imported gamma (proving the one-hop source had an import); imported entries from a peer of the peer are not shown on A (one hop); B registers a new project gammaB stopped (exit 0); A shows the added entry after sync as available (beta-peer-gammab); B removes gammaB again (exit 0); A marks the missing entry unavailable after the next sync (entry-missing); imported member dispatch reached B through the local gateway with no URL variable (B inbox recorded the request); dispatch CLI reported a bounded wait end (exit 1, no hidden re-send)"
+        },
+        {
+            "step": "G93-R9",
+            "requirement": "R9",
+            "command": "Peer traffic is encrypted and pinned",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "peer certificate read without an HTTP request and fingerprint derived; pinned TLS peer request with operator credential (non-peer) refused (401); plain HTTP request to the peer listener never reaches the handler; a different certificate is refused by the pinned client before any request; peer listener serves no Board root/health/sign-in (404/404/404); peer inventory route without a credential refused (401); machine-local/operator token is not a peer credential on the peer listener (401); pinned connection with the pair credential is served (200)"
+        },
+        {
+            "step": "G93-R13",
+            "requirement": "R13",
+            "command": "Gateway routes to a paired project within the callers rights",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "re-pair A↔B with the api scope on both sides → exit 0, scopes=a2a:send,mcp:read,api; B granted the api scope to A on its own peer record; allowed call through A gateway to imported B project → HTTP 200; allowed call reached the peer with the pair credential, not the local credential; no local token, session cookie or forwarding auth sent to the peer; local token not forwarded upstream; caller without api scope refused locally → HTTP 403; denied caller never dialed the peer (no upstream request); allowed mutation through gateway → HTTP 200; B project recorded the routed mutation; revoked peer credential maps to sanitized refusal naming the peer (HTTP 502, beta-peer=true, no raw 401=true); re-pair after revocation restores access (exit 0); re-paired peer routes again (HTTP 200); expired peer credential maps to a sanitized refusal naming the peer (HTTP 502, beta-peer=true); offline peer returns clear error naming the peer (HTTP 502, beta-peer=true)"
+        },
+        {
+            "step": "G93-R11",
+            "requirement": "R11",
+            "command": "Unpair revokes access even when the peer is offline",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "unpair while peer offline → exit 0, ok=true; local access revoked and peer record removed (localRevoked=true, removed=true); offline peer not notified; result names the remote command (remoteNotified=false); A has no peer records and no peer callers after unpair; imported entries removed from A listing; imported route is gone after unpair (HTTP 404); cleanup command ran on B and removed its side (spur projects unpair --host MBP-2026.local..., exit 0)"
+        },
+        {
+            "step": "G93-R14",
+            "requirement": "R14",
+            "command": "Decisions and contracts match the shipped behavior",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "projects pair help lists named options only; projects unpair help lists --host and --json; agent caller-issue help lists --expires-in and --project; help never prints a credential value; generated config schema declares server.auth tokenEnv/localApi, gateway.peerPort, agent member authEnv; schema parity, embedded schema and docs/help flag parity tests pass; plugin command thin-wrapper contract passes; cross-surface flag contract passes; generated spur-cli command references are current (reference-inventory --check); positional projects add <path> works (exit 0); positional registry listing includes the added project; positional projects remove <name> works (exit 0); named-option-only pair rejects a positional argument (exit 1); existing positional caller-issue <callerId> still works"
+        },
+        {
+            "step": "G93-secret-scan",
+            "requirement": "R3",
+            "command": "scan captured streams, events, logs, command output and argv for issued credentials",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "24 issued credentials + 6 invite secrets scanned across 18 sources; expected one-time caller credential displays=9; leaks=0"
+        },
+        {
+            "step": "G93-receipt-sanitized",
+            "requirement": "R3",
+            "command": "read back docs/reports/a2a-two-install-e2e-receipt.json and scan for persisted secrets",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "no credential-shaped value in the sanitized receipt"
+        }
+    ],
+    "manualTwoMachineCheck": {
+        "status": "pending",
+        "note": "Pending: the operator runs the two-real-machine LAN/firewall check on two separate hosts; the automated lane uses loopback and the local LAN address on one machine only.",
+        "services": ["LAN reachability/firewall between two real machines"]
+    },
+    "secretScan": {
+        "scannedSources": 18,
+        "secretValues": 30,
+        "leaks": 0,
+        "status": "passed"
+    },
+    "g93": {
+        "scenarios": [
+            {
+                "scenario": "R1",
+                "title": "One credential model authorizes every surface",
+                "status": "passed",
+                "observations": [
+                    "operator token on project MCP /mcp → HTTP 200",
+                    "operator token on project A2A /a2a/message:send → HTTP 400",
+                    "operator token on project /api/project → HTTP 200",
+                    "operator token on gateway root MCP /mcp → HTTP 200",
+                    "api-scoped caller on gateway /api/health detail → HTTP 200",
+                    "api-scoped caller on project /api/project → HTTP 200",
+                    "api-scoped caller refused on MCP read tool (no mcp:read scope) → HTTP 403",
+                    "mcp:read caller on MCP read tool → HTTP 200",
+                    "mcp:read caller refused on /api/* (no api scope) → HTTP 403",
+                    "mcp:read caller reaches bare liveness /api/health → HTTP 200",
+                    "a2a:send caller on A2A → HTTP 400",
+                    "a2a:send caller refused on /api/* → HTTP 403"
+                ]
+            },
+            {
+                "scenario": "R2",
+                "title": "Old auth settings keep working for one release",
+                "status": "passed",
+                "observations": [
+                    "legacy server.mcp.authEnv token on /mcp → HTTP 200",
+                    "legacy server.a2a.authEnv token on /a2a → HTTP 400",
+                    "legacy MCP token refused on A2A surface → HTTP 401",
+                    "legacy A2A token refused on MCP surface → HTTP 401",
+                    "startup warning names server.auth.tokenEnv for legacy MCP setting (1 line)",
+                    "startup warning names server.auth.tokenEnv for legacy A2A setting (1 line)",
+                    "warning text carries no legacy token value"
+                ]
+            },
+            {
+                "scenario": "R3",
+                "title": "Uncredentialed API calls warn locally and are refused from elsewhere",
+                "status": "passed",
+                "observations": [
+                    "default warn loopback POST /gamma/api/inbox/messages → HTTP 200",
+                    "gateway event log records guard.deprecated (1 record)",
+                    "tunnel-shaped (X-Forwarded-For) uncredentialed API call refused → HTTP 401",
+                    "tunnel-refused call created no inbox message (HTTP 200: {\"messages\":[{\"id\":\"msg_2281d7d4-698f-46a7-8e9e-42a89ae6ecd8\",\"fromId\":\"operator\",\"toId\":\"operator\",\"body\":\"warn-local-proof-1711\",\"kind\":\"chat\",\"status\":\"queue)",
+                    "external listener uncredentialed lifecycle call refused → HTTP 401",
+                    "external refusal ran no handler (project port still 0)",
+                    "server.auth.localApi=require loopback uncredentialed call refused → HTTP 401"
+                ]
+            },
+            {
+                "scenario": "R4",
+                "title": "Board works after one sign-in",
+                "status": "passed",
+                "observations": [
+                    "direct: one sign-in opened Board pages (sign-in view → shell)",
+                    "direct: session cookie HttpOnly SameSite=Strict, unreadable by page script",
+                    "direct: authenticated write action succeeded → HTTP 200",
+                    "direct: live event stream connected (connected)",
+                    "direct: cross-site session write refused → HTTP 403",
+                    "direct: cross-site inbox write refused → HTTP 403",
+                    "direct: sign-out cleared cookie, closed streams and ended access (last read HTTP 401)",
+                    "gateway: one sign-in opened Board pages (sign-in view → shell)",
+                    "gateway: session cookie HttpOnly SameSite=Strict, unreadable by page script",
+                    "gateway: authenticated write action succeeded → HTTP 200",
+                    "gateway: live event stream connected (connected)",
+                    "gateway: cross-site session write refused → HTTP 403",
+                    "gateway: cross-site inbox write refused → HTTP 403",
+                    "gateway: sign-out cleared cookie, closed streams and ended access (last read HTTP 401)"
+                ]
+            },
+            {
+                "scenario": "R5",
+                "title": "Callers expire by default and can be limited to projects",
+                "status": "passed",
+                "observations": [
+                    "caller-issue with no --expires-in sets default lifetime ~90.0 days (expiresAt=2027-03-24T14:15:24.987Z)",
+                    "registry without project limits stays schemaVersion 1 (version=1)",
+                    "project-limited caller wrote schemaVersion 2 registry (raw envelope unchanged)",
+                    "project-limited caller on its own project API → HTTP 200",
+                    "project-limited caller refused on another project's API → HTTP 403",
+                    "valid call on own project also passed via project server",
+                    "project-limited caller reaches bare liveness /api/health → HTTP 200",
+                    "expired caller refused on API/MCP/A2A → HTTP 401/401/401",
+                    "caller limited elsewhere refused on MCP and A2A → HTTP 403/403",
+                    "unsupported registry schemaVersion is rejected, not ignored (call HTTP 401)"
+                ]
+            },
+            {
+                "scenario": "R6",
+                "title": "Spur own commands and gateway controls authenticate",
+                "status": "passed",
+                "observations": [
+                    "spur projects status under require → exit 0",
+                    "gateway restart route with machine-local credential → HTTP 200",
+                    "spur projects stop alpha under require → exit 0",
+                    "spur projects start alpha under require → exit 0",
+                    "spur projects status after restart cycle → exit 0",
+                    "gateway lifecycle route without credential refused → HTTP 401",
+                    "remote dialog API with machine-local credential → HTTP 200",
+                    "remote dialog API without credential refused → HTTP 401",
+                    "machine-local token stored 0600"
+                ]
+            },
+            {
+                "scenario": "R7",
+                "title": "Pairing by SSH connects two machines with one command",
+                "status": "passed",
+                "observations": [
+                    "spur projects pair --host 192.168.87.38 without --port → exit 0, ok=true",
+                    "peer listener port used the gateway port default (57651 = 57651)",
+                    "SSH stub invoked the fixed remote invite command",
+                    "each side stores one peer record (A=1, B=1)",
+                    "each side issued its own scoped token for the other",
+                    "scopes default to a2a:send, mcp:read (a2a:send, mcp:read)",
+                    "credential files private 0600 (peers.json, peer-key.pem, local-token)",
+                    "caller registry holds peer record each side (A=1, B=1)",
+                    "pairing output / ssh log carry no issued token",
+                    "repeat pair command → exit 0",
+                    "repeat pairing refreshed tokens without a second record",
+                    "old pair token refused after refresh (401); replacement accepted (200)"
+                ]
+            },
+            {
+                "scenario": "R8",
+                "title": "Pairing by invite code works once and expires quickly",
+                "status": "passed",
+                "observations": [
+                    "invite code used once creates a pair (ok=true, consumed=true, stored=true)",
+                    "both sides stored a pair with its own token",
+                    "reusing the used code is refused",
+                    "guessing a wrong code is refused",
+                    "used-code and wrong-code refusals are identical (same message)",
+                    "exchange route answers replay and guess with byte-identical refusals",
+                    "five failed attempts exhaust the invite; the correct code is then refused identically",
+                    "a reachable machine without an invite/peer refuses the TLS listener (nothing trusted)",
+                    "invite expiry proven with the deterministic service clock (peers.test.ts invite expiry)"
+                ]
+            },
+            {
+                "scenario": "R9",
+                "title": "Peer traffic is encrypted and pinned",
+                "status": "passed",
+                "observations": [
+                    "peer certificate read without an HTTP request and fingerprint derived",
+                    "pinned TLS peer request with operator credential (non-peer) refused (401)",
+                    "plain HTTP request to the peer listener never reaches the handler",
+                    "a different certificate is refused by the pinned client before any request",
+                    "peer listener serves no Board root/health/sign-in (404/404/404)",
+                    "peer inventory route without a credential refused (401)",
+                    "machine-local/operator token is not a peer credential on the peer listener (401)",
+                    "pinned connection with the pair credential is served (200)"
+                ]
+            },
+            {
+                "scenario": "R10",
+                "title": "Dry run shows the plan and changes nothing",
+                "status": "passed",
+                "observations": [
+                    "invite code created on reachable C → ok",
+                    "dry run reports plan without consuming or storing (dryRun=true, consumed=false, stored=false)",
+                    "dry run lists scopes (a2a:send, mcp:read)",
+                    "dry run lists peer projects (gamma)",
+                    "dry run lists peer fleet members (gamma-coder)",
+                    "both machines stored state unchanged"
+                ]
+            },
+            {
+                "scenario": "R11",
+                "title": "Unpair revokes access even when the peer is offline",
+                "status": "passed",
+                "observations": [
+                    "unpair while peer offline → exit 0, ok=true",
+                    "local access revoked and peer record removed (localRevoked=true, removed=true)",
+                    "offline peer not notified; result names the remote command (remoteNotified=false)",
+                    "A has no peer records and no peer callers after unpair",
+                    "imported entries removed from A listing",
+                    "imported route is gone after unpair (HTTP 404)",
+                    "cleanup command ran on B and removed its side (spur projects unpair --host MBP-2026.local..., exit 0)"
+                ]
+            },
+            {
+                "scenario": "R12",
+                "title": "Peer projects and members appear and stay current",
+                "status": "passed",
+                "observations": [
+                    "A lists imported B project beta-peer-beta with origin beta-peer (imported=true, origin=beta-peer)",
+                    "A hand-written entries unchanged (local alpha and remote-not-proxied entry present)",
+                    "imported listing contains only peer-local projects (beta-peer-beta)",
+                    "B pairs with C by code → exit 0",
+                    "B itself shows its imported gamma (proving the one-hop source had an import)",
+                    "imported entries from a peer of the peer are not shown on A (one hop)",
+                    "B registers a new project gammaB stopped (exit 0)",
+                    "A shows the added entry after sync as available (beta-peer-gammab)",
+                    "B removes gammaB again (exit 0)",
+                    "A marks the missing entry unavailable after the next sync (entry-missing)",
+                    "imported member dispatch reached B through the local gateway with no URL variable (B inbox recorded the request)",
+                    "dispatch CLI reported a bounded wait end (exit 1, no hidden re-send)"
+                ]
+            },
+            {
+                "scenario": "R13",
+                "title": "Gateway routes to a paired project within the callers rights",
+                "status": "passed",
+                "observations": [
+                    "re-pair A↔B with the api scope on both sides → exit 0, scopes=a2a:send,mcp:read,api",
+                    "B granted the api scope to A on its own peer record",
+                    "allowed call through A gateway to imported B project → HTTP 200",
+                    "allowed call reached the peer with the pair credential, not the local credential",
+                    "no local token, session cookie or forwarding auth sent to the peer",
+                    "local token not forwarded upstream",
+                    "caller without api scope refused locally → HTTP 403",
+                    "denied caller never dialed the peer (no upstream request)",
+                    "allowed mutation through gateway → HTTP 200",
+                    "B project recorded the routed mutation",
+                    "revoked peer credential maps to sanitized refusal naming the peer (HTTP 502, beta-peer=true, no raw 401=true)",
+                    "re-pair after revocation restores access (exit 0)",
+                    "re-paired peer routes again (HTTP 200)",
+                    "expired peer credential maps to a sanitized refusal naming the peer (HTTP 502, beta-peer=true)",
+                    "offline peer returns clear error naming the peer (HTTP 502, beta-peer=true)"
+                ]
+            },
+            {
+                "scenario": "R14",
+                "title": "Decisions and contracts match the shipped behavior",
+                "status": "passed",
+                "observations": [
+                    "projects pair help lists named options only",
+                    "projects unpair help lists --host and --json",
+                    "agent caller-issue help lists --expires-in and --project",
+                    "help never prints a credential value",
+                    "generated config schema declares server.auth tokenEnv/localApi, gateway.peerPort, agent member authEnv",
+                    "schema parity, embedded schema and docs/help flag parity tests pass",
+                    "plugin command thin-wrapper contract passes",
+                    "cross-surface flag contract passes",
+                    "generated spur-cli command references are current (reference-inventory --check)",
+                    "positional projects add <path> works (exit 0)",
+                    "positional registry listing includes the added project",
+                    "positional projects remove <name> works (exit 0)",
+                    "named-option-only pair rejects a positional argument (exit 1)",
+                    "existing positional caller-issue <callerId> still works"
+                ]
+            }
+        ],
+        "artifacts": {
+            "screenshots": [
+                ".spur/run/1711-auth/direct-signin.png",
+                ".spur/run/1711-auth/direct-signed-in.png",
+                ".spur/run/1711-auth/direct-signed-out.png",
+                ".spur/run/1711-auth/gateway-signin.png",
+                ".spur/run/1711-auth/gateway-signed-in.png",
+                ".spur/run/1711-auth/gateway-signed-out.png"
+            ]
+        },
+        "observations": {
+            "browser": {
+                "version": "HeadlessChrome/160.0.8195.19",
+                "direct": {
+                    "shell": true,
+                    "httpOnly": true,
+                    "sameSite": "Strict",
+                    "readableByScript": false,
+                    "writeStatus": 200,
+                    "liveEvent": "connected",
+                    "crossSiteSessionStatus": 403,
+                    "crossSiteWriteStatus": 403,
+                    "streamsClosed": true,
+                    "cookieAfterSignOut": false,
+                    "postSignOutStatus": 401
+                },
+                "gateway": {
+                    "shell": true,
+                    "httpOnly": true,
+                    "sameSite": "Strict",
+                    "readableByScript": false,
+                    "writeStatus": 200,
+                    "liveEvent": "connected",
+                    "crossSiteSessionStatus": 403,
+                    "crossSiteWriteStatus": 403,
+                    "streamsClosed": true,
+                    "cookieAfterSignOut": false,
+                    "postSignOutStatus": 401
+                }
+            },
+            "pairing": {
+                "peerId": "F0HT0MJDJMXAVVSVX72CHKZ5Y8",
+                "peerName": "beta-peer",
+                "peerHost": "192.168.87.38",
+                "peerPort": 57651
+            },
+            "importedMemberDispatch": {
+                "delivered": true,
+                "stdoutTail": "{\n  \"member\": \"beta-coder\",\n  \"route\": \"remote\",\n  \"status\": \"failed\",\n  \"state\": \"TASK_STATE_FAILED\",\n  \"messageId\": \"msg_6fd0c027-bbdf-472d-adbe-aafec0a17b17\",\n  \"runId\": \"6ec720f2-e6c0-4be6-9976-cb58222e9f42\",\n  \"reason\": \"the member run failed\"\n}"
+            },
+            "offlinePeerStatusCode": 502,
+            "remoteCleanupCommand": "spur projects unpair --host MBP-2026.local",
+            "evidenceDir": ".spur/run/1711-auth/",
+            "browserVersion": "HeadlessChrome/160.0.8195.19"
+        }
+    },
+    "passed": true
+}

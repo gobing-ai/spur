@@ -4,6 +4,7 @@ import {
     createJsonlEventSink,
     gatewayEventLogPath,
     isGatewayAnswering,
+    loopbackFetch,
     normalizeProjectPath,
     ProjectRegistry,
 } from '@gobing-ai/spur-app';
@@ -39,7 +40,7 @@ async function* inputLines(input: Readable): AsyncGenerator<string> {
  * reach the embedded `/mcp` endpoint mounted by task 1372. Stateless requests are proxied verbatim.
  * The bridge translates the legacy stdio lifecycle and result envelopes for tool clients.
  *
- * Server settings (`server.mcp.authEnv`, ports) read from the same app-layer env config as
+ * Server settings (`server.auth.tokenEnv`, ports) read from the same app-layer env config as
  * `spur self serve` (`buildConfigFromEnv`) — the server config surface is env-scoped, not project-file.
  */
 
@@ -82,8 +83,11 @@ type McpBridgeContext = Pick<CliContext, 'cwd' | 'output' | 'env' | 'setExitCode
 export interface McpStdioBridgeOptions {
     /** Resolved MCP endpoint URL (`--url`, the gateway prefix, or the direct server port). */
     url: string;
-    /** Bearer token from the variable `server.mcp.authEnv` names; `null` sends no Authorization header. */
+    /** Bearer token from the variable the effective operator token setting names
+     * (`server.auth.tokenEnv`); `null` sends no Authorization header. */
     token: string | null;
+    /** Environment the machine-local token is read from for loopback targets. */
+    env?: Record<string, string | undefined>;
     /** NDJSON request source (process.stdin in production). */
     input: Readable;
     /** Stdout is the JSON-RPC channel; errors go to `output.error` (stderr) only. */
@@ -133,18 +137,21 @@ export async function runMcpStdioBridge(options: McpStdioBridgeOptions): Promise
             if (initialize) actor = clientName(message?.params?.clientInfo?.name);
             let res: Response;
             try {
-                res = await fetch(options.url, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        'Mcp-Protocol-Version': MCP_PROTOCOL_VERSION,
-                        'X-Spur-Mcp-Via': 'stdio',
-                        ...(actor !== null ? { 'X-Spur-Actor': actor } : {}),
-                        ...(options.token !== null ? { Authorization: `Bearer ${options.token}` } : {}),
+                res = await loopbackFetch(fetch, { ...(options.env !== undefined ? { env: options.env } : {}) })(
+                    options.url,
+                    {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'Mcp-Protocol-Version': MCP_PROTOCOL_VERSION,
+                            'X-Spur-Mcp-Via': 'stdio',
+                            ...(actor !== null ? { 'X-Spur-Actor': actor } : {}),
+                            ...(options.token !== null ? { Authorization: `Bearer ${options.token}` } : {}),
+                        },
+                        // A successful discovery proves the endpoint and bearer before we acknowledge stdio startup.
+                        body: initialize ? JSON.stringify({ jsonrpc: '2.0', id, method: 'server/discover' }) : body,
                     },
-                    // A successful discovery proves the endpoint and bearer before we acknowledge stdio startup.
-                    body: initialize ? JSON.stringify({ jsonrpc: '2.0', id, method: 'server/discover' }) : body,
-                });
+                );
             } catch (err) {
                 options.output.error(`spur mcp: cannot reach ${options.url}: ${errorMessage(err)}`);
                 await options.onFailure?.('endpoint-unreachable');
@@ -219,11 +226,20 @@ export async function resolveMcpUrl(
     return `http://${host}:${port}/mcp`;
 }
 
+/** The operator token variable `spur mcp` reads: unified `server.auth.tokenEnv` (G94 retired the
+ * per-surface `server.mcp.authEnv` alternative). */
+function operatorTokenSetting(config: ReturnType<typeof buildConfigFromEnv>): {
+    setting: string;
+    authEnv: string | undefined;
+} {
+    return { setting: 'server.auth.tokenEnv', authEnv: config.server.auth?.tokenEnv };
+}
+
 /**
- * Resolve the gateway root `/mcp` endpoint (task 1401 R1) after checking the one `server.mcp` config
- * that drives it and every project endpoint (K44 1450); the caller reads the same token. Every
- * refusal names the fix; no token value is ever printed. Checked before any traffic, so a
- * misconfiguration fails at launch, not mid-session.
+ * Resolve the gateway root `/mcp` endpoint (task 1401 R1) after checking the one operator token
+ * config that drives it and every project endpoint (K44 1450): unified `server.auth.tokenEnv`;
+ * the caller reads the same token. Every refusal names the fix; no token value is ever printed.
+ * Checked before any traffic, so a misconfiguration fails at launch, not mid-session.
  */
 export async function resolveGatewayMcpUrl(
     env: Record<string, string | undefined>,
@@ -233,15 +249,16 @@ export async function resolveGatewayMcpUrl(
     const { gateway, mcp } = config.server;
     if (!mcp.enabled) {
         throw new CommandError(
-            'MCP is disabled; set server.mcp.enabled true (SPUR_MCP_ENABLED) and name its token variable with server.mcp.authEnv, or set allowUnauthenticated: true for loopback-only use',
+            'MCP is disabled; set server.mcp.enabled true (SPUR_MCP_ENABLED) and name the operator token variable with server.auth.tokenEnv (SPUR_AUTH_TOKEN_ENV)',
         );
     }
-    const authEnv = mcp.authEnv;
-    const allowUnauthenticated = mcp.allowUnauthenticated === true;
+    const { setting, authEnv } = operatorTokenSetting(config);
     const value = authEnv !== undefined ? env[authEnv] : undefined;
-    if ((value === undefined || value === '') && !allowUnauthenticated) {
+    if (value === undefined || value === '') {
         throw new CommandError(
-            `server.mcp.authEnv names "${authEnv ?? ''}" but that variable is unset or empty; the gateway would refuse every request`,
+            authEnv === undefined
+                ? 'MCP is enabled but server.auth.tokenEnv is unset; name the variable holding the operator token'
+                : `${setting} names "${authEnv}" but that variable is unset or empty; the gateway would refuse every request`,
         );
     }
     if (!(await isGatewayAnswering(gateway.port))) {
@@ -261,19 +278,17 @@ function findRegisteredEntry(projectRoot: string) {
         .projects.find((p) => isLocalHost(p.host) && normalizeProjectPath(p.path) === normalized);
 }
 
-/** The bearer token for the variable `server.mcp.authEnv` names (R2). Unset/empty is a loud
- * misconfiguration unless `allowUnauthenticated` is true. */
+/** The operator bearer for the effective token setting. Unset/empty is a loud misconfiguration. */
 function bearerToken(
+    setting: string,
     authEnv: string | undefined,
     env: Record<string, string | undefined>,
-    allowUnauthenticated = false,
 ): string | null {
     if (authEnv === undefined) return null;
     const value = env[authEnv];
     if (value === undefined || value === '') {
-        if (allowUnauthenticated) return null;
         throw new CommandError(
-            `server.mcp.authEnv names "${authEnv}" but that variable is unset or empty; the endpoint would refuse every request`,
+            `${setting} names "${authEnv}" but that variable is unset or empty; the endpoint would refuse every request`,
         );
     }
     return value;
@@ -305,14 +320,11 @@ export function registerMcpCommand(
                 // the split-brain ADR-082 removed (rule: spur-config-loader-only-at-composition-roots).
                 const spurConfig = await context.loadAgentConfig(projectRoot);
                 const config = buildConfigFromEnv(context.env, spurConfig);
-                // One server.mcp token serves the gateway root and every project endpoint (K44 1450).
+                // One operator token serves the gateway root and every project endpoint (K44 1450).
                 const gatewayTarget =
                     options.gateway === true ? await resolveGatewayMcpUrl(context.env, spurConfig) : undefined;
-                const token = bearerToken(
-                    config.server.mcp.authEnv,
-                    context.env,
-                    config.server.mcp.allowUnauthenticated === true,
-                );
+                const { setting, authEnv } = operatorTokenSetting(config);
+                const token = bearerToken(setting, authEnv, context.env);
                 const url =
                     gatewayTarget?.url ?? options.url ?? (await resolveMcpUrl(projectRoot, context.env, spurConfig));
                 const exit = await runMcpStdioBridge({
@@ -320,6 +332,7 @@ export function registerMcpCommand(
                     token,
                     input: process.stdin,
                     output: context.output,
+                    env: context.env,
                     onFailure,
                 });
                 if (exit !== 0) context.setExitCode(exit);

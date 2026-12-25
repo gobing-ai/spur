@@ -1,8 +1,14 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readTextFileOrNull, tryAcquireFileLockSync, writePrivateFileAtomic } from '../src/local-files';
+import {
+    createPrivateTempDirectorySync,
+    readTextFileOrNull,
+    removePathSync,
+    tryAcquireFileLockSync,
+    writePrivateFileAtomic,
+} from '../src/local-files';
 
 /** Task 1656: shared local-file primitives (O_EXCL lock, 0600 atomic write, tolerant text read). */
 
@@ -43,5 +49,20 @@ describe('local-files primitives (1656)', () => {
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }
+    });
+});
+
+describe('private temp directory primitives (1707)', () => {
+    test('createPrivateTempDirectorySync creates a 0700 directory and removePathSync removes its tree', () => {
+        const dir = createPrivateTempDirectorySync('spur-local-files-tmp-');
+        try {
+            expect(statSync(dir).mode & 0o777).toBe(0o700);
+            writeFileSync(join(dir, 'key.pem'), 'secret', { mode: 0o600 });
+        } finally {
+            removePathSync(dir);
+        }
+        expect(existsSync(dir)).toBe(false);
+        // Absent paths are a no-op.
+        removePathSync(join(dir, 'missing'));
     });
 });

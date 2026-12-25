@@ -108,7 +108,7 @@ test('Codex supports isolated HTTP and stdio configurations with valid TOML over
         const parsed = Bun.TOML.parse(override) as { mcp_servers: { spur_interop: Record<string, unknown> } };
         const entry = parsed.mcp_servers.spur_interop;
         if (transport === 'http') expect(entry.url).toBe('http://127.0.0.1:1234/mcp');
-        else expect(entry.env).toHaveProperty('SPUR_MCP_AUTH_ENV', 'SPUR_MCP_TOKEN');
+        else expect(entry.env).toHaveProperty('SPUR_AUTH_TOKEN_ENV', 'SPUR_MCP_TOKEN');
     }
 });
 

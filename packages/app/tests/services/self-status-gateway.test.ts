@@ -25,11 +25,11 @@ function emptyFs(): FileSystem {
     } as unknown as FileSystem;
 }
 
-function context(fetchImpl: typeof fetch, port?: number): SelfStatusContext {
+function context(fetchImpl: typeof fetch, port?: number, extraEnv: Record<string, string> = {}): SelfStatusContext {
     const config = port === undefined ? null : ({ server: { gateway: { port } } } as unknown as SpurConfig);
     return {
         cwd: '/project',
-        env: { PATH: '/usr/bin', SPUR_PROJECTS_FILE: '/project/.spur/projects.json' },
+        env: { PATH: '/usr/bin', SPUR_PROJECTS_FILE: '/project/.spur/projects.json', ...extraEnv },
         config,
         git: { root: null, branch: null, dirty: false },
         fs: emptyFs(),
@@ -60,6 +60,17 @@ describe('self status gateway section (1385 R3)', () => {
         expect(aggregate.sections.gateway.message).toBe('');
         expect(aggregate.sections.gateway.data?.counters).toEqual(counters);
         expect(seen).toContain('http://localhost:4321/api/health');
+    });
+
+    test('the SPUR_GATEWAY_PORT env mirror selects the probed port when config omits it', async () => {
+        const seen: string[] = [];
+        const fetchImpl = (async (input: unknown) => {
+            seen.push(String(input));
+            return Response.json({ ok: true, gateway: true, port: 4322, projects: [], counters });
+        }) as unknown as typeof fetch;
+        const aggregate = await collectSelfStatus(context(fetchImpl, undefined, { SPUR_GATEWAY_PORT: '4322' }));
+        expect(aggregate.sections.gateway.state).toBe('ready');
+        expect(seen).toContain('http://localhost:4322/api/health');
     });
 
     test('no gateway running is not-applicable, and never degrades the aggregate', async () => {

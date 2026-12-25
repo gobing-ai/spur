@@ -215,7 +215,15 @@
                 "reason": "direct"
             },
             {
+                "path": "apps/server/tests/gateway-mcp-routing.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "apps/server/tests/mcp-e2e.test.ts",
+                "reason": "direct"
+            },
+            {
+                "path": "apps/server/tests/middleware/api-auth.test.ts",
                 "reason": "direct"
             },
             {
@@ -243,7 +251,23 @@
                 "reason": "direct"
             },
             {
+                "path": "apps/server/tests/peer-import-sync.test.ts",
+                "reason": "direct"
+            },
+            {
+                "path": "apps/server/tests/peers-ssh-rotate-unpair.test.ts",
+                "reason": "direct"
+            },
+            {
+                "path": "apps/server/tests/peers.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "apps/server/tests/project-files.e2e.test.ts",
+                "reason": "direct"
+            },
+            {
+                "path": "apps/server/tests/unified-auth.test.ts",
                 "reason": "direct"
             },
             {
@@ -754,6 +778,18 @@
             "lane": "concurrent",
             "shares": [],
             "reason": "happy-dom component render of the operation tree (apps/web/tests/operation-trace.heavy.test.ts); no browser, no port, no spawn, no elapsed assertion."
+        },
+        {
+            "path": "apps/web/tests/board-session-browser.heavy.test.ts",
+            "lane": "concurrent",
+            "shares": ["browser", "board-build", "sqlite", "cli-spawn"],
+            "reason": "Board build, a spawned real project server, the gateway handler, an HTTPS listener and CDP (apps/web/tests/board-session-browser.heavy.test.ts); temp dirs, port 0 and keepalive polling deadlines only."
+        },
+        {
+            "path": "apps/web/tests/peer-import-browser.heavy.test.ts",
+            "lane": "concurrent",
+            "shares": ["browser", "board-build", "sqlite", "cli-spawn"],
+            "reason": "Board build, a spawned real project server, two paired gateway listeners and CDP (apps/web/tests/peer-import-browser.heavy.test.ts); temp dirs, port 0 and polling deadlines only."
         },
         {
             "path": "apps/web/tests/operation-trace-browser.heavy.test.ts",

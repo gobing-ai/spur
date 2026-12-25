@@ -14,9 +14,13 @@ import { apiFetchWithTimeout } from './rpc-fetch';
 export { resolveApiUrl } from './base-path';
 /** Shared request deadline and injectable fetch seam; preserve the existing client import path. */
 export {
+    AUTH_CHECK_EVENT,
+    AUTH_REQUIRED_EVENT,
     apiFetchWithTimeout,
     DEFAULT_FETCH_TIMEOUT_MS,
     fetchWithTimeout,
+    notifyAuthRequired,
+    requestAuthCheck,
     resetFetchForTesting,
     setFetchForTesting,
 } from './rpc-fetch';

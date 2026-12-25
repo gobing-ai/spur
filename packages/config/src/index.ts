@@ -18,9 +18,9 @@ export const SPUR_ENV_VARS = {
     publicApiUrl: 'PUBLIC_API_URL',
     databaseUrl: 'DATABASE_URL',
     a2aEnabled: 'SPUR_A2A_ENABLED',
-    a2aAuthEnv: 'SPUR_A2A_AUTH_ENV',
+    authTokenEnv: 'SPUR_AUTH_TOKEN_ENV',
+    authLocalApi: 'SPUR_AUTH_LOCAL_API',
     mcpEnabled: 'SPUR_MCP_ENABLED',
-    mcpAuthEnv: 'SPUR_MCP_AUTH_ENV',
     mcpNamespace: 'SPUR_MCP_NAMESPACE',
     gatewayPort: 'SPUR_GATEWAY_PORT',
     gatewayAllowedHosts: 'SPUR_GATEWAY_ALLOWED_HOSTS',
@@ -28,6 +28,54 @@ export const SPUR_ENV_VARS = {
 } as const;
 
 export * from './env-registry';
+
+/**
+ * Retired per-surface G93 auth selectors rejected by the loader and env adapter (G94).
+ * Maps each retired variable to the unified config key that replaces it; the vocabulary is
+ * kept internal to the rejection diagnostic and never prints a value.
+ */
+export const RETIRED_SERVER_AUTH_ENV_VARS: Readonly<Record<string, string>> = {
+    SPUR_MCP_AUTH_ENV: 'server.auth.tokenEnv',
+    SPUR_A2A_AUTH_ENV: 'server.auth.tokenEnv',
+};
+
+/**
+ * Refuse the retired per-surface selectors (G94 R2). Presence is `!== undefined`, so a defined
+ * empty string counts and `undefined` is absent. Checked after effective env population so
+ * process exports and loaded dotenv both obey it; the message names the replacement only.
+ */
+export function assertNoRetiredServerAuthEnv(env: Record<string, string | undefined>): void {
+    const offenders = Object.entries(RETIRED_SERVER_AUTH_ENV_VARS)
+        .filter(([name]) => env[name] !== undefined)
+        .map(([name, replacement]) => `${name} (use ${replacement})`);
+    if (offenders.length === 0) return;
+    throw new RetiredServerAuthConfigError(
+        `Retired server auth environment settings are no longer supported: ${offenders.join(', ')}. ` +
+            'Set server.auth.tokenEnv to the variable holding the operator token, remove the retired variable, and restart.',
+    );
+}
+
+/**
+ * A config load refused because it still names a retired G94 server auth setting.
+ *
+ * The loader and env adapter fail with this class; service startup treats it as fatal instead
+ * of the ordinary env-only degradation (G94 R3/R4 require the process to refuse before bind).
+ */
+export class RetiredServerAuthConfigError extends Error {
+    constructor(message: string) {
+        super(message);
+        this.name = 'RetiredServerAuthConfigError';
+    }
+}
+
+/** True when a config load failure is the retired-server-auth refusal (never degrade it). */
+export function isRetiredServerAuthConfigError(error: unknown): boolean {
+    return (
+        error instanceof RetiredServerAuthConfigError ||
+        (error instanceof Error &&
+            /^Retired server auth (?:settings|environment settings) are no longer supported/.test(error.message))
+    );
+}
 
 /** Valid MCP project namespace grammar: 2–16 lowercase alphanumeric characters starting with a letter. */
 export const MCP_NAMESPACE_PATTERN = /^[a-z][a-z0-9]{1,15}$/;
@@ -1467,20 +1515,26 @@ export const serverProtocolConfigSchema = z
     .object({
         port: z.coerce.number().int().positive().optional(),
         host: z.string().optional(),
-        /** Required for a non-loopback bind: `/api/*` has no authentication. */
-        allowUnauthenticatedApi: z.boolean().optional(),
+        /**
+         * Unified auth settings (G93 1704): `tokenEnv` names the one operator token variable every
+         * protocol surface accepts; `localApi` selects the local `/api/*` policy (`require` default).
+         * G94 retired the per-surface `authEnv`/`allowUnauthenticated` keys and
+         * `allowUnauthenticatedApi`; the loader rejects them before schema parse.
+         */
+        auth: z
+            .object({
+                tokenEnv: z.string().min(1).optional(),
+                localApi: z.enum(['warn', 'require']).default('require'),
+            })
+            .optional(),
         a2a: z
             .object({
                 enabled: z.boolean().optional(),
-                authEnv: z.string().min(1).optional(),
-                allowUnauthenticated: z.boolean().optional(),
             })
             .optional(),
         mcp: z
             .object({
                 enabled: z.boolean().optional(),
-                authEnv: z.string().min(1).optional(),
-                allowUnauthenticated: z.boolean().optional(),
                 namespace: z
                     .string()
                     .regex(
@@ -1496,31 +1550,23 @@ export const serverProtocolConfigSchema = z
                 /** Gateway bind address only (e.g. `::` for LAN peers); project serves keep `server.host`. */
                 host: z.string().min(1).optional(),
                 allowedHosts: z.array(z.string().min(1)).optional(),
+                /** Peer listener port; defaults to the gateway port (G93 1707). */
+                peerPort: z.coerce.number().int().positive().optional(),
             })
             .optional(),
     })
     .superRefine((server, ctx) => {
-        if (
-            server.a2a?.enabled === true &&
-            server.a2a.authEnv === undefined &&
-            server.a2a.allowUnauthenticated !== true
-        ) {
-            ctx.addIssue({
-                code: z.ZodIssueCode.custom,
-                path: ['a2a', 'authEnv'],
-                message: 'is required when server.a2a.enabled is true — name the variable holding the bearer token',
-            });
-        }
-        if (
-            server.mcp?.enabled === true &&
-            server.mcp.authEnv === undefined &&
-            server.mcp.allowUnauthenticated !== true
-        ) {
-            ctx.addIssue({
-                code: z.ZodIssueCode.custom,
-                path: ['mcp', 'authEnv'],
-                message: 'is required when server.mcp.enabled is true — name the variable holding the bearer token',
-            });
+        // Fail the load, not the first request: an enabled surface with no operator token variable
+        // can only ever reject every caller, and G94 has no surface-bound token alternative.
+        const unifiedTokenEnv = server.auth?.tokenEnv;
+        for (const surface of ['a2a', 'mcp'] as const) {
+            if (server[surface]?.enabled === true && unifiedTokenEnv === undefined) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ['auth', 'tokenEnv'],
+                    message: `is required when server.${surface}.enabled is true — name the variable holding the operator bearer token`,
+                });
+            }
         }
     });
 
@@ -1765,32 +1811,33 @@ export const configSchema = z.object({
         .object({
             port: z.coerce.number().int().positive().default(3000),
             host: z.string().default('localhost'),
-            allowUnauthenticatedApi: z.boolean().optional(),
+            /** Unified auth settings (G93 1704): one operator token variable and local API policy. */
+            auth: z
+                .object({
+                    tokenEnv: z.string().min(1).optional(),
+                    localApi: z.enum(['warn', 'require']).default('require'),
+                })
+                .optional(),
             openBrowser: z.boolean().default(true),
             webDistPath: z.string().nullable().default(null),
             /**
              * A2A listener (feature G9, ADR-148): off by default, and bearer-only when on.
-             * `authEnv` names the ENVIRONMENT VARIABLE holding the token — the value itself
-             * never enters configuration, a receipt or a log (no secret at rest).
+             * G94 removed the per-surface token variable and unauthenticated switch; the
+             * unified operator token (`server.auth.tokenEnv`) authenticates every surface.
              */
             a2a: z
                 .object({
                     enabled: z.boolean().default(false),
-                    authEnv: z.string().min(1).optional(),
-                    allowUnauthenticated: z.boolean().optional(),
                 })
                 .default({ enabled: false }),
             /**
              * Embedded MCP 2.0+ server (feature B9): same contract as `a2a` — off by default,
-             * bearer-only when on; `authEnv` names the token variable, the value never rests here.
-             * One block for both MCP endpoints (K44 1450): each project's `/<prefix>/mcp` and the
-             * gateway root `/mcp` share this switch and token.
+             * bearer-only when on. One block for both MCP endpoints (K44 1450): each project's
+             * `/<prefix>/mcp` and the gateway root `/mcp` share this switch and the unified token.
              */
             mcp: z
                 .object({
                     enabled: z.boolean().default(false),
-                    authEnv: z.string().min(1).optional(),
-                    allowUnauthenticated: z.boolean().optional(),
                     namespace: z
                         .string()
                         .regex(
@@ -1809,6 +1856,7 @@ export const configSchema = z.object({
                     port: z.coerce.number().int().positive().default(3000),
                     host: z.string().min(1).optional(),
                     allowedHosts: z.array(z.string().min(1)).default([]),
+                    peerPort: z.coerce.number().int().positive().optional(),
                 })
                 .default({ port: 3000, allowedHosts: [] }),
         })
@@ -1822,21 +1870,17 @@ export const configSchema = z.object({
             gateway: { port: 3000, allowedHosts: [] },
         })
         .superRefine((server, ctx) => {
-            // Fail the load, not the first request: an enabled endpoint with no token variable can
-            // only ever reject every caller.
-            if (server.a2a.enabled && server.a2a.authEnv === undefined && server.a2a.allowUnauthenticated !== true) {
-                ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
-                    path: ['a2a', 'authEnv'],
-                    message: 'is required when server.a2a.enabled is true — name the variable holding the bearer token',
-                });
-            }
-            if (server.mcp.enabled && server.mcp.authEnv === undefined && server.mcp.allowUnauthenticated !== true) {
-                ctx.addIssue({
-                    code: z.ZodIssueCode.custom,
-                    path: ['mcp', 'authEnv'],
-                    message: 'is required when server.mcp.enabled is true — name the variable holding the bearer token',
-                });
+            // Fail the load, not the first request: an enabled endpoint with no unified operator
+            // token variable can only ever reject every caller.
+            if (server.auth?.tokenEnv !== undefined) return;
+            for (const surface of ['a2a', 'mcp'] as const) {
+                if (server[surface].enabled) {
+                    ctx.addIssue({
+                        code: z.ZodIssueCode.custom,
+                        path: ['auth', 'tokenEnv'],
+                        message: `is required when server.${surface}.enabled is true — name the variable holding the operator bearer token`,
+                    });
+                }
             }
         }),
     telemetry: z
@@ -1866,6 +1910,13 @@ export function parseEnvBoolean(value: string | undefined): boolean | undefined 
     throw new Error(`Invalid boolean environment value: expected true/false, received ${value}`);
 }
 
+/** Parse the local API policy (`SPUR_AUTH_LOCAL_API`): `warn` or `require`; malformed values fail the load. */
+export function parseLocalApiPolicy(value: string | undefined): 'warn' | 'require' | undefined {
+    if (value === undefined || value === '') return undefined;
+    if (value === 'warn' || value === 'require') return value;
+    throw new Error(`Invalid ${SPUR_ENV_VARS.authLocalApi} value: expected warn or require`);
+}
+
 /**
  * Parse a comma-separated hostname list (`SPUR_GATEWAY_ALLOWED_HOSTS`). Blank entries are dropped so
  * a trailing comma or a spaces-only value degrades to the loopback-only default instead of a
@@ -1883,8 +1934,18 @@ export function buildConfigFromEnv(
     env: Record<string, string | undefined> = getEnvVars(),
     spurConfig?: Pick<SpurConfig, 'server'> | null,
 ): Config {
+    assertNoRetiredServerAuthEnv(env);
     const fileServer = spurConfig?.server;
     const envAllowedHosts = parseAllowedHosts(env[SPUR_ENV_VARS.gatewayAllowedHosts]);
+    const authTokenEnv = env[SPUR_ENV_VARS.authTokenEnv] ?? fileServer?.auth?.tokenEnv;
+    const authLocalApi = parseLocalApiPolicy(env[SPUR_ENV_VARS.authLocalApi]) ?? fileServer?.auth?.localApi;
+    const auth =
+        authTokenEnv === undefined && authLocalApi === undefined && fileServer?.auth === undefined
+            ? undefined
+            : {
+                  ...(authTokenEnv === undefined ? {} : { tokenEnv: authTokenEnv }),
+                  localApi: authLocalApi ?? 'require',
+              };
     return configSchema.parse({
         database: {
             url: env[SPUR_ENV_VARS.databaseUrl],
@@ -1892,22 +1953,19 @@ export function buildConfigFromEnv(
         server: {
             port: env[SPUR_ENV_VARS.port] ?? fileServer?.port,
             host: env[SPUR_ENV_VARS.host] ?? fileServer?.host,
-            allowUnauthenticatedApi: fileServer?.allowUnauthenticatedApi,
+            ...(auth === undefined ? {} : { auth }),
             a2a: {
                 enabled: parseEnvBoolean(env[SPUR_ENV_VARS.a2aEnabled]) ?? fileServer?.a2a?.enabled,
-                authEnv: env[SPUR_ENV_VARS.a2aAuthEnv] ?? fileServer?.a2a?.authEnv,
-                allowUnauthenticated: fileServer?.a2a?.allowUnauthenticated,
             },
             mcp: {
                 enabled: parseEnvBoolean(env[SPUR_ENV_VARS.mcpEnabled]) ?? fileServer?.mcp?.enabled,
-                authEnv: env[SPUR_ENV_VARS.mcpAuthEnv] ?? fileServer?.mcp?.authEnv,
-                allowUnauthenticated: fileServer?.mcp?.allowUnauthenticated,
                 namespace: env[SPUR_ENV_VARS.mcpNamespace] ?? fileServer?.mcp?.namespace,
             },
             gateway: {
                 port: env[SPUR_ENV_VARS.gatewayPort] ?? fileServer?.gateway?.port,
                 host: fileServer?.gateway?.host,
                 allowedHosts: envAllowedHosts.length > 0 ? envAllowedHosts : (fileServer?.gateway?.allowedHosts ?? []),
+                peerPort: fileServer?.gateway?.peerPort,
             },
         },
         telemetry: {

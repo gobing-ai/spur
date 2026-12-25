@@ -39,7 +39,7 @@ async function runAgentStatus(
         return 0;
     }
     const server = await resolveAgentServer(context.cwd, opts.server, { warn: (m) => context.output.error(m) });
-    const live = await fetchServerProcesses(server);
+    const live = await fetchServerProcesses(server, context.env);
     if (live === null) {
         context.output.error(
             `Cannot reach server at ${server} — showing local specs as stopped. Is spur self serve running?`,
@@ -72,9 +72,14 @@ async function runAgentStatus(
     }
     context.output.write(
         rows
-            .map((row) => {
+            .map((row, index) => {
                 const pidSuffix = 'pid' in row && row.pid !== undefined ? ` pid=${row.pid}` : '';
-                return `${row.id}\t${row.type}\t${row.status}${pidSuffix}\t${formatSessionColumn(row.session)}`;
+                const origin = specOrigin(specs[index] as (typeof specs)[number]);
+                const originSuffix =
+                    origin.source === 'imported'
+                        ? `\timported from ${origin.origin}${origin.available ? '' : ' (unavailable)'}`
+                        : '';
+                return `${row.id}\t${row.type}\t${row.status}${pidSuffix}\t${formatSessionColumn(row.session)}${originSuffix}`;
             })
             .join('\n'),
     );

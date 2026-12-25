@@ -1,4 +1,5 @@
 import type { MemberSessionObservation } from '@gobing-ai/spur-domain';
+import { loopbackFetch } from './loopback-client';
 
 /** Process facts shared by standalone agent status and the read-only self aggregate. */
 export interface AgentProcessStatus {
@@ -24,13 +25,17 @@ export function mapAgentProcessStatus(status: string): AgentProcessStatus['statu
 /** Read the supervisor's agentId-keyed wire shape without opening a project database. */
 export async function fetchAgentProcesses(
     server: string,
-    options: { signal?: AbortSignal; fetchImpl?: typeof fetch } = {},
+    options: { signal?: AbortSignal; fetchImpl?: typeof fetch; env?: Record<string, string | undefined> } = {},
 ): Promise<Map<string, AgentProcessStatus> | null> {
     try {
-        const response = await (options.fetchImpl ?? fetch)(`${server}/processes`, {
+        const client = loopbackFetch(options.fetchImpl ?? fetch, {
+            ...(options.env !== undefined ? { env: options.env } : {}),
+        });
+        const response = await client(`${server}/processes`, {
             method: 'GET',
             redirect: 'error',
-            signal: options.signal ?? AbortSignal.timeout(1500),
+            // Matches the CLI loopback health probes: 1.5 s timed out a healthy local server under load.
+            signal: options.signal ?? AbortSignal.timeout(4_000),
         });
         if (!response.ok) return null;
         const body = (await response.json()) as { processes?: unknown };

@@ -85,7 +85,7 @@ beforeAll(async () => {
     const env: Record<string, string | undefined> = {
         NODE_ENV: 'test',
         SPUR_MCP_ENABLED: 'true',
-        SPUR_MCP_AUTH_ENV: TOKEN_VAR,
+        SPUR_AUTH_TOKEN_ENV: TOKEN_VAR,
     };
     const bus = new EventBus<Record<string, (event: unknown) => void>>();
     const ctx = createServerContext(mockRuntime(), {
@@ -108,8 +108,8 @@ beforeAll(async () => {
         host: '127.0.0.1',
         mcp: {
             enabled: true,
-            // K44 1450: the one `server.mcp` token guards the root AND is forwarded upstream.
-            authEnv: TOKEN_VAR,
+            // K44 1450: the one unified operator token guards the root AND is forwarded upstream.
+            tokenEnv: TOKEN_VAR,
             env: { [TOKEN_VAR]: TOKEN },
         },
         deps: {
@@ -257,7 +257,7 @@ describe('mcp E2E through the project gateway (task 1374)', () => {
         const unsetEnv: Record<string, string | undefined> = {
             NODE_ENV: 'test',
             SPUR_MCP_ENABLED: 'true',
-            SPUR_MCP_AUTH_ENV: 'SPUR_E2E_MCP_UNSET_TOKEN_VAR',
+            SPUR_AUTH_TOKEN_ENV: 'SPUR_E2E_MCP_UNSET_TOKEN_VAR',
         };
         const ctx = createServerContext(mockRuntime(), {
             cwd: root,
@@ -280,7 +280,7 @@ describe('mcp E2E through the project gateway (task 1374)', () => {
         expect(res.headers.get('WWW-Authenticate')).toBeNull();
         const body = await jsonBody<{ error: { code: string; message: string } }>(res);
         expect(body.error.code).toBe('INTERNAL_ERROR');
-        expect(body.error.message).toContain('server.mcp.authEnv');
+        expect(body.error.message).toContain('server.auth.tokenEnv');
     });
 
     test('AC2: legacy pre-2026-07-28 protocol versions are rejected, never negotiated', async () => {
@@ -299,7 +299,7 @@ describe('mcp E2E through the project gateway (task 1374)', () => {
         const cli = join(import.meta.dir, '../../cli/src/index.ts');
         const proc = Bun.spawn([process.execPath, cli, 'mcp', '--url', `${baseUrl}/mcp`], {
             cwd: root,
-            env: { ...getEnvVars(), SPUR_MCP_AUTH_ENV: TOKEN_VAR, [TOKEN_VAR]: TOKEN },
+            env: { ...getEnvVars(), SPUR_AUTH_TOKEN_ENV: TOKEN_VAR, [TOKEN_VAR]: TOKEN },
             stdin: 'pipe',
             stdout: 'pipe',
             stderr: 'pipe',
@@ -329,7 +329,7 @@ describe('mcp E2E through the project gateway (task 1374)', () => {
             const manifestEnv: Record<string, string | undefined> = {
                 NODE_ENV: 'test',
                 SPUR_MCP_ENABLED: 'true',
-                SPUR_MCP_AUTH_ENV: TOKEN_VAR,
+                SPUR_AUTH_TOKEN_ENV: TOKEN_VAR,
             };
             const manifestApp = createApp(mockRuntime(), {
                 ctx: createServerContext(mockRuntime(), {
@@ -424,7 +424,7 @@ terminalStates:
             const env: Record<string, string | undefined> = {
                 NODE_ENV: 'test',
                 SPUR_MCP_ENABLED: 'true',
-                SPUR_MCP_AUTH_ENV: TOKEN_VAR,
+                SPUR_AUTH_TOKEN_ENV: TOKEN_VAR,
                 SPUR_MCP_NAMESPACE: 'ops',
             };
             const wfApp = createApp(mockRuntime(), {
@@ -476,7 +476,7 @@ terminalStates:
                 host: '127.0.0.1',
                 mcp: {
                     enabled: true,
-                    authEnv: TOKEN_VAR,
+                    tokenEnv: TOKEN_VAR,
                     env: { ...env, [TOKEN_VAR]: TOKEN },
                 },
                 deps: {

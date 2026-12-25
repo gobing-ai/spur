@@ -105,6 +105,7 @@ export const SHARED_OPTIONS = {
         '--as <status>',
         'Evaluate the task AS if it were in <status> (F92 R2): the lifecycle guards pass the transition target so testing→done checks the done row. Validate against canonical task statuses. Omitted → current-status diagnostics.',
     ] as const,
+    dryRunPeerPair: ['--dry-run', 'List scopes, projects and members without consuming or storing anything'] as const,
     dryRunFeatureMap: ['--dry-run', 'Show the old→new ID map + affected tasks without writing'] as const,
     dryRunFeatureSync: ['--dry-run', 'Report proposed status sync transitions without applying'] as const,
     dryRunHistoryScan: ['--dry-run', 'Scan without persisting imported records'] as const,

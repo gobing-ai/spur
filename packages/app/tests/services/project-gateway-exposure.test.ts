@@ -62,25 +62,29 @@ function harness(config: Partial<SpurConfig> | null) {
     return { handler, counts: () => ({ ensured, forwarded }) };
 }
 
-describe('gateway forwarding exposure guard (1656 R1)', () => {
+describe('gateway forwarding exposure guard (1656 R1, G94)', () => {
     test('refuses an unsafe target project MCP route before any warm or forward', async () => {
         await withEnv({ SPUR_MCP_ENABLED: 'true' }, async () => {
-            const { handler, counts } = harness({ server: { mcp: { enabled: true, allowUnauthenticated: true } } });
+            const { handler, counts } = harness({
+                server: { auth: { tokenEnv: 'UNSET_TOKEN_1656', localApi: 'warn' }, mcp: { enabled: true } },
+            });
             const res = await handler(new Request('http://localhost:3000/alpha/mcp', { method: 'POST', body: '{}' }));
             expect(res.status).toBe(403);
-            expect(await res.text()).toContain('server.mcp.allowUnauthenticated');
+            expect(await res.text()).toContain('server.auth.tokenEnv');
             expect(counts()).toEqual({ ensured: 0, forwarded: 0 });
         });
     });
 
     test('refuses an A2A protocol route whose token variable is unset, but keeps card discovery public', async () => {
         await withEnv({ SPUR_A2A_ENABLED: 'true' }, async () => {
-            const unsafe = harness({ server: { a2a: { enabled: true, authEnv: 'UNSET_CARD_TOKEN_1656' } } });
+            const unsafe = harness({
+                server: { auth: { tokenEnv: 'UNSET_CARD_TOKEN_1656', localApi: 'warn' }, a2a: { enabled: true } },
+            });
             const send = await unsafe.handler(
                 new Request('http://localhost:3000/alpha/a2a/message:send', { method: 'POST', body: '{}' }),
             );
             expect(send.status).toBe(403);
-            expect(await send.text()).toContain('server.a2a.authEnv');
+            expect(await send.text()).toContain('server.auth.tokenEnv');
             expect(unsafe.counts()).toEqual({ ensured: 0, forwarded: 0 });
 
             const card = await unsafe.handler(
@@ -93,7 +97,7 @@ describe('gateway forwarding exposure guard (1656 R1)', () => {
 
     test('forwards a protocol route when the target config carries a present token', async () => {
         await withEnv({ SPUR_MCP_ENABLED: 'true' }, async () => {
-            const ok = harness({ server: { mcp: { enabled: true, authEnv: 'PATH' } } });
+            const ok = harness({ server: { auth: { tokenEnv: 'PATH', localApi: 'warn' }, mcp: { enabled: true } } });
             const res = await ok.handler(
                 new Request('http://localhost:3000/alpha/mcp', { method: 'POST', body: '{}' }),
             );
@@ -104,7 +108,7 @@ describe('gateway forwarding exposure guard (1656 R1)', () => {
 
     test('forwards when the target project disables the surface (nothing is exposed)', async () => {
         await withEnv({ SPUR_MCP_ENABLED: 'false' }, async () => {
-            const off = harness({ server: { mcp: { enabled: false, authEnv: 'UNSET_CARD_TOKEN_1656' } } });
+            const off = harness({ server: { mcp: { enabled: false } } });
             const res = await off.handler(
                 new Request('http://localhost:3000/alpha/mcp', { method: 'POST', body: '{}' }),
             );

@@ -19,6 +19,7 @@ import {
     type InboxClaim,
     InboxService,
     isPortLive,
+    loopbackFetch,
     MAX_DELIVERY_ATTEMPTS,
     type MemberDispatchDeps,
     mapAgentProcessStatus,
@@ -173,7 +174,23 @@ export const NO_AGENT_SPECS_MESSAGE = 'No agent specs found (.spur/agents/*.yaml
  * `agent.fleet` (G72 R2) and have no backing file, so only hand-authored specs
  * carry a `path`.
  */
-export function specOrigin(spec: AgentSpec): { source: 'fleet' } | { source: 'file'; path: string } {
+export function specOrigin(
+    spec: AgentSpec,
+):
+    | { source: 'fleet' }
+    | { source: 'file'; path: string }
+    | { source: 'imported'; origin: string; available: boolean; unavailableReason?: string } {
+    // G93 1710 R1: a member imported from a paired peer's inventory carries its origin and
+    // availability in the spec config; it has no backing file and is not the local declaration.
+    if (spec.tags?.includes('fleet:imported')) {
+        const config = (spec.config ?? {}) as Record<string, unknown>;
+        return {
+            source: 'imported',
+            origin: typeof config.origin === 'string' ? config.origin : '',
+            available: config.available === true,
+            ...(typeof config.unavailableReason === 'string' ? { unavailableReason: config.unavailableReason } : {}),
+        };
+    }
     return spec.tags?.includes('fleet:generated')
         ? { source: 'fleet' }
         : { source: 'file', path: `.spur/agents/${spec.id}.yaml` };
@@ -193,8 +210,14 @@ export interface LiveProcess {
 }
 
 /** Live process table from the `spur self serve` supervisor, keyed by spec id; null when the server is unreachable or answers non-OK. */
-export async function fetchServerProcesses(server: string): Promise<Map<string, LiveProcess> | null> {
-    return fetchAgentProcesses(server, { fetchImpl: _testFetch ?? fetch });
+export async function fetchServerProcesses(
+    server: string,
+    env?: Record<string, string | undefined>,
+): Promise<Map<string, LiveProcess> | null> {
+    return fetchAgentProcesses(server, {
+        fetchImpl: _testFetch ?? fetch,
+        ...(env !== undefined ? { env } : {}),
+    });
 }
 
 /**
@@ -233,7 +256,7 @@ export async function runAgentLifecycle(
     let body: { ok?: boolean; error?: unknown; pid?: number; status?: string };
     try {
         const url = `${options.server}/agents/${encodeURIComponent(agentId)}/${action}`;
-        res = await (_testFetch ?? fetch)(url, {
+        res = await loopbackFetch(_testFetch ?? fetch, { env: context.env })(url, {
             method: 'POST',
             // The server's hono `csrf()` middleware admits only a same-origin request: a bare
             // Bun fetch sends no `Origin`/`Sec-Fetch-Site`, is read as `text/plain`, and is
@@ -533,7 +556,7 @@ export async function memberDispatchDeps(context: CliContext, events?: A2aEventS
             const server = await resolveAgentServer(context.cwd, undefined, {
                 warn: (message) => context.output.error(message),
             });
-            return await fetchServerProcesses(server);
+            return await fetchServerProcesses(server, context.env);
         })());
     return {
         members: () => fleet.listFleetMembers(),

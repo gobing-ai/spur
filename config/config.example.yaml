@@ -211,18 +211,25 @@ workflows:
 # The machine enables loopback MCP and leaves A2A off. Configure the
 # gateway/client protocol defaults in the global layer for all projects.
 # server:
-#   # /api/* has no authentication, so a non-loopback bind is refused unless this is true.
-#   allowUnauthenticatedApi: false
+#   auth:
+#     # NAME of the env var holding the one operator token (never the token itself).
+#     tokenEnv: SPUR_OPERATOR_TOKEN
+#     # Uncredentialed strictly-local /api/* call policy: require (default) or explicit warn.
+#     localApi: require
 #   gateway:
 #     port: 3000
+#     # TLS peer-listener port; defaults to the gateway port.
+#     peerPort: 3000
 #   mcp:
 #     enabled: true
-#     authEnv: SPUR_MCP_TOKEN
-#     allowUnauthenticated: false
 #   a2a:
 #     enabled: false
-#     authEnv: SPUR_A2A_TOKEN
-#     allowUnauthenticated: false
+#   # G94 retired per-surface server auth settings: server.mcp.authEnv, server.a2a.authEnv,
+#   # server.mcp.allowUnauthenticated, server.a2a.allowUnauthenticated and
+#   # server.allowUnauthenticatedApi. Declaring any of them fails config loading with a
+#   # migration message: use server.auth.tokenEnv for the operator token and
+#   # server.auth.localApi for strictly-local /api/* compatibility. See
+#   # docs/design/unified-auth-and-pairing.md.
 
 redaction:
   enabled: false

@@ -4,6 +4,7 @@ import {
     FleetService,
     fetchAgentProcesses,
     isLocalHost,
+    loopbackFetch,
     NOUN_STATUS_DEADLINE_MS,
     type NounStatusContext,
     normalizeProjectPath,
@@ -20,7 +21,9 @@ import { EMBEDDED_SPUR_SCHEMAS } from './config/embedded-schemas';
 import type { CliContext } from './context';
 import { gitContext } from './git-context';
 
-const LIVE_HEALTH_CAP_MS = 2_000;
+// Stays inside the shared 5 s noun deadline while a loaded loopback listener still answers;
+// 2 s timed out the healthy test server under gate contention and reported the agent feed unavailable.
+const LIVE_PROBE_CAP_MS = 4_000;
 
 /** Platform fetch captured once; direct platform fetch calls trip the HTTP-boundary rule. */
 const platformFetch: typeof fetch = fetch;
@@ -60,7 +63,8 @@ async function readRegisteredAgentProcesses(context: CliContext, timeoutMs: numb
     try {
         return await fetchAgentProcesses(`http://${entry.host}:${entry.port}/api`, {
             fetchImpl: fetch,
-            signal: AbortSignal.timeout(Math.min(timeoutMs, LIVE_HEALTH_CAP_MS)),
+            signal: AbortSignal.timeout(Math.min(timeoutMs, LIVE_PROBE_CAP_MS)),
+            env: context.env,
         });
     } catch {
         return null;
@@ -94,7 +98,7 @@ export function buildCliNounContext(
                     throw new Error('status does not open the project database');
                 },
             }).listAgentSpecs(context.cwd),
-        agentProcesses: async () => readRegisteredAgentProcesses(context, LIVE_HEALTH_CAP_MS),
+        agentProcesses: async () => readRegisteredAgentProcesses(context, LIVE_PROBE_CAP_MS),
         ...overrides,
     };
 }
@@ -108,20 +112,18 @@ async function fetchLiveStatus(context: CliContext, deadlineAt: number): Promise
     const entry = await resolveLiveEndpoint(context);
     if (entry === null) return null;
     const base = `http://${entry.host}:${entry.port}/api`;
+    const fetchImpl = loopbackFetch(platformFetch, { env: context.env });
     const remaining = () => deadlineAt - Date.now();
     if (remaining() <= 0) return null;
     try {
-        const health = await platformFetch(`${base}/health`, {
-            redirect: 'error',
-            signal: AbortSignal.timeout(Math.min(LIVE_HEALTH_CAP_MS, remaining())),
-        });
-        if (!health.ok) return null;
-        if (remaining() <= 0) return null;
-        const response = await platformFetch(`${base}/project/settings/status`, {
-            redirect: 'error',
-            signal: AbortSignal.timeout(remaining()),
-        });
-        if (!response.ok) return null;
+        // Both probes share the noun deadline and run together: sequential round trips ate the
+        // 5 s budget on a loaded host and misread a live server as absent.
+        const signal = AbortSignal.timeout(remaining());
+        const [health, response] = await Promise.all([
+            fetchImpl(`${base}/health`, { redirect: 'error', signal }),
+            fetchImpl(`${base}/project/settings/status`, { redirect: 'error', signal }),
+        ]);
+        if (!health.ok || !response.ok) return null;
         const body = (await response.json()) as StatusResponse;
         if (body.projectId !== statusProjectId(context.cwd)) return null;
         if (!Array.isArray(body.cards) || body.cards.length !== PUBLIC_STATUS_NOUNS.length) return null;

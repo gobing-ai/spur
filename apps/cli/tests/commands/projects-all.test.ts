@@ -295,6 +295,11 @@ describe('spur projects --all fleet lifecycle', () => {
         const bareExit = await main(['projects', 'stop'], { cwd: tempDir, output: bare.output });
         expect(bareExit).toBe(1);
         expect(bare.getText()).toContain('--all');
+
+        const startBare = createMockOutput();
+        const startBareExit = await main(['projects', 'start'], { cwd: tempDir, output: startBare.output });
+        expect(startBareExit).toBe(1);
+        expect(startBare.getText()).toContain('missing required argument <target>');
     });
 
     it('restart-daemon stops every project serve after rebuilding (R5)', () => {

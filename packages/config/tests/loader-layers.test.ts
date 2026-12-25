@@ -403,3 +403,128 @@ describe('disabled flag layering (0796)', () => {
         expect(config.agent?.executors?.[0]?.disabled).toBe(false);
     });
 });
+
+// ---- G94 R1/R2: retired server auth settings fail at load ----
+
+describe('retired server auth keys (G94 R1)', () => {
+    test('aggregates every retired key from both raw layers, including false and null, naming file and replacement only', async () => {
+        const dirs = await makeLayerDirs(
+            [
+                'server:',
+                '  mcp:',
+                '    authEnv: GLOBAL_SECRET_TOKEN_VALUE',
+                '    allowUnauthenticated: false',
+                '  allowUnauthenticatedApi: false',
+                '',
+            ].join('\n'),
+            ['server:', '  a2a:', '    authEnv: null', '    allowUnauthenticated: null', ''].join('\n'),
+        );
+        dirsToClean.push(dirs);
+        const out = await runLoaderScript(
+            dirs,
+            `try {
+                 await loadSpurConfig(${JSON.stringify(dirs.projectDir)});
+                 process.stdout.write('LOADED');
+             } catch (error) {
+                 process.stdout.write(error.message);
+             }`,
+        );
+        expect(out).not.toBe('LOADED');
+        for (const key of [
+            'server.mcp.authEnv',
+            'server.mcp.allowUnauthenticated',
+            'server.a2a.authEnv',
+            'server.a2a.allowUnauthenticated',
+            'server.allowUnauthenticatedApi',
+        ]) {
+            expect(out).toContain(key);
+        }
+        expect(out).toContain(dirs.globalPath);
+        expect(out).toContain(join(dirs.projectDir, '.spur', 'config.yaml'));
+        expect(out).toContain('server.auth.tokenEnv');
+        expect(out).toContain('server.auth.localApi');
+        // The guard never prints a value, including when the value is false or null.
+        expect(out).not.toContain('GLOBAL_SECRET_TOKEN_VALUE');
+        expect(out).not.toMatch(/\bfalse\b|\bnull\b/);
+    });
+
+    test('a shadowed key present in both layers is reported for each file', async () => {
+        const dirs = await makeLayerDirs(
+            'server:\n  allowUnauthenticatedApi: false\n',
+            'server:\n  allowUnauthenticatedApi: true\n',
+        );
+        dirsToClean.push(dirs);
+        const out = await runLoaderScript(
+            dirs,
+            `try {
+                 await loadSpurConfig(${JSON.stringify(dirs.projectDir)});
+                 process.stdout.write('LOADED');
+             } catch (error) {
+                 process.stdout.write(error.message);
+             }`,
+        );
+        expect(out).not.toBe('LOADED');
+        expect(out).toContain(`server.allowUnauthenticatedApi in ${dirs.globalPath}`);
+        expect(out).toContain(`server.allowUnauthenticatedApi in ${join(dirs.projectDir, '.spur', 'config.yaml')}`);
+    });
+});
+
+describe('G94 R3: fleet member authEnv survives server auth retirement', () => {
+    test('config load preserves agent.fleet[].authEnv names retained from the warning release', async () => {
+        const dirs = await makeLayerDirs(
+            undefined,
+            [
+                'agent:',
+                '  fleet:',
+                '    members:',
+                '      - id: peer',
+                '        a2a: https://peer.example.test',
+                '        authEnv: SPUR_A2A_TOKEN',
+                '',
+            ].join('\n'),
+        );
+        dirsToClean.push(dirs);
+        const config = await loadSpurConfig(dirs.projectDir);
+        expect(config.agent?.fleet?.members?.[0]?.authEnv).toBe('SPUR_A2A_TOKEN');
+    });
+});
+
+describe('retired server auth env selectors (G94 R2)', () => {
+    test('loadSpurConfig rejects a defined selector including empty, with no config file at all', async () => {
+        const emptyDir = await mkdtemp(join(tmpdir(), 'spur-g94-empty-'));
+        const previousMcp = getEnvVar('SPUR_MCP_AUTH_ENV');
+        const previousA2a = getEnvVar('SPUR_A2A_AUTH_ENV');
+        try {
+            setEnvVar('SPUR_SKIP_GLOBAL_CONFIG', 'true');
+            setEnvVar('SPUR_MCP_AUTH_ENV', '');
+            await expect(loadSpurConfig(emptyDir)).rejects.toThrow(/SPUR_MCP_AUTH_ENV.*server\.auth\.tokenEnv/);
+            removeEnvVar('SPUR_MCP_AUTH_ENV');
+            setEnvVar('SPUR_A2A_AUTH_ENV', 'NOT_A_VALUE');
+            await expect(loadSpurConfig(emptyDir)).rejects.toThrow(/SPUR_A2A_AUTH_ENV.*server\.auth\.tokenEnv/);
+            removeEnvVar('SPUR_A2A_AUTH_ENV');
+            await expect(loadSpurConfig(emptyDir)).resolves.toBeDefined();
+        } finally {
+            if (previousMcp === undefined) removeEnvVar('SPUR_MCP_AUTH_ENV');
+            else setEnvVar('SPUR_MCP_AUTH_ENV', previousMcp);
+            if (previousA2a === undefined) removeEnvVar('SPUR_A2A_AUTH_ENV');
+            else setEnvVar('SPUR_A2A_AUTH_ENV', previousA2a);
+            await rm(emptyDir, { recursive: true, force: true });
+        }
+    });
+
+    test('the rejection precedes a warm cache hit', async () => {
+        const dirs = await makeLayerDirs(undefined, 'name: cached\n');
+        dirsToClean.push(dirs);
+        const previousMcp = getEnvVar('SPUR_MCP_AUTH_ENV');
+        try {
+            expect((await loadSpurConfig(dirs.projectDir)).name).toBe('cached');
+            setEnvVar('SPUR_MCP_AUTH_ENV', 'SPUR_MCP_TOKEN');
+            await expect(loadSpurConfig(dirs.projectDir)).rejects.toThrow(/SPUR_MCP_AUTH_ENV.*server\.auth\.tokenEnv/);
+            removeEnvVar('SPUR_MCP_AUTH_ENV');
+            expect((await loadSpurConfig(dirs.projectDir)).name).toBe('cached');
+        } finally {
+            if (previousMcp === undefined) removeEnvVar('SPUR_MCP_AUTH_ENV');
+            else setEnvVar('SPUR_MCP_AUTH_ENV', previousMcp);
+        }
+    });
+});

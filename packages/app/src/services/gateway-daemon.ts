@@ -1,4 +1,5 @@
 import type { FileSystem, ProcessExecutor } from '@gobing-ai/ts-runtime';
+import { loopbackFetch } from './loopback-client';
 
 /**
  * macOS user LaunchAgent for the one-port project gateway (feature K4 R9/R10, ADR-151 §7).
@@ -289,7 +290,7 @@ export async function gatewayDaemonStatus(deps: GatewayDaemonDeps): Promise<Gate
     const binaryExists = executable !== undefined && (await deps.fs.exists(executable));
     let health: unknown | null = null;
     try {
-        const fetchHealth = deps.fetchHealth ?? fetch;
+        const fetchHealth = loopbackFetch(deps.fetchHealth ?? fetch);
         // `localhost` (not 127.0.0.1): the gateway binds `server.host`, which Bun resolves to ::1 on macOS.
         const res = await fetchHealth(`http://localhost:${deps.port}/api/health`, {
             signal: AbortSignal.timeout(1000),

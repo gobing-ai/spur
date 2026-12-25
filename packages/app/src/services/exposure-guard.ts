@@ -12,13 +12,10 @@ import { buildConfigFromEnv, type SpurConfig } from '@gobing-ai/spur-config';
 
 export type ExposedSurface = 'mcp' | 'a2a';
 
-/** One exposed surface as configured at a listener (the surface's own switch, variable name and policy). */
+/** One exposed surface as configured at a listener (the surface's own switch; unified token authenticates it). */
 export interface SurfaceExposure {
     surface: ExposedSurface;
     enabled: boolean;
-    /** NAME of the token variable; its value lives only in the env funnel. */
-    authEnv: string | null | undefined;
-    allowUnauthenticated?: boolean;
 }
 
 const IPV4_HOST = /^(?:::ffff:)?(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
@@ -54,9 +51,9 @@ export function isLoopbackBind(host: string): boolean {
     return false;
 }
 
-function tokenPresent(authEnv: string | null | undefined, env: Record<string, string | undefined>): boolean {
-    if (typeof authEnv !== 'string' || authEnv === '') return false;
-    const value = env[authEnv];
+function tokenPresent(tokenEnv: string | null | undefined, env: Record<string, string | undefined>): boolean {
+    if (typeof tokenEnv !== 'string' || tokenEnv === '') return false;
+    const value = env[tokenEnv];
     return typeof value === 'string' && value !== '';
 }
 
@@ -67,49 +64,33 @@ function surfaceViolation(
     item: SurfaceExposure,
     env: Record<string, string | undefined>,
     configPrefix: string,
+    unifiedTokenEnv: string | null | undefined,
 ): string | null {
     if (!item.enabled) return null;
+    if (tokenPresent(unifiedTokenEnv, env)) return null;
     const keys = `${configPrefix}.${surface}`;
-    if (item.allowUnauthenticated === true) {
-        return (
-            `refusing external listener on "${host}": ${keys}.allowUnauthenticated=true exposes the ` +
-            `${surface.toUpperCase()} surface without authentication — set ${keys}.allowUnauthenticated: false ` +
-            `and name the operator token variable in ${keys}.authEnv, or bind a loopback host`
-        );
-    }
-    if (!tokenPresent(item.authEnv, env)) {
-        const named =
-            typeof item.authEnv === 'string' && item.authEnv !== '' ? ` (${item.authEnv} is unset or empty)` : '';
-        return (
-            `refusing external listener on "${host}": ${keys} is enabled but ${keys}.authEnv has no token` +
-            `${named} — set the variable named by ${keys}.authEnv to a non-empty operator token and restart, ` +
-            `or bind a loopback host`
-        );
-    }
-    return null;
+    const named =
+        typeof unifiedTokenEnv === 'string' && unifiedTokenEnv !== '' ? ` (${unifiedTokenEnv} is unset or empty)` : '';
+    return (
+        `refusing external listener on "${host}": ${keys} is enabled but server.auth.tokenEnv has no token${named} — ` +
+        'set the variable named by server.auth.tokenEnv to a non-empty operator token and restart, or bind a loopback host'
+    );
 }
 
 /** Every exposure refusal for a listener about to bind `host` (empty means safe to bind). */
 export function exposureViolations(args: {
     host: string;
-    /** `server.allowUnauthenticatedApi`: the operator accepts an open `/api/*` on this address. */
-    allowUnauthenticatedApi: boolean | undefined;
     surfaces: readonly SurfaceExposure[];
     env: Record<string, string | undefined>;
     configPrefix?: string;
+    /** NAME of the unified operator token variable (`server.auth.tokenEnv`); its value lives in `env`. */
+    authTokenEnv?: string | null;
 }): string[] {
     if (isLoopbackBind(args.host)) return [];
     const prefix = args.configPrefix ?? 'server';
     const out: string[] = [];
-    if (args.allowUnauthenticatedApi !== true) {
-        out.push(
-            `refusing external listener on "${args.host}": /api/* has no authentication and can start agents and ` +
-                `write to their processes — bind a loopback host, or set server.allowUnauthenticatedApi: true to ` +
-                `accept that everyone who can reach this address controls Spur`,
-        );
-    }
     for (const item of args.surfaces) {
-        const violation = surfaceViolation(item.surface, args.host, item, args.env, prefix);
+        const violation = surfaceViolation(item.surface, args.host, item, args.env, prefix, args.authTokenEnv);
         if (violation !== null) out.push(violation);
     }
     return out;
@@ -118,10 +99,10 @@ export function exposureViolations(args: {
 /** Throw one actionable error listing every violation; a clean configuration returns void. */
 export function assertSafeListenerExposure(args: {
     host: string;
-    allowUnauthenticatedApi: boolean | undefined;
     surfaces: readonly SurfaceExposure[];
     env: Record<string, string | undefined>;
     configPrefix?: string;
+    authTokenEnv?: string | null;
 }): void {
     const violations = exposureViolations(args);
     if (violations.length > 0) throw new Error(violations.join('; '));
@@ -153,21 +134,12 @@ export function forwardingExposureViolation(args: {
     const surfaceConfig = effective.server[args.surface];
     const label = args.surface.toUpperCase();
     if (surfaceConfig.enabled !== true) return null;
-    if (surfaceConfig.allowUnauthenticated === true) {
-        return (
-            `refusing to forward the ${label} route to project "${args.projectName}": its ` +
-            `server.${args.surface}.allowUnauthenticated=true exposes the surface without authentication — ` +
-            `set server.${args.surface}.allowUnauthenticated: false and configure server.${args.surface}.authEnv`
-        );
-    }
-    const authEnv = surfaceConfig.authEnv ?? null;
-    if (!tokenPresent(authEnv, args.env)) {
-        const named = authEnv === null ? '' : ` (${authEnv} is unset or empty)`;
-        return (
-            `refusing to forward the ${label} route to project "${args.projectName}": its ` +
-            `server.${args.surface}.authEnv has no token${named} — set the token variable named by ` +
-            `server.${args.surface}.authEnv for that project, or disable server.${args.surface}.enabled`
-        );
-    }
-    return null;
+    const unifiedTokenEnv = effective.server.auth?.tokenEnv ?? null;
+    if (tokenPresent(unifiedTokenEnv, args.env)) return null;
+    const named = unifiedTokenEnv === null || unifiedTokenEnv === '' ? '' : ` (${unifiedTokenEnv} is unset or empty)`;
+    return (
+        `refusing to forward the ${label} route to project "${args.projectName}": its ` +
+        `server.auth.tokenEnv has no token${named} — ` +
+        `set the variable named by server.auth.tokenEnv for that project, or disable server.${args.surface}.enabled`
+    );
 }

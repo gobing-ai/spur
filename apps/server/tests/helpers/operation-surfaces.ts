@@ -22,7 +22,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { loadSectionMatrix, registerSystemEventTap } from '@gobing-ai/spur-app';
-import { getEnvVars, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
+import { getEnvVar, getEnvVars, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { loadSpurConfig } from '@gobing-ai/spur-config/loader';
 import { createMigratedDb, type DbAdapter, ProjectStrategyDao, SystemEventDao } from '@gobing-ai/spur-domain';
 import { EventBus } from '@gobing-ai/ts-infra';
@@ -243,7 +243,9 @@ exec "${process.execPath}" "${CLI}" workflow run task-pipeline --vars "{\\"wbs\\
     // The server's own agent subprocess resolves through this process's PATH.
     const previousPath = ambient.PATH;
     setEnvVar('PATH', childEnv.PATH);
+    const previousTokenEnv = getEnvVar('SPUR_AUTH_TOKEN_ENV');
     setEnvVar(TOKEN_VAR, TOKEN);
+    setEnvVar('SPUR_AUTH_TOKEN_ENV', TOKEN_VAR);
 
     const dbUrl = join(root, '.spur', 'spur.db');
     const db = await createMigratedDb({ url: dbUrl });
@@ -252,9 +254,8 @@ exec "${process.execPath}" "${CLI}" workflow run task-pipeline --vars "{\\"wbs\\
         ...childEnv,
         NODE_ENV: 'test',
         SPUR_MCP_ENABLED: 'true',
-        SPUR_MCP_AUTH_ENV: TOKEN_VAR,
         SPUR_A2A_ENABLED: 'true',
-        SPUR_A2A_AUTH_ENV: TOKEN_VAR,
+        SPUR_AUTH_TOKEN_ENV: TOKEN_VAR,
         [TOKEN_VAR]: TOKEN,
     };
     const bus = new EventBus<Record<string, (event: unknown) => void>>();
@@ -425,6 +426,8 @@ ${ready ? '\n### Plan\n\n1. Write the output file.\n' : ''}`,
             if (previousPath === undefined) removeEnvVar('PATH');
             else setEnvVar('PATH', previousPath);
             removeEnvVar(TOKEN_VAR);
+            if (previousTokenEnv === undefined) removeEnvVar('SPUR_AUTH_TOKEN_ENV');
+            else setEnvVar('SPUR_AUTH_TOKEN_ENV', previousTokenEnv);
             rmSync(parent, { recursive: true, force: true });
         },
     };

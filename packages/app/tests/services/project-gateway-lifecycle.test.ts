@@ -10,16 +10,24 @@ function entry(name: string, path: string, extra: Partial<ProjectEntry> = {}): P
     return projectEntrySchema.parse({ name, path, ...extra });
 }
 
+const OPERATOR_TOKEN = 'synthetic-lifecycle-operator-token';
+
 function post(path: string, body: unknown): Request {
     return new Request(`http://localhost:3000${path}`, {
         method: 'POST',
-        headers: { 'content-type': 'application/json', origin: 'http://localhost:3000' },
+        headers: {
+            'content-type': 'application/json',
+            origin: 'http://localhost:3000',
+            authorization: `Bearer ${OPERATOR_TOKEN}`,
+        },
         body: typeof body === 'string' ? body : JSON.stringify(body),
     });
 }
 
 function get(path: string): Request {
-    return new Request(`http://localhost:3000${path}`, { headers: { origin: 'http://localhost:3000' } });
+    return new Request(`http://localhost:3000${path}`, {
+        headers: { origin: 'http://localhost:3000', authorization: `Bearer ${OPERATOR_TOKEN}` },
+    });
 }
 
 interface Harness {
@@ -37,6 +45,10 @@ function harness(
     const { stopReasons, ...deps } = overrides;
     const handler = createGatewayHandler({
         port: 3000,
+        tokenEnv: 'OP',
+        env: { OP: OPERATOR_TOKEN },
+        remoteAddress: () => '127.0.0.1',
+        bindHost: 'localhost',
         listProjects: async () => projects,
         ensureUpstream: async (target) => {
             starts.push(target);
@@ -166,6 +178,10 @@ describe('gateway liveness and project lifecycle (K47 R11/R13)', () => {
         let calls = 0;
         const handler = createGatewayHandler({
             port: 3000,
+            tokenEnv: 'OP',
+            env: { OP: OPERATOR_TOKEN },
+            remoteAddress: () => '127.0.0.1',
+            bindHost: 'localhost',
             listProjects: async () => [local],
             ensureUpstream: () => {
                 calls += 1;

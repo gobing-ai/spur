@@ -1,4 +1,4 @@
-import { getEnvVars, type SpurConfig } from '@gobing-ai/spur-config';
+import { getEnvVars, SPUR_ENV_VARS, type SpurConfig } from '@gobing-ai/spur-config';
 import {
     findPrefixCollisions,
     isLocalHost,
@@ -6,11 +6,41 @@ import {
     resolveProjectPrefix,
 } from '@gobing-ai/spur-config/loader';
 import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
-import { type ExposedSurface, forwardingExposureViolation } from './exposure-guard';
+import {
+    authorizeApiRequest,
+    isCredentialedOutcome,
+    type LocalApiPolicy,
+    recordDeprecatedLocalApiAccess,
+} from './api-auth';
+import {
+    handleBoardSessionDelete,
+    handleBoardSessionPost,
+    isCrossSiteCookieWrite,
+    isPublicHttpsRequest,
+} from './board-session';
+import { type CallerPrincipal, hasCallerScope, resolveCallerToken } from './caller-registry';
+import { type ExposedSurface, forwardingExposureViolation, isLoopbackBind } from './exposure-guard';
 import { allowedHostnames, isAllowedHost, rejectHost } from './host-guard';
-import { manifestToolDescriptor } from './mcp-manifest-tools';
+import {
+    extractBearerToken,
+    FORWARDING_HEADER_NAMES,
+    hasForwardingHeaders,
+    isGenuinelyLocalIngress,
+} from './local-ingress';
+import { readLocalToken } from './local-token';
+import { loopbackFetch } from './loopback-client';
+import { authorizeManifestTool, type ManifestEffect, manifestToolDescriptor } from './mcp-manifest-tools';
 import { resolveMcpNamespace } from './mcp-namespace';
 import { resolveProjectMcpTools, workflowToolDescriptor } from './mcp-workflow-tools';
+import { pinnedFetch } from './peer-certificate';
+import {
+    type ImportedProjectRow,
+    importedProjectRoutePrefix,
+    peerRouteScope,
+    readImportedProjection,
+    resolveImportedAgainstLocal,
+} from './peer-imports';
+import { readPeersFile } from './peer-store';
 import {
     GATEWAY_FAVICON_SVG,
     type GatewayIndexDiagnostic,
@@ -21,6 +51,7 @@ import {
     renderGatewayIndex,
 } from './project-gateway-html';
 import { isPortLive, normalizeProjectPath } from './project-process';
+import { isSessionSignInBlocked, recordSessionSignInFailure, recordSessionSignInSuccess } from './session-rate-limit';
 
 /**
  * The one-port project gateway's request handler (feature K4, ADR-151 §4).
@@ -62,7 +93,7 @@ export interface GatewayDeps {
      * registry is built here (it needs `ensureUpstream`'s de-duplication) and handed in (task 1383).
      */
     mcp?: (req: Request, registry: McpGatewayRegistry) => Promise<Response>;
-    mcpAuth?: { envName: string; tokenPresent: boolean; allowUnauthenticated?: boolean };
+    mcpAuth?: { envName: string; tokenPresent: boolean };
     /** The five `sp_*` built-in descriptors, supplied by `apps/server` (task 1383 R1). */
     builtinTools?: () => McpGatewayTool[];
     /** Project bearer token for upstream calls; the gateway env holds one shared value (closed Q&A). */
@@ -73,6 +104,20 @@ export interface GatewayDeps {
     loadProjectConfig?: (root: string) => Promise<SpurConfig | null>;
     /** The MCP protocol version header the project adapter requires (task 1383 R3). */
     mcpProtocolVersion?: string;
+    /** G93 1705: the gateway listener's bind host, for local ingress classification. */
+    bindHost?: string;
+    /** G93 1705: the socket peer address lookup the Bun adapter supplies. */
+    remoteAddress?: (req: Request) => string | undefined;
+    /** G93 1705: environment for auth tokens, caller registry and local token resolution. */
+    env?: Record<string, string | undefined>;
+    /** G93 1705: NAME of the unified operator token variable (`server.auth.tokenEnv`). */
+    tokenEnv?: string | null;
+    /** G93 1705: `server.auth.localApi` policy for uncredentialed local API calls (default `require`). */
+    localApi?: LocalApiPolicy;
+    /** G93 1707: gateway-owned machine pairing routes (`/api/peers`, `/api/peers/invite`). */
+    peers?: (req: Request) => Promise<Response>;
+    /** G93 1709: pinned-fetch seam for peer project proxying and inventory refresh. */
+    pinnedFetchImpl?: typeof fetch;
 }
 
 /** The subset of an MCP tool descriptor the gateway aggregates (task 1383 R1). */
@@ -88,7 +133,15 @@ export interface GatewayMcpRoute {
     entry: ProjectEntry;
     prefix: string;
     namespace: string | null;
-    tools: Array<{ name: string; description?: string; inputSchema?: unknown }>;
+    tools: Array<{
+        name: string;
+        description?: string;
+        inputSchema?: unknown;
+        /** B94 1716 R1: internal origin/effect metadata; stripped from the public descriptor. */
+        origin: 'workflow' | 'manifest';
+        effect?: ManifestEffect;
+        annotations?: unknown;
+    }>;
 }
 
 /**
@@ -101,7 +154,15 @@ export interface GatewayMcpRequestMeta {
     /** Already-sanitized `X-Spur-Actor`, or `null`. Re-checked before it becomes a header. */
     actor: string | null;
     /** 1656 R2: the verified principal (never from a request header). */
-    principal?: { callerId: string; legacyOperator?: boolean; anonymous?: boolean } | null;
+    principal?: {
+        callerId: string;
+        /** B94 1716: verified scopes consumed by the shared manifest policy. */
+        scopes?: readonly string[];
+        legacyOperator?: boolean;
+        anonymous?: boolean;
+        /** G93 1704: canonical project identities this caller is limited to, when present. */
+        projects?: readonly string[];
+    } | null;
     /** 1656 R2: the caller's own Authorization header, forwarded for upstream revalidation. */
     authorization?: string | null;
 }
@@ -111,7 +172,7 @@ export interface GatewayMcpRequestMeta {
  * the route table `tools/call` needs; declared here so `packages/app` owns no server import.
  */
 export interface McpGatewayRegistry {
-    listTools(): Promise<McpGatewayTool[]>;
+    listTools(meta?: GatewayMcpRequestMeta): Promise<McpGatewayTool[]>;
     callTool(name: string, args: Record<string, unknown>, meta?: GatewayMcpRequestMeta): Promise<unknown>;
     listResources(): Promise<unknown[]>;
     readResource(uri: string): Promise<unknown>;
@@ -142,6 +203,7 @@ export type GatewayEventKind =
     | 'guard.host'
     | 'guard.csrf'
     | 'guard.exposure'
+    | 'guard.deprecated'
     | 'mcp.call.failed'
     | 'mcp.request.rejected'
     | 'mcp.bridge.failed';
@@ -223,9 +285,16 @@ export type GatewayFetchFn = (url: string, init?: RequestInit) => Promise<Respon
  */
 export async function probeGatewayHealth(
     port: number,
-    options: { timeoutMs?: number; fetchImpl?: GatewayFetchFn; redirect?: RequestInit['redirect'] } = {},
+    options: {
+        timeoutMs?: number;
+        fetchImpl?: GatewayFetchFn;
+        redirect?: RequestInit['redirect'];
+        env?: Record<string, string | undefined>;
+    } = {},
 ): Promise<GatewayHealthProbe> {
-    const fetchImpl = options.fetchImpl ?? fetch;
+    const fetchImpl = loopbackFetch((options.fetchImpl ?? fetch) as typeof fetch, {
+        ...(options.env !== undefined ? { env: options.env } : {}),
+    });
     let res: Response;
     try {
         res = await fetchImpl(`http://localhost:${port}/api/health`, {
@@ -356,14 +425,18 @@ export function upstreamRequestHeaders(
     req: Request,
     authority: string,
     forwarded?: { prefix?: string; host?: string },
+    options?: { omitSyntheticForwarding?: boolean; forwardedProto?: string },
 ): Headers {
     // Forwarded identity (1395 R3): the upstream binds loopback, so only a local process can set
     // these, and they are used for the ADVERTISED card URL — never for auth.
-    const forwardedHost = forwarded?.host ?? req.headers.get('host')?.trim();
     const headers = stripHeaders(req.headers, ['host', 'origin', 'referer', 'x-forwarded-host', 'x-forwarded-prefix']);
     headers.set('host', authority);
-    if (forwardedHost !== undefined && forwardedHost !== '') headers.set('x-forwarded-host', forwardedHost);
-    if (forwarded?.prefix !== undefined) headers.set('x-forwarded-prefix', forwarded.prefix);
+    if (options?.omitSyntheticForwarding !== true) {
+        const forwardedHost = forwarded?.host ?? req.headers.get('host')?.trim();
+        if (forwardedHost !== undefined && forwardedHost !== '') headers.set('x-forwarded-host', forwardedHost);
+        if (forwarded?.prefix !== undefined) headers.set('x-forwarded-prefix', forwarded.prefix);
+    }
+    if (options?.forwardedProto !== undefined) headers.set('x-forwarded-proto', options.forwardedProto);
     if (req.headers.get('origin') !== null) {
         headers.set('origin', `http://${authority}`);
     }
@@ -387,9 +460,14 @@ const URL_ATTRIBUTES = 'href|src|component-url|renderer-url|content|action';
  * scripts are never touched — the Board's chunk URLs are already relative (task 1358). Idempotent, so
  * a second pass over an already-rebased document is a no-op.
  */
-export function rebaseHtml(html: string, prefix: string): string {
+export function rebaseHtml(
+    html: string,
+    prefix: string,
+    options: { rewrite?: (value: string) => string; replaceBase?: boolean } = {},
+): string {
+    const rewrite = options.rewrite ?? ((value: string) => rebaseUrl(value, prefix));
     const attributes = new RegExp(`(\\s(?:${URL_ATTRIBUTES})=["'])([^"']*)`, 'g');
-    let out = html.replace(attributes, (_all, open: string, path: string) => `${open}${rebaseUrl(path, prefix)}`);
+    let out = html.replace(attributes, (_all, open: string, path: string) => `${open}${rewrite(path)}`);
 
     out = out.replace(
         /(<script[^>]+type=["']importmap["'][^>]*>)([\s\S]*?)(<\/script>)/gi,
@@ -399,7 +477,7 @@ export function rebaseHtml(html: string, prefix: string): string {
                 if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
                     return `${open}${body}${close}`;
                 }
-                const rebased = rebaseImportMap(parsed as Record<string, unknown>, prefix);
+                const rebased = rebaseImportMap(parsed as Record<string, unknown>, prefix, rewrite);
                 return `${open}${JSON.stringify(rebased)}${close}`;
             } catch {
                 return `${open}${body}${close}`;
@@ -407,18 +485,28 @@ export function rebaseHtml(html: string, prefix: string): string {
         },
     );
 
-    if (out.includes('name="spur-base"')) return out;
+    if (out.includes('name="spur-base"')) {
+        if (options.replaceBase !== true) return out;
+        return out.replace(
+            /(<meta name="spur-base" content=")[^"]*(")/i,
+            (_all, open: string, close: string) => `${open}${prefix}/${close}`,
+        );
+    }
     const meta = `<meta name="spur-base" content="${prefix}/">`;
     return /<head(?:\s[^>]*)?>/i.test(out) ? out.replace(/<head(\s[^>]*)?>/i, `<head$1>${meta}`) : `${meta}${out}`;
 }
 
 /** Prefix every root-absolute string in an import map, recursing into `imports` and `scopes`. */
-function rebaseImportMap(map: Record<string, unknown>, prefix: string): Record<string, unknown> {
+function rebaseImportMap(
+    map: Record<string, unknown>,
+    prefix: string,
+    rewrite: (value: string) => string = (value) => rebaseUrl(value, prefix),
+): Record<string, unknown> {
     const rebaseMapping = (record: Record<string, unknown>): Record<string, unknown> =>
         Object.fromEntries(
             Object.entries(record).map(([spec, target]) => [
-                rebaseUrl(spec, prefix),
-                typeof target === 'string' ? rebaseUrl(target, prefix) : target,
+                rewrite(spec),
+                typeof target === 'string' ? rewrite(target) : target,
             ]),
         );
     const rebased: Record<string, unknown> = {};
@@ -430,7 +518,7 @@ function rebaseImportMap(map: Record<string, unknown>, prefix: string): Record<s
         if (key === 'scopes' && value !== null && typeof value === 'object' && !Array.isArray(value)) {
             rebased[key] = Object.fromEntries(
                 Object.entries(value as Record<string, unknown>).map(([scopeKey, scopeVal]) => [
-                    rebaseUrl(scopeKey, prefix),
+                    rewrite(scopeKey),
                     scopeVal !== null && typeof scopeVal === 'object' && !Array.isArray(scopeVal)
                         ? rebaseMapping(scopeVal as Record<string, unknown>)
                         : scopeVal,
@@ -438,30 +526,38 @@ function rebaseImportMap(map: Record<string, unknown>, prefix: string): Record<s
             );
             continue;
         }
-        rebased[key] = typeof value === 'string' ? rebaseUrl(value, prefix) : value;
+        rebased[key] = typeof value === 'string' ? rewrite(value) : value;
     }
     return rebased;
 }
 
 /** Rebase a `Location` header under the prefix; protocol-relative and absolute URLs pass through. */
-export function rebaseLocation(location: string, prefix: string): string {
-    return rebaseUrl(location, prefix);
+export function rebaseLocation(
+    location: string,
+    prefix: string,
+    rewrite: (value: string) => string = (value) => rebaseUrl(value, prefix),
+): string {
+    return rewrite(location);
 }
 
 /** Rebase a web app manifest's entry points so an installed Board opens under the prefix. */
-export function rebaseManifest(manifest: string, prefix: string): string {
+export function rebaseManifest(
+    manifest: string,
+    prefix: string,
+    rewrite: (value: string) => string = (value) => rebaseUrl(value, prefix),
+): string {
     const raw: unknown = JSON.parse(manifest);
     if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return manifest;
     const parsed = raw as Record<string, unknown>;
     for (const key of ['start_url', 'scope', 'id']) {
         const value = parsed[key];
-        if (typeof value === 'string') parsed[key] = rebaseUrl(value, prefix);
+        if (typeof value === 'string') parsed[key] = rewrite(value);
     }
     if (Array.isArray(parsed.icons)) {
         parsed.icons = parsed.icons.map((icon) => {
             if (icon === null || typeof icon !== 'object') return icon;
             const record = icon as Record<string, unknown>;
-            return typeof record.src === 'string' ? { ...record, src: rebaseUrl(record.src, prefix) } : record;
+            return typeof record.src === 'string' ? { ...record, src: rewrite(record.src) } : record;
         });
     }
     return JSON.stringify(parsed);
@@ -561,6 +657,59 @@ async function adaptResponse(upstreamRes: Response, prefix: string, rest: string
     return new Response(adapted, { status, statusText, headers });
 }
 
+/** Rewrite one peer-served root URL from the peer's own project prefix to the local alias prefix. */
+function peerUrlRewriter(sourcePrefix: string, aliasPrefix: string): (value: string) => string {
+    return (value: string) => {
+        if (value === sourcePrefix || value.startsWith(`${sourcePrefix}/`)) {
+            return `${aliasPrefix}${value.slice(sourcePrefix.length)}`;
+        }
+        return rebaseUrl(value, aliasPrefix);
+    };
+}
+
+/** Adapt one peer project response: map the peer's prefix onto the local alias and drop cookies. */
+async function adaptPeerResponse(
+    upstreamRes: Response,
+    prefixes: { sourcePrefix: string; aliasPrefix: string },
+    rest: string,
+    method: string,
+): Promise<Response> {
+    const rewrite = peerUrlRewriter(prefixes.sourcePrefix, prefixes.aliasPrefix);
+    const headers = stripHeaders(upstreamRes.headers, [...DECODED, 'set-cookie']);
+    const location = headers.get('location');
+    if (location !== null) {
+        headers.set('location', rewrite(location));
+    }
+    const contentType = (headers.get('content-type') ?? '').toLowerCase();
+    const isHtml = contentType.startsWith('text/html');
+    const isManifest = rest.endsWith('site.webmanifest');
+    const status = upstreamRes.status;
+    const statusText = upstreamRes.statusText;
+    if (!isHtml && !isManifest) {
+        return new Response(method === 'HEAD' ? null : upstreamRes.body, { status, statusText, headers });
+    }
+    if (method === 'HEAD' || status === 204 || status === 304) {
+        return new Response(null, { status, statusText, headers });
+    }
+    const body = await upstreamRes.text();
+    if (isHtml) {
+        return new Response(rebaseHtml(body, prefixes.aliasPrefix, { rewrite, replaceBase: true }), {
+            status,
+            statusText,
+            headers,
+        });
+    }
+    let adapted = body;
+    if (status >= 200 && status < 300 && body.trim() !== '') {
+        try {
+            adapted = rebaseManifest(body, prefixes.aliasPrefix, rewrite);
+        } catch {
+            adapted = body;
+        }
+    }
+    return new Response(adapted, { status, statusText, headers });
+}
+
 /**
  * The request handler plus the startup hook only `startGateway` fires (task 1615): keeping the
  * warm out of {@link createGatewayHandler} leaves the many direct handler callers side-effect-free.
@@ -569,6 +718,8 @@ export interface GatewayRuntime {
     fetch: (req: Request) => Promise<Response>;
     /** Start every local project that declares an enabled scheduler with jobs; never rejects. */
     warmScheduledProjects(): Promise<void>;
+    /** G93 1709: serve one authenticated peer request to a local project route (one hop only). */
+    servePeerProject(req: Request, principal: CallerPrincipal): Promise<Response>;
 }
 
 /**
@@ -815,7 +966,9 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
     async function health(
         known: Array<{ entry: ProjectEntry; prefix: string }>,
         mcpSince: string | null,
+        detail: boolean,
     ): Promise<Response> {
+        if (!detail) return Response.json({ ok: true, gateway: true, port: deps.port });
         const live = await liveness(known.map(({ entry }) => entry));
         return Response.json({
             ok: true,
@@ -847,12 +1000,25 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
             const prefix = resolveProjectPrefix(entry);
             return prefix === null ? [] : [{ entry, prefix, live: running }];
         });
+        const imported = (await importedProjectRows(entries)).map<GatewayIndexProject>((row) => ({
+            entry: {
+                name: row.alias,
+                path: `peer:${row.peerId}:${row.sourcePrefix}`,
+                host: 'localhost',
+                port: 0,
+                prefix: row.prefix,
+            },
+            prefix: row.prefix,
+            live: row.available,
+            imported: true,
+            origin: row.peerName,
+        }));
         // Sampled at render time from the current process — no polling, no persistence (ADR-151).
         return new Response(
             renderGatewayIndex({
                 port: deps.port,
                 edge: deps.edge,
-                projects,
+                projects: [...projects, ...imported],
                 mcp: await mcpIndexSnapshot(entries),
                 routing: counterSnapshot(),
             }),
@@ -892,6 +1058,12 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         prefix: string,
         rest: string,
         search: string,
+        options?: {
+            omitSyntheticForwarding?: boolean;
+            forwardedProto?: string;
+            /** G93 1709: replace inbound credential for the local upstream (peer-served hop). */
+            replaceCredential?: string | null;
+        },
     ): Promise<Response> {
         const key = identityKey(entry);
         // Buffered once so a body survives the family fallback: a streamed body is consumed by the
@@ -905,7 +1077,31 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                 const target = `http://${authority}${rest === '' ? '/' : rest}${search}`;
                 const init: RequestInit = {
                     method: req.method,
-                    headers: upstreamRequestHeaders(req, authority, { prefix, host: gatewayAuthority }),
+                    headers: (() => {
+                        const headers = upstreamRequestHeaders(
+                            req,
+                            authority,
+                            { prefix, host: gatewayAuthority },
+                            options?.omitSyntheticForwarding === true || options?.forwardedProto !== undefined
+                                ? {
+                                      ...(options.omitSyntheticForwarding === true
+                                          ? { omitSyntheticForwarding: true }
+                                          : {}),
+                                      ...(options.forwardedProto !== undefined
+                                          ? { forwardedProto: options.forwardedProto }
+                                          : {}),
+                                  }
+                                : undefined,
+                        );
+                        if (options?.replaceCredential !== undefined) {
+                            headers.delete('authorization');
+                            headers.delete('cookie');
+                            if (options.replaceCredential !== null) {
+                                headers.set('authorization', options.replaceCredential);
+                            }
+                        }
+                        return headers;
+                    })(),
                     redirect: 'manual',
                     signal: req.signal,
                 };
@@ -985,6 +1181,169 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         );
     }
 
+    /** Imported rows after local declarations win conflicts (1709 R3); env-less callers see none. */
+    async function importedProjectRows(registered: ProjectEntry[]): Promise<ImportedProjectRow[]> {
+        if (deps.env === undefined) return [];
+        return resolveImportedAgainstLocal(readImportedProjection(deps.env).projects, registered);
+    }
+
+    /** 409 for a lifecycle action aimed at an imported peer project: control stays on the peer. */
+    function importedLifecycleRefusal(body: Record<string, unknown>): Response | null {
+        if (deps.env === undefined) return null;
+        const identifiers = ['path', 'host', 'name']
+            .map((key) => body[key])
+            .filter((value): value is string => typeof value === 'string' && value.trim() !== '')
+            .map((value) => value.trim());
+        if (identifiers.length === 0) return null;
+        let rows: ImportedProjectRow[];
+        try {
+            rows = readImportedProjection(deps.env).projects;
+        } catch {
+            return null;
+        }
+        const hit = rows.find((row) =>
+            identifiers.some(
+                (id) =>
+                    id === row.alias ||
+                    id === row.prefix ||
+                    id === row.peerName ||
+                    id === importedProjectRoutePrefix(row.peerName, row.sourcePrefix) ||
+                    id === `peer:${row.peerId}:${row.sourcePrefix}`,
+            ),
+        );
+        if (hit === undefined) return null;
+        return Response.json(
+            {
+                ok: false,
+                code: 'IMPORTED_PROJECT',
+                error: `Imported project "${hit.alias}" belongs to peer "${hit.peerName}"; start, stop or remove it on ${hit.peerName}.`,
+            },
+            { status: 409 },
+        );
+    }
+
+    /** Sanitized peer error: always names the peer, never carries the peer's raw credential refusal. */
+    function peerError(status: number, message: string, json: boolean, code: string): Response {
+        return json
+            ? Response.json({ error: { code, message } }, { status })
+            : new Response(`${message}\n`, { status, headers: { 'content-type': 'text/plain; charset=utf-8' } });
+    }
+
+    function importedUnavailableResponse(rows: ImportedProjectRow[]): Response {
+        const row = rows[0];
+        const peers = [...new Set(rows.map((item) => item.peerName))].join(', ');
+        const message =
+            row?.unavailableReason === 'alias-ambiguous'
+                ? `Imported prefix "${row?.prefix ?? ''}" is ambiguous between peers "${peers}"; re-pair one with a distinct --name before using it`
+                : row?.unavailableReason === 'entry-missing'
+                  ? `Peer "${row?.peerName ?? peers}" no longer lists imported project "${row?.alias ?? ''}"; it stays unavailable until the peer reports it again or it is dropped after seven days`
+                  : `Peer "${row?.peerName ?? peers}" is unavailable for imported project "${row?.alias ?? ''}"; the gateway is retrying it (re-pair with spur projects pair --host ${row?.peerName ?? peers} if it stays down)`;
+        return peerError(503, message, false, 'PEER_UNAVAILABLE');
+    }
+
+    async function handleImportedRequest(
+        req: Request,
+        row: ImportedProjectRow,
+        rest: string,
+        search: string,
+        method: string,
+        pathname: string,
+    ): Promise<Response> {
+        // G93 1706: the Board sign-in session stays on the local gateway origin. The peer listener
+        // never serves sign-in or accepts cookies, so `/api/session` is handled here for the alias.
+        if (rest === '/api/session' && (method === 'POST' || method === 'DELETE')) {
+            const ingress = ingressFacts(req);
+            const input = {
+                request: req,
+                env: authEnv,
+                tokenEnv: gatewayTokenEnv,
+                local: ingress.local,
+                targetProject: null,
+                clientIdentity: ingress.client,
+                publicHttps: requestUsesHttps(req),
+            };
+            return method === 'POST' ? handleBoardSessionPost(input) : handleBoardSessionDelete(input);
+        }
+        const jsonApi = rest === '/api' || rest.startsWith('/api/');
+        if (jsonApi) {
+            const { outcome } = apiAuthOutcome(req, pathname, null, localApiPolicy);
+            if (!outcome.allowed) return apiDenial(outcome);
+            if (outcome.principal?.projects !== undefined) {
+                return apiDenial({ allowed: false, principal: null, reason: 'project-forbidden', status: 403 });
+            }
+            recordApiDeprecation(outcome, pathname);
+        }
+        let peer: ReturnType<typeof readPeersFile>['peers'][number] | undefined;
+        try {
+            peer = readPeersFile(deps.env ?? {}).peers.find((entry) => entry.id === row.peerId);
+        } catch {
+            peer = undefined;
+        }
+        if (peer === undefined) {
+            return peerError(
+                409,
+                `Imported project "${row.alias}" is no longer paired with peer "${row.peerName}"`,
+                jsonApi,
+                'PEER_UNPAIRED',
+            );
+        }
+        const required = peerRouteScope(rest);
+        if (!(peer.scopes as readonly string[]).includes(required)) {
+            return peerError(
+                403,
+                `Peer "${row.peerName}" is not granted the "${required}" scope required to open imported project "${row.alias}"; pair with --scope ${required} on both machines`,
+                jsonApi,
+                'PEER_SCOPE_REQUIRED',
+            );
+        }
+        const host = peer.host.trim();
+        const authority = `${host.includes(':') && !host.startsWith('[') ? `[${host}]` : host}:${peer.port}`;
+        const target = `https://${authority}${row.sourcePrefix}${rest === '' ? '/' : rest}${search}`;
+        const body = method === 'GET' || method === 'HEAD' ? null : new Uint8Array(await req.arrayBuffer());
+        // Replace the local credential set: no local bearer, cookie or forwarding metadata reaches the peer.
+        const headers = stripHeaders(req.headers, [
+            'host',
+            'origin',
+            'referer',
+            'authorization',
+            'cookie',
+            ...FORWARDING_HEADER_NAMES,
+        ]);
+        headers.set('host', authority);
+        headers.set('origin', `https://${authority}`);
+        headers.set('authorization', `Bearer ${peer.outboundToken}`);
+        const init: RequestInit = { method, headers, redirect: 'manual', signal: req.signal };
+        if (body !== null) init.body = body;
+        let upstreamRes: Response;
+        try {
+            upstreamRes = await pinnedFetch(peer.certificate, target, init, deps.pinnedFetchImpl ?? fetch, {
+                redirect: 'manual',
+            });
+        } catch {
+            return peerError(
+                502,
+                `Peer "${row.peerName}" is unreachable for imported project "${row.alias}"; check the pairing with spur projects pair --host ${row.peerName}`,
+                jsonApi,
+                'PEER_UNREACHABLE',
+            );
+        }
+        if (upstreamRes.status === 401) {
+            await upstreamRes.body?.cancel().catch(() => {});
+            return peerError(
+                502,
+                `Peer "${row.peerName}" refused the gateway credential for imported project "${row.alias}" (the pair expired or was revoked); re-pair with spur projects pair --host ${row.peerName}`,
+                jsonApi,
+                'PEER_CREDENTIAL_REFUSED',
+            );
+        }
+        return adaptPeerResponse(
+            upstreamRes,
+            { sourcePrefix: row.sourcePrefix, aliasPrefix: row.prefix },
+            rest,
+            method,
+        );
+    }
+
     /**
      * Resolve the entry a lifecycle request names, refusing what this gateway cannot act on.
      * Returns a Response on refusal, or the resolved local entry.
@@ -1028,22 +1387,34 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
      * the same services as the CLI. Start goes through the closure's in-flight map, so a click and an
      * in-flight proxied request still cost one `ensureUpstream` call.
      */
-    async function projectLifecycle(req: Request, action: 'start' | 'stop' | 'restart'): Promise<Response> {
+    async function projectLifecycle(
+        req: Request,
+        action: 'start' | 'stop' | 'restart',
+        principal: { projects?: readonly string[] } | null,
+    ): Promise<Response> {
         if (req.method.toUpperCase() !== 'POST') {
             return new Response('Method Not Allowed\n', { status: 405, headers: { allow: 'POST' } });
         }
         if (action !== 'start' && deps.stopProject === undefined) {
             return Response.json({ ok: false, error: 'Project lifecycle control is not configured' }, { status: 501 });
         }
-        let body: { path?: unknown; host?: unknown };
+        let body: { path?: unknown; host?: unknown; name?: unknown };
         try {
-            body = (await req.json()) as { path?: unknown; host?: unknown };
+            body = (await req.json()) as { path?: unknown; host?: unknown; name?: unknown };
         } catch {
             return Response.json({ ok: false, error: 'Invalid JSON body' }, { status: 400 });
         }
+        const lifecycleRefusal = importedLifecycleRefusal(body as Record<string, unknown>);
+        if (lifecycleRefusal !== null) return lifecycleRefusal;
         const target = await resolveLifecycleTarget(body);
         if ('response' in target) return target.response;
         const { entry } = target;
+        if (!principalAllowsProject(principal, entry.path)) {
+            return Response.json(
+                { ok: false, error: 'caller credential is not permitted for the requested project' },
+                { status: 403 },
+            );
+        }
         try {
             if (action !== 'start') {
                 const stopped = await deps.stopProject?.(entry);
@@ -1068,7 +1439,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         }
     }
 
-    async function removeProject(req: Request): Promise<Response> {
+    async function removeProject(req: Request, principal: { projects?: readonly string[] } | null): Promise<Response> {
         if (req.method.toUpperCase() !== 'POST') {
             return new Response('Method Not Allowed\n', { status: 405, headers: { allow: 'POST' } });
         }
@@ -1081,8 +1452,16 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         } catch {
             return Response.json({ ok: false, error: 'Invalid JSON body' }, { status: 400 });
         }
+        const importedRefusal = importedLifecycleRefusal(body as Record<string, unknown>);
+        if (importedRefusal !== null) return importedRefusal;
         if (typeof body.path !== 'string' || body.path.trim() === '') {
             return Response.json({ ok: false, error: 'Project path is required' }, { status: 400 });
+        }
+        if (!principalAllowsProject(principal, body.path)) {
+            return Response.json(
+                { ok: false, error: 'caller credential is not permitted for the requested project' },
+                { status: 403 },
+            );
         }
         const host = typeof body.host === 'string' && body.host.trim() !== '' ? body.host.trim() : undefined;
         try {
@@ -1127,8 +1506,15 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                     prefix,
                     namespace,
                     tools: [
-                        ...resolved.workflowTools.map(workflowToolDescriptor),
-                        ...resolved.manifestTools.map(manifestToolDescriptor),
+                        ...resolved.workflowTools.map((tool) => ({
+                            ...workflowToolDescriptor(tool),
+                            origin: 'workflow' as const,
+                        })),
+                        ...resolved.manifestTools.map((tool) => ({
+                            ...manifestToolDescriptor(tool),
+                            origin: 'manifest' as const,
+                            ...(tool.effect !== undefined ? { effect: tool.effect } : {}),
+                        })),
                     ],
                 };
             }),
@@ -1154,6 +1540,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
             readonly reason: string,
             readonly prefix?: string,
             readonly entry?: ProjectEntry,
+            readonly status?: number,
         ) {
             super(message);
             this.name = 'McpCallRefusal';
@@ -1161,8 +1548,83 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
     }
 
     /** A tool error names the cause and the remedy; it never carries a token value (task 1383 R5). */
-    function toolError(message: string, reason: string, prefix?: string, entry?: ProjectEntry): Error {
-        return new McpCallRefusal(message, reason, prefix, entry);
+    function toolError(message: string, reason: string, prefix?: string, entry?: ProjectEntry, status?: number): Error {
+        return new McpCallRefusal(message, reason, prefix, entry, status);
+    }
+
+    /** G93 1705: a project-limited API caller may control only its allowed project paths. */
+    function principalAllowsProject(
+        principal: { projects?: readonly string[] } | null | undefined,
+        projectPath: string,
+    ): boolean {
+        const projects = principal?.projects;
+        if (projects === undefined) return true;
+        const identity = normalizeProjectPath(projectPath);
+        return projects.some((candidate) => normalizeProjectPath(candidate) === identity);
+    }
+
+    /** G93 1704: a project-limited caller may reach only its resolved allowed projects. */
+    function callerAllowedProject(meta: GatewayMcpRequestMeta | undefined, entry: ProjectEntry): boolean {
+        const projects = meta?.principal?.projects;
+        if (projects === undefined) return true;
+        const identity = normalizeProjectPath(entry.path);
+        return projects.some((candidate) => normalizeProjectPath(candidate) === identity);
+    }
+
+    /** True when the principal is a scoped caller credential (not the operator, not anonymous). */
+    function isScopedPrincipal(principal: GatewayMcpRequestMeta['principal']): boolean {
+        return principal != null && principal.anonymous !== true && principal.legacyOperator !== true;
+    }
+
+    /** The shared manifest policy consumes the verified principal's scopes (default none). */
+    function manifestPolicyPrincipal(principal: GatewayMcpRequestMeta['principal']) {
+        if (principal == null) return principal;
+        return { ...principal, scopes: principal.scopes ?? [] };
+    }
+
+    /** Stable refusal text for one manifest authorization decision; never carries caller arguments. */
+    function manifestDenialText(
+        name: string,
+        decision: Extract<ReturnType<typeof authorizeManifestTool>, { allowed: false }>,
+    ): string {
+        if (decision.reason === 'project_forbidden') {
+            return 'caller credential is not permitted for the requested project';
+        }
+        if (decision.reason === 'missing_effect') {
+            return `tool "${name}" has no delegated manifest effect`;
+        }
+        return `tool "${name}" requires the ${decision.requiredScope} scope`;
+    }
+
+    /** B94 1716 R1: root manifest discovery needs mcp:read and the exact effect + project policy. */
+    function manifestDiscoveryAllowed(
+        effect: ManifestEffect | undefined,
+        meta: GatewayMcpRequestMeta | undefined,
+        targetProject: string,
+    ): boolean {
+        const principal = meta?.principal;
+        if (!isScopedPrincipal(principal)) return true;
+        if (!(principal?.scopes ?? []).includes('mcp:read')) return false;
+        return authorizeManifestTool({
+            effect,
+            principal: manifestPolicyPrincipal(principal),
+            targetProject,
+        }).allowed;
+    }
+
+    /** Strip internal routing metadata before a route tool reaches the public descriptor shape. */
+    function publicRouteTool(tool: GatewayMcpRoute['tools'][number]): McpGatewayTool {
+        const { origin: _origin, effect: _effect, ...descriptor } = tool;
+        return descriptor;
+    }
+
+    /** Pre-warm audit attribution: the verified caller, never a caller-supplied actor header. */
+    function verifiedCallerId(meta: GatewayMcpRequestMeta | undefined): string | null {
+        const principal = meta?.principal;
+        if (principal != null && principal.anonymous !== true && principal.legacyOperator !== true) {
+            return principal.callerId;
+        }
+        return meta?.actor != null && ACTOR_SHAPE.test(meta.actor) ? meta.actor : null;
     }
 
     /** The project answered these itself, so its dispatcher already wrote the ledger row. */
@@ -1279,6 +1741,32 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         if (target === undefined) throw toolError(`tool "${name}" is not routable`, 'not-routable');
         const route: GatewayMcpRoute = target;
 
+        // G93 1704 R4: apply a project-limited caller's binding to the resolved target metadata
+        // BEFORE any exposure check, warm or upstream start.
+        if (!callerAllowedProject(meta, route.entry)) {
+            throw toolError(
+                `caller credential is not permitted to use project "${route.entry.name}"`,
+                'project-forbidden',
+                route.prefix,
+                route.entry,
+                403,
+            );
+        }
+
+        // B94 1716 R2: root manifest calls enforce the exact effect/scope (and project binding)
+        // before warming; a scoped bearer is forwarded upstream for revalidation.
+        const routedTool = route.tools.find((tool) => tool.name === name);
+        if (routedTool?.origin === 'manifest') {
+            const decision = authorizeManifestTool({
+                effect: routedTool.effect,
+                principal: manifestPolicyPrincipal(meta?.principal),
+                targetProject: route.entry.path,
+            });
+            if (!decision.allowed) {
+                throw toolError(manifestDenialText(name, decision), 'forbidden_scope', route.prefix, route.entry, 403);
+            }
+        }
+
         // Task 1656 R1: a lazily started project is validated before any warm or forward.
         const exposure = await forwardingRefusal(route.entry, 'mcp');
         if (exposure !== null)
@@ -1309,7 +1797,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         const token = deps.projectMcpToken?.();
         if (!scopedCaller && token === undefined) {
             throw toolError(
-                `cannot call project "${route.entry.name}": the gateway has no project MCP token; set the variable named by server.mcp.authEnv for this project`,
+                `cannot call project "${route.entry.name}": the gateway has no project MCP token; set the variable named by server.auth.tokenEnv for this project`,
                 'missing-token',
                 route.prefix,
                 route.entry,
@@ -1371,7 +1859,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
 
         if (response.status === 401) {
             throw toolError(
-                `project "${route.entry.name}" refused the gateway's MCP token (401); point the gateway at this project's token variable (server.mcp.authEnv)`,
+                `project "${route.entry.name}" refused the gateway's MCP token (401); point the gateway at this project's token variable (server.auth.tokenEnv)`,
                 'upstream-unauthorized',
                 route.prefix,
                 route.entry,
@@ -1382,6 +1870,26 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
             result?: unknown;
             error?: { message?: string } | null;
         } | null;
+        const upstreamMessage = typeof body?.error?.message === 'string' ? body.error.message : undefined;
+        // B94 1716: recognized upstream scope/project refusals stay HTTP 403 / FORBIDDEN; the
+        // classification comes from the status, never from untrusted message text.
+        if (response.status === 403) {
+            const redact = (text: string): string => {
+                let safe = text;
+                for (const secret of [token, forwardedAuthorization?.slice('Bearer '.length)]) {
+                    if (secret !== undefined && secret !== '') safe = safe.replaceAll(secret, '[redacted]');
+                }
+                return safe;
+            };
+            const detail = upstreamMessage === undefined ? 'forbidden' : redact(upstreamMessage);
+            throw toolError(
+                `project "${route.entry.name}" refused tool "${name}": ${detail}`,
+                'upstream-refused',
+                route.prefix,
+                route.entry,
+                403,
+            );
+        }
         const refusal = body?.jsonrpc === '2.0' ? body.error?.message : undefined;
         if (typeof refusal === 'string') {
             throw toolError(
@@ -1414,8 +1922,10 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
     }
 
     const mcpRegistry = {
-        async listTools(): Promise<McpGatewayTool[]> {
-            const routes = await mcpRoutes(createNodeFileSystem());
+        async listTools(meta?: GatewayMcpRequestMeta): Promise<McpGatewayTool[]> {
+            const routes = (await mcpRoutes(createNodeFileSystem())).filter((route) =>
+                callerAllowedProject(meta, route.entry),
+            );
             const collisions = collidingNamespaces(routes);
             const builtins = deps.builtinTools?.() ?? [];
             return [
@@ -1444,7 +1954,15 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                     };
                 }),
                 ...routes.flatMap((route) =>
-                    route.namespace !== null && !collisions.has(route.namespace) ? route.tools : [],
+                    route.namespace !== null && !collisions.has(route.namespace)
+                        ? route.tools
+                              .filter(
+                                  (tool) =>
+                                      tool.origin !== 'manifest' ||
+                                      manifestDiscoveryAllowed(tool.effect, meta, route.entry.path),
+                              )
+                              .map(publicRouteTool)
+                        : [],
                 ),
             ];
         },
@@ -1470,7 +1988,11 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                     ...(refusal?.prefix !== undefined ? { prefix: refusal.prefix } : {}),
                     reason: refusal?.reason ?? 'tool-error',
                 });
-                if (refusal?.entry !== undefined && !PROJECT_RECORDED_REASONS.has(refusal.reason)) {
+                if (
+                    refusal?.entry !== undefined &&
+                    refusal.reason !== 'project-forbidden' &&
+                    !PROJECT_RECORDED_REASONS.has(refusal.reason)
+                ) {
                     deps.onMcpCallFailed?.({
                         entry: refusal.entry,
                         tool: name,
@@ -1478,7 +2000,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                         reason: refusal.reason,
                         message: refusal.message,
                         durationMs: Math.round(performance.now() - startedAt),
-                        actor: meta?.actor != null && ACTOR_SHAPE.test(meta.actor) ? meta.actor : null,
+                        actor: verifiedCallerId(meta),
                     });
                 }
                 throw err;
@@ -1550,6 +2072,77 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         });
     }
 
+    const authEnv = deps.env ?? {};
+    const localApiPolicy: LocalApiPolicy = deps.localApi ?? 'require';
+    const gatewayBindHost = deps.bindHost ?? deps.edge?.bindHost ?? 'localhost';
+    const gatewayListenerLoopback = isLoopbackBind(gatewayBindHost);
+    const gatewayTokenEnv = deps.tokenEnv !== undefined ? deps.tokenEnv : (authEnv[SPUR_ENV_VARS.authTokenEnv] ?? null);
+
+    /** G93 1705: classify the original ingress before any header rewrite. */
+    function ingressFacts(req: Request): { local: boolean; client: string } {
+        const remote = deps.remoteAddress?.(req);
+        const local = isGenuinelyLocalIngress({
+            listenerLoopback: gatewayListenerLoopback,
+            remoteAddress: remote,
+            hostHeader: req.headers.get('host') ?? undefined,
+            forwardingHeaders: hasForwardingHeaders((name) => req.headers.get(name) ?? undefined),
+        });
+        return { local, client: remote === undefined || remote === '' ? 'unknown' : remote };
+    }
+
+    function apiAuthOutcome(req: Request, pathname: string, targetProject: string | null, localApi: LocalApiPolicy) {
+        const ingress = ingressFacts(req);
+        const outcome = authorizeApiRequest({
+            authorization: req.headers.get('authorization'),
+            cookie: req.headers.get('cookie'),
+            local: ingress.local,
+            localApi,
+            tokenEnv: gatewayTokenEnv,
+            env: authEnv,
+            targetProject,
+            client: ingress.client,
+            route: `${req.method.toUpperCase()} ${pathname}`,
+        });
+        return { outcome, local: ingress.local, client: ingress.client };
+    }
+
+    function apiDenial(outcome: ReturnType<typeof authorizeApiRequest>): Response {
+        const status = outcome.status ?? 401;
+        const code = status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN';
+        const message =
+            outcome.reason === 'project-forbidden'
+                ? 'caller credential is not permitted for the requested project'
+                : outcome.reason === 'insufficient-scope'
+                  ? 'caller credential lacks the api scope'
+                  : 'a bearer credential with the api scope is required';
+        return Response.json(
+            { error: { code, message } },
+            { status, headers: status === 401 ? { 'WWW-Authenticate': 'Bearer realm="spur-api"' } : undefined },
+        );
+    }
+
+    function recordApiDeprecation(outcome: ReturnType<typeof authorizeApiRequest>, pathname: string): void {
+        recordDeprecatedLocalApiAccess(outcome.deprecation, () => {
+            emit({ kind: 'guard.deprecated', path: pathname, reason: 'unauthenticated-local-api' });
+        });
+    }
+
+    /** True when the public request arrived over an HTTPS origin/tunnel scheme. */
+    function requestUsesHttps(req: Request): boolean {
+        if (isPublicHttpsRequest(req)) return true;
+        const origin = req.headers.get('origin');
+        if (origin === null) return false;
+        try {
+            return new URL(origin).protocol === 'https:';
+        } catch {
+            return false;
+        }
+    }
+
+    function isApiPath(pathname: string): boolean {
+        return pathname === '/api' || pathname.startsWith('/api/');
+    }
+
     /** Count every final response once, so refusals and upstream failures are not invisible (R1). */
     const handle = async (req: Request): Promise<Response> => {
         const url = new URL(req.url);
@@ -1593,33 +2186,108 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
             }
             return response;
         }
+        const rootApiPath = isApiPath(url.pathname);
+        const isPublicHealth = url.pathname === '/api/health' && (req.method === 'GET' || req.method === 'HEAD');
+        const method = req.method.toUpperCase();
+        if (url.pathname === '/api/session' && (method === 'POST' || method === 'DELETE')) {
+            const ingress = ingressFacts(req);
+            const input = {
+                request: req,
+                env: authEnv,
+                tokenEnv: gatewayTokenEnv,
+                local: ingress.local,
+                targetProject: null,
+                clientIdentity: ingress.client,
+                publicHttps: requestUsesHttps(req),
+            };
+            return method === 'POST' ? handleBoardSessionPost(input) : handleBoardSessionDelete(input);
+        }
+        let rootPrincipal: CallerPrincipal | null = null;
+        let rootAuthOutcome: ReturnType<typeof authorizeApiRequest> | null = null;
+        if (isPublicHealth) {
+            // Reserve exactly the bare liveness view on public health; a credentialed caller
+            // (operator or an api-scoped caller token) may receive operational detail.
+            const { outcome } = apiAuthOutcome(req, url.pathname, null, 'require');
+            const detail = isCredentialedOutcome(outcome);
+            const listed = detail ? await localEntries() : [];
+            const allowed = outcome.principal?.projects;
+            const knownForHealth =
+                allowed === undefined
+                    ? listed
+                    : listed.filter(({ entry }) =>
+                          allowed.some(
+                              (candidate) => normalizeProjectPath(candidate) === normalizeProjectPath(entry.path),
+                          ),
+                      );
+            return health(knownForHealth, url.searchParams.get('mcpSince'), detail);
+        }
+        if (rootApiPath) {
+            const { outcome } = apiAuthOutcome(req, url.pathname, null, localApiPolicy);
+            rootAuthOutcome = outcome;
+            if (!outcome.allowed) return apiDenial(outcome);
+            rootPrincipal = outcome.principal;
+            recordApiDeprecation(outcome, url.pathname);
+        }
+        if (
+            deps.peers !== undefined &&
+            (url.pathname === '/api/peers' ||
+                url.pathname === '/api/peers/invite' ||
+                url.pathname === '/api/peers/unpair')
+        ) {
+            return deps.peers(req);
+        }
         if (url.pathname === '/api/projects/remove') {
-            return removeProject(req);
+            return removeProject(req, rootPrincipal);
         }
         if (
             url.pathname === '/api/projects/start' ||
             url.pathname === '/api/projects/stop' ||
             url.pathname === '/api/projects/restart'
         ) {
-            return projectLifecycle(req, url.pathname.slice('/api/projects/'.length) as 'start' | 'stop' | 'restart');
+            return projectLifecycle(
+                req,
+                url.pathname.slice('/api/projects/'.length) as 'start' | 'stop' | 'restart',
+                rootPrincipal,
+            );
         }
-        const known = await localEntries();
+        const registered = await deps.listProjects();
+        const known = await localEntries(registered);
         if (url.pathname === '/api/health') {
-            return health(known, url.searchParams.get('mcpSince'));
+            // Non-GET/HEAD health reaches here only after root API authorization.
+            return health(known, url.searchParams.get('mcpSince'), rootAuthOutcome !== null);
         }
 
         const segments = url.pathname.split('/');
         const requested = `/${segments[1] ?? ''}`;
         const match = known.find(({ prefix }) => prefix === requested);
         if (!match) {
-            const prefixes = known.map(({ prefix }) => prefix).join(', ') || '(none registered)';
+            const importedRows = (await importedProjectRows(registered)).filter((row) => row.prefix === requested);
+            if (importedRows.length > 0) {
+                const unavailable = importedRows.filter((row) => !row.available || importedRows.length > 1);
+                if (unavailable.length > 0) return importedUnavailableResponse(unavailable);
+                const row = importedRows[0];
+                if (row === undefined) {
+                    // Unreachable after the length check; kept for the type narrowing.
+                } else if (url.pathname === row.prefix) {
+                    return new Response(null, {
+                        status: 308,
+                        headers: { location: `${row.prefix}/${url.search}` },
+                    });
+                } else {
+                    const importedRest = url.pathname.slice(row.prefix.length);
+                    return handleImportedRequest(req, row, importedRest, url.search, method, url.pathname);
+                }
+            }
+            const importedPrefixes = (await importedProjectRows(registered)).map((row) => row.prefix);
+            const prefixes =
+                [...known.map(({ prefix }) => prefix), ...importedPrefixes].join(', ') || '(none registered)';
             return new Response(`Unknown prefix ${requested}. Known prefixes: ${prefixes}\n`, {
                 status: 404,
                 headers: { 'content-type': 'text/plain; charset=utf-8' },
             });
         }
 
-        const collisions = findPrefixCollisions(await deps.listProjects());
+        const collisions = findPrefixCollisions(registered);
         const collidingNames = collisions.get(match.prefix);
         if (collidingNames) {
             emit({ kind: 'route.collision', prefix: match.prefix, names: collidingNames });
@@ -1635,15 +2303,92 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         }
 
         const rest = url.pathname.slice(match.prefix.length);
+        // G93 1705 R4: authorize prefixed `/api/*` at the gateway BEFORE resolving/starting upstream
+        // work. A strictly local call keeps the clean loopback hop (no synthetic forwarding
+        // headers); external authenticated traffic keeps its provenance for project revalidation.
+        const prefixedApi = rest === '/api' || rest.startsWith('/api/');
+        const sessionRoute = rest === '/api/session' && (method === 'POST' || method === 'DELETE');
+        let cleanLocalHop = false;
+        let sessionSignIn = false;
+        let sessionClient: string | null = null;
+        if (prefixedApi) {
+            if (sessionRoute) {
+                if (isCrossSiteCookieWrite(req)) {
+                    return Response.json(
+                        { error: { code: 'FORBIDDEN', message: 'cross-origin request refused' } },
+                        { status: 403 },
+                    );
+                }
+                const ingress = ingressFacts(req);
+                cleanLocalHop = ingress.local;
+                if (method === 'POST') {
+                    sessionSignIn = true;
+                    sessionClient = ingress.client;
+                    if (isSessionSignInBlocked(sessionClient)) {
+                        return Response.json(
+                            { error: { code: 'RATE_LIMITED', message: 'sign-in temporarily unavailable' } },
+                            { status: 429 },
+                        );
+                    }
+                }
+            } else {
+                const { outcome, local } = apiAuthOutcome(req, url.pathname, match.entry.path, localApiPolicy);
+                if (!outcome.allowed) return apiDenial(outcome);
+                recordApiDeprecation(outcome, url.pathname);
+                cleanLocalHop = local;
+            }
+        }
         // Task 1656 R1: protocol routes are validated against the effective target project config
         // before ensureUpstream warms anything or the request is forwarded.
         const surface = forwardedSurface(rest, req.method);
+        if (surface === 'mcp') {
+            // B94 1716 R2: a verified caller's project binding is enforced before warming the
+            // prefixed proxy; the upstream dispatcher remains definitive for exact tool scope.
+            const token = extractBearerToken(req.headers.get('authorization'));
+            const registryOverride = authEnv.SPUR_CALLERS_FILE?.trim();
+            const caller =
+                token === undefined
+                    ? null
+                    : resolveCallerToken(token, registryOverride ? { registryPath: registryOverride } : {});
+            if (caller !== null && !principalAllowsProject(caller, match.entry.path)) {
+                emit({
+                    kind: 'mcp.request.rejected',
+                    status: 403,
+                    prefix: match.prefix,
+                    reason: 'forbidden_scope',
+                });
+                return Response.json(
+                    {
+                        error: {
+                            code: 'FORBIDDEN',
+                            message: 'caller credential is not permitted for the requested project',
+                        },
+                    },
+                    { status: 403, headers: { 'X-Spur-Mcp-Error': 'forbidden' } },
+                );
+            }
+        }
         if (surface !== null) {
             const refusal = await forwardingRefusal(match.entry, surface);
             if (refusal !== null) return refusal;
         }
 
-        return proxy(req, match.entry, match.prefix, rest, url.search);
+        const proxyOptions: { omitSyntheticForwarding?: boolean; forwardedProto?: string } = {};
+        if (cleanLocalHop) proxyOptions.omitSyntheticForwarding = true;
+        if (sessionRoute && requestUsesHttps(req)) proxyOptions.forwardedProto = 'https';
+        const response = await proxy(
+            req,
+            match.entry,
+            match.prefix,
+            rest,
+            url.search,
+            Object.keys(proxyOptions).length > 0 ? proxyOptions : undefined,
+        );
+        if (sessionSignIn && sessionClient !== null) {
+            if (response.status >= 200 && response.status < 300) recordSessionSignInSuccess(sessionClient);
+            else if (response.status === 401) recordSessionSignInFailure(sessionClient);
+        }
+        return response;
     };
 
     // Not named `fetch`: a const of that name would shadow the global that line `fetchUpstream` falls back to.
@@ -1658,7 +2403,57 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         return response;
     };
 
-    return { fetch: fetchHandler, warmScheduledProjects };
+    /** Local credential the peer-served hop presents upstream; peer tokens never reach a project server. */
+    function peerUpstreamAuthorization(): string | null {
+        if (gatewayTokenEnv !== null && gatewayTokenEnv !== '') {
+            const operator = authEnv[gatewayTokenEnv];
+            if (operator !== undefined && operator !== '') return `Bearer ${operator}`;
+        }
+        const local = readLocalToken(authEnv);
+        return local === null ? null : `Bearer ${local}`;
+    }
+
+    /** G93 1709: serve one peer-credentialed request to a local (one-hop) project route. */
+    async function servePeerProject(req: Request, principal: CallerPrincipal): Promise<Response> {
+        const url = new URL(req.url);
+        const segments = url.pathname.split('/');
+        const requested = `/${segments[1] ?? ''}`;
+        const entries = await deps.listProjects();
+        const match = (await localEntries(entries)).find(({ prefix }) => prefix === requested);
+        if (!match) {
+            return new Response(`Unknown prefix ${requested} on the peer listener\n`, {
+                status: 404,
+                headers: { 'content-type': 'text/plain; charset=utf-8' },
+            });
+        }
+        const rest = url.pathname.slice(match.prefix.length);
+        if (rest === '/api/session' || rest.startsWith('/api/session/')) {
+            return Response.json(
+                { error: { code: 'FORBIDDEN', message: 'sign-in is not available on the peer listener' } },
+                { status: 403 },
+            );
+        }
+        const required = peerRouteScope(rest);
+        if (!hasCallerScope(principal, required)) {
+            return Response.json(
+                { error: { code: 'FORBIDDEN', message: `peer credential lacks the required scope: ${required}` } },
+                { status: 403 },
+            );
+        }
+        if (url.pathname === match.prefix) {
+            return new Response(null, { status: 308, headers: { location: `${match.prefix}/${url.search}` } });
+        }
+        const surface = forwardedSurface(rest, req.method);
+        if (surface !== null) {
+            const refusal = await forwardingRefusal(match.entry, surface);
+            if (refusal !== null) return refusal;
+        }
+        return proxy(req, match.entry, match.prefix, rest, url.search, {
+            replaceCredential: peerUpstreamAuthorization(),
+        });
+    }
+
+    return { fetch: fetchHandler, warmScheduledProjects, servePeerProject };
 }
 
 /**

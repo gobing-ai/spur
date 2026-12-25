@@ -71,6 +71,8 @@ async function runGuard(payload: unknown, env: Record<string, string> = {}, stdi
             // nested CLI loads the operator's ~/.config/spur, and an invalid one fails the guard open.
             SPUR_SKIP_GLOBAL_CONFIG: 'true',
             PATH: `${join(process.execPath, '..')}:${getEnvVar('PATH') ?? ''}`,
+            NODE_ENV: 'test',
+            SPUR_SKIP_GLOBAL_CONFIG: 'true',
             ...env,
         },
     });

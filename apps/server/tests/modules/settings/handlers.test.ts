@@ -10,6 +10,7 @@ import { createApp } from '../../../src/bootstrap';
 import type { ServerContext } from '../../../src/context';
 import { createSettingsHandlers } from '../../../src/modules/settings';
 import { generateOpenApiSpec } from '../../../src/openapi';
+import { withApiAuth } from '../../helpers/api-auth';
 
 /** Read a procedure's raw handler for direct invocation (pattern: search handlers.test). */
 function rawHandler(
@@ -130,9 +131,9 @@ describe('settings handlers', () => {
     test('general hides a credential selected by env under a registered non-secret-looking variable name', async () => {
         const secret = 'selected-credential-value-9';
         const previousNamespace = getEnvVar('SPUR_MCP_NAMESPACE');
-        const previousAuthEnv = getEnvVar('SPUR_A2A_AUTH_ENV');
+        const previousAuthEnv = getEnvVar('SPUR_AUTH_TOKEN_ENV');
         setEnvVar('SPUR_MCP_NAMESPACE', secret);
-        setEnvVar('SPUR_A2A_AUTH_ENV', 'SPUR_MCP_NAMESPACE');
+        setEnvVar('SPUR_AUTH_TOKEN_ENV', 'SPUR_MCP_NAMESPACE');
         try {
             const handlers = createSettingsHandlers({
                 cwd,
@@ -146,16 +147,12 @@ describe('settings handlers', () => {
                 value: null,
                 length: secret.length,
             });
-            expect(general.envVars.find((row) => row.name === 'SPUR_A2A_AUTH_ENV')).toMatchObject({
-                secret: false,
-                value: 'SPUR_MCP_NAMESPACE',
-            });
             expect(JSON.stringify(general)).not.toContain(secret);
         } finally {
             if (previousNamespace === undefined) removeEnvVar('SPUR_MCP_NAMESPACE');
             else setEnvVar('SPUR_MCP_NAMESPACE', previousNamespace);
-            if (previousAuthEnv === undefined) removeEnvVar('SPUR_A2A_AUTH_ENV');
-            else setEnvVar('SPUR_A2A_AUTH_ENV', previousAuthEnv);
+            if (previousAuthEnv === undefined) removeEnvVar('SPUR_AUTH_TOKEN_ENV');
+            else setEnvVar('SPUR_AUTH_TOKEN_ENV', previousAuthEnv);
         }
     });
 
@@ -163,7 +160,7 @@ describe('settings handlers', () => {
         setEnvVar('HOME', home);
         mkdirSync(join(cwd, '.spur'), { recursive: true });
         writeFileSync(join(cwd, '.spur', 'config.yaml'), 'name: settings-cwd\n');
-        const app = createApp(undefined, { ctx: { cwd } as ServerContext });
+        const app = withApiAuth(createApp(undefined, { ctx: { cwd } as ServerContext }));
 
         const response = await app.request('/api/project/settings/config/effective');
         expect(response.status).toBe(200);

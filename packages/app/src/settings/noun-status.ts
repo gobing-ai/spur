@@ -23,6 +23,7 @@ import type { AgentProcessStatus } from '../services/agent-process-status';
 import { FeatureService } from '../services/feature-service';
 import { FleetService } from '../services/fleet-service';
 import type { GatewayStatusResult } from '../services/gateway-daemon';
+import { loopbackFetch } from '../services/loopback-client';
 import { PlanningWriteService } from '../services/planning-write-service';
 import { normalizeProjectPath, ProjectRegistry } from '../services/project-registry';
 import { RuleService } from '../services/rule-service';
@@ -48,17 +49,24 @@ const platformFetch: typeof fetch = fetch;
 const LOOPBACK_PROBE_HOSTS = ['127.0.0.1', '::1'] as const;
 
 /** Probe a local Spur `/api/health` endpoint over explicit loopback literals; any 2xx wins. */
-async function probeLocalHealth(port: number, host?: string | null): Promise<Response | null> {
+async function probeLocalHealth(
+    port: number,
+    host?: string | null,
+    env?: Record<string, string | undefined>,
+): Promise<Response | null> {
     const requested = host?.trim();
     const candidates =
         requested === undefined || requested === '' || requested === 'localhost' ? LOOPBACK_PROBE_HOSTS : [requested];
+    const fetchImpl = loopbackFetch(platformFetch, { ...(env !== undefined ? { env } : {}) });
     const responses = await Promise.all(
         candidates.map(async (candidate) => {
             const authority = candidate.includes(':') ? `[${candidate}]` : candidate;
             try {
-                return await platformFetch(`http://${authority}:${port}/api/health`, {
+                return await fetchImpl(`http://${authority}:${port}/api/health`, {
                     redirect: 'error',
-                    signal: AbortSignal.timeout(1_500),
+                    // Stays inside the shared 5 s noun deadline while a loaded loopback endpoint
+                    // still answers; 1.5 s timed out a healthy local listener under gate contention.
+                    signal: AbortSignal.timeout(4_000),
                 });
             } catch {
                 return null;
@@ -901,10 +909,13 @@ async function collectProjectsDraft(ctx: NounStatusContext): Promise<NounDraft> 
         if (servingSelf && normalizeProjectPath(entry.path) === normalizeProjectPath(ctx.cwd)) return 'running';
         const port = entry.port ?? 0;
         if (port <= 0) return 'stopped';
-        const response = await probeLocalHealth(port, entry.host);
+        const response = await probeLocalHealth(port, entry.host, ctx.env);
         return response?.ok === true ? 'running' : 'unreachable';
     };
-    const localStates = await Promise.all(localEntries.map(async (entry) => [entry, await probeLocal(entry)] as const));
+    const [localStates, gateway] = await Promise.all([
+        Promise.all(localEntries.map(async (entry) => [entry, await probeLocal(entry)] as const)),
+        gatewayVerdict(ctx),
+    ]);
     const selected = snapshot.projects.find(
         (project) => normalizeProjectPath(project.path) === normalizeProjectPath(ctx.cwd),
     );
@@ -921,7 +932,6 @@ async function collectProjectsDraft(ctx: NounStatusContext): Promise<NounDraft> 
             : 'unknown';
         selectedOut = { name: selected.name, prefix: selected.prefix ?? null, port: port > 0 ? port : null, state };
     }
-    const gateway = await gatewayVerdict(ctx);
     const partial = remoteEntries.length > 0 || localStates.some(([, state]) => state === 'unreachable');
     const running = partial ? null : localStates.filter(([, state]) => state === 'running').length;
     const details: NounStatusDetails = {
@@ -955,7 +965,7 @@ async function gatewayVerdict(
     ctx: NounStatusContext,
 ): Promise<'ready' | 'degraded' | 'not-applicable' | 'unavailable'> {
     const port = (ctx.config as { server?: { gateway?: { port?: number } } } | null)?.server?.gateway?.port ?? 3000;
-    const response = await probeLocalHealth(port, 'localhost');
+    const response = await probeLocalHealth(port, 'localhost', ctx.env);
     if (response === null) return 'not-applicable';
     if (!response.ok) return 'degraded';
     const body = (await response.json().catch(() => null)) as { gateway?: unknown } | null;

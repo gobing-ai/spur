@@ -29,6 +29,11 @@
                         "minLength": 1,
                         "description": "Human-readable summary shown in tools/list."
                     },
+                    "effect": {
+                        "type": "string",
+                        "enum": ["read", "write"],
+                        "description": "Explicit authorization effect for scoped callers. read requires readOnlyHint true and destructiveHint false; write requires readOnlyHint false. Omitted means legacy and never delegated."
+                    },
                     "annotations": {
                         "type": "object",
                         "required": ["readOnlyHint", "destructiveHint", "idempotentHint"],
@@ -104,7 +109,40 @@
                         "default": 30000,
                         "description": "Execution timeout in milliseconds."
                     }
-                }
+                },
+                "allOf": [
+                    {
+                        "if": {
+                            "properties": { "effect": { "const": "read" } },
+                            "required": ["effect"]
+                        },
+                        "then": {
+                            "properties": {
+                                "annotations": {
+                                    "properties": {
+                                        "readOnlyHint": { "const": true },
+                                        "destructiveHint": { "const": false }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    {
+                        "if": {
+                            "properties": { "effect": { "const": "write" } },
+                            "required": ["effect"]
+                        },
+                        "then": {
+                            "properties": {
+                                "annotations": {
+                                    "properties": {
+                                        "readOnlyHint": { "const": false }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                ]
             }
         }
     }

@@ -7,6 +7,7 @@ import { type NounStatus, nounStatusSchema, PUBLIC_STATUS_NOUNS, type StatusResp
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { createApp } from '../../../src/bootstrap';
 import { createServerContext } from '../../../src/context';
+import { withApiAuth } from '../../helpers/api-auth';
 import { mockRuntime } from '../../middleware/helpers';
 
 const REPO_ROOT = resolve(import.meta.dir, '../../../../..');
@@ -62,7 +63,7 @@ describe('CLI ↔ Board Settings status parity (feature A861 AC2)', () => {
         await db.run(
             "INSERT INTO history_import_checkpoint (source, source_file, updated_at) VALUES ('pi', 'one.jsonl', '2026-12-18T00:00:00.000Z')",
         );
-        const app = createApp(appRt, { fs: createNodeFileSystem(cwd), ctx });
+        const app = withApiAuth(createApp(appRt, { fs: createNodeFileSystem(cwd), ctx }));
         const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
         try {
             const port = server.port ?? 0;
@@ -153,7 +154,7 @@ describe('CLI ↔ Board Settings status parity (feature A861 AC2)', () => {
             spurConfig: null,
         });
         const db = await ctx.getDb();
-        const app = createApp(appRt, { fs: createNodeFileSystem(cwd), ctx });
+        const app = withApiAuth(createApp(appRt, { fs: createNodeFileSystem(cwd), ctx }));
         const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
         try {
             const port = server.port ?? 0;

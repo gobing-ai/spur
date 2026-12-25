@@ -3,7 +3,7 @@ kind: design
 title: "Configuration and asset contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-12-19
+updated_at: 2026-12-24
 related: ["0857", "0858", "0861", "0890"]
 tags: [contract, config]
 ---
@@ -130,21 +130,29 @@ Env-derived config (`ln(env)`), consumed by both the CLI context and the server 
 | `database.url`       | `DATABASE_URL`            | `.spur/spur.db`                                                                                                      |
 | `server.port`        | `PORT`                    | `3000`                                                                                                               |
 | `server.host`        | `HOST`                    | `localhost`                                                                                                          |
-| `server.allowUnauthenticatedApi` | — | `false` (`/api/*` has no authentication; a non-loopback `server.host` is refused unless this is `true`) |
+| `server.auth.tokenEnv` | `SPUR_AUTH_TOKEN_ENV` | — (NAME of the variable holding the unified operator token accepted on MCP, A2A, `/api/*` and the gateway; never the token value; required when `server.mcp.enabled` or `server.a2a.enabled` is true) |
+| `server.auth.localApi` | `SPUR_AUTH_LOCAL_API` | `require` (policy for uncredentialed strictly-local `/api/*` calls: `require` refuses; explicit `warn` succeeds and records one deprecation event per client+route+process) |
 | `server.openBrowser` | —                         | `true` (spur self serve only)                                                                                             |
 | `server.webDistPath` | —                         | `null` (auto-resolve: cwd `dist/web`, package `web/` next to `spur.js`, binary-adjacent `web/`, monorepo `dist/web`) |
-| `server.a2a.enabled` | `SPUR_A2A_ENABLED`        | `false` (A2A listener in `spur self serve`; off mounts no route)                                                          |
-| `server.a2a.authEnv` | `SPUR_A2A_AUTH_ENV`       | — (NAME of the variable holding the A2A bearer token; required when `enabled` is true unless `allowUnauthenticated` is true, never stored) |
+| `server.a2a.enabled` | `SPUR_A2A_ENABLED`        | `false` (A2A listener in `spur self serve`; off mounts no route; authenticated by `server.auth.tokenEnv`)                |
 | `server.mcp.enabled`   | `SPUR_MCP_ENABLED`        | `false` (embedded MCP server in `spur self serve` **and** the gateway root `/mcp` — one switch and one token for both, K44 1450; off mounts no route)                                                   |
-| `server.mcp.authEnv`   | `SPUR_MCP_AUTH_ENV`       | — (NAME of the variable holding the MCP bearer token; required when `enabled` is true unless `allowUnauthenticated` is true, never stored) |
 | `server.mcp.namespace` | `SPUR_MCP_NAMESPACE`      | — (optional project MCP namespace matching `/^[a-z][a-z0-9]{1,15}$/`; invalid value fails config load)               |
 | `server.gateway.port`  | `SPUR_GATEWAY_PORT`       | `3000` (shared by the gateway and its stdio bridge)                                                                      |
+| `server.gateway.peerPort` | —                     | gateway port (TLS peer-listener port for machine pairing; set a distinct port when the plain gateway binds externally)  |
 | `server.gateway.allowedHosts` | `SPUR_GATEWAY_ALLOWED_HOSTS` | `[]` (additional allowed `Host` header entries for the project gateway)                                             |
 | `telemetry.enabled`  | `SPUR_TELEMETRY_ENABLED`  | `false`                                                                                                              |
 | `telemetry.endpoint` | `SPUR_TELEMETRY_ENDPOINT` | —                                                                                                                    |
 | `logging.level`      | `SPUR_LOG_LEVEL`          | `info` (debug\|info\|warn\|error)                                                                                    |
 
 Boolean env vars are parsed strictly (`true/1/yes/on` vs `false/0/no/off`); other values throw.
+
+**G94 retired keys (rejected at load).** `server.mcp.authEnv`, `server.a2a.authEnv`,
+`server.mcp.allowUnauthenticated`, `server.a2a.allowUnauthenticated` and
+`server.allowUnauthenticatedApi` are no longer schema keys: the raw-layer loader guard rejects any of
+them (including `false`/`null`) with every offending path, file and replacement, before merge or
+schema validation. The environment selectors `SPUR_MCP_AUTH_ENV` and `SPUR_A2A_AUTH_ENV` are rejected
+when present (even empty) in the loader and in `buildConfigFromEnv`. Migrate to
+`server.auth.tokenEnv` and `server.auth.localApi`; `agent.fleet[].authEnv` remains valid.
 
 `SPUR_ENV_REGISTRY: readonly { key, name, category, purpose, default?, secret, configKey? }[]`
 (`packages/config/src/env-registry.ts`) is the single catalog of environment variables product code

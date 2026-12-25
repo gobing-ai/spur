@@ -21,6 +21,8 @@ import { type BoardServer, serveBoard } from './test-helpers/board-server';
 import { availableBrowserBinary, type BrowserSession, launchBrowser } from './test-helpers/cdp';
 
 const PREFIX = '/proj';
+const OPERATOR_TOKEN = 'board-base-path-operator-token';
+const OPERATOR_TOKEN_ENV = 'SPUR_BOARD_BASE_PATH_OPERATOR';
 const browserReady = availableBrowserBinary() !== undefined;
 
 let build: string;
@@ -71,6 +73,10 @@ beforeAll(async () => {
             upstreamPaths.push(new URL(String(input)).pathname);
             return fetch(input, init);
         }) as typeof fetch,
+        // G93 1706: the Board requires a signed-in session; this fixture has no project API, so
+        // exchange the operator credential at the gateway's own sign-in route.
+        env: { SPUR_AUTH_TOKEN_ENV: OPERATOR_TOKEN_ENV, [OPERATOR_TOKEN_ENV]: OPERATOR_TOKEN },
+        tokenEnv: OPERATOR_TOKEN_ENV,
     };
     const handler = createGatewayHandler(deps);
     gateway = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 0, fetch: handler });
@@ -95,6 +101,17 @@ describe('Board base path (heavy)', () => {
     test.skipIf(!browserReady)(
         'serves the Board under the gateway prefix with every request inside it',
         async () => {
+            await browser.navigate(`http://127.0.0.1:${gatewayPort}/`, page);
+            const signInStatus = await dom<number>(`(async () => {
+                const response = await fetch('/api/session', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    credentials: 'same-origin',
+                    body: JSON.stringify({ token: ${JSON.stringify(OPERATOR_TOKEN)} }),
+                });
+                return response.status;
+            })()`);
+            expect(signInStatus).toBe(204);
             await browser.navigate(`http://127.0.0.1:${gatewayPort}${PREFIX}/board`, page);
             await waitFor(
                 'Boolean(document.querySelector("[data-testid=sidebar-collapse], [data-testid=sidebar-expand]"))',

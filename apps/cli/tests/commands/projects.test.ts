@@ -224,6 +224,97 @@ describe('spur projects CLI command', () => {
         expect(entry?.fleetError).toContain('agent.fleet.members[0]');
     });
 
+    it('should name a disabled fleet declaration under list --fleet (0858 R5)', async () => {
+        const { mkdirSync, writeFileSync } = await import('node:fs');
+        await main(['projects', 'add', projectPath, '--name', 'disabledfleet'], {
+            cwd: tempDir,
+            output: createMockOutput().output,
+        });
+        mkdirSync(join(projectPath, '.spur'), { recursive: true });
+        writeFileSync(
+            join(projectPath, '.spur', 'config.yaml'),
+            stringify({
+                agent: {
+                    fleet: {
+                        enabled: false,
+                        members: [{ id: 'lead', executor: 'build' }],
+                    },
+                },
+            }),
+        );
+
+        const mockList = createMockOutput();
+        const listExit = await main(['projects', 'list', '--fleet'], { cwd: tempDir, output: mockList.output });
+        expect(listExit).toBe(0);
+        expect(mockList.getText()).toContain('fleet: disabled (agent.fleet.enabled: false)');
+    });
+
+    it('should print orphan, orphanError and resetPort detail lines from clean in text mode', async () => {
+        const registry = new ProjectRegistry(projectsFile);
+        await registry.upsert({ name: 'Root', path: process.cwd(), port: 0 });
+        const origRefresh = ProjectRegistry.prototype.refreshProjects;
+        const orphaned = {
+            kind: 'member' as const,
+            id: 'orph-1',
+            pid: 1234,
+            startedAt: '2026-01-01T00:00:00.000Z',
+            ownerPid: 999999,
+            ownerStartedAt: 'dead-owner',
+            startedBy: 'supervisor' as const,
+        };
+        ProjectRegistry.prototype.refreshProjects = (async () => ({
+            removed: [],
+            terminated: [],
+            purgedProjects: [],
+            terminatedProcesses: [],
+            resetPorts: [
+                { name: 'ResetMe', path: process.cwd(), host: 'localhost', port: 3001 },
+                { name: 'RemoteReset', path: '/srv/remote-reset', host: 'remote.example', port: 3002 },
+            ],
+            orphaned: [orphaned],
+            orphanErrors: [{ kind: 'member', id: 'orph-2', pid: 1235, error: 'EPERM' }],
+        })) as unknown as typeof origRefresh;
+        try {
+            const mock = createMockOutput();
+            const exit = await main(['projects', 'clean', '--no-terminate-processes'], {
+                cwd: tempDir,
+                output: mock.output,
+            });
+            expect(exit).toBe(0);
+            const output = mock.getText();
+            expect(output).toContain('Found 1 orphaned supervised process(es):');
+            expect(output).toContain('- member orph-1 (PID 1234)');
+            expect(output).toContain('Failed to signal 1 orphaned process(es):');
+            expect(output).toContain('- member orph-2 (PID 1235): EPERM');
+            expect(output).toContain('Reset 2 closed port(s):');
+            expect(output).toContain('- ResetMe (3001 -> 0)');
+            expect(output).toContain('- RemoteReset (remote.example:3002 -> 0)');
+        } finally {
+            ProjectRegistry.prototype.refreshProjects = origRefresh;
+        }
+    });
+
+    it('should report a clean failure in text and JSON', async () => {
+        const origPeek = ProjectRegistry.prototype.peek;
+        ProjectRegistry.prototype.peek = (() => {
+            throw new Error('registry unreadable');
+        }) as unknown as typeof origPeek;
+        try {
+            const mockText = createMockOutput();
+            const textExit = await main(['projects', 'clean'], { cwd: tempDir, output: mockText.output });
+            expect(textExit).toBe(1);
+            expect(mockText.getText()).toContain('Error: registry unreadable');
+
+            const mockJson = createMockOutput();
+            const jsonExit = await main(['projects', 'clean', '--json'], { cwd: tempDir, output: mockJson.output });
+            expect(jsonExit).toBe(1);
+            const parsed = JSON.parse(mockJson.getText()) as { ok: boolean; error: string };
+            expect(parsed).toMatchObject({ ok: false, error: 'registry unreadable' });
+        } finally {
+            ProjectRegistry.prototype.peek = origPeek;
+        }
+    });
+
     it('should handle text formatting for add, list, and remove commands', async () => {
         // List empty
         const mockEmpty = createMockOutput();

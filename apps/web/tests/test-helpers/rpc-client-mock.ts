@@ -16,9 +16,13 @@
  */
 // Import the dependency-free seam directly: isolated subprocess callers may mock rpc-client.
 import {
+    AUTH_CHECK_EVENT,
+    AUTH_REQUIRED_EVENT,
     apiFetchWithTimeout,
     DEFAULT_FETCH_TIMEOUT_MS,
     fetchWithTimeout,
+    notifyAuthRequired,
+    requestAuthCheck,
     resetFetchForTesting,
     setFetchForTesting,
 } from '../../src/lib/rpc-fetch';
@@ -100,8 +104,12 @@ export function buildFullRpcMock(overrides?: { api?: unknown }): Record<string, 
         // mocking `rpc-client` (which re-exports `resolveApiUrl` from `base-path`).
         resolveApiUrl: (explicitUrl?: string) => explicitUrl || 'http://localhost:3000/api',
         DEFAULT_FETCH_TIMEOUT_MS,
+        AUTH_CHECK_EVENT,
+        AUTH_REQUIRED_EVENT,
         fetchWithTimeout,
         apiFetchWithTimeout,
+        notifyAuthRequired,
+        requestAuthCheck,
         setFetchForTesting,
         resetFetchForTesting,
         logTransportError,

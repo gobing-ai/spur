@@ -3,6 +3,7 @@ import { TaskRunLinkDao } from '@gobing-ai/spur-domain';
 import { readinessFixture } from '../../../../../packages/app/tests/services/planning-readiness.fixture';
 import { createApp } from '../../../src/bootstrap';
 import { createServerContext } from '../../../src/context';
+import { withApiAuth } from '../../helpers/api-auth';
 import { mockRuntime } from '../../middleware/helpers';
 
 test('GET readiness uses real context/check/run wiring and never dispatches a model or job', async () => {
@@ -50,7 +51,7 @@ test('GET readiness uses real context/check/run wiring and never dispatches a mo
                 created_at: '2026-11-05T00:00:00Z',
             });
         }
-        const app = createApp(undefined, { ctx, fs: f.fs });
+        const app = withApiAuth(createApp(undefined, { ctx, fs: f.fs }));
         const response = await app.request('/api/tasks/readiness');
         expect(response.status).toBe(200);
         const body = await response.json();

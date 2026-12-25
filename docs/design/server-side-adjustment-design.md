@@ -2,7 +2,7 @@
 kind: design
 title: "Server-Side Adjustment — Design"
 created_at: 2026-06-14
-updated_at: 2026-10-13
+updated_at: 2026-12-24
 related: ["0073", "0074", "0134", "0294", "1051", "1054"]
 tags: [system, server, web]
 doc: server-side-adjustment-design
@@ -1420,7 +1420,7 @@ command handler — see the precedence chain below.
 # These map to configSchema.server; PORT / HOST env override; CLI flags override both.
 server:
   port: 3000          # ${PORT} env overrides
-  host: localhost     # ${HOST} env; 0.0.0.0 for LAN access also needs allowUnauthenticatedApi: true
+  host: localhost     # ${HOST} env; an external bind (0.0.0.0) needs server.auth.tokenEnv for an enabled MCP/A2A surface, and uncredentialed external calls are always refused (G93/G94)
   openBrowser: true   # open board on start (spur self serve only)
   webDistPath: null   # null = bundled web build; path = custom build location
 ```

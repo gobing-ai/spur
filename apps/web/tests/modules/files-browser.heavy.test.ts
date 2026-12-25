@@ -2,8 +2,13 @@ import { expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { getEnvVars } from '@gobing-ai/spur-config';
 import { buildBoardToTemp, removeBoardBuild, WEB_ROOT } from '../test-helpers/board-build';
+import { signInBoard } from '../test-helpers/board-signin';
 import { availableBrowserBinary, launchBrowser } from '../test-helpers/cdp';
+
+const OPERATOR_TOKEN = 'files-browser-operator-token';
+const OPERATOR_TOKEN_ENV = 'SPUR_FILES_BROWSER_OPERATOR';
 
 test.skipIf(availableBrowserBinary() === undefined)(
     'Files opens from the Board and previews highlighted source from the serving project',
@@ -33,7 +38,18 @@ test.skipIf(availableBrowserBinary() === undefined)(
                     root,
                     build,
                 ],
-                { cwd: join(WEB_ROOT, '../server'), stdout: 'pipe', stderr: 'inherit' },
+                {
+                    cwd: join(WEB_ROOT, '../server'),
+                    stdout: 'pipe',
+                    stderr: 'inherit',
+                    // G94: protected local API calls need the unified operator credential; the
+                    // browser exchanges it for the Board session cookie below.
+                    env: {
+                        ...getEnvVars(),
+                        SPUR_AUTH_TOKEN_ENV: OPERATOR_TOKEN_ENV,
+                        [OPERATOR_TOKEN_ENV]: OPERATOR_TOKEN,
+                    },
+                },
             );
             await using _serverScope = {
                 async [Symbol.asyncDispose]() {
@@ -67,6 +83,7 @@ test.skipIf(availableBrowserBinary() === undefined)(
                     });
 
                 await browser.navigate(new URL('/board/tasks', origin.trim()).href, page);
+                await signInBoard(browser, page, OPERATOR_TOKEN);
                 await wait('aside a[href$="/board/files"]');
                 await click('aside a[href$="/board/files"]');
                 await wait('[aria-label="Project files"] h2');

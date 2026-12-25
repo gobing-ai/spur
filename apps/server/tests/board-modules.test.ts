@@ -9,6 +9,7 @@ import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { createApp } from '../src/bootstrap';
 import type { ServerContext } from '../src/context';
 import { boardModuleProbe, readBoardHostRuntime } from '../src/serve';
+import { withApiAuth } from './helpers/api-auth';
 
 // Task 0989 R3/R4/R5/R6 — the serve-path halves of the catalog deliverable:
 // already-validated declarations become one frozen per-server snapshot, that snapshot answers
@@ -84,13 +85,15 @@ function appWith(
     prepared: Awaited<ReturnType<typeof prepare>>,
     fs: FileSystem = createNodeFileSystem(prepared.roots[0]?.root ?? process.cwd()),
 ) {
-    return createApp(undefined, {
-        ctx: {
-            webDistPath: fixtureDist,
-            boardModules: prepared,
-            fs,
-        } as unknown as ServerContext,
-    });
+    return withApiAuth(
+        createApp(undefined, {
+            ctx: {
+                webDistPath: fixtureDist,
+                boardModules: prepared,
+                fs,
+            } as unknown as ServerContext,
+        }),
+    );
 }
 
 describe('project module catalog (R4)', () => {
@@ -186,7 +189,9 @@ describe('project module catalog (R4)', () => {
     });
 
     test('standalone serving answers a valid empty catalog (R6)', async () => {
-        const app = createApp(undefined, { ctx: { webDistPath: fixtureDist } as unknown as ServerContext });
+        const app = withApiAuth(
+            createApp(undefined, { ctx: { webDistPath: fixtureDist } as unknown as ServerContext }),
+        );
         const body = (await (await app.request('/api/board/modules')).json()) as Record<string, unknown>;
         expect(body).toEqual({ catalogVersion: 1, host: null, modules: [] });
     });

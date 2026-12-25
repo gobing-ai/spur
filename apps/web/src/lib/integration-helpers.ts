@@ -1,19 +1,16 @@
 import type { IntegrationsOutboundMember, IntegrationsStatus } from '@gobing-ai/spur-contracts';
 import { withBase } from './base-path';
 
-/** Display state for a protocol listener and its credential policy. */
+/** Display state for a protocol listener and its credential state. */
 export type SurfaceState = 'off' | 'on' | 'on · token unset';
 
 /**
- * `off` when the surface is disabled; `on · token unset` when it is enabled but neither a bearer
- * token nor the unauthenticated policy is in force (an error the operator must see); otherwise `on`.
+ * `off` when the surface is disabled; `on · token unset` when it is enabled but the operator token
+ * variable is unset (an error the operator must see); otherwise `on`.
  */
-export function surfaceState(surface: {
-    enabled: boolean;
-    auth: { tokenPresent: boolean; allowUnauthenticated?: boolean };
-}): SurfaceState {
+export function surfaceState(surface: { enabled: boolean; auth: { tokenPresent: boolean } }): SurfaceState {
     if (!surface.enabled) return 'off';
-    return surface.auth.tokenPresent || surface.auth.allowUnauthenticated === true ? 'on' : 'on · token unset';
+    return surface.auth.tokenPresent ? 'on' : 'on · token unset';
 }
 
 /** A URL quoted only when it carries shell-significant characters. */

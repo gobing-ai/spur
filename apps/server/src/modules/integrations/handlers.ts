@@ -4,6 +4,7 @@ import {
     type IntegrationsGatewayProbe,
     type IntegrationsRequestContext,
     IntegrationsService,
+    loopbackFetch,
     normalizeProjectPath,
     ProjectRegistry,
     probeAgentMcpReadiness,
@@ -33,35 +34,25 @@ const os = implement(contract);
  * - the bearer token VALUE never enters the service — only `tokenPresent`.
  */
 
-/** The MCP listener switch, token variable name and configured namespace (`server.mcp.*`). */
-function mcpSettings(ctx: ServerContext): { enabled: boolean; authEnv: string | null; allowUnauthenticated: boolean } {
-    const mcp = typeof ctx.bootConfig === 'function' ? ctx.bootConfig()?.mcp : undefined;
+/** The MCP listener switch, unified token variable name and configured namespace (`server.mcp.*`). */
+function mcpSettings(ctx: ServerContext): { enabled: boolean; tokenEnv: string | null } {
+    const boot = typeof ctx.bootConfig === 'function' ? ctx.bootConfig() : undefined;
     return {
-        enabled: mcp?.enabled === true,
-        authEnv: mcp?.authEnv ?? null,
-        allowUnauthenticated: mcp?.allowUnauthenticated === true,
+        enabled: boot?.mcp?.enabled === true,
+        tokenEnv: boot?.auth?.tokenEnv ?? null,
     };
 }
 
-/** The A2A listener switch and token variable name (`server.a2a.*`). */
-function a2aSettings(ctx: ServerContext): { enabled: boolean; authEnv: string | null; allowUnauthenticated: boolean } {
+/** The A2A listener switch (`server.a2a.enabled`). */
+function a2aSettings(ctx: ServerContext): { enabled: boolean } {
     const a2a = typeof ctx.bootConfig === 'function' ? ctx.bootConfig()?.a2a : undefined;
-    return {
-        enabled: a2a?.enabled === true,
-        authEnv: a2a?.authEnv ?? null,
-        allowUnauthenticated: a2a?.allowUnauthenticated === true,
-    };
+    return { enabled: a2a?.enabled === true };
 }
 
-/** True when the configured env variable resolves to a non-empty value (or unauthenticated access is explicitly allowed); the value is discarded. */
-function tokenPresent(
-    env: Record<string, string | undefined>,
-    authEnv: string | null,
-    allowUnauthenticated = false,
-): boolean {
-    if (allowUnauthenticated) return true;
-    if (authEnv === null) return false;
-    const value = env[authEnv];
+/** True when the configured operator token variable resolves to a non-empty value; the value is discarded. */
+function tokenPresent(env: Record<string, string | undefined>, tokenEnv: string | null): boolean {
+    if (tokenEnv === null) return false;
+    const value = env[tokenEnv];
     return value !== undefined && value !== '';
 }
 
@@ -118,11 +109,15 @@ function loopbackPort(forwardedHost?: string | null): number | undefined {
 }
 
 /** Gateway counters from the gateway's own `/api/health` over loopback; a failure is reported, not thrown. */
-async function probeGateway(port: number, since?: string): Promise<IntegrationsGatewayProbe> {
+async function probeGateway(
+    port: number,
+    since: string | undefined,
+    env: Record<string, string | undefined>,
+): Promise<IntegrationsGatewayProbe> {
     try {
         const url = new URL(`http://localhost:${port}/api/health`);
         if (since !== undefined) url.searchParams.set('mcpSince', since);
-        const res = await (probeFetch ?? platformFetch)(url.href, {
+        const res = await loopbackFetch(probeFetch ?? platformFetch, { env })(url.href, {
             signal: AbortSignal.timeout(2_000),
         });
         if (!res.ok) return { counters: null, diagnostic: `/api/health answered ${res.status}` };
@@ -189,11 +184,9 @@ export function createIntegrationsHandlers(ctx: ServerContext) {
                     const catalog = await readMcpCatalog(ctx);
                     return {
                         enabled: settings.enabled,
-                        authEnv: settings.authEnv,
-                        // 1449 R3: the WIRE reports the token's real presence and the unauthenticated
-                        // policy separately, so the Board can tell "token set" from "no token needed".
-                        tokenPresent: tokenPresent(bearerEnv(ctx), settings.authEnv),
-                        allowUnauthenticated: settings.allowUnauthenticated,
+                        authEnv: settings.tokenEnv,
+                        // 1449 R3: the WIRE reports the token's real presence.
+                        tokenPresent: tokenPresent(bearerEnv(ctx), settings.tokenEnv),
                         protocolVersion: MIN_MCP_PROTOCOL_VERSION,
                         tools: catalog.tools,
                         resources: catalog.resources,
@@ -208,16 +201,20 @@ export function createIntegrationsHandlers(ctx: ServerContext) {
                 },
                 a2a: async () => {
                     const settings = a2aSettings(ctx);
+                    const tokenEnv = ctx.bootConfig?.()?.auth?.tokenEnv ?? null;
                     return {
                         enabled: settings.enabled,
-                        authEnv: settings.authEnv,
-                        tokenPresent: tokenPresent(bearerEnv(ctx), settings.authEnv),
-                        allowUnauthenticated: settings.allowUnauthenticated,
+                        authEnv: tokenEnv,
+                        tokenPresent: tokenPresent(bearerEnv(ctx), tokenEnv),
                         outboundAuth: await outboundAuthOf(ctx, fleet),
                     };
                 },
                 gateway: async (since, forwardedHost) =>
-                    probeGateway(gatewayPort(bearerEnv(ctx), ctx.bootConfig?.()?.gateway, forwardedHost), since),
+                    probeGateway(
+                        gatewayPort(bearerEnv(ctx), ctx.bootConfig?.()?.gateway, forwardedHost),
+                        since,
+                        bearerEnv(ctx),
+                    ),
                 // 1449 R1: a config load that failed at startup is visible on the Board, not just in a log.
                 diagnostic: () => ctx.bootConfig?.()?.configDiagnostic,
             },
@@ -319,6 +316,7 @@ export function createIntegrationsHandlers(ctx: ServerContext) {
                 gatewayPort: gatewayPort(env, boot?.gateway, reqCtx.forwardedHost),
                 listProjects: async () => registry.peek().projects,
                 fetchImpl: probeFetch ?? platformFetch,
+                env,
             });
         }),
     };

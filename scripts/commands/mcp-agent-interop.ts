@@ -179,7 +179,7 @@ export const AGENTS: AgentSpec[] = [
                 server:
                     transport === 'http'
                         ? `{url=${JSON.stringify(target.url)},bearer_token_env_var=${JSON.stringify(TOKEN_ENV)}}`
-                        : `{command=${JSON.stringify(target.stdio[0])},args=${JSON.stringify(target.stdio.slice(1))},env={SPUR_MCP_AUTH_ENV=${JSON.stringify(TOKEN_ENV)},SPUR_MCP_TOKEN=${JSON.stringify(TOKEN)}}}`,
+                        : `{command=${JSON.stringify(target.stdio[0])},args=${JSON.stringify(target.stdio.slice(1))},env={SPUR_AUTH_TOKEN_ENV=${JSON.stringify(TOKEN_ENV)},${JSON.stringify(TOKEN_ENV)}=${JSON.stringify(TOKEN)}}}`,
             },
             method: 'per-invocation TOML override; native app-server ephemeral thread catalog and tool-call APIs',
             source: 'codex-cli 0.171.0: mcp get --json, app-server generate-ts (mcpServerStatus/list, mcpServer/tool/call)',
@@ -546,7 +546,7 @@ async function runCase(
         ...getEnvVars(),
         // The `spur mcp` bridge resolves the bearer through the same variable names serve uses.
         SPUR_MCP_ENABLED: '1',
-        SPUR_MCP_AUTH_ENV: TOKEN_ENV,
+        SPUR_AUTH_TOKEN_ENV: TOKEN_ENV,
         [TOKEN_ENV]: TOKEN,
         ...(config.env ?? {}),
     } as Record<string, string>;
@@ -663,7 +663,7 @@ export async function runMcpAgentInterop(args: string[] = []): Promise<number> {
             SPUR_PROJECTS_FILE: join(dir, 'projects.json'),
             SPUR_SLASH_COMMANDS_FILE: join(dir, 'slash_commands.json'),
             SPUR_MCP_ENABLED: '1',
-            SPUR_MCP_AUTH_ENV: TOKEN_ENV,
+            SPUR_AUTH_TOKEN_ENV: TOKEN_ENV,
             [TOKEN_ENV]: TOKEN,
         },
     });

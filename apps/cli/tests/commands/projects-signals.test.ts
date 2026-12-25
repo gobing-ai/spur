@@ -66,4 +66,20 @@ describe('spur projects signals (1497 R6)', () => {
         writeFileSync(projectsFile, JSON.stringify({ schema_version: 1, projects: [] }), 'utf8');
         expect(await runSignals(['--window-days', '0', '--json'])).toBe(1);
     });
+
+    it('exits nonzero when --min-projects is invalid', async () => {
+        writeFileSync(projectsFile, JSON.stringify({ schema_version: 1, projects: [] }), 'utf8');
+        expect(await runSignals(['--min-projects', '0', '--json'])).toBe(1);
+        expect(out.join('')).toContain('Invalid --min-projects');
+    });
+
+    it('prints a human summary on success and a human error on failure', async () => {
+        writeFileSync(projectsFile, JSON.stringify({ schema_version: 1, projects: [] }), 'utf8');
+        expect(await runSignals()).toBe(0);
+        expect(out.join('')).toContain('Signals: 0 (0 cross-project), projects: 0, skipped: 0');
+
+        out = [];
+        expect(await runSignals(['--window-days', '0'])).toBe(1);
+        expect(out.join('')).toContain('Invalid --window-days');
+    });
 });

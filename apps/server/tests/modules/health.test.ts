@@ -17,6 +17,7 @@ import { Hono } from 'hono';
 import { createApp } from '../../src/bootstrap';
 import type { ServerContext } from '../../src/context';
 import { healthModule } from '../../src/modules/health';
+import { withApiAuth } from '../helpers/api-auth';
 
 describe('healthModule', () => {
     test.each(['/api/projects/start', '/api/project/executors/availability'])(
@@ -819,7 +820,7 @@ describe('healthModule', () => {
     });
 
     test('/api/configs returns empty data without ServerContext', async () => {
-        const app = createApp();
+        const app = withApiAuth(createApp());
         const res = await app.request('/api/project/configs');
         const alias = await app.request('/api/configs');
         expect(alias.status).toBe(200);
@@ -841,7 +842,7 @@ describe('healthModule', () => {
         writeFileSync(join(tempDir, '.spur', 'config.yaml'), 'name: test-proj\nversion: "1.2"\nagent:\n  fleet: []\n');
 
         const { ctx, close } = await fullCtx(join(tempDir, '.spur', 'spur.db'));
-        const app = createApp(undefined, { ctx });
+        const app = withApiAuth(createApp(undefined, { ctx }));
 
         try {
             const res = await app.request('/api/project/configs');
@@ -864,7 +865,7 @@ describe('healthModule', () => {
     });
 
     test('/api/workflows returns empty data without ServerContext', async () => {
-        const app = createApp();
+        const app = withApiAuth(createApp());
         const res = await app.request('/api/project/workflows');
         const alias = await app.request('/api/workflows');
         expect(alias.status).toBe(200);
@@ -897,7 +898,7 @@ describe('healthModule', () => {
         writeFileSync(join(wfDir, 'sample-flow.yaml'), sampleYaml);
 
         const { ctx, close } = await fullCtx(join(tempDir, '.spur', 'spur.db'));
-        const app = createApp(undefined, { ctx });
+        const app = withApiAuth(createApp(undefined, { ctx }));
 
         try {
             const res = await app.request('/api/project/workflows');

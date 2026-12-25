@@ -57,6 +57,7 @@ import {
     getEnvVars,
     IN_MEMORY_DATABASE_URL,
     isBoardModuleConfigError,
+    isRetiredServerAuthConfigError,
     type SpurConfig,
     validateBoardModuleDeclarations,
 } from '@gobing-ai/spur-config';
@@ -1010,7 +1011,7 @@ export async function startServer(options: StartServerOptions, deps: StartServer
             configCwd,
             options.embeddedSchemas === undefined ? undefined : { embeddedSchemas: options.embeddedSchemas },
         ).catch((error: unknown) => {
-            if (isBoardModuleConfigError(error)) throw error;
+            if (isBoardModuleConfigError(error) || isRetiredServerAuthConfigError(error)) throw error;
             configError = error;
             configDiagnostic = error instanceof Error ? error.message : String(error);
             return null;
@@ -1021,19 +1022,15 @@ export async function startServer(options: StartServerOptions, deps: StartServer
         // MCP/A2A surface. Refused before the app composes or Bun.serve binds any listener.
         assertSafeListenerExposure({
             host: options.host,
-            allowUnauthenticatedApi: resolvedBootConfig.allowUnauthenticatedApi,
+            authTokenEnv: resolvedBootConfig.auth?.tokenEnv ?? null,
             surfaces: [
                 {
                     surface: 'mcp',
                     enabled: resolvedBootConfig.mcp?.enabled === true,
-                    authEnv: resolvedBootConfig.mcp?.authEnv,
-                    allowUnauthenticated: resolvedBootConfig.mcp?.allowUnauthenticated,
                 },
                 {
                     surface: 'a2a',
                     enabled: resolvedBootConfig.a2a?.enabled === true,
-                    authEnv: resolvedBootConfig.a2a?.authEnv,
-                    allowUnauthenticated: resolvedBootConfig.a2a?.allowUnauthenticated,
                 },
             ],
             env,
@@ -1116,6 +1113,7 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                     bootConfig,
                     ...(typeof options.spurInvocation === 'object' ? { spurInvocation: options.spurInvocation } : {}),
                     ...(spurConfig ? { spurConfig } : {}),
+                    listenerHost: options.host,
                 });
                 closeContextDb = ctx.closeDb?.bind(ctx);
                 let jobWorker: JobWorkerService<unknown> | undefined;
@@ -1239,7 +1237,11 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                     // value is reused; only a failure about the fleet declaration itself stays fatal
                     // (0858 R4), every other config error degrades to the recorded diagnostic.
                     await checkBootCancellation();
-                    if (spurConfig === null && configError !== undefined && isFleetConfigFailure(configError))
+                    if (
+                        spurConfig === null &&
+                        configError !== undefined &&
+                        (isFleetConfigFailure(configError) || isRetiredServerAuthConfigError(configError))
+                    )
                         throw configError;
                     const fleetConfig = spurConfig;
                     await checkBootCancellation();

@@ -3,6 +3,7 @@ import { healthResponseSchema } from '@gobing-ai/spur-contracts';
 import type { ApplicationRuntime } from '@gobing-ai/ts-infra/application';
 import { createApp, generateOpenApiSpec } from '../src';
 import worker from '../src/worker';
+import { withApiAuth } from './helpers/api-auth';
 
 describe('server app', () => {
     test('serves the liveness health endpoint through the Hono adapter', async () => {
@@ -27,7 +28,7 @@ describe('server app', () => {
     });
 
     test('serves OpenAPI JSON, redirects root, and emits not-found responses', async () => {
-        const app = createApp();
+        const app = withApiAuth(createApp());
         const rootResponse = await app.request('/');
         const specResponse = await app.request('/openapi.json');
         const apiMissingResponse = await app.request('/api/missing');

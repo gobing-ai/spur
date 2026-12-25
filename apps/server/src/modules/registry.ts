@@ -14,6 +14,7 @@ import { mcpModule } from './mcp';
 import { observabilityModule } from './observability';
 import { processesModule } from './processes';
 import { runsModule } from './runs';
+import { sessionModule } from './session';
 import { taskModule } from './task';
 import type { ServerModule } from './types';
 
@@ -31,6 +32,7 @@ import type { ServerModule } from './types';
 /** Every built-in module, in mount order — exported below for registry assertions. */
 const builtins: ServerModule[] = [
     healthModule,
+    sessionModule,
     boardModule,
     taskModule,
     featureModule,

@@ -6,6 +6,13 @@ import {
     resolveProjectPrefix,
     slugifyProjectName,
 } from '@gobing-ai/spur-config/loader';
+import {
+    type ImportedMemberRow,
+    importedMemberUnavailableReason,
+    importedProjectRoutePrefix,
+    readImportedProjection,
+    resolveImportedMembersAgainstLocal,
+} from './peer-imports';
 import { probeGatewayHealth } from './project-gateway';
 import { ProjectRegistry } from './project-registry';
 
@@ -14,6 +21,14 @@ const CARD_SUFFIX = '.well-known/agent-card.json';
 
 /** What a `project` + `member` declaration resolves to, or why it cannot (never a throw). */
 export type ProjectCardTarget = { url: string } | { error: string };
+
+/** The member slice a card-URL resolver reads: a declared project target or an imported peer row. */
+export interface CardRefMember {
+    instanceId: string;
+    project?: string;
+    member?: string;
+    imported?: ImportedMemberRow;
+}
 
 /** Why a project cannot be addressed through the LOCAL gateway (1468 R1/R2). */
 export type ProjectGatewayRefusal = 'no-entry' | 'remote-host' | 'ambiguous' | 'no-gateway' | 'registry-unavailable';
@@ -53,6 +68,72 @@ export async function resolveProjectCardTarget(input: ProjectCardTargetInput): P
     if ('error' in resolved) return { error: resolved.error };
     const instanceId = `${resolved.name}-${input.member}`;
     return { url: `${resolved.base}/a2a/members/${encodeURIComponent(instanceId)}/${CARD_SUFFIX}` };
+}
+
+/**
+ * Resolve an imported fleet member to its route on the LOCAL gateway (G93 1710 R2).
+ *
+ * The peer's project is reachable only under its deterministic imported prefix; the local gateway
+ * dials the peer with the pair credential, so this resolver never yields a peer address or token.
+ * A member shadowed by a local declaration, an ambiguous one, or one whose peer is unavailable is
+ * refused with a message naming the peer, before any send.
+ */
+export async function resolveImportedMemberCardTarget(input: {
+    instanceId: string;
+    gatewayPort: number;
+    env: Record<string, string | undefined>;
+    now?: number;
+    fetchImpl?: (url: string, init?: RequestInit) => Promise<Response>;
+}): Promise<ProjectCardTarget> {
+    let rows: ImportedMemberRow[];
+    try {
+        const registry = new ProjectRegistry(input.env.SPUR_PROJECTS_FILE);
+        rows = resolveImportedMembersAgainstLocal(
+            readImportedProjection(input.env, input.now === undefined ? {} : { now: input.now }).members,
+            registry.peek().projects,
+        );
+    } catch {
+        return { error: 'could not read the imported peer inventory' };
+    }
+    const matches = rows.filter((row) => row.instanceId === input.instanceId);
+    if (matches.length === 0) {
+        return {
+            error: `no imported fleet member "${input.instanceId}" is available from the paired peers — a member shadowed by a local declaration is addressed through that declaration`,
+        };
+    }
+    if (matches.length > 1) {
+        const peers = matches.map((row) => `"${row.peerName}"`).join(', ');
+        return {
+            error: `imported fleet member "${input.instanceId}" is ambiguous between peers ${peers} — re-pair one peer with a distinct --name`,
+        };
+    }
+    const row = matches[0] as ImportedMemberRow;
+    if (!row.available) return { error: importedMemberUnavailableReason(row) };
+    if (row.projectPrefix === '') {
+        return {
+            error: `imported member "${row.instanceId}" from peer "${row.peerName}" names no owning project route, so it cannot be addressed through the gateway`,
+        };
+    }
+    const probe = await probeGatewayHealth(input.gatewayPort, {
+        timeoutMs: 2_000,
+        redirect: 'error',
+        fetchImpl: input.fetchImpl ?? fetch,
+        env: input.env,
+    });
+    if (probe.kind === 'free') {
+        return {
+            error: `no gateway is listening on localhost:${input.gatewayPort} — start it with \`spur self serve --gateway\``,
+        };
+    }
+    if (probe.kind === 'foreign') {
+        return {
+            error: `localhost:${input.gatewayPort} is held by a listener that is not the gateway — stop it or change \`server.gateway.port\``,
+        };
+    }
+    const prefix = importedProjectRoutePrefix(row.peerName, row.projectPrefix);
+    return {
+        url: `http://localhost:${input.gatewayPort}${prefix}/a2a/members/${encodeURIComponent(row.instanceId)}/${CARD_SUFFIX}`,
+    };
 }
 
 /**
@@ -142,7 +223,7 @@ export function createProjectCardRefResolver(options: {
     listProjects: () => Promise<ProjectEntry[]>;
     gatewayPort: number;
     fetchImpl?: typeof fetch;
-}): (member: { instanceId: string; project?: string; member?: string }) => Promise<string> {
+}): (member: CardRefMember) => Promise<string> {
     return async (member) => {
         if (member.project === undefined || member.member === undefined) {
             throw new Error(`member "${member.instanceId}" declares no project/member pair to resolve`);
@@ -166,12 +247,25 @@ export function createProjectCardRefResolver(options: {
 export function envProjectCardRefResolver(options: {
     env: Record<string, string | undefined>;
     fetchImpl?: typeof fetch;
-}): (member: { instanceId: string; project?: string; member?: string }) => Promise<string> {
-    const registry = new ProjectRegistry(options.env.SPUR_PROJECTS_FILE);
+}): (member: CardRefMember) => Promise<string> {
+    const gatewayPort = buildConfigFromEnv(options.env).server.gateway.port;
     // Lazy so a dispatch reads the registry as it is now, not as it was at composition time.
-    return createProjectCardRefResolver({
-        listProjects: async () => registry.peek().projects,
-        gatewayPort: buildConfigFromEnv(options.env).server.gateway.port,
+    const projectResolver = createProjectCardRefResolver({
+        listProjects: async () => new ProjectRegistry(options.env.SPUR_PROJECTS_FILE).peek().projects,
+        gatewayPort,
         ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
     });
+    return async (member) => {
+        if (member.imported !== undefined) {
+            const resolved = await resolveImportedMemberCardTarget({
+                instanceId: member.instanceId,
+                gatewayPort,
+                env: options.env,
+                ...(options.fetchImpl !== undefined ? { fetchImpl: options.fetchImpl } : {}),
+            });
+            if ('error' in resolved) throw new Error(resolved.error);
+            return resolved.url;
+        }
+        return await projectResolver(member);
+    };
 }

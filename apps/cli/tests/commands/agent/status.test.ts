@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { writePeersFile } from '@gobing-ai/spur-app';
 import type { spurConfigSchema } from '@gobing-ai/spur-config';
 import { main } from '../../../src';
 import { type CliContext, createCliContext } from '../../../src/context';
@@ -91,6 +92,89 @@ describe('spur agent list --specs', () => {
             expect(reviewerRow?.path).toBeUndefined();
         } finally {
             await cleanup();
+        }
+    });
+
+    test('1710: imported peer members list with origin and availability; declared wins a conflict', async () => {
+        const home = await mkdtemp(join(tmpdir(), 'spur-status-imported-'));
+        const env = { HOME: home };
+        const { cwd, out, cleanup } = await makeCtx(env);
+        try {
+            await mkdir(join(cwd, '.spur'), { recursive: true });
+            await writeFile(
+                join(cwd, '.spur', 'config.yaml'),
+                [
+                    'agent:',
+                    '  fleet:',
+                    '    enabled: true',
+                    '    members:',
+                    '      - { id: coder, a2a: "http://declared.example" }',
+                    '',
+                ].join('\n'),
+                'utf8',
+            );
+            writePeersFile(env, {
+                schemaVersion: 1,
+                peers: [
+                    {
+                        id: 'P1',
+                        name: 'beta-peer',
+                        host: '127.0.0.1',
+                        port: 4443,
+                        certificate: 'CERT',
+                        outboundToken: 'token-P1',
+                        scopes: ['a2a:send'],
+                        inventory: {
+                            projects: [{ name: 'rs', prefix: '/rs', state: 'running' }],
+                            members: [
+                                {
+                                    id: 'rs-coder',
+                                    agent: 'claude',
+                                    capabilities: [],
+                                    state: 'declared',
+                                    project: '/rs',
+                                },
+                                // Collides with the declared `alpha-coder`: the declared member wins.
+                                {
+                                    id: 'alpha-coder',
+                                    agent: 'claude',
+                                    capabilities: [],
+                                    state: 'declared',
+                                    project: '/rs',
+                                },
+                            ],
+                        },
+                        status: 'active',
+                        pairedAt: '2026-12-24T00:00:00.000Z',
+                        sync: { consecutiveFailures: 0, available: true },
+                    },
+                ],
+                pending: [],
+            });
+
+            out.messages.length = 0;
+            const code = await main(['agent', 'status', '--json'], {
+                cwd,
+                output: out,
+                dbUrl: ':memory:',
+                env,
+            });
+            expect(code).toBe(0);
+            const payload = JSON.parse(out.messages.at(-1) ?? '{}');
+            const importedRow = payload.agents.find((row: { id: string }) => row.id === 'rs-coder');
+            expect(importedRow).toMatchObject({ source: 'imported', origin: 'beta-peer', available: true });
+            const collided = payload.agents.find((row: { id: string }) => row.id === 'alpha-coder');
+            expect(collided?.source).toBe('fleet');
+            expect(collided?.origin).toBeUndefined();
+            expect(payload.agents.filter((row: { id: string }) => row.id === 'alpha-coder')).toHaveLength(1);
+
+            out.messages.length = 0;
+            await main(['agent', 'status'], { cwd, output: out, dbUrl: ':memory:', env });
+            expect(out.messages.join('\n')).toContain('rs-coder\ta2a\t');
+            expect(out.messages.join('\n')).toContain('imported from beta-peer');
+        } finally {
+            await cleanup();
+            await rm(home, { recursive: true, force: true });
         }
     });
     test('reports no specs on an empty project', async () => {

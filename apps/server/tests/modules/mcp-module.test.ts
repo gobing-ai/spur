@@ -11,8 +11,14 @@ import { spawnSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MCP_BUILTIN_TOOL_NAMES, SYSTEM_EVENT_CATALOG } from '@gobing-ai/spur-app';
-import { getEnvVars } from '@gobing-ai/spur-config';
+import {
+    issueCaller,
+    MANIFEST_MAX_STDOUT_BYTES,
+    MCP_BUILTIN_TOOL_NAMES,
+    revokeCaller,
+    SYSTEM_EVENT_CATALOG,
+} from '@gobing-ai/spur-app';
+import { getEnvVars, setEnvVar } from '@gobing-ai/spur-config';
 import { decisionLogListResponseSchema } from '@gobing-ai/spur-contracts';
 import { applyCliMigrations, DecisionLogDao } from '@gobing-ai/spur-domain';
 import { createDbAdapter } from '@gobing-ai/ts-db';
@@ -303,7 +309,7 @@ function makeRecorder(pausedRun: { runId: string } | null = { runId: 'r-paused' 
 /** A minimal ServerContext slice: cwd/fs/env, the boot config switch, and the stub services. */
 function makeHarness(
     bootMcp: { enabled: boolean; authEnv: string | null; namespace?: string } | undefined,
-    env: Record<string, string | undefined> = { SPUR_MCP_TOKEN: TOKEN },
+    env: Record<string, string | undefined> = { SPUR_AUTH_TOKEN_ENV: 'SPUR_MCP_TOKEN', SPUR_MCP_TOKEN: TOKEN },
     pausedRun: { runId: string } | null = { runId: 'r-paused' },
     /** Extra context fields one suite needs (e.g. a `spurConfig` that pins the decision maker). */
     overrides: Record<string, unknown> = {},
@@ -320,7 +326,17 @@ function makeHarness(
         fs: createNodeFileSystem(),
         env,
         logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
-        ...(bootMcp === undefined ? {} : { bootConfig: () => ({ mcp: bootMcp }) }),
+        ...(bootMcp === undefined
+            ? {}
+            : {
+                  bootConfig: () => ({
+                      auth: { tokenEnv: bootMcp.authEnv },
+                      mcp: {
+                          enabled: bootMcp.enabled,
+                          ...(bootMcp.namespace === undefined ? {} : { namespace: bootMcp.namespace }),
+                      },
+                  }),
+              }),
         taskService: recorder.taskService,
         featureService: recorder.featureService,
         transitionFeature: recorder.transitionFeature,
@@ -527,7 +543,7 @@ describe('namespace resolution degradation (task 1392 coverage)', () => {
             },
             env: { SPUR_MCP_TOKEN: TOKEN },
             logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
-            bootConfig: () => ({ mcp: { enabled: true, authEnv: 'SPUR_MCP_TOKEN' } }),
+            bootConfig: () => ({ auth: { tokenEnv: 'SPUR_MCP_TOKEN' }, mcp: { enabled: true } }),
             taskService: makeRecorder().taskService,
             featureService: makeRecorder().featureService,
             workflowService: makeRecorder().workflowService,
@@ -1062,7 +1078,7 @@ terminalStates:
             fs: createNodeFileSystem(),
             env: { SPUR_MCP_TOKEN: TOKEN },
             logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
-            bootConfig: () => ({ mcp: { enabled: true, authEnv: 'SPUR_MCP_TOKEN', namespace: 'ops' } }),
+            bootConfig: () => ({ auth: { tokenEnv: 'SPUR_MCP_TOKEN' }, mcp: { enabled: true, namespace: 'ops' } }),
             taskService: recorder.taskService,
             featureService: recorder.featureService,
             workflowService: recorder.workflowService,
@@ -1924,7 +1940,7 @@ terminalStates:
             fs: createNodeFileSystem(),
             env: { SPUR_MCP_TOKEN: TOKEN },
             logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
-            bootConfig: () => ({ mcp: { enabled: true, authEnv: 'SPUR_MCP_TOKEN', namespace: 'ops' } }),
+            bootConfig: () => ({ auth: { tokenEnv: 'SPUR_MCP_TOKEN' }, mcp: { enabled: true, namespace: 'ops' } }),
             taskService: recorder.taskService,
             featureService: recorder.featureService,
             workflowService: recorder.workflowService,
@@ -2051,6 +2067,7 @@ describe('1447 — manifest tools, typed workflow params, and sp dogfood', () =>
 tools:
   - name: echo
     description: Echo message
+    effect: read
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
     params:
       msg: { type: string, required: true, description: Message }
@@ -2203,25 +2220,31 @@ tools:
                 },
             });
             expect(failRes.status).toBe(500);
-            const failBody = (await failRes.json()) as { error: { message: string } };
-            expect(failBody.error.message).toContain('exited 3');
-            expect(failBody.error.message).toContain('boom-stderr-tail');
+            const failText = await failRes.text();
+            expect(failText).not.toContain('boom-stderr-tail');
+            expect(failText).not.toContain('private-value');
+            const failBody = JSON.parse(failText) as { error: { message: string; errorCode?: string } };
+            expect(failBody.error.errorCode).toBe('tool_error');
+            expect(failBody.error.message).toContain('zz_fail_cmd');
             const failed = events.filter((event) => event.name === 'mcp.tool.failed');
             expect(failed).toHaveLength(1);
             expect(failed[0]?.payload).toMatchObject({
                 tool: 'zz_fail_cmd',
                 origin: 'manifest',
                 errorCode: 'tool_error',
+                error: 'Manifest tool execution failed',
             });
             expect(JSON.stringify(failed[0]?.payload)).not.toContain('private-value');
+            expect(JSON.stringify(failed[0]?.payload)).not.toContain('boom-stderr-tail');
 
             const slowRes = await post(app, {
                 token: 'super-secret-value',
                 body: { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'zz_slow_cmd', arguments: {} } },
             });
             expect(slowRes.status).toBe(500);
-            const slowBody = (await slowRes.json()) as { error: { message: string } };
-            expect(slowBody.error.message).toContain('timed out');
+            const slowBody = (await slowRes.json()) as { error: { message: string; errorCode?: string } };
+            expect(slowBody.error.errorCode).toBe('tool_error');
+            expect(slowBody.error.message).toContain('timeout');
 
             const envRes = await post(app, {
                 token: 'super-secret-value',
@@ -2315,6 +2338,486 @@ terminalStates:
             expect(((await undeclared.json()) as { error: { errorCode?: string } }).error.errorCode).toBe(
                 'invalid_arguments',
             );
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('R2/R3/R4 AC2/AC3/AC5/AC6: scoped manifest delegation, discovery filtering, half-change and credential revalidation', async () => {
+        const dir = makeProjectDir();
+        const registryPath = join(dir, 'callers.json');
+        const previousCallers = getEnvVars().SPUR_CALLERS_FILE;
+        setEnvVar('SPUR_CALLERS_FILE', registryPath);
+        try {
+            const manifestFile = join(dir, 'plugins', 'zz', 'mcp-tools.yaml');
+            const manifestWith = (readCommand: string, readEffect = 'read'): string => `schema_version: 1
+tools:
+  - name: read_tool
+    description: Delegated read
+    effect: ${readEffect}
+    annotations: { readOnlyHint: ${readEffect === 'read' ? 'true' : 'false'}, destructiveHint: false, idempotentHint: true }
+    params:
+      wbs: { type: string }
+    command: [echo, ${readCommand}]
+    args:
+      wbs: ["{value}"]
+  - name: write_tool
+    description: Delegated write
+    effect: write
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false }
+    command: [echo, write]
+  - name: legacy_tool
+    description: Legacy tool
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+    command: [echo, legacy]
+`;
+            writeFileSync(manifestFile, manifestWith('read-original'));
+
+            const spawned: Array<{
+                command: string;
+                args?: string[];
+                env?: Record<string, string>;
+                cwd?: string;
+            }> = [];
+            const { app, events } = makeHarness(
+                { enabled: true, authEnv: 'SPUR_MCP_TOKEN' },
+                { SPUR_MCP_TOKEN: TOKEN },
+                null,
+                {
+                    cwd: dir,
+                    processExecutor: () => ({
+                        run: async (opts: {
+                            command: string;
+                            args?: string[];
+                            env?: Record<string, string>;
+                            cwd?: string;
+                        }) => {
+                            spawned.push(opts);
+                            return {
+                                command: opts.command,
+                                args: opts.args ?? [],
+                                exitCode: 0,
+                                stdout: 'ok',
+                                stderr: '',
+                                durationMs: 1,
+                                outcome: 'exit',
+                            };
+                        },
+                    }),
+                },
+            );
+            const call = (name: string, args: Record<string, unknown>, token: string) =>
+                post(app, {
+                    token,
+                    body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } },
+                });
+            const list = (token: string) =>
+                post(app, {
+                    token,
+                    body: { jsonrpc: '2.0', id: 1, method: 'tools/list' },
+                });
+            const listNames = async (token: string): Promise<string[]> => {
+                const res = await list(token);
+                expect(res.status).toBe(200);
+                const body = (await res.json()) as { result: { tools: Array<{ name: string }> } };
+                return body.result.tools.map((tool) => tool.name);
+            };
+
+            const reader = issueCaller({ callerId: 'reader-1715', scopes: ['mcp:read'], registryPath }).token;
+            const writer = issueCaller({ callerId: 'writer-1715', scopes: ['mcp:write'], registryPath }).token;
+            const both = issueCaller({ callerId: 'both-1715', scopes: ['mcp:read', 'mcp:write'], registryPath }).token;
+            const worker = issueCaller({ callerId: 'worker-1715', scopes: ['worker', 'a2a:send'], registryPath }).token;
+
+            const secretArg = 'SECRET_ARG_VALUE_1715';
+            const readOk = await call('zz_read_tool', { wbs: secretArg }, reader);
+            expect(readOk.status).toBe(200);
+            expect(spawned).toHaveLength(1);
+            expect(spawned[0]?.command).toBe('echo');
+            expect(spawned[0]?.args).toEqual(['read-original', secretArg]);
+            expect(spawned[0]?.cwd).toBe(dir);
+            const childEnv = spawned[0]?.env ?? {};
+            expect(childEnv.SPUR_MCP_TOKEN).toBe('');
+            expect(Object.values(childEnv)).not.toContain(reader);
+            expect(Object.values(childEnv)).not.toContain(TOKEN);
+            const called = events.find((event) => event.name === 'mcp.tool.called');
+            expect(called?.payload).toMatchObject({
+                tool: 'zz_read_tool',
+                origin: 'manifest',
+                access: 'read',
+                actor: 'reader-1715',
+                outcome: 'ok',
+                argKeys: ['wbs'],
+            });
+            // Manifest audit rows omit request-derived correlation values.
+            expect(called?.payload.wbs).toBeUndefined();
+            expect(called?.payload.runId).toBeUndefined();
+            expect(JSON.stringify(called?.payload)).not.toContain(secretArg);
+
+            const readForbidden = await call('zz_write_tool', {}, reader);
+            expect(readForbidden.status).toBe(403);
+            const readForbiddenBody = (await readForbidden.json()) as { error: { message: string } };
+            expect(readForbiddenBody.error.message).toContain('mcp:write');
+            expect(spawned).toHaveLength(1);
+            const refused = events.filter((event) => event.name === 'mcp.tool.failed');
+            const refusedRow = refused.at(-1);
+            expect(refusedRow?.payload).toMatchObject({
+                tool: 'zz_write_tool',
+                origin: 'manifest',
+                access: 'write',
+                outcome: 'refused',
+                errorCode: 'forbidden_scope',
+                actor: 'reader-1715',
+            });
+
+            const writeForbidden = await call('zz_read_tool', {}, writer);
+            expect(writeForbidden.status).toBe(403);
+            expect(((await writeForbidden.json()) as { error: { message: string } }).error.message).toContain(
+                'mcp:read',
+            );
+            expect((await call('zz_write_tool', {}, writer)).status).toBe(200);
+            expect(spawned).toHaveLength(2);
+            expect((await call('zz_legacy_tool', {}, writer)).status).toBe(403);
+            expect(spawned).toHaveLength(2);
+            expect((await call('zz_read_tool', {}, worker)).status).toBe(403);
+            expect((await call('zz_write_tool', {}, worker)).status).toBe(403);
+            expect(spawned).toHaveLength(2);
+            expect((await call('zz_legacy_tool', {}, both)).status).toBe(403);
+            expect(spawned).toHaveLength(2);
+            expect((await call('zz_read_tool', {}, both)).status).toBe(200);
+            expect((await call('zz_write_tool', {}, both)).status).toBe(200);
+            expect(spawned).toHaveLength(4);
+            expect((await call('zz_legacy_tool', {}, TOKEN)).status).toBe(200);
+            expect(spawned).toHaveLength(5);
+
+            const readerList = await listNames(reader);
+            expect(readerList).toContain('zz_read_tool');
+            expect(readerList).not.toContain('zz_write_tool');
+            expect(readerList).not.toContain('zz_legacy_tool');
+            const bothList = await listNames(both);
+            expect(bothList).toContain('zz_read_tool');
+            expect(bothList).toContain('zz_write_tool');
+            expect(bothList).not.toContain('zz_legacy_tool');
+            const operatorList = await listNames(TOKEN);
+            expect(operatorList).toContain('zz_read_tool');
+            expect(operatorList).toContain('zz_write_tool');
+            expect(operatorList).toContain('zz_legacy_tool');
+            expect((await list(worker)).status).toBe(403);
+
+            // R3/AC5: a changed effect is seen by the next request; the stored entry no longer authorizes.
+            writeFileSync(manifestFile, manifestWith('read-original', 'write'));
+            expect((await call('zz_read_tool', {}, reader)).status).toBe(403);
+            expect(spawned).toHaveLength(5);
+            writeFileSync(manifestFile, manifestWith('read-updated'));
+            expect((await call('zz_read_tool', {}, reader)).status).toBe(200);
+            expect(spawned).toHaveLength(6);
+            expect(spawned[5]?.args).toEqual(['read-updated']);
+
+            // R3/AC5: revoking or expiring the credential refuses the next request too.
+            const temp = issueCaller({ callerId: 'temp-1715', scopes: ['mcp:read'], registryPath }).token;
+            expect((await call('zz_read_tool', {}, temp)).status).toBe(200);
+            expect(spawned).toHaveLength(7);
+            revokeCaller('temp-1715', registryPath);
+            expect((await call('zz_read_tool', {}, temp)).status).toBe(401);
+            expect(spawned).toHaveLength(7);
+
+            const expiring = issueCaller({
+                callerId: 'expiring-1715',
+                scopes: ['mcp:read'],
+                registryPath,
+                expiresAt: new Date(Date.now() + 60_000).toISOString(),
+            }).token;
+            expect((await call('zz_read_tool', {}, expiring)).status).toBe(200);
+            expect(spawned).toHaveLength(8);
+            const registry = JSON.parse(readFileSync(registryPath, 'utf8')) as {
+                callers: Array<{ callerId: string; expiresAt?: string }>;
+            };
+            const entry = registry.callers.find((item) => item.callerId === 'expiring-1715');
+            if (entry === undefined) throw new Error('expected expiring caller record');
+            entry.expiresAt = new Date(Date.now() - 1000).toISOString();
+            writeFileSync(registryPath, JSON.stringify(registry));
+            expect((await call('zz_read_tool', {}, expiring)).status).toBe(401);
+            expect(spawned).toHaveLength(8);
+        } finally {
+            if (previousCallers === undefined) setEnvVar('SPUR_CALLERS_FILE', undefined);
+            else setEnvVar('SPUR_CALLERS_FILE', previousCallers);
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('R2: direct scoped callers observe the principal project restriction before dispatch', async () => {
+        const allowedDir = makeProjectDir();
+        const forbiddenDir = makeProjectDir();
+        const registryPath = join(allowedDir, 'callers.json');
+        const previousCallers = getEnvVars().SPUR_CALLERS_FILE;
+        setEnvVar('SPUR_CALLERS_FILE', registryPath);
+        try {
+            const manifest = `schema_version: 1
+tools:
+  - name: read_tool
+    description: Read
+    effect: read
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+    command: [echo, run]
+`;
+            writeFileSync(join(allowedDir, 'plugins', 'zz', 'mcp-tools.yaml'), manifest);
+            writeFileSync(join(forbiddenDir, 'plugins', 'zz', 'mcp-tools.yaml'), manifest);
+            const restricted = issueCaller({
+                callerId: 'restricted-1715',
+                scopes: ['mcp:read'],
+                registryPath,
+            }).token;
+            const registry = JSON.parse(readFileSync(registryPath, 'utf8')) as {
+                schemaVersion: number;
+                callers: Array<{ callerId: string; projects?: string[] }>;
+            };
+            const entry = registry.callers.find((item) => item.callerId === 'restricted-1715');
+            if (entry === undefined) throw new Error('expected restricted caller record');
+            entry.projects = [allowedDir];
+            registry.schemaVersion = 2;
+            writeFileSync(registryPath, JSON.stringify(registry));
+
+            const allowedSpawned: unknown[] = [];
+            const allowedHarness = makeHarness(
+                { enabled: true, authEnv: 'SPUR_MCP_TOKEN' },
+                { SPUR_MCP_TOKEN: TOKEN },
+                null,
+                {
+                    cwd: allowedDir,
+                    processExecutor: () => ({
+                        run: async (opts: { command: string; args?: string[] }) => {
+                            allowedSpawned.push(opts);
+                            return {
+                                command: opts.command,
+                                args: opts.args ?? [],
+                                exitCode: 0,
+                                stdout: 'ok',
+                                stderr: '',
+                                durationMs: 1,
+                                outcome: 'exit',
+                            };
+                        },
+                    }),
+                },
+            );
+            const allowedRes = await post(allowedHarness.app, {
+                token: restricted,
+                body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'zz_read_tool', arguments: {} } },
+            });
+            expect(allowedRes.status).toBe(200);
+            expect(allowedSpawned).toHaveLength(1);
+
+            const forbiddenSpawned: unknown[] = [];
+            const forbiddenHarness = makeHarness(
+                { enabled: true, authEnv: 'SPUR_MCP_TOKEN' },
+                { SPUR_MCP_TOKEN: TOKEN },
+                null,
+                {
+                    cwd: forbiddenDir,
+                    processExecutor: () => ({
+                        run: async (opts: { command: string; args?: string[] }) => {
+                            forbiddenSpawned.push(opts);
+                            return {
+                                command: opts.command,
+                                args: opts.args ?? [],
+                                exitCode: 0,
+                                stdout: 'ok',
+                                stderr: '',
+                                durationMs: 1,
+                                outcome: 'exit',
+                            };
+                        },
+                    }),
+                },
+            );
+            const forbiddenRes = await post(forbiddenHarness.app, {
+                token: restricted,
+                body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'zz_read_tool', arguments: {} } },
+            });
+            expect(forbiddenRes.status).toBe(403);
+            expect(((await forbiddenRes.json()) as { error: { message: string } }).error.message).toContain('project');
+            expect(forbiddenSpawned).toHaveLength(0);
+        } finally {
+            if (previousCallers === undefined) setEnvVar('SPUR_CALLERS_FILE', undefined);
+            else setEnvVar('SPUR_CALLERS_FILE', previousCallers);
+            rmSync(allowedDir, { recursive: true, force: true });
+            rmSync(forbiddenDir, { recursive: true, force: true });
+        }
+    });
+
+    test('R3: one in-flight call executes the same resolved manifest entry it authorized', async () => {
+        const dir = makeProjectDir();
+        try {
+            const manifestFile = join(dir, 'plugins', 'zz', 'mcp-tools.yaml');
+            const manifest = (command: string) => `schema_version: 1
+tools:
+  - name: echo
+    description: Echo
+    effect: read
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+    command: [echo, ${command}]
+`;
+            writeFileSync(manifestFile, manifest('original'));
+            const baseFs = createNodeFileSystem();
+            let manifestReads = 0;
+            const flippingFs = {
+                ...baseFs,
+                readFile: async (path: string): Promise<string> => {
+                    const text = await baseFs.readFile(path);
+                    if (path === manifestFile) {
+                        manifestReads += 1;
+                        if (manifestReads === 1) writeFileSync(manifestFile, manifest('changed'));
+                    }
+                    return text;
+                },
+            };
+            const spawned: Array<{ command: string; args?: string[] }> = [];
+            const { app } = makeHarness({ enabled: true, authEnv: 'SPUR_MCP_TOKEN' }, { SPUR_MCP_TOKEN: TOKEN }, null, {
+                cwd: dir,
+                fs: flippingFs,
+                processExecutor: () => ({
+                    run: async (opts: { command: string; args?: string[] }) => {
+                        spawned.push(opts);
+                        return {
+                            command: opts.command,
+                            args: opts.args ?? [],
+                            exitCode: 0,
+                            stdout: 'ok',
+                            stderr: '',
+                            durationMs: 1,
+                            outcome: 'exit',
+                        };
+                    },
+                }),
+            });
+            const res = await post(app, {
+                token: TOKEN,
+                body: { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'zz_echo', arguments: {} } },
+            });
+            expect(res.status).toBe(200);
+            expect(manifestReads).toBe(1);
+            expect(spawned).toHaveLength(1);
+            expect(spawned[0]?.args).toEqual(['original']);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('R4/AC6: subprocess outcomes, oversized output, invalid JSON and executor throws are fixed sanitized errors', async () => {
+        const dir = makeProjectDir();
+        try {
+            writeFileSync(
+                join(dir, 'plugins', 'zz', 'mcp-tools.yaml'),
+                `schema_version: 1
+tools:
+  - name: fail_tool
+    description: Fails
+    effect: read
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+    command: [echo, run]
+  - name: json_tool
+    description: Invalid JSON output
+    effect: read
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true }
+    command: [echo, run]
+    output: json
+`,
+            );
+            const outcomes: Array<{
+                label: string;
+                tool: string;
+                run: () => Promise<unknown>;
+            }> = [
+                {
+                    label: 'exit',
+                    tool: 'zz_fail_tool',
+                    run: async () => ({
+                        command: 'echo',
+                        args: [],
+                        exitCode: 2,
+                        stdout: '',
+                        stderr: 'RAW_CHILD_STDERR_EXIT',
+                        durationMs: 1,
+                        outcome: 'exit',
+                    }),
+                },
+                {
+                    label: 'timeout',
+                    tool: 'zz_fail_tool',
+                    run: async () => ({
+                        command: 'echo',
+                        args: [],
+                        exitCode: null,
+                        stdout: '',
+                        stderr: 'RAW_CHILD_STDERR_TIMEOUT',
+                        durationMs: 1,
+                        outcome: 'timeout',
+                    }),
+                },
+                {
+                    label: 'size',
+                    tool: 'zz_fail_tool',
+                    run: async () => ({
+                        command: 'echo',
+                        args: [],
+                        exitCode: 0,
+                        stdout: 'x'.repeat(MANIFEST_MAX_STDOUT_BYTES + 1),
+                        stderr: 'RAW_CHILD_STDERR_SIZE',
+                        durationMs: 1,
+                        outcome: 'exit',
+                    }),
+                },
+                {
+                    label: 'json',
+                    tool: 'zz_json_tool',
+                    run: async () => ({
+                        command: 'echo',
+                        args: [],
+                        exitCode: 0,
+                        stdout: 'RAW_INVALID_JSON_BODY',
+                        stderr: 'RAW_CHILD_STDERR_JSON',
+                        durationMs: 1,
+                        outcome: 'exit',
+                    }),
+                },
+                {
+                    label: 'thrown',
+                    tool: 'zz_fail_tool',
+                    run: async () => {
+                        throw new Error('RAW_EXECUTOR_DIAGNOSTIC');
+                    },
+                },
+            ];
+            for (const outcome of outcomes) {
+                const { app, events } = makeHarness(
+                    { enabled: true, authEnv: 'SPUR_MCP_TOKEN' },
+                    { SPUR_MCP_TOKEN: TOKEN },
+                    null,
+                    { cwd: dir, processExecutor: () => ({ run: outcome.run }) },
+                );
+                const res = await post(app, {
+                    token: TOKEN,
+                    body: {
+                        jsonrpc: '2.0',
+                        id: 1,
+                        method: 'tools/call',
+                        params: { name: outcome.tool, arguments: {} },
+                    },
+                });
+                expect(res.status, outcome.label).toBe(500);
+                const text = await res.text();
+                expect(text, outcome.label).not.toContain('RAW_');
+                const body = JSON.parse(text) as { error: { message: string; errorCode?: string } };
+                expect(body.error.errorCode, outcome.label).toBe('tool_error');
+                expect(body.error.message, outcome.label).toContain(outcome.tool);
+                const failed = events.filter((event) => event.name === 'mcp.tool.failed').at(-1);
+                expect(failed?.payload, outcome.label).toMatchObject({
+                    tool: outcome.tool,
+                    origin: 'manifest',
+                    errorCode: 'tool_error',
+                    error: 'Manifest tool execution failed',
+                });
+                expect(JSON.stringify(failed?.payload), outcome.label).not.toContain('RAW_');
+            }
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }

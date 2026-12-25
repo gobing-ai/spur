@@ -312,7 +312,11 @@ export class A2aTaskService {
         ) {
             return notStarted('pull member requires an explicitly fenced write lane');
         }
-        const body = op === null ? message.body : renderSpurOp(op);
+        // A pipeline-internal row (stage.run) declares no command, so renderSpurOp returns '' and
+        // the request would reach an A2A member with neither text nor a forwardable op. Keep the
+        // caller's display text in that case; the receiver renders the op when the row has one.
+        const rendered = op === null ? null : renderSpurOp(op);
+        const body = rendered === null || rendered === '' ? message.body : rendered;
         const refusal = await options.admit?.(member, message, options.work);
         if (refusal != null && refusal !== '') return notStarted(refusal);
         const requestKey = options.requestKey ?? this.requestKey(member, message.messageId);

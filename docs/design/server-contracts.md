@@ -3,7 +3,7 @@ kind: design
 title: "Server bootstrap and scheduler contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-12-19
+updated_at: 2026-12-24
 related: ["0863"]
 tags: [contract, server]
 ---
@@ -27,6 +27,24 @@ Original section numbers remain stable; unqualified section references resolve t
 Web (`apps/web`) uses the typed oRPC client for planning CRUD and health; process, message, and
 streaming routes use raw HTTP/SSE. The raw liveness handler retains the shared health schema and
 reports the installed server package version.
+
+**API authorization (G93 1705; [unified-auth-and-pairing.md](unified-auth-and-pairing.md)).** Every
+mounted `/api/*` route — raw modules and typed oRPC alike — is mounted behind one shared middleware
+before module registration. A caller needs the `api` scope or an operator credential (unified
+`server.auth.tokenEnv`, or the machine-local token on genuinely loopback ingress). Only bare
+`GET`/`HEAD /api/health` is public, returning liveness without project detail; `POST`/`DELETE
+`/api/session` are the Board sign-in and sign-out exchange with their own credential, origin and
+rate-limit checks. A call is local only when the bound listener,
+socket peer address and `Host` are loopback and no forwarding header is present; unknown address,
+external listener/Host and tunnel-shaped ingress are external and refused without a credential.
+`server.auth.localApi` defaults to `require`: an uncredentialed local call is refused; explicit
+`warn` lets it through and records one deprecation warning per client and route per process. Scope or
+project mismatch never falls back to warn. G94 retired `server.allowUnauthenticatedApi` (and the
+per-surface `authEnv` / `allowUnauthenticated` keys): the loader rejects them before schema parse with
+a migration message naming `server.auth.tokenEnv` / `server.auth.localApi`; the flag never
+authorized an uncredentialed external API call. Spur's own commands and services read the machine-local token
+(`~/.config/spur/local-token`, 0600) through the app-owned loopback client helper, which adds the
+bearer only to loopback targets and refuses credential-bearing redirects.
 
 Astro dev serves the Board with the portable Worker API preview. Health, project identity, and
 OpenAPI are available; local corpus and process-control APIs return 503. Use the local Bun server

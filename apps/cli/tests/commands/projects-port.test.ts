@@ -80,6 +80,11 @@ describe('spur projects add --port (pinned preferredPort)', () => {
         expect(gateway.text).toContain(String(gatewayPort));
         expect(existsSync(projectsFile)).toBe(false);
 
+        const malformed = await add(['--name', 'Malformed', '--port', 'abc']);
+        expect(malformed.exit).toBe(1);
+        expect(malformed.text).toContain('Invalid --port');
+        expect(existsSync(projectsFile)).toBe(false);
+
         expect((await add(['--name', 'Pinned', '--port', '3101'])).exit).toBe(0);
         const otherPath = mkdtempSync(join(tmpdir(), 'spur-port-other-'));
         try {

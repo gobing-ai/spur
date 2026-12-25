@@ -14,10 +14,13 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { getEnvVars } from '@gobing-ai/spur-config';
 import { buildBoardToTemp, removeBoardBuild, WEB_ROOT } from './test-helpers/board-build';
+import { signInBoard } from './test-helpers/board-signin';
 import { availableBrowserBinary, launchBrowser } from './test-helpers/cdp';
 
 const ARTIFACT_DIR = resolve(WEB_ROOT, '../../.spur/run');
 const SECRET = 'fake-operation-trace-secret-77';
+const OPERATOR_TOKEN = 'operation-trace-browser-operator-token';
+const OPERATOR_TOKEN_ENV = 'SPUR_OPERATION_TRACE_OPERATOR';
 const id = (digit: number) => `${String(digit).repeat(8)}-0000-4000-8000-000000000000`;
 const HOST_RUN = id(1);
 const FLEET_RUN = id(2);
@@ -181,7 +184,15 @@ test.skipIf(availableBrowserBinary() === undefined)(
                     cwd: serverRoot,
                     stdout: 'pipe',
                     stderr: 'inherit',
-                    env: { ...getEnvVars(), HOME: root, SPUR_FAKE_API_TOKEN: SECRET },
+                    env: {
+                        ...getEnvVars(),
+                        HOME: root,
+                        SPUR_FAKE_API_TOKEN: SECRET,
+                        // G94: protected local API calls need the unified operator credential; the
+                        // browser exchanges it for the Board session cookie after the first open.
+                        SPUR_AUTH_TOKEN_ENV: OPERATOR_TOKEN_ENV,
+                        [OPERATOR_TOKEN_ENV]: OPERATOR_TOKEN,
+                    },
                 },
             );
             const reader = (server.stdout as ReadableStream<Uint8Array>).getReader();
@@ -246,6 +257,7 @@ test.skipIf(availableBrowserBinary() === undefined)(
             // ── The list (R1, AC1) ──
             await width(1280);
             await open('/board/observability?tab=a2a');
+            await signInBoard(b, page, OPERATOR_TOKEN);
             await waitSelector('[data-testid="observability-operations-table"]');
             const list = await rowsText();
             const row = (needle: string) => list.find((text) => text.includes(needle)) ?? '';

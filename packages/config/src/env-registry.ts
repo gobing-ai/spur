@@ -114,15 +114,22 @@ export const SPUR_ENV_REGISTRY: readonly SpurEnvEntry[] = [
         configKey: 'server.a2a.enabled',
     },
     {
-        key: 'a2aAuthEnv',
-        name: 'SPUR_A2A_AUTH_ENV',
-        category: 'a2a',
-        purpose: 'Name of the env var holding the A2A bearer token',
+        key: 'authTokenEnv',
+        name: 'SPUR_AUTH_TOKEN_ENV',
+        category: 'server',
+        purpose: 'Name of the env var holding the unified operator bearer token',
         secret: false,
-        configKey: 'server.a2a.authEnv',
+        configKey: 'server.auth.tokenEnv',
     },
-
-    { key: 'a2aToken', name: 'SPUR_A2A_TOKEN', category: 'a2a', purpose: 'A2A bearer token', secret: true },
+    {
+        key: 'authLocalApi',
+        name: 'SPUR_AUTH_LOCAL_API',
+        category: 'server',
+        purpose: 'Policy for uncredentialed local /api/* calls (warn|require)',
+        default: 'require',
+        secret: false,
+        configKey: 'server.auth.localApi',
+    },
 
     // ── mcp ──
     {
@@ -135,14 +142,6 @@ export const SPUR_ENV_REGISTRY: readonly SpurEnvEntry[] = [
         configKey: 'server.mcp.enabled',
     },
     {
-        key: 'mcpAuthEnv',
-        name: 'SPUR_MCP_AUTH_ENV',
-        category: 'mcp',
-        purpose: 'Name of the env var holding the MCP bearer token',
-        secret: false,
-        configKey: 'server.mcp.authEnv',
-    },
-    {
         key: 'mcpNamespace',
         name: 'SPUR_MCP_NAMESPACE',
         category: 'mcp',
@@ -150,7 +149,13 @@ export const SPUR_ENV_REGISTRY: readonly SpurEnvEntry[] = [
         secret: false,
         configKey: 'server.mcp.namespace',
     },
-    { key: 'mcpToken', name: 'SPUR_MCP_TOKEN', category: 'mcp', purpose: 'MCP bearer token', secret: true },
+    {
+        key: 'mcpToken',
+        name: 'SPUR_MCP_TOKEN',
+        category: 'mcp',
+        purpose: 'Default operator bearer token variable named by server.auth.tokenEnv',
+        secret: true,
+    },
 
     // ── config / project plumbing ──
     {

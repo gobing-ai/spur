@@ -3,7 +3,7 @@ kind: design
 title: Integrations module retirement
 status: implemented
 created_at: 2026-12-22
-updated_at: 2026-12-22
+updated_at: 2026-12-24
 related: [A89, A8, A82, A86, J95, K4, docs/plans/2026-12-22-retire-integrations-module-brainstorm.md]
 tags: [web, gateway, mcp, a2a]
 ---
@@ -85,10 +85,10 @@ Links the product itself writes point to the new locations directly.
 - Two native `<select>` controls choose agent and transport (`stdio bridge`, `HTTP`). The server renders
   every combination and the page script shows one. Each snippet has a copy button.
 - `renderClientConfig` moves to `packages/app/src/services/mcp-client-config.ts` with the input
-  `{ url, auth: { envName, tokenPresent, allowUnauthenticated? } }`. The `project-stdio` transport is
+  `{ url, auth: { envName, tokenPresent } }`. The `project-stdio` transport is
   dropped. The web copy is deleted, so there is one renderer.
-- `GatewayIndexMcp.auth` gains optional `allowUnauthenticated`, so a snippet carries no authorization
-  header when the endpoint needs none.
+- `GatewayIndexMcp.auth` carries `{ envName, tokenPresent }`; every endpoint requires the operator
+  bearer token (G94), so a snippet always shows the `Authorization` header placeholder.
 - **URL.** The server renders `http://localhost:<port>/mcp`. The page script replaces that origin with
   `location.origin`, which is the address the operator actually reached, including through an edge host.
   Request headers are not used to build URLs.

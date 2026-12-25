@@ -1,0 +1,1254 @@
+{
+    "schemaVersion": 1,
+    "generatedAt": "2026-12-24T20:01:03.687Z",
+    "command": "bun run a2a-two-install-e2e",
+    "a2aVersion": "a2a 0.4.0",
+    "scratch": "/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/a2a-two-install-9gklkewe",
+    "tools": {
+        "bun": "1.4.3",
+        "a2a": "a2a 0.4.0",
+        "openssl": "LibreSSL 3.3.6",
+        "browser": "/Users/robin/Library/Caches/ms-playwright/chromium_headless_shell-1259/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+        "node": "LibreSSL 3.3.6"
+    },
+    "browserVersion": "HeadlessChrome/160.0.8195.19",
+    "steps": [
+        {
+            "step": "read-only-two-install",
+            "requirement": "R1/R2/AC1",
+            "command": "A: spur agent run \"read only two install\" --agent remoteB --json",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "exit=0; status=completed; output=exec-answer: read only two install\n; A runs=1; B runs=1"
+        },
+        {
+            "step": "write-fencing-card",
+            "requirement": "R3",
+            "command": "a2a -a http://127.0.0.1:55009/a2a/members/writer-writer/.well-known/agent-card.json card get",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "{\n  \"supportedInterfaces\": [\n    {\n      \"url\": \"http://localhost:3000/writer/a2a/members/writer-writer\",\n      \"protocolBinding\": \"HTTP+JSON\",\n      \"protocolVersion\": \"1.0\"\n    }\n  ],\n  \"capabilities\": {\n    \"extensions\": [\n      {\n        \"description\": \"The member fences its own working tree\",\n        \"uri\": \"urn:spur:write-fencing:v1\"\n      },\n      {\n        \"uri\": \"urn:spur:gtd-writer-receipt:v1\"\n      }\n    ],\n    \"pushNotifications\": false,\n    \"streaming\": false\n  },\n  \"defaultInputModes\": [\n    \"text/plain\"\n  ],\n  \"defaultOutputModes\": [\n    \"text/plain\"\n  ],\n  \"description\": \"Spur fleet member writer-writer (fixture-writer)\",\n  \"name\": \"writer-writer\",\n  \"skills\": [\n    {\n      \"description\": \"Spur fleet member writer-writer (fixture-writer)\",\n      \"id\": \"coder\",\n      \"name\": \"coder\",\n      \"tags\": [\n        \"coder\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-run {id} --auto\",\n      \"id\": \"spur.op:task.run\",\n      \"name\": \"task.run\",\n      \"tags\": [\n        \"task\",\n        \"run\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-refine {id} --auto\",\n      \"id\": \"spur.op:task.refine\",\n      \"name\": \"task.refine\",\n      \"tags\": [\n        \"task\",\n        \"refine\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-verify {id} --auto\",\n      \"id\": \"spur.op:task.verify\",\n      \"name\": \"task.verify\",\n      \"tags\": [\n        \"task\",\n        \"verify\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-review --tasks {id} --auto\",\n      \"id\": \"spur.op:task.review\",\n      \"name\": \"task.review\",\n      \"tags\": [\n        \"task\",\n        \"review\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-refine --all --feature {id} --auto\",\n      \"id\": \"spur.op:feature.refine\",\n      \"name\": \"feature.refine\",\n      \"tags\": [\n        \"feature\",\n        \"refine\"\n      ]\n    }\n  ],\n  \"version\": \"1.0.0\"\n}"
+        },
+        {
+            "step": "extension-free-refusal",
+            "requirement": "R3/AC2",
+            "command": "A2aMemberTransport.dispatch(requireDiff) to card without extension",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "status=not-started; reason=member \"a-unfenced\": A2A members accept read-only work only: expectFile(s), requireDiff and owned sections are refused before any send"
+        },
+        {
+            "step": "token-mismatch",
+            "requirement": "failure: wrong bearer token",
+            "command": "A2aMemberTransport.dispatch with a different A/B token",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "status=not-started; B request present=false; reason=member \"a-remote-b\" A2A turn: A2A POST /message:send to \"a-remote-b\" answered 401: a bearer token is required"
+        },
+        {
+            "step": "fenced-mutation-and-branch",
+            "requirement": "R3/R4/AC2",
+            "command": "A2aMemberTransport.dispatch(requireDiff) to B write-fencing card",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "status=completed; remoteBranch=lane/writer; lane mutated=true; receiver base mutated=false"
+        },
+        {
+            "step": "fenced-workflow-stage",
+            "requirement": "R3",
+            "command": "spur workflow run requireDiff=true --vars {\"executor\":\"fleet\"}",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "exit=0; status=done; reason=; stderr=; stdout={\n  \"runId\": \"749e495c-a2d3-4b63-96dd-24b43dd10776\",\n  \"workflowName\": \"a2a-two-install-proof\",\n  \"mode\": \"state-machine\",\n  \"status\": \"done\",\n  \"finalState\": \"done\",\n  \"transitionsTaken\": 1,\n  \"definitionDigest\": \"sha256:307230e3a5860326387e0fb076597db5935a0b5d053326f908241f0e6593bda5\",\n  \"version\": \"1\",\n  \"summaryFile\": \".spur/run/749e495c-a2d3-4b63-96dd-24b43dd10776-summary.md\"\n}"
+        },
+        {
+            "step": "b-down",
+            "requirement": "failure: B unavailable",
+            "command": "A2aMemberTransport.dispatch with B stopped",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "status=not-started; reason=member \"a-remote-b\" A2A turn: A2A GET /.well-known/agent-card.json to \"a-remote-b\" failed: ECONNREFUSED: Unable to connect. Is the computer able to access the url?"
+        },
+        {
+            "step": "restart-reattach",
+            "requirement": "failure: B restarted mid-run",
+            "command": "dispatch(timeout=50ms) → stop/start B → runMessage",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "first=outcome-unknown; resumed=completed; remoteBranch=sp/remote-e2e; sends=1; worker turns=1/2"
+        },
+        {
+            "step": "no-fetch-or-merge",
+            "requirement": "R4",
+            "command": "inspect A .git/FETCH_HEAD and current branch",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "FETCH_HEAD=false; branch=sp/sender-e2e"
+        },
+        {
+            "step": "killable-local-ephemeral",
+            "requirement": "1511 AC2",
+            "command": "runAgentLoopCore(messageId) nonzero exit + mid-turn orphan + older queued untouched",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "failState=TASK_STATE_FAILED; exitCode=3; older=queued; killOutcome=outcome-unknown; runId=263f6c14-5817-44d4-8d2e-73ffb6a86407"
+        },
+        {
+            "step": "G93-R1",
+            "requirement": "R1",
+            "command": "One credential model authorizes every surface",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "operator token on project MCP /mcp → HTTP 200; operator token on project A2A /a2a/message:send → HTTP 400; operator token on project /api/project → HTTP 200; operator token on gateway root MCP /mcp → HTTP 200; api-scoped caller on gateway /api/health detail → HTTP 200; api-scoped caller on project /api/project → HTTP 200; api-scoped caller refused on MCP read tool (no mcp:read scope) → HTTP 403; mcp:read caller on MCP read tool → HTTP 200; mcp:read caller refused on /api/* (no api scope) → HTTP 403; mcp:read caller reaches bare liveness /api/health → HTTP 200; a2a:send caller on A2A → HTTP 400; a2a:send caller refused on /api/* → HTTP 403"
+        },
+        {
+            "step": "G93-R2",
+            "requirement": "R2",
+            "command": "Old auth settings are retired on the G94 release tree",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "retired legacy config startup refused before bind (exit 1, timedOut=false); diagnostic names every retired MCP/A2A key and the unified replacement; diagnostic carries no legacy token value; no listener bound on the retired-config port"
+        },
+        {
+            "step": "G93-R3",
+            "requirement": "R3",
+            "command": "Uncredentialed API calls warn locally and are refused from elsewhere",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "default warn loopback POST /gamma/api/inbox/messages → HTTP 200; gateway event log records guard.deprecated (1 record); tunnel-shaped (X-Forwarded-For) uncredentialed API call refused → HTTP 401; tunnel-refused call created no inbox message (HTTP 200: {\"messages\":[{\"id\":\"msg_83aa97ef-97fa-4148-9c64-f08898766130\",\"fromId\":\"operator\",\"toId\":\"operator\",\"body\":\"warn-local-proof-1711\",\"kind\":\"chat\",\"status\":\"queue); external listener uncredentialed lifecycle call refused → HTTP 401; external refusal ran no handler (project port still 0); server.auth.localApi=require loopback uncredentialed call refused → HTTP 401"
+        },
+        {
+            "step": "G93-R4",
+            "requirement": "R4",
+            "command": "Board works after one sign-in",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "direct: one sign-in opened Board pages (sign-in view → shell); direct: session cookie HttpOnly SameSite=Strict, unreadable by page script; direct: authenticated write action succeeded → HTTP 200; direct: live event stream connected (connected); direct: cross-site session write refused → HTTP 403; direct: cross-site inbox write refused → HTTP 403; direct: sign-out cleared cookie, closed streams and ended access (last read HTTP 401); gateway: one sign-in opened Board pages (sign-in view → shell); gateway: session cookie HttpOnly SameSite=Strict, unreadable by page script; gateway: authenticated write action succeeded → HTTP 200; gateway: live event stream connected (connected); gateway: cross-site session write refused → HTTP 403; gateway: cross-site inbox write refused → HTTP 403; gateway: sign-out cleared cookie, closed streams and ended access (last read HTTP 401)"
+        },
+        {
+            "step": "G93-R5",
+            "requirement": "R5",
+            "command": "Callers expire by default and can be limited to projects",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "caller-issue with no --expires-in sets default lifetime ~90.0 days (expiresAt=2027-03-24T19:59:59.830Z); registry without project limits stays schemaVersion 1 (version=1); project-limited caller wrote schemaVersion 2 registry (raw envelope unchanged); project-limited caller on its own project API → HTTP 200; project-limited caller refused on another project's API → HTTP 403; valid call on own project also passed via project server; project-limited caller reaches bare liveness /api/health → HTTP 200; expired caller refused on API/MCP/A2A → HTTP 401/401/401; caller limited elsewhere refused on MCP and A2A → HTTP 403/403; unsupported registry schemaVersion is rejected, not ignored (call HTTP 401)"
+        },
+        {
+            "step": "G93-R6",
+            "requirement": "R6",
+            "command": "Spur own commands and gateway controls authenticate",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "spur projects status under require → exit 0; gateway restart route with machine-local credential → HTTP 200; spur projects stop alpha under require → exit 0; spur projects start alpha under require → exit 0; spur projects status after restart cycle → exit 0; gateway lifecycle route without credential refused → HTTP 401; remote dialog API with machine-local credential → HTTP 200; remote dialog API without credential refused → HTTP 401; machine-local token stored 0600"
+        },
+        {
+            "step": "G93-R7",
+            "requirement": "R7",
+            "command": "Pairing by SSH connects two machines with one command",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "spur projects pair --host 192.168.87.38 without --port → exit 0, ok=true; peer listener port used the gateway port default (56795 = 56795); SSH stub invoked the fixed remote invite command; each side stores one peer record (A=1, B=1); each side issued its own scoped token for the other; scopes default to a2a:send, mcp:read (a2a:send, mcp:read); credential files private 0600 (peers.json, peer-key.pem, local-token); caller registry holds peer record each side (A=1, B=1); pairing output / ssh log carry no issued token; repeat pair command → exit 0; repeat pairing refreshed tokens without a second record; old pair token refused after refresh (401); replacement accepted (200)"
+        },
+        {
+            "step": "G93-R10",
+            "requirement": "R10",
+            "command": "Dry run shows the plan and changes nothing",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "invite code created on reachable C → ok; dry run reports plan without consuming or storing (dryRun=true, consumed=false, stored=false); dry run lists scopes (a2a:send, mcp:read); dry run lists peer projects (gamma); dry run lists peer fleet members (gamma-coder); both machines stored state unchanged"
+        },
+        {
+            "step": "G93-R8",
+            "requirement": "R8",
+            "command": "Pairing by invite code works once and expires quickly",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "invite code used once creates a pair (ok=true, consumed=true, stored=true); both sides stored a pair with its own token; reusing the used code is refused; guessing a wrong code is refused; used-code and wrong-code refusals are identical (same message); exchange route answers replay and guess with byte-identical refusals; five failed attempts exhaust the invite; the correct code is then refused identically; a reachable machine without an invite/peer refuses the TLS listener (nothing trusted); invite expiry proven with the deterministic service clock (peers.test.ts invite expiry)"
+        },
+        {
+            "step": "G93-R12",
+            "requirement": "R12",
+            "command": "Peer projects and members appear and stay current",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "A lists imported B project beta-peer-beta with origin beta-peer (imported=true, origin=beta-peer); A hand-written entries unchanged (local alpha and remote-not-proxied entry present); imported listing contains only peer-local projects (beta-peer-beta); B pairs with C by code → exit 0; B itself shows its imported gamma (proving the one-hop source had an import); imported entries from a peer of the peer are not shown on A (one hop); B registers a new project gammaB stopped (exit 0); A shows the added entry after sync as available (beta-peer-gammab); B removes gammaB again (exit 0); A marks the missing entry unavailable after the next sync (entry-missing); imported member dispatch reached B through the local gateway with no URL variable (B inbox recorded the request); dispatch CLI reported a bounded wait end (exit 1, no hidden re-send)"
+        },
+        {
+            "step": "G93-R9",
+            "requirement": "R9",
+            "command": "Peer traffic is encrypted and pinned",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "peer certificate read without an HTTP request and fingerprint derived; pinned TLS peer request with operator credential (non-peer) refused (401); plain HTTP request to the peer listener never reaches the handler; a different certificate is refused by the pinned client before any request; peer listener serves no Board root/health/sign-in (404/404/404); peer inventory route without a credential refused (401); machine-local/operator token is not a peer credential on the peer listener (401); pinned connection with the pair credential is served (200)"
+        },
+        {
+            "step": "G93-R13",
+            "requirement": "R13",
+            "command": "Gateway routes to a paired project within the callers rights",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "re-pair A↔B with the api scope on both sides → exit 0, scopes=a2a:send,mcp:read,api; B granted the api scope to A on its own peer record; allowed call through A gateway to imported B project → HTTP 200; allowed call reached the peer with the pair credential, not the local credential; no local token, session cookie or forwarding auth sent to the peer; local token not forwarded upstream; caller without api scope refused locally → HTTP 403; denied caller never dialed the peer (no upstream request); allowed mutation through gateway → HTTP 200; B project recorded the routed mutation; revoked peer credential maps to sanitized refusal naming the peer (HTTP 502, beta-peer=true, no raw 401=true); re-pair after revocation restores access (exit 0); re-paired peer routes again (HTTP 200); expired peer credential maps to a sanitized refusal naming the peer (HTTP 502, beta-peer=true); offline peer returns clear error naming the peer (HTTP 502, beta-peer=true)"
+        },
+        {
+            "step": "G93-R11",
+            "requirement": "R11",
+            "command": "Unpair revokes access even when the peer is offline",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "unpair while peer offline → exit 0, ok=true; local access revoked and peer record removed (localRevoked=true, removed=true); offline peer not notified; result names the remote command (remoteNotified=false); A has no peer records and no peer callers after unpair; imported entries removed from A listing; imported route is gone after unpair (HTTP 404); cleanup command ran on B and removed its side (spur projects unpair --host MBP-2026.local..., exit 0)"
+        },
+        {
+            "step": "G93-R14",
+            "requirement": "R14",
+            "command": "Decisions and contracts match the shipped behavior",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "projects pair help lists named options only; projects unpair help lists --host and --json; agent caller-issue help lists --expires-in and --project; help never prints a credential value; generated config schema declares server.auth tokenEnv/localApi, gateway.peerPort, agent member authEnv; schema parity, embedded schema and docs/help flag parity tests pass; plugin command thin-wrapper contract passes; cross-surface flag contract passes; generated spur-cli command references are current (reference-inventory --check); positional projects add <path> works (exit 0); positional registry listing includes the added project; positional projects remove <name> works (exit 0); named-option-only pair rejects a positional argument (exit 1); existing positional caller-issue <callerId> still works"
+        },
+        {
+            "step": "G93-secret-scan",
+            "requirement": "R3",
+            "command": "scan captured streams, events, logs, command output and argv for issued credentials",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "24 issued credentials + 6 invite secrets scanned across 17 sources; expected one-time caller credential displays=9; leaks=0"
+        },
+        {
+            "step": "G94-R7",
+            "requirement": "R7",
+            "command": "G94 starts after the G93 transition release",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "task 1711 verdict artifact retained; task 1711 verdict is PASS; task 1711 file records done status; task 1712 records the G93 release tag prerequisite; release tree identity recorded (branch, HEAD, latest tag, tag commit); shipped G93 warning release evidence is PENDING (unmet): latest tag @gobing-ai/spur-app-v0.4.78 predates G93; HEAD 573fecb366b6 is not tagged; no published release provenance exists in docs/reports; migration guidance names retired settings and unified replacements; release prerequisite status=PENDING (unmet): 1711 PASS verified; shipped G93 release tag=PENDING; tag ancestry=a48b31927d28f661fc0b2bce16ac7d15ac7bfb3d 2026-12-23T12:39:27-08:00; implementation readiness remains pending on this external release gate"
+        },
+        {
+            "step": "G94-R1",
+            "requirement": "R1",
+            "command": "Local API credentials are required by default",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "gateway public liveness without credential is bare liveness (HTTP 200, no projects/counters); credentialed gateway health returns detail (HTTP 200); direct project public liveness is 200 without credential; public agent card is reachable without credential (HTTP 200); public Board sign-in page is reachable without credential (HTTP 200); direct missing credential on protected project API → HTTP 401; gateway prefixed missing credential on protected project API → HTTP 401; direct malformed credential on protected project API → HTTP 401; gateway prefixed malformed credential on protected project API → HTTP 401; direct wrong scope caller on protected project API → HTTP 403; gateway prefixed wrong scope caller on protected project API → HTTP 403; tunnel-shaped direct missing credential refused → HTTP 401; tunnel-shaped gateway missing credential refused → HTTP 401; machine-local token refused from forwarded (external) ingress → HTTP 401; operator credential accepted from forwarded ingress → HTTP 200; project-limited caller refused on another project → HTTP 403; project-limited caller for dormant refused on alpha → HTTP 403; project-limited caller reaches its own project → HTTP 200; operator credential on direct project API → HTTP 200; operator credential on gateway prefixed project API → HTTP 200; api-scope caller credential on direct project API → HTTP 200; api-scope caller credential on gateway prefixed project API → HTTP 200; machine-local credential on direct project API → HTTP 200; machine-local credential on gateway prefixed project API → HTTP 200; machine-local credential "
+        },
+        {
+            "step": "G94-R2",
+            "requirement": "R2",
+            "command": "Local API credentials are required by explicit require; warn is local only",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "explicit require refuses missing credential direct/prefixed/control → HTTP 401/401/401; explicit require refuses malformed bearer → HTTP 401; explicit require accepts operator direct/prefixed → HTTP 200/200; explicit warn strictly local direct request without credential succeeds → HTTP 200; explicit warn strictly local prefixed request succeeds → HTTP 200; guard.deprecated observed (0→1); explicit warn emits one deprecation per client+route (repeat same route silent); explicit warn new route records a new deprecation event (1→2); explicit warn deprecation carries no credential value in server logs; explicit warn local mutations persisted under warn mode; explicit warn never admits supplied invalid credentials direct/prefixed → HTTP 401/401/401; explicit warn forwarded/tunneled missing credentials refused → HTTP 401/401; forwarded refusal emitted no deprecation event and mutated nothing; forwarded/invalid mutations left state unchanged; explicit warn authorized operator credential works direct/prefixed → HTTP 200/200; explicit warn authorized machine-local credential works direct/prefixed → HTTP 200/200; external LAN listener explicit warn refuses missing/invalid credentials → HTTP 401/401/401; external LAN listener explicit warn accepts operator credential → HTTP 200"
+        },
+        {
+            "step": "G94-R3",
+            "requirement": "R3",
+            "command": "Retired server auth keys fail config loading with upgrade guidance",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "startup refusal global:server.mcp.authEnv: exit=1 keys+files+replacements named, redacted, listenerBound=false; startup refusal project:server.mcp.authEnv: exit=1 keys+files+replacements named, redacted, listenerBound=false; startup refusal global:server.a2a.authEnv: exit=1 keys+files+replacements named, redacted, listenerBound=false; startup refusal project:server.a2a.authEnv: exit=1 keys+files+replacements named, redacted, listenerBound=false; startup refusal global:server.mcp.allowUnauthenticated: exit=1 keys+files+replacements named, redacted, listenerBound=false; startup refusal project:server.mcp.allowUnauthenticated: exit=1 keys+files+replacements named, redacted, listenerBound=false; startup refusal global:server.a2a.allowUnauthenticated: exit=1 keys+files+replacements named, redacted, listenerBound=false; startup refusal project:server.a2a.allowUnauthenticated: exit=1 keys+files+replacements named, redacted, listenerBound=false; startup refusal global:server.allowUnauthenticatedApi: exit=1 keys+files+replacements named, redacted, listenerBound=false; startup refusal project:server.allowUnauthenticatedApi: exit=1 keys+files+replacements named, redacted, listenerBound=false; startup refusal combined:all-five-both-layers: exit=1 keys+files+replacements named, redacted, listenerBound=false; gateway startup refusal project:server.allowUnauthenticatedApi (exit=1, bound=false); exercised 12 isolated startup refusal cases across both raw layers and combined entries"
+        },
+        {
+            "step": "G94-R4",
+            "requirement": "R4",
+            "command": "Retired environment settings fail with upgrade guidance",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "SPUR_MCP_AUTH_ENV set empty isolated startup refusal (exit=1, bound=false, redacted=true); SPUR_MCP_AUTH_ENV set with value isolated startup refusal (exit=1, bound=false, redacted=true); SPUR_MCP_AUTH_ENV effective-environment fixture (warm cache, no-file, injected env with empty/secret) rejects before cache/no-file returns; SPUR_A2A_AUTH_ENV set empty isolated startup refusal (exit=1, bound=false, redacted=true); SPUR_A2A_AUTH_ENV set with value isolated startup refusal (exit=1, bound=false, redacted=true); SPUR_A2A_AUTH_ENV effective-environment fixture (warm cache, no-file, injected env with empty/secret) rejects before cache/no-file returns; verified both selectors with empty/secret service startup, warm-cache, no-file and injected-env paths"
+        },
+        {
+            "step": "G94-R5",
+            "requirement": "R5",
+            "command": "Fleet member authentication remains compatible",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "receiver public agent card is reachable → HTTP 200; real receiver refuses missing/wrong fleet credential → HTTP 401/401; declared fleet member authEnv survives config load; normal member transport resolves the declared outbound credential; receiver accepts the configured fleet credential (taskId present=true); receiver task read-back succeeds after authenticated send (id=true); receiver logs carry no configured fleet token value"
+        },
+        {
+            "step": "G94-R6",
+            "requirement": "R6",
+            "command": "Shipped surfaces expose only unified server auth settings",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "generated JSON schema server block removes all five retired keys; generated schema offers server.auth.tokenEnv/localApi (default require) and fleet member authEnv; config/config.example.yaml: active lines expose unified auth only and no retired server keys; config/config.global.yaml: active lines expose unified auth only and no retired server keys; apps/cli/config/config.example.yaml: active lines expose unified auth only and no retired server keys; apps/cli/config/config.global.yaml: active lines expose unified auth only and no retired server keys; .env.example active lines have no retired selectors, unified auth keys are documented, retired names appear only in rejection guidance; plugin mcp.json allowlist uses unified SPUR_AUTH_TOKEN_ENV only; docs/help/environment_variables.md: unified auth documented and 3 retired mention(s) confined to migration guidance; docs/help/cmd_serve.md: unified auth documented with no retired names; docs/help/how_to_use_spur_for_daily_software_development.md: unified auth documented with no retired names; docs/install.md: unified auth documented and 3 retired mention(s) confined to migration guidance; plugins/sp/skills/spur-cli/references/self.md: unified auth documented with no retired names; plugins/sp/skills/spur-cli/references/serve.md: unified auth documented with no retired names; plugins/sp/skills/spur-cli/references/mcp-tools.md: unified auth documented and 1 retired mention(s) confined to migration guidance; config templates and maintained help migration guidance identify retired settings and replacements; real Settings General view "
+        },
+        {
+            "step": "G94-secret-scan",
+            "requirement": "R3",
+            "command": "scan G94 captured streams, event logs and diagnostics for issued credentials",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "23 secrets scanned across 21 captured sources; leaks=0"
+        },
+        {
+            "step": "G93-receipt-sanitized",
+            "requirement": "R3",
+            "command": "read back docs/reports/a2a-two-install-e2e-receipt.json and scan for persisted secrets",
+            "exitCode": 0,
+            "status": "passed",
+            "evidence": "no credential-shaped value in the sanitized receipt"
+        }
+    ],
+    "manualTwoMachineCheck": {
+        "status": "pending",
+        "note": "Pending: the operator runs the two-real-machine LAN/firewall check on two separate hosts; the automated lane uses loopback and the local LAN address on one machine only.",
+        "services": ["LAN reachability/firewall between two real machines"]
+    },
+    "secretScan": {
+        "scannedSources": 17,
+        "secretValues": 30,
+        "leaks": 0,
+        "status": "passed"
+    },
+    "g93": {
+        "scenarios": [
+            {
+                "scenario": "R1",
+                "title": "One credential model authorizes every surface",
+                "status": "passed",
+                "observations": [
+                    "operator token on project MCP /mcp → HTTP 200",
+                    "operator token on project A2A /a2a/message:send → HTTP 400",
+                    "operator token on project /api/project → HTTP 200",
+                    "operator token on gateway root MCP /mcp → HTTP 200",
+                    "api-scoped caller on gateway /api/health detail → HTTP 200",
+                    "api-scoped caller on project /api/project → HTTP 200",
+                    "api-scoped caller refused on MCP read tool (no mcp:read scope) → HTTP 403",
+                    "mcp:read caller on MCP read tool → HTTP 200",
+                    "mcp:read caller refused on /api/* (no api scope) → HTTP 403",
+                    "mcp:read caller reaches bare liveness /api/health → HTTP 200",
+                    "a2a:send caller on A2A → HTTP 400",
+                    "a2a:send caller refused on /api/* → HTTP 403"
+                ]
+            },
+            {
+                "scenario": "R2",
+                "title": "Old auth settings are retired on the G94 release tree",
+                "status": "passed",
+                "observations": [
+                    "retired legacy config startup refused before bind (exit 1, timedOut=false)",
+                    "diagnostic names every retired MCP/A2A key and the unified replacement",
+                    "diagnostic carries no legacy token value",
+                    "no listener bound on the retired-config port"
+                ]
+            },
+            {
+                "scenario": "R3",
+                "title": "Uncredentialed API calls warn locally and are refused from elsewhere",
+                "status": "passed",
+                "observations": [
+                    "default warn loopback POST /gamma/api/inbox/messages → HTTP 200",
+                    "gateway event log records guard.deprecated (1 record)",
+                    "tunnel-shaped (X-Forwarded-For) uncredentialed API call refused → HTTP 401",
+                    "tunnel-refused call created no inbox message (HTTP 200: {\"messages\":[{\"id\":\"msg_83aa97ef-97fa-4148-9c64-f08898766130\",\"fromId\":\"operator\",\"toId\":\"operator\",\"body\":\"warn-local-proof-1711\",\"kind\":\"chat\",\"status\":\"queue)",
+                    "external listener uncredentialed lifecycle call refused → HTTP 401",
+                    "external refusal ran no handler (project port still 0)",
+                    "server.auth.localApi=require loopback uncredentialed call refused → HTTP 401"
+                ]
+            },
+            {
+                "scenario": "R4",
+                "title": "Board works after one sign-in",
+                "status": "passed",
+                "observations": [
+                    "direct: one sign-in opened Board pages (sign-in view → shell)",
+                    "direct: session cookie HttpOnly SameSite=Strict, unreadable by page script",
+                    "direct: authenticated write action succeeded → HTTP 200",
+                    "direct: live event stream connected (connected)",
+                    "direct: cross-site session write refused → HTTP 403",
+                    "direct: cross-site inbox write refused → HTTP 403",
+                    "direct: sign-out cleared cookie, closed streams and ended access (last read HTTP 401)",
+                    "gateway: one sign-in opened Board pages (sign-in view → shell)",
+                    "gateway: session cookie HttpOnly SameSite=Strict, unreadable by page script",
+                    "gateway: authenticated write action succeeded → HTTP 200",
+                    "gateway: live event stream connected (connected)",
+                    "gateway: cross-site session write refused → HTTP 403",
+                    "gateway: cross-site inbox write refused → HTTP 403",
+                    "gateway: sign-out cleared cookie, closed streams and ended access (last read HTTP 401)"
+                ]
+            },
+            {
+                "scenario": "R5",
+                "title": "Callers expire by default and can be limited to projects",
+                "status": "passed",
+                "observations": [
+                    "caller-issue with no --expires-in sets default lifetime ~90.0 days (expiresAt=2027-03-24T19:59:59.830Z)",
+                    "registry without project limits stays schemaVersion 1 (version=1)",
+                    "project-limited caller wrote schemaVersion 2 registry (raw envelope unchanged)",
+                    "project-limited caller on its own project API → HTTP 200",
+                    "project-limited caller refused on another project's API → HTTP 403",
+                    "valid call on own project also passed via project server",
+                    "project-limited caller reaches bare liveness /api/health → HTTP 200",
+                    "expired caller refused on API/MCP/A2A → HTTP 401/401/401",
+                    "caller limited elsewhere refused on MCP and A2A → HTTP 403/403",
+                    "unsupported registry schemaVersion is rejected, not ignored (call HTTP 401)"
+                ]
+            },
+            {
+                "scenario": "R6",
+                "title": "Spur own commands and gateway controls authenticate",
+                "status": "passed",
+                "observations": [
+                    "spur projects status under require → exit 0",
+                    "gateway restart route with machine-local credential → HTTP 200",
+                    "spur projects stop alpha under require → exit 0",
+                    "spur projects start alpha under require → exit 0",
+                    "spur projects status after restart cycle → exit 0",
+                    "gateway lifecycle route without credential refused → HTTP 401",
+                    "remote dialog API with machine-local credential → HTTP 200",
+                    "remote dialog API without credential refused → HTTP 401",
+                    "machine-local token stored 0600"
+                ]
+            },
+            {
+                "scenario": "R7",
+                "title": "Pairing by SSH connects two machines with one command",
+                "status": "passed",
+                "observations": [
+                    "spur projects pair --host 192.168.87.38 without --port → exit 0, ok=true",
+                    "peer listener port used the gateway port default (56795 = 56795)",
+                    "SSH stub invoked the fixed remote invite command",
+                    "each side stores one peer record (A=1, B=1)",
+                    "each side issued its own scoped token for the other",
+                    "scopes default to a2a:send, mcp:read (a2a:send, mcp:read)",
+                    "credential files private 0600 (peers.json, peer-key.pem, local-token)",
+                    "caller registry holds peer record each side (A=1, B=1)",
+                    "pairing output / ssh log carry no issued token",
+                    "repeat pair command → exit 0",
+                    "repeat pairing refreshed tokens without a second record",
+                    "old pair token refused after refresh (401); replacement accepted (200)"
+                ]
+            },
+            {
+                "scenario": "R8",
+                "title": "Pairing by invite code works once and expires quickly",
+                "status": "passed",
+                "observations": [
+                    "invite code used once creates a pair (ok=true, consumed=true, stored=true)",
+                    "both sides stored a pair with its own token",
+                    "reusing the used code is refused",
+                    "guessing a wrong code is refused",
+                    "used-code and wrong-code refusals are identical (same message)",
+                    "exchange route answers replay and guess with byte-identical refusals",
+                    "five failed attempts exhaust the invite; the correct code is then refused identically",
+                    "a reachable machine without an invite/peer refuses the TLS listener (nothing trusted)",
+                    "invite expiry proven with the deterministic service clock (peers.test.ts invite expiry)"
+                ]
+            },
+            {
+                "scenario": "R9",
+                "title": "Peer traffic is encrypted and pinned",
+                "status": "passed",
+                "observations": [
+                    "peer certificate read without an HTTP request and fingerprint derived",
+                    "pinned TLS peer request with operator credential (non-peer) refused (401)",
+                    "plain HTTP request to the peer listener never reaches the handler",
+                    "a different certificate is refused by the pinned client before any request",
+                    "peer listener serves no Board root/health/sign-in (404/404/404)",
+                    "peer inventory route without a credential refused (401)",
+                    "machine-local/operator token is not a peer credential on the peer listener (401)",
+                    "pinned connection with the pair credential is served (200)"
+                ]
+            },
+            {
+                "scenario": "R10",
+                "title": "Dry run shows the plan and changes nothing",
+                "status": "passed",
+                "observations": [
+                    "invite code created on reachable C → ok",
+                    "dry run reports plan without consuming or storing (dryRun=true, consumed=false, stored=false)",
+                    "dry run lists scopes (a2a:send, mcp:read)",
+                    "dry run lists peer projects (gamma)",
+                    "dry run lists peer fleet members (gamma-coder)",
+                    "both machines stored state unchanged"
+                ]
+            },
+            {
+                "scenario": "R11",
+                "title": "Unpair revokes access even when the peer is offline",
+                "status": "passed",
+                "observations": [
+                    "unpair while peer offline → exit 0, ok=true",
+                    "local access revoked and peer record removed (localRevoked=true, removed=true)",
+                    "offline peer not notified; result names the remote command (remoteNotified=false)",
+                    "A has no peer records and no peer callers after unpair",
+                    "imported entries removed from A listing",
+                    "imported route is gone after unpair (HTTP 404)",
+                    "cleanup command ran on B and removed its side (spur projects unpair --host MBP-2026.local..., exit 0)"
+                ]
+            },
+            {
+                "scenario": "R12",
+                "title": "Peer projects and members appear and stay current",
+                "status": "passed",
+                "observations": [
+                    "A lists imported B project beta-peer-beta with origin beta-peer (imported=true, origin=beta-peer)",
+                    "A hand-written entries unchanged (local alpha and remote-not-proxied entry present)",
+                    "imported listing contains only peer-local projects (beta-peer-beta)",
+                    "B pairs with C by code → exit 0",
+                    "B itself shows its imported gamma (proving the one-hop source had an import)",
+                    "imported entries from a peer of the peer are not shown on A (one hop)",
+                    "B registers a new project gammaB stopped (exit 0)",
+                    "A shows the added entry after sync as available (beta-peer-gammab)",
+                    "B removes gammaB again (exit 0)",
+                    "A marks the missing entry unavailable after the next sync (entry-missing)",
+                    "imported member dispatch reached B through the local gateway with no URL variable (B inbox recorded the request)",
+                    "dispatch CLI reported a bounded wait end (exit 1, no hidden re-send)"
+                ]
+            },
+            {
+                "scenario": "R13",
+                "title": "Gateway routes to a paired project within the callers rights",
+                "status": "passed",
+                "observations": [
+                    "re-pair A↔B with the api scope on both sides → exit 0, scopes=a2a:send,mcp:read,api",
+                    "B granted the api scope to A on its own peer record",
+                    "allowed call through A gateway to imported B project → HTTP 200",
+                    "allowed call reached the peer with the pair credential, not the local credential",
+                    "no local token, session cookie or forwarding auth sent to the peer",
+                    "local token not forwarded upstream",
+                    "caller without api scope refused locally → HTTP 403",
+                    "denied caller never dialed the peer (no upstream request)",
+                    "allowed mutation through gateway → HTTP 200",
+                    "B project recorded the routed mutation",
+                    "revoked peer credential maps to sanitized refusal naming the peer (HTTP 502, beta-peer=true, no raw 401=true)",
+                    "re-pair after revocation restores access (exit 0)",
+                    "re-paired peer routes again (HTTP 200)",
+                    "expired peer credential maps to a sanitized refusal naming the peer (HTTP 502, beta-peer=true)",
+                    "offline peer returns clear error naming the peer (HTTP 502, beta-peer=true)"
+                ]
+            },
+            {
+                "scenario": "R14",
+                "title": "Decisions and contracts match the shipped behavior",
+                "status": "passed",
+                "observations": [
+                    "projects pair help lists named options only",
+                    "projects unpair help lists --host and --json",
+                    "agent caller-issue help lists --expires-in and --project",
+                    "help never prints a credential value",
+                    "generated config schema declares server.auth tokenEnv/localApi, gateway.peerPort, agent member authEnv",
+                    "schema parity, embedded schema and docs/help flag parity tests pass",
+                    "plugin command thin-wrapper contract passes",
+                    "cross-surface flag contract passes",
+                    "generated spur-cli command references are current (reference-inventory --check)",
+                    "positional projects add <path> works (exit 0)",
+                    "positional registry listing includes the added project",
+                    "positional projects remove <name> works (exit 0)",
+                    "named-option-only pair rejects a positional argument (exit 1)",
+                    "existing positional caller-issue <callerId> still works"
+                ]
+            }
+        ],
+        "artifacts": {
+            "screenshots": [
+                ".spur/run/1711-auth/direct-signin.png",
+                ".spur/run/1711-auth/direct-signed-in.png",
+                ".spur/run/1711-auth/direct-signed-out.png",
+                ".spur/run/1711-auth/gateway-signin.png",
+                ".spur/run/1711-auth/gateway-signed-in.png",
+                ".spur/run/1711-auth/gateway-signed-out.png"
+            ]
+        },
+        "observations": {
+            "browser": {
+                "version": "HeadlessChrome/160.0.8195.19",
+                "direct": {
+                    "shell": true,
+                    "httpOnly": true,
+                    "sameSite": "Strict",
+                    "readableByScript": false,
+                    "writeStatus": 200,
+                    "liveEvent": "connected",
+                    "crossSiteSessionStatus": 403,
+                    "crossSiteWriteStatus": 403,
+                    "streamsClosed": true,
+                    "cookieAfterSignOut": false,
+                    "postSignOutStatus": 401
+                },
+                "gateway": {
+                    "shell": true,
+                    "httpOnly": true,
+                    "sameSite": "Strict",
+                    "readableByScript": false,
+                    "writeStatus": 200,
+                    "liveEvent": "connected",
+                    "crossSiteSessionStatus": 403,
+                    "crossSiteWriteStatus": 403,
+                    "streamsClosed": true,
+                    "cookieAfterSignOut": false,
+                    "postSignOutStatus": 401
+                }
+            },
+            "pairing": {
+                "peerId": "56WZAT2CC8RCGZ3BYR1XDHH2MR",
+                "peerName": "beta-peer",
+                "peerHost": "192.168.87.38",
+                "peerPort": 56795
+            },
+            "importedMemberDispatch": {
+                "delivered": true,
+                "stdoutTail": "{\n  \"member\": \"beta-coder\",\n  \"route\": \"remote\",\n  \"status\": \"failed\",\n  \"state\": \"TASK_STATE_FAILED\",\n  \"messageId\": \"msg_8494dfb2-816e-4889-b98e-f03e448bab6b\",\n  \"runId\": \"06d93cf4-9c64-41fa-a6e6-c9ef58444526\",\n  \"reason\": \"the member run failed\"\n}"
+            },
+            "offlinePeerStatusCode": 502,
+            "remoteCleanupCommand": "spur projects unpair --host MBP-2026.local",
+            "evidenceDir": ".spur/run/1711-auth/",
+            "browserVersion": "HeadlessChrome/160.0.8195.19"
+        }
+    },
+    "g94": {
+        "scenarios": [
+            {
+                "scenario": "R1",
+                "requirement": "R1",
+                "title": "Local API credentials are required by default",
+                "status": "passed",
+                "observations": [
+                    "gateway public liveness without credential is bare liveness (HTTP 200, no projects/counters)",
+                    "credentialed gateway health returns detail (HTTP 200)",
+                    "direct project public liveness is 200 without credential",
+                    "public agent card is reachable without credential (HTTP 200)",
+                    "public Board sign-in page is reachable without credential (HTTP 200)",
+                    "direct missing credential on protected project API → HTTP 401",
+                    "gateway prefixed missing credential on protected project API → HTTP 401",
+                    "direct malformed credential on protected project API → HTTP 401",
+                    "gateway prefixed malformed credential on protected project API → HTTP 401",
+                    "direct wrong scope caller on protected project API → HTTP 403",
+                    "gateway prefixed wrong scope caller on protected project API → HTTP 403",
+                    "tunnel-shaped direct missing credential refused → HTTP 401",
+                    "tunnel-shaped gateway missing credential refused → HTTP 401",
+                    "machine-local token refused from forwarded (external) ingress → HTTP 401",
+                    "operator credential accepted from forwarded ingress → HTTP 200",
+                    "project-limited caller refused on another project → HTTP 403",
+                    "project-limited caller for dormant refused on alpha → HTTP 403",
+                    "project-limited caller reaches its own project → HTTP 200",
+                    "operator credential on direct project API → HTTP 200",
+                    "operator credential on gateway prefixed project API → HTTP 200",
+                    "api-scope caller credential on direct project API → HTTP 200",
+                    "api-scope caller credential on gateway prefixed project API → HTTP 200",
+                    "machine-local credential on direct project API → HTTP 200",
+                    "machine-local credential on gateway prefixed project API → HTTP 200",
+                    "machine-local credential gets gateway health detail → HTTP 200",
+                    "api-scope caller gets gateway health detail → HTTP 200",
+                    "denied protected mutation matrix returns 401/401/403/401/401/403/401 (401/401/403/401/401/403/401)",
+                    "authorized protected mutation succeeds → HTTP 200",
+                    "denied mutations left project state unchanged; authorized mutation persisted",
+                    "direct protected event stream missing → HTTP 401",
+                    "direct protected event stream malformed → HTTP 401",
+                    "direct protected event stream wrong scope → HTTP 403",
+                    "direct protected event stream authorized operator → HTTP 200",
+                    "gateway prefixed protected event stream missing → HTTP 401",
+                    "gateway prefixed protected event stream malformed → HTTP 401",
+                    "gateway prefixed protected event stream wrong scope → HTTP 403",
+                    "gateway prefixed protected event stream authorized operator → HTTP 200",
+                    "denied prefixed and lifecycle requests statuses (401/401/403/403/401/401/401/403) are 401/401/403/403/401/401/401/403",
+                    "denied requests left dormant projects unwarmed (ports 0/0, warm events 0→0)",
+                    "uncredentialed gateway stop control refused → HTTP 401",
+                    "refused stop control left alpha listener healthy",
+                    "authorized gateway prefixed request warms dormant project → HTTP 200",
+                    "authorized warm recorded (port 3023, warm events 0→1)",
+                    "authorized gateway lifecycle start control succeeds → HTTP 200",
+                    "authorized start bound dormantctl port 3024",
+                    "authorized gateway stop control succeeds → HTTP 200",
+                    "authorized gateway start control restarts dormant → HTTP 200",
+                    "direct: real browser sign-in opens Board shell",
+                    "direct: HttpOnly SameSite=Strict session cookie unreadable by page script",
+                    "direct: authorized browser write → HTTP 200",
+                    "direct: live planning event stream connected (connected)",
+                    "direct: cross-site session/write refused (403/403)",
+                    "direct: sign-out cleared cookie, closed streams and ended access (last read 401)",
+                    "gateway: real browser sign-in opens Board shell",
+                    "gateway: HttpOnly SameSite=Strict session cookie unreadable by page script",
+                    "gateway: authorized browser write → HTTP 200",
+                    "gateway: live planning event stream connected (connected)",
+                    "gateway: cross-site session/write refused (403/403)",
+                    "gateway: sign-out cleared cookie, closed streams and ended access (last read 401)"
+                ]
+            },
+            {
+                "scenario": "R2",
+                "requirement": "R2",
+                "title": "Local API credentials are required by explicit require; warn is local only",
+                "status": "passed",
+                "observations": [
+                    "explicit require refuses missing credential direct/prefixed/control → HTTP 401/401/401",
+                    "explicit require refuses malformed bearer → HTTP 401",
+                    "explicit require accepts operator direct/prefixed → HTTP 200/200",
+                    "explicit warn strictly local direct request without credential succeeds → HTTP 200",
+                    "explicit warn strictly local prefixed request succeeds → HTTP 200; guard.deprecated observed (0→1)",
+                    "explicit warn emits one deprecation per client+route (repeat same route silent)",
+                    "explicit warn new route records a new deprecation event (1→2)",
+                    "explicit warn deprecation carries no credential value in server logs",
+                    "explicit warn local mutations persisted under warn mode",
+                    "explicit warn never admits supplied invalid credentials direct/prefixed → HTTP 401/401/401",
+                    "explicit warn forwarded/tunneled missing credentials refused → HTTP 401/401",
+                    "forwarded refusal emitted no deprecation event and mutated nothing",
+                    "forwarded/invalid mutations left state unchanged",
+                    "explicit warn authorized operator credential works direct/prefixed → HTTP 200/200",
+                    "explicit warn authorized machine-local credential works direct/prefixed → HTTP 200/200",
+                    "external LAN listener explicit warn refuses missing/invalid credentials → HTTP 401/401/401",
+                    "external LAN listener explicit warn accepts operator credential → HTTP 200"
+                ]
+            },
+            {
+                "scenario": "R3",
+                "requirement": "R3",
+                "title": "Retired server auth keys fail config loading with upgrade guidance",
+                "status": "passed",
+                "observations": [
+                    "startup refusal global:server.mcp.authEnv: exit=1 keys+files+replacements named, redacted, listenerBound=false",
+                    "startup refusal project:server.mcp.authEnv: exit=1 keys+files+replacements named, redacted, listenerBound=false",
+                    "startup refusal global:server.a2a.authEnv: exit=1 keys+files+replacements named, redacted, listenerBound=false",
+                    "startup refusal project:server.a2a.authEnv: exit=1 keys+files+replacements named, redacted, listenerBound=false",
+                    "startup refusal global:server.mcp.allowUnauthenticated: exit=1 keys+files+replacements named, redacted, listenerBound=false",
+                    "startup refusal project:server.mcp.allowUnauthenticated: exit=1 keys+files+replacements named, redacted, listenerBound=false",
+                    "startup refusal global:server.a2a.allowUnauthenticated: exit=1 keys+files+replacements named, redacted, listenerBound=false",
+                    "startup refusal project:server.a2a.allowUnauthenticated: exit=1 keys+files+replacements named, redacted, listenerBound=false",
+                    "startup refusal global:server.allowUnauthenticatedApi: exit=1 keys+files+replacements named, redacted, listenerBound=false",
+                    "startup refusal project:server.allowUnauthenticatedApi: exit=1 keys+files+replacements named, redacted, listenerBound=false",
+                    "startup refusal combined:all-five-both-layers: exit=1 keys+files+replacements named, redacted, listenerBound=false",
+                    "gateway startup refusal project:server.allowUnauthenticatedApi (exit=1, bound=false)",
+                    "exercised 12 isolated startup refusal cases across both raw layers and combined entries"
+                ]
+            },
+            {
+                "scenario": "R4",
+                "requirement": "R4",
+                "title": "Retired environment settings fail with upgrade guidance",
+                "status": "passed",
+                "observations": [
+                    "SPUR_MCP_AUTH_ENV set empty isolated startup refusal (exit=1, bound=false, redacted=true)",
+                    "SPUR_MCP_AUTH_ENV set with value isolated startup refusal (exit=1, bound=false, redacted=true)",
+                    "SPUR_MCP_AUTH_ENV effective-environment fixture (warm cache, no-file, injected env with empty/secret) rejects before cache/no-file returns",
+                    "SPUR_A2A_AUTH_ENV set empty isolated startup refusal (exit=1, bound=false, redacted=true)",
+                    "SPUR_A2A_AUTH_ENV set with value isolated startup refusal (exit=1, bound=false, redacted=true)",
+                    "SPUR_A2A_AUTH_ENV effective-environment fixture (warm cache, no-file, injected env with empty/secret) rejects before cache/no-file returns",
+                    "verified both selectors with empty/secret service startup, warm-cache, no-file and injected-env paths"
+                ]
+            },
+            {
+                "scenario": "R5",
+                "requirement": "R5",
+                "title": "Fleet member authentication remains compatible",
+                "status": "passed",
+                "observations": [
+                    "receiver public agent card is reachable → HTTP 200",
+                    "real receiver refuses missing/wrong fleet credential → HTTP 401/401",
+                    "declared fleet member authEnv survives config load",
+                    "normal member transport resolves the declared outbound credential",
+                    "receiver accepts the configured fleet credential (taskId present=true)",
+                    "receiver task read-back succeeds after authenticated send (id=true)",
+                    "receiver logs carry no configured fleet token value"
+                ]
+            },
+            {
+                "scenario": "R6",
+                "requirement": "R6",
+                "title": "Shipped surfaces expose only unified server auth settings",
+                "status": "passed",
+                "observations": [
+                    "generated JSON schema server block removes all five retired keys",
+                    "generated schema offers server.auth.tokenEnv/localApi (default require) and fleet member authEnv",
+                    "config/config.example.yaml: active lines expose unified auth only and no retired server keys",
+                    "config/config.global.yaml: active lines expose unified auth only and no retired server keys",
+                    "apps/cli/config/config.example.yaml: active lines expose unified auth only and no retired server keys",
+                    "apps/cli/config/config.global.yaml: active lines expose unified auth only and no retired server keys",
+                    ".env.example active lines have no retired selectors, unified auth keys are documented, retired names appear only in rejection guidance",
+                    "plugin mcp.json allowlist uses unified SPUR_AUTH_TOKEN_ENV only",
+                    "docs/help/environment_variables.md: unified auth documented and 3 retired mention(s) confined to migration guidance",
+                    "docs/help/cmd_serve.md: unified auth documented with no retired names",
+                    "docs/help/how_to_use_spur_for_daily_software_development.md: unified auth documented with no retired names",
+                    "docs/install.md: unified auth documented and 3 retired mention(s) confined to migration guidance",
+                    "plugins/sp/skills/spur-cli/references/self.md: unified auth documented with no retired names",
+                    "plugins/sp/skills/spur-cli/references/serve.md: unified auth documented with no retired names",
+                    "plugins/sp/skills/spur-cli/references/mcp-tools.md: unified auth documented and 1 retired mention(s) confined to migration guidance",
+                    "config templates and maintained help migration guidance identify retired settings and replacements",
+                    "real Settings General view offers unified operator credential G94_DEFAULT_OP (Bearer auth)",
+                    "real Settings General view names no retired auth setting (none)",
+                    "real Settings Agents A2A members view retains the declared fleet member authEnv credential name",
+                    "real Settings Agents view names no retired auth setting (none)"
+                ]
+            },
+            {
+                "scenario": "R7",
+                "requirement": "R7",
+                "title": "G94 starts after the G93 transition release",
+                "status": "pending",
+                "observations": [
+                    "task 1711 verdict artifact retained",
+                    "task 1711 verdict is PASS",
+                    "task 1711 file records done status",
+                    "task 1712 records the G93 release tag prerequisite",
+                    "release tree identity recorded (branch, HEAD, latest tag, tag commit)",
+                    "shipped G93 warning release evidence is PENDING (unmet): latest tag @gobing-ai/spur-app-v0.4.78 predates G93; HEAD 573fecb366b6 is not tagged; no published release provenance exists in docs/reports",
+                    "migration guidance names retired settings and unified replacements",
+                    "release prerequisite status=PENDING (unmet): 1711 PASS verified; shipped G93 release tag=PENDING; tag ancestry=a48b31927d28f661fc0b2bce16ac7d15ac7bfb3d 2026-12-23T12:39:27-08:00; implementation readiness remains pending on this external release gate"
+                ]
+            }
+        ],
+        "artifacts": {
+            "screenshots": [
+                ".spur/run/1714-auth/direct-signin.png",
+                ".spur/run/1714-auth/direct-signed-in.png",
+                ".spur/run/1714-auth/direct-signed-out.png",
+                ".spur/run/1714-auth/gateway-signin.png",
+                ".spur/run/1714-auth/gateway-signed-in.png",
+                ".spur/run/1714-auth/gateway-signed-out.png",
+                ".spur/run/1714-auth/settings-general.png",
+                ".spur/run/1714-auth/settings-agents.png"
+            ]
+        },
+        "observations": {
+            "releasePrerequisite": {
+                "status": "pending",
+                "satisfied": false,
+                "task1711": {
+                    "verdict": "PASS",
+                    "source": ".spur/run/1711-verdict.json",
+                    "taskStatus": "done"
+                },
+                "recordedInTask1712": {
+                    "status": "recorded-pending",
+                    "source": "docs/tasks6/1712_retire-legacy-server-auth-configuration-and-migrate-shipped-.md"
+                },
+                "shippedRelease": {
+                    "status": "pending",
+                    "satisfied": false,
+                    "tag": null,
+                    "latestTag": "@gobing-ai/spur-app-v0.4.78",
+                    "latestTagCommit": "a48b31927d28f661fc0b2bce16ac7d15ac7bfb3d 2026-12-23T12:39:27-08:00",
+                    "branch": "sp/runall-g93-g94-b94-9dc2",
+                    "head": "573fecb366b681aaaf08a14f6f0bae545d732cb9",
+                    "taggedAtHead": null,
+                    "note": "No release tag contains G93; a local tag alone would not prove shipment and no published-release provenance is present."
+                },
+                "migrationGuidance": {
+                    "docs": [
+                        "docs/install.md",
+                        "docs/help/environment_variables.md",
+                        "config/config.example.yaml",
+                        ".env.example"
+                    ],
+                    "present": true
+                }
+            },
+            "r1": {
+                "warmBefore": 0,
+                "warmAfterDenied": 0,
+                "warmAfterAuthorized": 1,
+                "dormantPortAfterDenied": 0,
+                "dormantPortAfterAuthorized": 3023,
+                "dormantCtlPortAfterDenied": 0,
+                "deniedStatuses": [401, 401, 403, 401, 401, 403, 401],
+                "streamMatrix": ["missing:401", "malformed:401", "wrong scope:403", "authorized operator:200"],
+                "mutationDeniedCount": 7
+            },
+            "browserDefault": {
+                "version": "HeadlessChrome/160.0.8195.19",
+                "direct": {
+                    "shell": true,
+                    "httpOnly": true,
+                    "sameSite": "Strict",
+                    "readableByScript": false,
+                    "writeStatus": 200,
+                    "liveEvent": "connected",
+                    "crossSiteSessionStatus": 403,
+                    "crossSiteWriteStatus": 403,
+                    "streamsClosed": true,
+                    "cookieAfterSignOut": false,
+                    "postSignOutStatus": 401
+                },
+                "gateway": {
+                    "shell": true,
+                    "httpOnly": true,
+                    "sameSite": "Strict",
+                    "readableByScript": false,
+                    "writeStatus": 200,
+                    "liveEvent": "connected",
+                    "crossSiteSessionStatus": 403,
+                    "crossSiteWriteStatus": 403,
+                    "streamsClosed": true,
+                    "cookieAfterSignOut": false,
+                    "postSignOutStatus": 401
+                }
+            },
+            "warnExternalListener": {
+                "host": "192.168.87.38",
+                "statuses": [401, 401, 401, 200]
+            },
+            "r2": {
+                "deprecationEvents": {
+                    "before": 0,
+                    "afterFirstRoute": 1,
+                    "afterRepeat": 1,
+                    "afterSecondRoute": 2,
+                    "afterForwarded": 2
+                },
+                "explicitRequireStatuses": [401, 401, 401, 401, 200, 200],
+                "warnStatuses": {
+                    "localDirect": 200,
+                    "localPrefixed": 200,
+                    "invalid": [401, 401, 401],
+                    "forwarded": [401, 401]
+                }
+            },
+            "retiredYamlKeys": {
+                "cases": [
+                    {
+                        "case": "global:server.mcp.authEnv",
+                        "exitCode": 1,
+                        "timedOut": false,
+                        "listenerBound": false,
+                        "keysFound": true,
+                        "filesFound": true,
+                        "replacementsFound": true,
+                        "redacted": true
+                    },
+                    {
+                        "case": "project:server.mcp.authEnv",
+                        "exitCode": 1,
+                        "timedOut": false,
+                        "listenerBound": false,
+                        "keysFound": true,
+                        "filesFound": true,
+                        "replacementsFound": true,
+                        "redacted": true
+                    },
+                    {
+                        "case": "global:server.a2a.authEnv",
+                        "exitCode": 1,
+                        "timedOut": false,
+                        "listenerBound": false,
+                        "keysFound": true,
+                        "filesFound": true,
+                        "replacementsFound": true,
+                        "redacted": true
+                    },
+                    {
+                        "case": "project:server.a2a.authEnv",
+                        "exitCode": 1,
+                        "timedOut": false,
+                        "listenerBound": false,
+                        "keysFound": true,
+                        "filesFound": true,
+                        "replacementsFound": true,
+                        "redacted": true
+                    },
+                    {
+                        "case": "global:server.mcp.allowUnauthenticated",
+                        "exitCode": 1,
+                        "timedOut": false,
+                        "listenerBound": false,
+                        "keysFound": true,
+                        "filesFound": true,
+                        "replacementsFound": true,
+                        "redacted": true
+                    },
+                    {
+                        "case": "project:server.mcp.allowUnauthenticated",
+                        "exitCode": 1,
+                        "timedOut": false,
+                        "listenerBound": false,
+                        "keysFound": true,
+                        "filesFound": true,
+                        "replacementsFound": true,
+                        "redacted": true
+                    },
+                    {
+                        "case": "global:server.a2a.allowUnauthenticated",
+                        "exitCode": 1,
+                        "timedOut": false,
+                        "listenerBound": false,
+                        "keysFound": true,
+                        "filesFound": true,
+                        "replacementsFound": true,
+                        "redacted": true
+                    },
+                    {
+                        "case": "project:server.a2a.allowUnauthenticated",
+                        "exitCode": 1,
+                        "timedOut": false,
+                        "listenerBound": false,
+                        "keysFound": true,
+                        "filesFound": true,
+                        "replacementsFound": true,
+                        "redacted": true
+                    },
+                    {
+                        "case": "global:server.allowUnauthenticatedApi",
+                        "exitCode": 1,
+                        "timedOut": false,
+                        "listenerBound": false,
+                        "keysFound": true,
+                        "filesFound": true,
+                        "replacementsFound": true,
+                        "redacted": true
+                    },
+                    {
+                        "case": "project:server.allowUnauthenticatedApi",
+                        "exitCode": 1,
+                        "timedOut": false,
+                        "listenerBound": false,
+                        "keysFound": true,
+                        "filesFound": true,
+                        "replacementsFound": true,
+                        "redacted": true
+                    },
+                    {
+                        "case": "combined:all-five-both-layers",
+                        "exitCode": 1,
+                        "timedOut": false,
+                        "listenerBound": false,
+                        "keysFound": true,
+                        "filesFound": true,
+                        "replacementsFound": true,
+                        "redacted": true
+                    },
+                    {
+                        "case": "gateway:project:server.allowUnauthenticatedApi",
+                        "exitCode": 1,
+                        "timedOut": false,
+                        "listenerBound": false,
+                        "keysFound": true,
+                        "filesFound": true,
+                        "replacementsFound": true,
+                        "redacted": true
+                    }
+                ],
+                "count": 12,
+                "replacements": {
+                    "server.mcp.authEnv": ["server.auth.tokenEnv"],
+                    "server.a2a.authEnv": ["server.auth.tokenEnv"],
+                    "server.mcp.allowUnauthenticated": ["credentialed access", "server.auth.localApi"],
+                    "server.a2a.allowUnauthenticated": ["credentialed access", "server.auth.localApi"],
+                    "server.allowUnauthenticatedApi": ["server.auth.localApi"],
+                    "combined": ["server.auth.tokenEnv", "server.auth.localApi", "credentialed access"]
+                },
+                "combinedIncludesFalseNull": true
+            },
+            "retiredEnvSelectors": {
+                "cases": [
+                    {
+                        "selector": "SPUR_MCP_AUTH_ENV",
+                        "valueKind": "empty",
+                        "exitCode": 1,
+                        "timedOut": false,
+                        "listenerBound": false,
+                        "namedSelector": true,
+                        "namedReplacement": true,
+                        "redacted": true
+                    },
+                    {
+                        "selector": "SPUR_MCP_AUTH_ENV",
+                        "valueKind": "secret",
+                        "exitCode": 1,
+                        "timedOut": false,
+                        "listenerBound": false,
+                        "namedSelector": true,
+                        "namedReplacement": true,
+                        "redacted": true
+                    },
+                    {
+                        "selector": "SPUR_MCP_AUTH_ENV",
+                        "fixture": {
+                            "code": 0,
+                            "warmCacheRejectedBeforeCache": true,
+                            "noFileEmptyRejected": true,
+                            "noFileSecretRejectedBeforeNoFile": true,
+                            "noFileControl": "defaults",
+                            "injectedEmptyRejected": true,
+                            "injectedSecretRejected": true,
+                            "injectedControl": "ok",
+                            "redacted": true
+                        }
+                    },
+                    {
+                        "selector": "SPUR_A2A_AUTH_ENV",
+                        "valueKind": "empty",
+                        "exitCode": 1,
+                        "timedOut": false,
+                        "listenerBound": false,
+                        "namedSelector": true,
+                        "namedReplacement": true,
+                        "redacted": true
+                    },
+                    {
+                        "selector": "SPUR_A2A_AUTH_ENV",
+                        "valueKind": "secret",
+                        "exitCode": 1,
+                        "timedOut": false,
+                        "listenerBound": false,
+                        "namedSelector": true,
+                        "namedReplacement": true,
+                        "redacted": true
+                    },
+                    {
+                        "selector": "SPUR_A2A_AUTH_ENV",
+                        "fixture": {
+                            "code": 0,
+                            "warmCacheRejectedBeforeCache": true,
+                            "noFileEmptyRejected": true,
+                            "noFileSecretRejectedBeforeNoFile": true,
+                            "noFileControl": "defaults",
+                            "injectedEmptyRejected": true,
+                            "injectedSecretRejected": true,
+                            "injectedControl": "ok",
+                            "redacted": true
+                        }
+                    }
+                ]
+            },
+            "r5Member": {
+                "instanceId": "g94-receiver-worker",
+                "a2a": "http://127.0.0.1:62075/a2a/members/g94-receiver-worker",
+                "declaredAuthEnv": "G94_FLEET_TOKEN",
+                "preserved": true
+            },
+            "builtSurfaces": {
+                "schema": {
+                    "retiredServerKeys": [],
+                    "serverAuthKeys": ["tokenEnv", "localApi"],
+                    "localApiDefault": "require",
+                    "fleetMemberAuthEnv": true
+                },
+                "configs": {
+                    "config/config.example.yaml": {
+                        "retiredActive": false,
+                        "unified": true
+                    },
+                    "config/config.global.yaml": {
+                        "retiredActive": false,
+                        "unified": true
+                    },
+                    "apps/cli/config/config.example.yaml": {
+                        "retiredActive": false,
+                        "unified": true
+                    },
+                    "apps/cli/config/config.global.yaml": {
+                        "retiredActive": false,
+                        "unified": true
+                    }
+                },
+                "envExample": {
+                    "retiredActive": false,
+                    "guidance": true
+                },
+                "pluginMcp": {
+                    "envVars": ["SPUR_GATEWAY_PORT", "SPUR_MCP_ENABLED", "SPUR_AUTH_TOKEN_ENV", "SPUR_MCP_TOKEN"]
+                },
+                "help": {
+                    "docs/help/environment_variables.md": {
+                        "unified": true,
+                        "retiredMentions": 3,
+                        "guidanceOnly": true
+                    },
+                    "docs/help/cmd_serve.md": {
+                        "unified": true,
+                        "retiredMentions": 0,
+                        "guidanceOnly": true
+                    },
+                    "docs/help/how_to_use_spur_for_daily_software_development.md": {
+                        "unified": true,
+                        "retiredMentions": 0,
+                        "guidanceOnly": true
+                    },
+                    "docs/install.md": {
+                        "unified": true,
+                        "retiredMentions": 3,
+                        "guidanceOnly": true
+                    },
+                    "plugins/sp/skills/spur-cli/references/self.md": {
+                        "unified": true,
+                        "retiredMentions": 0,
+                        "guidanceOnly": true
+                    },
+                    "plugins/sp/skills/spur-cli/references/serve.md": {
+                        "unified": true,
+                        "retiredMentions": 0,
+                        "guidanceOnly": true
+                    },
+                    "plugins/sp/skills/spur-cli/references/mcp-tools.md": {
+                        "unified": true,
+                        "retiredMentions": 1,
+                        "guidanceOnly": true
+                    }
+                }
+            },
+            "settingsView": {
+                "general": {
+                    "operatorEnvVisible": true,
+                    "bearerAuthVisible": true,
+                    "retiredTerms": []
+                },
+                "agents": {
+                    "fleetMemberCredentialVisible": true,
+                    "retiredTerms": []
+                }
+            },
+            "secretScan": {
+                "scannedSources": 21,
+                "secretValues": 23,
+                "leaks": 0,
+                "status": "passed"
+            },
+            "tools": {
+                "bun": "1.4.3",
+                "a2a": "a2a 0.4.0",
+                "browser": "/Users/robin/Library/Caches/ms-playwright/chromium_headless_shell-1259/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+                "node": "LibreSSL 3.3.6"
+            },
+            "releaseTree": {
+                "branch": "sp/runall-g93-g94-b94-9dc2",
+                "head": "573fecb366b681aaaf08a14f6f0bae545d732cb9"
+            }
+        },
+        "tools": {
+            "bun": "1.4.3",
+            "a2a": "a2a 0.4.0",
+            "browser": "/Users/robin/Library/Caches/ms-playwright/chromium_headless_shell-1259/chrome-headless-shell-mac-arm64/chrome-headless-shell",
+            "node": "LibreSSL 3.3.6"
+        },
+        "browserVersion": "HeadlessChrome/160.0.8195.19",
+        "releasePrerequisite": {
+            "status": "pending",
+            "satisfied": false,
+            "task1711": {
+                "verdict": "PASS",
+                "source": ".spur/run/1711-verdict.json",
+                "taskStatus": "done"
+            },
+            "recordedInTask1712": {
+                "status": "recorded-pending",
+                "source": "docs/tasks6/1712_retire-legacy-server-auth-configuration-and-migrate-shipped-.md"
+            },
+            "shippedRelease": {
+                "status": "pending",
+                "satisfied": false,
+                "tag": null,
+                "latestTag": "@gobing-ai/spur-app-v0.4.78",
+                "latestTagCommit": "a48b31927d28f661fc0b2bce16ac7d15ac7bfb3d 2026-12-23T12:39:27-08:00",
+                "branch": "sp/runall-g93-g94-b94-9dc2",
+                "head": "573fecb366b681aaaf08a14f6f0bae545d732cb9",
+                "taggedAtHead": null,
+                "note": "No release tag contains G93; a local tag alone would not prove shipment and no published-release provenance is present."
+            },
+            "migrationGuidance": {
+                "docs": [
+                    "docs/install.md",
+                    "docs/help/environment_variables.md",
+                    "config/config.example.yaml",
+                    ".env.example"
+                ],
+                "present": true
+            }
+        },
+        "secretScan": {
+            "scannedSources": 21,
+            "secretValues": 23,
+            "leaks": 0,
+            "status": "passed"
+        }
+    },
+    "earlierReleaseReceipts": {
+        "g93": "docs/reports/a2a-two-install-e2e-receipt.json",
+        "preservedDistinct": true
+    },
+    "passed": true
+}

@@ -2,10 +2,10 @@
 doc: 04_DESIGN
 owns: SURFACE — index of non-UI CLI, API, config, schema and boundary contracts
 authority: derived
-version: 1.122.0
+version: 1.125.0
 derived_from: [03_ARCHITECTURE, codebase]
 owner: Robin Min
-updated_at: 2026-12-23
+updated_at: 2026-12-24
 read_before: changing a command, flag, env var, or schema
 edit_rules: 99 §6.5
 sync: [T3, T9]
@@ -88,8 +88,8 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | History Refresh Process Isolation and Single-Flight Execution | [history-refresh-process-isolation.md](design/history-refresh-process-isolation.md) |
 | History Incremental Materialization — Refresh Watermark, Bucket-Scoped Rollups, and Precomputed Serving | [history-incremental-materialization.md](design/history-incremental-materialization.md) |
 | Project switcher — system design (feature K1) | [project-switcher.md](design/project-switcher.md) |
-| Project gateway — one port, path prefixes, LaunchAgent; structured event log, health counters and the cross-project delegation/daily-view contracts layered on it (K4/K42/G91/K43, ADR-151); fleet lifecycle — `projects start\|stop --all`, pinned `preferredPort` and gateway card lifecycle endpoints (K47, ADR-037 amendment) | [project-gateway.md](design/project-gateway.md) |
-| Unified auth for MCP, A2A, `/api/*` and the gateway; machine pairing, peer sync and remote project routing (G93, ADR-164; designed, not implemented) | [unified-auth-and-pairing.md](design/unified-auth-and-pairing.md) |
+| Project gateway — one port, path prefixes, LaunchAgent; structured event log, health counters and the cross-project delegation/daily-view contracts layered on it (K4/K42/G91/K43, ADR-151); fleet lifecycle — `projects start\|stop --all`, pinned `preferredPort` and gateway card lifecycle endpoints (K47, ADR-037 amendment); G93 API authorization and paired-peer project routing (ADR-164) | [project-gateway.md](design/project-gateway.md) |
+| Unified auth for MCP, A2A, `/api/*` and the gateway; machine pairing, peer sync and remote project routing (G93, ADR-164; implemented; G94 retirement landed, shipped-release gate open) | [unified-auth-and-pairing.md](design/unified-auth-and-pairing.md) |
 | Fleet declaration in spur config — `agent.fleet` + member session modes/observability (G65, G66) | [fleet-config-declaration.md](design/fleet-config-declaration.md) |
 | Workflow catalogue refactor — check receipts, `decide` action, fleet executor, measured candidates (feature D64) | [workflow-catalogue-refactor.md](design/workflow-catalogue-refactor.md) |
 | Workflow execution economy — check receipts, two-tier checks and feature-scoped repo-wide gate (feature D62, ADR-117/118/119) | [workflow-execution-economy.md](design/workflow-execution-economy.md) |
@@ -108,7 +108,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Fleet task turns and measured warm execution (G74, ADR-145; implemented — `fleet-e2e --perf --modes` lane comparison) | [fleet-task-turn-execution.md](design/fleet-task-turn-execution.md) |
 | Named-agent dispatch with A2A as a hidden member transport (G8 sender 1333–1335; G9 listener 1336; two-install dispatch and write fencing 1337); project-addressed members through the gateway, refresh-on-read receipts and the shipped delegation workflows (1395–1397; ADR-148) | [a2a-member-transport.md](design/a2a-member-transport.md) |
 | Unified MCP + A2A orchestration, native client, handoff and warm-pool contracts, and message surface retirement (G82/G83, ADR-160; remaining runtime gaps tracked in the linked design's review) | [unified-mcp-a2a-orchestration.md](design/unified-mcp-a2a-orchestration.md) |
-| Embedded MCP 2.0+ server in spur self serve — stateless Streamable HTTP `POST /mcp`, bearer auth, 41 built-in `sp_*` tools over eight domains, `spur://` resources, tool-call telemetry with hop/caller headers, `spur mcp` stdio bridge (B9, ADR-152; implemented by 1370–1374, 1445–1446) | [embedded-mcp-server](design/embedded-mcp-server.md) |
+| Embedded MCP 2.0+ server in spur self serve — stateless Streamable HTTP `POST /mcp`, bearer auth, 41 built-in `sp_*` tools over eight domains, `spur://` resources, tool-call telemetry with hop/caller headers, `spur mcp` stdio bridge, scoped manifest delegation by declared `effect` on project and gateway MCP (B9, B94, ADR-152; implemented by 1370–1374, 1445–1446, 1715–1717) | [embedded-mcp-server](design/embedded-mcp-server.md) |
 | Which agents can consume the embedded MCP server, over which transport, with sources and verdicts (B92, task 1393) | [mcp-agent-adoption](design/mcp-agent-adoption.md) |
 | Verified attached fleet occupants (G75, ADR-146; §3 guest renewal + §4 `join --member` implemented by 1279/1281, §5 attached stages + drain by 1282, probe report `docs/reports/fleet-host-capabilities.json` by 1280) | [fleet-attached-occupants.md](design/fleet-attached-occupants.md) |
 | SpurOp — registered typed fleet operations over A2A: `spur.op/v1` envelope, `(type, action)` → slash-command registry, corpus done, pinned `to`, receiver `accepts` (G84, ADR-161; implemented by 1580–1583). §6: one operation catalog and call context behind every surface (G85, ADR-163; designed, not implemented) | [spur-op-dispatch.md](design/spur-op-dispatch.md) |
@@ -200,12 +200,14 @@ See [contract detail](design/cli-contracts.md#spur-agent-doctor-agent---json---p
 `--hub-profile <path>` adds the opt-in, read-only hub probe (task 1656 R6): `healthy` | `unreachable` |
 `host-rejected` | `unauthenticated` | `insufficient-scopes`, statuses only, no mutation or secret.
 
-#### `spur agent caller-issue <callerId> --scope <scope>... [--project <id> --member <id>] [--json]` · `spur agent caller-rotate <callerId> [--json]` · `spur agent caller-revoke <callerId> [--json]`
+#### `spur agent caller-issue <callerId> --scope <scope>... [--project <id> [--member <id>]] [--expires-in <days>] [--json]` · `spur agent caller-rotate <callerId> [--json]` · `spur agent caller-revoke <callerId> [--json]`
 
-Machine-local per-caller credentials (task 1656 R2; ADR-162). The raw token is printed once on
+Machine-local per-caller credentials (task 1656 R2; ADR-162; G93 1704). The raw token is printed once on
 stdout; `~/.config/spur/callers.json` (0600, `SPUR_CALLERS_FILE` override) stores only its SHA-256
-digest. Scopes: `mcp:read`, `mcp:write`, `a2a:send`, `worker`; an optional exact project/member binding
-supports pull-lane workers. No token is accepted as a command-line argument.
+digest and is written as registry version 2 once a record uses a version 2 field. Scopes: `mcp:read`,
+`mcp:write`, `a2a:send`, `worker`, `api`; `--project` alone limits the caller to that project for every
+scope, with `--member` it keeps the exact worker binding. New callers expire after 90 days unless
+`--expires-in <days>` says otherwise; no token is accepted as a command-line argument.
 
 #### `spur task claim <wbs> [--json]` · `spur task heartbeat <wbs> --attempt-token <token> [--json]` · `spur task release <wbs> --attempt-token <token> [--json]`
 

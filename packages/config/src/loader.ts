@@ -19,7 +19,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { createNodeFileSystem, loadStructuredConfig, validateDeclaredJsonSchema } from '@gobing-ai/ts-runtime';
-import { getEnvVar } from '@gobing-ai/ts-utils';
+import { getEnvVar, getEnvVars } from '@gobing-ai/ts-utils';
 import { parse as parseYaml } from 'yaml';
 import { ZodError } from 'zod';
 import {
@@ -30,9 +30,11 @@ import {
     spurConfigCache,
 } from './config-layers';
 import {
+    assertNoRetiredServerAuthEnv,
     DEFAULT_FEATURES_DIR,
     DEFAULT_TASKS_DIR,
     folderConfigSchema,
+    RetiredServerAuthConfigError,
     type SpurConfig,
     spurConfigSchema,
     tasksConfigSchema,
@@ -219,6 +221,9 @@ function makeEmbeddedReader(embeddedSchemas: ReadonlyMap<string, string>) {
  * @param opts - Validation + embedded-schema options.
  */
 export async function loadSpurConfig(cwd?: string, opts?: LoadSpurConfigOptions): Promise<SpurConfig> {
+    // G94 R2: the retired per-surface selectors fail the load regardless of config files or cache
+    // hits, so the check precedes both the absent-layer short-circuit and the cache lookup.
+    assertNoRetiredServerAuthEnv(getEnvVars());
     const layers = resolveConfigLayers(cwd);
     const projectRoot = resolve(cwd ?? process.cwd());
     // 0858 R2: checked before the layer short-circuit — a project that still carries
@@ -336,6 +341,68 @@ function assertNoGlobalFleetSection(globalRaw: RawConfig, layerPath: string | un
     throw new Error(
         `agent.fleet is not supported in the global config (${layerPath ?? SPUR_CONFIG_FILE}). ` +
             `Declare the project fleet under agent.fleet in ${projectFile} — the flock belongs to a project, not to the machine.`,
+    );
+}
+
+/**
+ * Fail the load when a layer carries any retired G93 server auth setting (G94 R1).
+ *
+ * Zod strips unknown keys silently and the JSON-schema pass reports them generically, so the
+ * guard inspects each layer's PARSED YAML before merge and before either schema. Presence is
+ * named-own-property presence: `false` and `null` count as present, and a layer that sets the
+ * same key as the other layer is still reported because the layers are scanned separately.
+ * Every offending path is aggregated into ONE refusal that names the file and replacement only,
+ * never a value.
+ */
+const RETIRED_SERVER_AUTH_REPLACEMENTS: Readonly<Record<string, string>> = {
+    'server.mcp.authEnv': 'server.auth.tokenEnv',
+    'server.a2a.authEnv': 'server.auth.tokenEnv',
+    'server.mcp.allowUnauthenticated':
+        'credentialed access (or server.auth.localApi: warn for local API compatibility only)',
+    'server.a2a.allowUnauthenticated':
+        'credentialed access (or server.auth.localApi: warn for local API compatibility only)',
+    'server.allowUnauthenticatedApi':
+        'server.auth.localApi: warn for strictly local compatibility only; external API calls always require a credential',
+};
+
+function retiredServerAuthPathsIn(raw: RawConfig): string[] {
+    const server = raw.server;
+    if (!isPlainObject(server)) return [];
+    const nested: readonly [string, string][] = [
+        ['mcp', 'authEnv'],
+        ['a2a', 'authEnv'],
+        ['mcp', 'allowUnauthenticated'],
+        ['a2a', 'allowUnauthenticated'],
+    ];
+    const found: string[] = [];
+    if (Object.hasOwn(server, 'allowUnauthenticatedApi')) found.push('server.allowUnauthenticatedApi');
+    for (const [block, key] of nested) {
+        const section = server[block];
+        if (isPlainObject(section) && Object.hasOwn(section, key)) found.push(`server.${block}.${key}`);
+    }
+    return found;
+}
+
+function assertNoRetiredServerAuthKeys(
+    layers: ResolvedConfigLayers,
+    globalRaw: RawConfig,
+    projectRaw: RawConfig,
+): void {
+    const diagnostics: string[] = [];
+    const scanned: readonly [RawConfig, string | undefined][] = [
+        [globalRaw, layers.global],
+        [projectRaw, layers.project],
+    ];
+    for (const [raw, file] of scanned) {
+        if (file === undefined) continue;
+        for (const path of retiredServerAuthPathsIn(raw)) {
+            diagnostics.push(`  ${path} in ${file} → use ${RETIRED_SERVER_AUTH_REPLACEMENTS[path]}`);
+        }
+    }
+    if (diagnostics.length === 0) return;
+    throw new RetiredServerAuthConfigError(
+        `Retired server auth settings are no longer supported:\n${diagnostics.join('\n')}\n` +
+            'Use server.auth.tokenEnv for the operator token and server.auth.localApi for local API policy, then remove the retired keys.',
     );
 }
 
@@ -681,6 +748,7 @@ async function loadMergedConfig(
         assertNoGlobalFleetSection(globalRaw, layers.global, replacementFile);
     }
     if (layers.project !== undefined) assertNoRetiredTeamKey(projectRaw, layers.project, replacementFile);
+    assertNoRetiredServerAuthKeys(layers, globalRaw, projectRaw);
 
     const merged = mergeSpurConfigLayers(globalRaw, projectRaw);
 

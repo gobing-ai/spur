@@ -8,7 +8,7 @@
 /** Where a client connects, and which credential the endpoint checks. */
 export interface McpClientTarget {
     url: string;
-    auth: { envName: string; tokenPresent: boolean; allowUnauthenticated?: boolean };
+    auth: { envName: string; tokenPresent: boolean };
 }
 
 /** The agents with a verified native MCP config format, in display order (1449 R3). */
@@ -68,24 +68,18 @@ const LEGACY_REVISION_AGENTS: readonly McpClientAgent[] = ['claude', 'codex', 'p
 
 const isEnvName = (value: string): boolean => /^[A-Za-z_][A-Za-z0-9_]*$/.test(value);
 
-/** The `Authorization` value, or null when the endpoint admits callers without a token. */
+/** The `Authorization` value; every endpoint requires the operator bearer token (G94). */
 function authorization({ auth }: McpClientTarget): string | null {
-    if (auth.allowUnauthenticated === true && !auth.tokenPresent) return null;
     return `Bearer \${${isEnvName(auth.envName) ? auth.envName : '<ENV_NAME>'}}`;
 }
 
 /** What the credential variable is, and the one command that sets it. */
 function authGuidance(target: McpClientTarget): { authNote: string; exportCommand: string | null } {
     const { envName, tokenPresent } = target.auth;
-    if (authorization(target) === null)
-        return {
-            authNote: 'No Authorization header: server.mcp.allowUnauthenticated admits callers without a token.',
-            exportCommand: null,
-        };
     if (envName === '')
         return {
             authNote:
-                'No credential is configured: set server.mcp.authEnv to the NAME of an environment variable holding the token.',
+                'No credential is configured: set server.auth.tokenEnv to the NAME of an environment variable holding the token.',
             exportCommand: null,
         };
     const note = `${envName} names an environment variable. The token value is never stored in the config or shown here.`;
@@ -129,7 +123,7 @@ function tomlSnippet(agent: McpClientAgent, url: string | null, auth: string | n
     // Codex filters the bridge's environment, so every variable the bridge reads must be allowlisted.
     if (agent === 'codex')
         lines.push(
-            `env_vars = ${array(['SPUR_GATEWAY_PORT', 'SPUR_MCP_ENABLED', 'SPUR_MCP_AUTH_ENV', envName || 'SPUR_MCP_TOKEN'])}`,
+            `env_vars = ${array(['SPUR_GATEWAY_PORT', 'SPUR_MCP_ENABLED', 'SPUR_AUTH_TOKEN_ENV', envName || 'SPUR_MCP_TOKEN'])}`,
         );
     return lines.join('\n');
 }

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Badge } from '@/ui';
+import { trackEventSource } from '../../lib/event-sources';
 import { appendFrame, type Frame, nextBackoff, parseFrame, streamUrl } from '../../lib/process-stream';
-import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
+import { fetchWithTimeout, requestAuthCheck, resolveApiUrl } from '../../lib/rpc-client';
 
 /** Member process status row from `GET /api/processes`. */
 export interface ProcessStatus {
@@ -146,6 +147,7 @@ export default function MemberTerminal({ agentId, sessionId }: { agentId: string
     // Refs survive re-renders without triggering them.
     const lastSeqRef = useRef<number>(-1);
     const esRef = useRef<EventSource | null>(null);
+    const untrackRef = useRef<(() => void) | undefined>(undefined);
     const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
     const attemptRef = useRef<number>(0);
     const mountedRef = useRef<boolean>(true);
@@ -191,6 +193,7 @@ export default function MemberTerminal({ agentId, sessionId }: { agentId: string
         if (!mountedRef.current) return;
         const es = new EventSource(streamUrl(agentId, lastSeqRef.current > -1 ? lastSeqRef.current : undefined));
         esRef.current = es;
+        untrackRef.current = trackEventSource(es);
 
         es.onmessage = (event) => {
             try {
@@ -212,8 +215,11 @@ export default function MemberTerminal({ agentId, sessionId }: { agentId: string
 
         es.onerror = () => {
             es.close();
+            untrackRef.current?.();
+            untrackRef.current = undefined;
             esRef.current = null;
             setConnected(false);
+            requestAuthCheck();
             if (!mountedRef.current) return;
             // Reconnect with backoff, resuming from the last seen seq (R4).
             const delay = nextBackoff(attemptRef.current);
@@ -228,6 +234,8 @@ export default function MemberTerminal({ agentId, sessionId }: { agentId: string
             mountedRef.current = false;
             esRef.current?.close();
             esRef.current = null;
+            untrackRef.current?.();
+            untrackRef.current = undefined;
             if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
         };
     }, [openStream]);

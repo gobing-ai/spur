@@ -76,6 +76,19 @@ process.env.SPUR_SKIP_PROJECT_CONFIG = 'true';
 // Bare `bun test` must also preserve fixture-local database resolution.
 delete process.env.DATABASE_URL;
 
+// G94: the retired per-surface auth selectors are rejected at config load, and the operator
+// shell/pipeline may still export protocol switches. Ordinary tests must not fail every load.
+for (const name of [
+    'SPUR_MCP_AUTH_ENV',
+    'SPUR_A2A_AUTH_ENV',
+    'SPUR_MCP_ENABLED',
+    'SPUR_A2A_ENABLED',
+    'SPUR_AUTH_TOKEN_ENV',
+    'SPUR_AUTH_LOCAL_API',
+]) {
+    delete process.env[name];
+}
+
 // Mirror `scripts/commands/run-tests.ts`: when invoked directly via bare `bun test <file>`,
 // a bloated macOS `$TMPDIR` (`/var/folders/.../T` with tens of thousands of entries) makes
 // Bun's ancestor `readdir()` walk stall spawned `bun test` children past the 5 s default timeout.

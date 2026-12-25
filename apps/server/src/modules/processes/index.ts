@@ -1,7 +1,13 @@
 import { type MemberSessionObservation, readMemberSessions } from '@gobing-ai/spur-domain';
 import type { Hono } from 'hono';
 import type { ServerContext } from '../../context';
-import { enqueueSseFrame, sendSseKeepalive } from '../sse/stream-helpers';
+import { isApiStreamStillAuthorized as stillAuthorized } from '../../middleware/api-auth';
+import {
+    enqueueSseFrame,
+    type SseKeepaliveGuard,
+    sendSseKeepalive,
+    sseKeepaliveIntervalMs,
+} from '../sse/stream-helpers';
 import type { ServerModule } from '../types';
 
 /**
@@ -22,8 +28,9 @@ export function sendHeartbeat(
     closed: { current: boolean },
     controller: ReadableStreamDefaultController,
     encoder: TextEncoder,
+    guard?: SseKeepaliveGuard,
 ): void {
-    sendSseKeepalive(closed, controller, encoder);
+    sendSseKeepalive(closed, controller, encoder, guard);
 }
 
 /** Supervised-process SSE data frame — delegates to the shared SSE helper (task 0241 R8). */
@@ -182,7 +189,17 @@ export const processesModule: ServerModule = {
                     signal.addEventListener('abort', teardown);
 
                     // Heartbeat every 15 s — body extracted to module-level `sendHeartbeat`.
-                    heartbeatInterval = setInterval(sendHeartbeat, 15_000, closed, controller, encoder);
+                    heartbeatInterval = setInterval(
+                        sendHeartbeat,
+                        sseKeepaliveIntervalMs(),
+                        closed,
+                        controller,
+                        encoder,
+                        {
+                            stillAuthorized: () => stillAuthorized(c),
+                            onUnauthorized: teardown,
+                        },
+                    );
 
                     // ── 1. Replay ring buffer frames (oldest-first) ──
                     // Track the last delivered seq, not an array index: overflow

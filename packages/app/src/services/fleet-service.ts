@@ -6,6 +6,7 @@ import {
     type ExecutionCapabilities,
     type ExecutionCapabilityState,
     ExecutorDisabledError,
+    getEnvVars,
     type MemberIdentity,
     memberLocalId,
     normalizeExecutorAvailability,
@@ -36,6 +37,12 @@ import type { AgentRoleDefinition } from './agent-service';
 import { cheapestEligibleExecutors, getExecutorTier } from './executor-tier';
 import { FleetExecutorHealth } from './fleet-executor-health';
 import { isReservedInboxId, type MessageEventPayload } from './inbox-service';
+import {
+    type ImportedMemberRow,
+    readImportedProjection,
+    resolveImportedMembersAgainstLocal,
+    resolveImportedMembersForFleet,
+} from './peer-imports';
 import { normalizeProjectPath, ProjectRegistry } from './project-registry';
 import { validateAcceptGlobs } from './spur-op';
 import type { TaskService } from './task-service';
@@ -98,6 +105,8 @@ export interface FleetServiceContext {
     roles?: ReadonlyMap<string, AgentRoleDefinition>;
     /** Filesystem port (no-direct-fs-io: declaration reads go through the seam). */
     fs: FileSystem;
+    /** Environment for the paired-peer inventory read (G93 1710); defaults to the process env. */
+    env?: Record<string, string | undefined>;
     /**
      * Project registry for slug lookup (registry entry `name`). Optional so
      * tests can point one at a temp file; defaults to the machine registry.
@@ -162,6 +171,8 @@ export interface ResolvedFleetMember {
     authEnv?: string;
     /** Credential command (argv, no shell) whose trimmed stdout is the bearer token (G82 1546). */
     tokenCommand?: string[];
+    /** G93 1710: the paired-peer inventory row when this member was imported, never declared. */
+    imported?: ImportedMemberRow;
     /** `<type>.<action>` globs this member accepts (1581 R2); absent means every registered row. */
     accepts?: readonly string[];
     enabled: boolean;
@@ -492,6 +503,36 @@ export function mergeAgentSpecs(
         byId.set(spec.id, spec);
     }
     return { specs: [...byId.values()], shadowed };
+}
+
+/** One imported peer-inventory member as a resolved fleet roster row (G93 1710). */
+function importedResolvedMember(row: ImportedMemberRow): ResolvedFleetMember {
+    return {
+        instanceId: row.instanceId,
+        executor: '',
+        remote: true,
+        enabled: true,
+        writeCapable: false,
+        capabilityState: 'unavailable',
+        imported: row,
+    };
+}
+
+/** One imported member as a listed agent spec carrying its peer origin and availability (G93 1710 R1). */
+function importedMemberSpec(row: ImportedMemberRow, workspace: string): AgentSpec {
+    return {
+        id: row.instanceId,
+        name: row.instanceId,
+        type: 'a2a',
+        workspace,
+        purpose: `imported from peer "${row.peerName}"`,
+        tags: ['spur:generated', 'fleet:imported'],
+        config: {
+            origin: row.peerName,
+            available: row.available,
+            ...(row.unavailableReason === undefined ? {} : { unavailableReason: row.unavailableReason }),
+        },
+    };
 }
 
 /**
@@ -1023,21 +1064,43 @@ export class FleetService {
         const root = projectPath ?? this.ctx.cwd ?? process.cwd();
         const configDir = join(root, '.spur', 'agents');
         const disk = await loadAgentSpecs(configDir);
-        const { specs, shadowed } = mergeAgentSpecs(disk, await this.specs(root));
+        const declaredSpecs = await this.specs(root);
+        const { specs, shadowed } = mergeAgentSpecs(disk, declaredSpecs);
         for (const id of shadowed) {
             this.ctx.output?.error(`agent spec "${id}" under .spur/agents/ is shadowed by the agent.fleet declaration`);
         }
-        return specs.filter((spec) => {
+        // G93 1710 R1: imported members join the listing read with origin and availability; a local
+        // (declared or hand-authored) id wins a conflict, so imported rows never shadow local specs.
+        const taken = new Set([...disk.map((spec) => spec.id), ...specs.map((spec) => spec.id)]);
+        const resolvedDeclared = (await this.resolve(root)).members;
+        const importedSpecs = this.importedRows(resolvedDeclared)
+            .filter((row) => !taken.has(row.instanceId))
+            .map((row): AgentSpec => importedMemberSpec(row, root));
+        return [...specs, ...importedSpecs].filter((spec) => {
             if (!isReservedInboxId(spec.id)) return true;
             this.ctx.output?.error(`agent spec "${spec.id}" uses a reserved inbox identity and is ignored`);
             return false;
         });
     }
 
-    /** List the project's declared fleet members. */
+    /**
+     * List the project's declared fleet members plus members imported from paired peers
+     * (G93 1710 R1): an imported row carries its peer origin and availability at read time. A declared
+     * id wins a conflict, and imported rows resolve to the local gateway route on dispatch.
+     */
     async listFleetMembers(projectPath?: string): Promise<ResolvedFleetMember[]> {
         const root = projectPath ?? this.ctx.cwd ?? process.cwd();
-        return (await this.resolve(root)).members;
+        const declared = (await this.resolve(root)).members;
+        return [...declared, ...this.importedRows(declared).map((row) => importedResolvedMember(row))];
+    }
+
+    /** Imported peer members merged at fleet read seams: local declarations win, ambiguity refuses (G93 1710). */
+    private importedRows(declared: readonly ResolvedFleetMember[]): ImportedMemberRow[] {
+        const env = this.ctx.env ?? getEnvVars();
+        return resolveImportedMembersAgainstLocal(
+            resolveImportedMembersForFleet(readImportedProjection(env).members, declared),
+            this.registry.peek().projects,
+        );
     }
 
     /** Record a fleet member's reported lifecycle state (monotonic ledger write). */

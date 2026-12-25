@@ -1,6 +1,7 @@
 import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import { type InboxMessage, type IntegrationsOutboundMember, inboxMessageSchema } from '@gobing-ai/spur-contracts';
 import { resolveProjectGatewayBase } from './a2a-member-address';
+import { loopbackFetch } from './loopback-client';
 
 /** A2A R4 (1468) — the remote read never leaves the loopback interface and never waits long. */
 const REMOTE_DIALOG_TIMEOUT_MS = 2_000;
@@ -25,6 +26,8 @@ export interface ReadRemoteDialogInput {
     gatewayPort: number;
     listProjects: () => Promise<ProjectEntry[]>;
     fetchImpl?: Parameters<typeof resolveProjectGatewayBase>[0]['fetchImpl'];
+    /** Environment the machine-local token is read from (defaults to the process env). */
+    env?: Record<string, string | undefined>;
 }
 
 /**
@@ -59,9 +62,13 @@ export async function readRemoteDialog(input: ReadRemoteDialogInput): Promise<Re
     const url = `${resolved.base}/api/inbox/messages/${encodeURIComponent(contextId)}/thread`;
     let response: Response;
     try {
-        response = await (input.fetchImpl ?? fetch)(url, {
+        const client = loopbackFetch(input.fetchImpl ?? fetch, {
+            ...(input.env !== undefined ? { env: input.env } : {}),
+        });
+        response = await client(url, {
             method: 'GET',
-            // R4: no credential headers, no redirect following — a 3xx is a failure, not a detour.
+            // G93 1705 R5: the machine-local token travels only to the loopback target; a 3xx
+            // response is a failure, not a detour.
             headers: { accept: 'application/json' },
             redirect: 'error',
             signal: AbortSignal.timeout(REMOTE_DIALOG_TIMEOUT_MS),

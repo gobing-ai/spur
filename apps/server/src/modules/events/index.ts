@@ -3,7 +3,8 @@ import type { SystemEventQuery, SystemEventRow } from '@gobing-ai/spur-domain';
 import type { EventBus } from '@gobing-ai/ts-infra';
 import type { Hono } from 'hono';
 import type { ServerContext } from '../../context';
-import { sendSseKeepalive } from '../sse/stream-helpers';
+import { isApiStreamStillAuthorized as stillAuthorized } from '../../middleware/api-auth';
+import { type SseKeepaliveGuard, sendSseKeepalive, sseKeepaliveIntervalMs } from '../sse/stream-helpers';
 import type { ServerModule } from '../types';
 import {
     buildSystemEventEnvelope,
@@ -114,8 +115,9 @@ export function sendKeepalive(
     closed: { current: boolean },
     controller: ReadableStreamDefaultController,
     encoder: TextEncoder,
+    guard?: SseKeepaliveGuard,
 ): void {
-    sendSseKeepalive(closed, controller, encoder);
+    sendSseKeepalive(closed, controller, encoder, guard);
 }
 
 /**
@@ -269,7 +271,17 @@ export const eventsModule: ServerModule = {
                     }
                     signal.addEventListener('abort', teardown);
 
-                    heartbeatInterval = setInterval(sendKeepalive, 15_000, closed, controller, encoder);
+                    heartbeatInterval = setInterval(
+                        sendKeepalive,
+                        sseKeepaliveIntervalMs(),
+                        closed,
+                        controller,
+                        encoder,
+                        {
+                            stillAuthorized: () => stillAuthorized(c),
+                            onUnauthorized: teardown,
+                        },
+                    );
                     for (const name of streamNames) {
                         const handler = (event: unknown) => {
                             if (closed.current) return;

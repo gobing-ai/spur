@@ -25,7 +25,7 @@ ADR-148): operator conversations flow through A2A `contextId` threads (`a2a.thre
 <!-- generated:inventory:noun:agent -->
 | Verb | Purpose | Key flags |
 | --- | --- | --- |
-| `caller-issue` | — | `--json` `--member` `--project` `--scope` |
+| `caller-issue` | — | `--expires-in` `--json` `--member` `--project` `--scope` |
 | `caller-revoke` | — | `--json` |
 | `caller-rotate` | — | `--json` |
 | `doctor` | `sp_hub_status` (MCP) — CLI fallback: `spur agent doctor [agent] --json` | `--force-refresh` `--hub-profile` `--json` `--json-envelope` `--probe-health` |
