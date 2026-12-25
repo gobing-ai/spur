@@ -53,6 +53,9 @@ export function startPeerListener(options: StartPeerListenerOptions): PeerListen
                 port: boundPort,
                 tls: { cert: options.cert, key: options.key },
                 fetch: (req, serverForRequest) => {
+                    // Peer event streams and agent work stay quiet longer than Bun's 10 s default; a
+                    // connection that never sends a request still gets it.
+                    serverForRequest.timeout(req, 0);
                     const info =
                         typeof serverForRequest?.requestIP === 'function' ? serverForRequest.requestIP(req) : null;
                     if (

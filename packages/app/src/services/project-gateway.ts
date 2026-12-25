@@ -18,7 +18,15 @@ import {
     isCrossSiteCookieWrite,
     isPublicHttpsRequest,
 } from './board-session';
-import { type CallerPrincipal, hasCallerScope, resolveCallerToken } from './caller-registry';
+import {
+    type CallerPrincipal,
+    type CallerScope,
+    DELEGATED_CALLER_HEADER,
+    DELEGATED_SCOPES_HEADER,
+    hasCallerScope,
+    narrowToDelegatedScopes,
+    resolveCallerToken,
+} from './caller-registry';
 import { type ExposedSurface, forwardingExposureViolation, isLoopbackBind } from './exposure-guard';
 import { allowedHostnames, isAllowedHost, rejectHost } from './host-guard';
 import {
@@ -34,6 +42,8 @@ import { resolveMcpNamespace } from './mcp-namespace';
 import { resolveProjectMcpTools, workflowToolDescriptor } from './mcp-workflow-tools';
 import { pinnedFetch } from './peer-certificate';
 import {
+    decodePeerRoute,
+    guardEventStream,
     type ImportedProjectRow,
     importedProjectRoutePrefix,
     peerRouteScope,
@@ -441,6 +451,10 @@ export function upstreamRequestHeaders(
         headers.set('origin', `http://${authority}`);
     }
     return headers;
+}
+
+function isAgentCardPath(route: string): boolean {
+    return route.endsWith('/.well-known/agent-card.json');
 }
 
 /** Prefix one root-absolute URL (`/x` → `/<prefix>/x`); `//`, absolute and fragment URLs pass through. */
@@ -1063,6 +1077,8 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
             forwardedProto?: string;
             /** G93 1709: replace inbound credential for the local upstream (peer-served hop). */
             replaceCredential?: string | null;
+            /** The caller behind `replaceCredential`: the upstream narrows that credential to its scopes. */
+            delegate?: CallerPrincipal;
         },
     ): Promise<Response> {
         const key = identityKey(entry);
@@ -1098,6 +1114,10 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                             headers.delete('cookie');
                             if (options.replaceCredential !== null) {
                                 headers.set('authorization', options.replaceCredential);
+                            }
+                            if (options.delegate !== undefined) {
+                                headers.set(DELEGATED_SCOPES_HEADER, options.delegate.scopes.join(','));
+                                headers.set(DELEGATED_CALLER_HEADER, options.delegate.callerId);
                             }
                         }
                         return headers;
@@ -1241,6 +1261,13 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         return peerError(503, message, false, 'PEER_UNAVAILABLE');
     }
 
+    function malformedPath(): Response {
+        return new Response('Malformed request path\n', {
+            status: 400,
+            headers: { 'content-type': 'text/plain; charset=utf-8' },
+        });
+    }
+
     async function handleImportedRequest(
         req: Request,
         row: ImportedProjectRow,
@@ -1251,7 +1278,9 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
     ): Promise<Response> {
         // G93 1706: the Board sign-in session stays on the local gateway origin. The peer listener
         // never serves sign-in or accepts cookies, so `/api/session` is handled here for the alias.
-        if (rest === '/api/session' && (method === 'POST' || method === 'DELETE')) {
+        const route = decodePeerRoute(rest);
+        if (route === null) return malformedPath();
+        if (route === '/api/session' && (method === 'POST' || method === 'DELETE')) {
             const ingress = ingressFacts(req);
             const input = {
                 request: req,
@@ -1264,14 +1293,25 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
             };
             return method === 'POST' ? handleBoardSessionPost(input) : handleBoardSessionDelete(input);
         }
-        const jsonApi = rest === '/api' || rest.startsWith('/api/');
-        if (jsonApi) {
-            const { outcome } = apiAuthOutcome(req, pathname, null, localApiPolicy);
-            if (!outcome.allowed) return apiDenial(outcome);
+        const jsonApi = isApiPath(route);
+        const required = peerRouteScope(route);
+        let principal: CallerPrincipal | null = null;
+        let stillAuthorized = () => true;
+        // R4: everything but the static Board shell is authorized here, before the peer credential is
+        // used. Unlike a local project, the peer cannot check this caller, so MCP and A2A take a bearer
+        // with the route's scope: no `localApi: warn` fallback, and no cookie except to read an Agent
+        // Card, which the Board's own inspector does.
+        if (jsonApi || required !== 'api') {
+            const session = jsonApi || (method === 'GET' && isAgentCardPath(route));
+            const authorize = () => apiAuthOutcome(req, pathname, null, localApiPolicy, required, session).outcome;
+            const outcome = authorize();
+            if (!outcome.allowed) return apiDenial(outcome, required);
             if (outcome.principal?.projects !== undefined) {
                 return apiDenial({ allowed: false, principal: null, reason: 'project-forbidden', status: 403 });
             }
             recordApiDeprecation(outcome, pathname);
+            principal = outcome.principal;
+            stillAuthorized = () => authorize().allowed;
         }
         let peer: ReturnType<typeof readPeersFile>['peers'][number] | undefined;
         try {
@@ -1287,7 +1327,6 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                 'PEER_UNPAIRED',
             );
         }
-        const required = peerRouteScope(rest);
         if (!(peer.scopes as readonly string[]).includes(required)) {
             return peerError(
                 403,
@@ -1307,11 +1346,17 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
             'referer',
             'authorization',
             'cookie',
+            DELEGATED_SCOPES_HEADER,
+            DELEGATED_CALLER_HEADER,
             ...FORWARDING_HEADER_NAMES,
         ]);
         headers.set('host', authority);
         headers.set('origin', `https://${authority}`);
         headers.set('authorization', `Bearer ${peer.outboundToken}`);
+        // The pair may hold more than this caller does; the peer narrows its grant to these scopes.
+        if (principal !== null && principal.legacyOperator !== true && principal.anonymous !== true) {
+            headers.set(DELEGATED_SCOPES_HEADER, principal.scopes.join(','));
+        }
         const init: RequestInit = { method, headers, redirect: 'manual', signal: req.signal };
         if (body !== null) init.body = body;
         let upstreamRes: Response;
@@ -1336,12 +1381,13 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                 'PEER_CREDENTIAL_REFUSED',
             );
         }
-        return adaptPeerResponse(
+        const adapted = await adaptPeerResponse(
             upstreamRes,
             { sourcePrefix: row.sourcePrefix, aliasPrefix: row.prefix },
             rest,
             method,
         );
+        return guardEventStream(adapted, stillAuthorized);
     }
 
     /**
@@ -2090,13 +2136,22 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         return { local, client: remote === undefined || remote === '' ? 'unknown' : remote };
     }
 
-    function apiAuthOutcome(req: Request, pathname: string, targetProject: string | null, localApi: LocalApiPolicy) {
+    function apiAuthOutcome(
+        req: Request,
+        pathname: string,
+        targetProject: string | null,
+        localApi: LocalApiPolicy,
+        scope: CallerScope = 'api',
+        session = true,
+    ) {
         const ingress = ingressFacts(req);
         const outcome = authorizeApiRequest({
             authorization: req.headers.get('authorization'),
-            cookie: req.headers.get('cookie'),
+            cookie: session ? req.headers.get('cookie') : null,
             local: ingress.local,
-            localApi,
+            // The `warn` fallback belongs to `/api/*` only.
+            localApi: scope === 'api' ? localApi : 'require',
+            scope,
             tokenEnv: gatewayTokenEnv,
             env: authEnv,
             targetProject,
@@ -2106,15 +2161,15 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         return { outcome, local: ingress.local, client: ingress.client };
     }
 
-    function apiDenial(outcome: ReturnType<typeof authorizeApiRequest>): Response {
+    function apiDenial(outcome: ReturnType<typeof authorizeApiRequest>, scope: CallerScope = 'api'): Response {
         const status = outcome.status ?? 401;
         const code = status === 401 ? 'UNAUTHENTICATED' : 'FORBIDDEN';
         const message =
             outcome.reason === 'project-forbidden'
                 ? 'caller credential is not permitted for the requested project'
                 : outcome.reason === 'insufficient-scope'
-                  ? 'caller credential lacks the api scope'
-                  : 'a bearer credential with the api scope is required';
+                  ? `caller credential lacks the ${scope} scope`
+                  : `a bearer credential with the ${scope} scope is required`;
         return Response.json(
             { error: { code, message } },
             { status, headers: status === 401 ? { 'WWW-Authenticate': 'Bearer realm="spur-api"' } : undefined },
@@ -2404,13 +2459,14 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
     };
 
     /** Local credential the peer-served hop presents upstream; peer tokens never reach a project server. */
-    function peerUpstreamAuthorization(): string | null {
+    function peerUpstreamCredential(): { authorization: string | null; machineLocal: boolean } {
         if (gatewayTokenEnv !== null && gatewayTokenEnv !== '') {
             const operator = authEnv[gatewayTokenEnv];
-            if (operator !== undefined && operator !== '') return `Bearer ${operator}`;
+            if (operator !== undefined && operator !== '')
+                return { authorization: `Bearer ${operator}`, machineLocal: false };
         }
         const local = readLocalToken(authEnv);
-        return local === null ? null : `Bearer ${local}`;
+        return { authorization: local === null ? null : `Bearer ${local}`, machineLocal: true };
     }
 
     /** G93 1709: serve one peer-credentialed request to a local (one-hop) project route. */
@@ -2427,14 +2483,18 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
             });
         }
         const rest = url.pathname.slice(match.prefix.length);
-        if (rest === '/api/session' || rest.startsWith('/api/session/')) {
+        const route = decodePeerRoute(rest);
+        if (route === null) return malformedPath();
+        if (route === '/api/session' || route.startsWith('/api/session/')) {
             return Response.json(
                 { error: { code: 'FORBIDDEN', message: 'sign-in is not available on the peer listener' } },
                 { status: 403 },
             );
         }
-        const required = peerRouteScope(rest);
-        if (!hasCallerScope(principal, required)) {
+        // The peer gateway may be forwarding a caller that holds less than the pair does.
+        const delegate = narrowToDelegatedScopes(principal, (name) => req.headers.get(name));
+        const required = peerRouteScope(route);
+        if (!hasCallerScope(delegate, required)) {
             return Response.json(
                 { error: { code: 'FORBIDDEN', message: `peer credential lacks the required scope: ${required}` } },
                 { status: 403 },
@@ -2443,13 +2503,18 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         if (url.pathname === match.prefix) {
             return new Response(null, { status: 308, headers: { location: `${match.prefix}/${url.search}` } });
         }
-        const surface = forwardedSurface(rest, req.method);
+        const surface = forwardedSurface(route, req.method);
         if (surface !== null) {
             const refusal = await forwardingRefusal(match.entry, surface);
             if (refusal !== null) return refusal;
         }
+        const credential = peerUpstreamCredential();
+        // The machine-local token is refused beside forwarding headers. The public Agent Card needs no
+        // credential but does need them to advertise its URL.
         return proxy(req, match.entry, match.prefix, rest, url.search, {
-            replaceCredential: peerUpstreamAuthorization(),
+            replaceCredential: credential.authorization,
+            delegate,
+            ...(credential.machineLocal && !isAgentCardPath(route) ? { omitSyntheticForwarding: true } : {}),
         });
     }
 

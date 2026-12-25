@@ -2120,15 +2120,15 @@ process.stdout.write(JSON.stringify(out));
                     );
                     void generalDom;
 
-                    await browser.navigate(`${origin}/board/settings/agents`, page);
+                    await browser.navigate(`${origin}/board/projects/fleet`, page);
                     await waitForDom(
                         browser,
                         page,
                         'Boolean(document.querySelector("[data-a2a-members-section]")) && document.body.innerText.includes("G94_FLEET_MEMBER_TOKEN")',
-                        'settings agents A2A members',
+                        'Projects › Fleet A2A members',
                     );
                     const agentsText = await dom<string>(browser, page, 'document.body.innerText');
-                    await captureShot(browser, page, 'settings-agents.png', screenshots, ARTIFACT_REL);
+                    await captureShot(browser, page, 'projects-fleet.png', screenshots, ARTIFACT_REL);
                     const retiredInAgents = [
                         'allowUnauthenticated',
                         'SPUR_MCP_AUTH_ENV',
@@ -2137,11 +2137,11 @@ process.stdout.write(JSON.stringify(out));
                         'server.a2a.authEnv',
                     ].filter((term) => agentsText.includes(term));
                     obs(
-                        'real Settings Agents A2A members view retains the declared fleet member authEnv credential name',
+                        'real Projects › Fleet A2A members view retains the declared fleet member authEnv credential name',
                         agentsText.includes('G94_FLEET_MEMBER_TOKEN') && /set/.test(agentsText),
                     );
                     obs(
-                        `real Settings Agents view names no retired auth setting (${retiredInAgents.join(', ') || 'none'})`,
+                        `real Projects › Fleet view names no retired auth setting (${retiredInAgents.join(', ') || 'none'})`,
                         retiredInAgents.length === 0,
                     );
                     observations.settingsView = {

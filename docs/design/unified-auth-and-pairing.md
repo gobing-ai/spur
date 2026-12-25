@@ -139,7 +139,20 @@ A: spur projects pair --host B
   entry missing from a good answer, is shown as unavailable; a missing entry is dropped after 7 days.
 - **Routing.** Only the gateway dials peers. For `/<peer name>-<prefix>/*` it authorizes the local caller,
   removes the local bearer, cookies and forwarding headers, adds the peer token, and uses the pinned
-  connection. The existing response rebasing applies.
+  connection. The existing response rebasing applies. `/api/*` needs `api`, `/mcp` needs `mcp:read` and
+  `/a2a/*` needs `a2a:send`; the last two take a bearer only, except that a Board session may read an Agent
+  Card. A project-limited caller is refused. Only the static Board shell loads without a credential, so its
+  sign-in view can open. Both gateways classify the decoded path, as the project server does, and answer 400
+  to a malformed escape.
+- **Delegated scopes.** Each hop replaces the credential, so the scopes travel beside it in
+  `x-spur-delegated-scopes`. The requesting gateway sends a scoped caller's scopes, the serving gateway
+  intersects them with the pair's grant, and the project server narrows the operator credential it receives to
+  the result, attributed to `peer:<peer id>` from `x-spur-delegated-caller`. The headers can only remove
+  scopes, and both gateways overwrite what a client sends. A project server older than this contract ignores
+  them, so restart running project servers after an upgrade.
+- **Streams.** A request on the peer listener may stay quiet for as long as it needs; a connection that sends
+  none is closed after 10 seconds. Each gateway re-checks the credential it verified before every event it
+  relays, so revocation, expiry or rotation on either machine ends an open stream within one keepalive.
 - **Fleet work.** An imported member's address is the local gateway route, reached with the machine-local
   token. The member transport needs no TLS or peer-token code. Declared members with `a2aEnv` and `authEnv`
   behave as before.

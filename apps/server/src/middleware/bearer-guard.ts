@@ -7,6 +7,7 @@ import {
     isGenuinelyLocalIngress,
     isLoopbackBind,
     localTokenPath,
+    narrowToDelegatedScopes,
     normalizeProjectPath,
     operatorPrincipal,
     readLocalToken,
@@ -166,6 +167,10 @@ export function bearerGuard(options: BearerGuardOptions): BearerGuard {
             ? options.forbidden(message)
             : Response.json({ error: { code: 'FORBIDDEN', message } }, { status: 403 });
 
+    /** The operator, or the narrower caller a gateway forwarded under the operator credential. */
+    const operator = (c: GuardRequest): CallerPrincipal =>
+        narrowToDelegatedScopes(operatorPrincipal(), (name) => c.req.header(name));
+
     const authenticate = (c: GuardRequest): GuardAuthentication => {
         const path = c.req.path;
         const localToken = readLocalToken(options.env);
@@ -176,7 +181,7 @@ export function bearerGuard(options: BearerGuardOptions): BearerGuard {
         if (!anyOperatorToken) {
             if (localMatch) {
                 if (isGenuinelyLocalRequest(c, { listenerLoopback: options.listenerLoopback })) {
-                    return { denied: null, principal: operatorPrincipal() };
+                    return { denied: null, principal: operator(c) };
                 }
                 options.onDenied?.({ reason: 'mismatch', path });
                 return { denied: unauthenticated(), principal: null };
@@ -189,12 +194,12 @@ export function bearerGuard(options: BearerGuardOptions): BearerGuard {
             return { denied: unauthenticated(), principal: null };
         }
         if (unifiedToken !== null && sameToken(provided, unifiedToken)) {
-            return { denied: null, principal: operatorPrincipal() };
+            return { denied: null, principal: operator(c) };
         }
         // Machine-local operator token: genuinely loopback ingress only.
         if (localToken !== null && sameToken(provided, localToken)) {
             if (isGenuinelyLocalRequest(c, { listenerLoopback: options.listenerLoopback })) {
-                return { denied: null, principal: operatorPrincipal() };
+                return { denied: null, principal: operator(c) };
             }
             options.onDenied?.({ reason: 'mismatch', path });
             return { denied: unauthenticated(), principal: null };

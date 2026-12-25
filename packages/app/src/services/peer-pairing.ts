@@ -25,6 +25,7 @@ import {
     pinnedFetch,
     readPeerCertificate,
 } from './peer-certificate';
+import { guardEventStream } from './peer-imports';
 import {
     emptyPeersFile,
     type PeerInventory,
@@ -70,6 +71,8 @@ export const ROTATION_WINDOW_MS = 30 * 86_400_000;
 export const PEER_GENERATION_TTL_MS = 90 * 86_400_000;
 const PEER_ROTATION_TIMEOUT_MS = 5_000;
 const PEER_UNPAIR_TIMEOUT_MS = 5_000;
+/** A firewalled requester drops the reverse dial silently; one-way must not wait for the OS connect timeout. */
+const PEER_REVERSE_DIAL_TIMEOUT_MS = 5_000;
 const ROTATION_TOKEN_MAX_LENGTH = 512;
 
 /** Default scopes each side issues the other (R3). */
@@ -1210,6 +1213,7 @@ export function createPeerService(deps: PeerServiceDeps): PeerService {
                 {
                     method: 'GET',
                     headers: { authorization: `Bearer ${peer.outboundToken}` },
+                    signal: AbortSignal.timeout(PEER_REVERSE_DIAL_TIMEOUT_MS),
                 },
             );
             // 200 is a full read; 403 is an authenticated peer principal denied only by scope,
@@ -1270,7 +1274,10 @@ export function createPeerService(deps: PeerServiceDeps): PeerService {
                 }
                 const auth = peerPrincipal(req);
                 if ('response' in auth) return auth.response;
-                return await deps.proxyProject(req, auth.principal);
+                return guardEventStream(
+                    await deps.proxyProject(req, auth.principal),
+                    () => !('response' in peerPrincipal(req)),
+                );
             }
             return new Response('Not Found\n', { status: 404, headers: { 'content-type': 'text/plain' } });
         } catch (error) {

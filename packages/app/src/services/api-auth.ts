@@ -1,5 +1,5 @@
 import { readBoardSessionCookie, verifyBoardSession } from './board-session';
-import type { CallerPrincipal } from './caller-registry';
+import type { CallerPrincipal, CallerScope } from './caller-registry';
 import {
     anonymousPrincipal,
     callerRegistryPath,
@@ -48,6 +48,8 @@ export interface ApiAuthRequest {
     tokenEnv?: string | null;
     /** Environment the token variables, caller registry path and local token are read from. */
     env: Record<string, string | undefined>;
+    /** Scope a caller credential must hold (default `api`; the imported MCP/A2A routes pass theirs). */
+    scope?: CallerScope;
     /** Canonical target project identity for a project-scoped API call, when known. */
     targetProject?: string | null;
     /** Optional caller-resolution seam; defaults to the caller registry file in `env`. */
@@ -148,7 +150,7 @@ export function authorizeApiRequest(input: ApiAuthRequest): ApiAuthOutcome {
     if (caller === null) {
         return { allowed: false, principal: null, reason: 'invalid-credential', status: 401 };
     }
-    if (!hasCallerScope(caller, 'api')) {
+    if (!hasCallerScope(caller, input.scope ?? 'api')) {
         return { allowed: false, principal: null, reason: 'insufficient-scope', status: 403 };
     }
     if (input.targetProject !== undefined && input.targetProject !== null && caller.projects !== undefined) {

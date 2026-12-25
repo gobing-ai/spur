@@ -280,7 +280,39 @@ export function importedMemberUnavailableReason(row: ImportedMemberRow): string 
     }
 }
 
-/** Route scope a paired peer must hold to serve one project path under its prefix. */
+/**
+ * The path a project server will route on: Hono decodes the pathname once, so scope checks must see
+ * `/%6dcp` as `/mcp`. Null for a malformed escape, which callers refuse instead of guessing.
+ */
+export function decodePeerRoute(rest: string): string | null {
+    try {
+        return decodeURI(rest);
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * End a proxied event stream once its opening credential stops being valid. The project server only
+ * sees the gateway's own credential on a peer hop, so its keepalive check cannot notice; checking
+ * before each chunk (keepalives included) bounds the delay to one keepalive interval.
+ */
+export function guardEventStream(response: Response, stillAuthorized: () => boolean): Response {
+    if (response.body === null || !response.headers.get('content-type')?.startsWith('text/event-stream')) {
+        return response;
+    }
+    const guarded = response.body.pipeThrough(
+        new TransformStream<Uint8Array, Uint8Array>({
+            transform(chunk, controller) {
+                if (stillAuthorized()) controller.enqueue(chunk);
+                else controller.terminate();
+            },
+        }),
+    );
+    return new Response(guarded, response);
+}
+
+/** Route scope a paired peer must hold to serve one decoded project path under its prefix. */
 export function peerRouteScope(rest: string): CallerScope {
     if (rest === '/mcp' || rest.startsWith('/mcp/')) return 'mcp:read';
     if (rest === '/a2a' || rest.startsWith('/a2a/')) return 'a2a:send';

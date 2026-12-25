@@ -192,7 +192,9 @@ use the same namespace setting as the gateway would use to discover it.
    unavailable for seven days. It is the only process that dials a peer: a local caller authorized
    at the gateway for `/<peer name>-<prefix>/*` has its bearer, cookies and forwarding headers
    removed and replaced by the pair's credential over the pinned TLS peer listener (this machine's
-   non-loopback addresses, the gateway port unless `server.gateway.peerPort` is set);
+   non-loopback addresses, the gateway port unless `server.gateway.peerPort` is set). Imported `/api`,
+   `/mcp` and `/a2a` routes each require the matching local scope before the dial, and the caller's scopes
+   follow the request so neither hop widens them ([delegated scopes](unified-auth-and-pairing.md#33-import-sync-and-routing));
    refusals are local and naming the peer, the peer's raw 401 never leaks, and peer tokens are valid
    only on that listener (never the plain gateway or a project serve). The gateway also owns
    `/api/peers`, `/api/peers/invite`, `/api/peers/unpair` and the peer listener's exchange,

@@ -205,9 +205,12 @@ export {
     type CallerScope,
     callerRegistryPath,
     currentCallerRecord,
+    DELEGATED_CALLER_HEADER,
+    DELEGATED_SCOPES_HEADER,
     hasCallerScope,
     isPeerCallerId,
     issueCaller,
+    narrowToDelegatedScopes,
     operatorPrincipal,
     PEER_CALLER_PREFIX,
     type PeerCallerGeneration,
@@ -478,6 +481,7 @@ export {
     spurConfigDir,
 } from './services/peer-certificate';
 export {
+    decodePeerRoute,
     type ImportedMemberRow,
     type ImportedProjection,
     type ImportedProjectRow,

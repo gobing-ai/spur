@@ -111,6 +111,33 @@ export function hasCallerScope(principal: CallerPrincipal, scope: CallerScope): 
     return principal.scopes.includes(scope);
 }
 
+/** Scopes the original caller held, set by a gateway that forwards under its own credential. */
+export const DELEGATED_SCOPES_HEADER = 'x-spur-delegated-scopes';
+/** Caller id to attribute a gateway-forwarded request to; read only beside an operator credential. */
+export const DELEGATED_CALLER_HEADER = 'x-spur-delegated-caller';
+
+/**
+ * Narrow a verified principal to the scopes its request was delegated (G93 1709 R4). The gateway
+ * replaces the caller's credential on a paired-peer hop, so the caller's own scopes travel beside it.
+ * The header only ever removes scopes: absent leaves the principal as is, unknown values are dropped.
+ */
+export function narrowToDelegatedScopes(
+    principal: CallerPrincipal,
+    getHeader: (name: string) => string | null | undefined,
+): CallerPrincipal {
+    const requested = getHeader(DELEGATED_SCOPES_HEADER);
+    if (requested === undefined || requested === null) return principal;
+    const names = requested.split(',').map((scope) => scope.trim());
+    const { legacyOperator, ...rest } = principal;
+    const claimed = getHeader(DELEGATED_CALLER_HEADER)?.trim() ?? '';
+    const callerId = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(claimed) ? claimed : 'delegated';
+    return {
+        ...rest,
+        callerId: legacyOperator === true ? callerId : principal.callerId,
+        scopes: CALLER_SCOPE_VALUES.filter((scope) => names.includes(scope) && hasCallerScope(principal, scope)),
+    };
+}
+
 function sha256Hex(value: string): string {
     return createHash('sha256').update(value, 'utf8').digest('hex');
 }

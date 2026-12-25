@@ -13,8 +13,9 @@ type CardState =
     | { status: 'error'; error: string };
 
 /**
- * The public Agent Card JSON, fetched only when the operator asks for it (1440 R1). The read is
- * unauthenticated — the card is the one public A2A route — and an error stays inside the inspector
+ * The public Agent Card JSON, fetched only when the operator asks for it (1440 R1). The card
+ * is the one public A2A route of a local project; for an imported project the gateway wants the Board
+ * session before it dials the peer, so the read is same-origin. An error stays inside the inspector
  * so a refused card never blanks the tab.
  */
 function CardInspector({ member, fetchCard }: { member: string; fetchCard?: (url: string) => Promise<Response> }) {
@@ -25,7 +26,8 @@ function CardInspector({ member, fetchCard }: { member: string; fetchCard?: (url
             try {
                 const read =
                     fetchCard ??
-                    ((url: string) => fetchWithTimeout(new Request(url, { credentials: 'omit', redirect: 'error' })));
+                    ((url: string) =>
+                        fetchWithTimeout(new Request(url, { credentials: 'same-origin', redirect: 'error' })));
                 const res = await read(
                     withBase(`/a2a/members/${encodeURIComponent(member)}/.well-known/agent-card.json`),
                 );
