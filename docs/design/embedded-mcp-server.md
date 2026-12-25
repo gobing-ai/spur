@@ -90,7 +90,7 @@ resolves the project namespace once when `McpDispatcher` constructs:
 
 ## 4. Tools and resources
 
-`tools/list` advertises 41 built-in `sp_*` tools, each one call into an existing `@gobing-ai/spur-app`
+`tools/list` advertises the built-in `sp_*` tools, each one call into an existing `@gobing-ai/spur-app`
 service (no CLI spawn, no second workflow state machine). Built-ins always carry the `sp`
 namespace (task 1379, breaking rename, no alias period): a call to an old unprefixed name is
 refused with `tool "<name>" was renamed to "<sp-name>"`. Names use `[a-z0-9_]` — deliberately

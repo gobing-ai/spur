@@ -1,7 +1,7 @@
 # MCP tools and their CLI verbs
 
 The embedded MCP server (`spur self serve`, B9/ADR-152) and the gateway host (1382) advertise the
-41 `sp_*` tools below. **The CLI is the source of truth and the fallback**: the rule is *presence*,
+`sp_*` tools below. **The CLI is the source of truth and the fallback**: the rule is *presence*,
 not agent identity — if the harness exposes `sp_*` tools, prefer them for these operations; if it
 does not, run the CLI verb unchanged. The result shapes match, so a task written through a tool and
 the same task written through the CLI are indistinguishable on disk.

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Align spur-cli skill docs and examples with MCP-first tool use
-status: todo
+status: wip
 template: standard
 created_at: 2026-12-22T20:29:26.039Z
-updated_at: "2026-12-25T19:17:32.127Z"
+updated_at: "2026-12-25T21:10:20.630Z"
 
 dependencies: ["1681", "1682"]
 priority: P2
@@ -130,9 +130,9 @@ After the fixes, 2026-12-22T21:28Z to 2026-12-25: 103 `sp_*` calls in `system_ev
 
 ### Plan
 
-- [ ] R2, any time: remove the hand-written tool totals from the four files; run the AC2 search and `mcp-tool-map-parity`.
+- [x] R2, any time: remove the hand-written tool totals from the four files; run the AC2 search and `mcp-tool-map-parity`.
 - [ ] Before measuring, confirm the date is 2027-01-02T00:00Z or later, history is imported past the window end, and no MCP auth or server change landed inside the window. If one did, restart the window after it.
-- [ ] R1: write and run `docs/reports/mcp-cli-usage.ts`; save the results in `docs/reports/mcp-cli-usage.md`.
+- [ ] R1: write and run `docs/reports/mcp-cli-usage.ts`; save the results in `docs/reports/mcp-cli-usage.md`. (Script written 2026-12-25; the measurement run is still open — the window opens 2026-12-26T00:00Z.)
 - [ ] R3: record a cause for each low-use agent.
 - [ ] R4: if the evidence supports it, add the pointers to the candidate docs.
 - [ ] R5: run the parity and budget tests, `bun run plugin-smoke` and `bun run spur-check`.
@@ -140,7 +140,27 @@ After the fixes, 2026-12-22T21:28Z to 2026-12-25: 103 `sp_*` calls in `system_ev
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+⚠️ PARTIAL — R1's measurement run, R3, R4 and R6 are deferred until the 2026-12-26T00:00Z → 2027-01-02T00:00Z window closes (today is 2026-12-25). No follow-up WBS: this task stays `wip` and continues in its own January run.
+
+Goal: remove the hand-written `sp_*` tool totals from the four docs R2 names, and land the read-only MCP-vs-CLI measurement script so R1 can run once its window has closed.
+
+Non-goals: no measurement over an empty window and no `docs/reports/mcp-cli-usage.md` report, no R3 causes, no R4 doc pointers, no R6 second window, no CLI-example rewrites, no MCP server or permission change.
+
+AC ids this pass addresses: AC2 (R2). AC1, AC3, AC4, AC5 and AC6 stay open.
+
+| File | What / why |
+| --- | --- |
+| `docs/03_ARCHITECTURE.md:1586` | Dropped the hand-written "(41 tools" count from the `sp_*` built-in catalog paragraph; the eight domains stay. |
+| `docs/04_DESIGN.md:111` | Dropped "41 " from the embedded-MCP row of the surface index. |
+| `docs/design/embedded-mcp-server.md:93` | Dropped "41 " from the `tools/list` sentence. |
+| `plugins/sp/skills/spur-cli/references/mcp-tools.md:3-4` | Dropped "41 " from the `sp_*` sentence above the generated inventory map (the map rows still name every tool). |
+| `docs/reports/mcp-cli-usage.ts:1-511` | New read-only script for R1: parses the covered operations from the generated tool map, counts MCP calls (`system_events`, built-in origin, project `spur-new`) and CLI calls (`history_tool_call.args_raw` of shell tools, `--help` skipped, piped/redirected reported separately), resolves session cwd (Codex rollout `session_meta`), classifies availability (Claude `deferred_tools_delta`; other agents prove it by an `sp_*` call), lists what it cannot attribute, and emits a deterministic 20-match hand-check sample per agent. Takes the window start and end as arguments; opens `.spur/spur.db` with `readonly: true`. |
+
+**Deferred (operator decision A, 2026-12-25):** the R1 measurement, R3 causes, R4 pointers and R6 second window are not done because the window has not opened (date is 2026-12-25T19:30Z; the Plan gate says confirm 2027-01-02T00:00Z or later with history imported past the window end). `docs/reports/mcp-cli-usage.md` is therefore not written. The task stays `wip` and needs a January run:
+
+```
+bun docs/reports/mcp-cli-usage.ts 2026-12-26T00:00:00Z 2027-01-02T00:00:00Z > docs/reports/mcp-cli-usage.md
+```
 
 ### Testing
 
@@ -148,7 +168,34 @@ After the fixes, 2026-12-22T21:28Z to 2026-12-25: 103 `sp_*` calls in `system_ev
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+⚠️ PARTIAL — R1's measurement run, R3, R4 and R6 are deferred until the 2026-12-26T00:00Z → 2027-01-02T00:00Z window closes (2026-12-25). No follow-up WBS; the task stays `wip` for a January run.
+
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| P2 | `docs/tasks6/1683_align-spur-cli-skill-docs-and-examples-with-mcp-first-tool-u.md:143` | R1 measurement, R3, R4 and R6 are deferred: the 2026-12-26T00:00Z → 2027-01-02T00:00Z window is not open on 2026-12-25 | run the task after 2027-01-02 with history imported past the window end |
+| P3 | `docs/reports/mcp-cli-usage.ts:501` | the hand-check sample prints up to 160 chars of raw `args_raw` shell text into the committed report; a command carrying a credential would leak into `docs/reports/mcp-cli-usage.md` | mask credential-like values or scan the sample before saving the January report |
+
+Attempt 1's P4 finding (`docs/reports/mcp-cli-usage.ts:46`, redundant `'/tmp/'` prefix) is fixed in this tree by the remediation hop.
+
+| Req | Status | Evidence |
+| --- | --- | --- |
+| R1 | PARTIAL | `docs/reports/mcp-cli-usage.ts:1` (script landed; measurement run + report deferred) |
+| R2 | MET | `docs/03_ARCHITECTURE.md:1586`, `docs/04_DESIGN.md:111`, `docs/design/embedded-mcp-server.md:93`, `plugins/sp/skills/spur-cli/references/mcp-tools.md:3` |
+| R3 | UNMET | R1 has not run, so no cause is recorded |
+| R4 | PARTIAL | no procedural doc changed; deferral at `docs/tasks6/1683_align-spur-cli-skill-docs-and-examples-with-mcp-first-tool-u.md:143` |
+| R5 | MET | `plugins/sp/skills/spur-cli/references/mcp-tools.md:3` keeps the CLI-fallback rule; no agent-identity guidance in the diff |
+| R6 | PARTIAL | no R4 docs changed; the report that must state it is deferred |
+
+| AC | Status | Evidence Type | Evidence |
+| --- | --- | --- | --- |
+| AC1 | UNMET | n/a | — window not closed; script present, report missing |
+| AC2 | PARTIAL | static-ref | four doc anchors resolve with no tool total; the grep has no captured manifest entry, so the executable-evidence rule leaves it PARTIAL |
+| AC3 | UNMET | n/a | — no report |
+| AC4 | PARTIAL | static-ref | `docs/tasks6/1683_align-spur-cli-skill-docs-and-examples-with-mcp-first-tool-u.md:143` |
+| AC5 | PARTIAL | static-ref | `plugins/sp/skills/spur-cli/references/mcp-tools.md:3` — parity and bootstrap tests pass (50 pass, 0 fail); `bun run plugin-smoke` not run in this pass |
+| AC6 | UNMET | n/a | — no report |
+
+Verdict: FAIL
 
 ### References
 
@@ -159,4 +206,5 @@ After the fixes, 2026-12-22T21:28Z to 2026-12-25: 103 `sp_*` calls in `system_ev
 ### History
 
 - 2026-12-25T19:17:32.127Z backlog → todo (system)
+- 2026-12-25T19:28:24.888Z todo → wip (system)
 
