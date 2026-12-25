@@ -188,7 +188,7 @@ describe('spur agent caller-* CLI (1656 R2)', () => {
     test('rejects invalid --expires-in values and unknown project selectors', async () => {
         useRegistry();
         useProjects([{ name: 'alpha', prefix: '/alpha' }]);
-        for (const value of ['0', '-1', 'abc', '1.5']) {
+        for (const value of ['0', '-1', 'abc', '1.5', '999999999999']) {
             expect(
                 (await run(['agent', 'caller-issue', 'bad-days', '--scope', 'mcp:read', '--expires-in', value])).code,
             ).toBe(2);

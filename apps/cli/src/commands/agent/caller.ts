@@ -137,7 +137,8 @@ function parseExpiresIn(value: string | undefined): number | 'invalid' | undefin
     const trimmed = value.trim();
     if (!/^\d+$/.test(trimmed)) return 'invalid';
     const days = Number(trimmed);
-    if (!Number.isSafeInteger(days) || days <= 0) return 'invalid';
+    // A day count past the Date range has no ISO form, so refuse it here instead of throwing.
+    if (days <= 0 || Number.isNaN(new Date(Date.now() + days * 86_400_000).getTime())) return 'invalid';
     return days;
 }
 
