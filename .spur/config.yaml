@@ -195,6 +195,18 @@ builder:
         - apps/web/tests/modules/files-browser.heavy.test.ts
         - apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts
         - apps/web/tests/operation-trace-browser.heavy.test.ts
+    # Session review 2026-12-24: workflow-YAML edits select the workflow contract tests that
+    # surfaced only at the landing full gate (task-pipeline action-budget ratchet, composition
+    # baseline, proof chain), and command-doc edits select the command-contract validator that
+    # enforces the single glossary reference.
+    - when: "^config/workflows/.*\\.yaml$"
+      tests:
+        - packages/app/tests/workflow/pipeline-action-budget.test.ts
+        - packages/app/tests/workflow/composition-baseline.test.ts
+        - packages/app/tests/workflow/task-pipeline-proof-chain.test.ts
+    - when: "^plugins/sp/commands/.*\\.md$"
+      tests:
+        - scripts/commands/command-contract.test.ts
   # A92 / docs/design/sdlc-actions.md §3.5: `bun` binds the reserved action
   # vocabulary to this repo's bun scripts (the default, declared so the dogfood
   # exercises the map); the custom actions below are this repo's own names, each
