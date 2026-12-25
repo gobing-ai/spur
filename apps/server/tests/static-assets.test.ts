@@ -44,6 +44,19 @@ describe('static asset serving', () => {
         expect(res.status).toBe(200);
     });
 
+    test('a protocol path with its listener off is a JSON 404, never the Board page', async () => {
+        const app = appWithDist();
+        for (const [method, path] of [
+            ['GET', '/a2a/members/x-coder/.well-known/agent-card.json'],
+            ['POST', '/a2a/message:send'],
+            ['POST', '/mcp'],
+        ] as const) {
+            const res = await app.request(path, { method });
+            expect(res.status).toBe(404);
+            expect(await res.json()).toEqual({ error: 'Not Found' });
+        }
+    });
+
     test('SPA fallback: unknown client route returns index.html', async () => {
         const app = appWithDist();
         const res = await app.request('/board/tasks');

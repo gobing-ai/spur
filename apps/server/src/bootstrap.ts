@@ -97,9 +97,11 @@ export function createApp(appRt?: ApplicationRuntime, opts?: { fs?: FileSystem; 
             }
             await next();
         });
-        // SPA fallback + /api 404: runs only when nothing matched (including static file check above)
+        // SPA fallback + API/protocol 404: runs only when nothing matched (including static file check
+        // above). A disabled A2A or MCP listener mounts no route, and its client must see a 404, not HTML.
         app.notFound(async (c) => {
-            if (c.req.path.startsWith('/api')) {
+            const path = c.req.path;
+            if (path.startsWith('/api') || path.startsWith('/a2a/') || path === '/mcp') {
                 return c.json({ error: 'Not Found' }, 404);
             }
             try {
