@@ -612,6 +612,11 @@ does not earn another full-gate run:
 2. **Green alone** → classify it as a load-flake. Cite the gate failure (test, elapsed ms) and the
    isolated pass receipt in the verify evidence. The original full-gate run stands as the single
    final gate.
+   **Exception, a hang is not load:** a spawning test that stops at exactly its limit but takes well
+   under a second alone may have lost its child's exit event, and a bigger budget only delays the
+   same failure. Check whether the child is already dead while the test still waits; if so, find the
+   root cause instead of classifying it (Bun 1.4.3/1.4.4 did this by
+   reporting the exit before `Bun.spawn` returned, 2026-12-24).
 3. **Red alone**, or a failure that is not a timeout → it is a real failure. Fix it.
 4. Give the test an explicit per-test timeout and a WHY comment (see
    `plugins/sp/tests/helpers/cli-surface.test.ts:81`) as soon as EITHER (a) the same test
