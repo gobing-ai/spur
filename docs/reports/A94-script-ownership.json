@@ -558,6 +558,17 @@
             "downstreamReason": "Retained: repository-specific measurement preload for this suite's lane costing"
         },
         {
+            "path": "scripts/commands/spawn-exit-race.heavy.test.ts",
+            "responsibility": "Heavy proof for the tests/setup.ts Bun.spawn wrapper: a child that exits before Bun registers its exit watcher",
+            "tests": [],
+            "callers": [],
+            "downstream": "retain",
+            "disposition": "retained",
+            "downstreamReason": "Retained: repository-only proof of the test preload spawn wrapper",
+            "noRuntimeCaller": true,
+            "subject": "tests/setup.ts"
+        },
+        {
             "path": "scripts/commands/test-lanes.test.ts",
             "responsibility": "Companion tests for the test-lane manifest generator seams",
             "tests": [],
