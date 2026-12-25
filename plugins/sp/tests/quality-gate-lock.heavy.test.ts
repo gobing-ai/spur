@@ -396,14 +396,23 @@ describe('quality-gate host-wide lock (task 1127, restored by D65 1235)', () => 
             const lockDir = lockDirFor('ac4');
             const a = taskRepo('spur-lock-ac4-a-');
             const b = taskRepo('spur-lock-ac4-b-');
-            const offA = spawnGate(a, lockDir, { wbs: '1127c', cmd: TIMED_GATE_CMD, extra: { SPUR_GATE_LOCK: 'off' } });
-            const offB = spawnGate(b, lockDir, { wbs: '1127d', cmd: TIMED_GATE_CMD, extra: { SPUR_GATE_LOCK: 'off' } });
+            // Overlap proof without clock granularity: each command parks until it sees the other's
+            // marker, so a serialized run could never exit 0 (it would time out after 10s).
+            const meet = (mine: string, theirs: string): string =>
+                `touch '${mine}'; i=0; while [ ! -f '${theirs}' ] && [ $i -lt 200 ]; do sleep 0.05; i=$((i+1)); done; [ -f '${theirs}' ]`;
+            const offA = spawnGate(a, lockDir, {
+                wbs: '1127c',
+                cmd: meet(join(a, 'ran'), join(b, 'ran')),
+                extra: { SPUR_GATE_LOCK: 'off' },
+            });
+            const offB = spawnGate(b, lockDir, {
+                wbs: '1127d',
+                cmd: meet(join(b, 'ran'), join(a, 'ran')),
+                extra: { SPUR_GATE_LOCK: 'off' },
+            });
             expect(await offA.code).toBe(0);
             expect(await offB.code).toBe(0);
-            // Both gates ran concurrently (overlap) — no serialization happened.
-            const [ivA, ivB] = [interval(a, '1127c'), interval(b, '1127d')];
-            expect(ivA.start).toBeLessThan(ivB.end);
-            expect(ivB.start).toBeLessThan(ivA.end);
+            // Both gates ran concurrently (each saw the other running) — no serialization happened.
             const text = gateLog(a, '1127c') + gateLog(b, '1127d');
             expect(text).not.toContain('waiting for holder');
             expect(text).not.toContain('reclaimed stale claim');
