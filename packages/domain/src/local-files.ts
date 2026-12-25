@@ -90,8 +90,13 @@ export type PrivateRegularFileRead =
 /**
  * Read a user-only (no group/other bits) private regular file. Missing paths report `absent`;
  * symlinks, directories, group/other permissions, a foreign owner or an unreadable file fail closed.
+ * Windows has no POSIX mode bits — libuv reports synthetic 0666/0444 modes — so the group/other
+ * check applies only where the OS enforces it.
  */
-export function readPrivateRegularFile(path: string): PrivateRegularFileRead {
+export function readPrivateRegularFile(
+    path: string,
+    platform: NodeJS.Platform = process.platform,
+): PrivateRegularFileRead {
     let stat: ReturnType<typeof lstatSync>;
     try {
         stat = lstatSync(path);
@@ -99,7 +104,7 @@ export function readPrivateRegularFile(path: string): PrivateRegularFileRead {
         return (error as NodeJS.ErrnoException).code === 'ENOENT' ? { kind: 'absent' } : { kind: 'insecure' };
     }
     if (!stat.isFile()) return { kind: 'insecure' };
-    if ((stat.mode & 0o077) !== 0 || (stat.mode & 0o400) === 0) return { kind: 'insecure' };
+    if (platform !== 'win32' && ((stat.mode & 0o077) !== 0 || (stat.mode & 0o400) === 0)) return { kind: 'insecure' };
     const getuid = (process as { getuid?: () => number }).getuid;
     if (typeof getuid === 'function' && stat.uid !== getuid.call(process)) return { kind: 'insecure' };
     try {

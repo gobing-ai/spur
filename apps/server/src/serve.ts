@@ -7,6 +7,7 @@ import {
     acquireProjectServerOwner,
     assertProjectServerAvailable,
     assertSafeListenerExposure,
+    bootstrapMachineLocalToken,
     buildSystemEventEnvelope,
     configuredSecretValues,
     createCanarySettlement,
@@ -1044,6 +1045,9 @@ export async function startServer(options: StartServerOptions, deps: StartServer
             configLoader: configFile ? { configFile, bootstrapSection: 'bootstrap' } : undefined,
             async start(appRt: ApplicationRuntime) {
                 checkCancellation();
+                // The local API requires a bearer credential; create the machine-local token once
+                // so a fresh machine's own loopback callers (e.g. `projects stop`) can authenticate.
+                bootstrapMachineLocalToken(env, (message, detail) => appRt.logger.warn(message, detail));
                 if (bootConfig.configDiagnostic !== undefined) {
                     appRt.logger.warn(
                         `project config could not be loaded — every protocol surface is reporting its env-only ` +
