@@ -67,6 +67,9 @@ async function runGuard(payload: unknown, env: Record<string, string> = {}, stdi
         env: {
             CLAUDE_PROJECT_DIR: REPO_ROOT,
             SPUR_BIN: LOCAL_SPUR,
+            // The env is built from scratch, so the runner's isolation must be restated: without it the
+            // nested CLI loads the operator's ~/.config/spur, and an invalid one fails the guard open.
+            SPUR_SKIP_GLOBAL_CONFIG: 'true',
             PATH: `${join(process.execPath, '..')}:${getEnvVar('PATH') ?? ''}`,
             ...env,
         },
