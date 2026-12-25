@@ -4,54 +4,75 @@ name: Admit maintained registry and contract-doc surfaces in the implement scope
 status: todo
 template: feature-impl
 created_at: 2026-12-25T02:05:41.759Z
-updated_at: "2026-12-25T02:09:35.382Z"
+updated_at: "2026-12-25T03:58:01.248Z"
 feature_id: F53
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P2
-estimate_hours: 3
+estimate_hours: 4
 ---
 
 ## 1720. Admit maintained registry and contract-doc surfaces in the implement scope guard
 
 ### Background
 
-Task 0487 R1 (this feature, F53) added the implement scope guard: after an `implement` `agent.run`, non-corpus changes outside the files / explicit directory-or-glob prefixes the task body backticks fail the step by name. Code: `packages/app/src/workflow/actions/agent-run.ts:1969` (failure message) and the scope computation near `:2848`; unit tests in `packages/app/tests/workflow/actions/agent-run.test.ts` (scope-guard cases around `:1250-1300`). The only bypass is the run var `implementScopeGuard: "off"`.
+Task 0487 R1 (feature F53) fails the implement step when it changes non-corpus files outside the paths the task body backticks. The only bypass is the run var `implementScopeGuard: "off"`.
 
-**Observed defect (2026-12-24 batch, task 1705, run `410729ff-ab7a-4059-a0db-5353845683a0`).** The implement stage completed its implementation in 43 min and was then rejected solely because it also updated three *maintained* repo surfaces that its work legitimately requires and that no task author can foresee listing in backticks:
-- `config/test-lanes.json` — registers the two new test files; the maintained `test-lanes --check` step fails unless every tracked test file is listed;
-- `docs/help/cmd_agent.md` and `docs/help2/agent.md` — maintained CLI help text parity for the `api` scope, `--expires-in` and `--project` changed in this task's own surface.
-Guard message: `agent.run 'implement' (pi-dsv4.1-flash-cc) changed files outside task 1705's declared surfaces: config/test-lanes.json, docs/help/cmd_agent.md, docs/help2/agent.md`.
-Cost: a wasted 43-minute implement pass (re-run `982ca1e2…` another 16 min) and the rest of the batch (13 tasks) had to run with `implementScopeGuard: "off"`, disabling the guard for genuine scope violations. Batch record: `.spur/run/worktree-runall-g93-g94-b94-9dc2-batch-report.md` row 1705; task file `docs/tasks6/1705_require-credentials-on-the-project-api-and-gateway-controls.md`.
+**Observed (2026-12-24, task 1705, run 410729ff).** The implement stage finished in 43 min and was rejected only for three files its work required: the test-lane registry (a gate step fails unless every heavy or isolated test is listed) and two CLI help pages. The re-run cost 16 min, and the remaining 13 tasks ran with the guard off, so real scope violations went unchecked. In the same batch, commit 9f9d94a0b0 also wrote end-to-end receipts under docs/reports. Record: .spur/run/worktree-runall-g93-g94-b94-9dc2-batch-report.md, row 1705.
+
+**Code today** (`packages/app/src/workflow/actions/agent-run.ts`):
+- `extractTaskScopeAllowlist` (~:2815) turns backticked tokens into file or prefix rules.
+- `isInScope` (~:2839) also admits a **new sibling** of any exact-file rule.
+- `findOutOfScopeChanges` (~:2862) returns no violations when the task names no paths (fail-open), and its outer `catch` also fails open.
+- The failure message is at ~:1969.
+
+**Why configuration.** These paths belong to this repository, while the app package ships to other projects. A constant in the package would open paths in every downstream repo.
 
 ### Requirements
 
-- [ ] R1. The scope guard admits a named, documented set of maintained registry and contract-doc surfaces independently of the task body's backticks: at minimum `config/test-lanes.json`, `docs/help/**`, `docs/help2/**`, `docs/reports/**` (final list settled at implementation from what maintained checks write to).
-- [ ] R2. The scope-guard failure message names the admitted maintained surfaces in addition to the offending out-of-scope files, so an implementer reading the error knows what is always allowed.
-- [ ] R3. Any change outside both the task's declared surfaces and the maintained allowlist still fails the step by name exactly as today; `implementScopeGuard: "off"` stays the only bypass; `requireDiff` and new-sibling-file admission are unchanged.
-- [ ] R4. Unit tests cover: a maintained registry/doc file admitted without being backticked; an arbitrary source file outside the backticks still rejected; a new sibling file beside a declared file still admitted; the message lists admitted surfaces and offending files.
-- [ ] R5. The scope-guard paragraph in the task-pipeline / driver reference is updated to state the admission rule (surface-based, not backtick-based for the allowlist).
+- [ ] R1. New optional project config key `workflows.implementScopeAllowlist`: a list of repo-relative entries, each an exact file or a `dir/**` prefix. Absent or empty means today's behaviour.
+- [ ] R2. The guard admits a changed path that matches this list even when the task body does not name it. An exact-file entry admits that file only: it does **not** admit new siblings.
+- [ ] R3. The list is applied only after the existing fail-open check, so a task body that names no paths still fails open. The config file `.spur/config.yaml` itself is never admitted through the list, so an implementer cannot widen its own scope.
+- [ ] R4. This repository declares exactly: `config/test-lanes.json`, `docs/help/**`, `docs/help2/**`, `docs/reports/**`.
+- [ ] R5. Any other change outside the task's declared surfaces still fails by name. When the list is non-empty the failure message adds `Always allowed here (workflows.implementScopeAllowlist): <entries>`.
+- [ ] R6. An unreadable or invalid config counts as an empty list: the guard stays strict and does not fall into the outer fail-open `catch`. An entry that is absolute, contains `..`, or uses `*` anywhere except a final `/**` is a config error.
+- [ ] R7. `implementScopeGuard: "off"`, `requireDiff`, the pre-dispatch snapshot and the sibling rule for task-declared files are unchanged. The three documents that describe the guard state the new rule.
 
 ### Acceptance Criteria
 
 ```gherkin
-Scenario: AC1 — A maintained registry edit no longer fails the step (req: R1; R2)
-  Given an implement stage whose task body does not backtick config/test-lanes.json
-  When the implementer registers a new test file in config/test-lanes.json
-  Then the scope guard admits the file and the step succeeds
-  And the guard message names the admitted maintained surfaces
+Scenario: AC1 — A configured maintained path is admitted (req: R1; R2; R4)
+  Given a project whose config lists config/test-lanes.json and docs/help/**
+  And a task body that names neither
+  When the implement step changes config/test-lanes.json and docs/help/cmd_agent.md
+  Then the step succeeds
 
-Scenario: AC2 — Genuine out-of-scope source edits still fail (req: R3)
-  Given the same stage
-  When the implementer edits a source file outside the task's backticked surfaces and outside the maintained allowlist
-  Then the step fails naming that file exactly as before
+Scenario: AC2 — An undeclared source change still fails and the message helps (req: R5)
+  Given the same project and task
+  When the implement step also changes an undeclared source file
+  Then the step fails naming only that source file as the violation
+  And the message lists the always-allowed entries
 
-Scenario: AC3 — Allowlist, rejection and sibling admission are pinned by tests (req: R4; R5)
-  Given the scope-guard unit tests in packages/app/tests/workflow/actions/agent-run.test.ts
-  When they run against the changed guard
-  Then maintained-surface admission, arbitrary-source rejection and sibling-file admission are each asserted
-  And the driver reference states the admission rule
+Scenario: AC3 — An exact entry does not open its folder (req: R2)
+  Given the config lists config/test-lanes.json
+  When the implement step creates a new file config/other.json
+  Then the step fails naming config/other.json
+
+Scenario: AC4 — The list cannot weaken the guard's other rules (req: R3; R6; R7)
+  Given a task body that names no paths
+  Then the guard still fails open
+  Given a list entry that would match .spur/config.yaml
+  When the implement step changes .spur/config.yaml
+  Then the step fails naming that file
+  Given an unreadable config
+  When an undeclared source file changes
+  Then the step still fails
+
+Scenario: AC5 — Invalid entries are config errors (req: R6)
+  Given an entry that is absolute, contains "..", or is "docs/*/x.md"
+  When the config is loaded
+  Then loading fails naming workflows.implementScopeAllowlist and the entry index
 ```
 
 ### Q&A
@@ -60,27 +81,42 @@ Scenario: AC3 — Allowlist, rejection and sibling admission are pinned by tests
 
 ### Design
 
-**Chosen approach.** Compute the admitted scope as `declaredSurfaces(taskBody) ∪ MAINTAINED_SCOPE_ALLOWLIST`, where the allowlist is an exported constant next to the scope computation in `packages/app/src/workflow/actions/agent-run.ts` (~:2848), holding repo-relative path globs/prefixes for maintained surfaces only: `config/test-lanes.json`, `docs/help/**`, `docs/help2/**`, `docs/reports/**` (settle exactly at implementation by grepping which maintained checks/registries a task routinely must touch). Update the failure message at :1969 to append the admitted surface list. Reason: the allowlist is task-independent metadata that maintained checks enforce, so no task author can list it up front; admitting by surface keeps the guard's anti-creep purpose for source changes.
+**Approach.** Config key → loader function → one extra admission test in the guard.
 
-**Rejected alternatives.**
-- Require task authors to backtick every registry/doc path in advance: brittle (new test files, new reports), and a decomposition step cannot foresee all generated/registered surfaces; rejected.
-- Keep `implementScopeGuard: "off"` for whole batches (2026-12-24 workaround): disables the guard for genuine creep; rejected.
-- Allowlist by file extension (`.json`, `.md`): would admit arbitrary out-of-scope edits; rejected.
-- Admit based on the task's feature rather than surfaces: the guard is per-task; a feature-level rule is a different contract; rejected.
+1. **Schema.** `packages/config/src/index.ts`, `WorkflowsConfigSchema` (~:1047): add `implementScopeAllowlist`, an optional string array with the R6 validation. Use `workflows`, not `builder`: this is run policy beside the other workflow switches, and typed `builder` literals across the repo would all need the new key.
+2. **Loader.** `packages/config/src/loader.ts`: export `resolveImplementScopeAllowlist(cwd)` beside `resolveDecideDecisionMakerEnabled` (~:273), same shape: load the merged config and return the list, or `[]`.
+3. **Guard.** `packages/app/src/workflow/actions/agent-run.ts`, `findOutOfScopeChanges`:
+   - after the `allowlist.length === 0` return, call the loader inside **its own** `try` that yields `[]` on failure;
+   - filter the remaining violations with a small predicate: equality for a file entry, `startsWith(dir + '/')` for `dir/**`, and always false for `.spur/config.yaml`. Do not push the entries into the task rules and do not reuse `isInScope`, because that would add sibling admission;
+   - return the entries with the violations so the message at ~:1969 can print them without a second read.
+4. **Why not pass it through the runner's `agentConfig`.** The runner is built in two places (workflow builtins and the fleet work item, which serializes its inputs). The guard already reads project config at this point for the task folders, so one read here covers both.
 
-**Invariants.** Guard reads stay metadata-only; `implementScopeGuard: "off"` remains the bypass; `requireDiffAllowCleanCheck` and the new-sibling-beside-declared-file rule unchanged; no workflow YAML edit and no new run var.
+**Files.**
 
-**Targets.**
-- `packages/app/src/workflow/actions/agent-run.ts:1969` (message), `:2848` (scope computation and the `declaredSurfaces` helper).
-- `packages/app/tests/workflow/actions/agent-run.test.ts` (~:1250-1300 scope-guard cases, plus `outside task 0486's declared surfaces` / `changes confined to the declared surfaces`).
-- Driver/reference paragraph documenting the 0487 scope guard (find at implementation; `plugins/sp/skills/sp-spur-dev/references/` or the ADR).
+| File | Change |
+| --- | --- |
+| `packages/config/src/index.ts`, `packages/config/src/loader.ts` | key, validation, loader function |
+| `apps/cli/schemas/spur-config.schema.json` | mirror the key under `workflows` (hand-maintained, ~:629) |
+| `config/config.example.yaml` | commented example under `workflows` (~:180) |
+| `.spur/config.yaml` | the four entries of R4 under `workflows` (~:166) |
+| `packages/app/src/workflow/actions/agent-run.ts` | guard, message, and the option doc comment (~:228) |
+| `packages/config/tests/loader.test.ts` | schema, loader and JSON-schema mirror cases, beside the `decideDecisionMaker` ones (~:1087) |
+| `packages/app/tests/workflow/actions/agent-run.test.ts` | guard cases, using `seedConflationRepo` (~:1225-1330) |
+| `docs/design/configuration-contracts.md` | the key's contract |
+| `docs/design/planning-workflow-contracts.md`, `plugins/sp/skills/spur-dev/references/execution-workflow.md`, `plugins/sp/skills/code-implementation/SKILL.md` | the admission rule, one sentence each where the 0487 guard is described |
+
+**Precondition.** `agent-run.test.ts` has an unrelated uncommitted edit; commit or park it first. Until this task lands, the guard still applies to its own run, which is why every target above is named exactly.
+
+**Rejected.** A constant in the app package (opens paths downstream); asking authors to backtick every registry and help page (cannot be foreseen); admitting by extension (too wide); keeping the guard off for batches (removes the protection).
 
 ### Plan
 
-- [ ] 1. Read the scope-guard implementation in `packages/app/src/workflow/actions/agent-run.ts` (~:1969, :2848) and its tests (~:1250-1300); confirm how the task body's surfaces are parsed and where maintained surfaces are referenced elsewhere.
-- [ ] 2. Add the exported `MAINTAINED_SCOPE_ALLOWLIST` constant and union it into the admitted set; update the failure message to name the admitted surfaces alongside the offending files.
-- [ ] 3. Extend `packages/app/tests/workflow/actions/agent-run.test.ts` with the three admission/rejection/sibling cases (AC1-AC3); run the package test file and the affected workflow tests.
-- [ ] 4. Update the 0487 scope-guard reference paragraph to document the allowance; run the repo gate once and record the receipt in Testing.
+- [ ] 1. Add the failing guard cases to `agent-run.test.ts`: admitted exact file and prefix, undeclared source rejected with the new message, `config/other.json` rejected, prose-only body still fails open, `.spur/config.yaml` rejected, unreadable config stays strict.
+- [ ] 2. Add the schema key, validation and loader function, with loader tests for valid, absent and invalid entries; update the JSON schema and the example config.
+- [ ] 3. Implement the guard change and the message; the step 1 cases pass and the existing scope-guard cases are unchanged.
+- [ ] 4. Declare the four entries in `.spur/config.yaml`.
+- [ ] 5. Update the four documents.
+- [ ] 6. Run both test files in their workspaces, then the task gate once; record the output in Testing.
 
 ### Solution
 

@@ -4,86 +4,168 @@ name: Fail a task light gate on changed-file coverage drop and affected heavy-pr
 status: todo
 template: feature-impl
 created_at: 2026-12-25T02:05:42.545Z
-updated_at: "2026-12-25T02:09:37.772Z"
+updated_at: "2026-12-25T03:58:01.541Z"
 feature_id: H16
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P2
-estimate_hours: 5
+estimate_hours: 8
 ---
 
 ## 1721. Fail a task light gate on changed-file coverage drop and affected heavy-proof breakage
 
 ### Background
 
-The task gate's first visit runs the affected-scope *light* tier (`spur task gate <wbs> light`; task 1322; actions `lint-changed`, `typecheck-changed`, `test-changed` in `.spur/config.yaml`). With the shipped `deferQualityGate: true` default (task 1111 / D65 1239), the full project gate (`bun run spur-check`) and the heavy proofs (`test-heavy`) run only at the integrated batch boundary / `spur feature check <id> --verify` (chain: gate-preflight → test-lanes-check → lint → rules-pre → test → test-post-check → check-deps → … → test-repo-wide → test-heavy).
+The per-task gate (`spur task gate <wbs> light`) runs only checks scoped to the changed files. The full gate and the heavy proofs run once, at the batch boundary or at feature verify.
 
-**Observed gap (2026-12-24 G93/G94/B94 batch; record `.spur/run/worktree-runall-g93-g94-b94-9dc2-batch-report.md` §Deferred integrated gate).** All 13 completed tasks passed their per-task light gates, then the integrated boundary failed twice:
+**Observed (2026-12-24, G93/G94/B94 batch; .spur/run/worktree-runall-g93-g94-b94-9dc2-batch-report.md, §Deferred integrated gate).** All 13 finished tasks passed the light gate, then the boundary failed twice:
+1. The full gate had 15724 passing tests but three source files under the 90/90 per-file floor: the CLI projects command (83.72 functions, 69.49 lines), the server observability module (89.33, 96.04) and the peer store (88.24, 93.88). All three were already visible in the light-gate coverage tables of tasks 1711–1717; nothing read them.
+2. Four browser proofs failed because their fixtures predated the new auth contract.
 
-1. `bun run spur-check` exited 1 with **15724 pass / 0 fail** because three measured source files fell below the root `bunfig.toml` `coverageThreshold = { lines = 0.9, functions = 0.9 }` floor: `apps/cli/src/commands/projects.ts` 83.72 % funcs / 69.49 % lines; `apps/server/src/modules/observability/index.ts` 89.33 / 96.04; `packages/app/src/services/peer-store.ts` 88.24 / 93.88. Repaired by adding/extending 9 test files (15743 pass on re-run).
-2. `spur feature check G93 --verify` failed in step 14 `test-heavy`: first `apps/cli/tests/workflow/dsh-executor-e2e.heavy.test.ts` (operator-env coupling; fixed separately), then four browser proofs that pass at base `573fecb366` but were red on the batch tree because their fixtures predated the G93/G94 auth contract — `apps/web/tests/board-base-path.heavy.test.ts`, `apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts`, `apps/web/tests/modules/files-browser.heavy.test.ts`, `apps/web/tests/operation-trace-browser.heavy.test.ts` — repaired by fixture updates (real sign-in exchange / unified env), after which feature verify went PASS in 13m43 and was reused for G94/B94.
+**This check existed before.** Commit b51454cd1d (2026-11-13) added a changed-file coverage check to the light gate. Commit 662092b31e (2026-11-24) removed it because the light tier must stay cheap: every shortfall re-ran the whole workspace suite. Two statements still describe the removed check as live: the `rules-post` comment in the project config and the `test-changed` row in the SDLC actions design. The advisory `coverage-precheck` script (task 1501) covers the same idea but is not part of the gate.
 
-Net cost: two integrated-boundary cycles after the task work was considered finished (~45 min), plus a deferred-gate batch losing its single-gate advantage. Grounding: H43/task 1322 owns the light tier and task 1239 (D65) the seven-state gate; H16 keeps the per-file 90/90 floor and measures the default path.
+**Why coverage starts as advisory.** Related tests under-measure a file that the rest of the suite also exercises. Replaying the rule on the saved light logs flags 11 of 39 changed source files for task 1705, 14 of 58 for 1707, 22 of 68 for 1711 and 22 of 81 for 1717, against three real failures at the boundary. Failing on that signal would block good tasks, and the re-measure that removes the noise is what 662092b31e took out.
+
+**Why attribution needs a new baseline.** The change set is measured from the commit recorded at precheck. In a batch that does not commit per task, every task shares that commit, so later tasks are charged with earlier files.
+
+**Measured on 2026-12-24.** The four browser proofs in one `bun test` run from the web workspace: 5 pass, 42.6 s. The baseline tree command below: 0.9 s. Light gate totals: about 25 s (1704) to over 200 s (1717, of which 144 s is the server workspace).
 
 ### Requirements
 
-- [ ] R1. When a task's change leaves any changed source file below the per-file coverage floor (`bunfig.toml` `coverageThreshold = { lines = 0.9, functions = 0.9 }`) as measured by the covering tests for that file, the task gate's light visit fails naming the file and both ratios — before the integrated boundary.
-- [ ] R2. When a task's change breaks an *affected* heavy proof (heavy test file whose loaded sources intersect the task's changed files), the light visit runs that affected heavy subset (bounded) and fails naming the test — instead of waiting for `test-heavy` at feature verify.
-- [ ] R3. The light tier's cost stays bounded: no full-suite and no full `test-heavy` run per task; heavy files whose sources do not intersect the changed files do not run; record light-gate latency before/after on unchanged paths and keep the current budget (task 1322).
-- [ ] R4. Attribution limits are explicit: a regression in shared inputs that no changed-path mapping attributes to this task stays at the integrated/feature-verify boundary and is reported there; the light receipt must not claim heavy coverage it did not run.
-- [ ] R5. Tests cover the selection (changed-file coverage evaluation, affected-heavy subset, no-attribution fallback) and the failure messages; the gate reference documents the two added checks and their boundedness.
+**Task baseline**
+- [ ] R1. Precheck records the working tree at task start as a git tree hash in the run folder (`<wbs>-base.tree`), once per task, without touching the real index. The *task delta* is every path that differs between that tree and the tree the light gate captures, corpus excluded. If the baseline is missing or unreadable, the delta falls back to today's change set and the log says so.
+
+**Coverage (advisory)**
+- [ ] R2. After each passing `test:<ws>` check, the light gate reads the coverage table already in that check's output and reports every file of the task delta, owned by that workspace, that is under the root per-file floor. It runs **no additional test**.
+- [ ] R3. Files matching `coveragePathIgnorePatterns` are exempt. A file with no row is not reported as a shortfall. No configured floor means no check.
+- [ ] R4. A shortfall never changes the gate status. Each one is printed to stdout and the light log as `light coverage advisory: <path>:<line> funcs=<f> lines=<l>` and stored in the receipt's optional `coverageAdvisories` list. When a passing row is reused at the same tree, its advisories are carried over from the prior receipt.
+
+**Affected heavy proofs (blocking)**
+- [ ] R5. Heavy proofs are mapped to sources by declared `builder.scopeTestMap` entries whose `tests` are `*.heavy.test.ts` files. No new config key. A heavy file selected by the task delta, by mapping or because it changed itself, runs in a separate `test-heavy:<ws>` check and never inside `test:<ws>`. A failure or timeout fails the light gate and names the check.
+- [ ] R6. Bounds: at most 4 heavy files per visit, in sorted order, and 120 s per heavy check. Files over the cap are not run and are listed as skipped.
+- [ ] R7. The receipt never implies heavy coverage it did not run. Its optional `skippedChecks` list holds `{ id, reason }` entries: `test-heavy` / `unmapped` when no heavy file was selected, and the file path / `over-cap` for each file dropped by the cap. `CheckStatus`, the `checks` rows and the receipt's schema version stay as they are.
+
+**Configuration and documents**
+- [ ] R8. This repository maps its server auth and gateway sources to the four browser proofs that broke. Proofs in the `serial` lane or sharing `timing-sensitive` or `operator-env` are not mapped.
+- [ ] R9. The design document and the config comment describe the actual behaviour, including what stays at the boundary: unmapped heavy proofs, and coverage as the only blocking floor.
 
 ### Acceptance Criteria
 
 ```gherkin
-Scenario: AC1 — A changed-file coverage drop fails the light gate by name (req: R1)
-  Given a task whose changed source file's covering tests leave it under 90/90 per-file coverage
-  When the task gate light visit runs
-  Then it exits non-zero naming the file with its line and function ratios
+Scenario: AC1 — A coverage shortfall is reported without failing or re-running (req: R2; R4)
+  Given a task whose changed source file is under the floor in its related tests' coverage table
+  When the light gate runs
+  Then stdout, the light log and the receipt's coverageAdvisories name the file with both ratios
+  And the gate status is PASS
+  And the number of test commands run is the same as without the shortfall
 
-Scenario: AC2 — An affected heavy proof fails the light gate (req: R2)
-  Given a task that changes a source file a heavy proof loads
-  When the task gate light visit runs
-  Then the affected heavy test file is executed once and a failure is named with the test
+Scenario: AC2 — Exempt, unmeasured and foreign files are not reported (req: R3)
+  Given a changed file matching a coverage ignore pattern, a changed file with no table row, and a low file of another workspace in the table
+  When the light gate runs
+  Then none of them is reported
 
-Scenario: AC3 — The light tier stays bounded and unchanged paths are not charged (req: R3)
-  Given a task whose changed files do not intersect any heavy proof's loaded sources
-  When the task gate light visit runs
-  Then no heavy file runs and the light latency stays within the recorded budget
+Scenario: AC3 — A task is not charged with earlier tasks' files (req: R1)
+  Given an uncommitted low-coverage file that existed before the task's baseline was recorded
+  And the task changes a different file
+  When the light gate runs
+  Then the earlier file produces no advisory and selects no heavy proof
+  And without a baseline file the gate uses the full change set and logs that it did
 
-Scenario: AC4 — Unattributed shared-input failures stay at the integrated boundary (req: R4; R5)
-  Given a heavy-proof regression no changed-path attribution maps to the task
-  When the batch reaches the integrated gate or feature verify
-  Then the failure is reported there and the light receipt does not claim heavy passed
+Scenario: AC4 — An affected heavy proof fails the light gate (req: R5)
+  Given a scopeTestMap entry mapping a source to a heavy test, and a task that changes that source
+  When the heavy test fails
+  Then the light gate fails with a test-heavy:<ws> row
+  And the heavy file is not part of the test:<ws> command
+
+Scenario: AC5 — Heavy work is bounded and skips are explicit (req: R6; R7)
+  Given a change that selects five heavy files
+  Then four run and the fifth is in skippedChecks with reason over-cap
+  Given a change that selects none
+  Then no heavy test runs and skippedChecks holds test-heavy with reason unmapped
+
+Scenario: AC6 — Existing receipt readers are unaffected (req: R7)
+  Given a light or full receipt with the optional fields present
+  When the receipt verdict, reuse and feature-verification readers parse it
+  Then their results equal those for the same receipt without the fields
+
+Scenario: AC7 — This repository's mapping and documents match the code (req: R8; R9)
+  Given the project config after the change
+  When a server auth middleware file is the task delta
+  Then exactly the four mapped browser proofs are selected
+  And the design document and config comment no longer describe a blocking light coverage floor
 ```
 
 ### Q&A
 
 <!-- Open questions and their resolutions. Delete if none. -->
 
+#### Q&A entry — 2026-12-25T03:58:00.950Z
+
+Decided 2026-12-24 (operator): this stays one task covering both coverage and heavy proofs.
+
+Coverage is advisory in this task, so the word "Fail" in the title applies to affected heavy proofs only. A blocking coverage floor on related tests would have flagged 22 files for task 1717 against three real failures in the whole batch.
+
 ### Design
 
-**Chosen approach.** Extend `spur task gate <wbs> light` (the affected-scope light tier) with two diff-derived checks: (a) for each changed measured source file, run its covering tests with coverage and compare against the per-file bunfig thresholds; (b) resolve the affected heavy test files via the changed-path → heavy-file mapping (config/test-lanes.json already enumerates the test lanes; use the same affected-path attribution the light tier uses) and run only those with `bun test --timeout 20000`. Reason: both failures observed on 2026-12-24 were attributable to the task diff and would have been caught inside the task's own gate.
+All gate logic stays in `packages/app/src/services/quality-gate.ts`, inside `runLightGate`; no new command, flag or action.
 
-**Rejected alternatives.**
-- Run the full `test-heavy` per task: violates the bounded cost (H16 moved heavy proofs off the default path precisely for wall time); rejected.
-- Leave both to the integrated boundary (current behaviour): costs a second 10-20 min gate cycle and breaks the deferred-gate single-pass contract; rejected.
-- Lower the coverage floor or ignore the low files: violates H16's fixed 90/90 floor; rejected.
-- A separate `heavy-changed` command: new public surface without need; reuse the light tier instead.
+**1. Baseline.** In `config/workflows/task-pipeline.yaml`, the shell action that writes the base commit (~:248), append:
 
-**Open design point to settle at implementation.** Where the heavy→source mapping comes from (existing lane registry vs a small manifest keyed by heavy file). When attribution is unknown, fall back to the integrated boundary (R4), fail-closed — the light receipt marks the heavy check as skipped/not-applicable instead of passed.
+```sh
+[ -f ".spur/run/$wbs-base.tree" ] || { GIT_INDEX_FILE=".spur/run/$wbs-base.index" sh -c 'git read-tree HEAD && git add -A -- . && git write-tree' > ".spur/run/$wbs-base.tree" || rm -f ".spur/run/$wbs-base.tree"; rm -f ".spur/run/$wbs-base.index"; }
+```
 
-**Invariants.** Per-file 90/90 floor unchanged; `deferQualityGate` policy untouched; no new public noun/verb; light-tier time budget (task 1322) respected.
+The run folder is gitignored, so the temporary index is not captured. In `runLightGate`, after `captureGateGitTree`, run `git diff --name-only <base.tree> <captured tree>`, drop corpus paths with the same exclude globs, and keep existing files. A missing file, malformed hash or failed diff (for example a pruned object) falls back to `changed`. The existing checks keep using `changed`; only the two new checks use the delta.
 
-**Targets (read at implementation).** `packages/app/src/services/quality-gate*.ts` and the `task gate` command module; `.spur/config.yaml` light actions; `config/test-lanes.json` (heavy lane listing); root `bunfig.toml` thresholds; the gate reference doc `docs/design/…` (gate receipt contract, task 1322).
+**2. Coverage advisory.** Restore `readCoverageConfig` and `changedCoverageShortfalls` from `git show 662092b31e` (they were deleted there and already handle re-rooting and ignore globs). Do **not** restore `changedCoverageCheck`, which contains the workspace-wide re-run. Call the restored function on `result.output` after each passing `test:<ws>` row with the task delta.
+
+**3. Heavy selection.** `lightScope` returns a new `heavyTests` list: any selected path matching `.heavy.test.ts` or `.heavy.test.tsx` goes there instead of `tests`. The sibling-suite glob in `runLightGate` applies the same split. This also stops a changed heavy file from running inside `test:<ws>`, and keeps heavy files out of the coverage precheck, which reads `tests`. For the heavy check, call `lightScope` on the task delta and take `heavyTests`; apply the cap; plan one `test-heavy:<ws>` row per workspace through the existing `test-changed` action. Run it with the smaller of the gate timeout and 120 s. Running from the workspace is enough: the root config's heavy ignore does not apply there (verified).
+
+**4. Receipt.** Add optional `coverageAdvisories?: string[]` and `skippedChecks?: { id: string; reason: 'unmapped' | 'over-cap' }[]` to `CheckReceipt` and `BuildReceiptInput`, following `queueWaitMs`. Readers validate `checks` rows and ignore unknown top-level fields, so `check-receipt/v1` stays.
+
+**5. Mapping** in `.spur/config.yaml`, under `builder` (no `scopeTestMap` exists there today):
+
+```yaml
+  scopeTestMap:
+    - when: "^(apps/server/src/(bootstrap|context|gateway|serve|server-config|peer-listener)\\.ts|apps/server/src/middleware/.*\\.ts|packages/app/src/services/project-gateway\\.ts|apps/web/src/lib/rpc-client\\.ts)$"
+      tests:
+        - apps/web/tests/board-base-path.heavy.test.ts
+        - apps/web/tests/modules/files-browser.heavy.test.ts
+        - apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts
+        - apps/web/tests/operation-trace-browser.heavy.test.ts
+```
+
+The mapping is declared because these proofs load the server through built bundles and generated imports, which import analysis cannot follow. All four are `concurrent` in the lane registry.
+
+**Files.**
+
+| File | Change |
+| --- | --- |
+| `packages/app/src/services/quality-gate.ts` | sections 1–4 |
+| `config/workflows/task-pipeline.yaml` | baseline capture |
+| `.spur/config.yaml` | mapping; correct the `rules-post` comment |
+| `packages/app/tests/services/quality-gate-affected-scope.test.ts` | selection, delta, exemptions, cap |
+| `packages/app/tests/services/quality-gate-receipt.test.ts` | optional fields, reuse carry-over, readers |
+| `packages/app/tests/services/quality-gate-timeout.test.ts` | heavy check timeout |
+| `packages/app/tests/workflow/task-pipeline-proof-chain.test.ts` | baseline written once, real index untouched |
+| `packages/app/tests/workflow/composition-baseline.test.ts` | only if the YAML edit moves its recorded baseline |
+| `docs/design/sdlc-actions.md` | `test-changed` row (~:101), the `scopeTestMap` paragraph (~:143) and the light-tier row (~:196, which also still lists `rules-post`) |
+
+**Promotion to blocking (not part of this task).** Coverage may become blocking after at least 10 tasks with a following full gate, when at least 90 % of advisories were real shortfalls there and none of the gate's shortfalls was missing from them. The receipts hold the data. That change is an operator decision.
+
+**Rejected.** The full heavy suite per task (cost); re-measuring the workspace on a shortfall (removed by 662092b31e); a blocking floor on related-test coverage (false positives above); a new manifest or config key for heavy sources (`scopeTestMap` already does it); a third `CheckStatus` value (every receipt reader would change).
 
 ### Plan
 
-- [ ] 1. Trace `spur task gate <wbs> light` selection (services + `.spur/config.yaml` actions + lanes config) and how heavy test files and their loaded sources are enumerated; record baseline light-gate latency on a clean tree.
-- [ ] 2. Add changed-file coverage evaluation (per measured changed source file, covering tests with coverage vs bunfig thresholds) to the light visit with named findings.
-- [ ] 3. Add affected-heavy selection and bounded execution (only heavy files whose sources intersect the changed files; skip with an explicit receipt status when attribution is unavailable).
-- [ ] 4. Tests: unit for the selection + fixture for one low-coverage file and one affected heavy file; measure light latency before/after; document the checks and R4 gap; run the repo gate once.
+- [ ] 1. Write the failing gate tests for AC1–AC6 with fixture repositories and stub `test-changed` commands, so no real browser runs in unit tests.
+- [ ] 2. Add the baseline capture to the pipeline YAML and the task-delta helper with its fallback.
+- [ ] 3. Restore the two coverage helpers and add the advisory output, receipt field and reuse carry-over.
+- [ ] 4. Split `heavyTests` out of `lightScope`; add the capped, time-bounded `test-heavy:<ws>` rows and `skippedChecks`.
+- [ ] 5. Add the mapping to `.spur/config.yaml`; prove AC7 by resolving the real config against a middleware path.
+- [ ] 6. Correct the design document and the config comment.
+- [ ] 7. Record light-gate time on one unmapped change before and after (expected difference under 2 s) and on one mapped change (expected about 45 s more).
+- [ ] 8. Run the listed test files in their workspace, then the full project gate once, because the gate itself changed; record the output in Testing.
 
 ### Solution
 
