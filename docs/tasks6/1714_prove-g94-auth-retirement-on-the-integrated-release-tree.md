@@ -4,8 +4,8 @@ name: Prove G94 auth retirement on the integrated release tree
 status: wip
 template: standard
 created_at: 2026-12-24T01:38:50.553Z
-updated_at: "2026-12-24T20:03:24.445Z"
-ac_altitude: graduating
+updated_at: "2026-12-25T17:35:17.296Z"
+ac_altitude: task-local
 ac_numbering: task-local
 feature_id: G94
 priority: P2
@@ -20,29 +20,29 @@ dependencies: ["1713"]
 
 Implements feature R7 and owns integrated acceptance evidence for R1–R6. Existing repeatable harness `scripts/commands/a2a-two-install-e2e.ts:40` and package command `package.json:104`. Contract: docs/design/unified-auth-and-pairing.md §4 G94 integrated acceptance proof.
 
-Prerequisite: verify task 1711 and record the tag of a shipped release containing G93 before implementation. G93 is currently planned, so refresh source premises at execution. Manual handoff only.
+Prerequisite: task 1711 verified. The original requirement for an earlier shipped release containing G93 was waived by operator decision A2 (2026-12-25): G93 and G94 ship in the same release. Manual handoff only.
 
 Whole feature sizing: E12 D3 L3 C2 R2 = 22; decompose because config/compatibility retirement, request policy and integrated release certification have distinct review and proof boundaries. Auto planning approved; no implementation dispatch.
 
 **Refine corrections (2026-12-23)**
 
 - The current harness `scripts/commands/a2a-two-install-e2e.ts:138` uses isolated homes and a2a tooling and writes its own receipt. Bun pin 1.4.3, ts-runtime 0.9.9 and a2a 0.4.0 were checked in this checkout; real-browser availability and the landed G93 fixture must still be recorded at execution.
-- The original plan did not separate reference release evidence from local task completion and feature verification. Require release tag and provenance plus 1711 PASS before 1712 starts; repeat those checks in 1714 and run feature verification only after task closure.
+- The original plan did not separate reference release evidence from local task completion and feature verification. Require 1711 PASS before 1712 starts (the release tag condition was waived by A2); repeat that check in 1714 and run feature verification only after task closure.
 - 1713 is todo and 1712 and 1711 are transitively open. Keep exact 1712 redacted, pre-cache/injected-env cases and 1713 401/403/zero-side-effect matrix in the release-tree receipt.
 
 ### Requirements
 
-- [ ] R1. Verify task 1711 PASS and independently documented shipped G93 warning-release evidence, including the actual release tag, merge/release provenance and migration guidance. Record the prerequisite in 1712 before implementation and cite it again in 1714.
-- [ ] R2. Extend the existing two-install E2E lane to use isolated synthetic config, actual server/gateway operations, retired-config startup failures, preserved fleet authEnv and real browser direct/gateway session and event stream. Observe the denial/mutation and warming matrix from 1713.
-- [ ] R3. Capture R1–R7 results, token redaction, observation counts, built-surface audit and sanitized browser evidence in the durable receipt. Complete normal task verification and run feature verification on the verified integrated tree once all tasks are eligible.
+- [x] R1. Verify task 1711 PASS, record operator decision A2 (2026-12-25) that G93 and G94 ship in one release without a separate warning release, and verify that upgrade guidance states this, the new local credential default, and every retired setting with its replacement.
+- [x] R2. Extend the existing two-install E2E lane to use isolated synthetic config, actual server/gateway operations, retired-config startup failures, preserved fleet authEnv and real browser direct/gateway session and event stream. Observe the denial/mutation and warming matrix from 1713.
+- [x] R3. Capture R1–R7 results, token redaction, observation counts, built-surface audit and sanitized browser evidence in the durable receipt. Complete normal task verification and run feature verification on the verified integrated tree once all tasks are eligible.
 
 ### Acceptance Criteria
 
 ```gherkin
-Scenario: AC1 — G94 starts after the G93 transition release (req: R1)
-  Given the G93 warning release and its migration materials
-  When the implementer checks the recorded prerequisite and 1711 verification
-  Then published release provenance and the 1711 PASS are both recorded before implementation is accepted
+Scenario: AC1 — G93 and G94 ship in one release with upgrade guidance (req: R1)
+  Given task 1711 PASS and the recorded decision to ship without a separate G93 warning release
+  When the upgrade guidance is inspected on the integrated tree
+  Then it states that there is no warning release, that local API calls need a credential, and names every retired setting and its replacement
 
 Scenario: AC2 — Local API credentials are required by default (req: R2; R3)
   Given an isolated project and gateway at default require plus an actual browser
@@ -83,16 +83,20 @@ Scenario: AC7 — Shipped surfaces expose only unified server auth settings (req
 
 Closed: 1714 verifies the already recorded G93 release prerequisite. It owns integrated evidence and retains failed observations; feature verification follows task closure and cannot substitute for release proof.
 
+#### Q&A entry — 2026-12-25T17:35:17.295Z
+
+Operator decision A2 (2026-12-25) supersedes the release prerequisite recorded under A1: G93 and G94 ship in the same release, with no separate G93 warning release. Tradeoff accepted: users upgrading from v0.4.78 or earlier get no warning period; retired settings stop startup with upgrade guidance and local API calls need a credential immediately.
+
 ### Design
 
-- Extend the existing `bun run a2a-two-install-e2e` entry point on the integrated tree with a G94 case using temporary HOME/config/ports and synthetic credentials. Preserve existing G93 coverage and its original receipt, and make G94 output `docs/reports/g94-auth-retirement-e2e-receipt.json` plus sanitized browser evidence under `.spur/run/`. Before running record installed Bun, a2a, browser and release tree identity. A local tag alone does not prove shipment; link published release evidence, ancestry of the G93 verification and the migration instructions. If the evidence is missing, keep implementation readiness pending, and keep earlier release receipts distinct from the new result.
+- Extend the existing `bun run a2a-two-install-e2e` entry point on the integrated tree with a G94 case using temporary HOME/config/ports and synthetic credentials. Preserve existing G93 coverage and its original receipt, and make G94 output `docs/reports/g94-auth-retirement-e2e-receipt.json` plus sanitized browser evidence under `.spur/run/`. Before running record installed Bun, a2a, browser and release tree identity. Record the 1711 verdict, decision A2 and the migration instructions; no earlier G93 release is required. Keep earlier receipts distinct from the new result.
 - As the per-scenario acceptance owner, exercise direct and prefixed gateway HTTP and gateway controls under omitted default, explicit `require`, explicit `warn`, invalid credentials, wrong scope/project, tunnel and public exceptions. Take before/after state and warm counters, check 401/403 and one existing deprecation event per defined unit, and prove authorized credentials work. Use a real browser for sign-in/action/event stream/session expiry or sign-out at direct and prefixed gateway origins. Build Board assets before browser checks. Verify local/tunnel conditions from the actual G93 classifier without starting live operator services.
 - Run each exact retired key in each config layer plus combined entries, absent/mixed/no-file/cache/injected env test paths as observable through 1712's targeted fixtures and isolated process startup. Distinguish actual refusal before bind from process failure; scan diagnostics, logs and events for synthetic values. Exercise a real declared fleet member outbound credential and inspect built JSON schema, Settings UI, templates, snippets, help and migration text for exact removed fields. Preserve sanitized partial failures and per-scenario observations, not only a pass count.
 - Report integrated observations as 1714 task evidence. `spur feature check G94 --verify` belongs after task closure and its normal verification prerequisites. No new public CLI command, changes to live config or release actions from this task.
 
 ### Plan
 
-- [x] 1. Verify recorded 1712 prerequisites, 1711 PASS and G93 publication/commit/tag/migration evidence; verify 1712 and 1713 shipped contract targets are present on the integrated tree. Record runtime/browser capability. *(1711 PASS verified; shipped G93 release tag remains PENDING/unmet per operator decision A1 — no tag contains G93; migration guidance and Bun/a2a/browser/tree identity recorded in the G94 receipt.)*
+- [x] 1. Verify recorded 1712 prerequisites, 1711 PASS and G93 publication/commit/tag/migration evidence; verify 1712 and 1713 shipped contract targets are present on the integrated tree. Record runtime/browser capability. *(1711 PASS verified; the earlier G93 release was waived by operator decision A2, 2026-12-25; migration guidance and Bun/a2a/browser/tree identity recorded in the G94 receipt.)*
 - [x] 2. Extend the existing isolated lane and fixture checks. Build assets, run actual project/gateway HTTP and browser scenarios, startup refusals and outbound fleet auth. Record state/warm counters, outputs and screenshots with synthetic credential redaction.
 - [x] 3. Inspect exact generated schema/Board/help/template surfaces; run focused checks plus `bun run a2a-two-install-e2e`, `bun run test-cf` and `bun run build`. Save sanitized per-scenario receipt and failures.
 - [ ] 4. Complete task gate and normal task status closure with receipt. Run `spur feature check G94 --verify` through the feature lifecycle only once its tasks are eligible. *(pipeline gate/verify and feature verification follow this implement pass.)*
@@ -103,9 +107,9 @@ Closed: 1714 verifies the already recorded G93 release prerequisite. It owns int
 
 **Non-goals.** No release tag/merge/publish actions, no live operator config edits, no new public CLI noun/verb, no automatic config rewrite, and no feature verification before task closure.
 
-**ACs addressed.** AC2–AC7 functional scenarios; AC1 records the 1711 PASS and the shipped-G93-release prerequisite state as PENDING/unmet (operator decision A1; no tag contains G93, so the release gate is not marked satisfied).
+**ACs addressed.** AC2–AC7 functional scenarios; AC1 records the 1711 PASS, the waiver of a separate G93 release (operator decision A2) and the upgrade guidance check.
 
-**Prerequisite state.** Task 1711 verified PASS (`.spur/run/1711-verdict.json`, task file status done). Task 1712 recorded the G93 release tag as PENDING (no release tag containing G93; latest tag `@gobing-ai/spur-app-v0.4.78` is a pre-G93 annotated tag at commit `a48b3192`; no published release provenance in docs/reports). Migration guidance verified in `docs/install.md`, `docs/help/environment_variables.md`, `config/config.example.yaml`, `.env.example`, and CLI references.
+**Prerequisite state.** Task 1711 verified PASS (`.spur/run/1711-verdict.json`, task file status done). No release containing G93 has shipped (latest tag `@gobing-ai/spur-app-v0.4.78` predates it); operator decision A2 (2026-12-25) waived that condition, so G93 and G94 ship in the same release. Migration guidance verified in `docs/install.md`, `docs/help/environment_variables.md`, `config/config.example.yaml`, `.env.example`, and CLI references.
 
 **Change map**
 
@@ -121,17 +125,42 @@ Closed: 1714 verifies the already recorded G93 release prerequisite. It owns int
 | `apps/cli/src/index.ts:62` | The tolerant CLI project-config accessor rethrows the retired server-auth class so the gateway path never masks it as `null`. |
 | `apps/cli/tests/commands/self/serve.test.ts:203` | Regression test: gateway exits before launch on a retired server-auth config while ordinary broken config still launches. |
 | `docs/design/unified-auth-and-pairing.md:15` | Links the new G94 integrated proof receipt beside the G93 receipt. |
-| `docs/reports/g94-auth-retirement-e2e-receipt.json` | Durable sanitized receipt: R1–R7 scenario observations (R7 pending = release prerequisite unmet), built-surface audit, Settings/browser observations, token scan and `.spur/run/1714-auth/` screenshot paths. |
+| `docs/reports/g94-auth-retirement-e2e-receipt.json` | Durable sanitized receipt: R1–R7 scenario observations (R7 = decision A2 plus upgrade guidance), built-surface audit, Settings/browser observations, token scan and `.spur/run/1714-auth/` screenshot paths. |
 | `docs/reports/a2a-two-install-e2e-receipt.json` | Preserved original G93 receipt, untouched and distinct from the G94 result. |
 | `apps/cli/config/config.example.yaml` | Generated bundle copy refreshed via `builder bundle-config` to match the source `config/config.example.yaml` (`localApi: require`); ignored artifact, present on the integrated build tree. |
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PARTIAL (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | PARTIAL | docs/reports/g94-auth-retirement-e2e-receipt.json:799, docs/design/unified-auth-and-pairing.md:225 |
+| R2 | MET | scripts/commands/a2a-two-install-e2e.ts:590, scripts/commands/g94-auth-retirement-lane.ts:562, scripts/commands/g94-auth-retirement-lane.ts:1583, scripts/commands/g94-auth-retirement-lane.ts:1750 |
+| R3 | MET | docs/reports/g94-auth-retirement-e2e-receipt.json:301, scripts/commands/g94-auth-retirement-lane.ts:1895, scripts/commands/g94-auth-retirement-lane.ts:474 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | PARTIAL | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC5 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC6 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC7 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PARTIAL)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P2 | g93-release-missing | — | docs/reports/g94-auth-retirement-e2e-receipt.json:799 |
 
 ### References
 

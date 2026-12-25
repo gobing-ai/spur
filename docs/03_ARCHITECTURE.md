@@ -1641,7 +1641,7 @@ The scheduler job `daily-improvement-review` keeps the literal history import an
 timeout are unchanged. No public noun, dependency or database table is added. Contract:
 [improvement review](design/improvement-review.md).
 
-## 35. Unified Auth, Local API Credentials and Machine Pairing (ADR-164; G93 implemented, G94 release gate open)
+## 35. Unified Auth, Local API Credentials and Machine Pairing (ADR-164; G93 and G94 implemented)
 
 Every protocol surface authenticates against one operator token — the variable `server.auth.tokenEnv`
 names (shipped default name `SPUR_MCP_TOKEN`) — plus machine-local caller credentials

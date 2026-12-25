@@ -99,7 +99,7 @@ export async function runDelegateWorkflowE2e(args: string[] = []): Promise<numbe
                 cwd: bHome,
                 stdout: 'pipe',
                 stderr: 'pipe',
-                env: { ...getEnvVars(), ...sharedEnv, SPUR_A2A_ENABLED: '1', SPUR_A2A_AUTH_ENV: LISTENER_ENV },
+                env: { ...getEnvVars(), ...sharedEnv, SPUR_A2A_ENABLED: '1', SPUR_AUTH_TOKEN_ENV: LISTENER_ENV },
             },
         );
         if (!(await healthy(bPort))) throw new Error('install B never became healthy');

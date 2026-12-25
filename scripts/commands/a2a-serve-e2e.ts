@@ -213,7 +213,7 @@ function startServe(
             SPUR_SLASH_COMMANDS_FILE: join(dir, 'slash_commands.json'),
             ...(gatewayPort !== undefined ? { SPUR_GATEWAY_PORT: String(gatewayPort) } : {}),
             ...(enabled
-                ? { SPUR_A2A_ENABLED: '1', SPUR_A2A_AUTH_ENV: AUTH_ENV, [AUTH_ENV]: TOKEN }
+                ? { SPUR_A2A_ENABLED: '1', SPUR_AUTH_TOKEN_ENV: AUTH_ENV, [AUTH_ENV]: TOKEN }
                 : { SPUR_A2A_ENABLED: '0' }),
         },
     });

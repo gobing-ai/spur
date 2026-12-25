@@ -135,6 +135,9 @@ release is ignored; delete it.
 SpurOp work to a member's inbox over HTTP+JSON. It is **off unless the block enables it** and is
 authenticated by the same unified operator token as MCP.
 
+Upgrading from v0.4.78 or earlier: there is no warning release. Retired settings stop startup, and local
+`/api/*` calls need a credential unless you set `server.auth.localApi: warn`.
+
 Existing configs are never rewritten: G94 rejects the retired per-surface keys
 `server.mcp.authEnv`, `server.a2a.authEnv`, `server.mcp.allowUnauthenticated`,
 `server.a2a.allowUnauthenticated` and `server.allowUnauthenticatedApi` at load (and the

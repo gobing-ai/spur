@@ -3304,7 +3304,7 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
 
 ## ADR-164: One Credential Model for Every Surface, and Explicit Machine Pairing over Pinned TLS
 
-- **Status:** Accepted 2026-12-23 (operator approval; implemented in G93 — see `docs/reports/a2a-two-install-e2e-receipt.json`; release/retirement gate G94) · **Date:** 2026-12-23 · **Feature:** G93 · **Amends:** ADR-151 (remote entries
+- **Status:** Accepted 2026-12-23 (operator approval; implemented in G93 — see `docs/reports/a2a-two-install-e2e-receipt.json`; legacy settings retired by G94 in the same release) · **Date:** 2026-12-23 · **Feature:** G93 · **Amends:** ADR-151 (remote entries
   never proxied; access control only at the tunnel), ADR-162 (scopes, bindings and external exposure)
 - **Context:** MCP and A2A share a guard but not a credential, `/api/*` has none and can start agents, and
   connecting two machines requires copying an operator token that opens everything on the other side.

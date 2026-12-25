@@ -46,7 +46,7 @@ export interface G94ScenarioOutcome {
     scenario: string;
     requirement: string;
     title: string;
-    status: 'passed' | 'failed' | 'pending';
+    status: 'passed' | 'failed';
     observations: string[];
 }
 
@@ -415,7 +415,7 @@ export async function runG94AuthRetirementLane(options: G94LaneOptions): Promise
         id: string,
         requirement: string,
         title: string,
-        fn: (obs: (text: string, ok?: boolean) => void, outcome: G94ScenarioOutcome) => Promise<void>,
+        fn: (obs: (text: string, ok?: boolean) => void) => Promise<void>,
     ): Promise<void> => {
         const outcome: G94ScenarioOutcome = {
             scenario: id,
@@ -429,7 +429,7 @@ export async function runG94AuthRetirementLane(options: G94LaneOptions): Promise
             if (!ok) outcome.status = 'failed';
         };
         try {
-            await fn(obs, outcome);
+            await fn(obs);
         } catch (error) {
             outcome.status = 'failed';
             outcome.observations.push(`FAILED: ${error instanceof Error ? error.message : String(error)}`);
@@ -470,8 +470,8 @@ export async function runG94AuthRetirementLane(options: G94LaneOptions): Promise
         if (tools.browser !== '') buildDir = await buildBoardToTemp();
         const lanIp = lanIpAddress();
 
-        // ── R7 prerequisite: 1711 PASS + recorded G93 release evidence + migration materials ──
-        await scenario('R7', 'R7', 'G94 starts after the G93 transition release', async (obs, outcome) => {
+        // ── R7: 1711 PASS + recorded single-release decision + upgrade guidance ──
+        await scenario('R7', 'R7', 'G93 and G94 ship in one release with upgrade guidance', async (obs) => {
             const verdictPath = join(ROOT, '.spur/run/1711-verdict.json');
             const verdict = existsSync(verdictPath)
                 ? parseJson<{ verdict?: string; wbs?: string }>(readFileSync(verdictPath, 'utf8'))
@@ -483,13 +483,13 @@ export async function runG94AuthRetirementLane(options: G94LaneOptions): Promise
             obs('task 1711 verdict is PASS', verdict?.verdict === 'PASS' && verdict?.wbs === '1711');
             const taskDir = join(ROOT, 'docs/tasks6');
             const task1711 = readdirSync(taskDir).find((name) => name.startsWith('1711_'));
-            const task1712 = readdirSync(taskDir).find((name) => name.startsWith('1712_'));
+            const task1714 = readdirSync(taskDir).find((name) => name.startsWith('1714_'));
             const t1711 = task1711 === undefined ? '' : readFileSync(join(taskDir, task1711), 'utf8');
-            const t1712 = task1712 === undefined ? '' : readFileSync(join(taskDir, task1712), 'utf8');
+            const t1714 = task1714 === undefined ? '' : readFileSync(join(taskDir, task1714), 'utf8');
             obs('task 1711 file records done status', /status:\s*done/.test(t1711));
             obs(
-                'task 1712 records the G93 release tag prerequisite',
-                t1712.includes('1711') && /PENDING|pending/.test(t1712) && /release tag/i.test(t1712),
+                'task 1714 records operator decision A2 (one release for G93 and G94)',
+                /operator decision A2/.test(t1714),
             );
             const git = async (args: string[]): Promise<string> => {
                 const result = await runCommand('git-probe', ['git', ...args], { cwd: ROOT, env: isolatedEnv() });
@@ -501,50 +501,41 @@ export async function runG94AuthRetirementLane(options: G94LaneOptions): Promise
             const taggedAtHead = await git(['tag', '--points-at', 'HEAD']);
             const tagLog = latestTag === '' ? '' : await git(['log', '-1', '--format=%H %cI', latestTag]);
             obs('release tree identity recorded (branch, HEAD, latest tag, tag commit)', true);
-            const releaseTag: string | null = null;
-            const shipped = false;
-            obs(
-                `shipped G93 warning release evidence is PENDING (unmet): latest tag ${latestTag || '(none)'} predates G93; HEAD ${head.slice(0, 12)} is ${taggedAtHead === '' ? 'not tagged' : `tagged ${taggedAtHead}`}; no published release provenance exists in docs/reports`,
-                !shipped,
-            );
             const installDoc = readFileSync(join(ROOT, 'docs/install.md'), 'utf8');
             const envDoc = readFileSync(join(ROOT, 'docs/help/environment_variables.md'), 'utf8');
             const exampleConfig = readFileSync(join(ROOT, 'config/config.example.yaml'), 'utf8');
-            obs(
-                'migration guidance names retired settings and unified replacements',
-                installDoc.includes('G94 rejects') &&
-                    installDoc.includes('server.auth.tokenEnv') &&
-                    installDoc.includes('server.auth.localApi') &&
-                    envDoc.includes('Retired in G94') &&
-                    envDoc.includes('SPUR_MCP_AUTH_ENV') &&
-                    exampleConfig.includes('G94 retired per-surface server auth settings'),
-            );
-            outcome.status = 'pending';
-            outcome.observations.push(
-                `release prerequisite status=PENDING (unmet): 1711 PASS verified; shipped G93 release tag=${releaseTag ?? 'PENDING'}; tag ancestry=${tagLog || '(none)'}; implementation readiness remains pending on this external release gate`,
-            );
+            const retired = [
+                'server.mcp.authEnv',
+                'server.a2a.authEnv',
+                'server.mcp.allowUnauthenticated',
+                'server.a2a.allowUnauthenticated',
+                'server.allowUnauthenticatedApi',
+                'SPUR_MCP_AUTH_ENV',
+                'SPUR_A2A_AUTH_ENV',
+            ];
+            const guidancePresent =
+                [...retired, 'server.auth.tokenEnv', 'server.auth.localApi'].every((key) => installDoc.includes(key)) &&
+                envDoc.includes('Retired in G94') &&
+                exampleConfig.includes('G94 retired per-surface server auth settings');
+            const upgradeNote =
+                installDoc.includes('there is no warning release') &&
+                /calls need a credential unless you set `server\.auth\.localApi: warn`/.test(installDoc);
+            obs('migration guidance names every retired setting and its replacement', guidancePresent);
+            obs('upgrade guidance states no warning release and the local credential default', upgradeNote);
             observations.releasePrerequisite = {
-                status: 'pending',
-                satisfied: false,
+                status: 'waived',
+                decision: 'operator decision A2 (2026-12-25): G93 and G94 ship in one release',
                 task1711: {
                     verdict: verdict?.verdict ?? 'absent',
                     source: '.spur/run/1711-verdict.json',
                     taskStatus: /status:\s*done/.test(t1711) ? 'done' : 'unknown',
                 },
-                recordedInTask1712: {
-                    status: 'recorded-pending',
-                    source: task1712 === undefined ? null : `docs/tasks6/${task1712}`,
-                },
-                shippedRelease: {
-                    status: 'pending',
-                    satisfied: false,
-                    tag: releaseTag,
+                releaseTree: {
                     latestTag: latestTag || null,
                     latestTagCommit: tagLog || null,
                     branch: branch || null,
                     head: head || null,
                     taggedAtHead: taggedAtHead || null,
-                    note: 'No release tag contains G93; a local tag alone would not prove shipment and no published-release provenance is present.',
                 },
                 migrationGuidance: {
                     docs: [
@@ -553,7 +544,7 @@ export async function runG94AuthRetirementLane(options: G94LaneOptions): Promise
                         'config/config.example.yaml',
                         '.env.example',
                     ],
-                    present: true,
+                    present: guidancePresent && upgradeNote,
                 },
             };
         });
@@ -2211,10 +2202,10 @@ process.stdout.write(JSON.stringify(out));
         observations.tools = tools;
         observations.releaseTree = {
             branch: observations.releasePrerequisite
-                ? (observations.releasePrerequisite as { shippedRelease?: { branch?: string } }).shippedRelease?.branch
+                ? (observations.releasePrerequisite as { releaseTree?: { branch?: string } }).releaseTree?.branch
                 : undefined,
             head: observations.releasePrerequisite
-                ? (observations.releasePrerequisite as { shippedRelease?: { head?: string } }).shippedRelease?.head
+                ? (observations.releasePrerequisite as { releaseTree?: { head?: string } }).releaseTree?.head
                 : undefined,
         };
 
@@ -2226,8 +2217,7 @@ process.stdout.write(JSON.stringify(out));
             secretScan,
             observations,
             releasePrerequisite: (observations.releasePrerequisite as Record<string, unknown> | undefined) ?? {
-                status: 'pending',
-                satisfied: false,
+                status: 'unknown',
             },
             receiptSecrets: [...secrets],
         };
