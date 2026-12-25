@@ -20,7 +20,7 @@
 - retire integrations into existing modules (9d63c9fea2)
   <!-- src: apps/web/src/router.tsx:23 · confidence: HIGH -->
 - show protocol surfaces and agent readiness (b871049552)
-  <!-- src: apps/web/src/modules/settings/McpReadiness.tsx:19, apps/web/src/modules/settings/A2aMembers.tsx:146 · confidence: HIGH -->
+  <!-- src: apps/web/src/modules/settings/McpReadiness.tsx:19, apps/web/src/modules/projects/A2aMembers.tsx:148 · confidence: HIGH -->
 - consolidate MCP and A2A activity (8e58e3f57a)
   <!-- src: apps/web/src/modules/observability/McpActivity.tsx:21, apps/web/src/modules/observability/ProtocolSections.tsx:11 · confidence: HIGH -->
 - add MCP client setup dialog (79f6f2def0)
