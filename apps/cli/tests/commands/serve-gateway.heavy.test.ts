@@ -23,12 +23,12 @@ function freePort(): number {
     return port;
 }
 
-async function waitForOk(url: string, deadlineMs: number): Promise<Response> {
+async function waitForOk(url: string, deadlineMs: number, headers: Record<string, string> = {}): Promise<Response> {
     const started = Date.now();
     let lastError = 'timeout';
     while (Date.now() - started < deadlineMs) {
         try {
-            const res = await fetch(url, { signal: AbortSignal.timeout(2000) });
+            const res = await fetch(url, { signal: AbortSignal.timeout(2000), headers });
             if (res.ok) return res;
             lastError = `status ${res.status}`;
         } catch (err) {
@@ -53,7 +53,12 @@ describe('spur self serve --gateway (heavy)', () => {
         'routes two prefixes to two distinct serves on one port',
         async () => {
             const ports: Record<string, number> = { alpha: freePort(), beta: freePort() };
-            const env = { ...getEnvVars(), SPUR_PROJECTS_FILE: registryFile };
+            const env = {
+                ...getEnvVars(),
+                SPUR_PROJECTS_FILE: registryFile,
+                SPUR_AUTH_TOKEN_ENV: 'SPUR_GATEWAY_HEAVY_TOKEN',
+                SPUR_GATEWAY_HEAVY_TOKEN: 'gateway-heavy-token',
+            };
             for (const name of ['alpha', 'beta']) {
                 const dir = join(root, name);
                 mkdirSync(dir, { recursive: true });
@@ -109,7 +114,9 @@ describe('spur self serve --gateway (heavy)', () => {
             );
             children.push(gateway);
 
-            const health = await waitForOk(`http://127.0.0.1:${gatewayPort}/api/health`, 30_000);
+            const health = await waitForOk(`http://127.0.0.1:${gatewayPort}/api/health`, 30_000, {
+                authorization: 'Bearer gateway-heavy-token',
+            });
             const healthBody = (await health.json()) as {
                 gateway: boolean;
                 port: number;
@@ -120,8 +127,10 @@ describe('spur self serve --gateway (heavy)', () => {
             expect(healthBody.projects.map((p) => p.prefix)).toEqual(['/alpha', '/beta']);
             expect(healthBody.projects.every((p) => p.running)).toBe(true);
 
+            const auth = { authorization: 'Bearer gateway-heavy-token' };
             for (const name of ['alpha', 'beta']) {
                 const viaGateway = await fetch(`http://127.0.0.1:${gatewayPort}/${name}/api/health`, {
+                    headers: auth,
                     signal: AbortSignal.timeout(20_000),
                 });
                 expect(viaGateway.status).toBe(200);
@@ -132,6 +141,7 @@ describe('spur self serve --gateway (heavy)', () => {
 
             // Prefix stripping: an upstream 404 (not a gateway 404) proves the prefix left the path.
             const stripped = await fetch(`http://127.0.0.1:${gatewayPort}/alpha/api/does-not-exist`, {
+                headers: auth,
                 signal: AbortSignal.timeout(10_000),
             });
             expect(stripped.status).toBe(404);
@@ -144,10 +154,12 @@ describe('spur self serve --gateway (heavy)', () => {
             children[1]?.kill();
             await Bun.sleep(500);
             const alphaStillUp = await fetch(`http://127.0.0.1:${gatewayPort}/alpha/api/health`, {
+                headers: auth,
                 signal: AbortSignal.timeout(20_000),
             });
             expect(alphaStillUp.status).toBe(200);
             const betaAfterKill = await fetch(`http://127.0.0.1:${gatewayPort}/beta/api/health`, {
+                headers: auth,
                 signal: AbortSignal.timeout(60_000),
             });
             if (betaAfterKill.status === 200) {

@@ -21,11 +21,13 @@ shapes live in `apps/cli/src/commands/projects.ts`.
 | `add` | — | `--host` `--json` `--json-envelope` `--name` `--port` `--prefix` |
 | `clean` | purge missing project directories, report stale entries and terminate lingering processes | `--json` `--json-envelope` `--no-terminate-processes` `--remove-suspects` |
 | `list` | — | `--fleet` `--json` `--json-envelope` |
+| `pair` | — | `--code` `--dry-run` `--host` `--invite` `--json` `--name` `--port` `--scope` |
 | `remove` | — | `--host` `--json` `--json-envelope` |
 | `signals` | — | `--json` `--json-envelope` `--min-projects` `--window-days` |
 | `start` | — | `--all` `--gateway` `--json` `--json-envelope` `--port` |
 | `status` | Read-only project registry and selected-project status (never heals or rewrites entries). | `--json` `--json-envelope` |
 | `stop` | — | `--all` `--json` `--json-envelope` |
+| `unpair` | Revoke all local peer credentials first, remove the peer record, then tell the peer when reachable; when it cannot be reached, print the command to run there. | `--host` `--json` |
 <!-- /generated:inventory:noun:projects -->
 
 Every verb also advertises `--json-envelope`; use the facade's machine-output contract. Success is

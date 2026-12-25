@@ -31,10 +31,23 @@ operator's machine settings.
 | `HOST` | apps/cli (`serve`), apps/server | Bind address for `spur self serve` | `localhost` |
 | `SPUR_CORS_ORIGINS` | apps/server (pipeline middleware, worker app) | Comma-separated CORS allow-list for the served web app | empty = same-origin only |
 | `SPUR_GATEWAY_ALLOWED_HOSTS` | apps/cli (`serve --gateway`, `self install --daemon`) | Comma-separated public hostnames the one-port gateway admits through its host guard; `spur self install --daemon` bakes the value into the LaunchAgent, so a tunnel hostname survives restarts | empty = loopback and the bind host only (every other Host is 421) |
+| `SPUR_GATEWAY_PORT` | apps/cli (`serve --gateway`, `projects pair/unpair`), packages/app (self-status) | One-port gateway listener port; also the default peer-listener port (`server.gateway.peerPort` overrides) and the local gateway target for pairing CLI commands | `3000` |
+| `SPUR_AUTH_TOKEN_ENV` | apps/cli, apps/server, apps/server gateway | NAME of the environment variable holding the unified operator bearer token accepted on MCP, A2A, `/api/*` and the gateway (`server.auth.tokenEnv`) | unset |
+| `SPUR_AUTH_LOCAL_API` | apps/cli (`serve --gateway`), apps/server | Policy for uncredentialed strictly-local `/api/*` calls: `require` refuses, explicit `warn` records deprecation events (`server.auth.localApi`) | `require` |
+| `SPUR_A2A_ENABLED` | apps/cli, apps/server | Mount the project A2A listener (`server.a2a.enabled`); authenticated by the unified operator token | `false` |
+| `SPUR_MCP_ENABLED` | apps/cli, apps/server | Mount the project MCP server and gateway root `/mcp` (`server.mcp.enabled`); authenticated by the unified operator token | `false` |
+| `SPUR_MCP_NAMESPACE` | apps/cli, apps/server | Optional project MCP namespace (`server.mcp.namespace`) | unset |
 | `SPUR_LOG_LEVEL` | apps/cli, apps/server | Server log level (`trace`…`fatal`) | `info` |
 | `SPUR_TELEMETRY_ENABLED` | apps/cli | Anonymous usage telemetry opt-in | `false` |
 | `SPUR_TELEMETRY_ENDPOINT` | apps/cli | Telemetry collector (only when enabled) | empty |
 | `TYPESAFE_API_KEY` | packages/app workflow HITL DecisionMaker (via the `@gobing-ai/ts-ai-decision` typesafe built-in) | Provider credential for the optional decision policy (ADR-123); never read from project config and never echoed by `spur self status` (which reports only `credentialPresent`) | empty → decision policy defers/delegates |
+
+> **Retired in G94.** `SPUR_MCP_AUTH_ENV` and `SPUR_A2A_AUTH_ENV` are rejected when present (even empty):
+> configuration loading fails with a message naming `server.auth.tokenEnv`. Name the one operator token
+> variable in `SPUR_AUTH_TOKEN_ENV` / `server.auth.tokenEnv` instead. The retired config keys
+> `server.mcp.authEnv`, `server.a2a.authEnv`, `server.mcp.allowUnauthenticated`,
+> `server.a2a.allowUnauthenticated` and `server.allowUnauthenticatedApi` fail loading the same way;
+> migrate them to `server.auth.tokenEnv` and `server.auth.localApi`.
 
 ## Config-resolution overrides (debug, test, registry paths)
 

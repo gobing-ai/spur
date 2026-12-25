@@ -47,12 +47,19 @@ describe('1395 R3: forwarded identity on upstream requests', () => {
     it('keeps the authority the client dialed, including a tunnel hostname', async () => {
         const seen: Seen[] = [];
         const handler = createGatewayHandler(
-            deps(seen, { edge: { bindHost: 'localhost', allowedHosts: ['board.example.com'] } }),
+            deps(seen, {
+                edge: { bindHost: 'localhost', allowedHosts: ['board.example.com'] },
+                tokenEnv: 'OP',
+                env: { OP: 'synthetic-operator-token' },
+            }),
         );
         await handler(
-            new Request('http://localhost:3000/tslibs/api/tasks', { headers: { host: 'board.example.com' } }),
+            new Request('http://localhost:3000/tslibs/api/tasks', {
+                headers: { host: 'board.example.com', authorization: 'Bearer synthetic-operator-token' },
+            }),
         );
         expect(seen[0]?.headers.get('x-forwarded-host')).toBe('board.example.com');
+        expect(seen[0]?.headers.get('authorization')).toBe('Bearer synthetic-operator-token');
     });
 
     it('forwards the prefix of the matched project, not of the request text', async () => {

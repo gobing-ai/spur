@@ -173,6 +173,13 @@ export interface ServerContext {
      */
     readonly spurConfig?: SpurConfig;
     /**
+     * Actual bind address of this listener (`startServer` `options.host`, including
+     * `spur self serve --host`): the authority for loopback ingress classification
+     * (G93 1704). Absent in embedded/test contexts; classification falls back to
+     * `server.host`.
+     */
+    readonly listenerHost?: string;
+    /**
      * Actual database target resolved for this server (path, `:memory:` or non-file URI).
      * Internal read-only fact for Settings; never an HTTP surface.
      */
@@ -429,6 +436,8 @@ export interface CreateServerContextOptions {
      * Omitted/`null` → service defaults (same tolerance as the CLI).
      */
     spurConfig?: SpurConfig | null;
+    /** Actual bind address of this listener; see {@link ServerContext.listenerHost}. */
+    listenerHost?: string;
 
     /**
      * Resolved server boot config. Falls back to a sensible default when omitted
@@ -531,6 +540,7 @@ export function createServerContext(appRt: ApplicationRuntime, options: CreateSe
         fs,
         databaseTarget: dbUrl,
         ...(options.spurConfig != null ? { spurConfig: options.spurConfig } : {}),
+        ...(options.listenerHost !== undefined ? { listenerHost: options.listenerHost } : {}),
         embeddedSchemas: options.embeddedSchemas,
         runDir: join(cwd, '.spur', 'run'),
         webDistPath: options.webDistPath,

@@ -402,9 +402,10 @@ as a command-line argument.
 
 | Flag | Description |
 |---|---|
-| `--scope <scope>` | Scope to grant (repeatable): `mcp:read`, `mcp:write`, `a2a:send`, `worker` |
-| `--project <id>` | Project id the caller is bound to (requires `--member`) |
+| `--scope <scope>` | Scope to grant (repeatable): `mcp:read`, `mcp:write`, `a2a:send`, `worker`, `api` |
+| `--project <id>` | Project selector to limit the caller to (with `--member`: the worker member binding) |
 | `--member <id>` | Member instance id the caller is bound to (requires `--project`) |
+| `--expires-in <days>` | Positive integer days until expiry (default 90) |
 | `--json` | Output machine-readable JSON (includes the one-time token) |
 
 ## spur agent caller-rotate

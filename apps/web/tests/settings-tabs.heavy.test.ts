@@ -42,9 +42,10 @@ test.skipIf(availableBrowserBinary() === undefined)(
                     'version: "1.2"',
                     'name: settings-e2e',
                     'server:',
+                    '    auth:',
+                    '        tokenEnv: SPUR_MCP_TOKEN',
                     '    mcp:',
                     '        enabled: true',
-                    '        authEnv: SPUR_MCP_TOKEN',
                     'agent:',
                     '    executors:',
                     '        - name: probe',
@@ -130,8 +131,8 @@ test.skipIf(availableBrowserBinary() === undefined)(
                         ...getEnvVars(),
                         HOME: home,
                         SPUR_GATEWAY_PORT: String(gateway.port),
-                        SPUR_A2A_AUTH_ENV: 'SPUR_MCP_NAMESPACE',
-                        SPUR_MCP_AUTH_ENV: 'SPUR_MCP_TOKEN',
+                        SPUR_AUTH_LOCAL_API: 'warn',
+                        SPUR_AUTH_TOKEN_ENV: 'SPUR_MCP_NAMESPACE',
                         SPUR_MCP_ENABLED: 'true',
                         SPUR_FAKE_API_TOKEN: ENV_SECRET,
                         SPUR_MCP_TOKEN: ENV_SECRET,
@@ -237,10 +238,11 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 for (const row of document.querySelectorAll('[data-env-var]')) out[row.getAttribute('data-env-var')] = row.textContent;
                 return out;
             })()`);
-            expect(envRows.SPUR_A2A_AUTH_ENV).toContain('SPUR_MCP_NAMESPACE');
-            expect(envRows.SPUR_MCP_AUTH_ENV).toContain('SPUR_MCP_TOKEN');
             expect(envRows.SPUR_MCP_NAMESPACE).toContain('chars');
             expect(envRows.SPUR_MCP_TOKEN).toContain('chars');
+            // G94 retired the per-surface selectors: they are not offered in the env inventory.
+            expect(envRows.SPUR_A2A_AUTH_ENV).toBeUndefined();
+            expect(envRows.SPUR_MCP_AUTH_ENV).toBeUndefined();
             expect(envRows.SPUR_MCP_NAMESPACE).not.toContain(AUTH_SELECTED_SECRET);
             expect(envRows.SPUR_MCP_TOKEN).not.toContain(ENV_SECRET);
 
@@ -270,6 +272,8 @@ test.skipIf(availableBrowserBinary() === undefined)(
                     if (window.__gatewayServed && url.includes('/integrations/status')) {
                         const headers = new Headers(req.headers);
                         headers.set('x-forwarded-prefix', '/spur-new');
+                        // A gateway-served request is external ingress, so G93/G94 require a credential.
+                        headers.set('Authorization', 'Bearer ${AUTH_SELECTED_SECRET}');
                         return orig(new Request(req, { headers }));
                     }
                     return orig(input, init);

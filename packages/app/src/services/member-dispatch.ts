@@ -10,6 +10,7 @@ import {
 import type { A2aTaskService } from './a2a-task-service';
 import type { ResolvedFleetMember } from './fleet-service';
 import { OPERATOR_INBOX_ID } from './inbox-service';
+import { importedMemberUnavailableReason } from './peer-imports';
 
 /**
  * One named-member dispatch (G81 1511, ADR-148 §3.2): card-based routing with an
@@ -123,6 +124,17 @@ export function memberDelivery(
     member: ResolvedFleetMember,
     live: boolean,
 ): { route: 'local' | 'remote'; reason: string } | { route: 'unavailable'; reason: string } {
+    // G93 1710: an imported member is remote through the local gateway route; an unavailable peer is
+    // refused before any send with its reason, so nothing is ever enqueued or resent for it.
+    if (member.imported !== undefined) {
+        if (!member.imported.available) {
+            return { route: 'unavailable', reason: importedMemberUnavailableReason(member.imported) };
+        }
+        return {
+            route: 'remote',
+            reason: `imported from peer "${member.imported.peerName}" — the local gateway route drives this member`,
+        };
+    }
     if (!member.enabled && member.a2aEnv !== undefined && member.a2a === undefined) {
         return {
             route: 'unavailable',

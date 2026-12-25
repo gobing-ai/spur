@@ -30,9 +30,10 @@ import {
 } from '@gobing-ai/spur-domain';
 import type { Context, Hono } from 'hono';
 import type { ServerContext } from '../../context';
+import { isApiStreamStillAuthorized as stillAuthorized } from '../../middleware/api-auth';
 import { eventRetentionConfig } from '../../server-config';
 import { buildOpDoneDeps } from '../a2a';
-import { enqueueSseFrame, sendSseKeepalive } from '../sse/stream-helpers';
+import { enqueueSseFrame, sendSseKeepalive, sseKeepaliveIntervalMs } from '../sse/stream-helpers';
 import type { ServerModule } from '../types';
 
 /** Process-local ledger watcher (lazy, shared across SSE clients). */
@@ -190,7 +191,17 @@ function handleToolUseStream(ctx: ServerContext) {
                 }
                 signal.addEventListener('abort', teardown);
 
-                heartbeatInterval = setInterval(sendSseKeepalive, 15_000, closed, controller, encoder);
+                heartbeatInterval = setInterval(
+                    sendSseKeepalive,
+                    sseKeepaliveIntervalMs(),
+                    closed,
+                    controller,
+                    encoder,
+                    {
+                        stillAuthorized: () => stillAuthorized(c),
+                        onUnauthorized: teardown,
+                    },
+                );
 
                 try {
                     const path = ctx.tokenLedger().path;

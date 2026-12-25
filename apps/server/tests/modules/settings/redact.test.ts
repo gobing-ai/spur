@@ -7,6 +7,7 @@ import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { createApp } from '../../../src/bootstrap';
 import type { ServerContext } from '../../../src/context';
 import { inlineSecretValues, redactSettingsPayload, settingsSecrets } from '../../../src/modules/settings/redact';
+import { withApiAuth } from '../../helpers/api-auth';
 
 describe('settings redaction at the server boundary', () => {
     const cwd = mkdtempSync(join(tmpdir(), 'spur-redact-cwd-'));
@@ -39,7 +40,7 @@ describe('settings redaction at the server boundary', () => {
     test('general, effective config and /project/configs never carry a secret value', async () => {
         setEnvVar('SPUR_MCP_TOKEN', ENV_SECRET);
         setEnvVar('SPUR_SKIP_GLOBAL_CONFIG', 'true');
-        const app = createApp(undefined, { ctx: { cwd, fs: createNodeFileSystem(cwd) } as ServerContext });
+        const app = withApiAuth(createApp(undefined, { ctx: { cwd, fs: createNodeFileSystem(cwd) } as ServerContext }));
 
         const generalRes = await app.request('/api/project/settings/general');
         expect(generalRes.status).toBe(200);

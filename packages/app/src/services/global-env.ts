@@ -63,7 +63,7 @@ function unquote(value: string): string {
     return quoted ? value.slice(1, -1) : value;
 }
 
-/** Variable the shipped global config names in `server.mcp.authEnv`. */
+/** Variable the shipped global config names in `server.auth.tokenEnv`. */
 const MCP_TOKEN_ENV = 'SPUR_MCP_TOKEN';
 
 /**

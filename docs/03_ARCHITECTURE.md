@@ -1576,8 +1576,9 @@ freshness and confinement correctness. The durable plane is kept git-proof-inert
 ## 33. Embedded MCP 2.0+ Server (ADR-152; feature B9, tasks 1370–1374, 1445–1446)
 
 `spur self serve` mounts `mcpModule` (`apps/server/src/modules/mcp/`, registered in the server module
-registry) on `POST /mcp` only when `server.mcp.enabled` is true (default off; enabled without
-`server.mcp.authEnv` fails the config load unless `server.mcp.allowUnauthenticated` is true),
+registry) on `POST /mcp` only when `server.mcp.enabled` is true (default off; enabled without the
+unified `server.auth.tokenEnv` fails the config load; G94 retired the surface-bound
+`server.mcp.authEnv` / `allowUnauthenticated` keys and the loader rejects them),
 speaking stateless MCP 2.0+ Streamable HTTP: a
 `2026-07-28` protocol-version floor rejects legacy versions and sessions instead of negotiating
 them, and every request is self-contained (`application/json` or one request-scoped SSE frame).

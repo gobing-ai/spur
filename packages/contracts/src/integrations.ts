@@ -39,11 +39,6 @@ export type IntegrationsMcpResource = z.infer<typeof integrationsMcpResourceSche
 export const integrationsAuthSchema = z.object({
     envName: z.string(),
     tokenPresent: z.boolean(),
-    /**
-     * True when the surface accepts local callers without a bearer token (1449 R3). Optional so a
-     * Board reading an older server's status still parses; absent means "not reported", not "false".
-     */
-    allowUnauthenticated: z.boolean().optional(),
 });
 /** Inferred type for {@link integrationsAuthSchema}. */
 export type IntegrationsAuth = z.infer<typeof integrationsAuthSchema>;

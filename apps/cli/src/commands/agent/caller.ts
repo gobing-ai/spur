@@ -34,8 +34,9 @@ export function registerAgentCallerCommand(agent: Command, context: CliContext):
             `scope to grant (repeatable): ${CALLER_SCOPE_VALUES.join(', ')}`,
             (value: string, previous: string[] = []) => [...previous, value],
         )
-        .option('--project <id>', 'project id the caller is bound to (requires --member)')
+        .option('--project <id>', 'project selector to limit the caller to (with --member: the worker member binding)')
         .option('--member <id>', 'member instance id the caller is bound to (requires --project)')
+        .option('--expires-in <days>', 'positive integer days until expiry (default 90)')
         .option(...SHARED_OPTIONS.json)
         .action(async (callerId, options) => {
             const scopes = toArray(options.scope);
@@ -45,16 +46,25 @@ export function registerAgentCallerCommand(agent: Command, context: CliContext):
                 );
                 return;
             }
-            const bound = boundMemberFrom(options.project, options.member);
-            if (bound === 'incomplete') {
-                context.setExitCode(fail(context, '--project and --member must be given together', 2));
+            const expiresIn = parseExpiresIn(options.expiresIn);
+            if (expiresIn === 'invalid') {
+                context.setExitCode(fail(context, '--expires-in must be a positive integer number of days', 2));
+                return;
+            }
+            const binding = bindingFrom(options.project, options.member);
+            if (binding.kind === 'invalid') {
+                context.setExitCode(fail(context, binding.message, 2));
                 return;
             }
             try {
                 const issued = issueCaller({
                     callerId,
                     scopes,
-                    ...(bound === undefined ? {} : { boundMember: bound }),
+                    ...(binding.kind === 'member' ? { boundMember: binding.boundMember } : {}),
+                    ...(binding.kind === 'projects' ? { projects: binding.projects } : {}),
+                    ...(expiresIn === undefined
+                        ? {}
+                        : { expiresAt: new Date(Date.now() + expiresIn * 86_400_000).toISOString() }),
                 });
                 writeIssued(
                     context,
@@ -64,6 +74,8 @@ export function registerAgentCallerCommand(agent: Command, context: CliContext):
                     issued.token,
                     options.json,
                     issued.record.boundMember,
+                    issued.record.projects,
+                    issued.record.expiresAt,
                 );
             } catch (error) {
                 context.setExitCode(fail(context, messageOf(error), error instanceof CallerRegistryError ? 1 : 1));
@@ -86,6 +98,8 @@ export function registerAgentCallerCommand(agent: Command, context: CliContext):
                     rotated.token,
                     options.json,
                     rotated.record.boundMember,
+                    rotated.record.projects,
+                    rotated.record.expiresAt,
                 );
             } catch (error) {
                 context.setExitCode(fail(context, messageOf(error), 1));
@@ -118,13 +132,31 @@ function toArray(value: string | string[] | undefined): string[] {
     return Array.isArray(value) ? value : [value];
 }
 
-function boundMemberFrom(
-    project: string | undefined,
-    member: string | undefined,
-): { project: string; member: string } | 'incomplete' | undefined {
-    if (project === undefined && member === undefined) return undefined;
-    if (project === undefined || member === undefined) return 'incomplete';
-    return { project: project.trim(), member: member.trim() };
+function parseExpiresIn(value: string | undefined): number | 'invalid' | undefined {
+    if (value === undefined) return undefined;
+    const trimmed = value.trim();
+    if (!/^\d+$/.test(trimmed)) return 'invalid';
+    const days = Number(trimmed);
+    if (!Number.isSafeInteger(days) || days <= 0) return 'invalid';
+    return days;
+}
+
+type CallerBinding =
+    | { kind: 'none' }
+    | { kind: 'member'; boundMember: { project: string; member: string } }
+    | { kind: 'projects'; projects: string[] }
+    | { kind: 'invalid'; message: string };
+
+/** `--project` alone limits the caller to that project; with `--member` it keeps the exact worker binding. */
+function bindingFrom(project: string | undefined, member: string | undefined): CallerBinding {
+    if (project === undefined && member === undefined) return { kind: 'none' };
+    const trimmedProject = project?.trim() ?? '';
+    const trimmedMember = member?.trim() ?? '';
+    if (project === undefined) return { kind: 'invalid', message: '--member requires --project' };
+    if (trimmedProject === '') return { kind: 'invalid', message: '--project must not be blank' };
+    if (member === undefined) return { kind: 'projects', projects: [trimmedProject] };
+    if (trimmedMember === '') return { kind: 'invalid', message: '--member must not be blank' };
+    return { kind: 'member', boundMember: { project: trimmedProject, member: trimmedMember } };
 }
 
 function messageOf(error: unknown): string {
@@ -139,6 +171,8 @@ function writeIssued(
     token: string,
     json: boolean | undefined,
     boundMember: { project: string; member: string } | undefined,
+    projects: readonly string[] | undefined,
+    expiresAt: string | undefined,
 ): void {
     if (json === true) {
         // The issued token is returned exactly once; nothing persists or logs it.
@@ -148,6 +182,8 @@ function writeIssued(
                 callerId,
                 scopes,
                 ...(boundMember === undefined ? {} : { boundMember }),
+                ...(projects === undefined ? {} : { projects }),
+                ...(expiresAt === undefined ? {} : { expiresAt }),
                 token,
             })}\n`,
         );
@@ -156,6 +192,8 @@ function writeIssued(
     context.output.write(
         `${verb} caller ${callerId}\nscopes: ${scopes.join(', ')}\n` +
             (boundMember === undefined ? '' : `bound: project=${boundMember.project} member=${boundMember.member}\n`) +
+            (projects === undefined ? '' : `projects: ${projects.join(', ')}\n`) +
+            (expiresAt === undefined ? '' : `expiresAt: ${expiresAt}\n`) +
             `token: ${token}\n` +
             `registry: ${callerRegistryPath()}\n` +
             `The token is shown once and stored only as a SHA-256 digest — save it now.\n`,

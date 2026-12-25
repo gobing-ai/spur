@@ -5,6 +5,7 @@ import { createNodeFileSystem, type FileSystem } from '@gobing-ai/ts-runtime';
 import { getDecisionService } from '../decision/decision-service';
 import { fetchAgentProcesses } from './agent-process-status';
 import { resolveGlobalConfigDir } from './global-seed';
+import { loopbackFetch } from './loopback-client';
 import { normalizeProjectPath, ProjectRegistry } from './project-registry';
 
 /**
@@ -234,7 +235,7 @@ async function probeProjectServer(
         };
     }
     const host = resolveProjectHost(entry);
-    const fetchImpl = ctx.fetchImpl ?? fetch;
+    const fetchImpl = loopbackFetch(ctx.fetchImpl ?? fetch, { env: ctx.env });
     try {
         const response = await fetchImpl(`http://${host}:${entry.port}/api/health`, {
             redirect: 'error',
@@ -275,11 +276,13 @@ async function probeProjectServer(
  */
 async function probeGateway(ctx: SelfStatusContext, signal: AbortSignal): Promise<SelfStatusSection> {
     const source = 'services/project-gateway.ts';
-    // The shared config type carries no `server` block (project files cannot set it; the env mapping
-    // is the K41 gap), so the port is read structurally and falls back to the documented default.
-    const port = (ctx.config as { server?: { gateway?: { port?: number } } } | null)?.server?.gateway?.port ?? 3000;
+    // Gateway port precedence matches the gateway probe: configured gateway port, else the
+    // `SPUR_GATEWAY_PORT` env mirror, else the documented default.
+    const envPort = Number(ctx.env.SPUR_GATEWAY_PORT ?? '');
+    const configuredPort = (ctx.config as { server?: { gateway?: { port?: number } } } | null)?.server?.gateway?.port;
+    const port = Number.isFinite(envPort) && envPort > 0 ? envPort : (configuredPort ?? 3000);
     const host = 'localhost';
-    const fetchImpl = ctx.fetchImpl ?? fetch;
+    const fetchImpl = loopbackFetch(ctx.fetchImpl ?? fetch, { env: ctx.env });
     let response: Response;
     try {
         response = await fetchImpl(`http://${host}:${port}/api/health`, { redirect: 'error', signal });
@@ -329,7 +332,11 @@ async function collectAgents(
     const host = resolveProjectHost(entry);
     const fetchImpl = ctx.fetchImpl ?? fetch;
     try {
-        const processes = await fetchAgentProcesses(`http://${host}:${entry.port}/api`, { fetchImpl, signal });
+        const processes = await fetchAgentProcesses(`http://${host}:${entry.port}/api`, {
+            fetchImpl,
+            signal,
+            env: ctx.env,
+        });
         if (processes === null) throw new Error('process status unavailable');
         const running = [...processes].filter(([, process]) => process.status === 'running').map(([id]) => id);
         return {

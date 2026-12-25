@@ -4,7 +4,7 @@ owns: WHY — lasting architectural choices, context and tradeoffs
 authority: authoritative
 version: 1.86.0
 owner: Robin Min
-updated_at: 2026-12-22
+updated_at: 2026-12-24
 read_before: any structural change; before diverging from a decision
 edit_rules: 99 §6.1
 sync: [T1, T2]
@@ -2982,6 +2982,20 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
   per-project endpoint and the gateway root `/mcp` (ADR-151 amendment of the same date) with one
   switch, one bearer token variable and the explicit `allowUnauthenticated` option. When that option
   is true, an unset token permits requests; a configured token remains enforced.
+- **Amended 2026-12-24 (B94 1715):** manifest version-1 entries may declare an explicit
+  `effect: read | write` (validated against `readOnlyHint`/`destructiveHint` in the runtime and
+  mirrored JSON schema); an absent effect stays valid but never delegates a scoped caller. The
+  app-owned manifest policy requires the effect's exact scope and the verified principal's project
+  restriction, resolves one manifest entry per project call for authorization and dispatch, and
+  keeps subprocess responses and audit rows sanitized (no raw child output or argument values).
+  Gateway enforcement and integrated proof landed in B94 tasks 1716–1717; the sanitized proof
+  receipt is `docs/reports/b94-manifest-mcp-e2e-receipt.json`.
+- **Amended 2026-12-24 (G94 1712):** the per-surface `authEnv` and `allowUnauthenticated` settings
+  and `server.allowUnauthenticatedApi` are retired. Config loading rejects them (and the
+  `SPUR_MCP_AUTH_ENV` / `SPUR_A2A_AUTH_ENV` variables) with a migration message naming
+  `server.auth.tokenEnv` / `server.auth.localApi`; the unified operator token named by
+  `server.auth.tokenEnv` authenticates MCP, A2A, `/api/*` and the gateway, and manifest tools blank
+  that variable from the child environment. `agent.fleet[].authEnv` is unaffected.
 - **Decision:** `spur serve` mounts `mcpModule` on `POST /mcp` (registered in the server module
   registry, off unless `server.mcp.enabled`) speaking stateless MCP 2.0+ Streamable HTTP only: a
   `2026-07-28` protocol-version floor is enforced on every request and legacy versions
@@ -3234,12 +3248,12 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
 - **Consequence:** additive CLI verbs under existing `agent`/`task` nouns, additive MCP tools, additive
   A2A member routes, additive config (`remote: 'pull'`) and additive nullable columns; direct loopback
   use and the legacy operator token keep working. Extends ADR-116, ADR-143, ADR-148, ADR-160.
-- **Proposed amendment (B94, 2026-12-23):** Delegate project-trusted manifest MCP tools only when an
-  explicit read/write effect opts in and the verified caller holds the corresponding existing scope
-  and project permission. Absent effects retain the scoped refusal. Preserve the G93 principal and
-  original-bearer revalidation rather than adding tool-specific credentials. Descriptive MCP hints
-  alone cannot grant access; the operator attests to the trusted executable's behavior and all
-  permitted argument variants. Detail: [scoped manifest delegation](design/embedded-mcp-server.md#scoped-manifest-delegation-b94-proposed).
+- **Amended 2026-12-24 (B94 1715–1717; proposed amendment 2026-12-23):** Delegate project-trusted
+  manifest MCP tools only when an explicit read/write effect opts in and the verified caller holds
+  the corresponding existing scope and project permission. Absent effects retain the scoped refusal.
+  Preserve the G93 principal and original-bearer revalidation rather than adding tool-specific
+  credentials. Descriptive MCP hints alone cannot grant access; the operator attests to the trusted
+  executable's behavior and all permitted argument variants. Detail: [scoped manifest delegation](design/embedded-mcp-server.md#scoped-manifest-delegation-b94).
 - **Detail:** [hub client profile](design/hub-client-profile.md), [a2a member transport](design/a2a-member-transport.md),
   [unified MCP + A2A orchestration](design/unified-mcp-a2a-orchestration.md), [project gateway](design/project-gateway.md),
   [event tracking](design/event-tracking.md).
@@ -3281,7 +3295,7 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
 
 ## ADR-164: One Credential Model for Every Surface, and Explicit Machine Pairing over Pinned TLS
 
-- **Status:** Accepted 2026-12-23 (operator approval; not implemented) · **Date:** 2026-12-23 · **Feature:** G93 · **Amends:** ADR-151 (remote entries
+- **Status:** Accepted 2026-12-23 (operator approval; implemented in G93 — see `docs/reports/a2a-two-install-e2e-receipt.json`; release/retirement gate G94) · **Date:** 2026-12-23 · **Feature:** G93 · **Amends:** ADR-151 (remote entries
   never proxied; access control only at the tunnel), ADR-162 (scopes, bindings and external exposure)
 - **Context:** MCP and A2A share a guard but not a credential, `/api/*` has none and can start agents, and
   connecting two machines requires copying an operator token that opens everything on the other side.

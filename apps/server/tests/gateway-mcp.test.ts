@@ -46,7 +46,7 @@ function headers(token?: string): Record<string, string> {
 
 async function withGateway(
     options: {
-        mcp?: { enabled: boolean; authEnv?: string; env?: Record<string, string | undefined> };
+        mcp?: { enabled: boolean; tokenEnv?: string; env?: Record<string, string | undefined> };
         projects?: Fixture[];
     },
     run: (url: string) => Promise<void>,
@@ -72,7 +72,7 @@ async function withGateway(
     }
 }
 
-const ENABLED = { enabled: true, authEnv: TOKEN_VAR, env: { [TOKEN_VAR]: TOKEN } };
+const ENABLED = { enabled: true, tokenEnv: TOKEN_VAR, env: { [TOKEN_VAR]: TOKEN } };
 
 describe('gateway MCP entry (task 1382)', () => {
     test('is a 404 when disabled — never a proxy attempt', async () => {
@@ -104,7 +104,7 @@ describe('gateway MCP entry (task 1382)', () => {
     test('fails closed with 500 when the token variable is unset', async () => {
         await withGateway(
             {
-                mcp: { enabled: true, authEnv: 'SPUR_E2E_MISSING_GATEWAY_TOKEN', env: {} },
+                mcp: { enabled: true, tokenEnv: 'SPUR_E2E_MISSING_GATEWAY_TOKEN', env: {} },
                 projects: [project('alpha')],
             },
             async (url) => {

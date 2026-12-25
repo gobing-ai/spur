@@ -2,7 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
-import { DEFAULT_DATABASE_URL, getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
+import {
+    DEFAULT_DATABASE_URL,
+    getEnvVar,
+    RetiredServerAuthConfigError,
+    removeEnvVar,
+    setEnvVar,
+} from '@gobing-ai/spur-config';
 import type { StartServerOptions } from '@gobing-ai/spur-server';
 import {
     type RegisterServeOptions,
@@ -19,6 +25,7 @@ type ActionFn = (options: {
     open?: boolean;
     json?: boolean;
     cwd?: string;
+    gateway?: boolean;
 }) => Promise<void>;
 
 type LaunchSpy = (options: StartServerOptions) => Promise<void>;
@@ -229,6 +236,25 @@ describe('registerServeCommand', () => {
         // A broken .spur/config.yaml must not stop the listener: the port falls back to defaults.
         expect(exit).toEqual([]);
         expect(launched).toHaveLength(1);
+    });
+
+    test('exits before launching the gateway when the config carries a retired server auth setting (G94 R3/R4)', async () => {
+        const { ctx, errors, exit } = makeCtx();
+        const { action, launched } = captureServe(ctx, {
+            loadProjectConfig: async () => {
+                throw new RetiredServerAuthConfigError(
+                    'Retired server auth settings are no longer supported: server.mcp.authEnv in /tmp/config.yaml → use server.auth.tokenEnv',
+                );
+            },
+        });
+
+        await action({ port: 3000, host: 'localhost', open: false, json: false, gateway: true });
+
+        // A retired G94 setting is fatal before any gateway listener binds, unlike an ordinary
+        // broken config which still degrades to env-only defaults.
+        expect(exit).toContain(1);
+        expect(errors.join('\n')).toContain('Retired server auth settings');
+        expect(launched).toHaveLength(0);
     });
 
     test('classifies a SQLITE_BUSY startup failure with the busy remediation (2026-09-08)', async () => {

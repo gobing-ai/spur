@@ -16,6 +16,7 @@ import type { ServerContext } from '../../../src/context';
 import { healthModule } from '../../../src/modules/health';
 import { createInboxHandlers } from '../../../src/modules/inbox/handlers';
 import { builtins } from '../../../src/modules/registry';
+import { withApiAuth } from '../../helpers/api-auth';
 
 /**
  * Minimal context: the handlers touch `inbox()`, `getDb()`, `cwd` and the fleet seam. The
@@ -110,7 +111,7 @@ afterEach(async () => {
 
 describe('1267 R3 — GET procedures write nothing', () => {
     test('the HTTP inbox reads accept a bounded integer query limit', async () => {
-        const app = createApp(undefined, { ctx: harness.ctx });
+        const app = withApiAuth(createApp(undefined, { ctx: harness.ctx }));
         for (const path of ['/api/inbox/requests?limit=100', '/api/inbox/messages?member=proj-coder&limit=20']) {
             expect((await app.request(path)).status).toBe(200);
         }
@@ -377,13 +378,13 @@ describe('1267 R4 — the raw routes are gone', () => {
         // condition under which /api/project/requests used to answer — and assert it is gone.
         const app = new Hono();
         healthModule.mount(app, harness.ctx);
-        const requests = await app.request('/api/project/requests');
+        const requests = await withApiAuth(createApp(undefined, { ctx: harness.ctx })).request('/api/project/requests');
         expect(requests.status).toBe(404);
 
         // The messages module is not in the registry at all, so no context can resurrect it.
         expect(builtins.map((module) => module.name)).not.toContain('messages');
         for (const path of ['/api/messages', '/api/messages/inbox', '/api/messages/anything/reply']) {
-            const response = await createApp().request(path);
+            const response = await withApiAuth(createApp()).request(path);
             expect(response.status).toBe(404);
         }
     });

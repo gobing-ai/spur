@@ -6,6 +6,7 @@ import { createApp } from '../../src/bootstrap';
 import { globalErrorHandler } from '../../src/middleware/error-handler';
 import { mountMiddleware, trimOrigins } from '../../src/middleware/pipeline';
 import { requestId } from '../../src/middleware/request-id';
+import { withApiAuth } from '../helpers/api-auth';
 import { mockRuntime } from './helpers';
 
 describe('mountMiddleware', () => {
@@ -73,7 +74,7 @@ describe('mountMiddleware', () => {
 
 describe('health endpoints', () => {
     test('GET /api/health returns liveness data', async () => {
-        const res = await createApp().request('/api/health');
+        const res = await withApiAuth(createApp()).request('/api/health');
         expect(res.status).toBe(200);
         const body = (await res.json()) as Record<string, unknown>;
         expect(body.status).toBe('ok');
@@ -84,7 +85,7 @@ describe('health endpoints', () => {
     });
 
     test('GET /api/health/ready returns 503 without ServerContext', async () => {
-        const res = await createApp().request('/api/health/ready');
+        const res = await withApiAuth(createApp()).request('/api/health/ready');
         expect(res.status).toBe(503);
         const body = (await res.json()) as Record<string, unknown>;
         expect(body.status).toBe('error');
@@ -97,7 +98,7 @@ describe('health endpoints', () => {
         const { createServerContext } = await import('../../src/context');
         const fs = createNodeFileSystem('/tmp/test');
         const ctx = createServerContext(appRt, { cwd: '/tmp/test', fs, dbUrl: ':memory:' });
-        const app = createApp(appRt, { fs, ctx });
+        const app = withApiAuth(createApp(appRt, { fs, ctx }));
         const res = await app.request('/api/health/ready');
         expect(res.status).toBe(200);
         const body = (await res.json()) as Record<string, unknown>;
@@ -106,7 +107,7 @@ describe('health endpoints', () => {
     });
 
     test('root redirects to /api/health', async () => {
-        const res = await createApp().request('/');
+        const res = await withApiAuth(createApp()).request('/');
         expect(res.status).toBe(302);
         expect(res.headers.get('location')).toBe('/api/health');
     });
@@ -116,7 +117,7 @@ describe('health endpoints', () => {
         const prev = getEnvVar('SPUR_CORS_ORIGINS');
         removeEnvVar('SPUR_CORS_ORIGINS');
         try {
-            const res = await createApp().request('/api/health', {
+            const res = await withApiAuth(createApp()).request('/api/health', {
                 headers: { origin: 'https://evil.example.com' },
             });
             // Same-origin default → no Access-Control-Allow-Origin for a foreign origin,
@@ -134,7 +135,7 @@ describe('health endpoints', () => {
         const prev = getEnvVar('SPUR_CORS_ORIGINS');
         setEnvVar('SPUR_CORS_ORIGINS', 'https://board.example.com, https://ops.example.com');
         try {
-            const res = await createApp().request('/api/health', {
+            const res = await withApiAuth(createApp()).request('/api/health', {
                 headers: { origin: 'https://board.example.com' },
             });
             expect(res.headers.get('access-control-allow-origin')).toBe('https://board.example.com');
@@ -145,7 +146,7 @@ describe('health endpoints', () => {
     });
 
     test('health endpoint includes security headers', async () => {
-        const res = await createApp().request('/api/health');
+        const res = await withApiAuth(createApp()).request('/api/health');
         expect(res.headers.get('x-content-type-options')).toBe('nosniff');
     });
 });
@@ -161,7 +162,7 @@ describe('csrf middleware', () => {
         app.post('/api/agents/a1/start', (c) => c.json({ ok: true }));
         app.get('/api/agents', (c) => c.json({ ok: true }));
         app.post('/mcp', (c) => c.json({ ok: true }));
-        return app;
+        return withApiAuth(app);
     }
 
     const withCorsEnv = async (value: string | undefined, fn: () => Promise<void>) => {
@@ -289,7 +290,7 @@ describe('bodyLimit middleware', () => {
 
     test('rejects oversized body before oRPC parse', async () => {
         const body = 'x'.repeat(2_000_000);
-        const res = await createApp().request('http://localhost/api/health', {
+        const res = await withApiAuth(createApp()).request('http://localhost/api/health', {
             method: 'POST',
             headers: sameOrigin,
             body,
@@ -299,7 +300,7 @@ describe('bodyLimit middleware', () => {
 
     test('accepts body within limit', async () => {
         const body = 'x'.repeat(512_000);
-        const res = await createApp().request('http://localhost/api/health', {
+        const res = await withApiAuth(createApp()).request('http://localhost/api/health', {
             method: 'POST',
             headers: sameOrigin,
             body,
@@ -313,14 +314,14 @@ describe('bodyLimit middleware', () => {
 
 describe('pipeline integration', () => {
     test('existing tests: OpenAPI spec is still served', async () => {
-        const res = await createApp().request('/openapi.json');
+        const res = await withApiAuth(createApp()).request('/openapi.json');
         expect(res.status).toBe(200);
         const body = (await res.json()) as Record<string, unknown>;
         expect(body.openapi).toBe('3.1.1');
     });
 
     test('existing tests: not-found still returns 404 JSON', async () => {
-        const res = await createApp().request('/missing');
+        const res = await withApiAuth(createApp()).request('/missing');
         expect(res.status).toBe(404);
         const body = (await res.json()) as Record<string, unknown>;
         expect(body).toEqual({ error: 'Not Found' });

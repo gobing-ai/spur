@@ -6,8 +6,12 @@ import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import {
     createProjectCardRefResolver,
     envProjectCardRefResolver,
+    resolveImportedMemberCardTarget,
     resolveProjectCardTarget,
 } from '../../src/services/a2a-member-address';
+import { ensureLocalToken } from '../../src/services/local-token';
+import { readImportedProjection } from '../../src/services/peer-imports';
+import { type PeerInventory, type PeerRecord, writePeersFile } from '../../src/services/peer-store';
 
 const entry = (name: string, path: string, extra: Partial<ProjectEntry> = {}): ProjectEntry => ({
     name,
@@ -152,5 +156,211 @@ describe('1395 R2/R5: transport resolver adapters', () => {
         } finally {
             await rm(dir, { recursive: true, force: true });
         }
+    });
+});
+
+/**
+ * G93 1710: an imported peer member resolves ONLY to its route on the local gateway, with the
+ * deterministic imported prefix and the peer's own member instance id. Declared members win a
+ * conflict, and an unavailable, missing or ambiguous imported member is refused with a message
+ * naming the peer before any send.
+ */
+describe('1710: imported peer member → local gateway card URL', () => {
+    function peerRecord(
+        id: string,
+        name: string,
+        projects: PeerInventory['projects'],
+        members: PeerInventory['members'] = [],
+        options: { available?: boolean } = {},
+    ): PeerRecord {
+        return {
+            id,
+            name,
+            host: '127.0.0.1',
+            port: 4443,
+            certificate: 'CERT',
+            outboundToken: `token-${id}`,
+            scopes: ['a2a:send'],
+            inventory: { projects, members },
+            status: 'active',
+            pairedAt: '2026-12-24T00:00:00.000Z',
+            sync: { consecutiveFailures: 0, available: options.available ?? true },
+        };
+    }
+
+    const alpha = { name: 'alpha', prefix: '/alpha', state: 'running' };
+    const alphaMember = {
+        id: 'alpha-coder',
+        agent: 'claude',
+        capabilities: [],
+        state: 'declared',
+        project: '/alpha',
+    };
+
+    async function withHome<T>(fn: (home: string, env: Record<string, string | undefined>) => Promise<T>): Promise<T> {
+        const home = await mkdtemp(join(tmpdir(), 'spur-imported-card-'));
+        try {
+            return await fn(home, { HOME: home });
+        } finally {
+            await rm(home, { recursive: true, force: true });
+        }
+    }
+
+    test('resolves to the gateway route with imported prefix and encoded instance id', async () => {
+        await withHome(async (_home, env) => {
+            writePeersFile(env, {
+                schemaVersion: 1,
+                peers: [peerRecord('P1', 'beta-peer', [alpha], [alphaMember])],
+                pending: [],
+            });
+            const resolved = await resolveImportedMemberCardTarget({
+                instanceId: 'alpha-coder',
+                gatewayPort: 3000,
+                env,
+                fetchImpl: gatewayAnswering,
+            });
+            expect(resolved).toEqual({
+                url: 'http://localhost:3000/beta-peer-alpha/a2a/members/alpha-coder/.well-known/agent-card.json',
+            });
+            expect(resolved).not.toHaveProperty('url', expect.stringContaining('4443'));
+        });
+    });
+
+    test('an unavailable peer refuses the send with a clear reason naming the peer', async () => {
+        await withHome(async (_home, env) => {
+            writePeersFile(env, {
+                schemaVersion: 1,
+                peers: [peerRecord('P1', 'beta-peer', [alpha], [alphaMember], { available: false })],
+                pending: [],
+            });
+            const resolved = await resolveImportedMemberCardTarget({
+                instanceId: 'alpha-coder',
+                gatewayPort: 3000,
+                env,
+                fetchImpl: gatewayAnswering,
+            });
+            expect(resolved).toEqual({ error: expect.stringContaining('beta-peer') });
+            expect((resolved as { error: string }).error).toContain('unavailable');
+            expect((resolved as { error: string }).error).not.toContain('token-P1');
+        });
+    });
+
+    test('an entry missing from the peer inventory is refused until reported or dropped', async () => {
+        await withHome(async (_home, env) => {
+            writePeersFile(env, {
+                schemaVersion: 1,
+                peers: [
+                    peerRecord(
+                        'P1',
+                        'beta-peer',
+                        [alpha],
+                        [{ ...alphaMember, missingSince: '2026-12-23T00:00:00.000Z' }],
+                    ),
+                ],
+                pending: [],
+            });
+            const resolved = await resolveImportedMemberCardTarget({
+                instanceId: 'alpha-coder',
+                gatewayPort: 3000,
+                env,
+                fetchImpl: gatewayAnswering,
+            });
+            expect(resolved).toEqual({ error: expect.stringContaining('beta-peer') });
+            expect((resolved as { error: string }).error).toContain('no longer lists');
+        });
+    });
+
+    test('two peers claiming one member instance id are ambiguous and refuse to route', async () => {
+        await withHome(async (_home, env) => {
+            writePeersFile(env, {
+                schemaVersion: 1,
+                peers: [
+                    peerRecord('P1', 'dup-peer', [alpha], [alphaMember]),
+                    peerRecord('P2', 'dup-peer', [alpha], [alphaMember]),
+                ],
+                pending: [],
+            });
+            const resolved = await resolveImportedMemberCardTarget({
+                instanceId: 'alpha-coder',
+                gatewayPort: 3000,
+                env,
+                fetchImpl: gatewayAnswering,
+            });
+            expect(resolved).toEqual({ error: expect.stringContaining('ambiguous') });
+        });
+    });
+
+    test('a declared local project wins a route conflict, so the imported member is not routed', async () => {
+        await withHome(async (home, env) => {
+            const registryPath = join(home, 'projects.json');
+            await writeFile(
+                registryPath,
+                JSON.stringify({
+                    projects: [
+                        { name: 'beta-peer-alpha', path: '/tmp/local-alpha', prefix: '/beta-peer-alpha', port: 3007 },
+                    ],
+                }),
+                'utf8',
+            );
+            const scoped = { ...env, SPUR_PROJECTS_FILE: registryPath };
+            writePeersFile(scoped, {
+                schemaVersion: 1,
+                peers: [peerRecord('P1', 'beta-peer', [alpha], [alphaMember])],
+                pending: [],
+            });
+            const resolved = await resolveImportedMemberCardTarget({
+                instanceId: 'alpha-coder',
+                gatewayPort: 3000,
+                env: scoped,
+                fetchImpl: gatewayAnswering,
+            });
+            expect(resolved).toEqual({ error: expect.stringContaining('shadowed by a local declaration') });
+        });
+    });
+
+    test('a gateway that is not answering says how to start one', async () => {
+        await withHome(async (_home, env) => {
+            writePeersFile(env, {
+                schemaVersion: 1,
+                peers: [peerRecord('P1', 'beta-peer', [alpha], [alphaMember])],
+                pending: [],
+            });
+            const resolved = await resolveImportedMemberCardTarget({
+                instanceId: 'alpha-coder',
+                gatewayPort: 3000,
+                env,
+                fetchImpl: nothingListening,
+            });
+            expect(resolved).toEqual({ error: expect.stringContaining('spur self serve --gateway') });
+        });
+    });
+
+    test('envProjectCardRefResolver routes imported members and keeps declared project resolution', async () => {
+        await withHome(async (home, env) => {
+            const registryPath = join(home, 'projects.json');
+            await writeFile(
+                registryPath,
+                JSON.stringify({
+                    projects: [{ name: 'ts-libs', path: '/tmp/ts-libs', prefix: '/tslibs', port: 3007 }],
+                }),
+                'utf8',
+            );
+            const scoped = { ...env, SPUR_PROJECTS_FILE: registryPath };
+            ensureLocalToken(scoped);
+            writePeersFile(scoped, {
+                schemaVersion: 1,
+                peers: [peerRecord('P1', 'beta-peer', [alpha], [alphaMember])],
+                pending: [],
+            });
+            const imported = readImportedProjection(scoped).members.find((row) => row.instanceId === 'alpha-coder');
+            if (imported === undefined) throw new Error('fixture: imported member row missing');
+            const resolve = envProjectCardRefResolver({ env: scoped, fetchImpl: gatewayAnswering });
+            await expect(resolve({ instanceId: 'alpha-coder', imported })).resolves.toBe(
+                'http://localhost:3000/beta-peer-alpha/a2a/members/alpha-coder/.well-known/agent-card.json',
+            );
+            await expect(resolve({ instanceId: 'ts-libs-coder', project: 'ts-libs', member: 'coder' })).resolves.toBe(
+                'http://localhost:3000/tslibs/a2a/members/ts-libs-coder/.well-known/agent-card.json',
+            );
+        });
     });
 });

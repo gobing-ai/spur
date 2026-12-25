@@ -126,7 +126,8 @@ async function makeHarness(
         }),
         logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
         bootConfig: () => ({
-            a2a: { enabled, authEnv: enabled ? 'SPUR_A2A_TOKEN' : null },
+            auth: { tokenEnv: enabled ? 'SPUR_A2A_TOKEN' : null },
+            a2a: { enabled },
         }),
     } as unknown as ServerContext;
     const app = new Hono();
@@ -298,7 +299,7 @@ describe('a2a module — authentication (R5/R6)', () => {
         });
         expect(res.status).toBe(500);
         const body = (await res.json()) as { error: { message: string } };
-        expect(body.error.message).toContain('server.a2a.authEnv');
+        expect(body.error.message).toContain('server.auth.tokenEnv');
     });
 
     test('no response body echoes the configured token', async () => {
@@ -665,7 +666,7 @@ describe('a2a module — GetTask reads the receipt (R4)', () => {
                 memberAddresses: async () => [{ instanceId: MEMBER, executor: 'claude', enabled: true }],
             }),
             env: { SPUR_A2A_TOKEN: TOKEN },
-            bootConfig: () => ({ a2a: { enabled: true, authEnv: 'SPUR_A2A_TOKEN' } }),
+            bootConfig: () => ({ auth: { tokenEnv: 'SPUR_A2A_TOKEN' }, a2a: { enabled: true } }),
         } as unknown as ServerContext;
         a2aModule.mount(app2, ctx);
         const task = (await (await app2.request(memberUrl(`tasks/${sent.task.id}`), authed())).json()) as {

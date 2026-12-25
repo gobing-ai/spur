@@ -925,11 +925,23 @@
                 },
                 "host": {
                     "type": "string",
-                    "description": "Server bind address (env: HOST). A non-loopback address needs allowUnauthenticatedApi."
+                    "description": "Server bind address (env: HOST). A non-loopback address requires an operator token (server.auth.tokenEnv) for every enabled protocol surface."
                 },
-                "allowUnauthenticatedApi": {
-                    "type": "boolean",
-                    "description": "Accept serving /api/*, which has no authentication, on a non-loopback bind. Without it such a bind is refused."
+                "auth": {
+                    "type": "object",
+                    "properties": {
+                        "tokenEnv": {
+                            "type": "string",
+                            "minLength": 1,
+                            "description": "Environment variable NAME holding the unified operator token accepted by MCP, A2A, /api/* and the gateway root endpoint (env: SPUR_AUTH_TOKEN_ENV)."
+                        },
+                        "localApi": {
+                            "type": "string",
+                            "enum": ["warn", "require"],
+                            "default": "require",
+                            "description": "Policy for uncredentialed local /api/* calls (default require; env: SPUR_AUTH_LOCAL_API)."
+                        }
+                    }
                 },
                 "a2a": {
                     "type": "object",
@@ -937,15 +949,6 @@
                         "enabled": {
                             "type": "boolean",
                             "description": "Enable the A2A listener (env: SPUR_A2A_ENABLED)."
-                        },
-                        "authEnv": {
-                            "type": "string",
-                            "minLength": 1,
-                            "description": "Environment variable NAME holding the A2A bearer token (env: SPUR_A2A_AUTH_ENV)."
-                        },
-                        "allowUnauthenticated": {
-                            "type": "boolean",
-                            "description": "Permit requests without a bearer token when authEnv is unset in the environment."
                         }
                     }
                 },
@@ -955,15 +958,6 @@
                         "enabled": {
                             "type": "boolean",
                             "description": "Enable the embedded MCP 2.0+ server (env: SPUR_MCP_ENABLED)."
-                        },
-                        "authEnv": {
-                            "type": "string",
-                            "minLength": 1,
-                            "description": "Environment variable NAME holding the MCP bearer token (env: SPUR_MCP_AUTH_ENV)."
-                        },
-                        "allowUnauthenticated": {
-                            "type": "boolean",
-                            "description": "Permit requests without a bearer token when authEnv is unset in the environment."
                         },
                         "namespace": {
                             "type": "string",
@@ -992,6 +986,11 @@
                                 "minLength": 1
                             },
                             "description": "Tunnel hostnames admitted by the gateway host guard (env: SPUR_GATEWAY_ALLOWED_HOSTS)."
+                        },
+                        "peerPort": {
+                            "type": "integer",
+                            "minimum": 1,
+                            "description": "TLS peer listener port (G93 1707); defaults to the gateway port."
                         }
                     }
                 }

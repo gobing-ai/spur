@@ -156,11 +156,43 @@ export {
 } from './services/agent-usage-producer';
 export { type UsageCapture, type UsageSource, UsageSourceError } from './services/agent-usage-source';
 export {
+    type ApiAuthOutcome,
+    type ApiAuthReason,
+    type ApiAuthRequest,
+    authorizeApiRequest,
+    type DeprecatedLocalApiAccess,
+    isCredentialedOutcome,
+    type LocalApiPolicy,
+    recordDeprecatedLocalApiAccess,
+    resetLocalApiDeprecationLedgerForTests,
+} from './services/api-auth';
+export {
     declaredBoardModules,
     isInsideRoot,
     type PreparedBoardModules,
     prepareBoardModules,
 } from './services/board-catalog-service';
+export {
+    BOARD_SESSION_COOKIE_NAME,
+    BOARD_SESSION_MAX_AGE_SECONDS,
+    BOARD_SESSION_VERSION,
+    type BoardSessionClaims,
+    type BoardSessionEndpointInput,
+    type BoardSessionSource,
+    type BoardSessionVerifyInput,
+    handleBoardSessionDelete,
+    handleBoardSessionPost,
+    type IssueBoardSessionInput,
+    isCrossSiteCookieWrite,
+    isPublicHttpsRequest,
+    issueBoardSession,
+    readBoardSessionCookie,
+    readCookieValue,
+    resolveBoardSessionCookie,
+    serializeBoardSessionClearCookie,
+    serializeBoardSessionCookie,
+    verifyBoardSession,
+} from './services/board-session';
 export { resolveKillGraceMs, terminateJobChildren } from './services/bounded-child-run';
 export {
     anonymousPrincipal,
@@ -172,13 +204,21 @@ export {
     CallerRegistryError,
     type CallerScope,
     callerRegistryPath,
+    currentCallerRecord,
     hasCallerScope,
+    isPeerCallerId,
     issueCaller,
     operatorPrincipal,
+    PEER_CALLER_PREFIX,
+    type PeerCallerGeneration,
+    peerCallerGeneration,
     RESERVED_CALLER_IDS,
     resolveCallerToken,
     revokeCaller,
+    revokePeerCaller,
     rotateCaller,
+    stagePeerCallerGeneration,
+    upsertPeerCaller,
 } from './services/caller-registry';
 export { runCorpusCheck } from './services/corpus-check';
 export type { MigrationReport } from './services/corpus-migrator';
@@ -320,13 +360,43 @@ export {
 } from './services/integrations-service';
 export { historyProducerExclusiveKeyFor } from './services/job-exclusion-guard';
 export { JobHandlerRegistry, JobWorkerService } from './services/job-worker-service';
+export {
+    extractBearerToken,
+    FORWARDING_HEADER_NAMES,
+    hasForwardingHeaders,
+    hostHeaderHostname,
+    type IngressFacts,
+    isGenuinelyLocalIngress,
+    isLoopbackRemoteAddress,
+    remoteAddressFromRequest,
+} from './services/local-ingress';
+export {
+    bootstrapMachineLocalToken,
+    ensureLocalToken,
+    hasExplicitHome,
+    localTokenPath,
+    readLocalToken,
+} from './services/local-token';
+export {
+    isLoopbackHttpUrl,
+    type LoopbackAuthOptions,
+    loopbackAuthHeaders,
+    loopbackAuthorization,
+    loopbackFetch,
+} from './services/loopback-client';
 export { MCP_BUILTIN_TOOL_NAMES, MCP_BUILTIN_TOOL_VERBS } from './services/mcp-builtin-tools';
 export {
+    authorizeManifestTool,
     buildManifestArgv,
     MANIFEST_MAX_STDOUT_BYTES,
     MANIFEST_STDERR_TAIL_CHARS,
+    type ManifestAuthorizationDecision,
+    type ManifestDenialReason,
+    type ManifestEffect,
     ManifestInvalidArgumentsError,
+    type ManifestPrincipal,
     type ManifestTool,
+    manifestEffectScope,
     manifestToolDescriptor,
 } from './services/mcp-manifest-tools';
 export { type McpNamespaceSource, resolveMcpNamespace } from './services/mcp-namespace';
@@ -389,6 +459,92 @@ export {
     type TraceStep,
 } from './services/operation-trace-service';
 export { spawnDetachedWorker, superviseParallel } from './services/parallel-supervisor';
+export {
+    buildInviteCode,
+    certificateDer,
+    certificateFingerprint,
+    decodeCrockfordBase32,
+    encodeCrockfordBase32,
+    ensurePeerCertificate,
+    generateInviteSecret,
+    type PeerCertificate,
+    PeerCertificateMismatchError,
+    PeerUnreachableError,
+    parseInviteCode,
+    peerCertificatePaths,
+    pemFromDer,
+    pinnedFetch,
+    readPeerCertificate,
+    spurConfigDir,
+} from './services/peer-certificate';
+export {
+    type ImportedMemberRow,
+    type ImportedProjection,
+    type ImportedProjectRow,
+    type ImportedUnavailableReason,
+    importedProjectAlias,
+    importedProjectRoutePrefix,
+    peerRouteScope,
+    readImportedProjection,
+    resolveImportedAgainstLocal,
+    resolveImportedMembersAgainstLocal,
+} from './services/peer-imports';
+export {
+    activePeerSummaries,
+    createPeerService,
+    INVITE_MAX_ATTEMPTS,
+    INVITE_TTL_MS,
+    InviteRefusalError,
+    type InviteView,
+    PEER_ALLOWED_SCOPES,
+    PEER_DEFAULT_SCOPES,
+    PEER_EXCHANGE_PATH,
+    PEER_GENERATION_TTL_MS,
+    PEER_INVENTORY_PATH,
+    PEER_LOCAL_INVITE_PATH,
+    PEER_LOCAL_PAIR_PATH,
+    PEER_UNPAIR_PATH,
+    PEER_VERIFY_PATH,
+    PENDING_TTL_MS,
+    PeerPairError,
+    type PeerPairInput,
+    type PeerPairResult,
+    type PeerPairSummary,
+    type PeerService,
+    type PeerServiceDeps,
+    type PeerUnpairResult,
+    ROTATION_WINDOW_MS,
+    validatePeerHost,
+    validatePeerScopes,
+} from './services/peer-pairing';
+export {
+    emptyPeersFile,
+    PEERS_SCHEMA_VERSION,
+    type PeerInventory,
+    type PeerInventoryMember,
+    type PeerInventoryProject,
+    type PeerRecord,
+    type PeerRotationStaging,
+    PeerStoreError,
+    type PeerSyncState,
+    type PeersFile,
+    type PendingExchange,
+    parsePeerInventoryPayload,
+    parsePeersFile,
+    peersFilePath,
+    readPeersFile,
+    writePeersFile,
+} from './services/peer-store';
+export {
+    createPeerSyncService,
+    PEER_MISSING_RETENTION_MS,
+    PEER_SYNC_INTERVAL_MS,
+    PEER_SYNC_MAX_BACKOFF_MS,
+    type PeerSyncDeps,
+    type PeerSyncService,
+    peerBackoffMs,
+    peerNextDueAt,
+} from './services/peer-sync';
 export { ensurePipelineRunLink } from './services/pipeline-run-link';
 export { PlanningDocumentError, PlanningDocumentService } from './services/planning-document-service';
 export { BusPlanningEventEmitter, type PlanningEventMap } from './services/planning-events';
@@ -484,6 +640,14 @@ export {
 export { loadSectionMatrix } from './services/section-matrix-loader';
 export { INSTALL_TOOLS, type InstallTool, installSelf } from './services/self-install';
 export { collectSelfStatus, type SelfStatusSection } from './services/self-status';
+export {
+    isSessionSignInBlocked,
+    recordSessionSignInFailure,
+    recordSessionSignInSuccess,
+    resetSessionSignInRateLimiterForTests,
+    SessionSignInRateLimiter,
+    type SessionSignInRateLimiterOptions,
+} from './services/session-rate-limit';
 export { type SlashCommandItem, SlashCommandsService } from './services/slash-commands-service';
 export {
     acceptsRow,

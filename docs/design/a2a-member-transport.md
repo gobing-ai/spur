@@ -223,7 +223,7 @@ The listener is one `apps/server` module (`apps/server/src/modules/a2a/`) — a 
 | Surface | Contract |
 | --- | --- |
 | Switch | `server.a2a.enabled` (`SPUR_A2A_ENABLED`, default `false`); **off mounts no route at all**, so every path below answers 404 like any unknown path |
-| Credential | `server.a2a.authEnv` (`SPUR_A2A_AUTH_ENV`) names the environment variable holding the bearer token. `enabled: true` requires `authEnv` **unless** `allowUnauthenticated: true` is set explicitly; that pair (no token variable and no opt-out) fails the config load, because an enabled endpoint with no token can only reject everyone ([`packages/config/src/index.ts`](../../packages/config/src/index.ts)). Only the NAME is configuration; the value is read at mount and never persisted, echoed, or logged. The shipped default leaves the A2A listener off; the token-required posture and its risk are documented in [`docs/install.md` §2.1](../../docs/install.md) (task 1588) |
+| Credential | `server.auth.tokenEnv` (`SPUR_AUTH_TOKEN_ENV`) names the environment variable holding the unified operator bearer token; `enabled: true` requires `tokenEnv` to be declared, because an enabled endpoint with no token can only reject everyone ([`packages/config/src/index.ts`](../../packages/config/src/index.ts)). G94 retired `server.a2a.authEnv` / `server.a2a.allowUnauthenticated` (rejected at config load). Only the NAME is configuration; the value is read at mount and never persisted, echoed, or logged. The shipped default leaves the A2A listener off; the token-required posture and its risk are documented in [`docs/install.md` §2.1](../../docs/install.md) (task 1588) |
 | Card | `GET /a2a/members/<member>/.well-known/agent-card.json` — **the one public route**: it answers without a bearer token, because a sender must discover a member before it can hold or present a credential (1421 R3). Every other route on this table still calls `authorize` first and answers `401` + `auth.denied` without a token. The card carries protocol version `1.0`, `HTTP+JSON` as the only interface, `streaming: false`, `pushNotifications: false`, `capabilities.extensions` carrying `urn:spur:write-fencing:v1` (the member fences its own tree), and one `skills` entry derived from the member's declaration: `{id: role ?? 'general', name: role ?? 'general', description: purpose ?? <the card description>, tags: [role ?? 'general']}` — a member with no declared role still offers the `general` skill rather than an empty array (1421 R4). The advertised origin is `http://<x-forwarded-host><x-forwarded-prefix>` when BOTH headers are present, else `new URL(c.req.url).origin` — the gateway rewrites `host` to the upstream loopback authority, so without this the card advertises an ephemeral serve port that dies on the next restart (1395 R4). The upstream binds loopback only, so these headers can come from a local process, and they affect the advertised URL alone, never auth |
 | Send | `POST /a2a/members/<member>/message:send` — `{message:{messageId, role, parts:[{text}, {data, mediaType:'application/vnd.spur.op+json'}]}}` → `{task}`. One inbox request, `kind: 'request'`, request key `a2a:<member>:<messageId>`; a repeated `messageId` with the same work replays the same task id, a different body or op is `409 ALREADY_EXISTS`. The text part is display-only beside a SpurOp and optional there; the receiver renders the registry row into the stored body (1580, [spur-op-dispatch.md](spur-op-dispatch.md) §4.1–4.2) |
 | Project send | `POST /a2a/message:send` accepts the same envelope for an initial SpurOp and returns `{task, routing}`. `routing.member` identifies the member for follow-up calls. Routing uses either the explicit pin or the registered role and eligible members. The project message key prevents duplicate enqueue if a retry resolves a different member. The same bearer policy applies (1581, [spur-op-dispatch.md](spur-op-dispatch.md) §4.3). |
@@ -367,6 +367,32 @@ declaration names the target, so there is no new public verb.
 
 Existing configs are unchanged. `strategy`, `orchestrator`, `role` and `purpose` keep their
 defaults and are not needed for manual dispatch.
+
+### Imported fleet members (G93 1710)
+
+A member projected from a paired peer's inventory (`readImportedProjection`, `packages/app/src/services/peer-imports.ts`)
+joins the fleet roster and listing read with its peer origin, owning project route identity, stable
+member instance id and availability. Declared members — including a hand-written `a2a`, `a2aEnv`,
+`project` + `member` and `authEnv` entry — always win a name conflict; two imported rows sharing an
+instance id are ambiguous and refuse dispatch.
+
+- **Address.** An imported member resolves (per dispatch, never cached) only to the local gateway
+  route `http://localhost:<gateway.port>/<peer name>-<prefix>/a2a/members/<encoded instance id>/.well-known/agent-card.json`
+  (`a2a-member-address.ts`). The transport never learns the peer's host or pair token; the local
+  gateway substitutes its pair credential under the 1709 policy.
+- **Credential.** Only the local gateway hop carries a credential, and it is the machine-local
+  loopback token from the 1705 loopback helper. Declared member auth (`authEnv`, `tokenCommand`) is
+  never rewritten or added to an imported request.
+- **Outcomes.** An unavailable, missing, shadowed or ambiguous peer member is refused before any
+  send (`not-started`, message names the peer). Once a send has left through the gateway, a lost
+  response is `outcome-unknown` and the next turn never resends; an answered refusal stays
+  `not-started`. `spur agent doctor` reports the imported route, `loopback credential ready` and
+  the card answer; `spur agent status` lists `source: "imported"` with `origin` and `available`.
+
+`MACMINI_A2A_URL` / `SPUR_A2A_TOKEN` replacement is optional and operator-driven: after pairing
+(`spur projects pair --host <host>`), imported members are usable without either variable. Replace
+the declaration by removing the line and its variables from `~/.config/spur/.env`; Spur never edits
+operator config. See [fleet config declaration](fleet-config-declaration.md#replacing-an-a2aenv-declaration-with-a-paired-machine-g93-1710).
 
 ### 4.2 State mapping (A2A members)
 

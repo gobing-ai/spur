@@ -5,7 +5,7 @@ authority: derived
 version: 1.122.0
 derived_from: [03_ARCHITECTURE, codebase]
 owner: Robin Min
-updated_at: 2026-12-23
+updated_at: 2026-12-24
 read_before: changing a command, flag, env var, or schema
 edit_rules: 99 §6.5
 sync: [T3, T9]
@@ -88,8 +88,8 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | History Refresh Process Isolation and Single-Flight Execution | [history-refresh-process-isolation.md](design/history-refresh-process-isolation.md) |
 | History Incremental Materialization — Refresh Watermark, Bucket-Scoped Rollups, and Precomputed Serving | [history-incremental-materialization.md](design/history-incremental-materialization.md) |
 | Project switcher — system design (feature K1) | [project-switcher.md](design/project-switcher.md) |
-| Project gateway — one port, path prefixes, LaunchAgent; structured event log, health counters and the cross-project delegation/daily-view contracts layered on it (K4/K42/G91/K43, ADR-151); fleet lifecycle — `projects start\|stop --all`, pinned `preferredPort` and gateway card lifecycle endpoints (K47, ADR-037 amendment) | [project-gateway.md](design/project-gateway.md) |
-| Unified auth for MCP, A2A, `/api/*` and the gateway; machine pairing, peer sync and remote project routing (G93, ADR-164; designed, not implemented) | [unified-auth-and-pairing.md](design/unified-auth-and-pairing.md) |
+| Project gateway — one port, path prefixes, LaunchAgent; structured event log, health counters and the cross-project delegation/daily-view contracts layered on it (K4/K42/G91/K43, ADR-151); fleet lifecycle — `projects start\|stop --all`, pinned `preferredPort` and gateway card lifecycle endpoints (K47, ADR-037 amendment); G93 API authorization and paired-peer project routing (ADR-164) | [project-gateway.md](design/project-gateway.md) |
+| Unified auth for MCP, A2A, `/api/*` and the gateway; machine pairing, peer sync and remote project routing (G93, ADR-164; implemented, release/retirement gate G94) | [unified-auth-and-pairing.md](design/unified-auth-and-pairing.md) |
 | Fleet declaration in spur config — `agent.fleet` + member session modes/observability (G65, G66) | [fleet-config-declaration.md](design/fleet-config-declaration.md) |
 | Workflow catalogue refactor — check receipts, `decide` action, fleet executor, measured candidates (feature D64) | [workflow-catalogue-refactor.md](design/workflow-catalogue-refactor.md) |
 | Workflow execution economy — check receipts, two-tier checks and feature-scoped repo-wide gate (feature D62, ADR-117/118/119) | [workflow-execution-economy.md](design/workflow-execution-economy.md) |

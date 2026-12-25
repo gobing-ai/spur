@@ -15,6 +15,8 @@ workflow can address and start/stop them.
 | `stop [target]` | Stop a registered project's server (`--all` for every local entry) |
 | `signals` | Aggregate anonymized failure signatures across registered local projects |
 | `clean` | Purge missing project directories, report stale entries and terminate lingering processes |
+| `pair` | Pair this machine with a peer over pinned TLS (`--invite` shows a single-use code; `--host <h>` fetches one over SSH, or uses `--code <c>`; `--host <h> --code <c>` pairs) |
+| `unpair` | End a pairing: revoke local peer credentials, remove the peer record, then notify the peer (or print the remote cleanup command) |
 
 All verbs accept `--json` (and `--json-envelope`).
 
@@ -84,6 +86,42 @@ uses `stop --all` so a rebuild rolls every project onto the new binary.
 > **Relationship to `spur self serve`:** `projects start/stop` drive *registered* projects through
 > the registry; `spur self serve` runs the local server for the current project. The supervised
 > agent verbs ([agent](./agent.md) `start/stop`) are a third, agent-process surface.
+
+## Pair and unpair
+
+```bash
+spur projects pair --invite [--scope <s>] [--json]
+spur projects pair --host <h> [--code <c>] [--port <n>] [--name <n>] [--scope <s>] [--dry-run] [--json]
+spur projects unpair --host <h> [--json]
+```
+
+Named options only; positional arguments are rejected. `--invite` shows a single-use code valid for
+10 minutes with five attempts; `--host <h> --code <c>` pairs both machines over the pinned TLS peer
+listener. `--host <h>` without `--code` runs the fixed `spur projects pair --invite --json` command on
+the peer over SSH and completes the same exchange; SSH, missing/incompatible Spur and a stopped peer
+gateway each report a distinct next step, including the `--code` recovery route. `--scope` sets both
+what the peer may do here and what this machine asks for there (default `a2a:send`, `mcp:read`).
+`--dry-run` lists scopes, projects and members without consuming or storing anything. Re-pairing a
+paired host replaces both tokens in place and keeps one record. Peer credentials within 30 days of
+expiry rotate automatically; the old token retires on first authorized new-token use or its original
+expiry.
+
+`unpair --host <h>` matches one paired peer by its name or address and fails on ambiguity. It revokes
+every local peer credential generation first, removes the peer record and its imported inventory,
+then notifies the peer when reachable. When the peer is offline or refuses the notice, output reports
+the local revocation and prints the command to run on that machine
+(`spur projects unpair --host <this-machine>`). Repeated invocations are safe.
+
+| Flag | Description |
+| --- | --- |
+| `--invite` | Create a single-use invite code on this machine |
+| `--host <h>` | Peer host to pair with, or paired peer name or address to unpair (required) |
+| `--port <n>` | Peer listener port (default: gateway port, 3000) |
+| `--code <c>` | Single-use invite code from the peer |
+| `--scope <s>` | Scope granted to the peer and requested from it (repeatable) |
+| `--name <n>` | Display name for the peer |
+| `--dry-run` | List scopes, projects and members without consuming or storing anything |
+| `--json` | Output machine-readable JSON |
 
 ## See also
 

@@ -11,20 +11,23 @@ const live: McpClientTarget = {
     url: 'http://localhost:3070/mcp',
     auth: { envName: 'SPUR_MCP_TOKEN', tokenPresent: true },
 };
-const open: McpClientTarget = { ...live, auth: { envName: '', tokenPresent: false, allowUnauthenticated: true } };
+const unset: McpClientTarget = {
+    url: 'http://localhost:3070/mcp',
+    auth: { envName: '', tokenPresent: false },
+};
 
 const parse = { json: JSON.parse, toml: Bun.TOML.parse, yaml: Bun.YAML.parse };
 
 describe('renderMcpClientConfig', () => {
     // A client rejects or silently ignores a file its own format cannot parse.
-    it('renders a parseable config that reaches the endpoint, for every agent, transport and auth policy', () => {
-        for (const target of [live, open]) {
+    it('renders a parseable config that reaches the endpoint, for every agent and transport', () => {
+        for (const target of [live, unset]) {
             for (const agent of MCP_CLIENT_AGENTS) {
                 for (const transport of MCP_CLIENT_TRANSPORTS) {
                     const view = renderMcpClientConfig(target, agent, transport);
                     const parsed = JSON.stringify(parse[view.format](view.snippet));
                     expect(parsed).toContain(transport === 'http' ? live.url : '"--gateway"');
-                    expect(parsed.includes('Authorization')).toBe(transport === 'http' && target === live);
+                    expect(parsed.includes('Authorization')).toBe(transport === 'http');
                 }
             }
         }
@@ -36,7 +39,7 @@ describe('renderMcpClientConfig', () => {
         expect(view.configPath).toBe('~/.codex/config.toml');
         expect(view.snippet).toContain('args = ["mcp", "--gateway"]');
         expect(view.snippet).toContain(
-            'env_vars = ["SPUR_GATEWAY_PORT", "SPUR_MCP_ENABLED", "SPUR_MCP_AUTH_ENV", "MY_TOKEN"]',
+            'env_vars = ["SPUR_GATEWAY_PORT", "SPUR_MCP_ENABLED", "SPUR_AUTH_TOKEN_ENV", "MY_TOKEN"]',
         );
     });
 
@@ -86,9 +89,10 @@ describe('renderMcpClientConfig', () => {
 });
 
 describe('mcpDiscoverProbe', () => {
-    it('sends the authorization header only when a token applies', () => {
+    it('sends the authorization header from the configured token variable', () => {
         expect(mcpDiscoverProbe(live)).toContain(`Authorization: Bearer \${SPUR_MCP_TOKEN}`);
-        expect(mcpDiscoverProbe(open)).not.toContain('Authorization');
+        expect(mcpDiscoverProbe(unset)).toContain('Authorization: Bearer');
+        expect(mcpDiscoverProbe(unset)).toContain('<ENV_NAME>');
     });
 
     it('sends the protocol headers the endpoint refuses a request without', () => {

@@ -800,3 +800,16 @@ describe('1667 R2: outbound A2A request telemetry', () => {
         expect(await silent.send(member, 'answer', 'msg-2')).toEqual({ taskId: 'task-1', contextId: 'ctx-1' });
     });
 });
+
+describe('G94 R3: fleet member authentication remains compatible', () => {
+    test('a declared member authEnv retained from the warning release authenticates a synthetic receiver', async () => {
+        for (const envName of ['SPUR_A2A_TOKEN', 'SPUR_MCP_TOKEN']) {
+            const s = server();
+            s.respond('/message:send', { body: { task: { id: 'task-1', contextId: 'ctx-1' } } });
+            const client = new A2aHttpClient({ env: { [envName]: 'retained-credential-value' } });
+            const member = memberFor(s.url, { authEnv: envName });
+            await client.send(member, 'answer', 'msg-1');
+            expect(s.calls.at(-1)?.authorization).toBe('Bearer retained-credential-value');
+        }
+    });
+});

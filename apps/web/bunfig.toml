@@ -1,0 +1,6 @@
+# Workspace-local test config (same pattern as apps/cli, apps/server and packages/app):
+# the shared preload keeps `cd apps/web && bun test` hermetic — it drops operator config
+# layers and retired G94 auth selectors so child servers do not inherit them. Coverage
+# stays gated by the root bunfig (bun run test).
+[test]
+preload = ["../../tests/setup.ts"]

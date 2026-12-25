@@ -1,7 +1,8 @@
-import { LayoutGrid } from 'lucide-react';
+import { LayoutGrid, LogOut } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NavLink } from 'react-router';
 import { Button, Tooltip } from '@/ui';
+import { signOutBoard } from '../lib/board-session';
 import { fetchWithTimeout, resolveApiUrl } from '../lib/rpc-client';
 import { useBoardRegistry } from '../modules/RegistryProvider';
 import ModuleIcon from './ModuleIcon';
@@ -139,6 +140,30 @@ function GatewayButton({ collapsed }: { collapsed?: boolean }) {
     return link;
 }
 
+/** Sign-out control in the sidebar footer: clears the cookie and closes tracked streams. */
+function SignOutButton({ collapsed }: { collapsed?: boolean }) {
+    const button = (
+        <button
+            type="button"
+            onClick={() => void signOutBoard()}
+            aria-label="Sign out"
+            title="Sign out"
+            data-testid="sidebar-sign-out"
+            className="flex h-8 w-8 items-center justify-center rounded-md text-spur-text-muted transition-colors hover:bg-spur-accent/20 hover:text-spur-accent focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-spur-accent"
+        >
+            <LogOut className="h-4 w-4 shrink-0" strokeWidth={1.8} aria-hidden="true" />
+        </button>
+    );
+    if (collapsed) {
+        return (
+            <Tooltip position="right" tip="Sign out" className="block">
+                {button}
+            </Tooltip>
+        );
+    }
+    return button;
+}
+
 interface Props {
     collapsed: boolean;
     onToggle: () => void;
@@ -232,6 +257,7 @@ export default function LeftSidebar({ collapsed, onToggle, onMobileClose }: Prop
                         <ThemeToggle />
                         <SettingsButton collapsed />
                         <GatewayButton collapsed />
+                        <SignOutButton collapsed />
                         <SidebarFoldButton collapsed onToggle={onToggle} />
                     </>
                 ) : (
@@ -240,6 +266,7 @@ export default function LeftSidebar({ collapsed, onToggle, onMobileClose }: Prop
                             <ThemeToggle />
                             <SettingsButton />
                             <GatewayButton />
+                            <SignOutButton />
                         </div>
                         <SidebarFoldButton collapsed={false} onToggle={onToggle} />
                     </>

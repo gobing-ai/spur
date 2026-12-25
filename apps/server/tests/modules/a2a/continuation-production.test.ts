@@ -39,7 +39,8 @@ function bootConfig() {
         events: { enabled: true, diagnostic: false },
         jobqueue: { enabled: false },
         scheduler: { enabled: false },
-        a2a: { enabled: true, authEnv: 'SPUR_A2A_TOKEN', allowUnauthenticated: false },
+        auth: { tokenEnv: 'SPUR_A2A_TOKEN' },
+        a2a: { enabled: true },
     } as const;
 }
 

@@ -174,6 +174,18 @@ delete env.DATABASE_URL;
 // "No backend" assertions must not reach the operator's live decision backend.
 delete env.TYPESAFE_API_KEY;
 delete env.TYPESAFE_BASE_URL;
+// G94: the retired per-surface auth selectors fail every config load, and the operator shell
+// may still export protocol switches. The suite child must not inherit them.
+for (const name of [
+    'SPUR_MCP_AUTH_ENV',
+    'SPUR_A2A_AUTH_ENV',
+    'SPUR_MCP_ENABLED',
+    'SPUR_A2A_ENABLED',
+    'SPUR_AUTH_TOKEN_ENV',
+    'SPUR_AUTH_LOCAL_API',
+]) {
+    delete env[name];
+}
 
 // 1199 R4: a timeout-shaped failure on a contended host reads as a regression unless the run
 // names the host load. Advisory only — one stderr line, printed before bun is spawned; it never

@@ -1,5 +1,6 @@
 import { getEnvVars } from '@gobing-ai/spur-config';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
+import { loopbackFetch } from './loopback-client';
 
 /**
  * Hub client profile + read-only doctor probe (task 1656 R6).
@@ -187,7 +188,7 @@ export async function probeHubProfile(
         typeof profileTextOrObject === 'string' ? parseHubProfile(profileTextOrObject) : profileTextOrObject;
     const env = deps.env ?? getEnvVars();
     const timeoutMs = deps.timeoutMs ?? DEFAULT_TIMEOUT_MS;
-    const fetchImpl = boundedFetch(deps.fetchImpl ?? fetch, timeoutMs);
+    const fetchImpl = boundedFetch(loopbackFetch(deps.fetchImpl ?? fetch, { env }), timeoutMs);
     const requests: Array<{ method: string; target: string }> = [];
     const hubUrl = new URL(profile.hubMcpUrl);
     const healthUrl = `${hubUrl.origin}/api/health`;

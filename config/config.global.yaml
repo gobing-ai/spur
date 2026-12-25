@@ -206,20 +206,20 @@ decisions:
             task-defect: [failed]
 
 # Machine-wide agent protocol surfaces (B9 MCP, G9 A2A, K4/K41 Gateway).
-# - `server.mcp` configures BOTH MCP endpoints with one switch and one token (K44): each project's `/<prefix>/mcp`
+# - `server.mcp` configures BOTH MCP endpoints with one switch (K44): each project's `/<prefix>/mcp`
 #   and the gateway-root `/mcp` (multi-project hub with a `project` selector), which forwards `tools/call` to the
-#   project's loopback `/mcp` with the same token.
-# - `authEnv` names the environment variable holding the bearer token — never the token value.
+#   project's loopback `/mcp` with the same operator token.
+# - `server.auth.tokenEnv` names the environment variable holding the shared operator bearer token — never the token value.
+#   It authenticates MCP, A2A, /api/* and the gateway root. G94 retired the per-surface `authEnv` and
+#   `allowUnauthenticated` keys and `server.allowUnauthenticatedApi`: declaring them fails config loading
+#   with a migration message naming `server.auth.tokenEnv` / `server.auth.localApi`.
 # - Writing this file on a fresh machine also creates SPUR_MCP_TOKEN in `~/.config/spur/.env` when none exists.
-# - The gateway never forwards to a project whose effective config sets `allowUnauthenticated: true` (ADR-162).
 # - Both settings are read at server/gateway startup (restart running processes after editing); process env vars (`SPUR_MCP_ENABLED`, etc.) override.
 server:
+    auth:
+        tokenEnv: SPUR_MCP_TOKEN
     mcp:
         enabled: true
-        authEnv: SPUR_MCP_TOKEN
-        allowUnauthenticated: false
     # Enable the peer-facing A2A endpoint only on installs that receive fleet work.
     a2a:
         enabled: false
-        authEnv: SPUR_A2A_TOKEN
-        allowUnauthenticated: false

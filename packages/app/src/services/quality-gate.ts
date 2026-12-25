@@ -1201,10 +1201,25 @@ export function runShellCommand(
         // ponytail: spawnSync's timeout reaches only the direct `sh` — a grandchild survives on
         // this CLI path (a pipeline `command.gate` has group ownership via ts-runtime). Upgrade to
         // runBoundedChild (bounded-child-run.ts) once the gate chain can go async. 1319 R1.
+        // Hermetic gate env: the operator shell may still export the retired G94 auth selectors
+        // (and protocol switches); gate commands must see this tree, not stale host config.
+        const env: Record<string, string | undefined> = { ...getEnvVars() };
+        for (const name of [
+            'SPUR_MCP_AUTH_ENV',
+            'SPUR_A2A_AUTH_ENV',
+            'SPUR_MCP_ENABLED',
+            'SPUR_A2A_ENABLED',
+            'SPUR_AUTH_TOKEN_ENV',
+            'SPUR_AUTH_LOCAL_API',
+        ]) {
+            delete env[name];
+        }
+        env.SPUR_SKIP_GLOBAL_CONFIG = 'true';
+        Object.assign(env, extraEnv);
         const result = spawnSync('sh', ['-c', cmd], {
             cwd,
             stdio: ['ignore', fd, fd],
-            env: extraEnv === undefined ? undefined : { ...getEnvVars(), ...extraEnv },
+            env,
             ...(timeoutMs !== undefined ? { timeout: timeoutMs, killSignal: 'SIGKILL' as const } : {}),
         });
         // A SIGKILL death is only a timeout when a deadline was actually armed; an OOM-kill

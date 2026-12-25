@@ -9,12 +9,17 @@ import {
     isGatewayAnswering,
     isLocalHost,
     isPortLive,
+    loopbackFetch,
     type OrchestratorBinding,
     ProjectRegistry,
     type ProjectStartResult,
+    readImportedProjection,
+    resolveImportedAgainstLocal,
     startGatewayViaSupervisor,
     startRegisteredProject,
     stopRegisteredProject,
+    validatePeerHost,
+    validatePeerScopes,
 } from '@gobing-ai/spur-app';
 import { buildConfigFromEnv, getEnvVars } from '@gobing-ai/spur-config';
 import {
@@ -30,6 +35,7 @@ import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { bootFree } from '../boot-free-route';
 import type { CliContext } from '../context';
 import { toEnvelopeJson, writeJsonError } from '../output';
+import { fetchInviteOverSsh } from '../services/peer-ssh';
 import { collectCliNounStatus, renderNounStatusHuman } from '../status-runner';
 import { resolveDaemonDeps } from './self/shared';
 import { SHARED_OPTIONS } from './shared-options';
@@ -385,7 +391,7 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
                 const gatewayPort = server.gateway.port;
                 const gatewayLive = await isGatewayAnswering(gatewayPort);
 
-                const projects = await Promise.all(
+                const localProjects = await Promise.all(
                     rawProjects.map(async (p) => {
                         const prefix = resolveProjectPrefix(p);
                         const host = p.host ?? 'localhost';
@@ -399,6 +405,26 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
                         };
                     }),
                 );
+                // G93 1709 R3: imported peer projects merge at read time as `<peer name>-<prefix>`
+                // with their origin; a hand-written local entry wins a conflict.
+                const importedProjects = resolveImportedAgainstLocal(
+                    readImportedProjection(getEnvVars()).projects,
+                    rawProjects,
+                ).map((row) => ({
+                    name: row.alias,
+                    path: null as string | null,
+                    host: 'localhost',
+                    port: 0,
+                    running: row.available,
+                    prefix: row.prefix,
+                    url: `http://${server.host}:${gatewayPort}${row.prefix}/board`,
+                    imported: true,
+                    origin: row.peerName,
+                    available: row.available,
+                    ...(row.unavailableReason === undefined ? {} : { unavailableReason: row.unavailableReason }),
+                    ...(row.description === undefined ? {} : { description: row.description }),
+                }));
+                const projects = [...localProjects, ...importedProjects];
 
                 // --fleet (0835/0836/0858): resolve each project's agent.fleet section
                 // and orchestrator binding under the existing verb (no new noun —
@@ -419,7 +445,7 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
                 };
                 const fleets = options.fleet
                     ? await Promise.all(
-                          projects.map(async (p) => {
+                          localProjects.map(async (p) => {
                               // Built inside each try: the project's config load is the first
                               // step, so a sibling project with an invalid (or retired-source)
                               // config reports `fleet: unavailable` naming the loader's message
@@ -475,22 +501,25 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
                             {
                                 gateway: { host: server.host, port: gatewayPort, running: gatewayLive },
                                 projects: fleets
-                                    ? projects.map((p, i) => {
-                                          const f = fleets[i];
-                                          return {
-                                              ...p,
-                                              fleet: f?.fleet ?? null,
-                                              ...(f?.error !== undefined ? { fleetError: f.error } : {}),
-                                              orchestrator: f?.orchestrator ?? null,
-                                              ...(f?.orchestratorError !== undefined
-                                                  ? { orchestratorError: f.orchestratorError }
-                                                  : {}),
-                                              strategy: f?.strategy ?? null,
-                                              ...(f?.strategyError !== undefined
-                                                  ? { strategyError: f.strategyError }
-                                                  : {}),
-                                          };
-                                      })
+                                    ? [
+                                          ...localProjects.map((p, i) => {
+                                              const f = fleets[i];
+                                              return {
+                                                  ...p,
+                                                  fleet: f?.fleet ?? null,
+                                                  ...(f?.error !== undefined ? { fleetError: f.error } : {}),
+                                                  orchestrator: f?.orchestrator ?? null,
+                                                  ...(f?.orchestratorError !== undefined
+                                                      ? { orchestratorError: f.orchestratorError }
+                                                      : {}),
+                                                  strategy: f?.strategy ?? null,
+                                                  ...(f?.strategyError !== undefined
+                                                      ? { strategyError: f.strategyError }
+                                                      : {}),
+                                              };
+                                          }),
+                                          ...importedProjects.map((p) => ({ ...p, fleet: null })),
+                                      ]
                                     : projects,
                             },
                             { enveloped: options.jsonEnvelope },
@@ -510,7 +539,7 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
                         `Gateway: http://${server.host}:${gatewayPort} ${gatewayLive ? '[RUNNING]' : '[UNAVAILABLE]'}`,
                     );
                     context.output.write('Registered Projects:\n');
-                    for (const [i, p] of projects.entries()) {
+                    for (const [i, p] of localProjects.entries()) {
                         const hostLabel = !isLocalHost(p.host) ? ` (${p.host})` : '';
                         const status = p.running ? `[RUNNING: ${p.port}]` : '[STOPPED]';
                         context.output.write(`- ${p.name}${hostLabel} ${status} (${p.path})`);
@@ -585,6 +614,13 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
                         } else {
                             context.output.write('    strategy: rest (default)');
                         }
+                    }
+                    for (const p of importedProjects) {
+                        context.output.write(
+                            `- ${p.name} (imported from ${p.origin}) ${p.available ? '[AVAILABLE]' : '[UNAVAILABLE]'}`,
+                        );
+                        context.output.write(`    prefix: ${p.prefix}`);
+                        context.output.write(`    url: ${p.url}`);
                     }
                 }
             } catch (err) {
@@ -883,6 +919,282 @@ export function registerProjectsCommand(program: Command, context: CliContext): 
         });
 
     // Feature A861: read-only registry/project status (never list(), which heals entries).
+    projectsCmd
+        .command('pair')
+        .summary('pair this machine with a peer by invite code over pinned TLS')
+        .option('--invite', 'Create a single-use invite code valid for 10 minutes')
+        .option('--host <host>', 'Peer host to pair with')
+        .option('--port <n>', 'Peer listener port (default: gateway port, 3000)', (value) => Number(value))
+        .option('--code <code>', 'Single-use invite code from the peer')
+        .option(
+            '--scope <scope>',
+            'Scope granted to the peer and requested from it (repeatable; default a2a:send, mcp:read)',
+            (value: string, previous: string[] = []) => [...previous, value],
+            [] as string[],
+        )
+        .option('--name <name>', 'Display name for the peer')
+        .option(...SHARED_OPTIONS.dryRunPeerPair)
+        .option(...SHARED_OPTIONS.json)
+        .allowExcessArguments(false)
+        .action(async (options) => {
+            try {
+                const inviteMode = options.invite === true;
+                const hostOption = typeof options.host === 'string' ? options.host.trim() : '';
+                if (inviteMode && options.host !== undefined) {
+                    throw new Error('--invite cannot be combined with --host: choose one pairing mode');
+                }
+                if (!inviteMode && hostOption === '') {
+                    throw new Error(
+                        'specify --invite to create a code on this machine, or --host <h> [--code <c>] to pair with a peer',
+                    );
+                }
+                if (
+                    inviteMode &&
+                    (options.code !== undefined ||
+                        options.port !== undefined ||
+                        options.name !== undefined ||
+                        options.dryRun === true)
+                ) {
+                    throw new Error('--invite accepts only --scope and --json');
+                }
+                if (!inviteMode) validatePeerHost(hostOption);
+                if (options.code !== undefined && (typeof options.code !== 'string' || options.code.trim() === '')) {
+                    throw new Error('--code must not be empty; omit --code to fetch an invite over SSH');
+                }
+                const env = getEnvVars();
+                const gateway = buildConfigFromEnv(env).server.gateway;
+                const scopes = Array.isArray(options.scope) && options.scope.length > 0 ? options.scope : undefined;
+                validatePeerScopes(scopes);
+                const peerPort = options.port === undefined ? gateway.port : options.port;
+                if (
+                    !inviteMode &&
+                    (typeof peerPort !== 'number' || !Number.isInteger(peerPort) || peerPort < 1 || peerPort > 65535)
+                ) {
+                    throw new Error(`Invalid --port "${String(options.port)}": expected an integer 1-65535`);
+                }
+                if (!(await isGatewayAnswering(gateway.port))) {
+                    throw new Error(
+                        `Local gateway is not running on localhost:${gateway.port}; start it with \`spur self serve --gateway\``,
+                    );
+                }
+                let requested: { path: string; body: Record<string, unknown> };
+                if (inviteMode) {
+                    requested = { path: '/api/peers/invite', body: scopes === undefined ? {} : { scopes } };
+                } else {
+                    let code = typeof options.code === 'string' ? options.code.trim() : '';
+                    if (code === '') {
+                        const outcome = await fetchInviteOverSsh({
+                            host: hostOption,
+                            ...(scopes === undefined ? {} : { scopes }),
+                        });
+                        if (!outcome.ok) throw new Error(outcome.message);
+                        code = outcome.code;
+                    }
+                    requested = {
+                        path: '/api/peers',
+                        body: {
+                            host: hostOption,
+                            port: peerPort,
+                            code,
+                            ...(scopes === undefined ? {} : { scopes }),
+                            ...(typeof options.name === 'string' && options.name.trim() !== ''
+                                ? { name: options.name.trim() }
+                                : {}),
+                            ...(options.dryRun === true ? { dryRun: true } : {}),
+                        },
+                    };
+                }
+                const response = await loopbackFetch(fetch, { env })(
+                    `http://localhost:${gateway.port}${requested.path}`,
+                    {
+                        method: 'POST',
+                        headers: { 'content-type': 'application/json' },
+                        body: JSON.stringify(requested.body),
+                    },
+                );
+                const payload = (await response.json().catch(() => null)) as
+                    | (Record<string, unknown> & { error?: { code?: string; message?: string } })
+                    | null;
+                if (!response.ok || payload === null) {
+                    const message = payload?.error?.message ?? `pairing request failed (HTTP ${response.status})`;
+                    throw new Error(message);
+                }
+                if (inviteMode) {
+                    const invite = payload.invite as { code: string; scopes: string[]; expiresAt: string };
+                    if (options.json) {
+                        context.output.write(toEnvelopeJson({ ok: true, invite }, { enveloped: false }));
+                    } else {
+                        context.output.write(`Invite code: ${invite.code}`);
+                        context.output.write(`Scopes: ${invite.scopes.join(', ')}`);
+                        context.output.write(`Expires: ${invite.expiresAt} (single use, five attempts)`);
+                        context.output.write(
+                            'On the other machine run: spur projects pair --host <this-machine> --code <code>',
+                        );
+                    }
+                    return;
+                }
+                const result = payload as {
+                    ok: true;
+                    dryRun: boolean;
+                    consumed: boolean;
+                    stored: boolean;
+                    reverseReachable?: boolean;
+                    peer: {
+                        id: string;
+                        name: string;
+                        host: string;
+                        port: number;
+                        scopes: string[];
+                        status: string;
+                        inventory: {
+                            projects: Array<{ name: string; prefix: string; state: string }>;
+                            members: Array<{ id: string; agent: string; capabilities: string[]; state: string }>;
+                        };
+                    };
+                };
+                if (options.json) {
+                    context.output.write(toEnvelopeJson(result, { enveloped: false }));
+                    return;
+                }
+                const peer = result.peer;
+                if (result.dryRun) {
+                    context.output.write('Dry run — nothing consumed or stored.');
+                    context.output.write(`Peer: ${peer.name} (${peer.id}) at ${peer.host}:${peer.port}`);
+                    context.output.write(`Scopes: ${peer.scopes.join(', ')}`);
+                    context.output.write(`Projects: ${peer.inventory.projects.length}`);
+                    for (const project of peer.inventory.projects) {
+                        context.output.write(`- ${project.name} ${project.prefix} (${project.state})`);
+                    }
+                    context.output.write(`Members: ${peer.inventory.members.length}`);
+                    for (const member of peer.inventory.members) {
+                        context.output.write(`- ${member.id} ${member.agent} (${member.state})`);
+                    }
+                    context.output.write('Consumed: no; stored: no.');
+                    return;
+                }
+                context.output.write(
+                    `Paired with ${peer.name} (${peer.id}) at ${peer.host}:${peer.port} — ${peer.status}`,
+                );
+                context.output.write(`Scopes: ${peer.scopes.join(', ')}`);
+                if (peer.status === 'one-way') {
+                    context.output.write(
+                        `One-way: ${peer.name} cannot connect back to this machine; allow this machine's peer port or pair again once it is reachable`,
+                    );
+                } else {
+                    context.output.write('Both machines can connect to each other.');
+                }
+            } catch (err) {
+                const message = err instanceof Error ? err.message : String(err);
+                if (options.json) {
+                    context.output.write(
+                        toEnvelopeJson(
+                            { ok: false, error: message },
+                            {
+                                enveloped: false,
+                                error: { code: 'INTERNAL_ERROR', message },
+                            },
+                        ),
+                    );
+                } else {
+                    context.output.error(`Error: ${message}`);
+                }
+                context.setExitCode(1);
+            }
+        });
+
+    projectsCmd
+        .command('unpair')
+        .summary('end a pairing: revoke local credentials, remove the peer record and notify the peer')
+        .description(
+            'Revoke all local peer credentials first, remove the peer record, then tell the peer when reachable; when it cannot be reached, print the command to run there.',
+        )
+        .option('--host <host>', 'Paired peer name or address to unpair')
+        .option(...SHARED_OPTIONS.json)
+        .allowExcessArguments(false)
+        .action(async (options) => {
+            try {
+                const host = typeof options.host === 'string' ? options.host.trim() : '';
+                if (host === '') {
+                    throw new Error('--host <h> is required: the paired peer name or address to unpair');
+                }
+                validatePeerHost(host);
+                const env = getEnvVars();
+                const gateway = buildConfigFromEnv(env).server.gateway;
+                if (!(await isGatewayAnswering(gateway.port))) {
+                    throw new Error(
+                        `Local gateway is not running on localhost:${gateway.port}; start it with \`spur self serve --gateway\``,
+                    );
+                }
+                const response = await loopbackFetch(fetch, { env })(
+                    `http://localhost:${gateway.port}/api/peers/unpair`,
+                    {
+                        method: 'POST',
+                        headers: { 'content-type': 'application/json' },
+                        body: JSON.stringify({ host }),
+                    },
+                );
+                const payload = (await response.json().catch(() => null)) as
+                    | {
+                          ok: true;
+                          status: 'unpaired' | 'not-paired';
+                          host: string;
+                          localRevoked: boolean;
+                          removed: boolean;
+                          remoteNotified: boolean;
+                          peer?: { id: string; name: string; host: string; port: number };
+                          remoteCleanupCommand?: string;
+                          remoteError?: string;
+                          error?: { code?: string; message?: string };
+                      }
+                    | { ok?: false; error?: { code?: string; message?: string } }
+                    | null;
+                if (!response.ok || payload === null || payload.ok !== true) {
+                    const message =
+                        (payload as { error?: { message?: string } } | null)?.error?.message ??
+                        `unpair request failed (HTTP ${response.status})`;
+                    throw new Error(message);
+                }
+                const result = payload;
+                if (options.json) {
+                    context.output.write(toEnvelopeJson(result, { enveloped: false }));
+                    return;
+                }
+                if (result.status === 'not-paired') {
+                    context.output.write(`No paired peer matches ${result.host}; nothing to unpair.`);
+                    return;
+                }
+                const peer = result.peer;
+                context.output.write(
+                    peer === undefined
+                        ? `Unpaired from ${result.host}. Local credentials revoked and peer record removed.`
+                        : `Unpaired from ${peer.name} (${peer.id}) at ${peer.host}:${peer.port}. Local credentials revoked and peer record removed.`,
+                );
+                if (result.remoteNotified) {
+                    context.output.write('The peer removed its side of the pairing.');
+                } else {
+                    if (result.remoteError !== undefined) {
+                        context.output.write(`Could not notify the peer: ${result.remoteError}`);
+                    }
+                    if (result.remoteCleanupCommand !== undefined) {
+                        context.output.write(`On the peer machine run: ${result.remoteCleanupCommand}`);
+                    }
+                }
+            } catch (err) {
+                const message = err instanceof Error ? err.message : String(err);
+                if (options.json) {
+                    context.output.write(
+                        toEnvelopeJson(
+                            { ok: false, error: message },
+                            { enveloped: false, error: { code: 'INTERNAL_ERROR', message } },
+                        ),
+                    );
+                } else {
+                    context.output.error(`Error: ${message}`);
+                }
+                context.setExitCode(1);
+            }
+        });
+
     bootFree(projectsCmd.command('status'), 'status')
         .summary('Read-only project registry and selected-project status')
         .description('Read-only project registry and selected-project status (never heals or rewrites entries).')

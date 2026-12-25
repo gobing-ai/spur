@@ -38,6 +38,8 @@ const AGENT_TYPE = 'claude';
 const EXECUTOR = 'stub-lane';
 const REVIEW_EXECUTOR = 'stub-review';
 const MCP_TOKEN = 'integrations-e2e-mcp-token';
+// Outbound fleet member credential (preserved by G94 R5); inbound protocol calls use the unified
+// operator credential (MCP_TOKEN) configured through server.auth.tokenEnv.
 const A2A_TOKEN = 'integrations-e2e-a2a-token';
 const MCP_AUTH_ENV = 'SPUR_MCP_TOKEN';
 const A2A_AUTH_ENV = 'SPUR_A2A_TOKEN';
@@ -242,13 +244,14 @@ function startServe(
             // Supervised CLI children must load this throwaway project's executor attestations.
             SPUR_SKIP_PROJECT_CONFIG: 'false',
             SPUR_MCP_ENABLED: '1',
-            SPUR_MCP_AUTH_ENV: MCP_AUTH_ENV,
+            // G94 unified server auth; the local browser proof runs under explicit local warn.
+            SPUR_AUTH_TOKEN_ENV: MCP_AUTH_ENV,
+            SPUR_AUTH_LOCAL_API: 'warn',
             // A configured namespace plus the scaffolded workflows: the status read's namespace
             // provenance and its refused exposures are only observable when both exist (1438 R1).
             SPUR_MCP_NAMESPACE: MCP_NAMESPACE,
             [MCP_AUTH_ENV]: mcpToken,
             SPUR_A2A_ENABLED: '1',
-            SPUR_A2A_AUTH_ENV: A2A_AUTH_ENV,
             [A2A_AUTH_ENV]: A2A_TOKEN,
         },
     });
@@ -504,7 +507,7 @@ export async function runIntegrationsE2e(
         const send = async (messageId: string) =>
             fetch(`${root}/a2a/members/${member}/message:send`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${A2A_TOKEN}` },
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${MCP_TOKEN}` },
                 body: JSON.stringify({
                     message: { messageId, role: 'ROLE_USER', parts: [{ text: 'run the sleeping turn' }] },
                 }),
@@ -515,7 +518,7 @@ export async function runIntegrationsE2e(
         const sendCancel = () =>
             fetch(`${root}/a2a/members/${member}/tasks/${taskId}:cancel`, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${A2A_TOKEN}` },
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${MCP_TOKEN}` },
                 body: '{}',
             });
         // A still-queued task is now cancelable too (1515 R2: settled not-started, runStopped=false),
@@ -524,7 +527,7 @@ export async function runIntegrationsE2e(
         // so the accepted cancel stays the final barrier: retry FAILED_PRECONDITION within budget.
         await pollUntil(async () => {
             const res = await fetch(`${root}/a2a/members/${member}/tasks/${taskId}`, {
-                headers: { Authorization: `Bearer ${A2A_TOKEN}` },
+                headers: { Authorization: `Bearer ${MCP_TOKEN}` },
             });
             if (!res.ok) return undefined;
             const task = (await res.json()) as { status?: { state?: string } };
@@ -578,7 +581,7 @@ export async function runIntegrationsE2e(
         // claimed it and a live run row exists, which is exactly "the loop went on to the next task".
         const claimedAgain = await pollUntil(async () => {
             const res = await fetch(`${root}/a2a/members/${member}/tasks/${secondId}`, {
-                headers: { Authorization: `Bearer ${A2A_TOKEN}` },
+                headers: { Authorization: `Bearer ${MCP_TOKEN}` },
             });
             if (!res.ok) return undefined;
             const task = (await res.json()) as { status?: { state?: string } };
@@ -599,7 +602,12 @@ export async function runIntegrationsE2e(
 
         // ── R2 / R7 — the status contract leaks no token ─────────────────────────────────
         const statusRes = await fetch(`${root}/api/integrations/status`, {
-            headers: { 'x-forwarded-host': '127.0.0.1', 'x-forwarded-prefix': '/integrations-e2e' },
+            headers: {
+                'x-forwarded-host': '127.0.0.1',
+                'x-forwarded-prefix': '/integrations-e2e',
+                // Forwarding headers classify the call as external, so it needs the unified credential.
+                Authorization: `Bearer ${MCP_TOKEN}`,
+            },
         });
         const statusText = await statusRes.text().catch(() => '');
         const status = JSON.parse(statusText === '' ? '{}' : statusText) as {

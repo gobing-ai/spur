@@ -9,6 +9,7 @@ import {
 import {
     applyCliMigrations,
     CoordinationRunDao,
+    DECISION_LOG_RETENTION_ROWS,
     DecisionLogDao,
     RunSessionDao,
     SystemEventDao,
@@ -1944,10 +1945,21 @@ describe('observability coverage facts (task 1681 R5/R9)', () => {
         await applyCliMigrations(db);
         try {
             const line = JSON.stringify({ ts: T0, kind: 'mcp.bridge.failed', reason: 'endpoint-unreachable' });
-            const mount = (readFile: () => Promise<string>) => {
+            const warnings: Array<{ message: string; detail?: Record<string, unknown> }> = [];
+            const logger = {
+                debug: () => {},
+                info: () => {},
+                warn: (message: string, detail?: Record<string, unknown>) => warnings.push({ message, detail }),
+                error: () => {},
+            };
+            const mount = (readFile: () => Promise<string>, withLogger = false) => {
                 const app = new Hono();
                 const fs = { exists: async (path: string) => path.endsWith('.jsonl'), readFile };
-                observabilityModule.mount(app, { getDb: async () => db, fs } as unknown as ServerContext);
+                observabilityModule.mount(app, {
+                    getDb: async () => db,
+                    fs,
+                    ...(withLogger ? { logger } : {}),
+                } as unknown as ServerContext);
                 return app;
             };
             const url = `/api/observability/mcp?since=${T0}&until=${T5}`;
@@ -1956,8 +1968,18 @@ describe('observability coverage facts (task 1681 R5/R9)', () => {
                 { source: 'bridge', tool: null, reason: 'endpoint-unreachable', total: 1, lastAt: T0 },
             ]);
             expect(body.totals.total).toBe(0);
-            const unreadable = await mount(async () => Promise.reject(new Error('EACCES'))).request(url);
+            const unreadable = await mount(async () => Promise.reject(new Error('EACCES')), true).request(url);
             expect(unreadable.status).toBe(200);
+            expect(warnings[0]?.message).toContain('gateway event log unreadable');
+            expect(warnings[0]?.detail?.error).toBe('EACCES');
+            const nonError = await mount(
+                (async () => {
+                    throw 'gateway log offline';
+                }) as () => Promise<string>,
+                true,
+            ).request(url);
+            expect(nonError.status).toBe(200);
+            expect(warnings[1]?.detail?.error).toBe('gateway log offline');
         } finally {
             db.close();
         }
@@ -1995,6 +2017,90 @@ describe('observability coverage facts (task 1681 R5/R9)', () => {
             expect(observabilityRetentionSchema.parse(await res.json())).toEqual({
                 trimmed: [{ source: 'events', name: 'task', limit: 2, oldestAt: T0 }],
             });
+        } finally {
+            db.close();
+        }
+    });
+
+    test('retention names the decision log at its bound and turns a database failure into a 500', async () => {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        try {
+            await db.run(
+                `WITH RECURSIVE seq(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM seq WHERE i < ?1)
+                 INSERT INTO decision_logs (id, decision_id, caller, input_keys_json, outcome, started_at, ended_at, duration_ms, phases_json, schema_version)
+                 SELECT 'dcl_' || i, 'choice', 'cli', '[]', 'accepted', ?2, ?2, 1, '[]', 1 FROM seq`,
+                DECISION_LOG_RETENTION_ROWS - 1,
+                T0,
+            );
+            const app = new Hono();
+            observabilityModule.mount(app, { getDb: async () => db } as unknown as ServerContext);
+            const res = await app.request('/api/observability/retention');
+            expect(res.status).toBe(200);
+            expect(observabilityRetentionSchema.parse(await res.json())).toEqual({
+                trimmed: [
+                    {
+                        source: 'decisions',
+                        name: 'decisions',
+                        limit: DECISION_LOG_RETENTION_ROWS,
+                        oldestAt: T0,
+                    },
+                ],
+            });
+
+            const failing = new Hono();
+            observabilityModule.mount(failing, {
+                getDb: async () => {
+                    throw new Error('retention db unavailable');
+                },
+            } as unknown as ServerContext);
+            const failed = await failing.request('/api/observability/retention');
+            expect(failed.status).toBe(500);
+            expect(((await failed.json()) as { error: string }).error).toContain('retention db unavailable');
+        } finally {
+            db.close();
+        }
+    });
+
+    test('A2A summary validates the operations flag and appends the bounded operations list when asked', async () => {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        const runId = '11111111-1111-4111-8111-111111111111';
+        try {
+            await db.run(
+                `INSERT INTO runs (id, workflow_name, status, started_at, completed_at, metadata_json, created_at, updated_at)
+                 VALUES (?, 'task-pipeline', 'done', ?, ?, ?, 1, 1)`,
+                runId,
+                Date.parse(T0),
+                Date.parse(T5) - 1,
+                JSON.stringify({
+                    operation: { operationId: 'op-1', op: 'task.run', target: '0400', origin: 'cli', caller: 'cli' },
+                }),
+            );
+            const app = new Hono();
+            observabilityModule.mount(app, {
+                cwd: '/tmp/spur-observability-a2a-fixture',
+                getDb: async () => db,
+                workflowService: () => ({ inspectRunRecord: () => ({ status: 'missing' }) }),
+                taskService: () => ({
+                    show: async () => ({ status: 'testing', content: '', filePath: '/tmp/x.md' }),
+                }),
+                checkService: () => undefined,
+            } as unknown as ServerContext);
+            const bad = await app.request('/api/observability/a2a?operations=0');
+            expect(bad.status).toBe(400);
+            expect(await bad.json()).toEqual({ error: 'operations must be 1', code: 'invalid-operations' });
+
+            const res = await app.request(`/api/observability/a2a?operations=1&since=${T0}&until=${T5}`);
+            expect(res.status).toBe(200);
+            const body = (await res.json()) as {
+                window: { since: string; until: string };
+                operations?: { rows: Array<{ runId?: string | null; operationId: string | null }>; truncated: boolean };
+            };
+            expect(body.window.until).toBe(T5);
+            expect(body.operations?.truncated).toBe(false);
+            expect(body.operations?.rows.map((row) => row.runId)).toEqual([runId]);
+            expect(body.operations?.rows[0]?.operationId).toBe('op-1');
         } finally {
             db.close();
         }

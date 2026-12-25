@@ -26,6 +26,8 @@ export {
 
 import type { ResolvedFleetMember } from './fleet-service';
 import { InboxService } from './inbox-service';
+import { loopbackAuthorization } from './loopback-client';
+import type { ImportedMemberRow } from './peer-imports';
 import {
     REMOTE_WRITER_ARTIFACT,
     REMOTE_WRITER_EXTENSION,
@@ -42,6 +44,8 @@ export interface A2aMemberRef {
     project?: string;
     /** Target member's local id inside {@link project}. */
     member?: string;
+    /** G93 1710: the paired-peer inventory row when this member was imported, never declared. */
+    imported?: ImportedMemberRow;
     authEnv?: string;
     /** Credential command (argv, no shell) whose stdout is the bearer token (1546 R1/R3). */
     tokenCommand?: string[];
@@ -512,12 +516,21 @@ export class A2aHttpClient implements A2aClient {
         try {
             const send = async (token: string | undefined): Promise<Response> => {
                 reason = 'unreachable';
+                // G93 1710 R2: an imported member is reached through the LOCAL gateway with the
+                // machine-local loopback credential and never with a peer token; a declared member
+                // keeps its own credential only (loopback helper returns null for any non-loopback URL).
+                const authorization =
+                    token !== undefined
+                        ? `Bearer ${token}`
+                        : member.imported === undefined
+                          ? null
+                          : loopbackAuthorization(url, { env: this.env });
                 return await this.fetchImpl(url, {
                     method: init.method,
                     headers: {
                         accept: 'application/json',
                         ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
-                        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+                        ...(authorization === null ? {} : { authorization }),
                     },
                     ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
                     // 1555 R9: a silent response body is aborted by the same signal that bounds the call.
@@ -552,11 +565,15 @@ export class A2aHttpClient implements A2aClient {
                 const rawMessage = errorEnvelopeMessage(body);
                 const message = rawMessage === undefined ? undefined : errorText(rawMessage, token);
                 outcome = outcomeForStatus(response.status);
-                throw new Error(
+                const refused = new Error(
                     `A2A ${init.method} ${path} to "${member.instanceId}" answered ${response.status}${
                         message === undefined ? '' : `: ${message}`
                     }`,
-                );
+                ) as Error & { a2aStatus?: number };
+                // 1710 R4: an answered refusal is definite (nothing accepted the work), unlike a lost
+                // response, so the transport can tell the two apart.
+                refused.a2aStatus = response.status;
+                throw refused;
             }
             let raw: unknown;
             try {
@@ -902,7 +919,10 @@ export class A2aMemberTransport {
      * declared `a2a` value would be. Every failure propagates as the turn's `failed` receipt.
      */
     private async withCardRef(member: ResolvedFleetMember): Promise<ResolvedFleetMember> {
-        if (this.deps.cardRefs === undefined || member.project === undefined || member.a2a !== undefined) {
+        if (this.deps.cardRefs === undefined || member.a2a !== undefined) {
+            return member;
+        }
+        if (member.project === undefined && member.imported === undefined) {
             return member;
         }
         return { ...member, a2a: await this.deps.cardRefs(member) };
@@ -1575,23 +1595,33 @@ export class A2aMemberTransport {
     async doctor(member: ResolvedFleetMember): Promise<{
         cardReachable: boolean;
         protocolVersion?: string;
-        /** `bearer` | `token-command` | `none`, or `unready` when the credential did not resolve. */
-        auth: 'bearer' | 'token-command' | 'none' | 'unready';
+        /** `bearer` | `token-command` | `loopback` | `none`, or `unready` when the credential did not resolve. */
+        auth: 'bearer' | 'token-command' | 'loopback' | 'none' | 'unready';
         /** True when the member's credential resolved (or it declares none). */
         authReady: boolean;
         reason?: string;
     }> {
         const auth =
-            member.tokenCommand !== undefined ? 'token-command' : member.authEnv !== undefined ? 'bearer' : 'none';
-        try {
-            await this.client.token?.(await this.withCardRef(member));
-        } catch (error) {
-            return {
-                cardReachable: false,
-                auth: 'unready',
-                authReady: false,
-                reason: errorText(error, this.secretOf(member)),
-            };
+            member.imported !== undefined
+                ? 'loopback'
+                : member.tokenCommand !== undefined
+                  ? 'token-command'
+                  : member.authEnv !== undefined
+                    ? 'bearer'
+                    : 'none';
+        // G93 1710: an imported member's credential is the machine-local loopback token on the
+        // local gateway hop, minted by the helper on the request — there is no member variable to probe.
+        if (member.imported === undefined) {
+            try {
+                await this.client.token?.(await this.withCardRef(member));
+            } catch (error) {
+                return {
+                    cardReachable: false,
+                    auth: 'unready',
+                    authReady: false,
+                    reason: errorText(error, this.secretOf(member)),
+                };
+            }
         }
         try {
             const card = await this.client.card(await this.withCardRef(member));
@@ -1679,8 +1709,11 @@ export class A2aMemberTransport {
         messageId: string,
         options: { timeoutMs?: number; work?: A2aWorkShape; claimed?: boolean; parentRunId?: string } = {},
     ): Promise<A2aTurnOutcome> {
-        // A project-addressed member (1395) has no literal declaration: the resolver supplies its card.
-        if (member.a2a === undefined && !(member.project !== undefined && this.deps.cardRefs !== undefined)) {
+        // A project-addressed member (1395) or an imported peer member (1710) has no literal declaration: the resolver supplies its card.
+        if (
+            member.a2a === undefined &&
+            !((member.project !== undefined || member.imported !== undefined) && this.deps.cardRefs !== undefined)
+        ) {
             return {
                 state: 'TASK_STATE_FAILED',
                 messageId,
@@ -1735,6 +1768,9 @@ export class A2aMemberTransport {
         let remoteTaskId = existing?.remote_task_id ?? undefined;
         let remoteContextId = existing?.remote_context_id ?? undefined;
         const secret = member.authEnv === undefined ? undefined : this.env[member.authEnv];
+        // 1710 R4: once an imported member's send left through the local gateway, a lost response is
+        // ambiguous, never a definite refusal — it must not become a not-started retry.
+        let sendAttempted = false;
         // 1555 R9: ONE absolute deadline for the whole turn, computed before the first call — card
         // preflight, credential, send and every poll draw from it, so a silent endpoint on any hop
         // cannot extend the wait past the caller's budget.
@@ -1775,6 +1811,7 @@ export class A2aMemberTransport {
                 }
                 // The pin belongs to the sending roster. The peer's member URL already carries the resolved target.
                 const remoteOp = rowOfOp === null || row?.internal === true ? undefined : { ...rowOfOp, to: undefined };
+                sendAttempted = true;
                 const sent = await this.withinBudget(deadline, (budget) =>
                     this.client.send(target, message.body, message.requestKey ?? message.id, {
                         ...budget,
@@ -1945,6 +1982,14 @@ export class A2aMemberTransport {
                 // never turn this into a definite failure or a second send (R5/AC3).
                 if (claim !== null) await inbox.settle([claim], 'accepted');
                 return unknownTurn(messageId, { runId, remoteTaskId, reason });
+            }
+            if (
+                member.imported !== undefined &&
+                sendAttempted &&
+                typeof (error as { a2aStatus?: unknown } | null)?.a2aStatus !== 'number'
+            ) {
+                if (claim !== null) await inbox.settle([claim], 'accepted');
+                return unknownTurn(messageId, { reason });
             }
             if (claim !== null) await inbox.settle([claim], 'not-started', reason);
             return notStartedTurn(messageId, reason);

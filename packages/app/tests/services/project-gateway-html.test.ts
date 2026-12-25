@@ -313,12 +313,11 @@ describe('renderGatewayIndex — MCP client setup (task 1697)', () => {
         expect(html).not.toContain('server/discover');
     });
 
-    it('escapes the credential name and omits the header when callers need no token', () => {
+    it('escapes the credential name and always renders the Authorization header', () => {
         const hostile = render({ auth: { envName: '</code><script>x', tokenPresent: false } });
         expect(hostile).not.toContain('</code><script>x');
-        const open = render({ auth: { envName: '', tokenPresent: false, allowUnauthenticated: true } });
-        expect(open).not.toContain('Authorization: Bearer');
-        expect(open).not.toContain('&#34;Authorization&#34;');
+        const unset = render({ auth: { envName: '', tokenPresent: false } });
+        expect(unset).toContain('Authorization: Bearer');
     });
 
     it('offers no setup icon without an MCP snapshot', () => {

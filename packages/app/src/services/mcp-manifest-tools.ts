@@ -3,6 +3,10 @@ import { type FileSystem, parseYamlObject } from '@gobing-ai/ts-runtime';
 import { z } from 'zod';
 import { MCP_BUILTIN_TOOL_NAMES } from './mcp-builtin-tools';
 import type { McpExposureIssue } from './mcp-workflow-tools';
+import { normalizeProjectPath } from './project-process';
+
+/** Explicit authorization effect a manifest entry opts into for scoped callers (B94 1715 R1). */
+export type ManifestEffect = 'read' | 'write';
 
 /** Maximum byte/character length accepted for any string argument to a manifest tool (R3). */
 export const MANIFEST_MAX_STRING_ARG_LENGTH = 1024;
@@ -58,6 +62,7 @@ export const manifestToolEntrySchema = z
     .object({
         name: z.string().regex(MANIFEST_TOOL_NAME_PATTERN, 'must match ^[a-z][a-z0-9_]{0,47}$'),
         description: z.string().min(1),
+        effect: z.enum(['read', 'write']).optional(),
         annotations: manifestAnnotationsSchema,
         params: z.record(z.string().min(1), manifestParamSchema).optional(),
         command: z.array(z.string().min(1)).min(1),
@@ -93,6 +98,8 @@ export interface ManifestTool {
     file: string;
     /** Human-readable tool summary. */
     description: string;
+    /** Explicit scoped authorization effect; absent means legacy and never delegated. */
+    effect?: ManifestEffect;
     /** Required MCP behavior hints. */
     annotations: ManifestToolAnnotations;
     /** Declared parameter map (empty when omitted). */
@@ -171,6 +178,19 @@ function validateEntrySemantics(entry: z.infer<typeof manifestToolEntrySchema>):
             if (exactCount !== 1) {
                 return `param "${key}" args fragment must contain exactly one "{value}" element`;
             }
+        }
+    }
+
+    if (entry.effect === 'read') {
+        if (entry.annotations.readOnlyHint !== true) {
+            return 'effect "read" requires annotations.readOnlyHint true';
+        }
+        if (entry.annotations.destructiveHint !== false) {
+            return 'effect "read" requires annotations.destructiveHint false';
+        }
+    } else if (entry.effect === 'write') {
+        if (entry.annotations.readOnlyHint !== false) {
+            return 'effect "write" requires annotations.readOnlyHint false';
         }
     }
 
@@ -268,6 +288,7 @@ export async function resolveManifestTools(
             name: parsedEntry.data.name,
             file,
             description: parsedEntry.data.description,
+            ...(parsedEntry.data.effect !== undefined ? { effect: parsedEntry.data.effect } : {}),
             annotations: parsedEntry.data.annotations,
             params: parsedEntry.data.params ?? {},
             command: parsedEntry.data.command,
@@ -317,6 +338,60 @@ export async function resolveManifestTools(
     }
 
     return { tools, issues };
+}
+
+/** Principal facts the manifest authorization policy consumes (verified principal, never request fields). */
+export interface ManifestPrincipal {
+    scopes: readonly string[];
+    projects?: readonly string[];
+    legacyOperator?: boolean;
+    anonymous?: boolean;
+}
+
+/** Why a scoped manifest call is refused; stable classification for the dispatcher and gateway. */
+export type ManifestDenialReason = 'missing_effect' | 'insufficient_scope' | 'project_forbidden';
+
+/** One manifest authorization decision: allowed with its resolved effect, or denied with a stable reason. */
+export type ManifestAuthorizationDecision =
+    | { allowed: true; effect: ManifestEffect | undefined }
+    | { allowed: false; reason: ManifestDenialReason; requiredScope?: 'mcp:read' | 'mcp:write' };
+
+/** The exact caller scope a delegated manifest effect requires. */
+export function manifestEffectScope(effect: ManifestEffect): 'mcp:read' | 'mcp:write' {
+    return effect === 'read' ? 'mcp:read' : 'mcp:write';
+}
+
+/**
+ * Authorize one resolved manifest entry for the verified principal and canonical project target (B94 1715 R2).
+ * Operator and anonymous callers keep the existing policy; a scoped caller needs the effect's exact scope,
+ * a declared effect, and an applicable project restriction match.
+ */
+export function authorizeManifestTool(input: {
+    effect?: ManifestEffect;
+    principal: ManifestPrincipal | null | undefined;
+    targetProject?: string | null;
+}): ManifestAuthorizationDecision {
+    const { effect, principal, targetProject } = input;
+    if (principal == null || principal.legacyOperator === true || principal.anonymous === true) {
+        return { allowed: true, effect };
+    }
+    if (principal.projects !== undefined) {
+        if (targetProject === undefined || targetProject === null || targetProject.trim() === '') {
+            return { allowed: false, reason: 'project_forbidden' };
+        }
+        const target = normalizeProjectPath(targetProject);
+        if (!principal.projects.some((entry) => normalizeProjectPath(entry) === target)) {
+            return { allowed: false, reason: 'project_forbidden' };
+        }
+    }
+    if (effect === undefined) {
+        return { allowed: false, reason: 'missing_effect' };
+    }
+    const requiredScope = manifestEffectScope(effect);
+    if (!principal.scopes.includes(requiredScope)) {
+        return { allowed: false, reason: 'insufficient_scope', requiredScope };
+    }
+    return { allowed: true, effect };
 }
 
 /** Build the MCP `tools/list` descriptor for one validated manifest tool (R1/R5). */

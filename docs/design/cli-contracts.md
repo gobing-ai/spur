@@ -880,7 +880,7 @@ Thin stdio→HTTP bridge to the embedded MCP 2.0+ server (`POST /mcp` on `spur s
 ADR-152): reads NDJSON from stdin, proxies stateless calls and translates the legacy stdio tool
 lifecycle. Always sends `Mcp-Protocol-Version: 2026-07-28` and
 `Content-Type: application/json`; attaches `Authorization: Bearer` only when the environment
-variable `server.mcp.authEnv` names is set — unset/empty is a loud `CommandError`, never a silent
+variable `server.auth.tokenEnv` names is set — unset/empty is a loud `CommandError`, never a silent
 unauthenticated call. URL resolution: `--url` → the cwd project's canonical gateway prefix
 (`http://localhost:<gateway.port><prefix>/mcp` for every registered local entry, independent of
 gateway liveness) → direct `server.port` only when unregistered. `--gateway` uses the fixed gateway port

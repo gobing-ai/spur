@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Prove G94 auth retirement on the integrated release tree
-status: todo
+status: wip
 template: standard
 created_at: 2026-12-24T01:38:50.553Z
-updated_at: "2026-12-24T03:05:19.580Z"
+updated_at: "2026-12-24T20:03:24.445Z"
 ac_altitude: graduating
 ac_numbering: task-local
 feature_id: G94
@@ -92,14 +92,38 @@ Closed: 1714 verifies the already recorded G93 release prerequisite. It owns int
 
 ### Plan
 
-- [ ] 1. Verify recorded 1712 prerequisites, 1711 PASS and G93 publication/commit/tag/migration evidence; verify 1712 and 1713 shipped contract targets are present on the integrated tree. Record runtime/browser capability.
-- [ ] 2. Extend the existing isolated lane and fixture checks. Build assets, run actual project/gateway HTTP and browser scenarios, startup refusals and outbound fleet auth. Record state/warm counters, outputs and screenshots with synthetic credential redaction.
-- [ ] 3. Inspect exact generated schema/Board/help/template surfaces; run focused checks plus `bun run a2a-two-install-e2e`, `bun run test-cf` and `bun run build`. Save sanitized per-scenario receipt and failures.
-- [ ] 4. Complete task gate and normal task status closure with receipt. Run `spur feature check G94 --verify` through the feature lifecycle only once its tasks are eligible.
+- [x] 1. Verify recorded 1712 prerequisites, 1711 PASS and G93 publication/commit/tag/migration evidence; verify 1712 and 1713 shipped contract targets are present on the integrated tree. Record runtime/browser capability. *(1711 PASS verified; shipped G93 release tag remains PENDING/unmet per operator decision A1 — no tag contains G93; migration guidance and Bun/a2a/browser/tree identity recorded in the G94 receipt.)*
+- [x] 2. Extend the existing isolated lane and fixture checks. Build assets, run actual project/gateway HTTP and browser scenarios, startup refusals and outbound fleet auth. Record state/warm counters, outputs and screenshots with synthetic credential redaction.
+- [x] 3. Inspect exact generated schema/Board/help/template surfaces; run focused checks plus `bun run a2a-two-install-e2e`, `bun run test-cf` and `bun run build`. Save sanitized per-scenario receipt and failures.
+- [ ] 4. Complete task gate and normal task status closure with receipt. Run `spur feature check G94 --verify` through the feature lifecycle only once its tasks are eligible. *(pipeline gate/verify and feature verification follow this implement pass.)*
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+**Goal.** Prove G94 auth retirement on the integrated release tree with a repeatable isolated two-install lane, real server/gateway startup refusals, actual fleet authEnv compatibility, and a real browser over the direct/gateway Board and Settings views; close the gap where actual service startup swallowed retired-config rejections into env-only defaults.
+
+**Non-goals.** No release tag/merge/publish actions, no live operator config edits, no new public CLI noun/verb, no automatic config rewrite, and no feature verification before task closure.
+
+**ACs addressed.** AC2–AC7 functional scenarios; AC1 records the 1711 PASS and the shipped-G93-release prerequisite state as PENDING/unmet (operator decision A1; no tag contains G93, so the release gate is not marked satisfied).
+
+**Prerequisite state.** Task 1711 verified PASS (`.spur/run/1711-verdict.json`, task file status done). Task 1712 recorded the G93 release tag as PENDING (no release tag containing G93; latest tag `@gobing-ai/spur-app-v0.4.78` is a pre-G93 annotated tag at commit `a48b3192`; no published release provenance in docs/reports). Migration guidance verified in `docs/install.md`, `docs/help/environment_variables.md`, `config/config.example.yaml`, `.env.example`, and CLI references.
+
+**Change map**
+
+| Site | Change |
+| --- | --- |
+| `scripts/commands/a2a-two-install-e2e.ts:42` | Writes `docs/reports/g94-auth-retirement-e2e-receipt.json` (preserves the original G93 `docs/reports/a2a-two-install-e2e-receipt.json` untouched); strips operator `SPUR_*` overrides and uses isolated `HOME` per install; runs the G94 lane and embeds its scenarios, prerequisite, secret scan and screenshot artifact paths in the receipt while keeping G93 coverage. |
+| `scripts/commands/g94-auth-retirement-lane.ts:1` | New integrated G94 lane (R1–R7): omitted-default/explicit-require project+gateway 401/403/state/warm matrix with real browser direct+gateway Board sessions, explicit-warn local-only/deprecation/external matrix, 12 isolated retired-YAML startup refusals across both raw layers/combined/gateway, both retired env selectors empty/secret service startup plus warm-cache/no-file/injected-env fixture, real Spur fleet receiver accepting declared `authEnv` through normal A2A transport, generated schema/config/help/plugin audit plus real Settings General/Agents browser view, and sanitized secret scan. |
+| `scripts/commands/peer-auth-lane.ts:500` | Adapts the G93 lane to the G94 release tree: removes the retired `server.allowUnauthenticatedApi` from the external-listener fixture and makes R2 assert retired legacy config startup refusal instead of the retired warning window; exports browser/helper utilities with per-lane `evidenceDir` for the G94 browser evidence. |
+| `packages/config/src/index.ts:64` | Adds typed `RetiredServerAuthConfigError` and `isRetiredServerAuthConfigError`; retired env selectors throw the typed class. |
+| `packages/config/src/loader.ts:403` | Retired raw YAML keys throw the typed class while retaining aggregated file/path/replacement-only diagnostics. |
+| `apps/server/src/serve.ts:1014` | Treats retired server-auth config failures as fatal before the runtime/listener starts instead of env-only degradation; ordinary broken config keeps the 1449 R1 diagnostic fallback. |
+| `apps/cli/src/commands/self/serve.ts:98` | Gateway startup rethrows retired server-auth config errors before binding; ordinary config failures still degrade with a diagnostic. |
+| `apps/cli/src/index.ts:62` | The tolerant CLI project-config accessor rethrows the retired server-auth class so the gateway path never masks it as `null`. |
+| `apps/cli/tests/commands/self/serve.test.ts:203` | Regression test: gateway exits before launch on a retired server-auth config while ordinary broken config still launches. |
+| `docs/design/unified-auth-and-pairing.md:15` | Links the new G94 integrated proof receipt beside the G93 receipt. |
+| `docs/reports/g94-auth-retirement-e2e-receipt.json` | Durable sanitized receipt: R1–R7 scenario observations (R7 pending = release prerequisite unmet), built-surface audit, Settings/browser observations, token scan and `.spur/run/1714-auth/` screenshot paths. |
+| `docs/reports/a2a-two-install-e2e-receipt.json` | Preserved original G93 receipt, untouched and distinct from the G94 result. |
+| `apps/cli/config/config.example.yaml` | Generated bundle copy refreshed via `builder bundle-config` to match the source `config/config.example.yaml` (`localApi: require`); ignored artifact, present on the integrated build tree. |
 
 ### Testing
 
@@ -114,3 +138,6 @@ Closed: 1714 verifies the already recorded G93 release prerequisite. It owns int
 <!-- Links to design docs, ADRs, related tasks/features. -->
 
 ### History
+
+- 2026-12-24T20:03:24.445Z todo → wip (system)
+

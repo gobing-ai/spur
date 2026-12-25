@@ -20,12 +20,13 @@ describe('recordGatewayMcpFailure', () => {
 
     test('is counted by the project summary, redacted, and split into refused and failed', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'spur-gw-ledger-'));
-        const env = { SPUR_MCP_AUTH_ENV: 'T_TOKEN', T_TOKEN: 'hunter2-secret' };
+        const env = { SPUR_AUTH_TOKEN_ENV: 'T_TOKEN', T_TOKEN: 'hunter2-secret' };
         const errors: string[] = [];
         try {
             await (await createMigratedDbAdapter(dir, env)).close();
             await recordGatewayMcpFailure(failure(dir, 'upstream-start-failed'), env, (m) => errors.push(m));
             await recordGatewayMcpFailure(failure(dir, 'missing-token'), env, (m) => errors.push(m));
+            await recordGatewayMcpFailure(failure(dir, 'forbidden_scope'), env, (m) => errors.push(m));
             const db = await createMigratedDbAdapter(dir, env);
             const summary = await operationalMcpSummary(db, { until: '2999-01-01T00:00:00.000Z' });
             const rows = await db.queryAll<{ actor: string; payload_json: string }>(
@@ -33,10 +34,12 @@ describe('recordGatewayMcpFailure', () => {
             );
             await db.close();
             expect(errors).toEqual([]);
-            expect(summary.totals).toMatchObject({ failed: 1, refused: 1, total: 2 });
-            expect(rows.map((row) => row.actor)).toEqual(['codex', 'codex']);
+            expect(summary.totals).toMatchObject({ failed: 1, refused: 2, total: 3 });
+            expect(rows.map((row) => row.actor)).toEqual(['codex', 'codex', 'codex']);
             expect(rows[0]?.payload_json).toContain('upstream-start-failed');
             expect(rows[0]?.payload_json).not.toContain('hunter2-secret');
+            expect(rows[2]?.payload_json).toContain('"errorCode":"forbidden_scope"');
+            expect(rows[2]?.payload_json).toContain('"outcome":"refused"');
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }

@@ -19,7 +19,7 @@
 
 | Verb \ Noun | agent | builder | decision | feature | history | projects | rule | self | task | workflow |
 |---|---|---|---|---|---|---|---|---|---|---|
-| **Verb count** | **11** | **10** | **5** | **11** | **7** | **8** | **5** | **9** | **20** | **13** |
+| **Verb count** | **11** | **10** | **5** | **11** | **7** | **10** | **5** | **9** | **20** | **13** |
 | **add** |   |   |   |   |   | ✅ |   |   |   |   |
 | **caller-issue** | ✅ |   |   |   |   |   |   |   |   |   |
 | **caller-rotate** | ✅ |   |   |   |   |   |   |   |   |   |
@@ -54,6 +54,7 @@
 | **migrate** |   |   |   |   |   |   |   | ✅ |   |   |
 | **move** |   |   |   | ✅ |   |   |   |   |   |   |
 | **outcome** |   |   | ✅ |   |   |   |   |   |   |   |
+| **pair** |   |   |   |   |   | ✅ |   |   |   |   |
 | **path** |   |   |   |   |   |   |   |   | ✅ |   |
 | **pr-check** |   | ✅ |   |   |   |   |   |   |   |   |
 | **pr-open** |   | ✅ |   |   |   |   |   |   |   |   |
@@ -83,11 +84,12 @@
 | **timeline** |   |   |   |   | ✅ |   |   |   |   |   |
 | **trace** | ✅ |   |   |   |   |   | ✅ |   |   | ✅ |
 | **uninstall** |   |   |   |   |   |   |   | ✅ |   |   |
+| **unpair** |   |   |   |   |   | ✅ |   |   |   |   |
 | **update** |   |   |   | ✅ |   |   |   |   | ✅ |   |
 | **usage** | ✅ |   |   |   |   |   |   |   |   |   |
 | **validate** |   |   |   |   |   |   | ✅ |   |   | ✅ |
 | **verdict** |   |   |   |   |   |   |   |   | ✅ |   |
-| **Verb count** | **11** | **10** | **5** | **11** | **7** | **8** | **5** | **9** | **20** | **13** |
+| **Verb count** | **11** | **10** | **5** | **11** | **7** | **10** | **5** | **9** | **20** | **13** |
 
 ## Legacy nouns — removed (task 1388)
 
@@ -102,8 +104,8 @@ aliases of `spur self <verb>` and are **gone**: `init`, `maintain`, `migrate`, `
 | Total nouns | **15** |
 | Compound nouns (with verbs) | **10** |
 | Hidden legacy aliases | **5** |
-| Unique verbs | **67** |
-| Total noun×verb cells | **99** |
+| Unique verbs | **69** |
+| Total noun×verb cells | **101** |
 
 > **Hidden since A372 1594:** `workflow progress` (now `workflow trace <run-id> --view progress`) and
 > `history reset` (now `spur self maintain --reset-history --yes`) are still registered aliases but no

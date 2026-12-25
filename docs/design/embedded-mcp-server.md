@@ -32,9 +32,12 @@ services. Stdio-only clients connect through the `spur mcp` CLI bridge
 | Key | Env var | Default |
 | --- | --- | --- |
 | `server.mcp.enabled` | `SPUR_MCP_ENABLED` | `false` |
-| `server.mcp.authEnv` | `SPUR_MCP_AUTH_ENV` | — (NAME of the variable holding the bearer token; required when `enabled` is true unless `allowUnauthenticated` is true — enabling without either fails the config load; the value is read at request time, never stored) |
-| `server.mcp.allowUnauthenticated` | — | `false` (when `true`, permits local requests without a bearer token when `authEnv` is unset in the environment) |
+| `server.auth.tokenEnv` | `SPUR_AUTH_TOKEN_ENV` | — (NAME of the unified operator token variable; required when `server.mcp.enabled` is true — enabling without it fails the config load; the value is read at request time, never stored) |
 | `server.mcp.namespace` | `SPUR_MCP_NAMESPACE` | — (optional project namespace matching `/^[a-z][a-z0-9]{1,15}$/`; invalid value fails config load naming the variable and grammar) |
+
+G94 retired `server.mcp.authEnv`, `server.mcp.allowUnauthenticated` and `server.allowUnauthenticatedApi`:
+the loader rejects them (and the `SPUR_MCP_AUTH_ENV` / `SPUR_A2A_AUTH_ENV` selectors) before schema parse
+with a migration message naming `server.auth.tokenEnv` and `server.auth.localApi`.
 
 Mirrors `server.a2a` end to end (`packages/config/src/index.ts` schema + `superRefine`;
 `ServerBootConfig.mcp` in `apps/server/src/server-config.ts`). `server.mcp` governs both the
@@ -73,10 +76,9 @@ resolves the project namespace once when `McpDispatcher` constructs:
 - **Refusal header.** Error responses carry `X-Spur-Mcp-Error: <lowercased error code>`, so the
   gateway can record why a request was refused without parsing its body.
 - **Auth.** `Authorization: Bearer <token>` where `<token>` is the current value of the environment
-  variable `server.mcp.authEnv` names. When a token is set, missing/wrong → `401` with
-  `WWW-Authenticate: Bearer realm="spur-mcp"`, even with `allowUnauthenticated: true`.
-  An unset token fails closed (`500`, no challenge) unless `allowUnauthenticated: true` explicitly
-  permits requests without a token.
+  variable `server.auth.tokenEnv` names. Missing/wrong → `401` with
+  `WWW-Authenticate: Bearer realm="spur-mcp"`. An unset or empty token variable fails closed
+  (`500`, no challenge). G94 retired the surface-bound token and the unauthenticated escape hatch.
 - **Hop and caller headers (task 1446 R1).** `X-Spur-Mcp-Via` (`direct` | `gateway` | `stdio`;
   absent or invalid → `direct`) and `X-Spur-Actor` (client identity, sanitized to
   `^[A-Za-z0-9._:@-]{1,64}$`, otherwise dropped). The adapter parses both once per request into
@@ -176,7 +178,9 @@ same inventory and schema without starting a project.
 tools in `plugins/<namespace>/mcp-tools.yaml` (strict Zod schema in
 `packages/app/src/services/mcp-manifest-tools.ts`, mirrored by `apps/cli/schemas/mcp-tools.schema.json`).
 Each entry declares `name` (`^[a-z][a-z0-9_]{0,47}$`, exposed as `<namespace>_<name>`),
-`description`, all three `annotations` booleans, optional typed `params`, a fixed `command` argv
+`description`, optional `effect` (`read` | `write`, validated against the annotations: `read` needs
+`readOnlyHint: true` and `destructiveHint: false`, `write` needs `readOnlyHint: false`; omitted stays
+legacy), all three `annotations` booleans, optional typed `params`, a fixed `command` argv
 with no placeholders, per-param `args` fragments (`{value}` as one discrete element for
 string/number; no `{value}` for boolean flags), `output` (`text` | `json`, default `text`), and
 `timeoutMs` (`1000..120000`, default `30000`). `resolveProjectMcpTools` combines workflows and
@@ -184,15 +188,21 @@ manifests so built-ins and exposed workflows win collisions (`builtin-collision`
 schema or fragment errors emit `invalid-manifest` and refuse the offending entry or file without
 throwing. Execution runs via `NodeProcessExecutor` (no shell), validates arguments before spawn
 (including a 1024-char limit and a leading-`-` option-injection guard on non-enum strings), blanks
-the `server.mcp.authEnv` variable from `childProcessEnv()`, enforces a 1 MiB stdout cap, and
+the `server.auth.tokenEnv` variable from `childProcessEnv()`, enforces a 1 MiB stdout cap, and
 reports `origin: 'manifest'` in `mcp.tool.called` / `mcp.tool.failed` and the Board McpTab.
+Manifest failures use fixed sanitized protocol text and stable `errorCode` values; raw stderr,
+child stdout, executor diagnostics and caller argument values never reach the response or events.
+Manifest `access` telemetry comes from the resolved `effect`, not from annotations.
 
-### Scoped manifest delegation (B94, proposed)
+### Scoped manifest delegation (B94)
 
 B94 depends on the shared principal and project-limit contract from G93 task 1704. It does not
-require the G93 release or pairing implementation. The current blanket scoped denial remains in
-force until B94 ships. Add optional `effect: read | write` to the existing manifest version 1 entry in
-both the runtime schema and mirrored JSON schema. Missing effect is valid and never delegates a
+require the G93 release or pairing implementation. Task 1715 delivered direct project-call
+delegation, task 1716 landed the gateway's scoped manifest discovery and routing, and task 1717
+proves the integrated contract end to end with the receipt at
+[`docs/reports/b94-manifest-mcp-e2e-receipt.json`](../reports/b94-manifest-mcp-e2e-receipt.json).
+The existing manifest version 1 entry accepts optional `effect: read | write` in both the runtime
+schema and mirrored JSON schema. Missing effect is valid and never delegates a
 scoped call. `read` requires `readOnlyHint: true` and `destructiveHint: false`; `write` requires
 `readOnlyHint: false` (destructive and idempotent hints retain their respective meanings). Invalid or
 contradictory declarations produce the existing entry-level `invalid-manifest` exposure diagnostic;
@@ -214,6 +224,23 @@ attests to all allowed argument variants and executable targets under ADR-152; S
 sandbox a same-user subprocess. Implicitly trusting `readOnlyHint` would grant existing tools access
 without operator opt-in. Per-caller tool ACLs would expand registry state and issuance semantics and
 are outside B94.
+
+#### Opt-in migration
+
+Existing version 1 manifests remain valid without migration: every entry without `effect` stays
+operator-only for scoped callers and its MCP behavior hints grant no scoped access. To opt one
+entry in, review its fixed executable and every allowed argument variant, then add `effect: read`
+(with `readOnlyHint: true`, `destructiveHint: false`) or `effect: write` (with `readOnlyHint: false`)
+to `plugins/<namespace>/mcp-tools.yaml`. An invalid or contradictory declaration is withheld with an
+`invalid-manifest` diagnostic naming the entry and correction while valid siblings stay advertised.
+Issue the caller the exact matching existing scope (`mcp:read` or `mcp:write`) and an applicable
+project restriction when limited; `mcp:read` is also required to discover delegated tools at both
+MCP endpoints, while a write-only caller can invoke a known delegated write tool. Default refusal:
+an absent effect never delegates a scoped call and annotation hints never grant access, with no
+automatic migration including `sp_plugin_smoke`. Trusted-executable assumption: the manifest author
+attests to the executable target and all permitted argument variants under ADR-152; Spur enforces
+only the declared grant, fixed argv, project cwd and bounded execution, and does not prove or
+sandbox a same-user subprocess.
 
 Resolve the manifest once per project call and authorize the exact resolved object passed to the argv
 executor, so an edit between authorization and dispatch cannot substitute a different command. Keep
@@ -280,13 +307,14 @@ the measured attempt with `outcome: 'refused'` and `errorCode: 'forbidden_scope'
 response stays `403 FORBIDDEN`, and bearer denials remain the separate `auth.denied` event because a
 tool name may never have been identified.
 
-Manifest execution failures retain a generic error message and `tool_error` in the event ledger.
-Detailed subprocess diagnostics remain available in the MCP error response to the caller because
-stderr can contain argument values and can resemble dispatcher error messages.
+Manifest execution failures retain a fixed sanitized error response and `tool_error` in the event
+ledger; raw subprocess diagnostics never reach the caller or the ledger. Manifest audit rows omit
+request/result-derived `wbs`/`runId` correlation values (B94 1715 R4); built-in and workflow rows
+retain the existing correlation behavior.
 
 **Call telemetry (task 1446 R1/R2; extended with `'manifest'` in task 1447).** `mcp.tool.called` and `mcp.tool.failed` add `origin`
 (`built-in` | `workflow` | `manifest` | `unknown`), `access` (`read` | `write`, from the descriptor's
-`readOnlyHint`), `via` and `actor` — so `ProtocolUsage.byActor` attributes a caller instead of
+`readOnlyHint` for built-ins and the resolved `effect` for manifest entries), `via` and `actor` — so `ProtocolUsage.byActor` attributes a caller instead of
 reading `unknown` for every row. `outcome` is `ok` on a completed call and `error` or `refused` on a
 failed row (task 1666), so one completed attempt always yields exactly one row; the operational
 counts are aggregated over `system_events` by `GET /api/observability/mcp`; `mcp` rows are kept without a
@@ -303,14 +331,14 @@ registry method would double-count — the method, not the call, is the unit. Em
 `spur mcp [--cwd <path>] [--url <mcpUrl> | --gateway]` reads NDJSON from stdin and writes JSON-RPC
 replies to stdout. Stateless requests and replies pass through unchanged.
 Headers always include `Mcp-Protocol-Version: 2026-07-28` and `Content-Type: application/json`;
-`Authorization: Bearer` is attached only when the `server.mcp.authEnv` variable is set. A named
-token variable that is unset or empty raises `CommandError` unless `server.mcp.allowUnauthenticated`
-is true; the gateway bridge also refuses a missing token-variable name without that option.
+`Authorization: Bearer` is attached from the variable named by `server.auth.tokenEnv`; a named
+token variable that is unset or empty raises `CommandError`. The gateway bridge also refuses a
+missing token-variable name.
 URL resolution order: `--url` → the
 cwd project's canonical gateway prefix (`http://localhost:<gateway.port><prefix>/mcp` for every
 registered local entry, independent of gateway liveness) → direct `server.port` only when no local
 prefix can be derived (unregistered project). `--gateway` targets the gateway root at
-`server.gateway.port` and reads the bearer from the variable named by `server.mcp.authEnv`.
+`server.gateway.port` and reads the bearer from the variable named by `server.auth.tokenEnv`.
 Both commands use the same env-derived configuration.
 
 For legacy stdio clients, the bridge verifies access with `server/discover` before accepting

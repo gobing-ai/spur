@@ -68,6 +68,8 @@ async function runGuard(payload: unknown, env: Record<string, string> = {}, stdi
             CLAUDE_PROJECT_DIR: REPO_ROOT,
             SPUR_BIN: LOCAL_SPUR,
             PATH: `${join(process.execPath, '..')}:${getEnvVar('PATH') ?? ''}`,
+            NODE_ENV: 'test',
+            SPUR_SKIP_GLOBAL_CONFIG: 'true',
             ...env,
         },
     });

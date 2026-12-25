@@ -6,14 +6,34 @@ import { gzipSync } from 'node:zlib';
 import { removeEnvVar, type SpurConfig, setEnvVar } from '@gobing-ai/spur-config';
 import { type ProjectEntry, projectEntrySchema } from '@gobing-ai/spur-config/loader';
 import {
-    createGatewayHandler,
     createGatewayRuntime,
     type GatewayDeps,
     type GatewayEvent,
     isGatewayAnswering,
+    createGatewayHandler as rawCreateGatewayHandler,
 } from '../../src/services/project-gateway';
 import { GATEWAY_FAVICON_SVG } from '../../src/services/project-gateway-html';
 import { ProjectRegistry, setPortProbeForTests } from '../../src/services/project-registry';
+
+const TEST_GATEWAY_API_TOKEN = 'synthetic-gateway-api-token-1705';
+function createGatewayHandler(
+    deps: Parameters<typeof rawCreateGatewayHandler>[0],
+): (req: Request) => Promise<Response> {
+    const handler = rawCreateGatewayHandler({
+        tokenEnv: 'OP',
+        env: { OP: TEST_GATEWAY_API_TOKEN },
+        bindHost: 'localhost',
+        remoteAddress: () => '127.0.0.1',
+        ...deps,
+    });
+    return (req: Request) => {
+        const headers = new Headers(req.headers);
+        if (new URL(req.url).pathname.includes('/api/')) {
+            headers.set('authorization', `Bearer ${TEST_GATEWAY_API_TOKEN}`);
+        }
+        return handler(new Request(req, { headers }));
+    };
+}
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -73,7 +93,14 @@ function startUpstream(id: string): Upstream {
 }
 
 function deps(overrides: Partial<GatewayDeps> & Pick<GatewayDeps, 'listProjects' | 'ensureUpstream'>): GatewayDeps {
-    return { port: 3000, ...overrides };
+    return {
+        port: 3000,
+        tokenEnv: 'OP',
+        env: { OP: TEST_GATEWAY_API_TOKEN },
+        bindHost: 'localhost',
+        remoteAddress: () => '127.0.0.1',
+        ...overrides,
+    };
 }
 
 const shutdown: Array<() => void> = [];
@@ -510,7 +537,11 @@ describe('createGatewayRuntime.warmScheduledProjects (1615)', () => {
         );
 
         const warming = runtime.warmScheduledProjects();
-        const response = runtime.fetch(new Request('http://gw.test/alpha/api/health'));
+        const response = runtime.fetch(
+            new Request('http://gw.test/alpha/api/health', {
+                headers: { authorization: `Bearer ${TEST_GATEWAY_API_TOKEN}` },
+            }),
+        );
         await Bun.sleep(20);
         expect(starts).toBe(1);
         release(upstream.port);

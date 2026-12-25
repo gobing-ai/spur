@@ -1,0 +1,198 @@
+{
+    "schemaVersion": 1,
+    "feature": "B94",
+    "task": "1717",
+    "generatedAt": "2026-12-24T23:00:40Z",
+    "receiptPath": "docs/reports/b94-manifest-mcp-e2e-receipt.json",
+    "run": {
+        "bun": "1.4.3",
+        "platform": "Darwin 27.0.0 arm64",
+        "protocolVersion": "2026-07-28",
+        "lockfile": "bun.lock unchanged (0 diff)",
+        "baseCommit": "573fecb366b681aaaf08a14f6f0bae545d732cb9",
+        "branch": "sp/runall-g93-g94-b94-9dc2",
+        "isolation": "temp caller registry, two temp projects with distinct namespaces (alphaspace17, betaspace17), synthetic operator and scoped credentials, local ephemeral HTTP listeners; no operator config, real credentials or production listeners",
+        "commands": [
+            {
+                "command": "cd apps/server && bun test tests/gateway-mcp-routing.test.ts tests/modules/mcp-module.test.ts",
+                "exitCode": 0,
+                "result": "122 pass, 0 fail, 2136 expect() calls, 7.21s"
+            },
+            {
+                "command": "cd packages/app && bun test tests/services/mcp-manifest-tools.test.ts",
+                "exitCode": 0,
+                "result": "17 pass, 0 fail, 100 expect() calls, 101ms"
+            },
+            {
+                "command": "bun scripts/spur-dev.ts test-lanes --check",
+                "exitCode": 0,
+                "result": "config/test-lanes.json matches the tree (192 files); apps/server/tests/gateway-mcp-routing.test.ts registered as direct"
+            },
+            {
+                "command": "bun scripts/spur-dev.ts run-tests test --parallel=2 --no-isolate ./apps/server/tests/gateway-mcp-routing.test.ts",
+                "exitCode": 0,
+                "result": "15 pass, 0 fail, 1539 expect() calls, 6.47s"
+            },
+            {
+                "command": "spur task gate 1717 light",
+                "exitCode": 0,
+                "result": "PASS: 16 checks, format-lint, rules:pre, 7 workspace typechecks, related workspace tests"
+            }
+        ]
+    },
+    "fixture": {
+        "projects": [
+            {
+                "name": "alpha-b94",
+                "namespace": "alphaspace17",
+                "prefix": "/alpha",
+                "manifest": "plugins/alphaspace17/mcp-tools.yaml",
+                "tools": "8 valid entries (read, write, legacy, env, slow, big, fail, badjson) and 3 withheld invalid entries (unknown effect, read+destructiveHint, write+readOnlyHint)"
+            },
+            {
+                "name": "beta-b94",
+                "namespace": "betaspace17",
+                "prefix": "/beta",
+                "manifest": "plugins/betaspace17/mcp-tools.yaml",
+                "tools": "equivalent delegated read/write/legacy entries under a second unique namespace"
+            }
+        ],
+        "entryPoints": ["direct project /mcp", "gateway root /mcp", "prefixed gateway /<prefix>/mcp"],
+        "observationHooks": [
+            "project mcpModule eventBus rows (mcp.tool.called / mcp.tool.failed / auth.*)",
+            "gateway onEvent (upstream.warm, upstream.ensure, mcp.call.failed, mcp.request.rejected)",
+            "gateway onMcpCallFailed ledger rows",
+            "ensureUpstream warm counter and fetchUpstream forward counter",
+            "executable marker files with real child cwd, argv, environment and pid"
+        ],
+        "subprocesses": "actual marker script invoked by the default NodeProcessExecutor (no shell, fixed argv) for every permitted manifest call; denied calls leave the marker file unchanged"
+    },
+    "observations": [
+        {
+            "featureRequirement": "R1",
+            "taskRequirement": "R1",
+            "featureAc": "AC1",
+            "entryPoints": ["direct", "root", "prefixed"],
+            "observed": "Manifests declare read_tool (effect read), write_tool (effect write) and legacy_tool (no effect, readOnlyHint true). Resolver catalog exposes the declared effects to the authorization policy and omits internal effect from public descriptors. The legacy entry stays valid, operator calls it on direct and root (HTTP 200, one marker run each), and a caller holding both MCP scopes is refused 403 forbidden_scope with no marker run and no delegated access from its hints alone.",
+            "status": "passed"
+        },
+        {
+            "featureRequirement": "R2",
+            "taskRequirement": "R1",
+            "featureAc": "AC2",
+            "entryPoints": ["direct", "root", "prefixed"],
+            "observed": "Each entry point was exercised with read-only, write-only, both-scopes, worker-only, a2a-only and worker+a2a callers against read_tool, write_tool and legacy_tool by name. read_tool succeeded only with mcp:read, write_tool only with mcp:write, and each insufficient-scope or non-MCP caller received HTTP 403 forbidden_scope before any marker subprocess ran (marker run count unchanged for every refusal).",
+            "status": "passed"
+        },
+        {
+            "featureRequirement": "R3",
+            "taskRequirement": "R1",
+            "featureAc": "AC3",
+            "entryPoints": ["direct", "root", "prefixed"],
+            "observed": "A caller holding both mcp:read and mcp:write is refused legacy_tool (readOnlyHint true, no explicit effect) with HTTP 403 and message naming the missing delegated manifest effect; the marker count is unchanged. The authenticated operator invokes legacy_tool successfully through direct and root with real marker subprocess runs.",
+            "status": "passed"
+        },
+        {
+            "featureRequirement": "R4",
+            "taskRequirement": "R1",
+            "featureAc": "AC4",
+            "entryPoints": ["direct", "root", "prefixed"],
+            "observed": "The manifest's unknown effect, read effect with destructiveHint true and write effect with readOnlyHint true are withheld from every discovery list. readMcpCatalog reports one invalid-manifest issue for each, naming the entry and the required effect/readOnlyHint/destructiveHint correction, while all 8 valid sibling tools remain discoverable and callable according to their effects.",
+            "status": "passed"
+        },
+        {
+            "featureRequirement": "R5",
+            "taskRequirement": "R1",
+            "featureAc": "AC5",
+            "entryPoints": ["direct", "root", "prefixed"],
+            "observed": "tools/list at the project and root endpoints reflects caller permissions: read-scoped sees delegated read tools only plus workflow/built-in tools; both-scope sees delegated read and write tools; a write-only or non-MCP caller discovers no delegated manifest tools (direct/prefix list returns 403 mcp:read, root list omits manifest tools only); the operator retains the full valid catalog including legacy, built-in sp_task_show and workflow alphaspace17_deploy, with origin/effect absent from public descriptors.",
+            "status": "passed"
+        },
+        {
+            "featureRequirement": "R6",
+            "taskRequirement": "R1",
+            "featureAc": "AC6",
+            "entryPoints": ["direct", "root", "prefixed"],
+            "observed": "Two distinct namespaces expose equivalent delegated tools. A caller limited to alpha is permitted on alpha through direct, root and prefixed routes (original bearer revalidated upstream: project audit actor is the callerId and spoofed X-Spur-Actor is ignored). The forbidden beta project is refused with HTTP 403 before warmth/spawn: root call leaves warm, forward and marker counters unchanged; prefixed route emits mcp.request.rejected reason forbidden_scope with warm, forward and marker unchanged; direct route returns 403 project refusal with no marker run. Root manifest effect denial leaves warm/forward unchanged; prefixed manifest effect denial leaves the marker unchanged.",
+            "status": "passed"
+        },
+        {
+            "featureRequirement": "R7",
+            "taskRequirement": "R1",
+            "featureAc": "AC7",
+            "entryPoints": ["direct", "root", "prefixed"],
+            "observed": "After a caller discovered alphaspace17_read_tool with a valid credential, rewriting the manifest to effect write or removing the effect made the next direct, root and prefixed calls return HTTP 403 forbidden_scope or missing delegated effect with no marker run and no operator fallback; restoring effect read let the next call succeed. Revoking a caller between requests produced 401 on direct, root (no warm) and prefixed with no marker run; forcing expiresAt into the past produced the same refusal. A root-forwarded call whose manifest changed between gateway authorization and upstream dispatch was refused 403 by upstream revalidation with no marker run.",
+            "status": "passed"
+        },
+        {
+            "featureRequirement": "R8",
+            "taskRequirement": "R2",
+            "featureAc": "AC8",
+            "entryPoints": ["direct", "root", "prefixed"],
+            "observed": "Authorized calls execute the fixed argv in the selected project directory: every marker run records the project realpath as cwd; a string argument containing shell metacharacters arrives as one literal argv element; typed valid input succeeds. Undeclared or leading-dash input is refused as invalid_arguments before any spawn and the supplied value does not appear in the response or events. The child environment dump shows the configured operator token variable blanked (SPUR_B94_E2E_OPERATOR_TOKEN=) after environment merge, with no operator token, caller bearer or argument value in the child env. Timeout (1000ms) returns bounded tool_error timeout and the recorded child pid is gone from ps; 1.1MB stdout returns bounded tool_error output limit exceeded with response length under 1024 bytes; nonzero exit and invalid JSON return fixed tool_error messages with neither raw stderr/stdout canary in the response or events.",
+            "status": "passed"
+        },
+        {
+            "featureRequirement": "R9",
+            "taskRequirement": "R2",
+            "featureAc": "AC9",
+            "entryPoints": ["direct", "root", "prefixed"],
+            "observed": "A direct permitted call writes one mcp.tool.called row with tool, origin manifest, access read, via direct, outcome ok and argKeys; a direct forbidden call writes one mcp.tool.failed row with tool, origin manifest, access write, outcome refused, errorCode forbidden_scope and the verified actor callerId. Root effect refusal returns HTTP 403 with X-Spur-Mcp-Error forbidden, one gateway failure row reason forbidden_scope with target project entry path, one mcp.call.failed event and no project event, warm or spawn. Prefixed upstream refusal returns HTTP 403 forbidden with exactly one project mcp.tool.failed forbidden_scope row and no duplicate gateway failure row. A root-forwarded upstream refusal returns HTTP 403 forbidden with gateway event reason upstream-refused, zero gateway failure rows and one authoritative project failed row forbidden_scope. Serialized project events, project beta events, gateway events and gateway failures contain no caller/operator token, secret argument value, spoofed actor or raw child canary.",
+            "status": "passed"
+        },
+        {
+            "featureRequirement": "R10",
+            "taskRequirement": "R3",
+            "featureAc": "AC10",
+            "entryPoints": ["direct", "root", "prefixed"],
+            "observed": "An unchanged version 1 manifest without effect parses under the runtime Zod schema and keeps operator-facing tool names, built-in sp_task_show schema/annotations and workflow alphaspace17_deploy annotations compatible; the mirrored JSON schema keeps effect optional with enum read/write and its read/write hint if/then constraints while required fields and command/output/timeout constraints are unchanged. Only explicitly opted-in entries become accessible to matching scoped callers, and unclassified entries remain operator-only. The manifest contract, migration guide and ADR alignment now document read/write scope behavior, default refusal, opt-in migration and trusted-executable assumptions in docs/design/embedded-mcp-server.md, docs/install.md, docs/design/unified-mcp-a2a-orchestration.md, docs/00_ADR.md (ADR-152 and ADR-162 amendments).",
+            "status": "passed"
+        }
+    ],
+    "failureEvidence": [
+        {
+            "scenario": "insufficient scope on direct/root/prefixed call",
+            "observed": "HTTP 403, X-Spur-Mcp-Error: forbidden, audited errorCode forbidden_scope, marker run count unchanged; root pre-warm refusal leaves warm and forward counters unchanged"
+        },
+        {
+            "scenario": "invalid argv (undeclared key / leading-dash string)",
+            "observed": "HTTP 500, errorCode invalid_arguments, message fixed as the handler failed: invalid_arguments: manifest tool \"alphaspace17_read_tool\" arguments were refused; no subprocess spawned; supplied values absent from response and events"
+        },
+        {
+            "scenario": "subprocess timeout",
+            "observed": "HTTP 500, X-Spur-Mcp-Error: internal_error, errorCode tool_error, message manifest tool \"alphaspace17_slow_tool\" failed: timeout; recorded child pid absent from ps after response"
+        },
+        {
+            "scenario": "oversized subprocess stdout",
+            "observed": "HTTP 500, errorCode tool_error, message manifest tool \"alphaspace17_big_tool\" failed: output limit exceeded; response body under 1024 bytes with no oversized payload"
+        },
+        {
+            "scenario": "nonzero subprocess exit",
+            "observed": "HTTP 500, errorCode tool_error, message manifest tool \"alphaspace17_fail_tool\" failed: non-zero exit; raw stderr canary absent from response and events"
+        },
+        {
+            "scenario": "invalid JSON subprocess output",
+            "observed": "HTTP 500, errorCode tool_error, message manifest tool \"alphaspace17_badjson_tool\" failed: invalid json output; raw stdout canary absent from response and events"
+        },
+        {
+            "scenario": "revoked or expired caller credential",
+            "observed": "HTTP 401 on direct/root/prefixed, marker run count unchanged, root warm counter unchanged, no operator fallback"
+        },
+        {
+            "scenario": "manifest changed between gateway authorization and upstream dispatch",
+            "observed": "HTTP 403 forbidden, gateway event reason upstream-refused, gateway failure rows unchanged, one authoritative project mcp.tool.failed row forbidden_scope, marker run count unchanged"
+        }
+    ],
+    "sanitization": {
+        "syntheticSecretsCheckedAbsentFromEventsAndResponses": [
+            "generated scoped caller bearer tokens",
+            "synthetic operator token",
+            "secret argument canary value",
+            "spoofed actor header value",
+            "raw child stderr canary",
+            "raw invalid-json canary"
+        ],
+        "childEnvironment": "operator token variable blanked after environment merge; child env dump contains no operator token, caller bearer or argument value",
+        "persistedProof": "this receipt contains no real tokens, no operator config paths and no production listener data"
+    }
+}

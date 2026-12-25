@@ -1,5 +1,6 @@
 import { join } from 'node:path';
 import {
+    authorizeManifestTool,
     buildManifestArgv,
     type CallerPrincipal,
     childProcessEnv,
@@ -7,12 +8,12 @@ import {
     type FeatureShowResult,
     hasCallerScope,
     MANIFEST_MAX_STDOUT_BYTES,
-    MANIFEST_STDERR_TAIL_CHARS,
-    ManifestInvalidArgumentsError,
+    type ManifestAuthorizationDecision,
     type ManifestTool,
     type McpExposureIssue,
     type McpNamespaceSource,
     manifestToolDescriptor,
+    normalizeProjectPath,
     type ResolvedProjectMcpTools,
     resolveCallerToken,
     resolveMcpNamespace,
@@ -23,7 +24,12 @@ import {
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import type { Hono } from 'hono';
 import type { ServerContext } from '../../context';
-import { bearerEnv, bearerGuard } from '../../middleware/bearer-guard';
+import {
+    bearerEnv,
+    bearerGuard,
+    bootstrapMachineLocalToken,
+    listenerAuthSettings,
+} from '../../middleware/bearer-guard';
 import type { ServerModule } from '../types';
 import {
     forbiddenScopeError,
@@ -54,7 +60,7 @@ import { dispatch as workflowDispatch, descriptors as workflowTools } from './to
  * in-process `@gobing-ai/spur-app` services — no CLI spawn, no second workflow state machine
  * (anti-pattern). Off by default: the module mounts nothing unless
  * `ctx.bootConfig()?.mcp?.enabled === true`, and the endpoint is bearer-only when on
- * (`server.mcp.authEnv` names the token variable; the value never rests in configuration).
+ * (`server.auth.tokenEnv` names the token variable; the value never rests in configuration).
  */
 
 /** The harness tools the embedded server advertises (built-ins live in the `sp` namespace, task 1379 R1). */
@@ -110,6 +116,39 @@ export const RESOURCE_DESCRIPTORS: McpResourceDescriptor[] = [
  */
 type McpToolResult = unknown;
 
+/** One resolved call target; a manifest entry is resolved once and reused for authorization and dispatch. */
+interface ResolvedToolTarget {
+    origin: 'built-in' | 'workflow' | 'manifest' | 'unknown';
+    access?: 'read' | 'write';
+    workflow?: ExposedWorkflowTool;
+    manifest?: ManifestTool;
+}
+
+/** Fixed protocol failure for a manifest subprocess outcome: no child output and no caller arguments. */
+function manifestFailure(toolName: string, kind: string): McpProtocolError {
+    return new McpProtocolError(
+        500,
+        'INTERNAL_ERROR',
+        -32603,
+        `manifest tool "${toolName}" failed: ${kind}`,
+        'tool_error',
+    );
+}
+
+/** Stable refusal text for one manifest authorization decision; never carries caller arguments. */
+function manifestDenialMessage(
+    name: string,
+    decision: Extract<ManifestAuthorizationDecision, { allowed: false }>,
+): string {
+    if (decision.reason === 'project_forbidden') {
+        return 'caller credential is not permitted for the requested project';
+    }
+    if (decision.reason === 'missing_effect') {
+        return `tool "${name}" has no delegated manifest effect`;
+    }
+    return `tool "${name}" requires the ${decision.requiredScope} scope`;
+}
+
 /**
  * 1656 R2: worker-only pull/claim tools require the `worker` scope and an exact member binding.
  * Names are owned by WorkerPullService / TaskClaimService (added with R3/R4).
@@ -159,10 +198,11 @@ class McpDispatcher implements McpHandlerRegistry {
         const startedAt = performance.now();
         await this.namespaceReady;
         const { workflowTools, manifestTools } = await this.exposedTools();
+        const visibleManifests = this.visibleManifestTools(manifestTools, meta?.principal);
         const catalog = [
             ...TOOL_DESCRIPTORS,
             ...workflowTools.map(workflowToolDescriptor),
-            ...manifestTools.map(manifestToolDescriptor),
+            ...visibleManifests.map(manifestToolDescriptor),
         ];
         // R2: keyed on the method the client sent. `server/discover` lists tools AND resources, so
         // emitting from the list methods alone would record two events for one request.
@@ -176,12 +216,24 @@ class McpDispatcher implements McpHandlerRegistry {
                 toolCount: catalog.length,
                 builtinCount: TOOL_DESCRIPTORS.length,
                 workflowCount: workflowTools.length,
-                manifestCount: manifestTools.length,
+                manifestCount: visibleManifests.length,
                 ...this.transport(meta),
                 durationMs: Math.round(performance.now() - startedAt),
             });
         }
         return catalog;
+    }
+
+    /** B94 1715 R2: filter manifest discovery with the same policy the dispatcher enforces. */
+    private visibleManifestTools(
+        manifestTools: ManifestTool[],
+        principal: McpRequestPrincipal | null | undefined,
+    ): ManifestTool[] {
+        if (!isScopedCaller(principal)) return manifestTools;
+        const targetProject = normalizeProjectPath(this.ctx.cwd);
+        return manifestTools.filter(
+            (tool) => authorizeManifestTool({ effect: tool.effect, principal, targetProject }).allowed,
+        );
     }
 
     /**
@@ -297,52 +349,49 @@ class McpDispatcher implements McpHandlerRegistry {
         return this.ctx.workflowService().run(tool.file, { vars });
     }
 
-    /** R3 (1447): validate arguments, blank authEnv, and execute one manifest CLI tool without a shell. */
+    /** R3/R4 (1715): validate arguments, blank the operator token variable, and execute one manifest CLI tool without a shell. */
     private async callManifestTool(tool: ManifestTool, args: Record<string, unknown>): Promise<unknown> {
         let argv: string[];
         try {
             argv = buildManifestArgv(tool, args);
-        } catch (error) {
-            if (error instanceof ManifestInvalidArgumentsError) {
-                throw new InvalidArgumentsError(error.message);
-            }
-            throw error;
+        } catch {
+            throw new InvalidArgumentsError(`invalid_arguments: manifest tool "${tool.tool}" arguments were refused`);
         }
 
         const env = childProcessEnv();
-        const authEnv = mcpSettings(this.ctx).authEnv;
-        if (authEnv !== null && authEnv !== '') {
-            env[authEnv] = '';
+        // Blank (never delete) the configured operator token variable so executor env merging cannot restore it.
+        const tokenEnv = listenerAuthSettings(this.ctx, bearerEnv(this.ctx)).tokenEnv ?? mcpSettings(this.ctx).tokenEnv;
+        if (tokenEnv !== null && tokenEnv !== '') {
+            env[tokenEnv] = '';
         }
 
         const [command, ...commandArgs] = argv;
         if (command === undefined) {
-            throw new InvalidArgumentsError(`invalid_arguments: tool "${tool.tool}" has an empty command`);
+            throw new InvalidArgumentsError(`invalid_arguments: manifest tool "${tool.tool}" has an empty command`);
         }
         const executor = this.ctx.processExecutor?.() ?? new NodeProcessExecutor();
-        const result = await executor.run({
-            command,
-            args: commandArgs,
-            cwd: this.ctx.cwd,
-            env,
-            timeout: tool.timeoutMs,
-        });
+        const result = await executor
+            .run({
+                command,
+                args: commandArgs,
+                cwd: this.ctx.cwd,
+                env,
+                timeout: tool.timeoutMs,
+            })
+            .catch(() => {
+                throw manifestFailure(tool.tool, 'execution error');
+            });
 
-        const stderrTail = result.stderr.slice(-MANIFEST_STDERR_TAIL_CHARS);
-        if (result.outcome === 'timeout') {
-            throw new Error(`manifest tool ${tool.tool} timed out after ${tool.timeoutMs}ms: ${stderrTail}`);
-        }
-        if (result.exitCode !== 0) {
-            throw new Error(`manifest tool ${tool.tool} exited ${result.exitCode ?? 'unknown'}: ${stderrTail}`);
-        }
+        if (result.outcome === 'timeout') throw manifestFailure(tool.tool, 'timeout');
+        if (result.exitCode !== 0) throw manifestFailure(tool.tool, 'non-zero exit');
         if (Buffer.byteLength(result.stdout, 'utf8') > MANIFEST_MAX_STDOUT_BYTES) {
-            throw new Error(`manifest tool ${tool.tool} stdout exceeded 1 MiB limit: ${stderrTail}`);
+            throw manifestFailure(tool.tool, 'output limit exceeded');
         }
         if (tool.output === 'json') {
             try {
                 return JSON.parse(result.stdout);
             } catch {
-                throw new Error(`manifest tool ${tool.tool} returned invalid JSON: ${stderrTail}`);
+                throw manifestFailure(tool.tool, 'invalid json output');
             }
         }
         return { stdout: result.stdout };
@@ -374,26 +423,27 @@ class McpDispatcher implements McpHandlerRegistry {
     }
 
     /**
-     * R1 (1446) + R5 (1447): what one tool name IS — `built-in` (a `TOOL_DESCRIPTORS` entry),
-     * `workflow` (an exposed project workflow), `manifest` (a `plugins/<ns>/mcp-tools.yaml` entry),
-     * or `unknown` (the dispatcher refuses it). `access` comes from the matched descriptor's own
-     * annotation, so it can never disagree with `tools/list`.
+     * R1 (1446) + R5 (1447) + R3 (1715): resolve what one tool name IS once per call. A manifest
+     * entry is carried on the returned target so authorization and dispatch see the same object.
      */
-    private async toolIdentity(
-        name: string,
-    ): Promise<{ origin: 'built-in' | 'workflow' | 'manifest' | 'unknown'; access?: 'read' | 'write' }> {
+    private async resolveTool(name: string): Promise<ResolvedToolTarget> {
         const descriptor = TOOL_DESCRIPTORS.find((tool) => tool.name === name);
         if (descriptor !== undefined) {
             if (descriptor.annotations === undefined) return { origin: 'built-in' };
             return { origin: 'built-in', access: descriptor.annotations.readOnlyHint ? 'read' : 'write' };
         }
         const { workflowTools, manifestTools } = await this.exposedTools();
-        if (workflowTools.some((tool) => tool.tool === name)) {
-            return { origin: 'workflow', access: 'write' };
+        const workflow = workflowTools.find((tool) => tool.tool === name);
+        if (workflow !== undefined) {
+            return { origin: 'workflow', access: 'write', workflow };
         }
         const manifest = manifestTools.find((tool) => tool.tool === name);
         if (manifest !== undefined) {
-            return { origin: 'manifest', access: manifest.annotations.readOnlyHint ? 'read' : 'write' };
+            return {
+                origin: 'manifest',
+                ...(manifest.effect !== undefined ? { access: manifest.effect } : {}),
+                manifest,
+            };
         }
         return { origin: 'unknown' };
     }
@@ -404,41 +454,43 @@ class McpDispatcher implements McpHandlerRegistry {
         const argKeys = Object.keys(args).sort();
         // `origin`/`access`/`via` describe the call itself; the actor is the only header value kept,
         // and it stays omitted while unknown so the ledger's own actor column stays null (R1).
-        const { origin, access } = await this.toolIdentity(name);
+        const target = await this.resolveTool(name);
         const identity = {
-            origin,
-            ...(access !== undefined ? { access } : {}),
+            origin: target.origin,
+            ...(target.access !== undefined ? { access: target.access } : {}),
             via: meta?.via ?? 'direct',
             ...(meta?.actor != null ? { actor: meta.actor } : {}),
         };
+        const manifestCall = target.origin === 'manifest';
         try {
             // 1666 R1: authorization sits inside the measured attempt so a scope refusal is counted
             // once like any other completed attempt, while still preceding any dispatch or mutation.
-            this.authorizeCall(name, origin, access, meta?.principal);
-            const result = await this.dispatchTool(name, args, meta?.principal);
+            this.authorizeCall(name, target, meta?.principal);
+            const result = await this.dispatchTool(name, args, meta?.principal, target);
             await this.emitEvent('mcp.tool.called', {
                 tool: name,
                 argKeys,
                 durationMs: Math.round(performance.now() - startedAt),
                 outcome: 'ok',
                 ...identity,
-                ...correlation(args, result),
+                // Manifest audit rows omit request/result-derived correlation values (B94 1715 R4).
+                ...(manifestCall ? {} : correlation(args, result)),
             });
             return result;
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             const refused = error instanceof McpProtocolError && error.code === 'FORBIDDEN';
-            const manifestFailure = origin === 'manifest' && !refused && !(error instanceof InvalidArgumentsError);
+            const manifestExecutionFailure = manifestCall && !refused && !(error instanceof InvalidArgumentsError);
             await this.emitEvent('mcp.tool.failed', {
                 tool: name,
                 argKeys,
                 durationMs: Math.round(performance.now() - startedAt),
                 outcome: refused ? 'refused' : 'error',
-                errorCode: refused ? 'forbidden_scope' : manifestFailure ? 'tool_error' : toolErrorCode(error),
+                errorCode: refused ? 'forbidden_scope' : manifestExecutionFailure ? 'tool_error' : toolErrorCode(error),
                 // Manifest subprocess diagnostics may contain arbitrary argument values.
-                error: manifestFailure ? 'Manifest tool execution failed' : message,
+                error: manifestExecutionFailure ? 'Manifest tool execution failed' : message,
                 ...identity,
-                ...correlation(args, undefined),
+                ...(manifestCall ? {} : correlation(args, undefined)),
             });
             throw error;
         }
@@ -448,13 +500,12 @@ class McpDispatcher implements McpHandlerRegistry {
      * 1656 R2 scope gate: runs before any dispatch, so a refusal never reaches a mutation.
      * Legacy operator and loopback anonymous keep their existing surface; a scoped caller
      * credential must hold the exact scope — `worker` for worker tools, `mcp:read` for read tools,
-     * `mcp:write` for write tools. Manifest CLI tools are refused for scoped callers: their
-     * arbitrary effects cannot be proven by a scope.
+     * `mcp:write` for write tools. A manifest tool needs its declared effect and the caller's
+     * exact scope plus project restriction (B94 1715 R2).
      */
     private authorizeCall(
         name: string,
-        origin: 'built-in' | 'workflow' | 'manifest' | 'unknown',
-        access: 'read' | 'write' | undefined,
+        target: ResolvedToolTarget,
         principal: McpRequestPrincipal | null | undefined,
     ): void {
         if (!isScopedCaller(principal)) return;
@@ -468,12 +519,18 @@ class McpDispatcher implements McpHandlerRegistry {
             }
             return;
         }
-        if (origin === 'manifest') {
-            throw forbiddenScopeError(
-                `tool "${name}" is a generic manifest tool: a scoped caller credential cannot prove its effects`,
-            );
+        if (target.origin === 'manifest') {
+            const decision = authorizeManifestTool({
+                effect: target.manifest?.effect,
+                principal,
+                targetProject: normalizeProjectPath(this.ctx.cwd),
+            });
+            if (!decision.allowed) {
+                throw forbiddenScopeError(manifestDenialMessage(name, decision));
+            }
+            return;
         }
-        const required = access === 'read' ? 'mcp:read' : 'mcp:write';
+        const required = target.access === 'read' ? 'mcp:read' : 'mcp:write';
         if (!hasCallerScope(principal as CallerPrincipal, required)) {
             throw forbiddenScopeError(`tool "${name}" requires the ${required} scope`);
         }
@@ -499,7 +556,8 @@ class McpDispatcher implements McpHandlerRegistry {
     private async dispatchTool(
         name: string,
         args: Record<string, unknown>,
-        principal?: McpRequestPrincipal | null,
+        principal: McpRequestPrincipal | null | undefined,
+        target: ResolvedToolTarget,
     ): Promise<McpToolResult> {
         // 1392 R2/R5: the advertised schema IS the contract, so an undeclared argument never
         // reaches a service (no status write, no rule file, no fix-applying mode). The throw
@@ -513,11 +571,8 @@ class McpDispatcher implements McpHandlerRegistry {
         if (renamed !== undefined) {
             throw new Error(`tool "${name}" was renamed to "${renamed}"`);
         }
-        const { workflowTools, manifestTools } = await this.exposedTools();
-        const exposed = workflowTools.find((tool) => tool.tool === name);
-        if (exposed !== undefined) return this.callWorkflowTool(exposed, args);
-        const manifest = manifestTools.find((tool) => tool.tool === name);
-        if (manifest !== undefined) return this.callManifestTool(manifest, args);
+        if (target.workflow !== undefined) return this.callWorkflowTool(target.workflow, args);
+        if (target.manifest !== undefined) return this.callManifestTool(target.manifest, args);
         throw new Error(`unknown tool "${name}"; supported: ${TOOL_DESCRIPTORS.map((tool) => tool.name).join(', ')}`);
     }
 
@@ -599,18 +654,17 @@ export function createMcpHandler(ctx: ServerContext): (req: Request, options?: M
     return (req: Request, options?: McpHandlerOptions) => handleMcpHttpRequest(req, dispatcher, options);
 }
 
-/** The listener switch, token variable name (never the value), and optional configured namespace. */
+/** The listener switch, the unified token variable name (never the value), and optional namespace. */
 function mcpSettings(ctx: ServerContext): {
     enabled: boolean;
-    authEnv: string | null;
-    allowUnauthenticated: boolean;
+    tokenEnv: string | null;
     namespace: string | undefined;
 } {
-    const mcp = typeof ctx.bootConfig === 'function' ? ctx.bootConfig()?.mcp : undefined;
+    const boot = typeof ctx.bootConfig === 'function' ? ctx.bootConfig() : undefined;
+    const mcp = boot?.mcp;
     return {
         enabled: mcp?.enabled === true,
-        authEnv: mcp?.authEnv ?? null,
-        allowUnauthenticated: mcp?.allowUnauthenticated === true,
+        tokenEnv: boot?.auth?.tokenEnv ?? null,
         namespace: mcp?.namespace ?? undefined,
     };
 }
@@ -625,21 +679,34 @@ export const mcpModule: ServerModule = {
         // Off by default. No route, no handler, no path — the surface does not exist, and a
         // boot config without the mcp key (tests / CF Workers default) is the same default-off.
         if (!settings.enabled) return;
+        const env = bearerEnv(ctx);
+        const authSettings = listenerAuthSettings(ctx, env);
+        const warn = (message: string, detail?: Record<string, unknown>): void => {
+            if (typeof ctx.logger?.warn === 'function') ctx.logger.warn(message, detail);
+        };
+        bootstrapMachineLocalToken(env, warn);
         // Bearer-only: missing/invalid tokens are 401 with the challenge header (AC1) — the
         // shared guard (task 1375) carries the mcp realm and envelope; this module keeps the
         // mount-time warning and the per-route call.
         const guard = bearerGuard({
             realm: 'spur-mcp',
-            authEnv: settings.authEnv,
-            allowUnauthenticated: settings.allowUnauthenticated,
-            env: bearerEnv(ctx),
+            surface: 'mcp',
+            tokenEnv: authSettings.tokenEnv,
+            env,
+            targetProject: normalizeProjectPath(ctx.cwd),
+            listenerLoopback: authSettings.listenerLoopback,
             unauthenticated: () => ({ error: { code: 'UNAUTHENTICATED', message: 'a bearer token is required' } }),
             unconfigured: () => ({
                 error: {
                     code: 'INTERNAL_ERROR',
-                    message: 'the mcp endpoint has no token configured; set the variable named by server.mcp.authEnv',
+                    message: 'the mcp endpoint has no token configured; set the variable named by server.auth.tokenEnv',
                 },
             }),
+            forbidden: (message) =>
+                Response.json(
+                    { error: { code: 'FORBIDDEN', message } },
+                    { status: 403, headers: { 'X-Spur-Mcp-Error': 'forbidden' } },
+                ),
             // 1376 R4: the refusal is observable without the token — surface, structural reason, path only.
             onDenied: ({ reason, path }) => {
                 // A partial context (test slice, older embedding) may carry no bus; observability
@@ -653,7 +720,7 @@ export const mcpModule: ServerModule = {
         // that refuses everyone is still better than a 404 the operator cannot tell from "off".
         if (guard.configured === false) {
             ctx.logger.warn('mcp endpoint enabled but its token variable is unset; every request will be refused', {
-                variable: settings.authEnv ?? '(server.mcp.authEnv is not configured)',
+                variable: authSettings.tokenEnv ?? '(server.auth.tokenEnv is not configured)',
             });
         }
         const handleMcp = createMcpHandler(ctx);

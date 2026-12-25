@@ -201,6 +201,7 @@ describe('runMcpStdioBridge (task 1373 R1/R2)', () => {
         const exit = await runMcpStdioBridge({
             url: upstream.url,
             token: null,
+            env: {},
             input: Readable.from(['{"jsonrpc":"2.0","id":1}\n']),
             output: captureOutput().output,
         });
@@ -305,12 +306,11 @@ describe('resolveMcpUrl (task 1373 R1: gateway or direct port)', () => {
 });
 
 describe('registerMcpCommand wiring (task 1373 R2)', () => {
-    test('fails loud on stderr when the authEnv variable is unset, with no stdout traffic', async () => {
+    test('fails loud on stderr when a retired per-surface selector is present, with no stdout traffic', async () => {
         const tempDir = mkdtempSync(join(tmpdir(), 'spur-mcp-cmd-'));
         const { output, stdout, stderr } = captureOutput();
         const exits: number[] = [];
-        // Server settings are env-scoped (like `spur self serve`): authEnv names a variable that is
-        // deliberately absent from `env`.
+        // G94 rejects the retired selector at config load; the refusal names the replacement.
         const context = {
             cwd: tempDir,
             output,
@@ -336,7 +336,43 @@ describe('registerMcpCommand wiring (task 1373 R2)', () => {
 
         expect(exits).toEqual([1]);
         expect(failures).toEqual(['launch-failed']);
-        expect(stderr[0]).toContain('SPUR_TEST_TOKEN');
+        expect(stderr[0]).toContain('SPUR_MCP_AUTH_ENV');
+        expect(stderr[0]).toContain('server.auth.tokenEnv');
+        expect(stdout).toEqual([]);
+        rmSync(tempDir, { recursive: true, force: true });
+    });
+
+    test('fails loud on stderr when the unified server.auth.tokenEnv variable is unset (1704 P3)', async () => {
+        const tempDir = mkdtempSync(join(tmpdir(), 'spur-mcp-cmd-unified-'));
+        const { output, stdout, stderr } = captureOutput();
+        const exits: number[] = [];
+        const context = {
+            cwd: tempDir,
+            output,
+            env: { SPUR_AUTH_TOKEN_ENV: 'SPUR_UNIFIED_TOKEN' },
+            setExitCode: (code: number) => exits.push(code),
+            loadAgentConfig: async () => null,
+        } as unknown as CliContext;
+
+        let action: ((options: { cwd?: string; url?: string }) => Promise<void>) | undefined;
+        const chain = {
+            summary: () => chain,
+            option: () => chain,
+            action: (fn: typeof action) => {
+                action = fn;
+                return chain;
+            },
+        };
+        const failures: string[] = [];
+        registerMcpCommand({ command: () => chain } as never, context, async (reason) => void failures.push(reason));
+        if (!action) throw new Error('mcp action not registered');
+
+        await action({ cwd: tempDir, url: 'http://127.0.0.1:1/mcp' });
+
+        expect(exits).toEqual([1]);
+        expect(failures).toEqual(['launch-failed']);
+        expect(stderr[0]).toContain('server.auth.tokenEnv');
+        expect(stderr[0]).toContain('SPUR_UNIFIED_TOKEN');
         expect(stdout).toEqual([]);
         rmSync(tempDir, { recursive: true, force: true });
     });
@@ -355,6 +391,7 @@ describe('probe: spur mcp end-to-end over the real CLI dispatch (task 1373 AC1)'
         );
         env.NODE_ENV = 'test';
         env.SPUR_SKIP_GLOBAL_CONFIG = 'true';
+        env.HOME = tempDir;
 
         const proc = Bun.spawn(['bun', entry, 'mcp', '--url', upstream.url, '--cwd', tempDir], {
             cwd: tempDir,
@@ -375,7 +412,7 @@ describe('probe: spur mcp end-to-end over the real CLI dispatch (task 1373 AC1)'
         expect(code).toBe(0);
         // Every stdout line is JSON — no startup banner, exactly one forwarded response.
         expect(stdout.trim().split('\n')).toEqual([canned]);
-        // No project config in the temp dir → no authEnv → no Authorization header end-to-end.
+        // No project config in the temp dir → no token setting → no Authorization header end-to-end.
         expect(upstream.requests[0]?.headers.get('Authorization')).toBeNull();
         expect(upstream.requests[0]?.headers.get('Mcp-Protocol-Version')).toBe(MCP_PROTOCOL_VERSION);
         // 1446 AC3: every forwarded request names the stdio hop; no client name was initialized.
@@ -383,6 +420,43 @@ describe('probe: spur mcp end-to-end over the real CLI dispatch (task 1373 AC1)'
         expect(upstream.requests[0]?.headers.get('X-Spur-Actor')).toBeNull();
         // Boot-free dispatch: a full boot would have created the project DB at <cwd>/.spur/spur.db.
         expect(existsSync(join(tempDir, '.spur', 'spur.db'))).toBe(false);
+        await upstream.stop();
+        rmSync(tempDir, { recursive: true, force: true });
+    }, 60_000);
+
+    test('probe: spur mcp --url sends the unified server.auth.tokenEnv bearer with no legacy authEnv (1704 P3)', async () => {
+        const canned = '{"jsonrpc":"2.0","id":8,"result":{}}';
+        const upstream = mockMcpUpstream(() => ({ status: 200, body: canned }));
+        const tempDir = mkdtempSync(join(tmpdir(), 'spur-mcp-probe-unified-'));
+        const entry = join(import.meta.dir, '..', '..', 'src', 'index.ts');
+        const env: Record<string, string | undefined> = Object.fromEntries(
+            Object.entries(getEnvVars()).filter(([key]) => !key.startsWith('SPUR_')),
+        );
+        env.NODE_ENV = 'test';
+        env.SPUR_SKIP_GLOBAL_CONFIG = 'true';
+        env.HOME = tempDir;
+        env.SPUR_AUTH_TOKEN_ENV = 'SPUR_UNIFIED_TOKEN';
+        env.SPUR_UNIFIED_TOKEN = 'unified-secret';
+
+        const proc = Bun.spawn(['bun', entry, 'mcp', '--url', upstream.url, '--cwd', tempDir], {
+            cwd: tempDir,
+            env,
+            stdin: 'pipe',
+            stdout: 'pipe',
+            stderr: 'pipe',
+        });
+        proc.stdin.write('{"jsonrpc":"2.0","id":8,"method":"tools/list"}\n');
+        await proc.stdin.end();
+        const [stdout, stderr] = await Promise.all([
+            new Response(proc.stdout).text(),
+            new Response(proc.stderr).text(),
+        ]);
+        const code = await proc.exited;
+
+        expect(stderr).toBe('');
+        expect(code).toBe(0);
+        expect(stdout.trim()).toBe(canned);
+        expect(upstream.requests[0]?.headers.get('Authorization')).toBe('Bearer unified-secret');
         await upstream.stop();
         rmSync(tempDir, { recursive: true, force: true });
     }, 60_000);

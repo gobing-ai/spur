@@ -11,6 +11,7 @@ import { createApp } from '../src/bootstrap';
 import type { ServerContext } from '../src/context';
 import { splitModuleApiPath } from '../src/modules/board';
 import { boardModuleProbe } from '../src/serve';
+import { TEST_AUTH_ENV, TEST_OPERATOR_TOKEN, withApiAuth } from './helpers/api-auth';
 
 // Task 1455 R4/R5/R6 — a module's optional Web-Fetch bundle mounted at `/api/modules/<id>/*`
 // inside the project's own server: rewritten dispatch, fail-closed 404s, 500 isolation,
@@ -102,15 +103,18 @@ async function prepare(root: string, declarations: readonly BoardModuleDeclarati
 
 /** The shipped app with a prepared module snapshot — the same wiring `serve.ts` performs. */
 function appWith(root: string, prepared: PreparedBoardModules) {
-    return createApp(undefined, {
-        ctx: {
-            cwd: root,
-            webDistPath: join(import.meta.dir, 'fixtures', 'web-dist'),
-            boardModules: prepared,
-            fs: createNodeFileSystem(root),
-            logger: { warn: () => {}, info: () => {}, error: () => {}, debug: () => {} },
-        } as unknown as ServerContext,
-    });
+    return withApiAuth(
+        createApp(undefined, {
+            ctx: {
+                cwd: root,
+                webDistPath: join(import.meta.dir, 'fixtures', 'web-dist'),
+                boardModules: prepared,
+                fs: createNodeFileSystem(root),
+                env: TEST_AUTH_ENV,
+                logger: { warn: () => {}, info: () => {}, error: () => {}, debug: () => {} },
+            } as unknown as ServerContext,
+        }),
+    );
 }
 
 const shutdown: Array<() => void> = [];
@@ -318,9 +322,14 @@ describe('module API through the gateway (R6/AC6)', () => {
                 port: 3999,
                 listProjects: async () => [project],
                 ensureUpstream: async () => upstream.port ?? 0,
+                tokenEnv: 'SPUR_TEST_API_OPERATOR',
+                env: TEST_AUTH_ENV,
             });
+            const auth = { authorization: `Bearer ${TEST_OPERATOR_TOKEN}` };
 
-            const got = await handler(new Request('http://gw.test/proj/api/modules/demo/items?limit=5'));
+            const got = await handler(
+                new Request('http://gw.test/proj/api/modules/demo/items?limit=5', { headers: auth }),
+            );
             expect(got.status).toBe(200);
             const gotBody = (await got.json()) as Record<string, unknown>;
             expect(gotBody).toMatchObject({ path: '/items', search: '?limit=5', moduleId: 'demo', projectPath: root });
@@ -330,7 +339,7 @@ describe('module API through the gateway (R6/AC6)', () => {
             const posted = await handler(
                 new Request('http://gw.test/proj/api/modules/demo/echo', {
                     method: 'POST',
-                    headers: { 'content-type': 'application/json' },
+                    headers: { 'content-type': 'application/json', ...auth },
                     body: JSON.stringify({ hello: 'gateway' }),
                 }),
             );

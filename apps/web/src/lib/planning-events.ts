@@ -1,4 +1,5 @@
-import { resolveApiUrl } from './rpc-client';
+import { trackEventSource } from './event-sources';
+import { requestAuthCheck, resolveApiUrl } from './rpc-client';
 
 /** Planning event parsed from the shared stream for task, feature, queue, message and system consumers. */
 export interface PlanningEvent {
@@ -11,6 +12,7 @@ export interface PlanningEvent {
 const eventListeners = new Set<(event: PlanningEvent) => void>();
 const connectionListeners = new Set<(connected: boolean) => void>();
 let source: EventSource | undefined;
+let untrackSource: (() => void) | undefined;
 let connected = false;
 
 function notifyConnection(value: boolean): void {
@@ -23,11 +25,14 @@ function connect(): void {
     if (source || typeof window === 'undefined' || typeof EventSource === 'undefined') return;
     const current = new EventSource(`${resolveApiUrl()}/events/planning`);
     source = current;
+    untrackSource = trackEventSource(current);
     current.onopen = () => {
         if (source === current) notifyConnection(true);
     };
     current.onerror = () => {
-        if (source === current) notifyConnection(false);
+        if (source !== current) return;
+        notifyConnection(false);
+        requestAuthCheck();
     };
     current.onmessage = (frame) => {
         if (source !== current) return;
@@ -55,6 +60,8 @@ function disconnectIfUnused(): void {
     source = undefined;
     connected = false;
     if (previous) {
+        untrackSource?.();
+        untrackSource = undefined;
         previous.onmessage = null;
         previous.onopen = null;
         previous.onerror = null;

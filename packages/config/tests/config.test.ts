@@ -52,6 +52,21 @@ describe('config', () => {
         });
     });
 
+    test('omitted localApi defaults to require and explicit warn stays valid', () => {
+        expect(configSchema.parse({ server: { auth: { tokenEnv: 'OP' } } }).server.auth).toEqual({
+            tokenEnv: 'OP',
+            localApi: 'require',
+        });
+        expect(buildConfigFromEnv({}, { server: { auth: { tokenEnv: 'OP' } } } as never).server.auth).toEqual({
+            tokenEnv: 'OP',
+            localApi: 'require',
+        });
+        expect(configSchema.parse({ server: { auth: { localApi: 'warn' } } }).server.auth).toEqual({
+            localApi: 'warn',
+        });
+        expect(() => configSchema.parse({ server: { auth: { localApi: 'bogus' } } })).toThrow();
+    });
+
     test('parses boolean environment values explicitly', () => {
         expect(parseEnvBoolean('true')).toBe(true);
         expect(parseEnvBoolean('1')).toBe(true);
@@ -75,16 +90,17 @@ describe('config — A2A listener (feature G9)', () => {
         expect(configSchema.parse({}).server.a2a).toEqual({ enabled: false });
     });
 
-    test('reads the switch and the token variable name from the environment', () => {
+    test('reads the switch from the environment; the unified operator token authenticates it', () => {
         const config = buildConfigFromEnv({
             SPUR_A2A_ENABLED: 'true',
-            SPUR_A2A_AUTH_ENV: 'SPUR_A2A_TOKEN',
+            SPUR_AUTH_TOKEN_ENV: 'SPUR_OPERATOR_TOKEN',
         });
-        expect(config.server.a2a).toEqual({ enabled: true, authEnv: 'SPUR_A2A_TOKEN' });
+        expect(config.server.a2a).toEqual({ enabled: true });
+        expect(config.server.auth).toEqual({ tokenEnv: 'SPUR_OPERATOR_TOKEN', localApi: 'require' });
     });
 
-    test('an enabled listener without a token variable fails the load', () => {
-        expect(() => configSchema.parse({ server: { a2a: { enabled: true } } })).toThrow(/authEnv/);
+    test('an enabled listener without a unified token variable fails the load', () => {
+        expect(() => configSchema.parse({ server: { a2a: { enabled: true } } })).toThrow(/tokenEnv/);
     });
 
     test('a malformed switch value is rejected, not silently treated as true', () => {
@@ -97,13 +113,14 @@ describe('config — embedded MCP server (feature B9)', () => {
         expect(configSchema.parse({}).server.mcp).toEqual({ enabled: false });
     });
 
-    test('reads the switch, token variable name, and namespace from the environment', () => {
+    test('reads the switch and namespace from the environment; the unified token authenticates it', () => {
         const config = buildConfigFromEnv({
             SPUR_MCP_ENABLED: 'true',
-            SPUR_MCP_AUTH_ENV: 'SPUR_MCP_TOKEN',
+            SPUR_AUTH_TOKEN_ENV: 'SPUR_OPERATOR_TOKEN',
             SPUR_MCP_NAMESPACE: 'cc',
         });
-        expect(config.server.mcp).toEqual({ enabled: true, authEnv: 'SPUR_MCP_TOKEN', namespace: 'cc' });
+        expect(config.server.mcp).toEqual({ enabled: true, namespace: 'cc' });
+        expect(config.server.auth?.tokenEnv).toBe('SPUR_OPERATOR_TOKEN');
     });
 
     test('an invalid SPUR_MCP_NAMESPACE fails config load naming the variable and grammar', () => {
@@ -112,8 +129,8 @@ describe('config — embedded MCP server (feature B9)', () => {
         );
     });
 
-    test('an enabled server without a token variable fails the load', () => {
-        expect(() => configSchema.parse({ server: { mcp: { enabled: true } } })).toThrow(/authEnv/);
+    test('an enabled server without a unified token variable fails the load', () => {
+        expect(() => configSchema.parse({ server: { mcp: { enabled: true } } })).toThrow(/tokenEnv/);
     });
 
     test('a malformed switch value is rejected, not silently treated as true', () => {
@@ -176,9 +193,12 @@ describe('1450 — server.gateway.mcp is gone; server.mcp is the only MCP config
     const fileConfig = (server: Record<string, unknown>) => spurConfigSchema.parse({ server });
 
     test('the resolved gateway config carries no mcp entry', () => {
-        const cfg = buildConfigFromEnv({}, fileConfig({ mcp: { enabled: true, allowUnauthenticated: true } }));
+        const cfg = buildConfigFromEnv(
+            {},
+            fileConfig({ mcp: { enabled: true }, auth: { tokenEnv: 'SPUR_OPERATOR_TOKEN' } }),
+        );
         expect(cfg.server.gateway).toEqual({ port: 3000, allowedHosts: [] });
-        expect(cfg.server.mcp).toMatchObject({ enabled: true, allowUnauthenticated: true });
+        expect(cfg.server.mcp).toEqual({ enabled: true });
     });
 
     test('a legacy server.gateway.mcp block has no effect', () => {
@@ -201,5 +221,30 @@ describe('1450 — server.gateway.mcp is gone; server.mcp is the only MCP config
         });
         expect(cfg.server.mcp.enabled).toBe(false);
         expect(JSON.stringify(cfg)).not.toContain('GATEWAY_TOKEN');
+    });
+});
+
+describe('config — retired per-surface auth selectors (G94 R2)', () => {
+    test('either retired environment selector fails the load, including an empty value', () => {
+        for (const name of ['SPUR_MCP_AUTH_ENV', 'SPUR_A2A_AUTH_ENV']) {
+            for (const value of ['SPUR_MCP_TOKEN', '']) {
+                expect(() => buildConfigFromEnv({ [name]: value })).toThrow(
+                    new RegExp(`${name}.*server\\.auth\\.tokenEnv`),
+                );
+            }
+        }
+    });
+
+    test('the refusal names both offending selectors and never prints a value', () => {
+        let message = '';
+        try {
+            buildConfigFromEnv({ SPUR_MCP_AUTH_ENV: 'SUPER_SECRET_TOKEN_VALUE', SPUR_A2A_AUTH_ENV: 'OTHER' });
+        } catch (error) {
+            message = (error as Error).message;
+        }
+        expect(message).toContain('SPUR_MCP_AUTH_ENV');
+        expect(message).toContain('SPUR_A2A_AUTH_ENV');
+        expect(message).toContain('server.auth.tokenEnv');
+        expect(message).not.toContain('SUPER_SECRET_TOKEN_VALUE');
     });
 });

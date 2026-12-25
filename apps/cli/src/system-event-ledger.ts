@@ -123,6 +123,8 @@ const REFUSAL_REASONS = new Set([
     'missing-caller-credential',
     'missing-token',
     'upstream-unauthorized',
+    // B94 1716: a gateway pre-warm manifest scope/project denial is an audit refusal.
+    'forbidden_scope',
 ]);
 
 /**

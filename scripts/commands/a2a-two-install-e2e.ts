@@ -33,11 +33,13 @@ import {
     stopSubprocess as stopServe,
     waitForHealth,
 } from '../lib/e2e-harness';
+import { type G94LaneResult, runG94AuthRetirementLane } from './g94-auth-retirement-lane';
+import { type PeerAuthLaneResult, runPeerAuthLane } from './peer-auth-lane';
 
 const REPO_ROOT = resolve(import.meta.dir, '../..');
 
 const CLI = join(REPO_ROOT, 'apps/cli/src/index.ts');
-const RECEIPT = join(REPO_ROOT, 'docs/reports/a2a-two-install-e2e-receipt.json');
+const RECEIPT = join(REPO_ROOT, 'docs/reports/g94-auth-retirement-e2e-receipt.json');
 const TOKEN = 'a2a-two-install-token-1234';
 const TOKEN_ENV = 'A2A_TWO_INSTALL_MEMBER_TOKEN';
 const LISTENER_ENV = 'A2A_TWO_INSTALL_LISTENER_TOKEN';
@@ -46,8 +48,22 @@ const REMOTE_BRANCH = 'sp/remote-e2e';
 const FENCED_BRANCH = 'lane/writer';
 
 const { steps, record } = createStepRecorder();
+const homeFor = (root: string): string => {
+    const home = join(root, '.home');
+    mkdirSync(join(home, '.config', 'spur'), { recursive: true });
+    return home;
+};
 const run = (cmd: string[], cwd: string, env: Record<string, string | undefined> = {}) =>
-    runSubprocess(cmd, cwd, { [TOKEN_ENV]: TOKEN, [LISTENER_ENV]: TOKEN, ...env });
+    runSubprocess(cmd, cwd, {
+        // The harness may run inside a workflow pipeline; its own fixture workflows must not
+        // inherit the recursion guard marker and refuse to start.
+        SPUR_WORKFLOW_RUN_ACTIVE: undefined,
+        // Isolate Spur's own CLI from the operator's ~/.config/spur/.env and config layers.
+        ...(cmd[0] === CLI ? { HOME: homeFor(cwd) } : {}),
+        [TOKEN_ENV]: TOKEN,
+        [LISTENER_ENV]: TOKEN,
+        ...env,
+    });
 const healthy = (port: number): Promise<boolean> => waitForHealth(port);
 function scaffold(root: string, name: string, members: string[]): void {
     scaffoldMinimalProject(root, name, ['agent:', '  fleet:', '    strategy: rest', '    members:', ...members]);
@@ -59,11 +75,12 @@ function startServe(root: string, port: number, env: Record<string, string> = {}
         stderr: 'pipe',
         env: {
             ...getEnvVars(),
-            // Keep throwaway e2e serve roots out of the operator's real ~/.config/spur/projects.json.
+            // Keep throwaway e2e serve roots out of the operator's real config, .env and registry.
+            HOME: homeFor(root),
             SPUR_PROJECTS_FILE: join(root, 'projects.json'),
             SPUR_SLASH_COMMANDS_FILE: join(root, 'slash_commands.json'),
             SPUR_A2A_ENABLED: '1',
-            SPUR_A2A_AUTH_ENV: LISTENER_ENV,
+            SPUR_AUTH_TOKEN_ENV: LISTENER_ENV,
             [TOKEN_ENV]: TOKEN,
             [LISTENER_ENV]: TOKEN,
             ...env,
@@ -136,6 +153,32 @@ function workflowFile(root: string): string {
 }
 
 export async function runA2aTwoInstallE2e(args: string[] = [], receiptPath = RECEIPT): Promise<number> {
+    // The harness must be theme-independent: the operator shell may still export the two
+    // retired G93 selectors (G94 rejects them at load). Child lanes build allowlisted envs;
+    // the in-process loadSpurConfig calls need the process env clean too.
+    const env = getEnvVars();
+    // This harness owns every isolated install it starts; strip the operator shell's SPUR_*
+    // overrides (retired selectors, protocol switches, tokens) and keep only explicit fixtures.
+    const saved = new Map<string, string | undefined>();
+    for (const name of Object.keys(env)) {
+        if (name.startsWith('SPUR_')) {
+            saved.set(name, env[name]);
+            delete env[name];
+        }
+    }
+    // In-process loadSpurConfig(root) calls below must not read the operator's global layer.
+    env.SPUR_SKIP_GLOBAL_CONFIG = 'true';
+    try {
+        return await runA2aTwoInstallE2eBody(args, receiptPath);
+    } finally {
+        delete env.SPUR_SKIP_GLOBAL_CONFIG;
+        for (const [name, value] of saved) {
+            if (value !== undefined) env[name] = value;
+        }
+    }
+}
+
+async function runA2aTwoInstallE2eBody(args: string[] = [], receiptPath = RECEIPT): Promise<number> {
     const keep = args.includes('--keep');
     if ((await run(['a2a', 'version'], REPO_ROOT)).code !== 0) return 2;
     const scratch = join(tmpdir(), `a2a-two-install-${Math.random().toString(36).slice(2, 10)}`);
@@ -143,7 +186,8 @@ export async function runA2aTwoInstallE2e(args: string[] = [], receiptPath = REC
     const bHome = join(scratch, 'b');
     const writerHome = join(scratch, 'writer');
     const laneRoot = join(scratch, 'lanes');
-    const writerLane = join(laneRoot, 'writer-lane');
+    // The live isProjectLane contract requires <repo>-<wbs>-<attempt> under laneRoot for `lane/<id>`.
+    const writerLane = join(laneRoot, 'writer-0001-1');
     mkdirSync(aHome, { recursive: true });
     mkdirSync(bHome, { recursive: true });
     const execPort = await freePort();
@@ -365,7 +409,7 @@ printf '%s\\n' 'fixture completed'
             'R3',
             'spur workflow run requireDiff=true --vars {"executor":"fleet"}',
             workflow.code === 0 && workflowBody?.status === 'done',
-            `exit=${workflow.code}; status=${String(workflowBody?.status)}; reason=${String(workflowBody?.reason ?? '')}`,
+            `exit=${workflow.code}; status=${String(workflowBody?.status)}; reason=${String(workflowBody?.reason ?? '')}; stderr=${workflow.stderr.slice(0, 300)}; stdout=${workflow.stdout.slice(0, 1200)}`,
         );
 
         await stopServe(bServe);
@@ -539,18 +583,96 @@ printf '%s\\n' 'fixture completed'
             `failState=${String(failOutcome?.state)}; exitCode=${String(failOutcome?.metadata.exitCode)}; older=${String(olderAfter?.status)}; killOutcome=${String(killOutcome.metadata.outcome)}; runId=${String(killOutcome.metadata.runId)}`,
         );
 
+        // G93 task 1711: the unified auth and machine-pairing lane runs after the baseline legs,
+        // against its own isolated installs, real browser and peer TLS listeners.
+        let laneResult: PeerAuthLaneResult | null = null;
+        try {
+            laneResult = await runPeerAuthLane({ record, keep });
+        } catch (error) {
+            record(
+                'G93-lane',
+                'R1-R14',
+                'G93 pairing/auth lane',
+                false,
+                error instanceof Error ? error.message : String(error),
+            );
+        }
+        // G94 task 1714: the auth-retirement lane runs against its own isolated installs,
+        // real gateway/project services, startup refusals and the real Board/Settings browser.
+        let g94Result: G94LaneResult | null = null;
+        try {
+            g94Result = await runG94AuthRetirementLane({ record, keep });
+        } catch (error) {
+            record(
+                'G94-lane',
+                'R1-R7',
+                'G94 auth retirement lane',
+                false,
+                error instanceof Error ? error.message : String(error),
+            );
+        }
         const receipt = {
             schemaVersion: 1,
             generatedAt: new Date().toISOString(),
             command: 'bun run a2a-two-install-e2e',
             a2aVersion: (await run(['a2a', 'version'], REPO_ROOT)).stdout.split('\n')[0],
             scratch,
+            tools: { ...(laneResult?.tools ?? {}), ...(g94Result?.tools ?? {}) },
+            browserVersion: laneResult?.browserVersion ?? g94Result?.browserVersion ?? null,
             steps,
+            manualTwoMachineCheck: laneResult?.manualTwoMachineCheck ?? {
+                status: 'pending',
+                note: 'G93 lane did not run',
+                services: [],
+            },
+            secretScan: laneResult?.secretScan ?? { status: 'failed', leaks: 1, secretValues: 0, scannedSources: 0 },
+            g93: laneResult
+                ? {
+                      scenarios: laneResult.scenarios,
+                      artifacts: laneResult.artifacts,
+                      observations: laneResult.observations,
+                  }
+                : null,
+            g94: g94Result
+                ? {
+                      scenarios: g94Result.scenarios,
+                      artifacts: g94Result.artifacts,
+                      observations: g94Result.observations,
+                      tools: g94Result.tools,
+                      browserVersion: g94Result.browserVersion,
+                      releasePrerequisite: g94Result.releasePrerequisite,
+                      secretScan: g94Result.secretScan,
+                  }
+                : null,
+            earlierReleaseReceipts: {
+                g93: 'docs/reports/a2a-two-install-e2e-receipt.json',
+                preservedDistinct: true,
+            },
             passed: steps.every((step) => step.status === 'passed'),
         };
         writeFileSync(receiptPath, `${JSON.stringify(receipt, null, 2)}\n`);
+        // No issued credential or invite secret may be persisted into the receipt: long hex
+        // secrets, synthetic operator/legacy tokens and invite codes in the file itself fail the run.
+        const receiptText = readFileSync(receiptPath, 'utf8');
+        const receiptLeak =
+            /(?<!sha256:)[a-f0-9]{64}|synthetic-(?:operator|legacy)-token-/.test(receiptText) ||
+            (laneResult?.inviteSecrets ?? []).some((secret) => secret.length > 0 && receiptText.includes(secret)) ||
+            (g94Result?.receiptSecrets ?? []).some((secret) => secret.length > 0 && receiptText.includes(secret));
+        record(
+            'G93-receipt-sanitized',
+            'R3',
+            'read back docs/reports/a2a-two-install-e2e-receipt.json and scan for persisted secrets',
+            !receiptLeak,
+            receiptLeak
+                ? 'receipt contains a credential-shaped value'
+                : 'no credential-shaped value in the sanitized receipt',
+        );
+        writeFileSync(
+            receiptPath,
+            `${JSON.stringify({ ...receipt, steps, passed: steps.every((step) => step.status === 'passed') }, null, 2)}\n`,
+        );
         for (const step of steps) console.log(`${step.status === 'passed' ? '✓' : '✗'} ${step.step}: ${step.evidence}`);
-        return receipt.passed ? 0 : 1;
+        return receipt.passed && steps.every((step) => step.status === 'passed') ? 0 : 1;
     } finally {
         execServer.kill('SIGTERM');
         await execServer.exited;

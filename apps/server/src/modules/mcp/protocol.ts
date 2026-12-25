@@ -90,6 +90,8 @@ export interface McpRequestPrincipal {
     callerId: string;
     scopes: readonly string[];
     boundMember?: { project: string; member: string };
+    /** G93 1704: canonical project identities this caller is limited to, when present. */
+    projects?: readonly string[];
     legacyOperator?: boolean;
     anonymous?: boolean;
 }
@@ -161,7 +163,7 @@ export class McpProtocolError extends Error {
         readonly code: string,
         readonly rpcCode: number,
         message: string,
-        readonly errorCode?: 'invalid_arguments',
+        readonly errorCode?: 'invalid_arguments' | 'tool_error',
     ) {
         super(message);
         this.name = 'McpProtocolError';

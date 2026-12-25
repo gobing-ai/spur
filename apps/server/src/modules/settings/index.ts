@@ -65,12 +65,9 @@ export function createSettingsHandlers(ctx?: SettingsContext) {
             const env = getEnvVars();
             const config = (await ctx.reloadAgentConfig?.().catch(() => null)) ?? ctx.spurConfig ?? null;
             const boot = ctx.bootConfig?.();
-            const credentialNames = [
-                boot?.a2a?.authEnv,
-                boot?.mcp?.authEnv,
-                env.SPUR_A2A_AUTH_ENV,
-                env.SPUR_MCP_AUTH_ENV,
-            ].filter((name): name is string => typeof name === 'string' && name.length > 0);
+            const credentialNames = [boot?.auth?.tokenEnv, env.SPUR_AUTH_TOKEN_ENV].filter(
+                (name): name is string => typeof name === 'string' && name.length > 0,
+            );
             const info = await collectGeneralInfo({
                 cwd: ctx.cwd,
                 env,

@@ -46,8 +46,13 @@ export {
 } from './db';
 export * from './envelope';
 export {
+    createPrivateRegularFileExclusive,
+    createPrivateTempDirectorySync,
     type FileLockHandle,
+    type PrivateRegularFileRead,
+    readPrivateRegularFile,
     readTextFileOrNull,
+    removePathSync,
     tryAcquireFileLockSync,
     writePrivateFileAtomic,
 } from './local-files';

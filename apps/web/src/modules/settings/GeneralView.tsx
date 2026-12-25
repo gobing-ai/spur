@@ -375,7 +375,6 @@ function Services({ status }: { status: IntegrationsStatus }) {
                         <div className="text-xs font-mono break-all">{url ?? '—'}</div>
                         <div className="text-xs text-spur-text-muted">
                             {surface ? `Bearer auth · ${surface.auth.envName || 'no variable configured'}` : '—'}
-                            {surface?.auth.allowUnauthenticated && ' · Unauthenticated access allowed'}
                         </div>
                         {id === 'project-mcp' && command !== null && (
                             <div className="flex flex-wrap items-center gap-2">

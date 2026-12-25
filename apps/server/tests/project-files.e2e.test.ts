@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../src/bootstrap';
 import type { ServerContext } from '../src/context';
+import { withApiAuth } from './helpers/api-auth';
 
 let fixture: string;
 let root: string;
@@ -31,7 +32,7 @@ beforeAll(async () => {
     ]);
     expect(Bun.spawnSync(['git', 'add', 'index.ts'], { cwd: root }).exitCode).toBe(0);
     await writeFile(join(root, 'index.ts'), 'export const value = 43;\n');
-    app = createApp(undefined, { ctx: { cwd: root } as ServerContext });
+    app = withApiAuth(createApp(undefined, { ctx: { cwd: root } as ServerContext }));
 });
 
 afterAll(async () => {

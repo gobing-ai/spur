@@ -7,8 +7,12 @@
  * thread oldest first, over a loopback GET that carries no credential and follows no redirect.
  */
 import { afterAll, describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import { readRemoteDialog } from '../../src/services/a2a-remote-dialog';
+import { ensureLocalToken } from '../../src/services/local-token';
 
 const cleanups: Array<() => void> = [];
 afterAll(() => {
@@ -43,16 +47,16 @@ function message(id: string, createdAt: number, inReplyTo: string | null = null,
 /** A stub loopback "gateway": `/api/health` plus whatever `thread` answers for the inbox route. */
 function stubGateway(thread: (req: Request) => Response | Promise<Response>): {
     port: number;
-    requests: Request[];
+    requests: Array<{ url: string; headers: Headers }>;
 } {
-    const requests: Request[] = [];
+    const requests: Array<{ url: string; headers: Headers }> = [];
     const server = Bun.serve({
         port: 0,
         hostname: '127.0.0.1',
         fetch: (req) => {
             const url = new URL(req.url);
             if (url.pathname === '/api/health') return Response.json({ ok: true, gateway: true });
-            requests.push(req);
+            requests.push({ url: req.url, headers: new Headers(req.headers) });
             return thread(req);
         },
     });
@@ -94,15 +98,23 @@ describe('1468 R1/AC1 — same-gateway project reads its remote thread', () => {
         expect(new URL(gateway.requests[0]?.url ?? '').pathname).toBe('/tslibs/api/inbox/messages/th-1/thread');
     });
 
-    test('forwards no credential header and no local token (R4)', async () => {
+    test('G93 1705 R5: sends the machine-local bearer to the loopback gateway and no other credential header', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'spur-remote-dialog-token-'));
+        const home = join(root, 'home');
+        mkdirSync(home, { recursive: true });
+        const token = ensureLocalToken({ HOME: home });
         const gateway = stubGateway(() => Response.json([message('m1', 1000)]));
-        await readRemoteDialog(deps(gateway.port));
+        await readRemoteDialog(deps(gateway.port, { env: { HOME: home } }));
         const headers = gateway.requests[0]?.headers;
-        // The remote project authenticates its own gateway; this read carries nothing of ours.
-        expect(headers?.get('authorization')).toBeNull();
+        expect(headers?.get('authorization')).toBe(`Bearer ${token}`);
         expect(headers?.get('cookie')).toBeNull();
         expect(headers?.get('x-api-key')).toBeNull();
         expect(headers?.get('x-spur-token')).toBeNull();
+
+        // Without a resolvable local token the loopback read carries no credential header.
+        const bare = stubGateway(() => Response.json([message('m1', 1000)]));
+        await readRemoteDialog(deps(bare.port, { env: {} }));
+        expect(bare.requests[0]?.headers.get('authorization')).toBeNull();
     });
 });
 

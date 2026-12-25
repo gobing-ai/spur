@@ -33,7 +33,12 @@ import { isLocalHost, resolveProjectGatewayUrl } from '@gobing-ai/spur-config/lo
 import { MarkdownDocument } from '@gobing-ai/spur-domain';
 import type { Context, Hono } from 'hono';
 import type { ServerContext } from '../../context';
-import { bearerEnv, bearerGuard } from '../../middleware/bearer-guard';
+import {
+    bearerEnv,
+    bearerGuard,
+    bootstrapMachineLocalToken,
+    listenerAuthSettings,
+} from '../../middleware/bearer-guard';
 import type { ServerModule } from '../types';
 import { a2aError, cardOrigin, dataPart, textParts } from './projection';
 
@@ -91,19 +96,11 @@ function fleetOver(ctx: ServerContext, fallback: FleetSeams): FleetSeams {
     return fallback;
 }
 
-/** The listener switch and the NAME of the variable holding its token (never the value). */
-function a2aSettings(ctx: ServerContext): {
-    enabled: boolean;
-    authEnv: string | null;
-    allowUnauthenticated: boolean;
-} {
+/** The listener switch; the unified operator token authenticates it (G94). */
+function a2aSettings(ctx: ServerContext): { enabled: boolean } {
     // Embedded/test contexts may omit bootConfig; that is the default-off case, never a crash.
     const a2a = typeof ctx.bootConfig === 'function' ? ctx.bootConfig()?.a2a : undefined;
-    return {
-        enabled: a2a?.enabled === true,
-        authEnv: a2a?.authEnv ?? null,
-        allowUnauthenticated: a2a?.allowUnauthenticated === true,
-    };
+    return { enabled: a2a?.enabled === true };
 }
 
 /** The `## Review` body of one task file, or null when the section is absent or a placeholder. */
@@ -292,6 +289,12 @@ export const a2aModule: ServerModule = {
         const settings = a2aSettings(ctx);
         // R1: off by default. No route, no handler, no path — the surface does not exist.
         if (!settings.enabled) return;
+        const env = bearerEnv(ctx);
+        const authSettings = listenerAuthSettings(ctx, env);
+        const warn = (message: string, detail?: Record<string, unknown>): void => {
+            if (typeof ctx.logger?.warn === 'function') ctx.logger.warn(message, detail);
+        };
+        bootstrapMachineLocalToken(env, warn);
         // R6: every route below the card is bearer-only, and the check precedes any write — the
         // shared guard (task 1375) carries the a2a realm and envelope; this module keeps the
         // mount-time warning and the per-route call. 1421 R3: the Agent Card is the ONE public
@@ -299,16 +302,19 @@ export const a2aModule: ServerModule = {
         // may skip `authorize`.
         const guard = bearerGuard({
             realm: 'spur-a2a',
-            authEnv: settings.authEnv,
-            allowUnauthenticated: settings.allowUnauthenticated,
-            env: bearerEnv(ctx),
+            surface: 'a2a',
+            tokenEnv: authSettings.tokenEnv,
+            env,
+            targetProject: normalizeProjectPath(ctx.cwd),
+            listenerLoopback: authSettings.listenerLoopback,
             unauthenticated: () => a2aError(401, 'UNAUTHENTICATED', 'a bearer token is required'),
             unconfigured: () =>
                 a2aError(
                     500,
                     'INTERNAL',
-                    'the A2A listener has no token configured; set the variable named by server.a2a.authEnv',
+                    'the A2A listener has no token configured; set the variable named by server.auth.tokenEnv',
                 ),
+            forbidden: (message) => Response.json(a2aError(403, 'PERMISSION_DENIED', message), { status: 403 }),
             onDenied: ({ reason, path }) => {
                 // A partial context (test slice, older embedding) may carry no bus; observability
                 // must never turn a 401 into a 500.
@@ -321,14 +327,14 @@ export const a2aModule: ServerModule = {
         // that refuses everyone is still better than a 404 the operator cannot tell from "off".
         if (guard.configured === false) {
             ctx.logger.warn('a2a listener enabled but its token variable is unset; every request will be refused', {
-                variable: settings.authEnv ?? '(server.a2a.authEnv is not configured)',
+                variable: authSettings.tokenEnv ?? '(server.auth.tokenEnv is not configured)',
             });
         }
-        const authenticated = guard.configured && !settings.allowUnauthenticated;
+        const authenticated = guard.configured;
         /**
          * 1656 R2: every non-card route authenticates and a scoped caller must hold `a2a:send`.
-         * Loopback anonymous (allowUnauthenticated) and the legacy operator keep their existing
-         * access; the verified principal is never derived from a request header.
+         * The legacy operator keeps its existing access; the verified principal is never derived
+         * from a request header.
          */
         const authorizeA2a = (c: Context): Response | null => {
             const auth = guard.authenticate(c);

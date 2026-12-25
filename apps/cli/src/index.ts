@@ -12,7 +12,13 @@ import './sanitize-env';
 import { Command } from '@commander-js/extra-typings';
 import { disposeDecisionServices } from '@gobing-ai/spur-app';
 import { loadGlobalEnvFile } from '@gobing-ai/spur-app/global-env';
-import { getEnvVar, getEnvVars, type SpurAppConfig, type SpurConfig } from '@gobing-ai/spur-config';
+import {
+    getEnvVar,
+    getEnvVars,
+    isRetiredServerAuthConfigError,
+    type SpurAppConfig,
+    type SpurConfig,
+} from '@gobing-ai/spur-config';
 import { loadSpurConfig, resolveConfigFile } from '@gobing-ai/spur-config/loader';
 import type { DbAdapter } from '@gobing-ai/spur-domain';
 import type { ApplicationRuntime } from '@gobing-ai/ts-infra/application';
@@ -56,7 +62,9 @@ export interface MainOptions {
 async function loadProjectConfigOrNull(root: string): Promise<SpurConfig | null> {
     try {
         return await loadSpurConfig(root, { embeddedSchemas: EMBEDDED_SPUR_SCHEMAS });
-    } catch {
+    } catch (error) {
+        // G94: a retired server-auth config is a fatal startup refusal, never env-only degradation.
+        if (isRetiredServerAuthConfigError(error)) throw error;
         return null;
     }
 }
@@ -326,7 +334,7 @@ export async function runCli(): Promise<number> {
     // Machine-wide settings live in `~/.config/spur/.env` (template: `.env.example`), so the
     // LaunchAgent gateway, `spur mcp --gateway` and every child see the same tokens and ports.
     // Explicit exports still win, and the suite must never read the operator's real file.
-    if (!isMetaFlag && getEnvVar('NODE_ENV') !== 'test') {
+    if (!isMetaFlag && getEnvVar('NODE_ENV') !== 'test' && getEnvVar('SPUR_SKIP_GLOBAL_CONFIG') !== 'true') {
         await loadGlobalEnvFile({ cwd: process.cwd(), env: getEnvVars() });
     }
     if (shouldRenderBanner(argv)) {

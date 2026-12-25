@@ -161,6 +161,26 @@ declaration. Assign the `fleet:auto` task to the peer's full instance ID. The re
 advertises write fencing and the GTD receipt extension on its authenticated A2A listener.
 See [remote landing](fleet-orchestration-lanes.md#remote-gtd-landing) for the commit checks.
 
+### Replacing an `a2aEnv` declaration with a paired machine (G93 1710)
+
+After the two machines are paired (`spur projects pair --host <host>`, with the `a2a:send` scope —
+`api` too if the Board is needed), the peer's fleet members are imported from its inventory: they
+appear in `spur agent status` and `spur agent doctor` with their origin peer and availability, and
+work reaches them through the local gateway route with the machine-local loopback token. Neither
+`MACMINI_A2A_URL` nor `SPUR_A2A_TOKEN` is needed for that path, and no device-side config is written:
+
+1. Pair the machine once: `spur projects pair --host mac-mini`. The peer's members list as
+   imported rows (`origin: mac-mini`) on the next read — `spur agent status` / `--json` shows
+   `source: "imported"`, `origin`, and `available`.
+2. Remove the tracked declaration line and both variables from `~/.config/spur/.env` yourself.
+   Spur never edits the operator's `agent.fleet` config or environment.
+3. Send by the imported member's full instance id (`--agent <peer-member-id>`). Cancel, status and
+   results use the same imported route.
+
+Keeping the declaration is safe: a declared member id, prefix or alias always wins a conflict, so
+the hand-written `macmini-coder` with `a2aEnv` + `authEnv` behaves exactly as before. `spur projects
+unpair --host mac-mini` removes the imported member and writes nothing to project config.
+
 ## 3. Serve start sequence
 
 `apps/server/src/serve.ts`, replacing the `fs.exists(.spur/fleet.json)` gate and the `resolveAutostartSet` block:

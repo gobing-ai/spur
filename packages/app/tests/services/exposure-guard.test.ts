@@ -7,8 +7,9 @@ import {
 } from '../../src/services/exposure-guard';
 
 /**
- * Task 1656 R1 coverage: the shared fail-closed exposure policy (bind classification, listener
- * refusals, gateway forwarding refusal). These unit cases keep the per-file coverage gate green.
+ * Task 1656 R1 coverage, G94 unified-token policy: bind classification, listener refusals and the
+ * gateway forwarding refusal. A non-loopback bind requires the unified operator token for every
+ * enabled protocol surface; there is no unauthenticated or legacy-token escape hatch left.
  */
 
 describe('isLoopbackBind (1656 R1)', () => {
@@ -39,151 +40,111 @@ describe('isLoopbackBind (1656 R1)', () => {
     });
 });
 
-describe('exposureViolations / assertSafeListenerExposure (1656 R1)', () => {
-    const mcp = { surface: 'mcp' as const, enabled: true, authEnv: 'SPUR_TEST_TOKEN' };
+describe('exposureViolations / assertSafeListenerExposure (1656 R1, G94)', () => {
+    const mcp = { surface: 'mcp' as const, enabled: true };
 
-    test('a loopback bind returns no violations, even with allowUnauthenticated', () => {
-        const open = [{ surface: 'mcp' as const, enabled: true, authEnv: undefined, allowUnauthenticated: true }];
+    test('a loopback bind returns no violations even with an enabled surface and no token', () => {
+        expect(exposureViolations({ host: 'localhost', surfaces: [mcp], env: {} })).toEqual([]);
+        expect(exposureViolations({ host: '::1', surfaces: [mcp], env: {} })).toEqual([]);
+    });
+
+    test('an external bind with no enabled surface has no violations (API credentials are enforced separately)', () => {
+        expect(exposureViolations({ host: '0.0.0.0', surfaces: [], env: {} })).toEqual([]);
         expect(
-            exposureViolations({ host: 'localhost', allowUnauthenticatedApi: true, surfaces: open, env: {} }),
+            exposureViolations({ host: '0.0.0.0', surfaces: [{ surface: 'mcp', enabled: false }], env: {} }),
         ).toEqual([]);
-        expect(exposureViolations({ host: '::1', allowUnauthenticatedApi: true, surfaces: open, env: {} })).toEqual([]);
+        expect(exposureViolations({ host: '127.0.0.1', surfaces: [mcp], env: {} })).toEqual([]);
     });
 
-    test('an external bind is refused until the open /api/* is accepted', () => {
-        const check = (host: string, allowUnauthenticatedApi?: boolean) =>
-            exposureViolations({ host, allowUnauthenticatedApi, surfaces: [], env: {} });
-        expect(check('0.0.0.0')[0]).toContain('server.allowUnauthenticatedApi: true');
-        expect(check('::', false)).toHaveLength(1);
-        expect(check('::', true)).toEqual([]);
-        expect(check('127.0.0.1')).toEqual([]);
-    });
+    test('refuses an enabled surface on an external bind when the unified token is unset or empty', () => {
+        const undeclared = exposureViolations({ host: '0.0.0.0', surfaces: [mcp], env: {} });
+        expect(undeclared).toHaveLength(1);
+        expect(undeclared[0]).toContain('server.mcp');
+        expect(undeclared[0]).toContain('server.auth.tokenEnv has no token');
+        expect(undeclared[0]).toContain('loopback');
+        expect(undeclared[0]).not.toContain('is unset or empty');
 
-    test('a disabled surface never produces a violation', () => {
-        const disabled = [{ surface: 'mcp' as const, enabled: false, authEnv: undefined }];
+        const empty = { SPUR_OP_TOKEN: '' };
         expect(
-            exposureViolations({ host: '0.0.0.0', allowUnauthenticatedApi: true, surfaces: disabled, env: {} }),
-        ).toEqual([]);
-    });
-
-    test('names the unset token variable when the authEnv is declared but empty', () => {
-        const violations = exposureViolations({
-            host: '0.0.0.0',
-            allowUnauthenticatedApi: true,
-            surfaces: [mcp],
-            env: {},
-        });
-        expect(violations).toHaveLength(1);
-        expect(violations[0]).toContain('server.mcp.authEnv');
-        expect(violations[0]).toContain('(SPUR_TEST_TOKEN is unset or empty)');
-        expect(violations[0]).toContain('loopback');
+            exposureViolations({ host: '0.0.0.0', surfaces: [mcp], env: empty, authTokenEnv: 'SPUR_OP_TOKEN' })[0],
+        ).toContain('(SPUR_OP_TOKEN is unset or empty)');
 
         expect(
             exposureViolations({
                 host: '0.0.0.0',
-                allowUnauthenticatedApi: true,
                 surfaces: [mcp],
-                env: { SPUR_TEST_TOKEN: '' },
-            }),
-        ).toHaveLength(1);
-        expect(
-            exposureViolations({
-                host: '0.0.0.0',
-                allowUnauthenticatedApi: true,
-                surfaces: [mcp],
-                env: { SPUR_TEST_TOKEN: 'secret' },
+                env: { SPUR_OP_TOKEN: 'secret' },
+                authTokenEnv: 'SPUR_OP_TOKEN',
             }),
         ).toEqual([]);
     });
 
-    test('handles an undeclared authEnv and a custom config prefix', () => {
-        const undeclared = [{ surface: 'a2a' as const, enabled: true, authEnv: null }];
+    test('handles a custom config prefix and reports every violated surface', () => {
+        const undeclared = [{ surface: 'a2a' as const, enabled: true }];
         const violations = exposureViolations({
             host: '10.0.0.1',
-            allowUnauthenticatedApi: true,
             surfaces: undeclared,
             env: {},
             configPrefix: 'server.gateway',
         });
         expect(violations).toHaveLength(1);
-        expect(violations[0]).toContain('server.gateway.a2a.authEnv has no token');
-        expect(violations[0]).not.toContain('is unset or empty');
+        expect(violations[0]).toContain('server.gateway.a2a');
 
-        const emptyName = [{ surface: 'a2a' as const, enabled: true, authEnv: '' }];
-        expect(
-            exposureViolations({ host: '10.0.0.1', allowUnauthenticatedApi: true, surfaces: emptyName, env: {} })[0],
-        ).not.toContain('is unset or empty');
-    });
-
-    test('refuses allowUnauthenticated on an external bind and names the policy remedy', () => {
-        const open = [{ surface: 'mcp' as const, enabled: true, authEnv: 'TOKEN', allowUnauthenticated: true }];
-        const violations = exposureViolations({
-            host: '192.168.1.2',
-            allowUnauthenticatedApi: true,
-            surfaces: open,
-            env: { TOKEN: 'x' },
-        });
-        expect(violations).toHaveLength(1);
-        expect(violations[0]).toContain('server.mcp.allowUnauthenticated=true');
-        expect(violations[0]).toContain('loopback');
-    });
-
-    test('reports every violated surface and assertSafeListenerExposure throws their join', () => {
         const surfaces = [
-            { surface: 'mcp' as const, enabled: true, authEnv: null },
-            { surface: 'a2a' as const, enabled: true, authEnv: null },
+            { surface: 'mcp' as const, enabled: true },
+            { surface: 'a2a' as const, enabled: true },
         ];
-        const violations = exposureViolations({ host: '0.0.0.0', allowUnauthenticatedApi: true, surfaces, env: {} });
-        expect(violations).toHaveLength(2);
-        expect(() =>
-            assertSafeListenerExposure({ host: '0.0.0.0', allowUnauthenticatedApi: true, surfaces, env: {} }),
-        ).toThrow(violations.join('; '));
+        const both = exposureViolations({ host: '0.0.0.0', surfaces, env: {} });
+        expect(both).toHaveLength(2);
+        expect(() => assertSafeListenerExposure({ host: '0.0.0.0', surfaces, env: {} })).toThrow(both.join('; '));
         expect(() =>
             assertSafeListenerExposure({
                 host: '0.0.0.0',
-                allowUnauthenticatedApi: true,
-                surfaces: [{ surface: 'mcp', enabled: true, authEnv: 'TOKEN' }],
+                surfaces: [{ surface: 'mcp', enabled: true }],
                 env: { TOKEN: 'x' },
+                authTokenEnv: 'TOKEN',
             }),
         ).not.toThrow();
     });
 });
 
-describe('forwardingExposureViolation (1656 R1)', () => {
+describe('forwardingExposureViolation (1656 R1, G94)', () => {
     test('refuses an unsafe target project config regardless of the gateway bind', () => {
-        expect(
-            forwardingExposureViolation({
-                surface: 'mcp',
-                projectName: 'proj',
-                config: { server: { mcp: { enabled: true, allowUnauthenticated: true } } },
-                env: {},
-            }),
-        ).toContain('allowUnauthenticated');
+        const missingToken = forwardingExposureViolation({
+            surface: 'mcp',
+            projectName: 'proj',
+            config: { server: { auth: { tokenEnv: 'MISSING_TOKEN', localApi: 'warn' }, mcp: { enabled: true } } },
+            env: {},
+        });
+        expect(missingToken).toContain('server.auth.tokenEnv has no token');
+        expect(missingToken).toContain('(MISSING_TOKEN is unset or empty)');
+        expect(missingToken).toContain('server.mcp.enabled');
 
-        const noAuthEnv = forwardingExposureViolation({
+        const invalid = forwardingExposureViolation({
             surface: 'a2a',
             projectName: 'proj',
             config: { server: { a2a: { enabled: true } } },
             env: {},
         });
-        expect(noAuthEnv).toContain('server.a2a configuration is invalid');
-        expect(noAuthEnv).not.toContain('is unset or empty');
+        expect(invalid).toContain('server.a2a configuration is invalid');
+        expect(invalid).not.toContain('is unset or empty');
 
         const unset = forwardingExposureViolation({
             surface: 'a2a',
             projectName: 'proj',
-            config: { server: { a2a: { enabled: true, authEnv: 'MISSING_TOKEN' } } },
+            config: { server: { auth: { tokenEnv: 'MISSING_TOKEN', localApi: 'warn' }, a2a: { enabled: true } } },
             env: {},
         });
         expect(unset).toContain('(MISSING_TOKEN is unset or empty)');
+        expect(unset).toContain('server.auth.tokenEnv');
     });
 
-    test('accepts a present token, a disabled surface, and env-only defaults', () => {
+    test('accepts a present unified token, a disabled surface, and env-only defaults', () => {
         expect(
             forwardingExposureViolation({
                 surface: 'mcp',
                 projectName: 'proj',
-                config: { server: { mcp: { enabled: true, authEnv: 'TOKEN' } } },
+                config: { server: { auth: { tokenEnv: 'TOKEN', localApi: 'warn' }, mcp: { enabled: true } } },
                 env: { TOKEN: 'secret' },
             }),
         ).toBeNull();
@@ -191,7 +152,7 @@ describe('forwardingExposureViolation (1656 R1)', () => {
             forwardingExposureViolation({
                 surface: 'mcp',
                 projectName: 'proj',
-                config: { server: { mcp: { enabled: false, authEnv: 'MISSING_TOKEN' } } },
+                config: { server: { mcp: { enabled: false } } },
                 env: {},
             }),
         ).toBeNull();
@@ -201,7 +162,7 @@ describe('forwardingExposureViolation (1656 R1)', () => {
                 surface: 'mcp',
                 projectName: 'proj',
                 config: null,
-                env: { SPUR_MCP_ENABLED: 'true', SPUR_MCP_AUTH_ENV: 'TOKEN', TOKEN: 'secret' },
+                env: { SPUR_MCP_ENABLED: 'true', SPUR_AUTH_TOKEN_ENV: 'TOKEN', TOKEN: 'secret' },
             }),
         ).toBeNull();
     });

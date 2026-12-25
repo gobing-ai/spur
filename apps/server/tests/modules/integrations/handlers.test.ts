@@ -18,15 +18,17 @@ import type { ServerContext } from '../../../src/context';
 import { integrationsModule } from '../../../src/modules/integrations';
 import { setGatewayProbeFetchForTesting } from '../../../src/modules/integrations/handlers';
 import { BUILTIN_TOOL_NAMES } from '../../../src/modules/mcp';
+import { TEST_AUTH_ENV, TEST_OPERATOR_TOKEN, withApiAuth } from '../../helpers/api-auth';
 
 const MCP_TOKEN = 'integrations-mcp-token-value-4321';
 
 /** A context slice the two procedures need: cwd/fs, the boot config switches, a DB, the fleet seam. */
 async function makeCtx(
     boot: {
-        mcp?: { enabled: boolean; authEnv: string | null; namespace?: string };
-        a2a?: { enabled: boolean; authEnv: string | null };
-        gateway?: { port: number; explicit?: boolean; mcp?: { enabled: boolean; authEnv: string | null } };
+        mcp?: { enabled: boolean; authEnv?: string | null; tokenEnv?: string | null; namespace?: string };
+        a2a?: { enabled: boolean; authEnv?: string | null };
+        auth?: { tokenEnv: string | null };
+        gateway?: { port: number; explicit?: boolean; mcp?: { enabled: boolean; authEnv?: string | null } };
         env?: Record<string, string | undefined>;
         cwd?: string;
         /** The project config `reloadAgentConfig` resolves — the fleet declaration the A2A block reads. */
@@ -43,7 +45,14 @@ async function makeCtx(
         cwd,
         fs: boot.fs ?? createNodeFileSystem(cwd),
         // Port 1 stands in for "no gateway is reachable" (and never collides with a real one).
-        env: boot.env ?? { SPUR_MCP_TOKEN: MCP_TOKEN, SPUR_A2A_TOKEN: 'a2a-token-value-0000', SPUR_GATEWAY_PORT: '1' },
+        env: {
+            ...TEST_AUTH_ENV,
+            ...(boot.env ?? {
+                SPUR_MCP_TOKEN: MCP_TOKEN,
+                SPUR_A2A_TOKEN: 'a2a-token-value-0000',
+                SPUR_GATEWAY_PORT: '1',
+            }),
+        },
         logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
         getDb: async () => db,
         systemEventDao: async () => new SystemEventDao(db),
@@ -54,8 +63,14 @@ async function makeCtx(
             events: { enabled: true, diagnostic: false },
             jobqueue: { enabled: false },
             scheduler: { enabled: false },
-            mcp: boot.mcp ?? { enabled: false, authEnv: null },
-            a2a: boot.a2a ?? { enabled: false, authEnv: null },
+            mcp: {
+                enabled: (boot.mcp ?? { enabled: false }).enabled,
+                ...((boot.mcp?.namespace ?? undefined) === undefined ? {} : { namespace: boot.mcp?.namespace }),
+            },
+            a2a: { enabled: (boot.a2a ?? { enabled: false }).enabled },
+            auth: {
+                tokenEnv: boot.auth?.tokenEnv ?? boot.mcp?.tokenEnv ?? boot.mcp?.authEnv ?? boot.a2a?.authEnv ?? null,
+            },
             ...(boot.gateway === undefined ? {} : { gateway: boot.gateway }),
             // 1449 R1/R4: a config load that failed is carried on the boot config, not swallowed.
             ...(boot.configDiagnostic === undefined ? {} : { configDiagnostic: boot.configDiagnostic }),
@@ -73,12 +88,14 @@ async function makeCtx(
 }
 
 function appFor(ctx: ServerContext) {
-    return createApp(undefined, { ctx });
+    return withApiAuth(createApp(undefined, { ctx }));
 }
 
 async function statusOf(ctx: ServerContext, headers: Record<string, string> = {}): Promise<Response> {
     return appFor(ctx).fetch(
-        new Request('http://127.0.0.1:3007/api/integrations/status', { headers }),
+        new Request('http://127.0.0.1:3007/api/integrations/status', {
+            headers: { authorization: `Bearer ${TEST_OPERATOR_TOKEN}`, ...headers },
+        }),
     ) as Promise<Response>;
 }
 
@@ -682,6 +699,7 @@ describe('1468 — integrations.remoteDialog (R3/R4)', () => {
                     `http://127.0.0.1:3007/api/integrations/remote-dialog?member=${encodeURIComponent(outbound[0]?.member ?? '')}&remoteContextId=ctx-1`,
                     {
                         headers: {
+                            authorization: `Bearer ${TEST_OPERATOR_TOKEN}`,
                             'x-forwarded-host': `localhost:${port}`,
                             'x-forwarded-prefix': '/integrations-test',
                         },
@@ -793,16 +811,14 @@ describe('1449 — config diagnostics and the unauthenticated wire signal (R1/R3
         }
     });
 
-    test('allowUnauthenticated is reported beside a real tokenPresent, not folded into it', async () => {
-        const { ctx, close } = await makeCtx({
-            mcp: { enabled: true, authEnv: null, allowUnauthenticated: true } as never,
-            env: {},
-        });
+    test('an enabled MCP surface without a unified token variable reports an empty env name and no token', async () => {
+        const { ctx, close } = await makeCtx({ mcp: { enabled: true }, env: {} });
         try {
             const body = (await (await statusOf(ctx)).json()) as {
-                mcp: { auth: { envName: string; tokenPresent: boolean; allowUnauthenticated?: boolean } };
+                mcp: { auth: { envName: string; tokenPresent: boolean } };
             };
-            expect(body.mcp.auth).toEqual({ envName: '', tokenPresent: false, allowUnauthenticated: true });
+            expect(body.mcp.auth).toEqual({ envName: '', tokenPresent: false });
+            expect(body.mcp.auth).not.toHaveProperty('allowUnauthenticated');
         } finally {
             await close();
         }
@@ -866,6 +882,7 @@ describe('1449 — per-agent MCP readiness (R4)', () => {
             const res = (await appFor(ctx).fetch(
                 new Request('http://127.0.0.1:3007/api/integrations/agent-readiness', {
                     headers: {
+                        authorization: `Bearer ${TEST_OPERATOR_TOKEN}`,
                         'x-forwarded-host': 'localhost:3070',
                         'x-forwarded-prefix': '/integrations-test',
                     },

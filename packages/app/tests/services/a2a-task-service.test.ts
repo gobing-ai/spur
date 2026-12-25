@@ -210,6 +210,19 @@ describe('A2aTaskService — idempotency, conflicts and admissions (AC3/AC4)', (
         expect(row).toBeNull();
     });
 
+    test('an internal stage.run op keeps the display body instead of an empty rendered command', async () => {
+        const { service, inbox } = await harness();
+        const outcome = await service.send(MEMBER, {
+            messageId: 'm-stage',
+            from: 'spur',
+            body: 'stage display prompt',
+            op: { schema: 'spur.op/v1', type: 'stage', id: 'work', action: 'run', payload: {} },
+        });
+        const stored = await inbox.get(outcome.task?.id ?? '');
+        expect(stored?.body).toBe('stage display prompt');
+        expect(stored?.op).toContain('"type":"stage"');
+    });
+
     test('a queued request survives a consumer that never claims it', async () => {
         const { service, inbox } = await harness();
         const outcome = await service.send(MEMBER, { messageId: 'm-7', from: 'a2a', body: 'survive' });

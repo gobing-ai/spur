@@ -160,14 +160,16 @@ Readiness check (installed, authenticated, usable). Detection results are cached
 ## spur agent caller-issue / caller-rotate / caller-revoke
 
 ```bash
-spur agent caller-issue <callerId> --scope <scope>... [--project <id> --member <id>] [--json]
+spur agent caller-issue <callerId> --scope <scope>... [--project <id>] [--member <id>] [--expires-in <days>] [--json]
 spur agent caller-rotate <callerId> [--json]
 spur agent caller-revoke <callerId> [--json]
 ```
 
 Machine-local per-caller credentials (1656 R2; ADR-162). The raw token prints once; only its
 SHA-256 digest is stored in `~/.config/spur/callers.json` (0600). Scopes: `mcp:read`, `mcp:write`,
-`a2a:send`, `worker`. No token is accepted as a command-line argument.
+`a2a:send`, `worker`, `api`. `--project` limits the caller to one project (with `--member`: the worker
+binding); `--expires-in <days>` sets a positive integer lifetime (default 90). No token is accepted
+as a command-line argument.
 
 ## spur agent trace
 

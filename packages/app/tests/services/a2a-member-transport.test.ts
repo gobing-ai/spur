@@ -21,6 +21,8 @@ import {
 } from '../../src/services/a2a-task-mapping';
 import type { ResolvedFleetMember } from '../../src/services/fleet-service';
 import { InboxService } from '../../src/services/inbox-service';
+import { ensureLocalToken } from '../../src/services/local-token';
+import type { ImportedMemberRow } from '../../src/services/peer-imports';
 import type { SpurOp } from '../../src/services/spur-op';
 import { accepted } from '../support/a2a-fakes';
 
@@ -923,5 +925,246 @@ describe('1667 R2: A2aMemberTransport deps.events wiring', () => {
         } finally {
             await server.stop(true);
         }
+    });
+});
+
+/**
+ * G93 1710: an imported peer member is an ordinary remote member whose card is the LOCAL gateway
+ * route. The local gateway hop carries the machine-local loopback credential (never a peer token),
+ * an unavailable peer is refused before any send, and an ambiguous send is outcome-unknown with no
+ * resend — only an answered refusal is not-started.
+ */
+describe('1710: imported peer member delivery through the local gateway', () => {
+    interface GatewayServer {
+        port: number;
+        calls: Array<{ method: string; path: string; authorization?: string }>;
+        stop: () => void;
+    }
+
+    function startGatewayStub(options: { sendStatus?: number } = {}): GatewayServer {
+        const calls: GatewayServer['calls'] = [];
+        const server = Bun.serve({
+            hostname: '127.0.0.1',
+            port: 0,
+            async fetch(request) {
+                const url = new URL(request.url);
+                calls.push({
+                    method: request.method,
+                    path: url.pathname,
+                    ...(request.headers.get('authorization') === null
+                        ? {}
+                        : { authorization: request.headers.get('authorization') as string }),
+                });
+                if (url.pathname.endsWith('/.well-known/agent-card.json')) {
+                    return Response.json({ protocolVersion: '1.0', capabilities: { extensions: [] } });
+                }
+                if (url.pathname.endsWith('/message:send')) {
+                    if (options.sendStatus !== undefined) {
+                        return Response.json(
+                            { error: { code: 'PEER_UNAVAILABLE', message: 'Peer "beta-peer" is unavailable' } },
+                            { status: options.sendStatus },
+                        );
+                    }
+                    return Response.json({ task: { id: 'task-1', contextId: 'ctx-1' } });
+                }
+                if (url.pathname.endsWith('/tasks/task-1')) {
+                    return Response.json({
+                        id: 'task-1',
+                        contextId: 'ctx-1',
+                        status: { state: 'TASK_STATE_COMPLETED' },
+                        artifacts: [{ parts: [{ text: 'routed answer' }] }],
+                    });
+                }
+                return new Response('not found', { status: 404 });
+            },
+        });
+        return { port: server.port ?? 0, calls, stop: () => server.stop(true) };
+    }
+
+    function importedRow(overrides: Partial<ImportedMemberRow> = {}): ImportedMemberRow {
+        return {
+            peerId: 'P1',
+            peerName: 'beta-peer',
+            projectPrefix: '/alpha',
+            instanceId: 'alpha-coder',
+            agent: 'claude',
+            capabilities: [],
+            state: 'declared',
+            available: true,
+            ...overrides,
+        };
+    }
+
+    function importedMember(row: ImportedMemberRow = importedRow()): ResolvedFleetMember {
+        return {
+            instanceId: row.instanceId,
+            executor: '',
+            remote: true,
+            enabled: true,
+            writeCapable: false,
+            capabilityState: 'unavailable',
+            imported: row,
+        };
+    }
+
+    test('sends through the gateway route with the machine-local token, never a peer credential', async () => {
+        const home = mkdtempSync(join(tmpdir(), 'spur-imported-hop-'));
+        workspaces.push(home);
+        const env = { HOME: home };
+        const localToken = ensureLocalToken(env);
+        const gateway = startGatewayStub();
+        try {
+            const client = new A2aHttpClient({ env });
+            let db: DbAdapter | undefined;
+            const getDb = async () => (db ??= await createMigratedDb({ url: ':memory:' }));
+            const member = importedMember();
+            const transport = new A2aMemberTransport({
+                cwd: home,
+                getDb,
+                env,
+                client,
+                pollIntervalMs: 1,
+                sleep: async () => undefined,
+                cardRefs: async (target) =>
+                    `http://localhost:${gateway.port}/beta-peer-alpha/a2a/members/${encodeURIComponent(target.instanceId)}/.well-known/agent-card.json`,
+            });
+            const inbox = new InboxService({ getDb });
+            const tasks = {
+                send: async (
+                    target: { instanceId: string },
+                    message: { messageId: string; from: string; body: string },
+                ) => {
+                    const sent = await inbox.send({
+                        from: message.from,
+                        to: target.instanceId,
+                        body: message.body,
+                        kind: 'request',
+                    });
+                    return accepted(sent.message.id);
+                },
+            };
+            const result = await transport.dispatch(member, 'do the work', { tasks, fromId: 'operator' });
+            expect(result).toMatchObject({ state: 'TASK_STATE_COMPLETED', output: 'routed answer' });
+            // Every hop stayed on the imported gateway prefix; no peer host or declared token appeared.
+            expect(gateway.calls.map((call) => call.path)).toEqual([
+                '/beta-peer-alpha/a2a/members/alpha-coder/.well-known/agent-card.json',
+                '/beta-peer-alpha/a2a/members/alpha-coder/message:send',
+                '/beta-peer-alpha/a2a/members/alpha-coder/.well-known/agent-card.json',
+                '/beta-peer-alpha/a2a/members/alpha-coder/tasks/task-1',
+            ]);
+            expect(gateway.calls.every((call) => call.authorization === `Bearer ${localToken}`)).toBe(true);
+            expect(JSON.stringify(gateway.calls)).not.toContain('127.0.0.1');
+            expect(result.metadata.runId).toBeString();
+        } finally {
+            gateway.stop();
+        }
+    });
+
+    test('an unavailable peer is refused before any send and never becomes a not-started retry', async () => {
+        const client = new FakeClient();
+        let sends = 0;
+        client.send = async () => {
+            sends += 1;
+            throw new Error('should not send');
+        };
+        const h = await harness({
+            client,
+            cardRefs: async () => {
+                throw new Error('peer "beta-peer" is unavailable for imported member "alpha-coder"');
+            },
+        });
+        const result = await h.transport.dispatch(importedMember(importedRow({ available: false })), 'work', {
+            tasks: h.tasks,
+            fromId: 'operator',
+            requestKey: 'imported/unavailable',
+        });
+        expect(legacyWord(result)).toBe('not-started');
+        expect(result.metadata.reason).toContain('beta-peer');
+        expect(sends).toBe(0);
+        expect((await h.inbox.get(result.messageId))?.status).toBe('failed');
+    });
+
+    test('a lost send response is outcome-unknown and the next turn never resends', async () => {
+        const client = new FakeClient();
+        let sends = 0;
+        client.send = async () => {
+            sends += 1;
+            throw new Error('connection reset');
+        };
+        const h = await harness({
+            client,
+            cardRefs: async () => 'http://localhost:3000/beta-peer-alpha/a2a/members/alpha-coder',
+        });
+        const first = await h.transport.dispatch(importedMember(), 'ambiguous work', {
+            tasks: h.tasks,
+            fromId: 'operator',
+            requestKey: 'imported/lost-response',
+        });
+        expect(legacyWord(first)).toBe('outcome-unknown');
+        expect(sends).toBe(1);
+        const second = await h.transport.runMessage(importedMember(), first.messageId);
+        expect(legacyWord(second)).toBe('outcome-unknown');
+        expect(sends).toBe(1);
+    });
+
+    test('an answered refusal from the gateway stays not-started instead of ambiguous', async () => {
+        const home = mkdtempSync(join(tmpdir(), 'spur-imported-refusal-'));
+        workspaces.push(home);
+        const env = { HOME: home };
+        ensureLocalToken(env);
+        const gateway = startGatewayStub({ sendStatus: 503 });
+        try {
+            let db: DbAdapter | undefined;
+            const getDb = async () => (db ??= await createMigratedDb({ url: ':memory:' }));
+            const transport = new A2aMemberTransport({
+                cwd: home,
+                getDb,
+                env,
+                client: new A2aHttpClient({ env }),
+                pollIntervalMs: 1,
+                sleep: async () => undefined,
+                cardRefs: async (target) =>
+                    `http://localhost:${gateway.port}/beta-peer-alpha/a2a/members/${encodeURIComponent(target.instanceId)}/.well-known/agent-card.json`,
+            });
+            const inbox = new InboxService({ getDb });
+            const tasks = {
+                send: async (
+                    target: { instanceId: string },
+                    message: { messageId: string; from: string; body: string },
+                ) => {
+                    const sent = await inbox.send({
+                        from: message.from,
+                        to: target.instanceId,
+                        body: message.body,
+                        kind: 'request',
+                    });
+                    return accepted(sent.message.id);
+                },
+            };
+            const result = await transport.dispatch(importedMember(), 'work', {
+                tasks,
+                fromId: 'operator',
+                requestKey: 'imported/refused',
+            });
+            expect(legacyWord(result)).toBe('not-started');
+            expect(result.metadata.reason).toContain('beta-peer');
+            expect((await inbox.get(result.messageId))?.status).toBe('failed');
+        } finally {
+            gateway.stop();
+        }
+    });
+
+    test('doctor reports the loopback credential and the gateway-resolved card', async () => {
+        const client = new FakeClient();
+        const h = await harness({
+            client,
+            cardRefs: async () => 'http://localhost:3000/beta-peer-alpha/a2a/members/alpha-coder',
+        });
+        expect(await h.transport.doctor(importedMember())).toMatchObject({
+            cardReachable: true,
+            protocolVersion: '1.0',
+            auth: 'loopback',
+            authReady: true,
+        });
     });
 });

@@ -645,7 +645,7 @@ describe('startServer', () => {
             return { stop: () => {}, ref: () => {}, unref: () => {} };
         }) as unknown as typeof Bun.serve;
         setEnvVar('SPUR_MCP_ENABLED', 'true');
-        setEnvVar('SPUR_MCP_AUTH_ENV', 'SPUR_TEST_MCP_TOKEN');
+        setEnvVar('SPUR_AUTH_TOKEN_ENV', 'SPUR_TEST_MCP_TOKEN');
         removeEnvVar('SPUR_TEST_MCP_TOKEN');
         try {
             await expect(
@@ -653,33 +653,79 @@ describe('startServer', () => {
                     { port: 4002, host: '0.0.0.0', openBrowser: false, keepAlive: false },
                     makeDeps({ serverBootstrapConfig: (env, cfg) => serverBootstrapConfig(env, cfg) }),
                 ),
-            ).rejects.toThrow(/refusing external listener.*server\.mcp\.authEnv/);
+            ).rejects.toThrow(/refusing external listener.*server\.auth\.tokenEnv/);
             expect(bound).toBe(0);
 
-            // With the token set and the open API accepted, the external bind goes through.
-            setEnvVar('SPUR_MCP_AUTH_ENV', 'SPUR_TEST_MCP_TOKEN');
+            // With the unified operator token set, the external bind goes through.
             setEnvVar('SPUR_TEST_MCP_TOKEN', 'operator-token');
             await startServer(
                 { port: 4003, host: '0.0.0.0', openBrowser: false, keepAlive: false },
-                makeDeps({
-                    serverBootstrapConfig: (env, cfg) =>
-                        serverBootstrapConfig(env, { ...cfg, server: { allowUnauthenticatedApi: true } }),
-                }),
+                makeDeps({ serverBootstrapConfig: (env, cfg) => serverBootstrapConfig(env, cfg) }),
             );
-            expect(bound).toBe(1);
-
-            // A token does not cover /api/*, so the same bind without the opt-in is refused.
-            await expect(
-                startServer(
-                    { port: 4004, host: '0.0.0.0', openBrowser: false, keepAlive: false },
-                    makeDeps({ serverBootstrapConfig: (env, cfg) => serverBootstrapConfig(env, cfg) }),
-                ),
-            ).rejects.toThrow(/server\.allowUnauthenticatedApi: true/);
             expect(bound).toBe(1);
         } finally {
             removeEnvVar('SPUR_MCP_ENABLED');
-            removeEnvVar('SPUR_MCP_AUTH_ENV');
+            removeEnvVar('SPUR_AUTH_TOKEN_ENV');
             removeEnvVar('SPUR_TEST_MCP_TOKEN');
+        }
+    });
+
+    test('accepts the unified server.auth.tokenEnv token on an external bind', async () => {
+        installProcessMocks();
+        let bound = 0;
+        Bun.serve = (() => {
+            bound++;
+            return { stop: () => {}, ref: () => {}, unref: () => {} };
+        }) as unknown as typeof Bun.serve;
+        const prevSkipGlobal = getEnvVar('SPUR_SKIP_GLOBAL_CONFIG');
+        setEnvVar('SPUR_SKIP_GLOBAL_CONFIG', 'true');
+        setEnvVar('SPUR_MCP_ENABLED', 'true');
+        setEnvVar('SPUR_AUTH_TOKEN_ENV', 'SPUR_TEST_UNIFIED_TOKEN');
+        setEnvVar('SPUR_TEST_UNIFIED_TOKEN', 'unified-operator-token');
+        try {
+            await startServer(
+                { port: 4005, host: '0.0.0.0', openBrowser: false, keepAlive: false },
+                makeDeps({
+                    serverBootstrapConfig: (env, cfg) => serverBootstrapConfig(env, cfg),
+                }),
+            );
+            expect(bound).toBe(1);
+        } finally {
+            removeEnvVar('SPUR_MCP_ENABLED');
+            removeEnvVar('SPUR_AUTH_TOKEN_ENV');
+            removeEnvVar('SPUR_TEST_UNIFIED_TOKEN');
+            if (prevSkipGlobal === undefined) removeEnvVar('SPUR_SKIP_GLOBAL_CONFIG');
+            else setEnvVar('SPUR_SKIP_GLOBAL_CONFIG', prevSkipGlobal);
+        }
+    });
+
+    test('threads the bound --host into the server context for listener classification (1704 P3)', async () => {
+        installProcessMocks();
+        Bun.serve = (() => ({ stop: () => {}, ref: () => {}, unref: () => {} })) as unknown as typeof Bun.serve;
+        const prevSkipGlobal = getEnvVar('SPUR_SKIP_GLOBAL_CONFIG');
+        setEnvVar('SPUR_SKIP_GLOBAL_CONFIG', 'true');
+        let listenerHost: string | undefined;
+        try {
+            await startServer(
+                { port: 4006, host: '0.0.0.0', openBrowser: false, keepAlive: false },
+                makeDeps({
+                    serverBootstrapConfig: () => ({
+                        logging: { enabled: false, level: 'info' as const, console: false },
+                        telemetry: { enabled: false },
+                        events: { enabled: true, diagnostic: false },
+                        jobqueue: { enabled: false },
+                        scheduler: { enabled: false },
+                    }),
+                    createServerContext: ((_rt: ApplicationRuntime, options: CreateServerContextOptions) => {
+                        listenerHost = options.listenerHost;
+                        return {};
+                    }) as unknown as StartServerDeps['createServerContext'],
+                }),
+            );
+            expect(listenerHost).toBe('0.0.0.0');
+        } finally {
+            if (prevSkipGlobal === undefined) removeEnvVar('SPUR_SKIP_GLOBAL_CONFIG');
+            else setEnvVar('SPUR_SKIP_GLOBAL_CONFIG', prevSkipGlobal);
         }
     });
 

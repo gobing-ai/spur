@@ -2,12 +2,12 @@
 kind: design
 title: "Project gateway — one port, path prefixes, LaunchAgent (feature K4)"
 created_at: 2026-11-16
-updated_at: 2026-12-19
+updated_at: 2026-12-24
 related: [K4, K1]
 tags: [system, K4, server, web, cli]
 doc: design/project-gateway
 owns: SURFACE + mechanism for prefix-routed local projects on one gateway port and its macOS LaunchAgent
-authority: derived (ADR-151 wins on conflict)
+authority: derived (ADR-151 and ADR-164 win on conflict, ADR-164 amending ADR-151 for gateway auth and paired-peer routing)
 ---
 
 # Project gateway — system design (feature K4)
@@ -26,9 +26,9 @@ entries claiming 3007. Serves are tied to terminals; nothing restarts them at lo
 | Shape | A **gateway**: one long-lived process on one fixed port reverse-proxies `/<prefix>/*` to each local project's own `spur self serve` on an internal loopback port | One multi-tenant `spur self serve` (DB, fleet supervisor, job worker, scheduler, quota consumer and owner lock are process-scoped in `apps/server/src/serve.ts`; XL rewrite, one failure domain) |
 | Routing key | Path prefix per local entry (requested form) | Host-based `<slug>.localhost` / wildcard tunnel hostname — no base-path work, but wildcard DNS and tunnel config; fallback only if §5 regresses |
 | Adaptation | The **gateway** adapts requests and responses (host guard, CSRF, `Host`/`Origin` rewrite, HTML/`Location` rebasing). Project serves stay byte-for-byte unchanged and see a plain loopback request | Serve trusts `X-Forwarded-*` from loopback peers and injects the base itself (N serves to change, version skew between gateway and older serves, header-trust surface) |
-| Remote entries | Untouched: `host` + `port`, never proxied | Proxying remote hosts through the gateway |
+| Remote entries | Untouched: `host` + `port`, never proxied (amended by ADR-164: paired-peer projects route as `<peer name>-<prefix>` with the pair credential; hand-written remote entries stay unproxied) | Proxying remote hosts through the gateway |
 | Daemon | macOS **user LaunchAgent** whose only job is keeping the gateway always on | Root LaunchDaemon (no user HOME/keychain/agent CLIs on PATH); systemd/Windows (deferred) |
-| Access control | Out of scope — configured at the Cloudflare tunnel | Spur-side auth |
+| Access control | Out of scope — configured at the Cloudflare tunnel (amended by ADR-164: shared credential model and gateway API authorization, §2a) | Spur-side auth |
 | Registry | ADR-037 contract reused; `prefix` is the only new field | A second registry or daemon-owned state |
 
 Size: **L, 7 tasks** (1357–1363). Critical path: Board base path (§5) and gateway (§4).
@@ -103,10 +103,10 @@ real boundary: the same origin already proxies `/<prefix>/mcp`, guarded by the s
 | Aspect | Contract |
 | --- | --- |
 | Route | `POST /mcp` at the gateway root, matched **before** prefix routing. Disabled ⇒ `404`; never a proxy attempt at a project prefix |
-| Auth | the shared `bearerGuard` (1375) with realm `spur-gateway-mcp` and the `server.mcp.authEnv` token variable — the same token the gateway forwards upstream. With a token set, missing/wrong ⇒ 401. An unset token ⇒ 500 unless `server.mcp.allowUnauthenticated: true` explicitly permits it; a configured token remains enforced |
+| Auth | the shared `bearerGuard` (1375) with realm `spur-gateway-mcp` and the unified `server.auth.tokenEnv` token variable — the same token the gateway forwards upstream. Missing/wrong or an unset token variable ⇒ 401/500; G94 retired the unauthenticated fallback |
 | CSRF | root `/mcp` is exempt from the same-origin check (bearer-authenticated, like `/<prefix>/mcp`); the host allowlist still applies |
 | Reserved | `mcp` joined `RESERVED_PREFIX_SEGMENTS`, so a project can never be prefixed `/mcp` and silently shadow the endpoint |
-| Composition | `apps/server/src/gateway.ts` builds the handler from `{ enabled, authEnv, allowUnauthenticated, env }` and injects it as `GatewayDeps.mcp`; `packages/app` stays transport-free |
+| Composition | `apps/server/src/gateway.ts` builds the handler from `{ enabled, tokenEnv, env }` and injects it as `GatewayDeps.mcp`; `packages/app` stays transport-free |
 | `server/discover` | additive `projects: [{ name, prefix, namespace }]` for local entries and `diagnostics: [{ name, reason: 'remote-not-proxied (ADR-151)', remedy: 'run the project locally and spur projects add <path>' }]` |
 
 **Client setup on the root page (task 1697, feature A89).** A plug icon in the page header opens a
@@ -169,6 +169,34 @@ use the same namespace setting as the gateway would use to discover it.
    host must equal the (already allowlisted) request `Host`. Scheme is not compared because the tunnel
    terminates TLS — the browser sends `https://…` while the loopback listener's `req.url` is `http://…`.
    Same `/<prefix>/a2a/*` and `/<prefix>/mcp/*` exemptions (bearer-authenticated); refusal is 403 before any upstream contact.
+2a. **API authorization (G93 1705)** — after the edge guards and before any routing, ensure-upstream or
+   upstream contact, the gateway classifies the original ingress itself (listener bind host, captured
+   socket peer address, parsed `Host`, forwarding markers) and runs the shared `/api/*` policy for
+   root lifecycle controls (`/api/projects/{start,stop,restart,remove}`) and for prefixed
+   `/<prefix>/api/*` requests. External or unknown-provenance callers need an operator credential or
+   an `api`-scoped caller token (project limits enforced before any warm); uncredentialed local calls
+   follow `server.auth.localApi` (`warn` or `require`, one `guard.deprecated` event per client+route
+   per process); G94 retired `server.allowUnauthenticatedApi` (the loader rejects it) and external
+   uncredentialed calls were never permitted. A strictly local authorized API request reaches the upstream as a clean
+   loopback hop with no synthetic forwarding headers, while external authenticated traffic keeps its
+   `x-forwarded-host`/`x-forwarded-prefix` provenance and its caller bearer for project revalidation
+   — the gateway never mints or forwards the machine-local token for an external caller. Root
+   `/api/health` is public as bare liveness `{ ok, gateway, port }`; only a credentialed caller
+   receives projects, counters and MCP detail. Spur's own CLI/services authenticate loopback probes
+   and remote-dialog reads through the shared app loopback client helper.
+
+   **Paired-peer projects (G93 1709/1711).** After `spur projects pair`, the peer's own local projects
+   and fleet members merge at read time as imported rows (`<peer name>-<prefix>`) with origin and
+   availability; hand-written entries and project configuration are never rewritten, a peer's own
+   imported rows are not shown (one hop), and entries missing from a good sync answer stay marked
+   unavailable for seven days. It is the only process that dials a peer: a local caller authorized
+   at the gateway for `/<peer name>-<prefix>/*` has its bearer, cookies and forwarding headers
+   removed and replaced by the pair's credential over the pinned TLS peer listener (loopback only);
+   refusals are local and naming the peer, the peer's raw 401 never leaks, and peer tokens are valid
+   only on that listener (never the plain gateway or a project serve). The gateway also owns
+   `/api/peers`, `/api/peers/invite`, `/api/peers/unpair` and the peer listener's exchange,
+   inventory, verify and project-proxy routes; `unpair` revokes locally first and prints the remote
+   cleanup command when the peer is offline.
 3. `GET /` → gateway index (name, prefix, running) linking to `/<prefix>/board`, plus the
    server-rendered system-info popover (1442): the gateway MCP state and credential presence
    (variable NAME + set/unset), the same routing counters `/api/health` reports, each local
@@ -348,7 +376,7 @@ zero requests to origin-root paths. The network log is the artifact.
 | B11 | P3 | `site.webmanifest` `start_url: "/"` and icon paths | Gateway manifest rebasing (§4.2 step 7) | 1360 |
 | B12 | P3 | Serve redirects `/` → `/api/health` when no web dist | Gateway `Location` rebasing | 1360 |
 | B13 | P2 | Switcher builds `http://host:port/board` (`ProjectSwitcher.tsx:39,293,311`) | Local → `/<prefix>/board` when `basePath() !== '/'`; `/api/projects` adds `prefix`, `url` | 1361 |
-| B14 | P3 | Same origin ⇒ one project's module JS can call another's `/<p>/api` | Accepted: local operator trust; access control at the CF tunnel (ADR-151) | — |
+| B14 | P3 | Same origin ⇒ one project's module JS can call another's `/<p>/api` | Accepted: local operator trust; access control at the CF tunnel (ADR-151). Amended by ADR-164: every `/api/*` route needs an operator, `api`-scoped caller or Board session credential; same-origin module JS shares that credential | — |
 | B15 | — | Dev mode and memory-router tests | Unaffected (base `/`) | — |
 | B16 | P1 | No end-to-end proof of zero root escapes | Heavy browser E2E with network log (§5.3): `apps/web/tests/board-base-path.heavy.test.ts` asserts every request carries the prefix | 1358 |
 
@@ -507,14 +535,11 @@ render the endpoint error inline on the card, and re-read state on success (no p
 
 ## Exposure and caller validation (task 1656 R1/R2)
 
-`/api/*` has no authentication, on the project listener or behind the gateway, so both refuse any
-non-loopback bind unless `server.allowUnauthenticatedApi: true` accepts that. An MCP/A2A token does
-not cover it.
-
 External exposure refuses closed: the gateway listener (`startGateway`) and the project listener
-(`startServer`) refuse an external bind when an enabled MCP or A2A surface has an unset/empty token
-variable or `allowUnauthenticated=true`; only parsed loopback (`localhost`, 127/8, ::1, IPv4-mapped)
-counts as loopback. The gateway validates the effective target project config before warming or
+(`startServer`) refuse an external bind when an enabled MCP or A2A surface has no token under the
+unified `server.auth.tokenEnv` variable, and G94 removed the `allowUnauthenticated` / `authEnv` /
+`server.allowUnauthenticatedApi` opt-outs (the loader rejects them); only parsed loopback
+(`localhost`, 127/8, ::1, IPv4-mapped) counts as loopback. The gateway validates the effective target project config before warming or
 forwarding any `/mcp` or `/a2a` protocol route (including built-in tool routing to a lazily started
 project) and answers 403 with the config remedy; public A2A card discovery (`GET …/.well-known/agent-card.json`)
 stays open. Root `/mcp` authenticates through the same per-caller credentials; for a scoped caller the

@@ -28,10 +28,8 @@ import { InboxService } from './inbox-service';
 /** The MCP settings + catalog the server owns (the same `listTools()` / resource list `tools/list` serves). */
 export interface IntegrationsMcpSource {
     enabled: boolean;
-    /** The token variable NAME (`server.mcp.authEnv`), never its value. */
+    /** The token variable NAME (`server.auth.tokenEnv`), never its value. */
     authEnv: string | null;
-    /** True when local callers are admitted without a bearer token (1449 R3). */
-    allowUnauthenticated?: boolean;
     tokenPresent: boolean;
     protocolVersion: string;
     tools: Array<{
@@ -55,8 +53,6 @@ export interface IntegrationsMcpSource {
 export interface IntegrationsA2aSource {
     enabled: boolean;
     authEnv: string | null;
-    /** True when local callers are admitted without a bearer token (1449 R3). */
-    allowUnauthenticated?: boolean;
     tokenPresent: boolean;
     /**
      * Outbound credential state keyed by member instance id (1440 R2). Only the variable NAME and its
@@ -149,12 +145,11 @@ function annotationsOf(tool: {
     return tool.annotations ?? { readOnlyHint: false, destructiveHint: false, idempotentHint: false };
 }
 
-/** The credentials block: the variable NAME always, its presence as a boolean, and the unauthenticated policy. */
-function authOf(authEnv: string | null, tokenPresent: boolean, allowUnauthenticated?: boolean): IntegrationsAuth {
+/** The credentials block: the variable NAME always and its presence as a boolean. */
+function authOf(authEnv: string | null, tokenPresent: boolean): IntegrationsAuth {
     return {
         envName: authEnv ?? '',
         tokenPresent,
-        ...(allowUnauthenticated === true ? { allowUnauthenticated: true } : {}),
     };
 }
 
@@ -239,7 +234,7 @@ export class IntegrationsService {
             // The catalog is still listed when the surface is off — "off" is an answer, and the Board
             // shows what would be exposed — but there is no endpoint to copy.
             url: source.enabled ? `${base}/mcp` : null,
-            auth: authOf(source.authEnv, source.tokenPresent, source.allowUnauthenticated),
+            auth: authOf(source.authEnv, source.tokenPresent),
             protocolVersion: source.protocolVersion,
             tools,
             resources: source.resources.map((resource) => ({
@@ -310,7 +305,7 @@ export class IntegrationsService {
             enabled: source.enabled,
             basePath: '/a2a',
             url: source.enabled ? `${base}/a2a` : null,
-            auth: authOf(source.authEnv, source.tokenPresent, source.allowUnauthenticated),
+            auth: authOf(source.authEnv, source.tokenPresent),
             members: [...inbound, ...outbound],
         };
     }

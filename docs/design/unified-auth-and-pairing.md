@@ -1,9 +1,9 @@
 ---
 kind: design
 title: Unified Spur auth and machine pairing
-status: proposed
+status: implemented
 created_at: 2026-12-23
-updated_at: 2026-12-23
+updated_at: 2026-12-24
 related: [G93, G94, B94, ADR-164, ADR-151, ADR-162]
 tags: [auth, gateway, a2a, mcp, pairing]
 ---
@@ -12,10 +12,15 @@ tags: [auth, gateway, a2a, mcp, pairing]
 
 ## 1. Issue and scope
 
-Proposed; nothing here is implemented. MCP and A2A share one bearer guard but have separate operator
-tokens and settings, `/api/*` has no credential check, and connecting two machines means exporting URLs
-and copying the operator token by hand. This design gives every surface one credential model, then adds
-one approval step that connects two machines, then imports and routes the peer's projects.
+Implemented in G93 (tasks 1704–1711; automated proof receipt
+[`docs/reports/a2a-two-install-e2e-receipt.json`](../reports/a2a-two-install-e2e-receipt.json)). G94's
+integrated retirement proof is
+[`docs/reports/g94-auth-retirement-e2e-receipt.json`](../reports/g94-auth-retirement-e2e-receipt.json).
+The two-real-machine LAN/firewall check remains a pending manual step, and G94 owns the release and
+one-release-retirement gate. MCP and A2A historically shared one bearer guard but had separate operator
+tokens and settings, `/api/*` had no credential check, and connecting two machines meant exporting URLs
+and copying the operator token by hand. This design gives every surface one credential model, adds one
+approval step that connects two machines, then imports and routes the peer's projects.
 
 Owning feature: G93. The later switch to refusing local uncredentialed calls is G94. Generic manifest
 MCP tools for scoped callers are B94. Ideation record:
@@ -59,7 +64,7 @@ MCP tools for scoped callers are B94. Ideation record:
   public on existing listeners. Static Board assets and the sign-in route carry no project data.
 - **Local call.** The listener and the remote address are loopback, the `Host` is a loopback name, and no
   forwarding header is present. Anything else is external, including tunnel traffic.
-- **Local policy.** `server.auth.localApi` is `warn` (default for this release) or `require`. Under `warn`
+- **Local policy.** `server.auth.localApi` is `require` (default) or `warn`. Under `warn`
   an uncredentialed local `/api/*` call succeeds and records one deprecation event per client and route
   per process. External calls always need a credential.
 - **The gateway decides first.** It classifies the call before proxying, because the project server only
@@ -157,7 +162,7 @@ together, or neither, is a usage error. `--host` on `unpair` matches the peer's 
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `server.auth.tokenEnv` | unset | Variable holding the operator token |
-| `server.auth.localApi` | `warn` | Policy for uncredentialed local `/api/*` calls |
+| `server.auth.localApi` | `require` | Policy for uncredentialed local `/api/*` calls |
 | `server.gateway.peerPort` | gateway port | Peer listener port |
 
 G93 accepts the legacy `server.mcp.authEnv`, `server.a2a.authEnv`, their `allowUnauthenticated`
@@ -167,11 +172,43 @@ flag retains startup compatibility where consistent with the new ingress policy.
 tunneled API calls still require credentials. Explicit or default `warn` applies only to strictly
 local requests with absent credentials.
 
+### Operator upgrade note (G93)
+
+- **Board sign-in.** Under `server.auth.localApi: require`, the Board requires one sign-in with the
+  operator credential (or an `api`-scoped caller credential). The session is an HttpOnly,
+  SameSite=Strict cookie (12 hours, `Secure` behind an HTTPS origin) that covers pages, actions and
+  live event streams directly and through the gateway, and signing out ends browser access. Set
+  `server.auth.tokenEnv` to the variable holding the operator token; legacy MCP/A2A tokens do not sign
+  in to the Board.
+- **Tunnel sign-in.** Traffic arriving through a tunnel or reverse proxy on this machine counts as
+  external from this release, so tunnel users sign in on first use. External and tunneled `/api/*`
+  calls without a credential are refused before any handler runs; `server.allowUnauthenticatedApi`
+  never exempts them.
+- **Script credentials.** Scripts and services calling a loopback Spur `/api/*` route use the
+  machine-local token (`~/.config/spur/local-token`, created on first use, 0600) through the shared
+  loopback client helper (`loopbackFetch`), or an operator/`api`-scoped credential. The token is
+  attached only to loopback targets and redirects are refused while it is attached. Uncredentialed
+  local calls passed under the G93 default `server.auth.localApi: warn` with recorded deprecation
+  events; G94 made `require` the default, so send a credential or set explicit `warn`.
+- **Deprecated settings (one release).** `server.mcp.authEnv`, `server.a2a.authEnv`,
+  `server.mcp.allowUnauthenticated`, `server.a2a.allowUnauthenticated` and
+  `server.allowUnauthenticatedApi` stay accepted for one release with one startup warning naming the
+  replacement (`server.auth.tokenEnv` for the token settings; credentialed access or
+  `server.auth.localApi: warn` for local API compatibility only). Move to `server.auth.tokenEnv` and
+  `server.auth.localApi` before G94, which rejects the retired keys and the
+  `SPUR_MCP_AUTH_ENV`/`SPUR_A2A_AUTH_ENV` environment variables outright.
+- **`macmini-coder` replacement.** Pair the Mac mini once (`spur projects pair --host mac-mini`; add
+  `--scope api` if its Board is needed). Its projects and fleet members appear as imported rows
+  through the local gateway, and work is sent by the imported member id with no `MACMINI_A2A_URL` or
+  `SPUR_A2A_TOKEN`. Remove the tracked `a2aEnv`/`authEnv` declaration and those variables from
+  `~/.config/spur/.env` yourself; keeping them behaves as before, and `spur projects unpair --host
+  mac-mini` removes the imported rows without editing project config.
+
 ### G94 retirement contract (following release)
 
 G94 begins only after task 1711 is verified and a release containing G93 has shipped. Record the
 release tag and verification reference in the G94 task before implementation. G93 retains the warning
-period described above. In G94 the default of `server.auth.localApi` becomes `require`; explicit `warn`
+period described above. G94 set the default of `server.auth.localApi` to `require`; explicit `warn`
 retains the strictly local compatibility route. Public liveness, agent cards, static assets and sign-in
 retain their G93 contract. External and tunnel requests always require credentials, including under
 `warn`.
@@ -239,6 +276,15 @@ receives a live event, and signs out. Evidence: the lane's receipt
 
 One manual check on two real machines follows, because the stub cannot prove LAN reachability or firewall
 behavior.
+
+**Implementation status (G93, 2026-12-24).** Tasks 1704–1710 landed the unified credential model, Board
+sign-in session, API/gateway authorization, pinned-TLS pairing, sync/import and imported-member delivery.
+Task 1711 extended `bun run a2a-two-install-e2e` with the pairing/auth lane covering R1–R14, regenerated
+the schema and command references, and recorded the sanitized receipt
+[`docs/reports/a2a-two-install-e2e-receipt.json`](../reports/a2a-two-install-e2e-receipt.json) (screenshots
+under `.spur/run/1711-auth/`). The operator-run two-real-machine LAN/firewall check is recorded as
+pending in that receipt, separately from the automated local lane; labeling ADR-164 shipped and the
+retirement work remain G94's release gate.
 
 ## 5. Tradeoffs and open questions
 
