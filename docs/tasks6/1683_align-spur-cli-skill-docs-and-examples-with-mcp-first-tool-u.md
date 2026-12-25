@@ -4,7 +4,7 @@ name: Align spur-cli skill docs and examples with MCP-first tool use
 status: wip
 template: standard
 created_at: 2026-12-22T20:29:26.039Z
-updated_at: "2026-12-25T22:40:55.578Z"
+updated_at: "2026-12-25T23:51:52.883Z"
 
 dependencies: ["1681", "1682"]
 priority: P2
@@ -176,32 +176,33 @@ bun docs/reports/mcp-cli-usage.ts 2026-12-26T00:00:00Z 2027-01-02T00:00:00Z > do
 
 ### Review
 
-⚠️ PARTIAL — R1's measurement run, R3, R4 and R6 are deferred until the 2026-12-26T00:00Z → 2027-01-02T00:00Z window closes (2026-12-25). No follow-up WBS; the task stays `wip` for a January run.
+⚠️ FAIL (time-gated): R1's measurement run, R3, R4 and R6 need the window 2026-12-26T00:00Z → 2027-01-02T00:00Z, which has not closed (reviewed 2026-12-26 UTC at the latest). No follow-up WBS; the task stays `wip` for a January run.
 
 | Severity | File | Finding | Recommendation |
 | --- | --- | --- | --- |
-| P2 | `docs/tasks6/1683_align-spur-cli-skill-docs-and-examples-with-mcp-first-tool-u.md:143` | R1 measurement, R3, R4 and R6 are deferred: the 2026-12-26T00:00Z → 2027-01-02T00:00Z window is not open on 2026-12-25 | run the task after 2027-01-02 with history imported past the window end |
-| P3 | `docs/reports/mcp-cli-usage.ts:501` | the hand-check sample prints up to 160 chars of raw `args_raw` shell text into the committed report; a command carrying a credential would leak into `docs/reports/mcp-cli-usage.md` | mask credential-like values or scan the sample before saving the January report |
+| P1 | `docs/reports/mcp-cli-usage.ts:1` | R1, R3, R4 and R6 have no result: the measurement window is still open and `docs/reports/mcp-cli-usage.md` does not exist | run the script on or after 2027-01-02T00:00Z with history imported past the window end |
 
-Attempt 1's P4 finding (`docs/reports/mcp-cli-usage.ts:46`, redundant `'/tmp/'` prefix) is fixed in this tree by the remediation hop.
+Resolved since the previous review: the P3 raw-command-text finding, fixed in `44505d06c5` (the sample prints the verb and a transcript reference only).
+
+Script check: it exits 0 on 2026-12-22T21:28Z → 2026-12-25T23:59Z and on the R1 window (empty, as expected). The high piped/redirected share was compared with the raw rows and is real, not a parsing error.
 
 | Req | Status | Evidence |
 | --- | --- | --- |
-| R1 | PARTIAL | `docs/reports/mcp-cli-usage.ts:1` (script landed; measurement run + report deferred) |
+| R1 | PARTIAL | `docs/reports/mcp-cli-usage.ts:1` (script works; measurement and report outstanding) |
 | R2 | MET | `docs/03_ARCHITECTURE.md:1586`, `docs/04_DESIGN.md:111`, `docs/design/embedded-mcp-server.md:93`, `plugins/sp/skills/spur-cli/references/mcp-tools.md:3` |
-| R3 | UNMET | R1 has not run, so no cause is recorded |
-| R4 | PARTIAL | no procedural doc changed; deferral at `docs/tasks6/1683_align-spur-cli-skill-docs-and-examples-with-mcp-first-tool-u.md:143` |
-| R5 | MET | `plugins/sp/skills/spur-cli/references/mcp-tools.md:3` keeps the CLI-fallback rule; no agent-identity guidance in the diff |
-| R6 | PARTIAL | no R4 docs changed; the report that must state it is deferred |
+| R3 | UNMET | no measurement, so no cause is recorded |
+| R4 | UNMET | depends on R3; no procedural doc changed |
+| R5 | MET | `plugins/sp/skills/spur-cli/references/mcp-tools.md:3` keeps the CLI fallback and the no-agent-identity rule |
+| R6 | UNMET | depends on R4 and the report |
 
 | AC | Status | Evidence Type | Evidence |
 | --- | --- | --- | --- |
-| AC1 | UNMET | n/a | — window not closed; script present, report missing |
-| AC2 | PARTIAL | static-ref | four doc anchors resolve with no tool total; the grep has no captured manifest entry, so the executable-evidence rule leaves it PARTIAL |
-| AC3 | UNMET | n/a | — no report |
-| AC4 | PARTIAL | static-ref | `docs/tasks6/1683_align-spur-cli-skill-docs-and-examples-with-mcp-first-tool-u.md:143` |
-| AC5 | PARTIAL | static-ref | `plugins/sp/skills/spur-cli/references/mcp-tools.md:3` — parity and bootstrap tests pass (50 pass, 0 fail); `bun run plugin-smoke` not run in this pass |
-| AC6 | UNMET | n/a | — no report |
+| AC1 | UNMET | n/a | report missing; window not closed |
+| AC2 | PARTIAL | static-ref | the AC2 search finds nothing in the four files (exit 1), but it is not a captured manifest entry, which the evidence rule requires for MET |
+| AC3 | UNMET | n/a | no report |
+| AC4 | UNMET | n/a | cannot be judged before R3 |
+| AC5 | PARTIAL | static-ref | parity and budget tests pass (50 pass, 0 fail) and `bun run plugin-smoke` passes on the current docs; must be repeated on the final docs |
+| AC6 | UNMET | n/a | no report |
 
 Verdict: FAIL
 
