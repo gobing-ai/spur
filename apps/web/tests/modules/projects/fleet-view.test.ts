@@ -91,7 +91,8 @@ test('a declared member with no process is listed, and its card opens the pane t
     // The open pane follows the poll: the started member can now be stopped.
     await waitFor(() => expect(stop().disabled).toBe(false));
     expect(start().disabled).toBe(true);
-    expect(streams).toBe(1);
+    // The stream opens in an effect, which can run after the render that enabled Stop.
+    await waitFor(() => expect(streams).toBe(1));
 
     fireEvent.click(view.container.querySelector('[data-member-detail-close]') as HTMLElement);
     expect(view.container.querySelector('[data-member-detail]')).toBeNull();
