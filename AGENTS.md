@@ -196,6 +196,9 @@ Root test runs enforce the per-measured-file coverage thresholds configured in `
 
 After CLI source changes, link from `apps/cli` with `bun link`, then run
 `bun run --filter @gobing-ai/spur build:bundle`.
+Inside a batch worktree or lane, do not run `bun link`: it rewires the operator's global `spur` to that
+tree and flips CLI behaviour for every concurrent session; invoke the tree's `bun apps/cli/src/index.ts`
+while inside it, and relink from the main tree only after the branch lands.
 Real-data history checks use the source-local CLI; record binary/importer provenance and follow
 the history design's backup/dry-run contract.
 
