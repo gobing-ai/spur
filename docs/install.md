@@ -232,7 +232,8 @@ Spur accepts HTTP revisions `2026-07-28` and newer, so use the stdio bridge ever
 | OpenCode | `~/.config/opencode/opencode.json` / `opencode.json` | `mcp.spur` | unobserved (provider balance) |
 | Grok CLI | `~/.grok/config.toml` / `.grok/config.toml` | `[mcp_servers.spur]` | unobserved (no request) |
 | OpenClaw | `~/.openclaw/openclaw.json` | `mcp.servers.spur` | unobserved (provider auth) |
-| Antigravity, Hermes | not verified | — | use the CLI fallback |
+| Antigravity | `~/.gemini/antigravity/mcp_config.json` / `~/.gemini/config/mcp_config.json` / `.agents/mcp_config.json` | `mcpServers.spur` | unobserved (stdio only expected) |
+| Hermes | `~/.hermes/config.yaml` / `.hermes/config.yaml` | `mcp_servers.spur` | unobserved (stdio only expected) |
 
 "Unobserved" means the harness never reached MCP on that client, not that its MCP support is
 missing; the entry below is the format the harness injected. These are the same snippets the

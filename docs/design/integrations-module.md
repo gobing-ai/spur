@@ -2,7 +2,7 @@
 kind: design
 title: "Integrations Status Contract and MCP/A2A Protocol Fixes (A82)"
 created_at: 2026-11-21
-updated_at: 2026-12-22
+updated_at: 2026-12-27
 related: [A82, A8, B9, G9, G91, I61, J94, K42, A81]
 tags: [system, A82, web, mcp, a2a]
 doc: design/integrations-module
@@ -157,13 +157,20 @@ token: the states are `active` (valid entry + traffic), `configured` (valid entr
 `misconfigured` (an HTTP entry on a pre-2026-07-28 client, Codex without `env_vars`, a target surface
 switched off, or a wrong port/URL), `not-configured` (installed, no `spur` entry) and `not-installed`.
 Each entry carries `detail` (what was observed) and `remedy` (the next action, or `null` when nothing
-needs fixing); Settings › Agents renders them in MCP Readiness.
+needs fixing); Settings › Agents renders them in MCP Readiness. A missing-entry remedy always names
+the stdio bridge (`spur mcp --gateway`), matching the shipped `plugins/sp/mcp.json` entry: only omp
+passed direct HTTP in the [adoption matrix](mcp-agent-adoption.md), so no remedy suggests an HTTP
+URL.
 
 The native formats and paths are the ones `scripts/commands/mcp-agent-interop.ts` verified against
 the installed binaries, so a `configured` state is a shape the agent accepts. dsh (task 1457) is the
 one exception: its entry shape comes from the `@deepseek-ai/dsh-mcp-client` README at 0.2.2-rc.1 —
 a `cordis.patch.yml` array entry matched on `config.serverName: spur` — so an unrecognised future
-patch shape degrades to `not-configured` (path named) rather than a false `configured`.
+patch shape degrades to `not-configured` (path named) rather than a false `configured`. Antigravity
+(global `~/.gemini/antigravity/mcp_config.json` or `~/.gemini/config/mcp_config.json`, project
+`.agents/mcp_config.json`, `mcpServers.spur`) and Hermes (root `mcp_servers.spur` in
+`~/.hermes/config.yaml`) are read from the installed `agy` and `hermes` CLIs; both are unobserved in
+the interop receipt, so a direct HTTP entry reads as `misconfigured`.
 
 ## 3. Board protocol surfaces
 
