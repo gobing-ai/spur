@@ -314,6 +314,13 @@ export interface CheckReceipt {
     sharedGateKey?: string;
     /** The original full gate behind this task-bound receipt, when reused across WBS. */
     reusedFrom?: { wbs: string; runId: string; completedAt: string };
+    /**
+     * Task 1721: changed-file coverage advisories read from a passing `test:<ws>` row's own
+     * coverage table (advisory only — never changes the receipt status).
+     */
+    coverageAdvisories?: string[];
+    /** Task 1721: heavy-check skips, explicit so a receipt never implies heavy coverage it did not run. */
+    skippedChecks?: { id: string; reason: 'unmapped' | 'over-cap' }[];
 }
 
 /** How an existing receipt compares to the current input digest (0939 R2/R3). */
@@ -336,6 +343,10 @@ export interface BuildReceiptInput {
     queueWaitMs?: number;
     /** Gate command wall time excluding lock wait and probe; full tier only (1127 R3). */
     gateRuntimeMs?: number;
+    /** Task 1721: changed-file coverage advisories (light tier only). */
+    coverageAdvisories?: string[];
+    /** Task 1721: heavy-check skips (light tier only). */
+    skippedChecks?: { id: string; reason: 'unmapped' | 'over-cap' }[];
 }
 
 /** Stamp `check-receipt/v1`; the overall status derives from the rows (no rows → PASS). */
@@ -352,6 +363,8 @@ export function buildReceipt(input: BuildReceiptInput): CheckReceipt {
         // JSON.stringify drops undefined values — lockless tiers keep receipts field-free.
         queueWaitMs: input.queueWaitMs,
         gateRuntimeMs: input.gateRuntimeMs,
+        coverageAdvisories: input.coverageAdvisories,
+        skippedChecks: input.skippedChecks,
     };
 }
 
@@ -576,7 +589,19 @@ export interface LightScope {
     files: string[];
     workspaces: string[];
     tests: string[];
+    /**
+     * Task 1721: heavy proofs (`*.heavy.test.ts[x]`) selected by the same mapping — they run in
+     * their own `test-heavy:<ws>` check and never inside `test:<ws>`.
+     */
+    heavyTests?: string[];
 }
+
+/** A heavy proof suite (task 1721): routed out of `test:<ws>` into `test-heavy:<ws>`. */
+const HEAVY_TEST_PATTERN = /\.heavy\.test\.tsx?$/;
+/** Task 1721 R6: at most 4 heavy files per visit, in sorted order. */
+export const HEAVY_TEST_MAX_FILES = 4;
+/** Task 1721 R6: 120 s per heavy check. */
+export const HEAVY_TEST_TIMEOUT_MS = 120_000;
 
 /** One workspace's identity plus its internal package dependencies, as read from its package.json (1322 R3). */
 export interface WorkspaceInfo {
@@ -745,6 +770,11 @@ export function lightScope(
     const files: string[] = [];
     const workspaces = new Set<string>();
     const tests = new Set<string>();
+    const heavyTests = new Set<string>();
+    // Task 1721 R5: a selected heavy proof goes to heavyTests, never into `tests`.
+    const addTest = (candidate: string): void => {
+        (HEAVY_TEST_PATTERN.test(candidate) ? heavyTests : tests).add(candidate);
+    };
     // Compiled once: a config-declared regex is matched against every changed path.
     const declared = scopeTestMap.map((entry) => ({ re: new RegExp(entry.when), tests: entry.tests }));
     for (const file of changedFiles) {
@@ -754,7 +784,7 @@ export function lightScope(
         // per test path (planLightChecks), so widening the typecheck set would add unrelated work.
         for (const entry of declared) {
             if (!entry.re.test(file)) continue;
-            for (const test of entry.tests) if (exists(test)) tests.add(test);
+            for (const test of entry.tests) if (exists(test)) addTest(test);
         }
         // Task 1142 R2: Plugin prose changes map to their structure tests.
         // A changed path under plugins/sp/{skills,commands,agents,references}/** adds
@@ -773,13 +803,13 @@ export function lightScope(
             ) {
                 const structTest = 'plugins/sp/tests/skill-structure.test.ts';
                 if (exists(structTest)) {
-                    tests.add(structTest);
+                    addTest(structTest);
                     matched = true;
                 }
                 if (rest.startsWith('commands/')) {
                     const flagTest = 'scripts/commands/flag-contract-parity.test.ts';
                     if (exists(flagTest)) {
-                        tests.add(flagTest);
+                        addTest(flagTest);
                         matched = true;
                     }
                 }
@@ -787,11 +817,11 @@ export function lightScope(
                 const scriptBase = rest.slice('scripts/'.length).replace(/\.tsx?$/, '');
                 const candidate = `plugins/sp/tests/${scriptBase}.test.ts`;
                 if (exists(candidate)) {
-                    tests.add(candidate);
+                    addTest(candidate);
                     matched = true;
                 }
             } else if (rest.startsWith('tests/') && TEST_FILE_PATTERN.test(rest)) {
-                tests.add(file);
+                addTest(file);
                 matched = true;
             }
             if (matched) workspaces.add('plugins/sp');
@@ -803,9 +833,9 @@ export function lightScope(
         const rest = file.slice(workspace.length + 1);
         if (rest.startsWith('src/')) {
             const candidate = `${workspace}/tests/${rest.slice('src/'.length).replace(/\.tsx?$/, (ext) => `.test${ext}`)}`;
-            if (exists(candidate)) tests.add(candidate);
+            if (exists(candidate)) addTest(candidate);
         } else if (rest.startsWith('tests/') && TEST_FILE_PATTERN.test(rest)) {
-            tests.add(file);
+            addTest(file);
         }
     }
     // Incremental mode never refuses a scope: a shared package's dependents join the typecheck
@@ -824,7 +854,12 @@ export function lightScope(
             }
         }
     }
-    return { files, workspaces: [...workspaces].sort(), tests: [...tests].sort() };
+    return {
+        files,
+        workspaces: [...workspaces].sort(),
+        tests: [...tests].sort(),
+        heavyTests: [...heavyTests].sort(),
+    };
 }
 
 /** One planned light check: a stable id plus the shell command to run. */
@@ -833,6 +868,17 @@ export interface LightCheckPlan {
     cmd: string;
     /** Set when the action resolved unbound (R2): planned for visibility, never executed. */
     skipped?: 'unbound';
+}
+
+/** The workspace and workspace-relative path for one test file (shared by light and heavy plans). */
+function workspaceAndPathForTest(test: string): { workspace: string; relPath: string } {
+    // `<ws>/tests/**` for workspace suites; a colocated suite (`scripts/commands/*.test.ts`)
+    // runs from its top-level directory; a root-level suite (`foo.test.ts`) runs from `.`.
+    const cut = test.indexOf('/tests/');
+    const slash = test.indexOf('/');
+    const workspace = cut >= 0 ? test.slice(0, cut) : slash >= 0 ? test.slice(0, slash) : '.';
+    const relPath = workspace === '.' ? test : test.slice(workspace.length + 1);
+    return { workspace, relPath };
 }
 
 /** Does the workspace package.json declare a `typecheck` script? (fs default; tests inject.) */
@@ -899,12 +945,7 @@ export function planLightChecks(
     }
     const testsByWorkspace = new Map<string, string[]>();
     for (const test of scope.tests) {
-        // `<ws>/tests/**` for workspace suites; a colocated suite (`scripts/commands/*.test.ts`)
-        // runs from its top-level directory; a root-level suite (`foo.test.ts`) runs from `.`.
-        const cut = test.indexOf('/tests/');
-        const slash = test.indexOf('/');
-        const workspace = cut >= 0 ? test.slice(0, cut) : slash >= 0 ? test.slice(0, slash) : '.';
-        const relPath = workspace === '.' ? test : test.slice(workspace.length + 1);
+        const { workspace, relPath } = workspaceAndPathForTest(test);
         const paths = testsByWorkspace.get(workspace) ?? [];
         paths.push(relPath);
         testsByWorkspace.set(workspace, paths);
@@ -913,6 +954,135 @@ export function planLightChecks(
         plans.push(plan(`test:${workspace}`, 'test-changed', { workspace, paths }));
     }
     return plans;
+}
+
+/** One heavy check the plan dropped before running (task 1721 R6/R7). */
+export interface HeavyCheckSkip {
+    id: string;
+    reason: 'unmapped' | 'over-cap';
+}
+
+/**
+ * Task 1721 R5–R7: the `test-heavy:<ws>` rows for the selected heavy proofs, through the same
+ * `test-changed` action. At most {@link HEAVY_TEST_MAX_FILES} files in sorted order; over-cap files
+ * and the no-selection case are recorded as explicit `skippedChecks` entries.
+ */
+export function planHeavyChecks(
+    heavyTests: readonly string[],
+    builder?: BuilderConfig,
+): { plans: LightCheckPlan[]; skipped: HeavyCheckSkip[] } {
+    const skipped: HeavyCheckSkip[] = [];
+    if (heavyTests.length === 0) {
+        skipped.push({ id: 'test-heavy', reason: 'unmapped' });
+        return { plans: [], skipped };
+    }
+    const sorted = [...heavyTests].sort();
+    for (const file of sorted.slice(HEAVY_TEST_MAX_FILES)) skipped.push({ id: file, reason: 'over-cap' });
+    const byWorkspace = new Map<string, string[]>();
+    for (const test of sorted.slice(0, HEAVY_TEST_MAX_FILES)) {
+        const { workspace, relPath } = workspaceAndPathForTest(test);
+        const paths = byWorkspace.get(workspace) ?? [];
+        paths.push(relPath);
+        byWorkspace.set(workspace, paths);
+    }
+    const resolved = resolveAction(builder, 'test-changed');
+    const plans: LightCheckPlan[] = [];
+    for (const [workspace, paths] of byWorkspace) {
+        const id = `test-heavy:${workspace}`;
+        if (resolved.kind === 'unbound') {
+            plans.push({ id, cmd: '', skipped: 'unbound' });
+            continue;
+        }
+        const command =
+            resolved.kind === 'command'
+                ? resolved.command
+                : resolved.kind === 'parallel'
+                  ? resolved.commands.join(' & ')
+                  : resolved.steps.join(' && ');
+        plans.push({ id, cmd: renderScoped(command, { workspace, paths }) });
+    }
+    return { plans, skipped };
+}
+
+/** Root `bunfig.toml` coverage floor + ignore globs; null when no floor is configured (task 1721 R3). */
+function readCoverageConfig(cwd: string | undefined): { threshold: CoverageThreshold; ignore: string[] } | null {
+    try {
+        const text = readFileSync(cwd ? join(cwd, 'bunfig.toml') : 'bunfig.toml', 'utf8');
+        const threshold = parseCoverageThreshold(text);
+        if (threshold === null) return null;
+        const test = (Bun.TOML.parse(text) as { test?: { coveragePathIgnorePatterns?: unknown } }).test;
+        const raw = test?.coveragePathIgnorePatterns;
+        const ignore = Array.isArray(raw) ? raw.filter((g): g is string => typeof g === 'string') : [];
+        return { threshold, ignore };
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * Task 1721 R2–R4: advisory lines for the task delta's files of one workspace that fall under the
+ * root per-file floor in the passing `test:<ws>` row's own coverage table. Coverage-table rows are
+ * workspace-relative, so each is re-rooted before matching the delta; `coveragePathIgnorePatterns`
+ * exemptions stay exempt; a file with no row is not judged. Runs no test.
+ */
+export function changedCoverageAdvisories(
+    testLog: string,
+    workspace: string,
+    deltaFiles: readonly string[],
+    threshold: CoverageThreshold,
+    ignore: readonly string[] = [],
+): string[] {
+    const delta = new Set(deltaFiles);
+    const globs = ignore.map((pattern) => new Bun.Glob(pattern));
+    const advisories: string[] = [];
+    for (const line of scanCoverageShortfalls(testLog, threshold)) {
+        const rel = line.slice('quality gate: coverage shortfall '.length).split(':')[0] ?? '';
+        const path = `${workspace}/${rel}`;
+        if (!delta.has(path) || globs.some((glob) => glob.match(path))) continue;
+        advisories.push(
+            line.replace('quality gate: coverage shortfall ', 'light coverage advisory: ').replace(rel, path),
+        );
+    }
+    return advisories;
+}
+
+/**
+ * Task 1721 R1: the light gate's task delta — every existing non-corpus path that differs between
+ * the precheck baseline git tree (`<wbs>-base.tree`) and the tree the light gate captured. A
+ * missing/unreadable baseline, absent captured tree, or failed diff falls back to the plain change
+ * set and returns the reason so the caller logs it.
+ */
+function taskDeltaFiles(
+    cwd: string | undefined,
+    abs: (p: string) => string,
+    runDir: string,
+    wbs: string,
+    currentTree: string,
+    changed: readonly string[],
+    timeoutMs?: number,
+): { files: string[]; fallback: string | null } {
+    let baseTree: string | null = null;
+    try {
+        const line = readFileSync(abs(join(runDir, `${wbs}-base.tree`)), 'utf8').trim();
+        if (/^[0-9a-f]{40,64}$/i.test(line)) baseTree = line;
+    } catch {
+        // missing/unreadable baseline
+    }
+    if (baseTree === null) return { files: [...changed], fallback: 'baseline missing or unreadable' };
+    if (!/^[0-9a-f]{40,64}$/i.test(currentTree)) {
+        return { files: [...changed], fallback: 'no captured tree identity' };
+    }
+    const result = runShellCommand(`git diff --name-only ${baseTree} ${currentTree}`, cwd, undefined, timeoutMs);
+    if (result.timedOut || result.code !== 0) return { files: [...changed], fallback: 'baseline diff failed' };
+    const corpus = DEFAULT_EXCLUDE_GLOBS.map((glob) => new Bun.Glob(glob));
+    const files = new Set<string>();
+    for (const line of result.output.split('\n')) {
+        const file = line.trim();
+        if (file.length === 0 || corpus.some((glob) => glob.match(file))) continue;
+        if (!existsSync(abs(file))) continue;
+        files.add(file);
+    }
+    return { files: [...files].sort(), fallback: null };
 }
 
 /**
@@ -1038,7 +1208,7 @@ export function runLightGate(env: QualityGateEnv, options: QualityGateOptions = 
         process.stderr.write(line);
         return {
             status: 'FAIL',
-            scope: { files: [], workspaces: [], tests: [] },
+            scope: { files: [], workspaces: [], tests: [], heavyTests: [] },
             checks: [],
             logFile,
             receiptFile,
@@ -1051,6 +1221,8 @@ export function runLightGate(env: QualityGateEnv, options: QualityGateOptions = 
     if (!capture.ok) {
         appendFileSync(abs(logFile), `--- light receipt: no git tree identity — ${capture.error}\n`);
     }
+    // Task 1721 R1: the light gate's task delta (precheck baseline tree vs the captured tree).
+    const delta = taskDeltaFiles(cwd, abs, runDir, env.wbs, digest, changed, timeoutMs);
     const scope = lightScope(
         changed,
         (p) => existsSync(abs(p)),
@@ -1058,23 +1230,55 @@ export function runLightGate(env: QualityGateEnv, options: QualityGateOptions = 
         options.builder?.scopeTestMap,
     );
     // Sibling suites (`tests/**/<base>-*.test.ts`) usually carry most of a large module's
-    // coverage; running them up front avoids the workspace-wide coverage re-measure.
+    // coverage; task 1721: a sibling heavy proof moves to the separate test-heavy check and
+    // never runs inside `test:<ws>` (the workspace-wide coverage re-measure stays removed).
     const siblings = new Set(scope.tests);
+    // Task 1721 R5: heavy proofs are selected from the task delta only, never the plain change set.
+    const heavyCandidates = new Set<string>();
     for (const file of changed) {
         const source = file.match(/^(.+)\/src\/(?:.*\/)?([^/]+)\.tsx?$/);
         if (!source?.[1] || !source[2] || !scope.workspaces.includes(source[1])) continue;
         const suites = new Bun.Glob(`${source[1]}/tests/**/${source[2]}-*.test.{ts,tsx}`);
-        for (const suite of suites.scanSync({ cwd: cwd ?? '.' })) siblings.add(suite);
+        for (const suite of suites.scanSync({ cwd: cwd ?? '.' })) {
+            if (HEAVY_TEST_PATTERN.test(suite)) continue; // heavy proofs run on the delta below
+            siblings.add(suite);
+        }
     }
     scope.tests = [...siblings].sort();
+    // Task 1721 R5: heavy proofs are selected from the task delta — a declared scopeTestMap
+    // mapping, the changed heavy file itself, or a heavy sibling suite of a delta source.
+    const deltaScope = lightScope(
+        delta.files,
+        (p) => existsSync(abs(p)),
+        readWorkspaceGraph(cwd),
+        options.builder?.scopeTestMap,
+    );
+    for (const test of deltaScope.heavyTests ?? []) heavyCandidates.add(test);
+    for (const file of delta.files) {
+        const source = file.match(/^(.+)\/src\/(?:.*\/)?([^/]+)\.tsx?$/);
+        if (!source?.[1] || !source[2]) continue;
+        const suites = new Bun.Glob(`${source[1]}/tests/**/${source[2]}-*.heavy.test.{ts,tsx}`);
+        for (const suite of suites.scanSync({ cwd: cwd ?? '.' })) heavyCandidates.add(suite);
+    }
+    scope.heavyTests = [...heavyCandidates].sort();
+    const heavyPlan = planHeavyChecks(scope.heavyTests ?? [], options.builder);
     appendFileSync(
         abs(logFile),
-        `--- light scope: workspaces: ${scope.workspaces.join(' ') || '(none)'}; related tests: ${scope.tests.length}; files: ${changed.length}\n--- light scope files (${changed.length}): ${changed.join(' ')}\n`,
+        `--- light scope: workspaces: ${scope.workspaces.join(' ') || '(none)'}; related tests: ${scope.tests.length}; heavy tests: ${scope.heavyTests.length}; files: ${changed.length}\n--- light scope files (${changed.length}): ${changed.join(' ')}\n`,
     );
+    if (delta.fallback !== null) {
+        appendFileSync(abs(logFile), `--- light task delta: fallback to the change set (${delta.fallback})\n`);
+    }
     // Bind the fs predicates to the gate cwd, not the process cwd (tests run gates in fixtures).
-    const plans = planLightChecks(scope, (workspace) => workspaceHasTypecheck(abs(workspace)), options.builder);
+    const plans = [
+        ...planLightChecks(scope, (workspace) => workspaceHasTypecheck(abs(workspace)), options.builder),
+        ...heavyPlan.plans,
+    ];
+    const coverageAdvisories: string[] = [];
+    const skippedChecks: HeavyCheckSkip[] = [...heavyPlan.skipped];
 
     const reusable = new Map<string, CheckReceiptRow>();
+    let priorCoverageAdvisories: string[] = [];
     let preserveFullReceipt = false;
     if (digest.length > 0) {
         try {
@@ -1089,6 +1293,7 @@ export function runLightGate(env: QualityGateEnv, options: QualityGateOptions = 
                     // mode (0940/0943); light must never demote it to a tier-light receipt.
                     preserveFullReceipt = true;
                 } else {
+                    priorCoverageAdvisories = prior.coverageAdvisories ?? [];
                     for (const row of prior.checks ?? []) if (row.status === 'PASS') reusable.set(row.id, row);
                 }
             }
@@ -1112,6 +1317,14 @@ export function runLightGate(env: QualityGateEnv, options: QualityGateOptions = 
         if (priorRow !== undefined && priorRow.cmd === plan.cmd) {
             checks.push(priorRow);
             skipped++;
+            // Task 1721 R4: a passing row reused at the same tree carries its advisories over.
+            if (plan.id.startsWith('test:')) {
+                const workspace = plan.id.slice('test:'.length);
+                for (const advisory of priorCoverageAdvisories) {
+                    if (!advisory.startsWith(`light coverage advisory: ${workspace}/`)) continue;
+                    if (!coverageAdvisories.includes(advisory)) coverageAdvisories.push(advisory);
+                }
+            }
             // 0940 R3: accumulation reuse is observable in the gate log and on stdout (the
             // action result `data`); both surfaces run this same script.
             const line = `--- light ${plan.id}: check.reused — skipped (PASS at the same git tree)\n`;
@@ -1119,15 +1332,37 @@ export function runLightGate(env: QualityGateEnv, options: QualityGateOptions = 
             appendFileSync(abs(logFile), line);
             continue;
         }
+        // Task 1721 R6: a heavy check is bounded to 120 s (or the gate budget if smaller).
+        const planTimeoutMs = plan.id.startsWith('test-heavy:')
+            ? Math.min(timeoutMs, HEAVY_TEST_TIMEOUT_MS)
+            : timeoutMs;
         const startedAtMs = Date.now();
-        const result = runShellCommand(plan.cmd, cwd, undefined, timeoutMs);
+        const result = runShellCommand(plan.cmd, cwd, undefined, planTimeoutMs);
         const durationMs = Date.now() - startedAtMs;
         const status: CheckStatus = result.code === 0 && !result.timedOut ? 'PASS' : 'FAIL';
         const header = result.timedOut
-            ? `--- light ${plan.id}: ${status} (timeout after ${timeoutMs}ms, ${durationMs}ms elapsed)\n`
+            ? `--- light ${plan.id}: ${status} (timeout after ${planTimeoutMs}ms, ${durationMs}ms elapsed)\n`
             : `--- light ${plan.id}: ${status} (${durationMs}ms)\n`;
         appendFileSync(abs(logFile), `${header}${result.output}`);
         checks.push({ id: plan.id, cmd: plan.cmd, status, durationMs, logPath: logFile });
+        // Task 1721 R2–R4: advisory coverage from the passing test:<ws> row's own table; no test.
+        if (status === 'PASS' && plan.id.startsWith('test:')) {
+            const coverage = readCoverageConfig(cwd);
+            if (coverage !== null) {
+                const workspace = plan.id.slice('test:'.length);
+                for (const advisory of changedCoverageAdvisories(
+                    result.output,
+                    workspace,
+                    delta.files,
+                    coverage.threshold,
+                    coverage.ignore,
+                )) {
+                    coverageAdvisories.push(advisory);
+                    process.stdout.write(`${advisory}\n`);
+                    appendFileSync(abs(logFile), `${advisory}\n`);
+                }
+            }
+        }
     }
 
     const receipt = buildReceipt({
@@ -1137,6 +1372,8 @@ export function runLightGate(env: QualityGateEnv, options: QualityGateOptions = 
         inputDigest: digest,
         checks,
         completedAt: new Date().toISOString(),
+        coverageAdvisories: coverageAdvisories.length > 0 ? coverageAdvisories : undefined,
+        skippedChecks: skippedChecks.length > 0 ? skippedChecks : undefined,
     });
     if (preserveFullReceipt) {
         // Light ran for its log; the file keeps the full-tier receipt untouched.

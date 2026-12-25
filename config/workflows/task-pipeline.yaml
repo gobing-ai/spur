@@ -245,7 +245,15 @@ states:
               command: >-
                 git status --porcelain -- . ':(exclude)docs/tasks*' ':(exclude)docs/features' 2>/dev/null | awk 'NR == 1 { print "precheck: WARNING - working tree has uncommitted non-corpus changes — commit or stash before starting a new task:" } { print }';
                 git status --porcelain -- ':(glob)docs/tasks*/**' 2>/dev/null | awk 'NR == 1 { print "precheck: NOTE - task corpus has uncommitted changes — review before staging with this task:" } { print }';
-                mkdir -p .spur/run; [ -f ".spur/run/$wbs-base.sha" ] || git rev-parse HEAD > ".spur/run/$wbs-base.sha"
+                mkdir -p .spur/run; [ -f ".spur/run/$wbs-base.sha" ] || git rev-parse HEAD > ".spur/run/$wbs-base.sha";
+          # 1721 R1: task-start working tree baseline (<wbs>-base.tree) — a temp-index tree hash
+          # written once per task without touching the real index; the light gate's task delta is
+          # this tree vs the gate's captured tree.
+          - kind: shell
+            options:
+              command: >-
+                [ -f ".spur/run/$wbs-base.tree" ] || { GIT_INDEX_FILE=".spur/run/$wbs-base.index" sh -c 'git read-tree HEAD && git add -A -- . && git write-tree' > ".spur/run/$wbs-base.tree" || rm -f ".spur/run/$wbs-base.tree"; rm -f ".spur/run/$wbs-base.index"; }
+          # (e) auto-profile feature reopen; exit 1 when reactivation fails (0723 R3).
           # (e) auto-profile feature reopen; exit 1 when reactivation fails (0723 R3).
           - kind: shell
             options:

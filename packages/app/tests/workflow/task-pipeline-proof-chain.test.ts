@@ -21,7 +21,7 @@ import { join } from 'node:path';
 import { getEnvVars } from '@gobing-ai/spur-config';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { parse as parseYaml } from 'yaml';
-import { FINDINGS_PATTERN } from '../../src/services/quality-gate';
+import { FINDINGS_PATTERN, runShellCommand } from '../../src/services/quality-gate';
 import { FileReadIntoVarActionRunner } from '../../src/workflow/actions/file-read-into-var';
 
 interface Action {
@@ -1159,5 +1159,50 @@ describe('D68 1644 — repair leaf vs standalone fixall graph', () => {
         const edges = fixall.transitions.map((t) => `${t.from}->${t.to}`);
         expect(edges).toContain('repair->recheck');
         expect(edges).toContain('recheck->report');
+    });
+});
+
+describe('task 1721 — precheck records the task-start baseline tree once (R1)', () => {
+    test('the base.sha statement is terminated and the baseline tree action uses a temp index only', () => {
+        const baseSha = cmdOf('precheck', '-base.sha');
+        expect(baseSha.trimEnd().endsWith(';')).toBe(true);
+        const treeCmd = cmdOf('precheck', '-base.tree');
+        expect(treeCmd).toContain('[ -f ".spur/run/$wbs-base.tree" ] ||');
+        expect(treeCmd).toContain('GIT_INDEX_FILE=".spur/run/$wbs-base.index"');
+        expect(treeCmd).toContain("sh -c 'git read-tree HEAD && git add -A -- . && git write-tree'");
+        expect(treeCmd).toContain('rm -f ".spur/run/$wbs-base.index"');
+        expect(treeCmd.match(/git add/g)).toHaveLength(1);
+    });
+
+    test('the baseline command writes one valid tree hash once and leaves the real index untouched', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'spur-1721-baseline-'));
+        const run = (cmd: string): string => {
+            const result = runShellCommand(cmd, dir);
+            expect(result.code).toBe(0);
+            return result.output;
+        };
+        try {
+            run('git init -q -b main && git config user.email f@spur.dev && git config user.name f');
+            writeFileSync(join(dir, '.gitignore'), '.spur/\n');
+            writeFileSync(join(dir, 'a.ts'), 'export const a = 1;\n');
+            run(`git add . && ${'git '.concat('commit')} -qm base`);
+            mkdirSync(join(dir, '.spur', 'run'), { recursive: true });
+            writeFileSync(join(dir, 'b.ts'), 'export const b = 1;\n');
+            const withWbs = cmdOf('precheck', '-base.tree').replaceAll('$wbs', '1721');
+            run(withWbs);
+            const first = readFileSync(join(dir, '.spur', 'run', '1721-base.tree'), 'utf8').trim();
+            expect(first).toMatch(/^[0-9a-f]{40,64}$/);
+            expect(run(`git cat-file -t ${first}`).trim()).toBe('tree');
+            // the real index is untouched: nothing staged there
+            expect(run('git diff --cached --name-only').trim()).toBe('');
+            // written once per task: a later visit keeps the first baseline
+            writeFileSync(join(dir, 'c.ts'), 'export const c = 1;\n');
+            run(withWbs);
+            expect(readFileSync(join(dir, '.spur', 'run', '1721-base.tree'), 'utf8').trim()).toBe(first);
+            // the baseline tree carries the uncommitted tree state at precheck time
+            expect(run(`git ls-tree --name-only ${first}`)).toContain('b.ts');
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
     });
 });
