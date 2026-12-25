@@ -3,7 +3,7 @@ kind: design
 title: SpurOp — typed fleet operations over A2A
 status: implemented
 created_at: 2026-12-13
-updated_at: 2026-12-22
+updated_at: 2026-12-24
 related:
   - docs/features/G84_spurop-typed-fleet-operations-over-a2a-for-task-and-feature-driven-execution.md
   - docs/00_ADR.md#adr-161-fleet-work-travels-as-a-registered-spurop-over-the-one-a2a-task-service
@@ -225,8 +225,9 @@ dispatch path — `stage.run` stays refused over the inbound HTTP route (1580 R4
   P2/P3 tasks and lane-less fleets keep today's admission.
 - **Precheck rerun safety.** Shipped by task 1577: `precheck` declares `resumeRerun: true` and each
   side effect is guarded.
-- **Auth posture (document only).** Set `SPUR_A2A_TOKEN` / `SPUR_MCP_TOKEN` and turn
-  `allowUnauthenticated` off; with it on and no token, any local process can enqueue work.
+- **Auth posture (document only).** Name the operator token variable in `server.auth.tokenEnv`
+  (shipped default `SPUR_MCP_TOKEN`) and keep `server.auth.localApi` at its `require` default; the
+  unified token authenticates A2A and MCP, and uncredentialed external calls are refused.
 
 ## 5. Tradeoffs and open questions
 

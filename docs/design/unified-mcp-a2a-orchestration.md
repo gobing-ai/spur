@@ -3,7 +3,7 @@ kind: design
 title: "Unified MCP and A2A Multi-Agent Orchestration, Handoff Automation, Warm Pool, and Surface Simplification"
 status: accepted
 created_at: 2026-12-06
-updated_at: 2026-12-23
+updated_at: 2026-12-24
 related:
   - docs/00_ADR.md#adr-160-unified-mcp-and-a2a-multi-agent-orchestration-handoff-automation-and-surface-simplification
   - docs/features/G82_unified-mcp-and-a2a-multi-agent-orchestration-handoff-automation-warm-pool-and-surface-simplification.md
@@ -98,7 +98,8 @@ Machine-local callers (`~/.config/spur/callers.json`, 0600, digest-only, atomic
 replacement under a lock) are issued by `spur agent caller-issue|caller-rotate|caller-revoke` and
 resolve on every request, including gateway forwarding. Scopes: `mcp:read` (read tools, `resources/read`,
 `tools/list`), `mcp:write` (write tools), `a2a:send` (standard A2A send/get/cancel), `worker`
-(worker-only pull/claim tools and routes, requires an exact `{project, member}` binding). Scoped callers
+(worker-only pull/claim tools and routes, requires an exact `{project, member}` binding), `api`
+(`/api/*` routes only, no implicit MCP or A2A authority). Scoped callers
 may invoke manifest tools only where the entry declares an explicit `effect` matching the caller's
 exact scope and project restriction; unclassified entries stay operator-only (B94, [the embedded MCP
 contract](embedded-mcp-server.md#scoped-manifest-delegation-b94)). Loopback anonymous compatibility cannot claim, heartbeat or

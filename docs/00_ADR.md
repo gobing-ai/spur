@@ -2,7 +2,7 @@
 doc: 00_ADR
 owns: WHY — lasting architectural choices, context and tradeoffs
 authority: authoritative
-version: 1.86.0
+version: 1.87.0
 owner: Robin Min
 updated_at: 2026-12-24
 read_before: any structural change; before diverging from a decision

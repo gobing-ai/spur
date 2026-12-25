@@ -6,7 +6,7 @@
         "state": "granted",
         "at": "2026-11-19",
         "by": "Robin",
-        "record": "docs/design/downstream-tooling-absorption.md \u00a75",
+        "record": "docs/design/downstream-tooling-absorption.md §5",
         "amendment": "2026-11-20 surface-shape"
     },
     "waves": ["1410", "1411", "1412", "1413", "1414", "1415"],
@@ -153,7 +153,7 @@
             ],
             "downstream": "retain",
             "disposition": "retained",
-            "downstreamReason": "Retained: pins Spur\u2019s own CLI flag surface, a repository contract",
+            "downstreamReason": "Retained: pins Spur’s own CLI flag surface, a repository contract",
             "subject": "plugins/sp/commands"
         },
         {
@@ -163,7 +163,7 @@
             "callers": [],
             "downstream": "retain",
             "disposition": "retained",
-            "downstreamReason": "Retained: benchmark receipt producer for this repo\u2019s batches",
+            "downstreamReason": "Retained: benchmark receipt producer for this repo’s batches",
             "noRuntimeCaller": true,
             "subject": "scripts/commands/fleet-e2e-batch-perf.ts"
         },
@@ -174,7 +174,7 @@
             "callers": [],
             "downstream": "retain",
             "disposition": "retained",
-            "downstreamReason": "Retained: benchmark receipt producer for this repo\u2019s batches",
+            "downstreamReason": "Retained: benchmark receipt producer for this repo’s batches",
             "noRuntimeCaller": true,
             "subject": "scripts/commands/fleet-e2e-batch-perf.ts"
         },
@@ -193,7 +193,7 @@
             ],
             "downstream": "retain",
             "disposition": "retained",
-            "downstreamReason": "Retained: benchmark receipt producer for this repo\u2019s batches"
+            "downstreamReason": "Retained: benchmark receipt producer for this repo’s batches"
         },
         {
             "path": "scripts/commands/fleet-e2e-matrix.test.ts",
@@ -259,6 +259,20 @@
             "downstream": "retain",
             "disposition": "retained",
             "downstreamReason": "Retained: fleet E2E scenario fixture; only the host-probe arm moves (1414)"
+        },
+        {
+            "path": "scripts/commands/g94-auth-retirement-lane.ts",
+            "responsibility": "G94 auth-retirement integrated lane: real gateway/project processes, retired-key refusals, fleet receiver and browser Board/Settings checks producing its receipt",
+            "tests": [],
+            "callers": [
+                {
+                    "path": "scripts/commands/a2a-two-install-e2e.ts",
+                    "line": 36
+                }
+            ],
+            "downstream": "retain",
+            "disposition": "retained",
+            "downstreamReason": "Retained: isolated multi-install G94 proof lane, not runtime behavior"
         },
         {
             "path": "scripts/commands/gate-preflight.test.ts",
@@ -335,6 +349,42 @@
             "downstream": "retain",
             "disposition": "retained",
             "downstreamReason": "Retained: installed-agent authentication and protocol scenario fixture for Spur, not reusable downstream runtime behavior"
+        },
+        {
+            "path": "scripts/commands/peer-auth-lane-harness.ts",
+            "responsibility": "Process, environment-allowlist and HTTP helpers for the G93 pairing/auth proof lane (no receipt or scenario interpretation)",
+            "tests": [],
+            "callers": [
+                {
+                    "path": "scripts/commands/peer-auth-lane.ts",
+                    "line": 44
+                },
+                {
+                    "path": "scripts/commands/g94-auth-retirement-lane.ts",
+                    "line": 29
+                }
+            ],
+            "downstream": "retain",
+            "disposition": "retained",
+            "downstreamReason": "Retained: isolated multi-install G93 proof lane helper, not runtime behavior"
+        },
+        {
+            "path": "scripts/commands/peer-auth-lane.ts",
+            "responsibility": "G93 pairing and unified-auth lane: real gateways, project servers, peer TLS listeners and browser over isolated installs, writing its receipt",
+            "tests": [],
+            "callers": [
+                {
+                    "path": "scripts/commands/a2a-two-install-e2e.ts",
+                    "line": 37
+                },
+                {
+                    "path": "scripts/commands/g94-auth-retirement-lane.ts",
+                    "line": 28
+                }
+            ],
+            "downstream": "retain",
+            "disposition": "retained",
+            "downstreamReason": "Retained: isolated multi-install G93 proof lane, not runtime behavior"
         },
         {
             "path": "scripts/commands/plugin-install-smoke.ts",
@@ -429,7 +479,7 @@
             ],
             "downstream": "retain",
             "disposition": "retained",
-            "downstreamReason": "Retained: hermetic env scrub (registry/credential/global layers) is this repo\u2019s suite policy"
+            "downstreamReason": "Retained: hermetic env scrub (registry/credential/global layers) is this repo’s suite policy"
         },
         {
             "path": "scripts/commands/script-contract-check.test.ts",
@@ -539,7 +589,7 @@
             "callers": [],
             "downstream": "retain",
             "disposition": "retained",
-            "downstreamReason": "Retained: child-termination proof for this repo\u2019s suite",
+            "downstreamReason": "Retained: child-termination proof for this repo’s suite",
             "noRuntimeCaller": true,
             "subject": "scripts/commands/test-suite-termination.ts"
         },
@@ -555,7 +605,7 @@
             ],
             "downstream": "retain",
             "disposition": "retained",
-            "downstreamReason": "Retained: child-termination proof for this repo\u2019s suite"
+            "downstreamReason": "Retained: child-termination proof for this repo’s suite"
         },
         {
             "path": "scripts/commands/validate-commands.ts",

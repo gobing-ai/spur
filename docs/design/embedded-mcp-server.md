@@ -3,7 +3,7 @@ kind: design
 title: "Embedded MCP 2.0+ server in spur self serve"
 status: accepted
 created_at: 2026-11-17
-updated_at: 2026-12-23
+updated_at: 2026-12-24
 related:
   - docs/features/B9_embedded-mcp-2-0-server-in-spur-serve.md
   - docs/design/configuration-contracts.md
@@ -257,8 +257,9 @@ changes after gateway discovery. Do not leak internal authorization metadata int
 MCP descriptor schema unless already supported by the protocol.
 
 Preserve the current fixed argv/typed validation and no-shell executor, project cwd, timeout and
-stdout cap. Blank active configured operator token environment names (unified and still-supported
-legacy names) rather than removing keys, because executor env merging restores omitted keys; never
+stdout cap. Blank the configured operator token environment name (`server.auth.tokenEnv`; G94
+retired the legacy aliases) rather than removing keys, because executor env merging restores omitted
+keys; never
 inject the inbound caller bearer. Keep manifest failure response generic and sanitize audit reasons,
 identity and argument keys without values or untrusted raw child output. A scope denial uses MCP HTTP
 403 and the `refused` / `forbidden_scope` audit outcome. The project records the authoritative tool
@@ -357,8 +358,9 @@ bypasses it.
 ## 7. Invariants
 
 - `mcpModule` mounts only on `server.mcp.enabled === true`; default-off.
-- Enabled without `authEnv` fails the config load unless `allowUnauthenticated: true` explicitly
-  permits an unset token. A configured token remains enforced in either mode.
+- Enabled without `server.auth.tokenEnv` fails the config load; an unset or empty token variable
+  fails closed (`500`, no challenge). G94 retired `allowUnauthenticated`, so no mode permits an
+  uncredentialed call.
 - Tool/resource execution delegates to `@gobing-ai/spur-app`; neither the adapter nor the bridge
   spawns the CLI or duplicates the workflow FSM.
 - Legacy protocol versions and stateful transports are rejected explicitly, never negotiated.

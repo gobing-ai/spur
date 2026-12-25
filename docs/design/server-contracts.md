@@ -32,8 +32,9 @@ reports the installed server package version.
 mounted `/api/*` route — raw modules and typed oRPC alike — is mounted behind one shared middleware
 before module registration. A caller needs the `api` scope or an operator credential (unified
 `server.auth.tokenEnv`, or the machine-local token on genuinely loopback ingress). Only bare
-`GET`/`HEAD /api/health` is public, returning liveness without project detail; `POST /api/session`
-is reserved for task 1706's own sign-in exchange. A call is local only when the bound listener,
+`GET`/`HEAD /api/health` is public, returning liveness without project detail; `POST`/`DELETE
+`/api/session` are the Board sign-in and sign-out exchange with their own credential, origin and
+rate-limit checks. A call is local only when the bound listener,
 socket peer address and `Host` are loopback and no forwarding header is present; unknown address,
 external listener/Host and tunnel-shaped ingress are external and refused without a credential.
 `server.auth.localApi` defaults to `require`: an uncredentialed local call is refused; explicit

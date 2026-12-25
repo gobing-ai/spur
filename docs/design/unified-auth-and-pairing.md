@@ -16,8 +16,9 @@ Implemented in G93 (tasks 1704–1711; automated proof receipt
 [`docs/reports/a2a-two-install-e2e-receipt.json`](../reports/a2a-two-install-e2e-receipt.json)). G94's
 integrated retirement proof is
 [`docs/reports/g94-auth-retirement-e2e-receipt.json`](../reports/g94-auth-retirement-e2e-receipt.json).
-The two-real-machine LAN/firewall check remains a pending manual step, and G94 owns the release and
-one-release-retirement gate. MCP and A2A historically shared one bearer guard but had separate operator
+The two-real-machine LAN/firewall check remains a pending manual step. G94's retirement (tasks 1712–1713)
+landed; its shipped-release prerequisite is still open (operator decision A1, 2026-12-24) and task 1714
+verifies it. MCP and A2A historically shared one bearer guard but had separate operator
 tokens and settings, `/api/*` had no credential check, and connecting two machines meant exporting URLs
 and copying the operator token by hand. This design gives every surface one credential model, adds one
 approval step that connects two machines, then imports and routes the peer's projects.
@@ -165,10 +166,12 @@ together, or neither, is a usage error. `--host` on `unpair` matches the peer's 
 | `server.auth.localApi` | `require` | Policy for uncredentialed local `/api/*` calls |
 | `server.gateway.peerPort` | gateway port | Peer listener port |
 
-G93 accepts the legacy `server.mcp.authEnv`, `server.a2a.authEnv`, their `allowUnauthenticated`
+G93 accepted the legacy `server.mcp.authEnv`, `server.a2a.authEnv`, their `allowUnauthenticated`
 flags and `server.allowUnauthenticatedApi` for one release with warnings naming the replacements.
-Legacy MCP/A2A auth remains surface-bound, subject to the existing listener policy. The legacy API
-flag retains startup compatibility where consistent with the new ingress policy. External and
+G94 task 1712 has since replaced that window with a hard loader rejection (see the G94 retirement
+contract below). Legacy MCP/A2A auth remained surface-bound during G93, subject to the existing
+listener policy. The legacy API
+flag retained startup compatibility where consistent with the new ingress policy. External and
 tunneled API calls still require credentials. Explicit or default `warn` applies only to strictly
 local requests with absent credentials.
 
@@ -190,13 +193,13 @@ local requests with absent credentials.
   attached only to loopback targets and redirects are refused while it is attached. Uncredentialed
   local calls passed under the G93 default `server.auth.localApi: warn` with recorded deprecation
   events; G94 made `require` the default, so send a credential or set explicit `warn`.
-- **Deprecated settings (one release).** `server.mcp.authEnv`, `server.a2a.authEnv`,
+- **Deprecated settings (G93 window, closed by G94).** `server.mcp.authEnv`, `server.a2a.authEnv`,
   `server.mcp.allowUnauthenticated`, `server.a2a.allowUnauthenticated` and
-  `server.allowUnauthenticatedApi` stay accepted for one release with one startup warning naming the
-  replacement (`server.auth.tokenEnv` for the token settings; credentialed access or
-  `server.auth.localApi: warn` for local API compatibility only). Move to `server.auth.tokenEnv` and
-  `server.auth.localApi` before G94, which rejects the retired keys and the
-  `SPUR_MCP_AUTH_ENV`/`SPUR_A2A_AUTH_ENV` environment variables outright.
+  `server.allowUnauthenticatedApi` were accepted for the G93 release with one startup warning naming
+  the replacement (`server.auth.tokenEnv` for the token settings; credentialed access or
+  `server.auth.localApi: warn` for local API compatibility only). G94 rejects the retired keys and the
+  `SPUR_MCP_AUTH_ENV`/`SPUR_A2A_AUTH_ENV` environment variables outright; move to
+  `server.auth.tokenEnv` and `server.auth.localApi`.
 - **`macmini-coder` replacement.** Pair the Mac mini once (`spur projects pair --host mac-mini`; add
   `--scope api` if its Board is needed). Its projects and fleet members appear as imported rows
   through the local gateway, and work is sent by the imported member id with no `MACMINI_A2A_URL` or
@@ -206,8 +209,8 @@ local requests with absent credentials.
 
 ### G94 retirement contract (following release)
 
-G94 begins only after task 1711 is verified and a release containing G93 has shipped. Record the
-release tag and verification reference in the G94 task before implementation. G93 retains the warning
+G94 began after task 1711 was verified, under operator decision A1 (2026-12-24), before any release
+containing G93 had shipped; the release tag stays a recorded, unmet prerequisite. G93 retains the warning
 period described above. G94 set the default of `server.auth.localApi` to `require`; explicit `warn`
 retains the strictly local compatibility route. Public liveness, agent cards, static assets and sign-in
 retain their G93 contract. External and tunnel requests always require credentials, including under
@@ -247,7 +250,8 @@ templates, settings, client snippets and help for removed options and available 
 Record per-scenario observations and release prerequisite in
 `docs/reports/g94-auth-retirement-e2e-receipt.json`, browser evidence under `.spur/run/`, and retain
 failure output. Run focused config/server/Board tests and the feature verification gate on the integrated
-tree. The receipt is a planned deliverable, not a current result.
+tree. The automated lane receipt is [`docs/reports/g94-auth-retirement-e2e-receipt.json`](../reports/g94-auth-retirement-e2e-receipt.json); its `releasePrerequisite` records the missing
+shipped-release tag as pending (task 1712, verified by task 1714).
 
 ### Errors
 
@@ -283,8 +287,15 @@ Task 1711 extended `bun run a2a-two-install-e2e` with the pairing/auth lane cove
 the schema and command references, and recorded the sanitized receipt
 [`docs/reports/a2a-two-install-e2e-receipt.json`](../reports/a2a-two-install-e2e-receipt.json) (screenshots
 under `.spur/run/1711-auth/`). The operator-run two-real-machine LAN/firewall check is recorded as
-pending in that receipt, separately from the automated local lane; labeling ADR-164 shipped and the
-retirement work remain G94's release gate.
+pending in that receipt, separately from the automated local lane.
+
+**Implementation status (G94, 2026-12-24).** Task 1712 retired the five legacy server auth keys and the
+`SPUR_MCP_AUTH_ENV` / `SPUR_A2A_AUTH_ENV` selectors with a raw-layer loader rejection, and task 1713 made
+`server.auth.localApi` default to `require` in both schemas, the env registry, the published JSON
+schema, the example config and help. The G94 lane in `bun run a2a-two-install-e2e` recorded its receipt at
+[`docs/reports/g94-auth-retirement-e2e-receipt.json`](../reports/g94-auth-retirement-e2e-receipt.json);
+no shipped release tag contains G93 yet, so that prerequisite stays pending and task 1714 owns the
+integrated release-tree proof.
 
 ## 5. Tradeoffs and open questions
 

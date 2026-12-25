@@ -2,10 +2,10 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.101.0
+version: 1.104.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
-updated_at: 2026-12-20
+updated_at: 2026-12-24
 read_before: cross-module, seam, or schema work
 edit_rules: 99 §6.4
 sync: [T1]
@@ -191,7 +191,7 @@ subscription; commands are displayed without dispatch. Shape and failure behavio
 
 Server startup acquires an application-owned atomic project lifetime claim before database/runtime boot, retains it until runtime shutdown and the separately owned lazy server-context database close complete, and uses the registry guard to refuse an already-live older project server. CLI serve dispatch bypasses the CLI database/runtime boot.
 
-Local projects can also be reached through one gateway port (ADR-151): `spur self serve --gateway` proxies `/<prefix>/*` to each project serve on its internal loopback port, adapts host, origin and HTML at the edge so serves stay unchanged, and owns no project runtime. The prefix is the registry's optional `prefix` field (derived from `name` when absent; `resolveProjectPrefix` returns `null` for remote entries, which are never proxied), `server.gateway.{port,allowedHosts}` configures the listener, and `spur self install --daemon` / `spur self uninstall` / `spur self status` manage a macOS user LaunchAgent that keeps it on. A local project's public URL
+Local projects can also be reached through one gateway port (ADR-151): `spur self serve --gateway` proxies `/<prefix>/*` to each project serve on its internal loopback port, adapts host, origin and HTML at the edge so serves stay unchanged, and owns no project runtime. The prefix is the registry's optional `prefix` field (derived from `name` when absent; `resolveProjectPrefix` returns `null` for hand-written remote entries, which are never proxied — ADR-164 amended that for paired peers, whose projects route through the gateway as `<peer name>-<prefix>`, §35), `server.gateway.{port,allowedHosts}` configures the listener, and `spur self install --daemon` / `spur self uninstall` / `spur self status` manage a macOS user LaunchAgent that keeps it on. A local project's public URL
 identity is always the gateway route `http://<server.host>:<server.gateway.port><prefix>`, built by
 `resolveProjectGatewayUrl` independent of gateway liveness; only availability is probed, the internal
 loopback port is a private start/diagnostic value, and gateway-forwarded responses keep the caller's
@@ -1573,7 +1573,7 @@ freshness and confinement correctness. The durable plane is kept git-proof-inert
 (ADR-131 invariant). Exact lifetimes, confinement, compatibility and failure behavior:
 [disposable run storage](design/disposable-run-storage.md).
 
-## 33. Embedded MCP 2.0+ Server (ADR-152; feature B9, tasks 1370–1374, 1445–1446)
+## 33. Embedded MCP 2.0+ Server (ADR-152; feature B9, tasks 1370–1374, 1445–1446; scoped manifest delegation B94, 1715–1717)
 
 `spur self serve` mounts `mcpModule` (`apps/server/src/modules/mcp/`, registered in the server module
 registry) on `POST /mcp` only when `server.mcp.enabled` is true (default off; enabled without the
@@ -1589,10 +1589,16 @@ composition only: `TOOL_DESCRIPTORS` and the handler map each merge one module p
 (`tools-<domain>.ts`), while argument readers, the annotation pair, the inline-section bridge and
 the error classification live once in `tools-shared.ts`. Corpus facts behind the preflight tool are
 read in `packages/app` beside the CLI's own reader, keeping the CLI thin (ADR-021) while both
-surfaces share one seam. Tool-call telemetry (`mcp.*` events) carries the tool's origin and access
-class plus the transport hop and a sanitized caller, which the adapter parses once per request from
-`X-Spur-Mcp-Via` / `X-Spur-Actor` — so a project ledger attributes the caller whether the request
-arrived directly, through `spur mcp`, or through the gateway. The `spur mcp` bridge
+surfaces share one seam. Tool-call telemetry (`mcp.*` events) carries the tool's origin
+(`built-in` / `workflow` / `manifest`) and access class plus the transport hop and a sanitized
+caller: a verified scoped caller's `callerId` wins, else sanitized `X-Spur-Actor`, else the
+`_meta` client name — so a project ledger attributes the caller whether the request arrived
+directly, through `spur mcp`, or through the gateway, and caller metadata never replaces the
+verified principal. Manifest entries delegate to a scoped caller only when they declare
+`effect: read | write` matching the caller's exact MCP scope and project restriction; one resolved
+manifest entry authorizes each project call, and the gateway enforces scope and project binding
+before warming, filters root discovery for the caller, and forwards the scoped bearer for upstream
+revalidation. Response and audit rows carry no raw child output or argument values. The `spur mcp` bridge
 (`apps/cli/src/commands/mcp.ts`) adapts legacy stdio tool clients
 and sends stateless HTTP requests with the configured bearer. Tool and resource execution stays
 on the server. The gateway
@@ -1633,3 +1639,48 @@ The scheduler job `daily-improvement-review` keeps the literal history import an
 `history-anatomy` report, then dispatches only the review asynchronously; importer exclusion and the
 timeout are unchanged. No public noun, dependency or database table is added. Contract:
 [improvement review](design/improvement-review.md).
+
+## 35. Unified Auth, Local API Credentials and Machine Pairing (ADR-164; G93 implemented, G94 release gate open)
+
+Every protocol surface authenticates against one operator token — the variable `server.auth.tokenEnv`
+names (shipped default name `SPUR_MCP_TOKEN`) — plus machine-local caller credentials
+(`~/.config/spur/callers.json`, 0600, digest-only; ADR-162) with `mcp:read`, `mcp:write`, `a2a:send`,
+`worker` or `api` scope and an optional exact project/member binding. G94 retired the per-surface `authEnv` /
+`allowUnauthenticated` keys and `server.allowUnauthenticatedApi`; the raw-layer loader guard rejects
+them before merge or schema parse.
+
+- **`/api/*` middleware.** `apps/server/src/middleware/api-auth.ts` mounts once before module
+  registration and covers raw and oRPC routes alike. A caller needs the `api` scope or an operator
+  credential; only bare `GET`/`HEAD /api/health` is public, beside the separately authenticated
+  `POST`/`DELETE /api/session` sign-in exchange. A call is local only when the listener,
+  socket peer and `Host` are loopback with no forwarding header; anything else is external and
+  refused without a credential. `server.auth.localApi` defaults to `require`; explicit `warn` admits
+  uncredentialed strictly-local calls and records one `guard.deprecated` event per client, route and
+  process. A scope or project mismatch never falls back to `warn`.
+- **Board sign-in.** `POST /api/session` exchanges the operator or an `api`-scoped credential for an
+  HttpOnly, SameSite=Strict session cookie (12 hours, `Secure` behind an HTTPS origin), because
+  `EventSource` cannot send an Authorization header; the gateway passes the cookie through to the
+  project serve. The session logic lives in `packages/app/src/services/board-session.ts`.
+- **Loopback client.** Spur's own CLI and services read the machine-local token
+  (`~/.config/spur/local-token`, 0600) through `loopbackFetch`, which attaches the bearer only to
+  loopback targets and refuses credential-bearing redirects.
+- **Gateway.** `apps/server/src/gateway.ts` classifies ingress itself and applies the same policy
+  before routing, warm-up or upstream contact, for root lifecycle controls and `/<prefix>/api/*`. An
+  authorized local call reaches the upstream as a clean loopback hop; external traffic keeps its
+  `x-forwarded-*` provenance and caller bearer for per-project revalidation, and the gateway never
+  mints the machine-local token for an external caller.
+- **Pairing.** `spur projects pair` exchanges an invite code over a pinned-TLS peer listener
+  (`server.gateway.peerPort`, defaulting to the gateway port, bound to this machine's non-loopback
+  addresses with a loopback fallback; pair credentials are valid on that listener alone), or
+  over SSH with the same exchange. The gateway is the only process that dials a peer — it substitutes
+  the pair credential for the locally authorized caller's bearer, cookies and forwarding headers —
+  and sync merges the peer's projects and fleet members at read time as `<peer name>-<prefix>`
+  imported rows. Hand-written config is never rewritten; a peer's own imported rows are not shown.
+
+Enforceable invariants: an enabled MCP or A2A endpoint without `server.auth.tokenEnv` fails the
+config load; external binds refuse closed; manifest tools blank the token variable from the child
+environment; hand-written registry entries and project configuration are never rewritten by pairing.
+
+Contracts: [unified auth and pairing](design/unified-auth-and-pairing.md),
+[server contracts](design/server-contracts.md), [embedded MCP server](design/embedded-mcp-server.md),
+[project gateway](design/project-gateway.md).

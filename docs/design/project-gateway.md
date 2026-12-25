@@ -117,7 +117,7 @@ right-docked native `<dialog>` with one config per supported agent, over the std
 | --- | --- |
 | Renderer | `packages/app/src/services/mcp-client-config.ts` is the only one. The server renders every agent and transport; the page script switches visibility |
 | URL | rendered as `http://localhost:<port>/mcp`; the page script swaps in `location.origin`. Request headers never build a URL |
-| Credential | variable name and set/unset only. No `Authorization` header when `allowUnauthenticated` applies and no token is set |
+| Credential | variable name and set/unset only. Every endpoint requires the operator bearer token, so a snippet always carries the `Authorization: Bearer ${VARIABLE}` placeholder (G94 retired the optional-header path) |
 | Older clients | Claude Code, Codex and pi predate protocol 2026-07-28, so their HTTP view points to the bridge |
 | Endpoint off | the dialog names `server.mcp.enabled` and the restart step, and shows no config |
 | Copy | without a clipboard (plain-HTTP edge origin) the text is selected instead |
@@ -191,7 +191,8 @@ use the same namespace setting as the gateway would use to discover it.
    imported rows are not shown (one hop), and entries missing from a good sync answer stay marked
    unavailable for seven days. It is the only process that dials a peer: a local caller authorized
    at the gateway for `/<peer name>-<prefix>/*` has its bearer, cookies and forwarding headers
-   removed and replaced by the pair's credential over the pinned TLS peer listener (loopback only);
+   removed and replaced by the pair's credential over the pinned TLS peer listener (this machine's
+   non-loopback addresses, the gateway port unless `server.gateway.peerPort` is set);
    refusals are local and naming the peer, the peer's raw 401 never leaks, and peer tokens are valid
    only on that listener (never the plain gateway or a project serve). The gateway also owns
    `/api/peers`, `/api/peers/invite`, `/api/peers/unpair` and the peer listener's exchange,

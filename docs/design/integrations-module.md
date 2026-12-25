@@ -2,7 +2,7 @@
 kind: design
 title: "Integrations Status Contract and MCP/A2A Protocol Fixes (A82)"
 created_at: 2026-11-21
-updated_at: 2026-12-22
+updated_at: 2026-12-24
 related: [A82, A8, B9, G9, G91, I61, J94, K42, A81]
 tags: [system, A82, web, mcp, a2a]
 doc: design/integrations-module
@@ -61,7 +61,7 @@ interface IntegrationsStatus {
     generatedAt: string;
     mcp: {
         enabled: boolean; path: '/mcp'; url: string | null;
-        auth: { envName: string; tokenPresent: boolean; allowUnauthenticated?: boolean };
+        auth: { envName: string; tokenPresent: boolean };
         protocolVersion: string;
         tools: Array<{ name: string; origin: 'built-in' | 'workflow'; description: string;
             annotations: { readOnlyHint: boolean; destructiveHint: boolean; idempotentHint: boolean };
@@ -76,7 +76,7 @@ interface IntegrationsStatus {
     };
     a2a: {
         enabled: boolean; basePath: '/a2a';
-        auth: { envName: string; tokenPresent: boolean; allowUnauthenticated?: boolean };
+        auth: { envName: string; tokenPresent: boolean };
         // One list, discriminated by direction (K44 1451): each member is a receiver or a peer, never both.
         members: Array<
             | { member: string; direction: 'inbound'; role: string | null; cardUrl: string; writeFenced: boolean }
@@ -131,10 +131,10 @@ interface IntegrationsStatus {
   projects onto `integrations.status.configDiagnostic` (Settings › General renders the diagnostic within Services).
   A failure about the fleet declaration itself stays fatal (0858 R4); every other config error
   degrades to an env-only boot that names itself.
-- **`allowUnauthenticated` is a separate wire signal (1449 R3).** `tokenPresent` now reports whether
-  the named variable actually holds a value, and `allowUnauthenticated` reports the policy, so the
-  Board can tell "token set" from "no token needed". `surfaceState()` reads both: either one makes
-  the surface `on` rather than `on · token unset`.
+- **Credential presence (1449 R3; narrowed by G94).** `tokenPresent` reports whether the variable named
+  by `server.auth.tokenEnv` actually holds a value; `surfaceState()` reads `enabled` and `tokenPresent`
+  and labels the surface `on` or `on · token unset`. G94 retired the separate
+  `allowUnauthenticated` wire signal — no surface accepts an uncredentialed caller.
 
 ### 2.1 Activity
 
