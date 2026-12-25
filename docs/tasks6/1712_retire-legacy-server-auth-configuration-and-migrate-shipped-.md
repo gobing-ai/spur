@@ -4,7 +4,7 @@ name: Retire legacy server auth configuration and migrate shipped surfaces
 status: done
 template: standard
 created_at: 2026-12-24T01:38:50.537Z
-updated_at: "2026-12-25T17:35:16.374Z"
+updated_at: "2026-12-25T18:50:04.388Z"
 ac_altitude: graduating
 ac_numbering: task-local
 feature_id: G94
@@ -163,7 +163,7 @@ Operator decision A2 (2026-12-25) supersedes the release prerequisite recorded u
 | R1 | MET | packages/config/src/loader.ts:382, packages/config/tests/loader-layers.test.ts:410, packages/config/tests/loader-layers.test.ts:451 |
 | R2 | MET | packages/config/src/index.ts:43, packages/config/tests/loader-layers.test.ts:493, packages/config/tests/loader-layers.test.ts:515, packages/config/tests/config.test.ts:228 |
 | R3 | MET | packages/config/tests/loader-layers.test.ts:473, packages/app/tests/services/a2a-http-client.test.ts:805 |
-| R4 | MET | scripts/commands/g94-auth-retirement-lane.ts:1895, config/config.example.yaml:235, docs/install.md:138 |
+| R4 | MET | scripts/commands/g94-auth-retirement-lane.ts:1886, config/config.example.yaml:235, docs/install.md:141 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|

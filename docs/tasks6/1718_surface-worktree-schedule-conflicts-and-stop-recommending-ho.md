@@ -4,7 +4,7 @@ name: Surface --worktree/--schedule conflicts and stop recommending host-inline 
 status: done
 template: feature-impl
 created_at: 2026-12-25T02:05:35.603Z
-updated_at: "2026-12-25T04:43:20.408Z"
+updated_at: "2026-12-25T18:33:49.011Z"
 feature_id: H1
 
 ac_altitude: task-local
@@ -125,18 +125,18 @@ No workflow YAML, engine, flag, noun or verb touched; the §2.4a first-match tab
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS) |
-| R2 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
-| R3 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
-| R4 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS) |
-| R5 | MET | env -u SPUR_MCP_AUTH_ENV -u SPUR_A2A_AUTH_ENV -u SPUR_MCP_ENABLED -u SPUR_A2A_ENABLED -u SPUR_AUTH_TOKEN_ENV -u SPUR_AUTH_LOCAL_API SPUR_SKIP_GLOBAL_CONFIG=true bun run test-pre-check (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS) |
+| R1 | MET | plugins/sp/commands/dev-run.md:60, plugins/sp/skills/spur-dev/references/execution-batch.md:260, plugins/sp/skills/spur-dev/references/execution-batch.md:274 |
+| R2 | MET | plugins/sp/commands/dev-run.md:66, plugins/sp/tests/skill-structure.test.ts:614 |
+| R3 | MET | plugins/sp/commands/dev-run.md:123, plugins/sp/skills/spur-dev/references/execution-batch.md:425 |
+| R4 | MET | plugins/sp/skills/spur-dev/references/flag-glossary.md:737, plugins/sp/tests/skill-structure.test.ts:616 |
+| R5 | MET | plugins/sp/skills/spur-dev/references/execution-batch.md:254 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
-| AC2 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
-| AC3 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
-| AC4 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

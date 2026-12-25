@@ -4,7 +4,7 @@ name: Fail a task light gate on changed-file coverage drop and affected heavy-pr
 status: done
 template: feature-impl
 created_at: 2026-12-25T02:05:42.545Z
-updated_at: "2026-12-25T05:12:38.272Z"
+updated_at: "2026-12-25T18:34:46.869Z"
 feature_id: H16
 
 ac_altitude: task-local
@@ -198,25 +198,25 @@ The mapping is declared because these proofs load the server through built bundl
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
-| R2 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
-| R3 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
-| R4 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
-| R5 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
-| R6 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
-| R7 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
-| R8 | MET | .spur/config.yaml:191 |
-| R9 | MET | docs/design/sdlc-actions.md:166 |
+| R1 | MET | config/workflows/task-pipeline.yaml:255, packages/app/src/services/quality-gate.ts:1066 |
+| R2 | MET | packages/app/src/services/quality-gate.ts:1360 |
+| R3 | MET | packages/app/tests/services/quality-gate-affected-scope.test.ts:606 |
+| R4 | MET | packages/app/src/services/quality-gate.ts:1375, packages/app/src/services/quality-gate.ts:1296 |
+| R5 | MET | packages/app/src/services/quality-gate.ts:776, packages/app/src/services/quality-gate.ts:991 |
+| R6 | MET | packages/app/src/services/quality-gate.ts:602, packages/app/src/services/quality-gate.ts:604 |
+| R7 | MET | packages/app/src/services/quality-gate.ts:976, packages/app/src/services/quality-gate.ts:980 |
+| R8 | MET | .spur/config.yaml:194, packages/app/tests/services/quality-gate-affected-scope.test.ts:776 |
+| R9 | MET | docs/design/sdlc-actions.md:204, docs/design/sdlc-actions.md:95 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
-| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
-| AC3 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
-| AC4 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
-| AC5 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
-| AC6 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
-| AC7 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC5 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC6 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC7 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

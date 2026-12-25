@@ -4,7 +4,7 @@ name: Require a writable native subagent for review stages that own verdict arti
 status: done
 template: feature-impl
 created_at: 2026-12-25T02:05:36.360Z
-updated_at: "2026-12-25T04:48:50.286Z"
+updated_at: "2026-12-25T18:34:10.663Z"
 feature_id: H1
 
 ac_altitude: task-local
@@ -117,18 +117,18 @@ No workflow YAML, engine or flag changed; the other 0508 eligibility rules (pure
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/dispatch-handoff-contract.test.ts tests/skill-structure.test.ts (PASS) |
-| R2 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/dispatch-handoff-contract.test.ts tests/skill-structure.test.ts (PASS) |
-| R3 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/dispatch-handoff-contract.test.ts tests/skill-structure.test.ts (PASS) |
-| R4 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/dispatch-handoff-contract.test.ts tests/skill-structure.test.ts (PASS) |
-| R5 | MET | env -u SPUR_MCP_AUTH_ENV -u SPUR_A2A_AUTH_ENV -u SPUR_MCP_ENABLED -u SPUR_A2A_ENABLED -u SPUR_AUTH_TOKEN_ENV -u SPUR_AUTH_LOCAL_API SPUR_SKIP_GLOBAL_CONFIG=true bun run test-pre-check (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/dispatch-handoff-contract.test.ts tests/skill-structure.test.ts (PASS) |
+| R1 | MET | plugins/sp/skills/spur-dev/references/cross-cutting.md:177, plugins/sp/tests/dispatch-handoff-contract.test.ts:99 |
+| R2 | MET | plugins/sp/skills/spur-dev/references/cross-cutting.md:187, plugins/sp/tests/dispatch-handoff-contract.test.ts:108 |
+| R3 | MET | plugins/sp/skills/spur-dev/references/cross-cutting.md:191, plugins/sp/tests/dispatch-handoff-contract.test.ts:115 |
+| R4 | MET | plugins/sp/skills/spur-dev/references/cross-cutting.md:183, plugins/sp/tests/dispatch-handoff-contract.test.ts:121 |
+| R5 | MET | plugins/sp/skills/spur-dev/references/cross-cutting.md:155, plugins/sp/skills/parallel-execution/references/dispatch-surface.md:107 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/dispatch-handoff-contract.test.ts tests/skill-structure.test.ts (PASS) |
-| AC2 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/dispatch-handoff-contract.test.ts tests/skill-structure.test.ts (PASS) |
-| AC3 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/dispatch-handoff-contract.test.ts tests/skill-structure.test.ts (PASS) |
-| AC4 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/dispatch-handoff-contract.test.ts tests/skill-structure.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

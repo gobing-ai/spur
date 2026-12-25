@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Prove G94 auth retirement on the integrated release tree
-status: wip
+status: done
 template: standard
 created_at: 2026-12-24T01:38:50.553Z
-updated_at: "2026-12-25T17:35:17.296Z"
+updated_at: "2026-12-25T18:50:32.301Z"
 ac_altitude: task-local
 ac_numbering: task-local
 feature_id: G94
@@ -12,6 +12,8 @@ priority: P2
 estimate_hours: 4
 
 dependencies: ["1713"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1714. Prove G94 auth retirement on the integrated release tree
@@ -133,17 +135,17 @@ Operator decision A2 (2026-12-25) supersedes the release prerequisite recorded u
 
 **Pipeline verify results**
 
-- Verdict: PARTIAL (from verdict artifact)
+- Verdict: PASS (from verdict artifact)
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | PARTIAL | docs/reports/g94-auth-retirement-e2e-receipt.json:799, docs/design/unified-auth-and-pairing.md:225 |
-| R2 | MET | scripts/commands/a2a-two-install-e2e.ts:590, scripts/commands/g94-auth-retirement-lane.ts:562, scripts/commands/g94-auth-retirement-lane.ts:1583, scripts/commands/g94-auth-retirement-lane.ts:1750 |
-| R3 | MET | docs/reports/g94-auth-retirement-e2e-receipt.json:301, scripts/commands/g94-auth-retirement-lane.ts:1895, scripts/commands/g94-auth-retirement-lane.ts:474 |
+| R1 | MET | docs/reports/g94-auth-retirement-e2e-receipt.json:798, docs/design/unified-auth-and-pairing.md:225, docs/install.md:138, scripts/commands/g94-auth-retirement-lane.ts:474 |
+| R2 | MET | scripts/commands/a2a-two-install-e2e.ts:590, scripts/commands/g94-auth-retirement-lane.ts:553, scripts/commands/g94-auth-retirement-lane.ts:1574, scripts/commands/g94-auth-retirement-lane.ts:1741 |
+| R3 | MET | docs/reports/g94-auth-retirement-e2e-receipt.json:301, scripts/commands/g94-auth-retirement-lane.ts:1886, scripts/commands/g94-auth-retirement-lane.ts:474 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | PARTIAL | command | ${spurBin:-spur} self exec check (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 | AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 | AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 | AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
@@ -156,11 +158,11 @@ Operator decision A2 (2026-12-25) supersedes the release prerequisite recorded u
 
 <!-- spur:record-review -->
 
-**SECU findings** (pipeline verify step — verdict: PARTIAL)
+**SECU findings** (pipeline verify step — verdict: PASS)
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P2 | g93-release-missing | — | docs/reports/g94-auth-retirement-e2e-receipt.json:799 |
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -169,4 +171,6 @@ Operator decision A2 (2026-12-25) supersedes the release prerequisite recorded u
 ### History
 
 - 2026-12-24T20:03:24.445Z todo → wip (system)
+- 2026-12-25T18:50:31.078Z wip → testing (system)
+- 2026-12-25T18:50:31.939Z testing → done (system)
 
