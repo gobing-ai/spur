@@ -206,14 +206,14 @@ export class FixghaRun {
                         '--branch',
                         this.ledger.branch,
                         '--limit',
-                        '100',
+                        '2000',
                         '--json',
                         'databaseId,workflowDatabaseId,workflowName,attempt,headSha,headBranch,event,status,conclusion,url',
                         ...(sha ? ['--commit', sha] : []),
                     ),
                 ),
             );
-        requireProof(rows.length < 100, 'run inventory truncated');
+        requireProof(rows.length < 2000, 'run inventory truncated');
         requireProof(
             rows.every(
                 (r) =>
