@@ -56,13 +56,17 @@ set with `spur task batch-plan order` (deterministic, never hand-sorted). `auto`
 that schedule's dependency waves (tasks declaring the same file are serialized) and decides once,
 before the first task: `parallel` when some wave holds ≥2 independent tasks and `--concurrency` ≥2;
 otherwise `sequential` in the host session. `--worktree` or explicit `--agent inline` pins
-`sequential`. The batch report records `schedule: auto → <resolved>` and why. The default stays
+`sequential`. Before the first task pipeline launches the driver prints exactly one line in the
+operator conversation: `schedule: auto → <sequential|parallel> (<reason>)` — `--worktree pins one tree`
+under `--worktree`, `--agent inline is the host-session driver` under explicit `--agent inline`, and
+the script's own reason otherwise; the batch report records the same line. The default stays
 `sequential`: parallel costs ~N× tokens, worktree setup and subprocess executors, which a dependency
 chain never pays back (rules: `execution-batch.md` § 2.4a).
 
-**`--worktree` and a parallel schedule.** `--worktree --schedule parallel` is **rejected** —
-parallel mode already isolates each task in its own worktree, and reuse mode (`--worktree <name>`) has no
-per-task meaning. Run parallel batches without `--worktree`, or run them sequentially with it.
+**`--worktree` and a parallel schedule.** `--worktree --schedule parallel` is **rejected** before
+any task work, naming both flags; it is never resolved to `sequential` — parallel mode already
+isolates each task in its own worktree, and reuse mode (`--worktree <name>`) has no per-task
+meaning. Run parallel batches without `--worktree`, or run them sequentially with it.
 
 **`--next` (batch-once wrap).** Each task runs `task-pipeline.yaml` to terminal status, then the
 wrap hop runs **once for the batch** — mirroring the batch-once shippable gate `dev-verify --all`
@@ -116,7 +120,7 @@ in the worktree copy; the invoking tree keeps the pre-run statuses until the FF-
 
 **Flags:**
 
-- `--auto` | `--agent <inline|auto|name>` — Skip objective HITL confirmations (taste/irreversible gates still pause). `--agent` names who does the model-bearing work. Interactive omit/`inline` keeps the controller and implement-only stages in this session; full mode reads `task-pipeline.yaml` as the SSOT and runs on the host executor (`vars.executor: 'host'`; the engine walks its actions/guards and `spur workflow continue` advances each pause), whose eligible `agent.run` stages dispatch once to a native subagent and otherwise run in the host (0508 eligibility — task 0687 resolved-inline) It records `stage <id> executed inline in session <session-id>` or `stage <id> executed via subagent <agent-id> (host session <session-id>)` in the run log. `auto` or a name is merged into `vars.agent` and `vars.implementAgent` and keeps the existing subprocess workflow; `--agent fleet` maps the run to `vars.executor: 'fleet'` instead (fleet dispatch, 0942). Headless `spur workflow run` / `spur agent run` is unchanged. See the [execution-surface contract](../skills/spur-dev/references/cross-cutting.md#inline-default-execution-surface).
+- `--auto` | `--agent <inline|auto|name>` — Skip objective HITL confirmations (taste/irreversible gates still pause). `--agent` names who does the model-bearing work. Interactive omit/`inline` keeps the controller and implement-only stages in this session; full mode reads `task-pipeline.yaml` as the SSOT and runs on the host executor (`vars.executor: 'host'`; the engine walks its actions/guards and `spur workflow continue` advances each pause), whose eligible `agent.run` stages dispatch once to a native subagent and otherwise run in the host (0508 eligibility — task 0687 resolved-inline) It records `stage <id> executed inline in session <session-id>` or `stage <id> executed via subagent <agent-id> (host session <session-id>)` in the run log. `auto` or a name is merged into `vars.agent` and `vars.implementAgent` and keeps the existing subprocess workflow; `--agent fleet` maps the run to `vars.executor: 'fleet'` instead (fleet dispatch, 0942). For `--all --auto` with `--agent` omitted or `inline`, the driver prints one advisory line before the first task: `agent: inline — the host session runs every model stage; use --agent auto for an unattended batch` — advice only, the run continues with the selector the operator gave. Headless `spur workflow run` / `spur agent run` is unchanged. See the [execution-surface contract](../skills/spur-dev/references/cross-cutting.md#inline-default-execution-surface).
 - `--escalation-file <path>` (implement step only, 0933) — names the Q/A escalation transcript
   (default `.spur/run/<wbs>-escalation.md`). Absent on a first attempt means "no prior
   escalations". When the implement agent needs an operator decision it appends its question to
@@ -125,15 +129,15 @@ in the worktree copy; the invoking tree keeps the pre-run statuses until the FF-
   pair to this transcript before re-entering implement, where the agent reads it and resumes.
 - `--wrap-pr` (run wrap hop, push branch, and create PR) — runs the wrap hop on `$BRANCH`, commits close-out
   writes, pushes the branch to `origin`, and opens a Pull Request targeting `$BASE_REF`
-  (`WT-PR`, execution-worktree-landing.md). Mutually exclusive with `--wrap`: passing both exits 2. Full mode only;
+  (`WT-PR`, [flag glossary — `--worktree`](../skills/spur-dev/references/flag-glossary.md#flag-worktree)). Mutually exclusive with `--wrap`: passing both exits 2. Full mode only;
   requires `--worktree` or execution on a dedicated non-base branch (refuses execution directly on `main`).
 
 `--worktree` `[<name>]` (run the task's pipeline in an isolated git worktree — FF-merge onto the
 base ref on full success, retain intact on any failure/halt/non-FF; bare form creates a fresh tree,
 `<name>` form adopts an existing worktree by name/path/branch). The lifecycle — dirty-tree precheck,
 creation or adoption, crash-safe `.spur/run/` marker, merge-or-retain, `--continue` re-entry — is
-`execution-worktree.md` (creation/adoption, WT-1…WT-3b) + `execution-worktree-landing.md`
-(WT-4/WT-5) applied to a batch of one: marker `command` is `dev-run`
+the [flag glossary — `--worktree`](../skills/spur-dev/references/flag-glossary.md#flag-worktree)
+section applied to a batch of one: marker `command` is `dev-run`
 and `selector` is the `<wbs>`, the derived branch is `sp/run-<wbs>-<short-id>`, and the success
 condition is the task reaching terminal `done` with no failed stage. A failing gate, a non-PASS
 verify verdict, or a HITL pause that ends the run all take the retention path.
