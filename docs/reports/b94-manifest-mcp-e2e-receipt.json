@@ -2,26 +2,26 @@
     "schemaVersion": 1,
     "feature": "B94",
     "task": "1717",
-    "generatedAt": "2026-12-24T23:00:40Z",
+    "generatedAt": "2026-12-25T18:26:56Z",
     "receiptPath": "docs/reports/b94-manifest-mcp-e2e-receipt.json",
     "run": {
         "bun": "1.4.3",
         "platform": "Darwin 27.0.0 arm64",
         "protocolVersion": "2026-07-28",
         "lockfile": "bun.lock unchanged (0 diff)",
-        "baseCommit": "573fecb366b681aaaf08a14f6f0bae545d732cb9",
-        "branch": "sp/runall-g93-g94-b94-9dc2",
+        "baseCommit": "27bc774adcf9965c09c22183bbfb00ba506daed2 plus the uncommitted own-property fix in packages/app/src/services/mcp-manifest-tools.ts and its test",
+        "branch": "main",
         "isolation": "temp caller registry, two temp projects with distinct namespaces (alphaspace17, betaspace17), synthetic operator and scoped credentials, local ephemeral HTTP listeners; no operator config, real credentials or production listeners",
         "commands": [
             {
                 "command": "cd apps/server && bun test tests/gateway-mcp-routing.test.ts tests/modules/mcp-module.test.ts",
                 "exitCode": 0,
-                "result": "122 pass, 0 fail, 2136 expect() calls, 7.21s"
+                "result": "122 pass, 0 fail, 2136 expect() calls, 7.00s"
             },
             {
                 "command": "cd packages/app && bun test tests/services/mcp-manifest-tools.test.ts",
                 "exitCode": 0,
-                "result": "17 pass, 0 fail, 100 expect() calls, 101ms"
+                "result": "18 pass, 0 fail, 105 expect() calls, 89ms"
             },
             {
                 "command": "bun scripts/spur-dev.ts test-lanes --check",
@@ -31,12 +31,7 @@
             {
                 "command": "bun scripts/spur-dev.ts run-tests test --parallel=2 --no-isolate ./apps/server/tests/gateway-mcp-routing.test.ts",
                 "exitCode": 0,
-                "result": "15 pass, 0 fail, 1539 expect() calls, 6.47s"
-            },
-            {
-                "command": "spur task gate 1717 light",
-                "exitCode": 0,
-                "result": "PASS: 16 checks, format-lint, rules:pre, 7 workspace typechecks, related workspace tests"
+                "result": "15 pass, 0 fail, 1539 expect() calls, 6.22s"
             }
         ]
     },
@@ -97,7 +92,7 @@
             "taskRequirement": "R1",
             "featureAc": "AC4",
             "entryPoints": ["direct", "root", "prefixed"],
-            "observed": "The manifest's unknown effect, read effect with destructiveHint true and write effect with readOnlyHint true are withheld from every discovery list. readMcpCatalog reports one invalid-manifest issue for each, naming the entry and the required effect/readOnlyHint/destructiveHint correction, while all 8 valid sibling tools remain discoverable and callable according to their effects.",
+            "observed": "The manifest's unknown effect, read effect with destructiveHint true and write effect with readOnlyHint true are withheld from every discovery list. readMcpCatalog reports one invalid-manifest issue for each, naming the entry and the required effect/readOnlyHint/destructiveHint correction, while all 8 valid sibling tools remain discoverable and callable according to their effects. At resolver level (mcp-manifest-tools.test.ts), entries whose param or args key is an Object.prototype member name such as constructor are also withheld with a diagnostic instead of throwing and hiding every sibling.",
             "status": "passed"
         },
         {
@@ -129,7 +124,7 @@
             "taskRequirement": "R2",
             "featureAc": "AC8",
             "entryPoints": ["direct", "root", "prefixed"],
-            "observed": "Authorized calls execute the fixed argv in the selected project directory: every marker run records the project realpath as cwd; a string argument containing shell metacharacters arrives as one literal argv element; typed valid input succeeds. Undeclared or leading-dash input is refused as invalid_arguments before any spawn and the supplied value does not appear in the response or events. The child environment dump shows the configured operator token variable blanked (SPUR_B94_E2E_OPERATOR_TOKEN=) after environment merge, with no operator token, caller bearer or argument value in the child env. Timeout (1000ms) returns bounded tool_error timeout and the recorded child pid is gone from ps; 1.1MB stdout returns bounded tool_error output limit exceeded with response length under 1024 bytes; nonzero exit and invalid JSON return fixed tool_error messages with neither raw stderr/stdout canary in the response or events.",
+            "observed": "Authorized calls execute the fixed argv in the selected project directory: every marker run records the project realpath as cwd; a string argument containing shell metacharacters arrives as one literal argv element; typed valid input succeeds. Undeclared or leading-dash input is refused as invalid_arguments before any spawn and the supplied value does not appear in the response or events. The child environment dump shows the configured operator token variable blanked (SPUR_B94_E2E_OPERATOR_TOKEN=) after environment merge, with no operator token, caller bearer or argument value in the child env. Timeout (1000ms) returns bounded tool_error timeout and the recorded child pid is gone from ps; 1.1MB stdout returns bounded tool_error output limit exceeded with response length under 1024 bytes; nonzero exit and invalid JSON return fixed tool_error messages with neither raw stderr/stdout canary in the response or events. At argv-builder level (mcp-manifest-tools.test.ts), undeclared arguments named constructor, toString or __proto__ are refused too.",
             "status": "passed"
         },
         {

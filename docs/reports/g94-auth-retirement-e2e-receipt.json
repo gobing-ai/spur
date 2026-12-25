@@ -1,9 +1,9 @@
 {
     "schemaVersion": 1,
-    "generatedAt": "2026-12-25T08:05:02.007Z",
+    "generatedAt": "2026-12-25T18:28:31.184Z",
     "command": "bun run a2a-two-install-e2e",
     "a2aVersion": "a2a 0.4.0",
-    "scratch": "/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/a2a-two-install-8asqf412",
+    "scratch": "/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/a2a-two-install-mb3e2v5t",
     "tools": {
         "bun": "1.4.3",
         "a2a": "a2a 0.4.0",
@@ -24,7 +24,7 @@
         {
             "step": "write-fencing-card",
             "requirement": "R3",
-            "command": "a2a -a http://127.0.0.1:59348/a2a/members/writer-writer/.well-known/agent-card.json card get",
+            "command": "a2a -a http://127.0.0.1:57156/a2a/members/writer-writer/.well-known/agent-card.json card get",
             "exitCode": 0,
             "status": "passed",
             "evidence": "{\n  \"supportedInterfaces\": [\n    {\n      \"url\": \"http://localhost:3000/writer/a2a/members/writer-writer\",\n      \"protocolBinding\": \"HTTP+JSON\",\n      \"protocolVersion\": \"1.0\"\n    }\n  ],\n  \"capabilities\": {\n    \"extensions\": [\n      {\n        \"description\": \"The member fences its own working tree\",\n        \"uri\": \"urn:spur:write-fencing:v1\"\n      },\n      {\n        \"uri\": \"urn:spur:gtd-writer-receipt:v1\"\n      }\n    ],\n    \"pushNotifications\": false,\n    \"streaming\": false\n  },\n  \"defaultInputModes\": [\n    \"text/plain\"\n  ],\n  \"defaultOutputModes\": [\n    \"text/plain\"\n  ],\n  \"description\": \"Spur fleet member writer-writer (fixture-writer)\",\n  \"name\": \"writer-writer\",\n  \"skills\": [\n    {\n      \"description\": \"Spur fleet member writer-writer (fixture-writer)\",\n      \"id\": \"coder\",\n      \"name\": \"coder\",\n      \"tags\": [\n        \"coder\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-run {id} --auto\",\n      \"id\": \"spur.op:task.run\",\n      \"name\": \"task.run\",\n      \"tags\": [\n        \"task\",\n        \"run\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-refine {id} --auto\",\n      \"id\": \"spur.op:task.refine\",\n      \"name\": \"task.refine\",\n      \"tags\": [\n        \"task\",\n        \"refine\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-verify {id} --auto\",\n      \"id\": \"spur.op:task.verify\",\n      \"name\": \"task.verify\",\n      \"tags\": [\n        \"task\",\n        \"verify\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-review --tasks {id} --auto\",\n      \"id\": \"spur.op:task.review\",\n      \"name\": \"task.review\",\n      \"tags\": [\n        \"task\",\n        \"review\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-refine --all --feature {id} --auto\",\n      \"id\": \"spur.op:feature.refine\",\n      \"name\": \"feature.refine\",\n      \"tags\": [\n        \"feature\",\n        \"refine\"\n      ]\n    }\n  ],\n  \"version\": \"1.0.0\"\n}"
@@ -59,7 +59,7 @@
             "command": "spur workflow run requireDiff=true --vars {\"executor\":\"fleet\"}",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "exit=0; status=done; reason=; stderr=; stdout={\n  \"runId\": \"b1745311-fd3f-4105-802e-9ddb48aa62d6\",\n  \"workflowName\": \"a2a-two-install-proof\",\n  \"mode\": \"state-machine\",\n  \"status\": \"done\",\n  \"finalState\": \"done\",\n  \"transitionsTaken\": 1,\n  \"definitionDigest\": \"sha256:307230e3a5860326387e0fb076597db5935a0b5d053326f908241f0e6593bda5\",\n  \"version\": \"1\",\n  \"summaryFile\": \".spur/run/b1745311-fd3f-4105-802e-9ddb48aa62d6-summary.md\"\n}"
+            "evidence": "exit=0; status=done; reason=; stderr=; stdout={\n  \"runId\": \"3ed70c90-4ab2-4552-8d8d-a07e3541ffaf\",\n  \"workflowName\": \"a2a-two-install-proof\",\n  \"mode\": \"state-machine\",\n  \"status\": \"done\",\n  \"finalState\": \"done\",\n  \"transitionsTaken\": 1,\n  \"definitionDigest\": \"sha256:307230e3a5860326387e0fb076597db5935a0b5d053326f908241f0e6593bda5\",\n  \"version\": \"1\",\n  \"summaryFile\": \".spur/run/3ed70c90-4ab2-4552-8d8d-a07e3541ffaf-summary.md\"\n}"
         },
         {
             "step": "b-down",
@@ -91,7 +91,7 @@
             "command": "runAgentLoopCore(messageId) nonzero exit + mid-turn orphan + older queued untouched",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "failState=TASK_STATE_FAILED; exitCode=3; older=queued; killOutcome=outcome-unknown; runId=e05cf985-ef5f-46b6-8f5e-e0dd9641c8c6"
+            "evidence": "failState=TASK_STATE_FAILED; exitCode=3; older=queued; killOutcome=outcome-unknown; runId=d8693182-15c5-4ef4-9d6e-28f7e5ff312e"
         },
         {
             "step": "G93-R1",
@@ -115,7 +115,7 @@
             "command": "Uncredentialed API calls warn locally and are refused from elsewhere",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "default warn loopback POST /gamma/api/inbox/messages → HTTP 200; gateway event log records guard.deprecated (1 record); tunnel-shaped (X-Forwarded-For) uncredentialed API call refused → HTTP 401; tunnel-refused call created no inbox message (HTTP 200: {\"messages\":[{\"id\":\"msg_ab90b8b6-dd65-4000-9493-8df24681b170\",\"fromId\":\"operator\",\"toId\":\"operator\",\"body\":\"warn-local-proof-1711\",\"kind\":\"chat\",\"status\":\"queue); external listener uncredentialed lifecycle call refused → HTTP 401; external refusal ran no handler (project port still 0); server.auth.localApi=require loopback uncredentialed call refused → HTTP 401"
+            "evidence": "default warn loopback POST /gamma/api/inbox/messages → HTTP 200; gateway event log records guard.deprecated (1 record); tunnel-shaped (X-Forwarded-For) uncredentialed API call refused → HTTP 401; tunnel-refused call created no inbox message (HTTP 200: {\"messages\":[{\"id\":\"msg_cc37ead2-8ac4-4387-a7a5-e78bd1510d98\",\"fromId\":\"operator\",\"toId\":\"operator\",\"body\":\"warn-local-proof-1711\",\"kind\":\"chat\",\"status\":\"queue); external listener uncredentialed lifecycle call refused → HTTP 401; external refusal ran no handler (project port still 0); server.auth.localApi=require loopback uncredentialed call refused → HTTP 401"
         },
         {
             "step": "G93-R4",
@@ -131,7 +131,7 @@
             "command": "Callers expire by default and can be limited to projects",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "caller-issue with no --expires-in sets default lifetime ~90.0 days (expiresAt=2027-03-25T08:03:52.034Z); registry without project limits stays schemaVersion 1 (version=1); project-limited caller wrote schemaVersion 2 registry (raw envelope unchanged); project-limited caller on its own project API → HTTP 200; project-limited caller refused on another project's API → HTTP 403; valid call on own project also passed via project server; project-limited caller reaches bare liveness /api/health → HTTP 200; expired caller refused on API/MCP/A2A → HTTP 401/401/401; caller limited elsewhere refused on MCP and A2A → HTTP 403/403; unsupported registry schemaVersion is rejected, not ignored (call HTTP 401)"
+            "evidence": "caller-issue with no --expires-in sets default lifetime ~90.0 days (expiresAt=2027-03-25T18:27:31.657Z); registry without project limits stays schemaVersion 1 (version=1); project-limited caller wrote schemaVersion 2 registry (raw envelope unchanged); project-limited caller on its own project API → HTTP 200; project-limited caller refused on another project's API → HTTP 403; valid call on own project also passed via project server; project-limited caller reaches bare liveness /api/health → HTTP 200; expired caller refused on API/MCP/A2A → HTTP 401/401/401; caller limited elsewhere refused on MCP and A2A → HTTP 403/403; unsupported registry schemaVersion is rejected, not ignored (call HTTP 401)"
         },
         {
             "step": "G93-R6",
@@ -147,7 +147,7 @@
             "command": "Pairing by SSH connects two machines with one command",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "spur projects pair --host 192.168.87.38 without --port → exit 0, ok=true; peer listener port used the gateway port default (60609 = 60609); SSH stub invoked the fixed remote invite command; each side stores one peer record (A=1, B=1); each side issued its own scoped token for the other; scopes default to a2a:send, mcp:read (a2a:send, mcp:read); credential files private 0600 (peers.json, peer-key.pem, local-token); caller registry holds peer record each side (A=1, B=1); pairing output / ssh log carry no issued token; repeat pair command → exit 0; repeat pairing refreshed tokens without a second record; old pair token refused after refresh (401); replacement accepted (200)"
+            "evidence": "spur projects pair --host 192.168.87.38 without --port → exit 0, ok=true; peer listener port used the gateway port default (58447 = 58447); SSH stub invoked the fixed remote invite command; each side stores one peer record (A=1, B=1); each side issued its own scoped token for the other; scopes default to a2a:send, mcp:read (a2a:send, mcp:read); credential files private 0600 (peers.json, peer-key.pem, local-token); caller registry holds peer record each side (A=1, B=1); pairing output / ssh log carry no issued token; repeat pair command → exit 0; repeat pairing refreshed tokens without a second record; old pair token refused after refresh (401); replacement accepted (200)"
         },
         {
             "step": "G93-R10",
@@ -216,10 +216,10 @@
         {
             "step": "G94-R7",
             "requirement": "R7",
-            "command": "G94 starts after the G93 transition release",
+            "command": "G93 and G94 ship in one release with upgrade guidance",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "task 1711 verdict artifact retained (.spur/run/1711-verdict.json); task 1711 verdict is PASS; task 1711 file records done status; task 1712 records the G93 release tag prerequisite; release tree identity recorded (branch, HEAD, latest tag, tag commit); shipped G93 warning release evidence is PENDING (unmet): latest tag @gobing-ai/spur-app-v0.4.78 predates G93; HEAD 8d5b7a2b0423 is not tagged; no published release provenance exists in docs/reports; migration guidance names retired settings and unified replacements; release prerequisite status=PENDING (unmet): 1711 PASS verified; shipped G93 release tag=PENDING; tag ancestry=a48b31927d28f661fc0b2bce16ac7d15ac7bfb3d 2026-12-23T12:39:27-08:00; implementation readiness remains pending on this external release gate"
+            "evidence": "task 1711 verdict artifact retained (.spur/run/1711-verdict.json); task 1711 verdict is PASS; task 1711 file records done status; task 1714 records operator decision A2 (one release for G93 and G94); release tree identity recorded (branch, HEAD, latest tag, tag commit); migration guidance names every retired setting and its replacement; upgrade guidance states no warning release and the local credential default"
         },
         {
             "step": "G94-R1",
@@ -337,7 +337,7 @@
                     "default warn loopback POST /gamma/api/inbox/messages → HTTP 200",
                     "gateway event log records guard.deprecated (1 record)",
                     "tunnel-shaped (X-Forwarded-For) uncredentialed API call refused → HTTP 401",
-                    "tunnel-refused call created no inbox message (HTTP 200: {\"messages\":[{\"id\":\"msg_ab90b8b6-dd65-4000-9493-8df24681b170\",\"fromId\":\"operator\",\"toId\":\"operator\",\"body\":\"warn-local-proof-1711\",\"kind\":\"chat\",\"status\":\"queue)",
+                    "tunnel-refused call created no inbox message (HTTP 200: {\"messages\":[{\"id\":\"msg_cc37ead2-8ac4-4387-a7a5-e78bd1510d98\",\"fromId\":\"operator\",\"toId\":\"operator\",\"body\":\"warn-local-proof-1711\",\"kind\":\"chat\",\"status\":\"queue)",
                     "external listener uncredentialed lifecycle call refused → HTTP 401",
                     "external refusal ran no handler (project port still 0)",
                     "server.auth.localApi=require loopback uncredentialed call refused → HTTP 401"
@@ -369,7 +369,7 @@
                 "title": "Callers expire by default and can be limited to projects",
                 "status": "passed",
                 "observations": [
-                    "caller-issue with no --expires-in sets default lifetime ~90.0 days (expiresAt=2027-03-25T08:03:52.034Z)",
+                    "caller-issue with no --expires-in sets default lifetime ~90.0 days (expiresAt=2027-03-25T18:27:31.657Z)",
                     "registry without project limits stays schemaVersion 1 (version=1)",
                     "project-limited caller wrote schemaVersion 2 registry (raw envelope unchanged)",
                     "project-limited caller on its own project API → HTTP 200",
@@ -403,7 +403,7 @@
                 "status": "passed",
                 "observations": [
                     "spur projects pair --host 192.168.87.38 without --port → exit 0, ok=true",
-                    "peer listener port used the gateway port default (60609 = 60609)",
+                    "peer listener port used the gateway port default (58447 = 58447)",
                     "SSH stub invoked the fixed remote invite command",
                     "each side stores one peer record (A=1, B=1)",
                     "each side issued its own scoped token for the other",
@@ -578,14 +578,14 @@
                 }
             },
             "pairing": {
-                "peerId": "CQHFZVF3123PQ94D4ARM51JGE0",
+                "peerId": "YXKHRVNAYBE0CDAE15QNQE1YVW",
                 "peerName": "beta-peer",
                 "peerHost": "192.168.87.38",
-                "peerPort": 60609
+                "peerPort": 58447
             },
             "importedMemberDispatch": {
                 "delivered": true,
-                "stdoutTail": "{\n  \"member\": \"beta-coder\",\n  \"route\": \"remote\",\n  \"status\": \"failed\",\n  \"state\": \"TASK_STATE_FAILED\",\n  \"messageId\": \"msg_d8f29f4f-a803-443a-8b44-a25e75891e6e\",\n  \"runId\": \"fae45e9c-f3a0-4af5-a3cc-0bcce84e0b76\",\n  \"reason\": \"the member run failed\"\n}"
+                "stdoutTail": "{\n  \"member\": \"beta-coder\",\n  \"route\": \"remote\",\n  \"status\": \"failed\",\n  \"state\": \"TASK_STATE_FAILED\",\n  \"messageId\": \"msg_36d2512b-408a-4ef4-b64b-e134847f8b0b\",\n  \"runId\": \"e6680786-5eac-4d39-a812-ba29a287956a\",\n  \"reason\": \"the member run failed\"\n}"
             },
             "offlinePeerStatusCode": 502,
             "remoteCleanupCommand": "spur projects unpair --host MBP-2026.local",
@@ -769,17 +769,16 @@
             {
                 "scenario": "R7",
                 "requirement": "R7",
-                "title": "G94 starts after the G93 transition release",
-                "status": "pending",
+                "title": "G93 and G94 ship in one release with upgrade guidance",
+                "status": "passed",
                 "observations": [
                     "task 1711 verdict artifact retained (.spur/run/1711-verdict.json)",
                     "task 1711 verdict is PASS",
                     "task 1711 file records done status",
-                    "task 1712 records the G93 release tag prerequisite",
+                    "task 1714 records operator decision A2 (one release for G93 and G94)",
                     "release tree identity recorded (branch, HEAD, latest tag, tag commit)",
-                    "shipped G93 warning release evidence is PENDING (unmet): latest tag @gobing-ai/spur-app-v0.4.78 predates G93; HEAD 8d5b7a2b0423 is not tagged; no published release provenance exists in docs/reports",
-                    "migration guidance names retired settings and unified replacements",
-                    "release prerequisite status=PENDING (unmet): 1711 PASS verified; shipped G93 release tag=PENDING; tag ancestry=a48b31927d28f661fc0b2bce16ac7d15ac7bfb3d 2026-12-23T12:39:27-08:00; implementation readiness remains pending on this external release gate"
+                    "migration guidance names every retired setting and its replacement",
+                    "upgrade guidance states no warning release and the local credential default"
                 ]
             }
         ],
@@ -797,27 +796,19 @@
         },
         "observations": {
             "releasePrerequisite": {
-                "status": "pending",
-                "satisfied": false,
+                "status": "waived",
+                "decision": "operator decision A2 (2026-12-25): G93 and G94 ship in one release",
                 "task1711": {
                     "verdict": "PASS",
                     "source": ".spur/run/1711-verdict.json",
                     "taskStatus": "done"
                 },
-                "recordedInTask1712": {
-                    "status": "recorded-pending",
-                    "source": "docs/tasks6/1712_retire-legacy-server-auth-configuration-and-migrate-shipped-.md"
-                },
-                "shippedRelease": {
-                    "status": "pending",
-                    "satisfied": false,
-                    "tag": null,
+                "releaseTree": {
                     "latestTag": "@gobing-ai/spur-app-v0.4.78",
                     "latestTagCommit": "a48b31927d28f661fc0b2bce16ac7d15ac7bfb3d 2026-12-23T12:39:27-08:00",
                     "branch": "main",
-                    "head": "8d5b7a2b04230afd870e0cce0e57c36fe1fb2766",
-                    "taggedAtHead": null,
-                    "note": "No release tag contains G93; a local tag alone would not prove shipment and no published-release provenance is present."
+                    "head": "27bc774adcf9965c09c22183bbfb00ba506daed2",
+                    "taggedAtHead": null
                 },
                 "migrationGuidance": {
                     "docs": [
@@ -1097,7 +1088,7 @@
             },
             "r5Member": {
                 "instanceId": "g94-receiver-worker",
-                "a2a": "http://127.0.0.1:64209/a2a/members/g94-receiver-worker",
+                "a2a": "http://127.0.0.1:62179/a2a/members/g94-receiver-worker",
                 "declaredAuthEnv": "G94_FLEET_TOKEN",
                 "preserved": true
             },
@@ -1196,7 +1187,7 @@
             },
             "releaseTree": {
                 "branch": "main",
-                "head": "8d5b7a2b04230afd870e0cce0e57c36fe1fb2766"
+                "head": "27bc774adcf9965c09c22183bbfb00ba506daed2"
             }
         },
         "tools": {
@@ -1207,27 +1198,19 @@
         },
         "browserVersion": "HeadlessChrome/160.0.8195.19",
         "releasePrerequisite": {
-            "status": "pending",
-            "satisfied": false,
+            "status": "waived",
+            "decision": "operator decision A2 (2026-12-25): G93 and G94 ship in one release",
             "task1711": {
                 "verdict": "PASS",
                 "source": ".spur/run/1711-verdict.json",
                 "taskStatus": "done"
             },
-            "recordedInTask1712": {
-                "status": "recorded-pending",
-                "source": "docs/tasks6/1712_retire-legacy-server-auth-configuration-and-migrate-shipped-.md"
-            },
-            "shippedRelease": {
-                "status": "pending",
-                "satisfied": false,
-                "tag": null,
+            "releaseTree": {
                 "latestTag": "@gobing-ai/spur-app-v0.4.78",
                 "latestTagCommit": "a48b31927d28f661fc0b2bce16ac7d15ac7bfb3d 2026-12-23T12:39:27-08:00",
                 "branch": "main",
-                "head": "8d5b7a2b04230afd870e0cce0e57c36fe1fb2766",
-                "taggedAtHead": null,
-                "note": "No release tag contains G93; a local tag alone would not prove shipment and no published-release provenance is present."
+                "head": "27bc774adcf9965c09c22183bbfb00ba506daed2",
+                "taggedAtHead": null
             },
             "migrationGuidance": {
                 "docs": [
