@@ -8,6 +8,18 @@
 - ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
   <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 
+### Changed
+- **BREAKING:** retired server auth settings (`server.mcp.authEnv`, `server.a2a.authEnv`, the `allowUnauthenticated` keys and their environment variables) now stop startup with upgrade guidance; use `server.auth.tokenEnv`. Upgrading from v0.4.78 or earlier gets no warning release
+  <!-- src: packages/config/src/loader.ts:382 · confidence: HIGH -->
+- **BREAKING:** local `/api/*` calls need a credential by default; set `server.auth.localApi: warn` to keep uncredentialed local calls working
+  <!-- src: packages/config/src/index.ts:1971 · confidence: HIGH -->
+
+### Fixed
+- answer 404 instead of the Board page for `/a2a/*` and `/mcp` when that listener is off
+  <!-- src: apps/server/src/bootstrap.ts:101 · confidence: HIGH -->
+- refuse MCP tool arguments and task fields whose names exist only on `Object.prototype`, such as `constructor`
+  <!-- src: apps/server/src/modules/mcp/tools-shared.ts:49 · confidence: HIGH -->
+
 ## [0.4.78] - 2026-12-23
 
 ### Added
