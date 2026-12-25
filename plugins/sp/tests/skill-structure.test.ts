@@ -607,6 +607,12 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
             );
             expect(text, `${name} should carry the inline advisory`).toContain(inlineAdvisory);
         }
+        const devRunFlat = devRunall.replace(/\s+/g, ' ');
+        expect(devRunFlat).toContain('the batch report records the same line');
+        expect(devRunFlat).toContain('the run continues with the selector the operator gave');
+        expect(devRunFlat).toContain(
+            '`--worktree --schedule parallel` is **rejected** before any task work, naming both flags; it is never resolved to `sequential`',
+        );
         expect(devRunall).not.toContain('execution-worktree');
         const glossary = readFileSync(join(SKILLS_DIR, 'spur-dev', 'references', 'flag-glossary.md'), 'utf8');
         expect(glossary).toContain('execution-batch.md#24a---schedule-auto-resolution');
