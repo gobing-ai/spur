@@ -181,6 +181,18 @@ describe('D69 persisted fixgha real Git and offline gh', () => {
         expect(await f.op('report')).toBe('done');
         expect(git(f.remote, 'rev-parse', 'refs/heads/main')).toBe(sha);
     });
+    test('discovery inventories a branch with more than 100 runs', async () => {
+        const f = fixture(true);
+        const rows = Array.from({ length: 150 }, (_, i) => ({
+            ...f.run,
+            databaseId: i + 1,
+            url: `https://github.com/acme/demo/actions/runs/${i + 1}`,
+        }));
+        writeFileSync(f.rows, JSON.stringify(rows));
+        expect(await f.op('discover')).toBe('diagnose');
+        const list = f.calls().find((args: string[]) => args[0] === 'run' && args[1] === 'list');
+        expect(list).toContain('2000');
+    });
     test('dirty preflight and unsafe proposal hold without source mutation', async () => {
         const f = fixture();
         writeFileSync(join(f.cwd, 'app.ts'), 'foreign');
