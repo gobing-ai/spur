@@ -1,14 +1,14 @@
 {
     "artifact": "a2a-serve-e2e",
-    "generatedAt": "2026-12-25T19:03:10.396Z",
+    "generatedAt": "2026-12-25T19:28:14.751Z",
     "a2aCliVersion": "a2a version 0.4.0",
     "scratch": "(removed)",
-    "port": 63675,
+    "port": 59235,
     "steps": [
         {
             "step": "serve-ready",
             "requirement": "R1",
-            "command": "spur self serve --port 63675",
+            "command": "spur self serve --port 59235",
             "exitCode": 0,
             "status": "passed",
             "evidence": "health ok"
@@ -16,10 +16,10 @@
         {
             "step": "card-get",
             "requirement": "R2 / AC1",
-            "command": "a2a -a http://127.0.0.1:63675/a2a/members/spur-a2a-e2e-SEDj9o-coder/.well-known/agent-card.json card get",
+            "command": "a2a -a http://127.0.0.1:59235/a2a/members/spur-a2a-e2e-AHPIQq-coder/.well-known/agent-card.json card get",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "{\n  \"supportedInterfaces\": [\n    {\n      \"url\": \"http://localhost:63677/spur-a2a-e2e-sedj9o/a2a/members/spur-a2a-e2e-SEDj9o-coder\",\n      \"protocolBinding\": \"HTTP+JSON\",\n      \"protocolVersion\": \"1.0\"\n    }\n  ],\n  \"capabilities\": {\n    \"pushNotifications\": false,\n    \"streaming\": false\n  },\n  \"defaultInputModes\": [\n    \"text/plain\"\n  ],\n  \"defaultOutputModes\": [\n    \"text/plain\"\n  ],\n  \"description\": \"Spur fleet member spur-a2a-e2e-SEDj9o-coder (claude)\",\n  \"name\": \"spur-a2a-e2e-SEDj9o-coder\",\n  \"skills\": [\n    {\n      \"description\": \"Spur fleet member spur-a2a-e2e-SEDj9o-coder (claude)\",\n      \"id\": \"general\",\n      \"name\": \"general\",\n      \"tags\": [\n        \"general\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-run {id} --auto\",\n      \"id\": \"spur.op:task.run\",\n      \"name\": \"task.run\",\n      \"tags\": [\n        \"task\",\n        \"run\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-refine {id} --auto\",\n      \"id\": \"spur.op:task.refine\",\n      \"name\": \"task.refine\",\n      \"tags\": [\n        \"task\",\n        \"refine\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-verify {id} --auto\",\n      \"id\": \"spur.op:task.verify\",\n      \"name\": \"task.verify\",\n      \"tags\": [\n        \"task\",\n        \"verify\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-review --tasks {id} --auto\",\n      \"id\": \"spur.op:task.review\",\n      \"name\": \"task.review\",\n      \"tags\": [\n        \"task\",\n        \"review\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-refine --all --feature {id} --auto\",\n      \"id\": \"spur.op:feature.refine\",\n      \"name\": \"feature.refine\",\n      \"tags\": [\n        \"feature\",\n        \"refine\"\n      ]\n    }\n  ],\n  \"version\": \"1.0.0\"\n}"
+            "evidence": "{\n  \"supportedInterfaces\": [\n    {\n      \"url\": \"http://localhost:59237/spur-a2a-e2e-ahpiqq/a2a/members/spur-a2a-e2e-AHPIQq-coder\",\n      \"protocolBinding\": \"HTTP+JSON\",\n      \"protocolVersion\": \"1.0\"\n    }\n  ],\n  \"capabilities\": {\n    \"pushNotifications\": false,\n    \"streaming\": false\n  },\n  \"defaultInputModes\": [\n    \"text/plain\"\n  ],\n  \"defaultOutputModes\": [\n    \"text/plain\"\n  ],\n  \"description\": \"Spur fleet member spur-a2a-e2e-AHPIQq-coder (claude)\",\n  \"name\": \"spur-a2a-e2e-AHPIQq-coder\",\n  \"skills\": [\n    {\n      \"description\": \"Spur fleet member spur-a2a-e2e-AHPIQq-coder (claude)\",\n      \"id\": \"general\",\n      \"name\": \"general\",\n      \"tags\": [\n        \"general\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-run {id} --auto\",\n      \"id\": \"spur.op:task.run\",\n      \"name\": \"task.run\",\n      \"tags\": [\n        \"task\",\n        \"run\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-refine {id} --auto\",\n      \"id\": \"spur.op:task.refine\",\n      \"name\": \"task.refine\",\n      \"tags\": [\n        \"task\",\n        \"refine\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-verify {id} --auto\",\n      \"id\": \"spur.op:task.verify\",\n      \"name\": \"task.verify\",\n      \"tags\": [\n        \"task\",\n        \"verify\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-review --tasks {id} --auto\",\n      \"id\": \"spur.op:task.review\",\n      \"name\": \"task.review\",\n      \"tags\": [\n        \"task\",\n        \"review\"\n      ]\n    },\n    {\n      \"description\": \"Run /sp:dev-refine --all --feature {id} --auto\",\n      \"id\": \"spur.op:feature.refine\",\n      \"name\": \"feature.refine\",\n      \"tags\": [\n        \"feature\",\n        \"refine\"\n      ]\n    }\n  ],\n  \"version\": \"1.0.0\"\n}"
         },
         {
             "step": "send-async",
@@ -27,7 +27,7 @@
             "command": "a2a send --async",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "{\n  \"task\": {\n    \"id\": \"msg_b10b1229-28c2-4300-9442-2c0e18f59609\",\n    \"contextId\": \"msg_b10b1229-28c2-4300-9442-2c0e18f59609\",\n    \"history\": [\n      {\n        \"messageId\": \"a2a:spur-a2a-e2e-SEDj9o-coder:01a2ae95-c0a9-73bd-b2a0-0e1855c75d8c\",\n        \"parts\": [\n          {\n            \"text\": \"summarize the readme\"\n          }\n        ],\n        \"role\": \"ROLE_USER\"\n      }\n    ],\n    \"status\": {\n      \"state\": \"TASK_STATE_SUBMITTED\"\n    }\n  }\n}"
+            "evidence": "{\n  \"task\": {\n    \"id\": \"msg_b8300777-d6a8-49dc-956d-f6618284a615\",\n    \"contextId\": \"msg_b8300777-d6a8-49dc-956d-f6618284a615\",\n    \"history\": [\n      {\n        \"messageId\": \"a2a:spur-a2a-e2e-AHPIQq-coder:01a2aeac-b51d-7860-b2c4-aa9ce3963618\",\n        \"parts\": [\n          {\n            \"text\": \"summarize the readme\"\n          }\n        ],\n        \"role\": \"ROLE_USER\"\n      }\n    ],\n    \"status\": {\n      \"state\": \"TASK_STATE_SUBMITTED\"\n    }\n  }\n}"
         },
         {
             "step": "send-second-task",
@@ -35,28 +35,28 @@
             "command": "a2a send --async",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "second task msg_052b2df5-d66d-4faa-be7b-c087f2002124"
+            "evidence": "second task msg_856e8a23-e005-4ca3-ba91-c4c140f7eca9"
         },
         {
             "step": "task-get-completed",
             "requirement": "R4 / AC3",
-            "command": "a2a task get msg_b10b1229-28c2-4300-9442-2c0e18f59609",
+            "command": "a2a task get msg_b8300777-d6a8-49dc-956d-f6618284a615",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "run e2e-msg_b10b1229-28c2-4300-9442-2c0e18f59609 → TASK_STATE_COMPLETED artifact=the readme documents the CLI surface"
+            "evidence": "run e2e-msg_b8300777-d6a8-49dc-956d-f6618284a615 → TASK_STATE_COMPLETED artifact=the readme documents the CLI surface"
         },
         {
             "step": "task-get-failed",
             "requirement": "R4 / AC3",
-            "command": "a2a task get msg_63fdd892-1d82-4eb0-8680-ca929ce403fe",
+            "command": "a2a task get msg_8e5a4c0e-2ca6-48d8-ba24-f7db150132b7",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "e2e-fail-msg_63fdd892-1d82-4eb0-8680-ca929ce403fe → TASK_STATE_FAILED"
+            "evidence": "e2e-fail-msg_8e5a4c0e-2ca6-48d8-ba24-f7db150132b7 → TASK_STATE_FAILED"
         },
         {
             "step": "task-cancel",
             "requirement": "R5 / AC4",
-            "command": "a2a task cancel msg_052b2df5-d66d-4faa-be7b-c087f2002124",
+            "command": "a2a task cancel msg_856e8a23-e005-4ca3-ba91-c4c140f7eca9",
             "exitCode": 0,
             "status": "passed",
             "evidence": "cancel→TASK_STATE_CANCELED get→TASK_STATE_CANCELED"
@@ -64,7 +64,7 @@
         {
             "step": "unauthenticated-refused",
             "requirement": "R6 / AC5",
-            "command": "GET http://127.0.0.1:63675/a2a/members/spur-a2a-e2e-SEDj9o-coder/tasks/no-such-task-id (no Authorization)",
+            "command": "GET http://127.0.0.1:59235/a2a/members/spur-a2a-e2e-AHPIQq-coder/tasks/no-such-task-id (no Authorization)",
             "exitCode": 0,
             "status": "passed",
             "evidence": "HTTP 401"
@@ -72,7 +72,7 @@
         {
             "step": "endpoint-off",
             "requirement": "R1 / AC5",
-            "command": "spur self serve (SPUR_A2A_ENABLED=0) :64169",
+            "command": "spur self serve (SPUR_A2A_ENABLED=0) :59794",
             "exitCode": 0,
             "status": "passed",
             "evidence": "HTTP 404"

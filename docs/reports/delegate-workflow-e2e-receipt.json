@@ -1,9 +1,9 @@
 {
     "schemaVersion": 1,
-    "generatedAt": "2026-12-25T19:03:39.613Z",
+    "generatedAt": "2026-12-25T19:28:13.457Z",
     "command": "bun run delegate-workflow-e2e",
     "a2aVersion": "a2a 0.4.0",
-    "scratch": "/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/delegate-e2e-d43wlhk0",
+    "scratch": "/var/folders/2g/398pfv8j1tj_zt78g_ty2r740000gn/T/delegate-e2e-n53akld2",
     "steps": [
         {
             "step": "delegate-upstream-fix",
@@ -11,7 +11,7 @@
             "command": "spur workflow run delegate-upstream-fix.yaml --vars {wbs:0001, member:handler}",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "exit=0; target task=0001_delegated-request-19756.md; requesting tag=delegated-to:handler:0001; workflow={   \"runId\": \"77dc0c50-87d4-4265-b8e4-813832fa582c\",   \"workflowName\": \"delegate-upstream-fix\",   \"mode\": \"state-machine"
+            "evidence": "exit=0; target task=0001_delegated-request-71822.md; requesting tag=delegated-to:handler:0001; workflow={   \"runId\": \"963c7cd2-6142-4ba5-9bab-7d283b2fc5b4\",   \"workflowName\": \"delegate-upstream-fix\",   \"mode\": \"state-machine"
         },
         {
             "step": "delegate-install-sync",
@@ -19,7 +19,7 @@
             "command": "spur workflow run delegate-install-sync.yaml --vars {wbs:0002, member:handler}",
             "exitCode": 0,
             "status": "passed",
-            "evidence": "exit=0; target task=0002_delegated-request-19874.md; requesting tag=delegated-to:handler:0002; workflow={   \"runId\": \"e30a6998-fc2e-4fd6-8371-2a67b1f1b2af\",   \"workflowName\": \"delegate-install-sync\",   \"mode\": \"state-machine"
+            "evidence": "exit=0; target task=0002_delegated-request-71945.md; requesting tag=delegated-to:handler:0002; workflow={   \"runId\": \"31873812-5353-4624-873d-173b956b8019\",   \"workflowName\": \"delegate-install-sync\",   \"mode\": \"state-machine"
         },
         {
             "step": "missing-result-fails-loudly",
