@@ -149,7 +149,10 @@ export default function MemberDetail({
         setError(null);
         try {
             const res = await fetchWithTimeout(new Request(lifecycleUrl(entry.instanceId, verb), { method: 'POST' }));
-            if (!res.ok) setError(`${verb} failed: ${res.status}`);
+            if (!res.ok) {
+                const body = (await res.json().catch(() => null)) as { error?: string } | null;
+                setError(`${verb} failed: ${body?.error ?? res.status}`);
+            }
         } catch (err) {
             setError(err instanceof Error ? err.message : String(err));
         } finally {

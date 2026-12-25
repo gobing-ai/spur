@@ -98,6 +98,27 @@ test('a declared member with no process is listed, and its card opens the pane t
     expect(document.activeElement).toBe(opener);
 });
 
+test('a refused start shows the reason the server gave', async () => {
+    setFetchForTesting((async (input: Request) => {
+        const { pathname } = new URL(input.url, 'http://localhost');
+        if (pathname.endsWith('/project/fleet')) return json({ ...FLEET, members: [CODER] });
+        if (pathname.endsWith('/processes')) return json({ processes: [] });
+        if (pathname.endsWith('/agents/proj-coder/start'))
+            return json({ error: 'No agent spec found for "proj-coder"' }, 400);
+        return json({}, 500);
+    }) as typeof fetch);
+    const view = render(createElement(ProcessesView, { pollMs: 60_000 }));
+    const card = '[data-fleet-section] [data-roster-entry="proj-coder"] button';
+    await waitFor(() => expect(view.container.querySelector(card)).not.toBeNull());
+    fireEvent.click(view.container.querySelector(card) as HTMLElement);
+    fireEvent.click(view.container.querySelector('[data-member-start]') as HTMLElement);
+    await waitFor(() =>
+        expect(view.container.querySelector('[data-lifecycle-error]')?.textContent).toBe(
+            'start failed: No agent spec found for "proj-coder"',
+        ),
+    );
+});
+
 test('a project without a fleet says it is optional and shows the config to add', async () => {
     setFetchForTesting((async (input: Request) =>
         input.url.endsWith('/project/fleet') ? json(FLEET) : json({}, 500)) as typeof fetch);
