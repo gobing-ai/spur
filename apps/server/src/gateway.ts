@@ -315,7 +315,6 @@ function withGatewayMcp(deps: GatewayDeps, mcp: StartGatewayOptions['mcp'], host
     const unifiedTokenValue = unifiedTokenEnv === null ? undefined : env[unifiedTokenEnv];
     const guard = bearerGuard({
         realm: 'spur-gateway-mcp',
-        surface: 'gateway-mcp',
         tokenEnv: unifiedTokenEnv,
         env,
         listenerLoopback: isLoopbackBind(host),

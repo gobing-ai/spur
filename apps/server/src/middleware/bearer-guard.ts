@@ -35,15 +35,10 @@ export { bootstrapMachineLocalToken, ensureLocalToken, hasExplicitHome, localTok
 /** Why a request was refused: no token variable at mount, no `Bearer ` header, a failed comparison, or a project limit. */
 export type BearerDenyReason = 'missing' | 'mismatch' | 'unset' | 'forbidden';
 
-/** The explicit protocol surface this guard protects. */
-export type GuardSurface = 'mcp' | 'a2a' | 'gateway-mcp';
-
 /** Options for `bearerGuard`: realm, token variable NAMEs, the env map, surface facts and body builders. */
 export interface BearerGuardOptions {
     /** The challenge realm: 'spur-a2a' | 'spur-mcp' (1382 adds 'spur-gateway-mcp'). */
     realm: string;
-    /** Explicit surface (G93 1704): mcp, a2a or gateway-mcp. */
-    surface?: GuardSurface;
     /** The NAME of the unified operator token variable (`server.auth.tokenEnv`) — never the value. */
     tokenEnv?: string | null;
     /** The map token variables are read from: `bearerEnv(ctx)` at the call site. */

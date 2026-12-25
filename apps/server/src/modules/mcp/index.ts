@@ -690,7 +690,6 @@ export const mcpModule: ServerModule = {
         // mount-time warning and the per-route call.
         const guard = bearerGuard({
             realm: 'spur-mcp',
-            surface: 'mcp',
             tokenEnv: authSettings.tokenEnv,
             env,
             targetProject: normalizeProjectPath(ctx.cwd),

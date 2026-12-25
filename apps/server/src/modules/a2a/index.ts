@@ -302,7 +302,6 @@ export const a2aModule: ServerModule = {
         // may skip `authorize`.
         const guard = bearerGuard({
             realm: 'spur-a2a',
-            surface: 'a2a',
             tokenEnv: authSettings.tokenEnv,
             env,
             targetProject: normalizeProjectPath(ctx.cwd),
