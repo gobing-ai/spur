@@ -147,6 +147,7 @@ beforeEach(() => {
     process.env.SPUR_SKIP_PROJECT_CONFIG = 'true';
     process.env.SPUR_PROJECTS_FILE = testRegistryFile;
     process.env.SPUR_SLASH_COMMANDS_FILE = testSlashCommandsFile;
+    process.env.KEV_BASE_URL = CLOSED_KEV_BASE_URL;
 });
 afterAll(() => {
     // The test entry (scripts/commands/run-tests.ts) owns the directory it exports, and under
@@ -188,6 +189,13 @@ delete process.env.SPUR_ROLE;
 // explicitly (inline-run-setup, status.test), so drop the operator's credentials here.
 delete process.env.TYPESAFE_API_KEY;
 delete process.env.TYPESAFE_BASE_URL;
+// Same for the default `kev-local` maker: with KEV_BASE_URL unset it targets
+// http://127.0.0.1:8008, so a Kev server running on the dev machine served real model
+// inference to "offline" tests (executor-rescue AC5 took 4.5s idle, >20s under gate load).
+// Pin a closed port; tests that need Kev start their own stub and set KEV_BASE_URL.
+const CLOSED_KEV_BASE_URL = 'http://127.0.0.1:1';
+process.env.KEV_BASE_URL = CLOSED_KEV_BASE_URL;
+delete process.env.KEV_API_KEY;
 
 // Gateway-port hermeticity: an agent/gateway session may export SPUR_GATEWAY_PORT (e.g. 3070),
 // which overrides the default port 3000 in buildConfigFromEnv and breaks tests that assert
