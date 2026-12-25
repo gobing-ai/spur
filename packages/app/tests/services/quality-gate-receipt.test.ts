@@ -13,6 +13,7 @@ import {
     type QualityGateOptions,
     RECEIPT_SCHEMA_VERSION,
     readReceiptStatus,
+    receiptFailsAtDigest,
     runDeferredGate,
     runLightGate,
     runQualityGate,
@@ -244,7 +245,7 @@ describe('lightScope', () => {
     });
 
     test('no changed files → empty scope', () => {
-        expect(lightScope([], existsFrom(repoPaths))).toEqual({ files: [], workspaces: [], tests: [] });
+        expect(lightScope([], existsFrom(repoPaths))).toEqual({ files: [], workspaces: [], tests: [], heavyTests: [] });
     });
 
     test('AC2/R2: plugin prose and script changes map to their structure tests', () => {
@@ -1117,6 +1118,115 @@ describe('tree-keyed receipt identity (1234)', () => {
                 ),
             );
             expect(capturedCwd).toBe(dir);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+});
+
+// ─── task 1721 — optional receipt fields (coverageAdvisories, skippedChecks) ───
+
+describe('task 1721 — optional receipt fields never disturb existing readers', () => {
+    test('AC6 — readers return the same result with or without the optional fields', () => {
+        const base = receipt({ tier: 'light' });
+        const extended: CheckReceipt = {
+            ...base,
+            coverageAdvisories: ['light coverage advisory: pkg-a/src/m.ts:1 funcs=50.00 lines=50.00'],
+            skippedChecks: [{ id: 'test-heavy', reason: 'unmapped' }],
+        };
+        expect(extended.schemaVersion).toBe(RECEIPT_SCHEMA_VERSION);
+        const dir = mkdtempSync(join(tmpdir(), 'spur-1721-opt-'));
+        try {
+            const a = join(dir, 'a.json');
+            const b = join(dir, 'b.json');
+            writeFileSync(a, `${JSON.stringify(base)}\n`);
+            writeFileSync(b, `${JSON.stringify(extended)}\n`);
+            expect(readReceiptStatus(b, base.inputDigest, base.wbs)).toEqual(
+                readReceiptStatus(a, base.inputDigest, base.wbs),
+            );
+            const failedBase: CheckReceipt = {
+                ...base,
+                status: 'FAIL',
+                checks: [
+                    {
+                        id: 'test',
+                        cmd: 'bun run spur-check',
+                        status: 'FAIL',
+                        durationMs: 12,
+                        logPath: '.spur/run/x-test-gate.log',
+                    },
+                ],
+            };
+            const failedExtended: CheckReceipt = {
+                ...failedBase,
+                coverageAdvisories: extended.coverageAdvisories,
+                skippedChecks: extended.skippedChecks,
+            };
+            expect(receiptFailsAtDigest(failedExtended, base.inputDigest)).toBe(
+                receiptFailsAtDigest(failedBase, base.inputDigest),
+            );
+            const built = buildReceipt({
+                wbs: base.wbs,
+                runId: base.runId,
+                tier: 'light',
+                inputDigest: base.inputDigest,
+                checks: base.checks,
+                completedAt: base.completedAt,
+                coverageAdvisories: extended.coverageAdvisories,
+                skippedChecks: extended.skippedChecks,
+            });
+            expect(built).toEqual(extended);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('AC6 — a reused passing test row carries its coverage advisories over from the prior receipt', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'spur-1721-carry-'));
+        const sh = (cmd: string): void => {
+            const r = runShellCommand(cmd, dir);
+            if (r.code !== 0) throw new Error(`${cmd}: ${r.output}`);
+        };
+        try {
+            sh('git init -q -b main');
+            sh('git config user.email f@spur.dev');
+            sh('git config user.name f');
+            writeFileSync(join(dir, '.gitignore'), '.spur/\n');
+            writeFileSync(join(dir, 'bunfig.toml'), '[test]\ncoverageThreshold = { lines = 0.9, functions = 0.9 }\n');
+            writeFileSync(
+                join(dir, 'package.json'),
+                JSON.stringify({ name: 'root', private: true, workspaces: ['pkg-a'] }),
+            );
+            mkdirSync(join(dir, 'pkg-a', 'src'), { recursive: true });
+            mkdirSync(join(dir, 'pkg-a', 'tests'), { recursive: true });
+            writeFileSync(join(dir, 'pkg-a', 'package.json'), JSON.stringify({ name: 'pkg-a' }));
+            writeFileSync(join(dir, 'pkg-a', 'src', 'm.ts'), 'export const one = 1;\n');
+            writeFileSync(join(dir, 'pkg-a', 'tests', 'm.test.ts'), 'export const t = 1;\n');
+            sh(`git add . && ${'git '.concat('commit')} -qm init`);
+            writeFileSync(join(dir, 'pkg-a', 'src', 'm.ts'), 'export const one = 2;\n');
+            const builder: NonNullable<QualityGateOptions['builder']> = {
+                preset: 'none',
+                dependencyScope: [],
+                scopeTestMap: [],
+                actions: {
+                    'lint-changed': 'exit 0',
+                    'rules-pre': 'exit 0',
+                    'typecheck-changed': 'exit 0',
+                    'test-changed': "printf ' src/m.ts | 50.00 | 50.00 | 1\\n'",
+                },
+            };
+            const first = silenceStdout(() => runLightGate({ wbs: '1721c' }, { cwd: dir, builder }));
+            expect(first.status).toBe('PASS');
+            const second = silenceStdout(() => runLightGate({ wbs: '1721c' }, { cwd: dir, builder }));
+            expect(second.checks).toEqual(first.checks);
+            const log = readFileSync(join(dir, '.spur', 'run', '1721c-light-gate.log'), 'utf8');
+            expect(log).toContain('check.reused');
+            const stored = JSON.parse(
+                readFileSync(join(dir, '.spur', 'run', '1721c-check-receipt.json'), 'utf8'),
+            ) as CheckReceipt;
+            expect(stored.coverageAdvisories).toEqual([
+                'light coverage advisory: pkg-a/src/m.ts:1 funcs=50.00 lines=50.00',
+            ]);
         } finally {
             rmSync(dir, { recursive: true, force: true });
         }

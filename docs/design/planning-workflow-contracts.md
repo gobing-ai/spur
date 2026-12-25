@@ -3,7 +3,7 @@ kind: design
 title: "Planning workflow and operation contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-12-18
+updated_at: 2026-12-24
 related: ["0889", "0898", "0949", "0976", "0958", "1090", "1111", "1147", "1505"]
 tags: [contract, planning, workflow]
 ---
@@ -121,7 +121,8 @@ action, gate, and artifact shapes are in [`workflow-composition-contract.md`](wo
 `qualityGateCmd`, `qualityGateMaxFixAttempts`, `reviewGateMaxFixAttempts` (independent, run-scoped
 gate- and review-lane repair caps; default `2` each), `gateProbeCmd`,
 `deferQualityGate` (default `"true"` = incremental gate: each task writes `DEFERRED` from the light
-tier — changed-scope lint, rules, typecheck, related tests, per-file coverage floor on changed files —
+tier — changed-scope lint, rules, typecheck, related tests, advisory changed-file coverage, and
+bounded affected heavy proofs (`test-heavy:<ws>`, task 1721) —
 and the `full` gate runs once per feature (`spur feature verify`) or per batch on the integrated base
 ref; `"false"` = full gate on every task — ADR-124's 2026-10-07 clarification, detail in
 [`workflow-catalogue-refactor.md`](workflow-catalogue-refactor.md) §4),
@@ -180,7 +181,10 @@ before implementation begins.
 **Diff-scope guard (task 0487 R1):** the implement step's `requireDiff` also rejects changes outside
 the exact files and explicit directory/glob prefixes backticked in the target task's body, naming
 the rogue files; new files beside an exact declared file are allowed, and a task body naming no
-paths fails open. The guard snapshots the non-corpus tree before dispatch, so pre-existing dirt is
+paths fails open. On top of the task body, the project config's `workflows.implementScopeAllowlist`
+(task 1720) always admits its entries — an exact file admits that file only, a `dir/**` entry admits
+its prefix, `.spur/config.yaml` is never admitted, and a non-empty list adds
+`Always allowed here (workflows.implementScopeAllowlist): <entries>` to the failure message. The guard snapshots the non-corpus tree before dispatch, so pre-existing dirt is
 not attributed to the implementer. Set `--vars '{"implementScopeGuard":"off"}'` to bypass.
 **Verification-only re-run admission (task 0976):** the implement step also declares the static
 option `requireDiffAllowCleanCheck: true`. When `requireDiff` is about to fail on zero non-corpus

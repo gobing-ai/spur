@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Admit maintained registry and contract-doc surfaces in the implement scope guard
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-25T02:05:41.759Z
-updated_at: "2026-12-25T04:15:47.335Z"
+updated_at: "2026-12-25T04:57:07.579Z"
 feature_id: F53
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P2
 estimate_hours: 4
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1720. Admit maintained registry and contract-doc surfaces in the implement scope guard
@@ -31,13 +33,13 @@ Task 0487 R1 (feature F53) fails the implement step when it changes non-corpus f
 
 ### Requirements
 
-- [ ] R1. New optional project config key `workflows.implementScopeAllowlist`: a list of repo-relative entries, each an exact file or a `dir/**` prefix. Absent or empty means today's behaviour.
-- [ ] R2. The guard admits a changed path that matches this list even when the task body does not name it. An exact-file entry admits that file only: it does **not** admit new siblings.
-- [ ] R3. The list is applied only after the existing fail-open check, so a task body that names no paths still fails open. The config file `.spur/config.yaml` itself is never admitted through the list, so an implementer cannot widen its own scope.
-- [ ] R4. This repository declares exactly: `config/test-lanes.json`, `docs/help/**`, `docs/help2/**`, `docs/reports/**`.
-- [ ] R5. Any other change outside the task's declared surfaces still fails by name. When the list is non-empty the failure message adds `Always allowed here (workflows.implementScopeAllowlist): <entries>`.
-- [ ] R6. An unreadable or invalid config counts as an empty list: once the task file is found, the guard stays strict and does not fall into the outer fail-open `catch`. (Existing limit, unchanged: with an unreadable config only the legacy task folders are searched, so a task stored elsewhere is not found and the guard fails open.) An entry that is absolute, contains `..`, or uses `*` anywhere except a final `/**` is a config error.
-- [ ] R7. `implementScopeGuard: "off"`, `requireDiff`, the pre-dispatch snapshot and the sibling rule for task-declared files are unchanged. The three documents that describe the guard state the new rule.
+- [x] R1. New optional project config key `workflows.implementScopeAllowlist`: a list of repo-relative entries, each an exact file or a `dir/**` prefix. Absent or empty means today's behaviour.
+- [x] R2. The guard admits a changed path that matches this list even when the task body does not name it. An exact-file entry admits that file only: it does **not** admit new siblings.
+- [x] R3. The list is applied only after the existing fail-open check, so a task body that names no paths still fails open. The config file `.spur/config.yaml` itself is never admitted through the list, so an implementer cannot widen its own scope.
+- [x] R4. This repository declares exactly: `config/test-lanes.json`, `docs/help/**`, `docs/help2/**`, `docs/reports/**`.
+- [x] R5. Any other change outside the task's declared surfaces still fails by name. When the list is non-empty the failure message adds `Always allowed here (workflows.implementScopeAllowlist): <entries>`.
+- [x] R6. An unreadable or invalid config counts as an empty list: once the task file is found, the guard stays strict and does not fall into the outer fail-open `catch`. (Existing limit, unchanged: with an unreadable config only the legacy task folders are searched, so a task stored elsewhere is not found and the guard fails open.) An entry that is absolute, contains `..`, or uses `*` anywhere except a final `/**` is a config error.
+- [x] R7. `implementScopeGuard: "off"`, `requireDiff`, the pre-dispatch snapshot and the sibling rule for task-declared files are unchanged. The three documents that describe the guard state the new rule.
 
 ### Acceptance Criteria
 
@@ -120,15 +122,58 @@ Scenario: AC5 — Invalid entries are config errors (req: R6)
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+**Change map**
+
+| File | Where | Change |
+| --- | --- | --- |
+| `packages/config/src/index.ts` | `:1042` | New `ImplementScopeAllowlistEntrySchema`: non-empty, repo-relative, no `..`, `*` only as a final `/**` (R6). |
+| `packages/config/src/index.ts` | `:1072` | `WorkflowsConfigSchema.implementScopeAllowlist` optional string array (R1). |
+| `packages/config/src/loader.ts` | `:284` | `resolveImplementScopeAllowlist(cwd, opts)` projects the list from a merged load; any load failure returns `[]` (R6). |
+| `packages/app/src/workflow/actions/agent-run.ts` | `:5`, `:2855-2867` | Guard imports the loader; `IMPLEMENT_SCOPE_CONFIG_PATH` and `isAlwaysAllowed(path, entries)` (exact match, `dir/**` prefix, `.spur/config.yaml` always false). |
+| `packages/app/src/workflow/actions/agent-run.ts` | `:2900-2917` | `findOutOfScopeChanges` keeps the fail-open return first, reads the project list in its own try, and returns `{ rogue, allowed }` filtered by the task rules plus `isAlwaysAllowed`. |
+| `packages/app/src/workflow/actions/agent-run.ts` | `:1964-1978` | Failure message adds `Always allowed here (workflows.implementScopeAllowlist): <entries>` when the list is non-empty. |
+| `apps/cli/schemas/spur-config.schema.json` | `:639` | JSON Schema mirror of the key under `workflows`. |
+| `config/config.example.yaml` | `:185` | Commented example under `workflows`. |
+| `.spur/config.yaml` | `:169` | Declares exactly `config/test-lanes.json`, `docs/help/**`, `docs/help2/**`, `docs/reports/**` (R4). |
+| `packages/config/tests/loader.test.ts` | `:1108`, `:1131`, `:1144`, `:1153` | Schema valid/invalid entries, loader projection + invalid-as-empty, load fails naming `workflows.implementScopeAllowlist[1]`, JSON-schema mirror. |
+| `packages/app/tests/workflow/actions/agent-run.test.ts` | `:1376-1495` | Guard cases AC1–AC4: admitted exact+prefix, undeclared source fails naming only it + the allowlist line, exact entry does not open `config/other.json`, `.spur/config.yaml` never admitted, prose-only body still fails open, invalid config stays strict. |
+| `docs/design/configuration-contracts.md` | `:107`, `:129` | Example line + the key's contract paragraph. |
+| `docs/design/planning-workflow-contracts.md` | `:180` | Diff-scope guard paragraph states the admission rule, `.spur/config.yaml` exclusion and message line. |
+| `plugins/sp/skills/spur-dev/references/execution-workflow.md` | `:406` | Guard paragraph names `workflows.implementScopeAllowlist` and the config-file exclusion. |
+| `plugins/sp/skills/code-implementation/SKILL.md` | `:98` | Scope-gate paragraph names the list and the config-file exclusion. |
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd packages/config && bun test --timeout 20000 --coverage --coverage-reporter=text tests/loader-layers.test.ts tests/loader.test.ts (PASS) |
+| R2 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability/agent-run-log.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/agent-run-flags.test.ts tests/services/agent-run-preflight.test.ts tests/workflow/actions/agent-run-admission.test.ts tests/workflow/actions/agent-run-completion.test.ts tests/workflow/actions/agent-run-receipt.test.ts tests/workflow/actions/agent-run.test.ts tests/workflow/agent-run-fleet.test.ts (PASS) |
+| R3 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability/agent-run-log.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/agent-run-flags.test.ts tests/services/agent-run-preflight.test.ts tests/workflow/actions/agent-run-admission.test.ts tests/workflow/actions/agent-run-completion.test.ts tests/workflow/actions/agent-run-receipt.test.ts tests/workflow/actions/agent-run.test.ts tests/workflow/agent-run-fleet.test.ts (PASS) |
+| R4 | MET | .spur/config.yaml:169 |
+| R5 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability/agent-run-log.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/agent-run-flags.test.ts tests/services/agent-run-preflight.test.ts tests/workflow/actions/agent-run-admission.test.ts tests/workflow/actions/agent-run-completion.test.ts tests/workflow/actions/agent-run-receipt.test.ts tests/workflow/actions/agent-run.test.ts tests/workflow/agent-run-fleet.test.ts (PASS) |
+| R6 | MET | cd packages/config && bun test --timeout 20000 --coverage --coverage-reporter=text tests/loader-layers.test.ts tests/loader.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability/agent-run-log.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/agent-run-flags.test.ts tests/services/agent-run-preflight.test.ts tests/workflow/actions/agent-run-admission.test.ts tests/workflow/actions/agent-run-completion.test.ts tests/workflow/actions/agent-run-receipt.test.ts tests/workflow/actions/agent-run.test.ts tests/workflow/agent-run-fleet.test.ts (PASS) |
+| R7 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability/agent-run-log.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/agent-run-flags.test.ts tests/services/agent-run-preflight.test.ts tests/workflow/actions/agent-run-admission.test.ts tests/workflow/actions/agent-run-completion.test.ts tests/workflow/actions/agent-run-receipt.test.ts tests/workflow/actions/agent-run.test.ts tests/workflow/agent-run-fleet.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability/agent-run-log.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/agent-run-flags.test.ts tests/services/agent-run-preflight.test.ts tests/workflow/actions/agent-run-admission.test.ts tests/workflow/actions/agent-run-completion.test.ts tests/workflow/actions/agent-run-receipt.test.ts tests/workflow/actions/agent-run.test.ts tests/workflow/agent-run-fleet.test.ts (PASS) |
+| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability/agent-run-log.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/agent-run-flags.test.ts tests/services/agent-run-preflight.test.ts tests/workflow/actions/agent-run-admission.test.ts tests/workflow/actions/agent-run-completion.test.ts tests/workflow/actions/agent-run-receipt.test.ts tests/workflow/actions/agent-run.test.ts tests/workflow/agent-run-fleet.test.ts (PASS) |
+| AC3 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability/agent-run-log.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/agent-run-flags.test.ts tests/services/agent-run-preflight.test.ts tests/workflow/actions/agent-run-admission.test.ts tests/workflow/actions/agent-run-completion.test.ts tests/workflow/actions/agent-run-receipt.test.ts tests/workflow/actions/agent-run.test.ts tests/workflow/agent-run-fleet.test.ts (PASS) |
+| AC4 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability/agent-run-log.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/agent-run-flags.test.ts tests/services/agent-run-preflight.test.ts tests/workflow/actions/agent-run-admission.test.ts tests/workflow/actions/agent-run-completion.test.ts tests/workflow/actions/agent-run-receipt.test.ts tests/workflow/actions/agent-run.test.ts tests/workflow/agent-run-fleet.test.ts (PASS), cd packages/config && bun test --timeout 20000 --coverage --coverage-reporter=text tests/loader-layers.test.ts tests/loader.test.ts (PASS) |
+| AC5 | MET | command | cd packages/config && bun test --timeout 20000 --coverage --coverage-reporter=text tests/loader-layers.test.ts tests/loader.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| — | — | No P1–P4 findings. Requirements R1–R7 and AC1–AC5 all MET (verdict PASS, `.spur/run/1720-verdict.json`); one gate-remediate visit fixed the R44 skill-body budget by condensing the rule inside budget (20_019 B ≤ 20_050 B). | — |
+
+**Verification:** `packages/config` loader suite 86 pass / 0 fail; `packages/app` agent-run suite 173 pass / 0 fail; CLI schema parity + shipped-config alignment 9 pass / 0 fail; `plugins/sp` skill-structure 109 pass / 0 fail; `bun run lint` (biome + typecheck) exit 0.
 
 ### References
 
@@ -137,4 +182,7 @@ Scenario: AC5 — Invalid entries are config errors (req: R6)
 ### History
 
 - 2026-12-25T02:09:35.382Z backlog → todo (system)
+- 2026-12-25T04:54:12.734Z todo → wip (system)
+- 2026-12-25T04:57:06.255Z wip → testing (system)
+- 2026-12-25T04:57:07.573Z testing → done (system)
 

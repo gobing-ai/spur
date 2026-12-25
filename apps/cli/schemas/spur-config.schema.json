@@ -636,6 +636,13 @@
                     },
                     "description": "Glob paths to workflow directories."
                 },
+                "implementScopeAllowlist": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Repo-relative paths the implement scope guard always admits (task 1720): an exact file or a `dir/**` prefix. Entries must be relative, contain no '..', and use '*' only as a final '/**'."
+                },
                 "hitlDecisionMaker": {
                     "type": "boolean"
                 },

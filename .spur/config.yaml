@@ -165,6 +165,12 @@ decisions:
 #     - .spur/workflows/
 workflows:
   executorFailureDecisionMaker: true
+  # Paths the implement scope guard always admits (task 1720 R4).
+  implementScopeAllowlist:
+    - config/test-lanes.json
+    - docs/help/**
+    - docs/help2/**
+    - docs/reports/**
 
 redaction:
   enabled: false
@@ -179,6 +185,16 @@ builder:
   # the retired scripts' hardcoded `@gobing-ai`.
   dependencyScope:
     - '@gobing-ai/*'
+  # Task 1721 R8: heavy proofs mapped to the server auth and gateway sources they load through
+  # built bundles and generated imports (import analysis cannot follow those). The four browser
+  # proofs are `concurrent` in the lane registry; serial or timing-sensitive proofs stay unmapped.
+  scopeTestMap:
+    - when: "^(apps/server/src/(bootstrap|context|gateway|serve|server-config|peer-listener)\\.ts|apps/server/src/middleware/.*\\.ts|packages/app/src/services/project-gateway\\.ts|apps/web/src/lib/rpc-client\\.ts)$"
+      tests:
+        - apps/web/tests/board-base-path.heavy.test.ts
+        - apps/web/tests/modules/files-browser.heavy.test.ts
+        - apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts
+        - apps/web/tests/operation-trace-browser.heavy.test.ts
   # A92 / docs/design/sdlc-actions.md §3.5: `bun` binds the reserved action
   # vocabulary to this repo's bun scripts (the default, declared so the dogfood
   # exercises the map); the custom actions below are this repo's own names, each
@@ -197,8 +213,9 @@ builder:
     rules-pre: env -u SPUR_MCP_AUTH_ENV -u SPUR_A2A_AUTH_ENV -u SPUR_MCP_ENABLED -u SPUR_A2A_ENABLED
       -u SPUR_AUTH_TOKEN_ENV -u SPUR_AUTH_LOCAL_API SPUR_SKIP_GLOBAL_CONFIG=true bun run test-pre-check
     # Incremental gate: the lcov `coverage-gate` rule certifies a FULL-suite run, so the
-    # per-task tier runs only the static post rule; its coverage floor is the changed-file
-    # check in the gate itself. `bun run test-post-check` (full gate) keeps both.
+    # per-task tier runs only the static post rule. The 90/90 per-file floor is a full-gate
+    # check only; the light tier reports changed-file coverage shortfalls as advisories (task
+    # 1721) and never blocks on them. `bun run test-post-check` (full gate) keeps both.
     rules-post: env -u SPUR_MCP_AUTH_ENV -u SPUR_A2A_AUTH_ENV -u SPUR_MCP_ENABLED -u SPUR_A2A_ENABLED
       -u SPUR_AUTH_TOKEN_ENV -u SPUR_AUTH_LOCAL_API SPUR_SKIP_GLOBAL_CONFIG=true bun run
       apps/cli/src/index.ts rule run --preset recommended-post-check --rule

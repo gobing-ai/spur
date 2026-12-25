@@ -1039,6 +1039,25 @@ export const RulesConfigSchema = z.object({
 });
 
 /**
+ * One `workflows.implementScopeAllowlist` entry (task 1720): a repo-relative exact file or a
+ * `dir/**` prefix the implement scope guard always admits. An absolute entry, a `..` segment, or a
+ * `*` anywhere except a final `/**` is a config error.
+ */
+export const ImplementScopeAllowlistEntrySchema = z.string().superRefine((entry, ctx) => {
+    const fail = (message: string): void => {
+        ctx.addIssue({ code: 'custom', message });
+    };
+    if (entry.length === 0) return fail('implementScopeAllowlist entry must not be empty');
+    if (entry.startsWith('/') || /^[A-Za-z]:/.test(entry)) {
+        return fail('implementScopeAllowlist entry must be repo-relative, never absolute');
+    }
+    const body = entry.endsWith('/**') ? entry.slice(0, -3) : entry;
+    if (body === '') return fail('implementScopeAllowlist entry needs a directory before "/**"');
+    if (body.includes('*')) return fail('implementScopeAllowlist entry allows "*" only as a final "/**"');
+    if (entry.split('/').includes('..')) return fail('implementScopeAllowlist entry must not contain ".."');
+});
+
+/**
  * Schema for the `workflows` section: workflow catalog `paths` plus the
  * workflow-runtime switches (catalog location and engine policy live together,
  * singular `workflow` section retired during decision-feature development —
@@ -1046,6 +1065,11 @@ export const RulesConfigSchema = z.object({
  */
 export const WorkflowsConfigSchema = z.object({
     paths: z.array(z.string()).optional(),
+    /**
+     * Repo-relative paths the implement scope guard always admits (task 1720), each an exact file or
+     * a `dir/**` prefix. Absent or empty keeps the task-body-only guard.
+     */
+    implementScopeAllowlist: z.array(ImplementScopeAllowlistEntrySchema).optional(),
     /** Opt-in DecisionMaker responder; false preserves existing interactive/default answers. */
     hitlDecisionMaker: z.boolean().optional(),
     /** Opt-in DecisionMaker backend for the non-pausing decide action (0941 R4); false keeps the degraded default. */

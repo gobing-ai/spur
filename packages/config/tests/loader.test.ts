@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,6 +28,7 @@ import {
     resolveConfigFile,
     resolveConfigLayers,
     resolveDecideDecisionMakerEnabled,
+    resolveImplementScopeAllowlist,
     resolvePlanningFolders,
     type TaskFoldersConfig,
 } from '../src/loader';
@@ -1101,4 +1103,59 @@ test('resolveDecideDecisionMakerEnabled projects the switch from a merged load (
     await writeConfig(tmpCwd, 'version: "1"\nname: t\nworkflows:\n  decideDecisionMaker: false\n');
     invalidateSpurConfig();
     expect(await resolveDecideDecisionMakerEnabled(tmpCwd)).toBe(false);
+});
+
+test('workflows.implementScopeAllowlist accepts repo-relative files and dir/** prefixes (1720 R1/R6)', () => {
+    expect(WorkflowsConfigSchema.parse({}).implementScopeAllowlist).toBeUndefined();
+    expect(
+        WorkflowsConfigSchema.parse({ implementScopeAllowlist: ['config/test-lanes.json', 'docs/help/**'] })
+            .implementScopeAllowlist,
+    ).toEqual(['config/test-lanes.json', 'docs/help/**']);
+    for (const invalid of [
+        '/abs/x.md',
+        '../up/x.md',
+        'docs/../x.md',
+        'docs/*/x.md',
+        'docs/**/x.md',
+        'docs/*',
+        'docs/a*b.md',
+        '',
+    ]) {
+        expect([invalid, WorkflowsConfigSchema.safeParse({ implementScopeAllowlist: [invalid] }).success]).toEqual([
+            invalid,
+            false,
+        ]);
+    }
+});
+
+test('resolveImplementScopeAllowlist projects the list and treats an invalid config as empty (1720 R6)', async () => {
+    expect(await resolveImplementScopeAllowlist(tmpCwd)).toEqual([]);
+    await writeConfig(
+        tmpCwd,
+        'version: "1"\nname: t\nworkflows:\n  implementScopeAllowlist:\n    - config/test-lanes.json\n    - docs/help/**\n',
+    );
+    invalidateSpurConfig();
+    expect(await resolveImplementScopeAllowlist(tmpCwd)).toEqual(['config/test-lanes.json', 'docs/help/**']);
+    await writeConfig(tmpCwd, 'version: "1"\nname: t\nworkflows:\n  implementScopeAllowlist:\n    - docs/*/x.md\n');
+    invalidateSpurConfig();
+    expect(await resolveImplementScopeAllowlist(tmpCwd)).toEqual([]);
+});
+
+test('an invalid implementScopeAllowlist entry fails the load naming the key and the entry index (1720 AC5)', async () => {
+    await writeConfig(
+        tmpCwd,
+        'version: "1"\nname: t\nworkflows:\n  implementScopeAllowlist:\n    - docs/help/**\n    - /abs/x.md\n',
+    );
+    const failure = loadSpurConfig(tmpCwd, { validateJsonSchema: false });
+    await expect(failure).rejects.toThrow(/workflows\.implementScopeAllowlist\[1\]/);
+});
+
+test('the JSON schema mirror declares workflows.implementScopeAllowlist (1720)', () => {
+    const schemaPath = join(import.meta.dir, '..', '..', '..', 'apps', 'cli', 'schemas', 'spur-config.schema.json');
+    const schema = JSON.parse(readFileSync(schemaPath, 'utf8')) as {
+        properties: { workflows: { properties: Record<string, { type?: string; items?: { type?: string } }> } };
+    };
+    const node = schema.properties.workflows.properties.implementScopeAllowlist;
+    expect(node?.type).toBe('array');
+    expect(node?.items?.type).toBe('string');
 });

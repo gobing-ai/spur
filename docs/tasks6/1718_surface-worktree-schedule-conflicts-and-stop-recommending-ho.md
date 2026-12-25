@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Surface --worktree/--schedule conflicts and stop recommending host-inline pauses for unattended dev-run --all
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-25T02:05:35.603Z
-updated_at: "2026-12-25T03:57:56.102Z"
+updated_at: "2026-12-25T04:43:20.408Z"
 feature_id: H1
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P2
 estimate_hours: 2
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1718. Surface --worktree/--schedule conflicts and stop recommending host-inline pauses for unattended dev-run --all
@@ -28,11 +30,11 @@ This is a guidance gap. No engine defect is claimed.
 
 ### Requirements
 
-- [ ] R1. When `--schedule auto` resolves, the driver prints exactly one line in the operator conversation before the first task pipeline launches: `schedule: auto → <sequential|parallel> (<reason>)`. With `--worktree` the reason is `--worktree pins one tree`; with explicit inline it is `--agent inline is the host-session driver`; otherwise it is the script's own `reason`. The batch report records the same line.
-- [ ] R2. `--worktree --schedule parallel` stays rejected before any task work, naming both flags. It is never downgraded to sequential.
-- [ ] R3. For `--all --auto` with `--agent` omitted or `inline`, the driver prints one advisory line before the first task: `agent: inline — the host session runs every model stage; use --agent auto for an unattended batch`. It is advice only: the run continues with the selector the operator gave.
-- [ ] R4. `plugins/sp/commands/dev-run.md` and `plugins/sp/skills/spur-dev/references/execution-batch.md` state R1–R3 consistently; the `--worktree` section of the flag glossary links to the resolution rule; the two references to deleted files in `dev-run.md` point to the glossary's `--worktree` section.
-- [ ] R5. No workflow YAML, engine, flag, noun or verb change. The §2.4a first-match table, the parallel rejection and the glossary's `--agent` value table stay byte-identical.
+- [x] R1. When `--schedule auto` resolves, the driver prints exactly one line in the operator conversation before the first task pipeline launches: `schedule: auto → <sequential|parallel> (<reason>)`. With `--worktree` the reason is `--worktree pins one tree`; with explicit inline it is `--agent inline is the host-session driver`; otherwise it is the script's own `reason`. The batch report records the same line.
+- [x] R2. `--worktree --schedule parallel` stays rejected before any task work, naming both flags. It is never downgraded to sequential.
+- [x] R3. For `--all --auto` with `--agent` omitted or `inline`, the driver prints one advisory line before the first task: `agent: inline — the host session runs every model stage; use --agent auto for an unattended batch`. It is advice only: the run continues with the selector the operator gave.
+- [x] R4. `plugins/sp/commands/dev-run.md` and `plugins/sp/skills/spur-dev/references/execution-batch.md` state R1–R3 consistently; the `--worktree` section of the flag glossary links to the resolution rule; the two references to deleted files in `dev-run.md` point to the glossary's `--worktree` section.
+- [x] R5. No workflow YAML, engine, flag, noun or verb change. The §2.4a first-match table, the parallel rejection and the glossary's `--agent` value table stay byte-identical.
 
 ### Acceptance Criteria
 
@@ -99,15 +101,51 @@ Scenario: AC4 — References are live and the frozen surfaces are unchanged (req
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+**Change map**
+
+| File | Where | Change |
+| --- | --- | --- |
+| `plugins/sp/skills/spur-dev/references/execution-batch.md` | §2.4a `:258` | Announce rule before the first task: `schedule: auto → <sequential\|parallel> (<reason>)` with the `--worktree pins one tree` / `--agent inline is the host-session driver` / script-reason texts; explicit `--worktree --schedule parallel` refused before any task work and never resolved to sequential. |
+| `plugins/sp/skills/spur-dev/references/execution-batch.md` | §2.4a `:276` | Report bullet now records the same `schedule: auto → …` line instead of a separate `mode: auto → …` wording. |
+| `plugins/sp/skills/spur-dev/references/execution-batch.md` | §3.2 `:423` | Inline advisory for `--all --auto` with `--agent` omitted/`inline`; advice only, run continues. |
+| `plugins/sp/commands/dev-run.md` | `:58` | Same announcement + reason texts and report line in the `--schedule auto` paragraph. |
+| `plugins/sp/commands/dev-run.md` | `:66` | `--worktree --schedule parallel` rejected before any task work, never downgraded to `sequential`. |
+| `plugins/sp/commands/dev-run.md` | `:123` | Inline advisory sentence in the `--agent` flag bullet. |
+| `plugins/sp/commands/dev-run.md` | `:132`, `:139` | Two dead `execution-worktree*.md` references now point at the flag glossary's `--worktree` section (`#flag-worktree`). |
+| `plugins/sp/skills/spur-dev/references/flag-glossary.md` | `:736` | `--worktree` section: `--schedule auto` resolves to `sequential`, linked to execution-batch § 2.4a. |
+| `plugins/sp/tests/skill-structure.test.ts` | `:594` | Test R29 extended: both contract files carry the schedule line, the `--worktree` reason, the inline reason and the advisory; `dev-run.md` names no `execution-worktree` reference; glossary links the §2.4a anchor. |
+
+No workflow YAML, engine, flag, noun or verb touched; the §2.4a first-match table, the parallel rejection and the glossary `--agent` value table are byte-identical.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS) |
+| R2 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
+| R3 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
+| R4 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS) |
+| R5 | MET | env -u SPUR_MCP_AUTH_ENV -u SPUR_A2A_AUTH_ENV -u SPUR_MCP_ENABLED -u SPUR_A2A_ENABLED -u SPUR_AUTH_TOKEN_ENV -u SPUR_AUTH_LOCAL_API SPUR_SKIP_GLOBAL_CONFIG=true bun run test-pre-check (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
+| AC2 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
+| AC3 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS) |
+| AC4 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/flag-contract-parity.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| — | — | No P1–P4 findings. Requirements R1–R5 and AC1–AC4 all MET (verdict PASS, `.spur/run/1718-verdict.json`); only contract prose + one test file changed, no engine/flag/YAML surface touched. | — |
+
+**Verification:** `plugins/sp` suite 1393 pass / 0 fail; `scripts/commands/flag-contract-parity.test.ts` 40 pass / 0 fail; `bun run lint` (biome + typecheck) exit 0.
 
 ### References
 
@@ -116,4 +154,7 @@ Scenario: AC4 — References are live and the frozen surfaces are unchanged (req
 ### History
 
 - 2026-12-25T02:09:30.686Z backlog → todo (system)
+- 2026-12-25T04:41:31.033Z todo → wip (system)
+- 2026-12-25T04:43:18.320Z wip → testing (system)
+- 2026-12-25T04:43:20.398Z testing → done (system)
 

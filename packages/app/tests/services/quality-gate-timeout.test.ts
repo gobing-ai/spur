@@ -3,7 +3,12 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BuilderConfigSchema } from '@gobing-ai/spur-config';
-import { qualityGateMain as main, runLightGate, runShellCommand } from '../../src/services/quality-gate';
+import {
+    HEAVY_TEST_TIMEOUT_MS,
+    qualityGateMain as main,
+    runLightGate,
+    runShellCommand,
+} from '../../src/services/quality-gate';
 
 // 1319 R1: a hung gate command is bounded. Before this, `runShellCommand` spawned `sh -c` with no
 // deadline, so one infinite-loop test blocked the gate forever and left a core-burning orphan (the
@@ -149,3 +154,44 @@ test('a light-tier sub-check timeout names the timeout on its log row and return
         rmSync(dir, { recursive: true, force: true });
     }
 });
+
+test('1721 — a heavy check is bounded to 120 s or the gate budget when that is smaller', () => {
+    expect(HEAVY_TEST_TIMEOUT_MS).toBe(120_000);
+    const dir = mkdtempSync(join(tmpdir(), 'quality-gate-heavy-timeout-'));
+    const sh = (cmd: string): void => {
+        const r = runShellCommand(cmd, dir);
+        if (r.code !== 0) throw new Error(`${cmd}: ${r.output}`);
+    };
+    try {
+        sh('git init -q -b main');
+        sh('git config user.email f@spur.dev');
+        sh('git config user.name f');
+        writeFileSync(join(dir, '.gitignore'), '.spur/\n');
+        writeFileSync(join(dir, 'package.json'), JSON.stringify({ name: 'r', private: true, workspaces: ['pkg-a'] }));
+        mkdirSync(join(dir, 'pkg-a', 'src'), { recursive: true });
+        mkdirSync(join(dir, 'pkg-a', 'tests'), { recursive: true });
+        writeFileSync(join(dir, 'pkg-a', 'package.json'), JSON.stringify({ name: 'pkg-a' }));
+        writeFileSync(join(dir, 'pkg-a', 'src', 'm.ts'), 'export const one = 1;\n');
+        writeFileSync(join(dir, 'pkg-a', 'tests', 'm.heavy.test.ts'), 'export const h = 1;\n');
+        sh(`git add . && ${'git '.concat('commit')} -qm base`);
+        writeFileSync(join(dir, 'pkg-a', 'src', 'm.ts'), 'export const one = 2;\n');
+        const builder = BuilderConfigSchema.parse({
+            preset: 'none',
+            actions: {
+                'lint-changed': 'exit 0',
+                'rules-pre': 'exit 0',
+                'typecheck-changed': 'exit 0',
+                'test-changed': 'case {paths} in *.heavy.test.ts*) sleep 5;; *) exit 0;; esac',
+            },
+            scopeTestMap: [{ when: '^pkg-a/src/m\\.ts$', tests: ['pkg-a/tests/m.heavy.test.ts'] }],
+        });
+        const result = silenceStdout(() => runLightGate({ wbs: 'ht1721' }, { cwd: dir, builder, gateTimeoutMs: 200 }));
+        expect(result.status).toBe('FAIL');
+        const heavy = result.checks.find((c) => c.id === 'test-heavy:pkg-a');
+        expect(heavy?.status).toBe('FAIL');
+        const log = readFileSync(join(dir, '.spur', 'run', 'ht1721-light-gate.log'), 'utf8');
+        expect(log).toContain('--- light test-heavy:pkg-a: FAIL (timeout after 200ms');
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+}, 20_000);

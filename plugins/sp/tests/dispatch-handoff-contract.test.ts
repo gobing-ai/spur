@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -82,5 +82,65 @@ describe('0818 R2 — answer fixtures round-trip through the real verdict gate',
         const r = roundTrip(answer('MET', 'static-ref'));
         expect(r.code).not.toBe(0);
         expect(r.verdict).toBe('PARTIAL');
+    });
+});
+
+// ─── 1719: a native subagent needs a declared shell tool ────────────────────
+
+const PLUGIN_ROOT = join(import.meta.dir, '..');
+const CROSS_CUTTING = join(PLUGIN_ROOT, 'skills', 'spur-dev', 'references', 'cross-cutting.md');
+const DISPATCH_SURFACE = join(PLUGIN_ROOT, 'skills', 'parallel-execution', 'references', 'dispatch-surface.md');
+/** Whitespace-normalized text so the assertions survive markdown re-wrapping. */
+const flat = (text: string): string => text.replace(/\s+/g, ' ');
+
+describe('1719 — dispatch capability check: the agent picked needs a shell tool', () => {
+    const crossCutting = flat(readFileSync(CROSS_CUTTING, 'utf8'));
+
+    test('R1 — eligibility asks the agent actually picked for a shell, not the agent name', () => {
+        expect(crossCutting).toContain(
+            'a native subagent that shares the worktree and whose own declared tools include a shell',
+        );
+        expect(crossCutting).toContain('**Dispatch capability check**');
+        expect(crossCutting).toContain('An agent is capable when its declared tools include a **shell tool**');
+        expect(crossCutting).toContain("The rule never depends on the agent's name");
+    });
+
+    test('R2 — no shell tool or an unknown tool set is a pre-dispatch failure that runs inline', () => {
+        expect(crossCutting).toContain(
+            'No shell tool, or a tool set the driver cannot determine, is a pre-dispatch eligibility failure',
+        );
+        expect(crossCutting).toContain('nothing is dispatched and the stage runs once in the host session');
+    });
+
+    test('R3 — the run-log line names the agent and the two failure reasons', () => {
+        expect(crossCutting).toContain(
+            'stage <id> executed inline in session <session-id> (subagent <name> not eligible: <no shell tool|tools unknown>)',
+        );
+    });
+
+    test('R4 — every host has a defined tool lookup', () => {
+        expect(crossCutting).toContain("**pi** — the agent file's `tools:` line");
+        expect(crossCutting).toContain(
+            "**Claude Code** — the agent definition's `tools:` line; a missing line means all tools",
+        );
+        expect(crossCutting).toContain("**any other host** — unknown unless the host exposes the agent's tool list");
+    });
+
+    test('R5 — the dispatch-surface reference points at the capability block instead of restating it', () => {
+        const dispatchSurface = flat(readFileSync(DISPATCH_SURFACE, 'utf8'));
+        expect(dispatchSurface).toContain('cross-cutting.md#inline-default-execution-surface');
+        expect(dispatchSurface).toContain('Dispatch capability check');
+    });
+
+    test('AC4 — every agent shipped in the plugin declares Bash or has no tools line', () => {
+        const dir = join(PLUGIN_ROOT, 'agents');
+        const files = readdirSync(dir).filter((name) => name.endsWith('.md'));
+        expect(files.length).toBeGreaterThan(0);
+        for (const file of files) {
+            const front = readFileSync(join(dir, file), 'utf8').split(/^---\s*$/m)[1] ?? '';
+            const toolsLine = front.split('\n').find((line) => line.startsWith('tools:'));
+            if (toolsLine === undefined) continue;
+            expect([file, /\bBash\b/.test(toolsLine)]).toEqual([file, true]);
+        }
     });
 });

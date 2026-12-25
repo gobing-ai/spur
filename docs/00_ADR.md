@@ -2,7 +2,7 @@
 doc: 00_ADR
 owns: WHY — lasting architectural choices, context and tradeoffs
 authority: authoritative
-version: 1.87.0
+version: 1.88.0
 owner: Robin Min
 updated_at: 2026-12-24
 read_before: any structural change; before diverging from a decision
@@ -2095,6 +2095,15 @@ boundary is now a green gate receipt for the tree plus one reviewer verdict.
   batch execution. Keep task-local incremental gates and independent review; defer feature sync
   until the batch's integrated full gate passes. A failed integrated gate prevents successful
   landing and feature closure, preserving receipts and the execution tree for repair.
+- **Amendment (2026-12-24, task 1721):** the light/incremental tier reports changed-file coverage
+  as advisories only (`light coverage advisory: <path>:<line> funcs=<f> lines=<l>`, receipt
+  `coverageAdvisories`): a shortfall never fails the gate and runs no extra test, so the 90/90
+  per-file floor stays a full-gate check. Heavy proofs mapped to the task delta run in the light
+  tier as a bounded separate `test-heavy:<ws>` check (at most 4 files, 120 s; unrun files and the
+  no-selection case are recorded in the receipt's `skippedChecks`); unmapped heavy proofs stay at
+  the boundary gate. Why: replaying the floor on related tests flagged many files the full suite
+  measures above 90/90, while the real boundary failures were already visible in light logs.
+  Detail: [sdlc-actions](design/sdlc-actions.md).
 - **Current reading (ADR-140):** task receipt identity is the git tree the gate computes for itself
   (`captureGateGitTree`), not the caller-supplied `ProofInputFingerprint` described above. Feature
   verification receipts retain their own digest chain (ADR-142). The `proof.fingerprint` /

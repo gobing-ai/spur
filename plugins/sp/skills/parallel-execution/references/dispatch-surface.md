@@ -107,9 +107,11 @@ evidence only.
 The interactive host executor (`cross-cutting.md` § Inline-default execution surface) applies this
 reference's default — native subagent first — to sequential `task-pipeline.yaml` `agent.run`
 stages. Eligibility there is the same observable test (pure-slash action, non-interactive state,
-native subagent with shared-worktree capability); the engine remains the authority for provenance,
-artifact validation, and no-replay guarantees. This reference stays the authority for
-the native-subagent versus `spur agent run` choice everywhere else.
+and a native subagent that passes the
+[cross-cutting.md Dispatch capability check](../../spur-dev/references/cross-cutting.md#inline-default-execution-surface));
+the engine remains the authority for provenance, artifact validation, and no-replay guarantees.
+This reference stays the authority for the native-subagent versus `spur agent run` choice
+everywhere else.
 
 ## Fork dispatch on hosts that support it (2026-09-15 subagent-dispatch evaluation)
 

@@ -2,7 +2,7 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.104.0
+version: 1.105.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
 updated_at: 2026-12-24
@@ -1397,7 +1397,8 @@ catalogue of §20/§27 keeps running unchanged by default.
 
 - **Check receipts (ADR-124, amended 2026-11-13).** The default per-task gate is incremental:
   changed-scope lint/rules, typechecks of touched workspaces and their dependents, related/sibling
-  tests, and the unchanged per-file coverage floor. The full project gate runs once per feature or
+  tests, advisory changed-file coverage and bounded affected heavy proofs (`test-heavy:<ws>`) — the
+  per-file 90/90 floor stays a full-gate check (task 1721). The full project gate runs once per feature or
   batch; `deferQualityGate=false` restores the full gate per task. Shared-package changes widen
   dependent typechecks; unmapped paths still receive lint/rules and the feature's full suite.
   Light/incremental work stays lockless; full/recheck gates take ADR-140's host-wide lease.

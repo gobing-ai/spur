@@ -405,8 +405,9 @@ run fast when an implement exits 0 with zero non-corpus changes — a no-op neve
 `test`/`review`. A no-op is an implement-input defect, not a resume case: fix the input and
 re-run. The same gate checks diff *scope* (task 0487 R1): changes outside the files and explicit
 directory/glob prefixes the task body backticks fail the step by name; new files beside a declared
-file are allowed, and a pre-dispatch snapshot prevents pre-existing dirt from being charged to the
-implementer. Bypass only with a deliberate
+file are allowed, a project config's `workflows.implementScopeAllowlist` always admits its exact
+files and `dir/**` prefixes (never `.spur/config.yaml`, task 1720), and a pre-dispatch snapshot
+prevents pre-existing dirt from being charged to the implementer. Bypass only with a deliberate
 `--vars '{"implementScopeGuard":"off"}'`.
 
 ## Checkpoint read on resume

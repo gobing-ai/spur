@@ -255,13 +255,23 @@ the § 2.4 schedule, and before any task runs:
 | script `mode` is `sequential` (fewer than 2 tasks, `--concurrency 1`, or every wave holds one task) | `sequential` |
 | script `mode` is `parallel` | `parallel` |
 
+**Announce the resolution (task 1718 R1).** The active orchestrator prints exactly one line in the
+operator conversation before the first task pipeline launches:
+`schedule: auto → <sequential|parallel> (<reason>)`. The reason is `--worktree pins one tree` when
+`--worktree` is present, `--agent inline is the host-session driver` for explicit `--agent inline`,
+and otherwise the script's own `reason`.
+
+**Explicit parallel stays rejected (task 1718 R2).** `--worktree --schedule parallel` is refused
+before any task work, naming both `--worktree` and `--schedule parallel`; it is never resolved to
+`sequential`.
+
 - **Sequential resolution** continues the Step 3 loop with the frozen `order` (host-inline, or
   subprocess per task under an explicit executor).
 - **Parallel resolution** hands off to the explicit/parallel path as
   `runall --tasks <order as comma WBS list> --schedule parallel` plus the operator's other flags. The
   explicit list carries the frozen membership, so the feature preflight (Step 1) is not re-run.
 - `--defer-gate` survives either resolution. For sequential mode forward `deferQualityGate=true`, `deferFeatureSync=true`, retain scoped checks per task, and run the full gate on the integrated execution tree before success, wrap, or landing. Reuse eligible current full-gate proof rather than rerunning. After PASS sync each affected feature once; on failure report FAIL and retain recovery evidence.
-- The batch report records `mode: auto → <resolved>` with the script's `reason`, the widest wave,
+- The batch report records the same `schedule: auto → <resolved> (<reason>)` line, the widest wave,
   and any `overlaps`.
 
 ### 2.5 Result
@@ -409,6 +419,11 @@ Only two flags cross the orchestrator→pipeline boundary; both are merged into 
 | --- | --- |
 | `--auto` | sets `"profile":"auto"` (skips the HITL approve gate). Omitting it forwards nothing, so the pipeline uses its default profile (standard — HITL pause surfaces to the operator). (R4.2) |
 | `--agent <value>` | omit/`inline` in interactive sequential mode selects the host driver and is not forwarded. `auto` or a name sets **both** `"agent":"<value>"` and `"implementAgent":"<value>"` so every workflow `agent.run` step — including implement — spawns that executor. Headless omit/inline falls through the executor precedence chain. To pin ONLY implement, pass `--vars '{"implementAgent":"..."}'` separately; that explicit var selects the subprocess path. (R4.3, tasks 0483/0503) The opt-in `fleet` value instead maps the run to `"executor":"fleet"`: every `agent.run` stage dispatches through the agent fleet control plane (0942/ADR-126) and neither `agent` nor `implementAgent` is pinned. |
+
+**Inline advisory (task 1718 R3).** For `--all --auto` with `--agent` omitted or `inline`, the
+driver prints one advisory line before the first task:
+`agent: inline — the host session runs every model stage; use --agent auto for an unattended batch`.
+It is advice only — the run continues with the selector the operator gave.
 
 The host session remains the orchestrator for interactive sequential omit/inline. `sp:super-planner`
 owns explicit-executor and parallel paths; there the flag pins the per-task step executor, not the

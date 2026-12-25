@@ -590,6 +590,26 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
         expect(devRunall).toContain('--feature <id>');
         expect(executionBatch).toContain('spur task batch-plan order --tasks');
         expect(executionBatch).toContain('### 2.4a `--schedule auto` resolution');
+
+        // 1718: the auto-schedule resolution line, its --worktree reason and the inline advisory
+        // are stated by both contract files, and dev-run.md no longer cites deleted references.
+        const scheduleLine = 'schedule: auto → <sequential|parallel> (<reason>)';
+        const inlineAdvisory =
+            'agent: inline — the host session runs every model stage; use --agent auto for an unattended batch';
+        for (const [name, text] of [
+            ['execution-batch.md', executionBatch],
+            ['dev-run.md', devRunall],
+        ] as const) {
+            expect(text, `${name} should announce the auto schedule resolution`).toContain(scheduleLine);
+            expect(text, `${name} should name the --worktree schedule reason`).toContain('--worktree pins one tree');
+            expect(text, `${name} should name the inline schedule reason`).toContain(
+                '--agent inline is the host-session driver',
+            );
+            expect(text, `${name} should carry the inline advisory`).toContain(inlineAdvisory);
+        }
+        expect(devRunall).not.toContain('execution-worktree');
+        const glossary = readFileSync(join(SKILLS_DIR, 'spur-dev', 'references', 'flag-glossary.md'), 'utf8');
+        expect(glossary).toContain('execution-batch.md#24a---schedule-auto-resolution');
     });
 
     test('R30 — dev-idea, dev-wrap, dev-wrap --all command docs exist and delegate to correct workflows', () => {

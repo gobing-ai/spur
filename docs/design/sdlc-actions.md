@@ -92,13 +92,13 @@ names that only `spur self exec` runs.
 | `test-full` | full test suite with coverage | `check-full` | `bun run test:full` |
 | `test-heavy` | slow / isolated-process proofs | `check-feature` | `bun run test:heavy` |
 | `rules-pre` | Spur pre-check rule preset | light + full gate | `bun run test-pre-check` (preset `none` default: `spur rule run --preset recommended-pre-check --fail-on warning --no-logo`) |
-| `rules-post` | Spur post-check rule preset | light + full gate | `bun run test-post-check` (preset `none` default: `spur rule run --preset recommended-post-check --fail-on warning --no-logo`) |
+| `rules-post` | Spur post-check rule preset | full gate only (the light tier does not run it; changed-file coverage is advisory there) | `bun run test-post-check` (preset `none` default: `spur rule run --preset recommended-post-check --fail-on warning --no-logo`) |
 | `check` | task-local gate | task-pipeline `qualityGateCmd` | `bun run spur-check` |
 | `check-full` | verbose task-local gate | — | `bun run spur-check:full` |
 | `check-feature` | repo-wide gate, once per feature (ADR-119) | feature-verification | `bun run spur-check-feature` |
 | `lint-changed` | lint the changed files `{files}` | light tier | `bunx biome check {files}` |
 | `typecheck-changed` | typecheck one workspace `{workspace}` | light tier | `cd {workspace} && bun run typecheck` (only when the workspace `package.json` declares it) |
-| `test-changed` | run related tests `{paths}` in `{workspace}` | light tier | `cd {workspace} && bun test --coverage --coverage-reporter=text {paths}` (the table feeds the changed-file coverage floor) |
+| `test-changed` | run related tests `{paths}` in `{workspace}` | light tier (and the `test-heavy:<ws>` heavy check) | `cd {workspace} && bun test --coverage --coverage-reporter=text {paths}` (the table only feeds the light tier's advisory changed-file coverage report, task 1721 — a shortfall never fails the gate) |
 
 The `bun` preset bindings are exactly today's commands (legacy script names), so superskill and
 knowledge-kit keep working with no config change. `rules-pre`/`rules-post` stay on the
@@ -161,6 +161,14 @@ load naming `builder.scopeTestMap.<i>.when`; a `tests` path that no longer exist
 (R4). Markdown is not special-cased: `plugins/sp/**` keeps its built-in mapping, and migrating that
 block onto this key is a separate, behaviour-preserving change.
 
+Task 1721: an entry whose `tests` are `*.heavy.test.ts[x]` files maps the light tier's **heavy
+proofs** — a heavy proof selected by the task delta (mapping, the changed heavy file itself, or a
+heavy sibling suite) runs in its own `test-heavy:<ws>` check, never inside `test:<ws>`. At most 4
+heavy files run per visit (sorted, 120 s per check); over-cap files and the no-selection case are
+listed in the receipt's `skippedChecks`. The light tier's changed-file coverage is advisory only
+(`light coverage advisory: <path>:<line> funcs=<f> lines=<l>`, receipt `coverageAdvisories`); the
+90/90 per-file floor stays a full-gate check. Unmapped heavy proofs stay at the boundary gate.
+
 ### 3.3 Executor: `spur self exec`
 
 ```text
@@ -193,7 +201,7 @@ the implementing task's design review.
 
 | Consumer | Change |
 | --- | --- |
-| Quality gate light tier (`planLightChecks`) | resolve in-process (no `spur` subprocess) from `lint-changed`, `rules-pre`, `rules-post`, `typecheck-changed`, `test-changed`; an unbound scoped action is skipped with a `skipped:unbound` plan note, never replaced by a bun literal. Plan ids (`format-lint:changed`, `rules:pre`, `rules:post`, `typecheck:<ws>`, `test:<ws>`) are unchanged. Test-scope discovery (`<ws>/tests/` split) is unchanged and stays bun-layout-shaped; a non-bun layout gets `test-changed` only once scope discovery learns it (follow-up) |
+| Quality gate light tier (`planLightChecks`) | resolve in-process (no `spur` subprocess) from `lint-changed`, `rules-pre`, `rules-post`, `typecheck-changed`, `test-changed`; an unbound scoped action is skipped with a `skipped:unbound` plan note, never replaced by a bun literal. Plan ids (`format-lint:changed`, `rules:pre`, `rules:post`, `typecheck:<ws>`, `test:<ws>`) are unchanged; task 1721 adds the separate `test-heavy:<ws>` rows for selected heavy proofs (bounded: 4 files, 120 s; skips in `skippedChecks`). Changed-file coverage is reported as advisories only (receipt `coverageAdvisories`), read from the `test:<ws>` table with no extra run. Test-scope discovery (`<ws>/tests/` split) is unchanged and stays bun-layout-shaped; a non-bun layout gets `test-changed` only once scope discovery learns it (follow-up) |
 | Quality gate full tier / task-pipeline | `qualityGateCmd` default `${spurBin:-spur} self exec check`; `gateProbeCmd` default `${spurBin:-spur} self exec lint`; `formatCmd` default `${spurBin:-spur} self exec format`; `--vars` overrides still win. These vars run through `sh -c` (`quality-gate.ts:762`), and the CLI injects `spurBin` at run start, so the gate re-enters the same binary that drives the run, not whatever `spur` is first on `PATH` |
 | feature-verification (YAML + `feature-verification-run.ts`) | default `spur self exec check-feature`. `verificationCmd` is launched through the safe argv splitter with no shell (`feature-verification-run.ts:219`), so `$spurBin` cannot expand there; `spur` resolves on `PATH`. The splitter invariant is kept; the action body that `self exec` runs is project-owned config, the same trust boundary as a `package.json` script today |
 | wrapup-pipeline tripwire | run `$spurBin self exec test-repo-wide` only when `$spurBin self exec --list --json` shows it bound (spur-new declares it as a custom action) |

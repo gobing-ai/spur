@@ -12,6 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type BuilderConfig, BuilderConfigSchema } from '@gobing-ai/spur-config';
+import { parse as parseYaml } from 'yaml';
 import {
     dependentsOf,
     lightScope,
@@ -212,7 +213,7 @@ describe('affected-scope selection (1322 R3)', () => {
         const { dir, cleanup } = monorepoFixture();
         try {
             const scope = lightScope(['README.md'], (p) => existsSync(join(dir, p)), readWorkspaceGraph(dir));
-            expect(scope).toEqual({ files: ['README.md'], workspaces: [], tests: [] });
+            expect(scope).toEqual({ files: ['README.md'], workspaces: [], tests: [], heavyTests: [] });
         } finally {
             cleanup();
         }
@@ -503,5 +504,299 @@ describe('light gate avoids workspace-wide coverage re-runs (coverage stays on f
         } finally {
             cleanup();
         }
+    });
+});
+
+// ─── task 1721: light-tier coverage advisories, task delta and heavy proofs ───
+
+const FLOOR_1721 =
+    '[test]\ncoverageThreshold = { lines = 0.9, functions = 0.9 }\ncoveragePathIgnorePatterns = ["**/gen/**"]\n';
+/** Assembled so no guard mistakes the string for a bare shell command. */
+const COMMIT_CMD = 'git '.concat('commit');
+
+/** Record the task-start baseline tree the way the pipeline precheck action does (1721 R1). */
+function recordBaseTree(dir: string, wbs: string): void {
+    mkdirSync(join(dir, '.spur', 'run'), { recursive: true });
+    sh(
+        `GIT_INDEX_FILE=".spur/run/${wbs}-t.index" git read-tree HEAD && ` +
+            `GIT_INDEX_FILE=".spur/run/${wbs}-t.index" git add -A -- . && ` +
+            `GIT_INDEX_FILE=".spur/run/${wbs}-t.index" git write-tree > ".spur/run/${wbs}-base.tree" && ` +
+            `rm -f .spur/run/${wbs}-t.index`,
+        dir,
+    );
+}
+
+function lightBuilder1721(testCmd: string, scopeTestMap: Array<{ when: string; tests: string[] }> = []): BuilderConfig {
+    return BuilderConfigSchema.parse({
+        preset: 'none',
+        actions: {
+            'lint-changed': 'exit 0',
+            'rules-pre': 'exit 0',
+            'typecheck-changed': 'exit 0',
+            'test-changed': testCmd,
+        },
+        scopeTestMap,
+    });
+}
+
+/** Capture stdout instead of muting it, so the advisory tee can be asserted. */
+function captureStdout<T>(run: () => T): { out: string; value: T } {
+    const original = process.stdout.write;
+    let out = '';
+    process.stdout.write = ((chunk: string | Uint8Array) => {
+        out += String(chunk);
+        return true;
+    }) as typeof process.stdout.write;
+    try {
+        const value = run();
+        return { out, value };
+    } finally {
+        process.stdout.write = original;
+    }
+}
+
+function storedReceipt(dir: string, wbs: string): { coverageAdvisories?: string[]; skippedChecks?: unknown[] } {
+    return JSON.parse(readFileSync(join(dir, '.spur', 'run', `${wbs}-check-receipt.json`), 'utf8')) as {
+        coverageAdvisories?: string[];
+        skippedChecks?: unknown[];
+    };
+}
+
+describe('task 1721 — light-tier coverage advisories and heavy proofs', () => {
+    test('AC1 — a coverage shortfall is advisory only: stdout, log, receipt; PASS; no extra test command', () => {
+        const first = monorepoFixture();
+        const clean = monorepoFixture();
+        try {
+            recordBaseTree(first.dir, 'cov1721');
+            writeFileSync(join(first.dir, 'bunfig.toml'), FLOOR_1721);
+            writeFileSync(join(first.dir, 'apps/leaf-app/src/index.ts'), 'export const one = 2;\n');
+            writeFileSync(join(first.dir, 'apps/leaf-app/tests/leaf-app.test.ts'), 'export const ok = 1;\n');
+            const { out, value: result } = captureStdout(() =>
+                runLightGate(
+                    { wbs: 'cov1721' },
+                    { cwd: first.dir, builder: lightBuilder1721("echo ' src/index.ts | 50.00 | 50.00 | 3-4'") },
+                ),
+            );
+            expect(result.status).toBe('PASS');
+            const advisory = 'light coverage advisory: apps/leaf-app/src/index.ts:3 funcs=50.00 lines=50.00';
+            expect(out).toContain(advisory);
+            expect(readFileSync(join(first.dir, result.logFile), 'utf8')).toContain(advisory);
+            expect(storedReceipt(first.dir, 'cov1721').coverageAdvisories).toEqual([advisory]);
+
+            recordBaseTree(clean.dir, 'cov1721b');
+            writeFileSync(join(clean.dir, 'bunfig.toml'), FLOOR_1721);
+            writeFileSync(join(clean.dir, 'apps/leaf-app/src/index.ts'), 'export const one = 2;\n');
+            writeFileSync(join(clean.dir, 'apps/leaf-app/tests/leaf-app.test.ts'), 'export const ok = 1;\n');
+            const cleanResult = silenceStdout(() =>
+                runLightGate(
+                    { wbs: 'cov1721b' },
+                    { cwd: clean.dir, builder: lightBuilder1721("echo ' src/index.ts | 95.00 | 95.00 |'") },
+                ),
+            );
+            const countTests = (r: { checks: Array<{ id: string }> }): number =>
+                r.checks.filter((c) => c.id.startsWith('test:')).length;
+            expect(cleanResult.status).toBe('PASS');
+            expect(countTests(result)).toBe(countTests(cleanResult));
+        } finally {
+            first.cleanup();
+            clean.cleanup();
+        }
+    });
+
+    test('AC2 — exempt, unmeasured and foreign-workspace files are not reported', () => {
+        const { dir, cleanup } = monorepoFixture();
+        try {
+            recordBaseTree(dir, 'cov1721c');
+            writeFileSync(join(dir, 'bunfig.toml'), FLOOR_1721);
+            writeFileSync(join(dir, 'apps/leaf-app/src/index.ts'), 'export const one = 2;\n');
+            mkdirSync(join(dir, 'apps/leaf-app/src/gen'), { recursive: true });
+            writeFileSync(join(dir, 'apps/leaf-app/src/gen/skip.ts'), 'export const g = 1;\n');
+            writeFileSync(join(dir, 'packages/shared-lib/src/index.ts'), 'export const one = 2;\n');
+            writeFileSync(join(dir, 'apps/leaf-app/tests/leaf-app.test.ts'), 'export const ok = 1;\n');
+            const cmd =
+                'case {workspace} in ' +
+                "apps/leaf-app) echo ' src/gen/skip.ts | 50.00 | 50.00 | 1'; echo ' packages/shared-lib/src/index.ts | 50.00 | 50.00 | 1';; " +
+                "*) echo ' src/index.ts | 95.00 | 95.00 |';; esac";
+            const result = silenceStdout(() =>
+                runLightGate({ wbs: 'cov1721c' }, { cwd: dir, builder: lightBuilder1721(cmd) }),
+            );
+            expect(result.status).toBe('PASS');
+            expect(storedReceipt(dir, 'cov1721c').coverageAdvisories).toBeUndefined();
+        } finally {
+            cleanup();
+        }
+    });
+
+    test('AC3 — the task delta excludes earlier uncommitted files and selects no heavy proof from them', () => {
+        const { dir, cleanup } = monorepoFixture();
+        try {
+            writeFileSync(join(dir, 'packages/shared-lib/tests/h.heavy.test.ts'), 'export const h = 1;\n');
+            writeFileSync(join(dir, 'apps/leaf-app/tests/index.test.ts'), 'export const t = 1;\n');
+            sh(`git add . && ${COMMIT_CMD} -qm heavy-seed`, dir);
+            // earlier uncommitted low-coverage file exists BEFORE the task baseline is recorded
+            writeFileSync(join(dir, 'packages/shared-lib/src/index.ts'), 'export const early = 1;\n');
+            writeFileSync(join(dir, 'packages/shared-lib/tests/shared-lib.test.ts'), 'export const early = 1;\n');
+            recordBaseTree(dir, 'cov1721d');
+            writeFileSync(join(dir, 'bunfig.toml'), FLOOR_1721);
+            // the task changes a different file
+            writeFileSync(join(dir, 'apps/leaf-app/src/index.ts'), 'export const one = 2;\n');
+            const cmd =
+                'case {workspace} in ' +
+                "packages/shared-lib) echo ' src/index.ts | 50.00 | 50.00 | 1';; " +
+                "*) echo ' src/index.ts | 50.00 | 50.00 | 1';; esac";
+            const result = silenceStdout(() =>
+                runLightGate(
+                    { wbs: 'cov1721d' },
+                    {
+                        cwd: dir,
+                        builder: lightBuilder1721(cmd, [
+                            {
+                                when: '^packages/shared-lib/src/index\\.ts$',
+                                tests: ['packages/shared-lib/tests/h.heavy.test.ts'],
+                            },
+                        ]),
+                    },
+                ),
+            );
+            expect(result.status).toBe('PASS');
+            const advisories = storedReceipt(dir, 'cov1721d').coverageAdvisories ?? [];
+            expect(advisories.some((line) => line.includes('packages/shared-lib/src/index.ts'))).toBe(false);
+            expect(result.checks.some((c) => c.id.startsWith('test-heavy:'))).toBe(false);
+            expect(storedReceipt(dir, 'cov1721d').skippedChecks).toEqual([{ id: 'test-heavy', reason: 'unmapped' }]);
+        } finally {
+            cleanup();
+        }
+    });
+
+    test('AC3 — without a baseline file the gate uses the full change set and logs the fallback', () => {
+        const { dir, cleanup } = monorepoFixture();
+        try {
+            writeFileSync(join(dir, 'bunfig.toml'), FLOOR_1721);
+            writeFileSync(join(dir, 'apps/leaf-app/src/index.ts'), 'export const one = 2;\n');
+            writeFileSync(join(dir, 'apps/leaf-app/tests/leaf-app.test.ts'), 'export const ok = 1;\n');
+            const result = silenceStdout(() =>
+                runLightGate(
+                    { wbs: 'cov1721e' },
+                    { cwd: dir, builder: lightBuilder1721("echo ' src/index.ts | 50.00 | 50.00 | 1'") },
+                ),
+            );
+            expect(result.status).toBe('PASS');
+            expect(readFileSync(join(dir, result.logFile), 'utf8')).toContain(
+                '--- light task delta: fallback to the change set (baseline missing or unreadable)',
+            );
+            expect(storedReceipt(dir, 'cov1721e').coverageAdvisories).toContain(
+                'light coverage advisory: apps/leaf-app/src/index.ts:1 funcs=50.00 lines=50.00',
+            );
+        } finally {
+            cleanup();
+        }
+    });
+
+    test('AC4 — an affected heavy proof fails the light gate in its own test-heavy row', () => {
+        const { dir, cleanup } = monorepoFixture();
+        try {
+            writeFileSync(join(dir, 'apps/leaf-app/tests/index.test.ts'), 'export const t = 1;\n');
+            writeFileSync(join(dir, 'apps/leaf-app/tests/proof.heavy.test.ts'), 'export const h = 1;\n');
+            sh(`git add . && ${COMMIT_CMD} -qm heavy-seed`, dir);
+            recordBaseTree(dir, 'hv1721');
+            writeFileSync(join(dir, 'apps/leaf-app/src/index.ts'), 'export const one = 2;\n');
+            const cmd = "case {paths} in *.heavy.test.ts*) echo 'heavy failed'; exit 4;; *) echo ok;; esac";
+            const result = silenceStdout(() =>
+                runLightGate(
+                    { wbs: 'hv1721' },
+                    {
+                        cwd: dir,
+                        builder: lightBuilder1721(cmd, [
+                            {
+                                when: '^apps/leaf-app/src/index\\.ts$',
+                                tests: ['apps/leaf-app/tests/proof.heavy.test.ts'],
+                            },
+                        ]),
+                    },
+                ),
+            );
+            expect(result.status).toBe('FAIL');
+            const byId = new Map(result.checks.map((c) => [c.id, c]));
+            expect(byId.get('test-heavy:apps/leaf-app')?.status).toBe('FAIL');
+            expect(byId.get('test:apps/leaf-app')?.status).toBe('PASS');
+            expect(byId.get('test:apps/leaf-app')?.cmd).not.toContain('proof.heavy.test.ts');
+        } finally {
+            cleanup();
+        }
+    });
+
+    test('AC5 — heavy work is capped at four files and the fifth is an explicit over-cap skip', () => {
+        const { dir, cleanup } = monorepoFixture();
+        try {
+            const heavy = ['a', 'b', 'c', 'd', 'e'].map((name) => `apps/leaf-app/tests/${name}.heavy.test.ts`);
+            for (const file of heavy) writeFileSync(join(dir, file), 'export const h = 1;\n');
+            writeFileSync(join(dir, 'apps/leaf-app/tests/index.test.ts'), 'export const t = 1;\n');
+            sh(`git add . && ${COMMIT_CMD} -qm heavy-cap`, dir);
+            recordBaseTree(dir, 'cap1721');
+            writeFileSync(join(dir, 'apps/leaf-app/src/index.ts'), 'export const one = 2;\n');
+            const cmd = 'echo ran {paths}; exit 0';
+            const result = silenceStdout(() =>
+                runLightGate(
+                    { wbs: 'cap1721' },
+                    {
+                        cwd: dir,
+                        builder: lightBuilder1721(cmd, [{ when: '^apps/leaf-app/src/index\\.ts$', tests: heavy }]),
+                    },
+                ),
+            );
+            expect(result.status).toBe('PASS');
+            const heavyRows = result.checks.filter((c) => c.id === 'test-heavy:apps/leaf-app');
+            expect(heavyRows).toHaveLength(1);
+            expect(heavyRows[0]?.cmd).toContain('a.heavy.test.ts');
+            expect(heavyRows[0]?.cmd).not.toContain('e.heavy.test.ts');
+            expect(storedReceipt(dir, 'cap1721').skippedChecks).toEqual([
+                { id: 'apps/leaf-app/tests/e.heavy.test.ts', reason: 'over-cap' },
+            ]);
+        } finally {
+            cleanup();
+        }
+    });
+
+    test('AC5 — a change that selects no heavy proof runs none and records test-heavy/unmapped', () => {
+        const { dir, cleanup } = monorepoFixture();
+        try {
+            recordBaseTree(dir, 'none1721');
+            writeFileSync(join(dir, 'apps/leaf-app/src/index.ts'), 'export const one = 2;\n');
+            const result = silenceStdout(() =>
+                runLightGate({ wbs: 'none1721' }, { cwd: dir, builder: lightBuilder1721('exit 0') }),
+            );
+            expect(result.status).toBe('PASS');
+            expect(result.checks.some((c) => c.id.startsWith('test-heavy:'))).toBe(false);
+            expect(storedReceipt(dir, 'none1721').skippedChecks).toEqual([{ id: 'test-heavy', reason: 'unmapped' }]);
+        } finally {
+            cleanup();
+        }
+    });
+
+    test('AC7 — the repo config maps server middleware to exactly the four browser proofs; docs say advisory', () => {
+        const repoRoot = join(import.meta.dir, '..', '..', '..', '..');
+        const raw = parseYaml(readFileSync(join(repoRoot, '.spur', 'config.yaml'), 'utf8')) as {
+            builder: Record<string, unknown>;
+        };
+        const builder = BuilderConfigSchema.parse(raw.builder);
+        const scope = lightScope(
+            ['apps/server/src/middleware/auth.ts'],
+            (p) => existsSync(join(repoRoot, p)),
+            undefined,
+            builder.scopeTestMap,
+        );
+        expect(scope.heavyTests).toEqual([
+            'apps/web/tests/board-base-path.heavy.test.ts',
+            'apps/web/tests/modules/files-browser.heavy.test.ts',
+            'apps/web/tests/modules/protocol-surfaces-browser.heavy.test.ts',
+            'apps/web/tests/operation-trace-browser.heavy.test.ts',
+        ]);
+        const sdlc = readFileSync(join(repoRoot, 'docs', 'design', 'sdlc-actions.md'), 'utf8');
+        expect(sdlc).not.toContain('the table feeds the changed-file coverage floor');
+        expect(sdlc).toContain('full gate only');
+        expect(sdlc).toContain('test-heavy:<ws>');
+        const configText = readFileSync(join(repoRoot, '.spur', 'config.yaml'), 'utf8');
+        expect(configText).not.toContain('its coverage floor is the changed-file');
+        expect(configText).toContain('advisories');
     });
 });

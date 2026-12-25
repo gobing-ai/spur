@@ -733,6 +733,8 @@ swallowed as the name. `--worktree=<name>` is the unambiguous spelling. `/sp:dev
 the flag (single _step_; not worth the worktree cost — unlike `dev-run`, which isolates a whole
 task pipeline), `--worktree --schedule parallel` is rejected (parallel mode already isolates each task
 in its own worktree — [execution-batch.md § Parallel isolation](execution-batch.md#parallel-isolation---schedule-parallel)),
+`--worktree --schedule auto` resolves to `sequential`
+([execution-batch.md § 2.4a](execution-batch.md#24a---schedule-auto-resolution)),
 and `--worktree --mode implement` is rejected on `dev-run` (that mode _is_ the pipeline's
 implement stage and runs in the driver's tree). The full lifecycle — name resolution, dirty-tree
 precheck, creation or adoption, crash-safe marker, merge-or-retain, and `--continue` re-entry — is

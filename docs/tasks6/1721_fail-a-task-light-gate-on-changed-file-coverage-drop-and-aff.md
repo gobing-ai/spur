@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Fail a task light gate on changed-file coverage drop and affected heavy-proof breakage
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-25T02:05:42.545Z
-updated_at: "2026-12-25T04:09:30.978Z"
+updated_at: "2026-12-25T05:12:38.272Z"
 feature_id: H16
 
 ac_altitude: task-local
 ac_numbering: task-local
 priority: P2
 estimate_hours: 8
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1721. Fail a task light gate on changed-file coverage drop and affected heavy-proof breakage
@@ -34,21 +36,21 @@ The per-task gate (`spur task gate <wbs> light`) runs only checks scoped to the 
 ### Requirements
 
 **Task baseline**
-- [ ] R1. Precheck records the working tree at task start as a git tree hash in the run folder (`<wbs>-base.tree`), once per task, without touching the real index. The *task delta* is every path that differs between that tree and the tree the light gate captures, corpus excluded. If the baseline is missing or unreadable, the delta falls back to today's change set and the log says so.
+- [x] R1. Precheck records the working tree at task start as a git tree hash in the run folder (`<wbs>-base.tree`), once per task, without touching the real index. The *task delta* is every path that differs between that tree and the tree the light gate captures, corpus excluded. If the baseline is missing or unreadable, the delta falls back to today's change set and the log says so.
 
 **Coverage (advisory)**
-- [ ] R2. After each passing `test:<ws>` check, the light gate reads the coverage table already in that check's output and reports every file of the task delta, owned by that workspace, that is under the root per-file floor. It runs **no additional test**.
-- [ ] R3. Files matching `coveragePathIgnorePatterns` are exempt. A file with no row is not reported as a shortfall. No configured floor means no check.
-- [ ] R4. A shortfall never changes the gate status. Each one is printed to stdout and the light log as `light coverage advisory: <path>:<line> funcs=<f> lines=<l>` and stored in the receipt's optional `coverageAdvisories` list. When a passing row is reused at the same tree, its advisories are carried over from the prior receipt.
+- [x] R2. After each passing `test:<ws>` check, the light gate reads the coverage table already in that check's output and reports every file of the task delta, owned by that workspace, that is under the root per-file floor. It runs **no additional test**.
+- [x] R3. Files matching `coveragePathIgnorePatterns` are exempt. A file with no row is not reported as a shortfall. No configured floor means no check.
+- [x] R4. A shortfall never changes the gate status. Each one is printed to stdout and the light log as `light coverage advisory: <path>:<line> funcs=<f> lines=<l>` and stored in the receipt's optional `coverageAdvisories` list. When a passing row is reused at the same tree, its advisories are carried over from the prior receipt.
 
 **Affected heavy proofs (blocking)**
-- [ ] R5. Heavy proofs are mapped to sources by declared `builder.scopeTestMap` entries whose `tests` are `*.heavy.test.ts` files. No new config key. A heavy file selected by the task delta, by mapping or because it changed itself, runs in a separate `test-heavy:<ws>` check and never inside `test:<ws>`. A failure or timeout fails the light gate and names the check.
-- [ ] R6. Bounds: at most 4 heavy files per visit, in sorted order, and 120 s per heavy check. Files over the cap are not run and are listed as skipped.
-- [ ] R7. The receipt never implies heavy coverage it did not run. Its optional `skippedChecks` list holds `{ id, reason }` entries: `test-heavy` / `unmapped` when no heavy file was selected, and the file path / `over-cap` for each file dropped by the cap. `CheckStatus`, the `checks` rows and the receipt's schema version stay as they are.
+- [x] R5. Heavy proofs are mapped to sources by declared `builder.scopeTestMap` entries whose `tests` are `*.heavy.test.ts` files. No new config key. A heavy file selected by the task delta, by mapping or because it changed itself, runs in a separate `test-heavy:<ws>` check and never inside `test:<ws>`. A failure or timeout fails the light gate and names the check.
+- [x] R6. Bounds: at most 4 heavy files per visit, in sorted order, and 120 s per heavy check. Files over the cap are not run and are listed as skipped.
+- [x] R7. The receipt never implies heavy coverage it did not run. Its optional `skippedChecks` list holds `{ id, reason }` entries: `test-heavy` / `unmapped` when no heavy file was selected, and the file path / `over-cap` for each file dropped by the cap. `CheckStatus`, the `checks` rows and the receipt's schema version stay as they are.
 
 **Configuration and documents**
-- [ ] R8. This repository maps its server auth and gateway sources to the four browser proofs that broke. Proofs in the `serial` lane or sharing `timing-sensitive` or `operator-env` are not mapped.
-- [ ] R9. The design document and the config comment describe the actual behaviour, including what stays at the boundary: unmapped heavy proofs, and coverage as the only blocking floor.
+- [x] R8. This repository maps its server auth and gateway sources to the four browser proofs that broke. Proofs in the `serial` lane or sharing `timing-sensitive` or `operator-env` are not mapped.
+- [x] R9. The design document and the config comment describe the actual behaviour, including what stays at the boundary: unmapped heavy proofs, and coverage as the only blocking floor.
 
 ### Acceptance Criteria
 
@@ -170,15 +172,60 @@ The mapping is declared because these proofs load the server through built bundl
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+**Change map**
+
+| File | Where | Change |
+| --- | --- | --- |
+| `packages/app/src/services/quality-gate.ts` | `:321`, `:347` | Optional `coverageAdvisories?: string[]` and `skippedChecks?: {id, reason}[]` on `CheckReceipt`, `BuildReceiptInput` and `buildReceipt` passthrough; `check-receipt/v1` and `CheckStatus` unchanged. |
+| `packages/app/src/services/quality-gate.ts` | `:588-607`, `:776` | `LightScope.heavyTests`; `HEAVY_TEST_PATTERN`, `HEAVY_TEST_MAX_FILES = 4`, `HEAVY_TEST_TIMEOUT_MS = 120_000`; `lightScope` routes heavy candidates out of `tests` into `heavyTests` (declared mapping, changed heavy file, workspace/sibling mapping). |
+| `packages/app/src/services/quality-gate.ts` | `:970` | `planHeavyChecks`: `test-heavy:<ws>` rows through `test-changed`, ≤4 sorted files, over-cap `skippedChecks` entries and `{id:'test-heavy', reason:'unmapped'}` when nothing is selected. |
+| `packages/app/src/services/quality-gate.ts` | `:1008`, `:1028` | Restored `readCoverageConfig`; `changedCoverageAdvisories` reads the passing `test:<ws>` table against the task delta and emits `light coverage advisory:` lines (ignore globs exempt, no row no report, no floor no check). |
+| `packages/app/src/services/quality-gate.ts` | `:1055` | `taskDeltaFiles`: `git diff --name-only <base.tree> <captured tree>`, corpus-excluded, existing only; missing/invalid baseline or failed diff falls back to `changed` with a reason. |
+| `packages/app/src/services/quality-gate.ts` | `:1225-1264`, `:1353-1376` | `runLightGate`: task delta, heavy selection on the delta (mapping + heavy sibling suites), `test-heavy` timeout `min(gateTimeoutMs, 120 s)`, advisory tee to stdout+log+receipt, reuse carry-over of a reused `test:<ws>` row's advisories, receipt fields only when non-empty. |
+| `config/workflows/task-pipeline.yaml` | `:249` | Precheck: `$wbs-base.sha` statement terminated, separate shell action writes `<wbs>-base.tree` once via `GIT_INDEX_FILE=<temp index>` (`git read-tree HEAD && git add -A -- . && git write-tree`), temp index removed; real index untouched. |
+| `.spur/config.yaml` | `:191` | `builder.scopeTestMap` maps the server auth/gateway sources to the four `concurrent` browser proofs; the `rules-post` comment (~`:205`) no longer describes a blocking light coverage floor. |
+| `docs/design/sdlc-actions.md` | `:95`, `:101`, `:166`, `:204` | `rules-post` full gate only; `test-changed` table is advisory in the light tier; `scopeTestMap` paragraph covers heavy proofs, cap/skips and advisory coverage; light-tier consumer row names `test-heavy:<ws>`. |
+| `packages/app/tests/services/quality-gate-affected-scope.test.ts` | `:528+` | AC1–AC5, AC7: advisory output/status/no extra run, exemptions, delta attribution + fallback log, heavy fail row vs `test:<ws>` exclusion, cap 4 + over-cap skip, unmapped skip, repo mapping resolves exactly the four proofs. |
+| `packages/app/tests/services/quality-gate-receipt.test.ts` | `:1136+` | AC6: optional fields leave `readReceiptStatus`/`receiptFailsAtDigest` results equal; `buildReceipt` passes them; a reused row's advisories carry over. |
+| `packages/app/tests/services/quality-gate-timeout.test.ts` | end | Heavy check bounded by `min(gate budget, 120 s)` (`timeout after 200ms`); `HEAVY_TEST_TIMEOUT_MS = 120_000`. |
+| `packages/app/tests/workflow/task-pipeline-proof-chain.test.ts` | `:1156+` | Baseline action shape (temp index only, one `git add`) and execution: one valid tree hash, written once, real index untouched, uncommitted tree state captured. |
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
+| R2 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
+| R3 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
+| R4 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
+| R5 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
+| R6 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
+| R7 | MET | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
+| R8 | MET | .spur/config.yaml:191 |
+| R9 | MET | docs/design/sdlc-actions.md:166 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
+| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
+| AC3 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
+| AC4 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
+| AC5 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
+| AC6 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
+| AC7 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/services/quality-gate-fixall-baseline.test.ts tests/services/quality-gate-lock.test.ts tests/services/quality-gate-main.test.ts tests/services/quality-gate-receipt.test.ts tests/services/quality-gate-sdlc-actions.test.ts tests/services/quality-gate-timeout.test.ts tests/services/quality-gate-tree-receipt.test.ts tests/services/quality-gate.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| — | — | No P1–P4 findings. Requirements R1–R9 and AC1–AC7 all MET (verdict PASS, `.spur/run/1721-verdict.json`). The light gate now reports changed-file coverage as advisories only, runs affected heavy proofs in their own bounded `test-heavy:<ws>` rows, and attributes both to the precheck baseline tree. | — |
+
+**Verification:** `packages/app` affected-scope/receipt/timeout/proof-chain/composition-baseline suites 119 pass / 0 fail; `bun run lint` (biome + typecheck) exit 0; `bun run bundle:config` regenerated the bundle from the edited YAML.
 
 ### References
 
@@ -187,4 +234,7 @@ The mapping is declared because these proofs load the server through built bundl
 ### History
 
 - 2026-12-25T02:09:37.772Z backlog → todo (system)
+- 2026-12-25T05:11:24.906Z todo → wip (system)
+- 2026-12-25T05:12:37.336Z wip → testing (system)
+- 2026-12-25T05:12:38.268Z testing → done (system)
 
