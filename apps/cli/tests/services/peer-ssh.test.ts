@@ -1,16 +1,44 @@
 import { describe, expect, test } from 'bun:test';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { buildRemoteInviteCommand, classifySshInvite, fetchInviteOverSsh } from '../../src/services/peer-ssh';
+
+const REMOTE_SPUR = 'env PATH="$PATH:$HOME/.bun/bin" spur';
 
 /** G93 1708 R1/R2: fixed SSH invite argv and bounded failure classification. */
 
 describe('peer SSH invite helper (1708 R1/R2)', () => {
     test('builds the fixed remote invite command and rejects option-bearing scopes', () => {
-        expect(buildRemoteInviteCommand()).toBe('spur projects pair --invite --json');
+        expect(buildRemoteInviteCommand()).toBe(`${REMOTE_SPUR} projects pair --invite --json`);
         expect(buildRemoteInviteCommand(['a2a:send', 'mcp:read'])).toBe(
-            'spur projects pair --invite --json --scope a2a:send --scope mcp:read',
+            `${REMOTE_SPUR} projects pair --invite --json --scope a2a:send --scope mcp:read`,
         );
         expect(() => buildRemoteInviteCommand(['mcp:read --json'])).toThrow(/invalid peer scope/);
         expect(() => buildRemoteInviteCommand(['-oProxyCommand=x'])).toThrow(/invalid peer scope/);
+    });
+
+    test('finds a Bun-installed spur that the non-interactive SSH PATH omits', () => {
+        const home = mkdtempSync(join(tmpdir(), 'spur-peer-home-'));
+        try {
+            const bin = join(home, '.bun', 'bin');
+            mkdirSync(bin, { recursive: true });
+            writeFileSync(join(bin, 'spur'), '#!/bin/sh\necho "$@"\n', { mode: 0o755 });
+            const env = { HOME: home, PATH: '/usr/bin:/bin' };
+            const found = Bun.spawnSync(['/bin/sh', '-c', buildRemoteInviteCommand()], { env });
+            expect(found.stdout.toString().trim()).toBe('projects pair --invite --json');
+
+            rmSync(join(bin, 'spur'));
+            const absent = Bun.spawnSync(['/bin/sh', '-c', buildRemoteInviteCommand()], { env });
+            const result = classifySshInvite('peer.example', {
+                exitCode: absent.exitCode,
+                stdout: absent.stdout.toString(),
+                stderr: absent.stderr.toString(),
+            });
+            expect(result).toMatchObject({ ok: false, kind: 'missing-spur' });
+        } finally {
+            rmSync(home, { recursive: true, force: true });
+        }
     });
 
     test('classifies success and each distinct failure kind', () => {
@@ -115,7 +143,7 @@ describe('peer SSH invite helper (1708 R1/R2)', () => {
         });
         expect(result).toEqual({ ok: true, code: 'FP-SECRET' });
         expect(calls).toEqual([
-            { command: 'ssh', args: ['127.0.0.1', 'spur projects pair --invite --json --scope mcp:read'] },
+            { command: 'ssh', args: ['127.0.0.1', `${REMOTE_SPUR} projects pair --invite --json --scope mcp:read`] },
         ]);
 
         const spawnFailure = await fetchInviteOverSsh({

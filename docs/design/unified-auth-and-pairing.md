@@ -87,7 +87,8 @@ MCP tools for scoped callers are B94. Ideation record:
 ### 3.2 Pairing
 
 The gateway on each machine owns pairing. The CLI is a thin client of its local gateway, except that SSH
-runs in the CLI process.
+runs in the CLI process. The remote command appends `$HOME/.bun/bin` to the peer's `PATH`, because a
+non-interactive SSH shell often skips the profile that adds it.
 
 ```text
 A: spur projects pair --host B

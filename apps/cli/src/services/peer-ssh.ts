@@ -30,9 +30,12 @@ const SSH_TIMEOUT_MS = 120_000;
 const SSH_MAX_OUTPUT = 64 * 1024;
 const SCOPE_TOKEN = /^[a-z0-9:._-]+$/i;
 
-/** Build the fixed remote command; validated scope names are the only variable tokens. */
+/**
+ * Build the fixed remote command; validated scope names are the only variable tokens. A non-interactive
+ * SSH shell often skips the profile that adds Bun's global bin, so that directory is the PATH fallback.
+ */
 export function buildRemoteInviteCommand(scopes?: readonly string[]): string {
-    const parts = ['spur', 'projects', 'pair', '--invite', '--json'];
+    const parts = ['env', 'PATH="$PATH:$HOME/.bun/bin"', 'spur', 'projects', 'pair', '--invite', '--json'];
     for (const scope of scopes ?? []) {
         if (!SCOPE_TOKEN.test(scope)) {
             throw new Error(`invalid peer scope "${scope}" — expected a lowercase scope name`);

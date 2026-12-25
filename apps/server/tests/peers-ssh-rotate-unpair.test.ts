@@ -209,7 +209,7 @@ describe('projects pair — SSH invite flow and recovery messages (1708 R1/R2/R3
             expect(firstOut.peer.port).toBe(b.peerPort);
             expect(firstOut.peer.status).toBe('active');
             const log = readFileSync(logFile, 'utf8').trim().split('\n');
-            expect(log[0]).toBe('127.0.0.1 spur projects pair --invite --json');
+            expect(log[0]).toBe('127.0.0.1 env PATH="$PATH:$HOME/.bun/bin" spur projects pair --invite --json');
             expect(first.stdout).not.toContain('--invite');
             // One record on each side after the SSH-driven pair.
             const aPeersFirst = readJson(a.peersFile()).peers as Array<Record<string, unknown>>;

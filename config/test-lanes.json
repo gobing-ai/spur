@@ -199,6 +199,10 @@
                 "reason": "direct"
             },
             {
+                "path": "apps/cli/tests/services/peer-ssh.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "apps/cli/tests/test-shim-launcher.test.ts",
                 "reason": "direct"
             },
