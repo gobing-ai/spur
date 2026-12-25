@@ -129,15 +129,15 @@ in the worktree copy; the invoking tree keeps the pre-run statuses until the FF-
   pair to this transcript before re-entering implement, where the agent reads it and resumes.
 - `--wrap-pr` (run wrap hop, push branch, and create PR) — runs the wrap hop on `$BRANCH`, commits close-out
   writes, pushes the branch to `origin`, and opens a Pull Request targeting `$BASE_REF`
-  (`WT-PR`, [flag glossary — `--worktree`](../skills/spur-dev/references/flag-glossary.md#flag-worktree)). Mutually exclusive with `--wrap`: passing both exits 2. Full mode only;
+  (`WT-PR`, the flag glossary's `--worktree` section). Mutually exclusive with `--wrap`: passing both exits 2. Full mode only;
   requires `--worktree` or execution on a dedicated non-base branch (refuses execution directly on `main`).
 
 `--worktree` `[<name>]` (run the task's pipeline in an isolated git worktree — FF-merge onto the
 base ref on full success, retain intact on any failure/halt/non-FF; bare form creates a fresh tree,
 `<name>` form adopts an existing worktree by name/path/branch). The lifecycle — dirty-tree precheck,
 creation or adoption, crash-safe `.spur/run/` marker, merge-or-retain, `--continue` re-entry — is
-the [flag glossary — `--worktree`](../skills/spur-dev/references/flag-glossary.md#flag-worktree)
-section applied to a batch of one: marker `command` is `dev-run`
+the flag glossary's `--worktree` section (the flag glossary link above points there)
+applied to a batch of one: marker `command` is `dev-run`
 and `selector` is the `<wbs>`, the derived branch is `sp/run-<wbs>-<short-id>`, and the success
 condition is the task reaching terminal `done` with no failed stage. A failing gate, a non-PASS
 verify verdict, or a HITL pause that ends the run all take the retention path.

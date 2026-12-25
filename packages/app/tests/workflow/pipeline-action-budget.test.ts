@@ -69,7 +69,10 @@ const IDEA_ACTION_BUDGET = 49;
 // the commit; raising the ratchet here IS the change record.
 // 59 at delivery hardening: one deterministic, refreshed implementation-context capture
 // before dispatch replaces repeated full task reads by model-bearing executors.
-const TASK_ACTION_BUDGET = 59;
+// 60 at task 1721: the precheck hook records the task-start working-tree baseline
+// (`<wbs>-base.tree`) as its own shell action so the existing base.sha shell stays under the
+// ADR-115 command cap. Named in the commit; raising the ratchet here IS the change record.
+const TASK_ACTION_BUDGET = 60;
 
 const WORKFLOWS_DIR = join(import.meta.dir, '../../../../config', 'workflows');
 
