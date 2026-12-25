@@ -187,7 +187,10 @@ metrics-record. The default probes `package.json` for a `test-repo-wide` script 
 passes no extra vars. Batch callers override it like any wrap var (`docTripwireCmd` in `--vars`);
 an empty string disables the check while still recording PASS. A FAIL routes the wrap to `failed`
 with already-written learnings/docs preserved — fix the flagged working-diff violation and re-run
-the wrap.
+the wrap. A FAIL caused by pre-existing base-red repo-wide tests that the wrap diff did not touch
+is not a working-diff violation: fix the red on the base (or record the wrap as blocked) before
+re-running the wrap; the driver never uses the `docTripwireCmd` override to force a PASS over a
+red base.
 
 Filtering lives here, in the batch driver — no change to wrapup-pipeline.yaml or `spur task wrapup`;
 the wrap's refusal of non-done tasks remains the hard invariant.
