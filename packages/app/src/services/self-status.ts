@@ -276,8 +276,8 @@ async function probeProjectServer(
  */
 async function probeGateway(ctx: SelfStatusContext, signal: AbortSignal): Promise<SelfStatusSection> {
     const source = 'services/project-gateway.ts';
-    // Gateway port precedence matches the gateway probe: configured gateway port, else the
-    // `SPUR_GATEWAY_PORT` env mirror, else the documented default.
+    // Same precedence as the gateway itself: an explicit `SPUR_GATEWAY_PORT`, else the configured
+    // gateway port, else the documented default.
     const envPort = Number(ctx.env.SPUR_GATEWAY_PORT ?? '');
     const configuredPort = (ctx.config as { server?: { gateway?: { port?: number } } } | null)?.server?.gateway?.port;
     const port = Number.isFinite(envPort) && envPort > 0 ? envPort : (configuredPort ?? 3000);
