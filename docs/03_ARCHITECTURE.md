@@ -1583,7 +1583,7 @@ unified `server.auth.tokenEnv` fails the config load; G94 retired the surface-bo
 speaking stateless MCP 2.0+ Streamable HTTP: a
 `2026-07-28` protocol-version floor rejects legacy versions and sessions instead of negotiating
 them, and every request is self-contained (`application/json` or one request-scoped SSE frame).
-The `sp_*` built-in catalog (41 tools over eight domains: task, feature, workflow, rule, decision,
+The `sp_*` built-in catalog (over eight domains: task, feature, workflow, rule, decision,
 coordination, builder, self) and three `spur://` resources delegate directly to `@gobing-ai/spur-app`
 services, so a call is one service invocation and never a CLI spawn. `index.ts` is protocol
 composition only: `TOOL_DESCRIPTORS` and the handler map each merge one module per domain
