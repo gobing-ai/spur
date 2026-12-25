@@ -18,6 +18,27 @@ import {
     type ResolvedFleetMember,
 } from './useProjectContext';
 
+/**
+ * Runtime-gate the fleet payload before the join trusts it (ADR-021: network
+ * input is untrusted). A payload failing the gate skips the tick.
+ */
+export function isFleetSnapshot(v: unknown): v is ProjectFleetSnapshot {
+    if (v === null || typeof v !== 'object') return false;
+    const f = v as Record<string, unknown>;
+    const cap = f.capacity as Record<string, unknown> | null | undefined;
+    return (
+        Array.isArray(f.members) &&
+        f.members.every(
+            (m) => m !== null && typeof m === 'object' && typeof (m as Record<string, unknown>).instanceId === 'string',
+        ) &&
+        cap !== null &&
+        typeof cap === 'object' &&
+        Array.isArray(cap.missing) &&
+        f.orchestrator !== null &&
+        typeof f.orchestrator === 'object'
+    );
+}
+
 /** The operator address (G11 R4: `operator` everywhere; `board-operator` is retired). */
 const OPERATOR_ID = 'operator';
 

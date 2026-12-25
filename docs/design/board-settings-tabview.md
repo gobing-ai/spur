@@ -65,7 +65,7 @@ no new dependencies; secrets never leave the server.
 | `config` | Config | `ConfigView` (v0.4.70 YAML viewer) | `api.settings.configs` |
 | `status` | Status | `StatusView` | `api.settings.status` |
 | `decisions` | Decisions | `DecisionsView` (new) | `api.settings.decisions` |
-| `agents` | Agents | `AgentsView` (roles, fleet, A2A members, MCP readiness, stages, executors) | existing fleet/process reads, `api.integrations.status`, `api.a2a.requests`, `api.a2a.threads.list`, `api.integrations.agentReadiness` |
+| `agents` | Agents | `AgentsView` (roles, MCP readiness, stages, executors; links to Projects › Fleet for the roster and A2A members) | existing fleet read, `api.integrations.agentReadiness` |
 | `workflows` | Workflows | `WorkflowsView` (unchanged) | `api.settings.workflows` |
 
 `DEFAULT_SETTINGS_TAB` stays `general`. While the Status probe reports cards in state
@@ -232,7 +232,7 @@ errors and that the seeded secrets appear in neither DOM nor any captured respon
   endpoint itself returns 200 unless the request is malformed.
 - CLI `--json` changes are additive keys only; text output is unchanged.
 - URL compatibility: `/board/settings/general` changes meaning (§3.1); `/board/settings/agents` and
-  `/workflows` are unchanged; `RETIRED_ROUTES` `teams → /board/settings/agents` is unchanged.
+  `/workflows` are unchanged; `RETIRED_ROUTES` `teams` follows the roster to `/board/projects/fleet`.
 - OpenAPI is derived from the contract; no separate contract-drift gate exists — server tests
   assert the settings paths in `/openapi.json` (`apps/server/tests/modules/settings/handlers.test.ts`,
   `decisions.test.ts`).

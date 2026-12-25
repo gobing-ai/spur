@@ -268,7 +268,7 @@ function deliveryRow(message: {
     };
 }
 
-export function A2aMembersSection({ hidden }: { hidden: boolean }) {
+export function A2aMembersSection() {
     const [data, setData] = useState<{
         status: IntegrationsStatus;
         receipts: Awaited<ReturnType<typeof loadMemberReceipts>>;
@@ -292,7 +292,7 @@ export function A2aMembersSection({ hidden }: { hidden: boolean }) {
         };
     }, []);
     return (
-        <section hidden={hidden} className="space-y-3" data-a2a-members-section>
+        <section className="space-y-3" data-a2a-members-section>
             <h2 className="text-sm font-semibold">A2A Members</h2>
             {failed ? (
                 <p role="alert">A2A members unavailable</p>

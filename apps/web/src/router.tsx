@@ -18,7 +18,7 @@ type RetiredTarget = string | ((search: string) => string);
 
 export const RETIRED_ROUTES: ReadonlyArray<{ from: string; to: RetiredTarget }> = [
     { from: 'workspace', to: '/board/projects' },
-    { from: 'teams', to: '/board/settings/agents' },
+    { from: 'teams', to: '/board/projects/fleet' },
     {
         from: 'integrations',
         to: (search) => {

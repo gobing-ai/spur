@@ -483,24 +483,12 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 label: 'agents panel rendered',
             });
             await wait('[data-roles-section]');
-            await wait('[data-fleet-section]');
-            await wait('[data-a2a-members-section]');
+            await wait('[data-fleet-link] a[href$="/board/projects/fleet"]');
             await wait('[data-mcp-readiness-section]');
-            await click('[data-section-filter="a2a"]');
+            await click('[data-section-filter="roles"]');
             expect(await evaluate<boolean>(`document.querySelector('[data-mcp-readiness-section]').hidden`)).toBe(true);
-            await click('[data-section-filter="mcp"]');
-            expect(await evaluate<boolean>(`document.querySelector('[data-a2a-members-section]').hidden`)).toBe(true);
             await click('[data-section-filter="all"]');
-            expect(
-                await evaluate<boolean>(
-                    `Boolean(document.querySelector('[data-roles-section]').compareDocumentPosition(document.querySelector('[data-fleet-section]')) & Node.DOCUMENT_POSITION_FOLLOWING)`,
-                ),
-            ).toBe(true);
-            await wait('[data-roster-grid]');
-            const rosterEntries = await evaluate<number>(`document.querySelectorAll('[data-roster-entry]').length`);
-            expect(rosterEntries).toBeGreaterThan(0);
-            const fleetText = await evaluate<string>(`document.querySelector('[data-fleet-section]').textContent`);
-            expect(fleetText).toContain('Fleet Enabled');
+            expect(await evaluate<boolean>(`document.querySelector('[data-fleet-section]') === null`)).toBe(true);
             tabsVisited.push('agents');
             await screenshot('settings-agents.png');
 
@@ -560,6 +548,25 @@ test.skipIf(availableBrowserBinary() === undefined)(
             ];
             expect(leaks).toEqual([]);
 
+            // ── Agents → Projects › Fleet: the link lands on the roster that moved there ──
+            const refreshCounts = await evaluate<Record<string, number>>(`({...window.__refreshCounts})`);
+            await click('#settings-tab-agents');
+            await wait('[data-fleet-link] a');
+            await click('[data-fleet-link] a');
+            await wait('[data-fleet-section] [data-roster-grid]');
+            await wait('[data-a2a-members-section]');
+            const rosterEntries = await evaluate<number>(
+                `document.querySelectorAll('[data-fleet-section] [data-roster-entry]').length`,
+            );
+            expect(rosterEntries).toBeGreaterThan(0);
+            expect(await evaluate<string>(`document.querySelector('[data-fleet-section]').textContent`)).toContain(
+                'Fleet Enabled',
+            );
+            await screenshot('projects-fleet.png');
+            await click('[data-fleet-section] [data-roster-entry] button');
+            await wait('[data-member-detail] [data-member-start]');
+            await screenshot('projects-fleet-member.png');
+
             const consoleErrors = browser.logEntries().filter((entry) => entry.level === 'error');
             expect(consoleErrors).toEqual([]);
             expect(browser.failedRequests()).toEqual([]);
@@ -598,7 +605,7 @@ test.skipIf(availableBrowserBinary() === undefined)(
                         browser: b.version,
                         command: 'bun test --config=bunfig.heavy.toml ./apps/web/tests/settings-tabs.heavy.test.ts',
                         tabsVisited,
-                        refreshCounts: await evaluate<Record<string, number>>(`({...window.__refreshCounts})`),
+                        refreshCounts,
                         yamlSubtabs: ['global', 'project'],
                         gatewayServed: true,
                         fleetEntries: rosterEntries,

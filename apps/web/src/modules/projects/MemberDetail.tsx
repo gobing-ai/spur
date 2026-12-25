@@ -19,7 +19,7 @@ type InboxMessageRow = Awaited<ReturnType<typeof api.a2a.threads.list>>['message
  * lifecycle verbs those transports already expose (start / stop / stdin via
  * the terminal input; R6 forbids inventing more). A pane, not a route, and
  * never a focus trap: Escape and the explicit close both route through
- * `onClose`, which restores focus to the opener card (AgentsView owns the
+ * `onClose`, which restores focus to the opener card (ProcessesView owns the
  * opener element).
  */
 export default function MemberDetail({
@@ -395,14 +395,21 @@ export default function MemberDetail({
                         </div>
                     </div>
                     <div className="flex-1 min-h-0">
-                        {/* Keyed by the stream identity: selecting another agent remounts the
+                        {/* A member that never ran has no stream to attach to (the server answers 404).
+                            Keyed by the stream identity: selecting another agent remounts the
                             terminal (frames, input, status, seq cursor) and its cleanup closes
                             the old stream + reconnect timer. sessionId only labels the stream. */}
-                        <MemberTerminal
-                            key={entry.instanceId}
-                            agentId={entry.instanceId}
-                            sessionId={activeSession?.id}
-                        />
+                        {entry.observed.startedAt === null ? (
+                            <div className="p-3 text-xs text-spur-text-muted" data-member-terminal-idle>
+                                No process yet — output appears here once the member starts.
+                            </div>
+                        ) : (
+                            <MemberTerminal
+                                key={entry.instanceId}
+                                agentId={entry.instanceId}
+                                sessionId={activeSession?.id}
+                            />
+                        )}
                     </div>
                 </div>
             )}

@@ -151,8 +151,9 @@ test.skipIf(availableBrowserBinary() === undefined)(
                             await exists('[data-testid=integrations-a2a-tasks]');
                             expect(await content('[data-testid=integrations-a2a-tasks]')).toContain('a2a');
                             await open('/board/settings/agents');
-                            await exists('[data-testid=integrations-a2a-members]');
                             await exists('[data-testid=integrations-mcp-readiness] li');
+                            await open('/board/projects/fleet');
+                            await exists('[data-testid=integrations-a2a-members]');
                             const members = await content('[data-testid=integrations-a2a-members]');
                             expect(members).toContain('inbound');
                             expect(members).toContain('outbound');
@@ -165,7 +166,12 @@ test.skipIf(availableBrowserBinary() === undefined)(
                             // The fault proxy answers HTTP 500 for integrations reads; all other reads reach the real serve.
                             for (const [path, diagnostic, own] of [
                                 ['/board/settings/general', 'Protocol status unavailable', '[data-runtime-grid]'],
-                                ['/board/settings/agents', 'MCP readiness unavailable', '[data-roster-entry]'],
+                                ['/board/settings/agents', 'MCP readiness unavailable', '[data-roles-grid]'],
+                                [
+                                    '/board/projects/fleet',
+                                    'A2A members unavailable',
+                                    '[data-fleet-section] [data-roster-entry]',
+                                ],
                                 [
                                     '/board/observability?tab=mcp',
                                     'Failed to load MCP catalog',
@@ -180,9 +186,6 @@ test.skipIf(availableBrowserBinary() === undefined)(
                                 await open(path, path, failingBoard.url.origin);
                                 await wait(`document.body?.innerText.includes(${JSON.stringify(diagnostic)})`);
                                 await exists(own);
-                                if (path === '/board/settings/agents') {
-                                    await wait('document.body?.innerText.includes("A2A members unavailable")');
-                                }
                             }
                             await browser.navigate(gateway.url.href, page);
                             await exists('#mcp-setup-trigger');

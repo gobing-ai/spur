@@ -354,6 +354,12 @@ Issue labels are frozen and shared with the global input receipts (0844):
   when the binding carries a matching `instanceId` (never guessed on
   `missing`/`unresolvable`); undeclared live processes are appended
   (`undeclared`); the operator address `operator` is never rendered.
+- Placement: `FleetRoster` is the first section of Projects › Fleet (`ProcessesView`), above the
+  process watch list; `A2aMembersSection` follows it. The fleet is project config, so Settings ›
+  Agents only links here. Each card opens the member detail, including for a member that is not
+  running. The roster and A2A sections render whatever state the watch list is in. When the
+  process feed has never answered, the declared ids are listed without a running state; when no
+  member is declared, the section says a fleet is optional and shows a starter `agent.fleet` block.
 - Member detail: a pane (not a route, no focus trap) mounting the existing
   process/terminal (`MemberTerminal`), messages (the read-only typed
   `inbox.list` read), activity (`GET /api/events/history`), and the
@@ -365,7 +371,7 @@ Issue labels are frozen and shared with the global input receipts (0844):
   resolved executor profile names no model reports `Executor default`; an undeclared live process
   reports `Unavailable`. Values are matched by instance id, so selecting another member cannot retain
   the previous member's details.
-- Test attributes: `data-roster-entry`, `data-roster-declared`,
+- Test attributes: `data-fleet-section`, `data-roster-entry`, `data-roster-declared`,
   `data-roster-observed`, `data-roster-issue`, `data-member-detail`,
   `data-g6="open-member"` (the prototype selector, reused by 0845).
 

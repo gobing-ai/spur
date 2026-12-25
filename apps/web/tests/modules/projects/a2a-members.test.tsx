@@ -2,7 +2,7 @@ import { afterAll, afterEach, expect, test } from 'bun:test';
 import type { IntegrationsStatus } from '@gobing-ai/spur-contracts';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { resetBasePathForTesting } from '../../../src/components/base-path';
-import { A2aMembers } from '../../../src/modules/settings/A2aMembers';
+import { A2aMembers } from '../../../src/modules/projects/A2aMembers';
 import { registerHappyDom, teardownHappyDom } from '../../happy-dom';
 
 registerHappyDom();

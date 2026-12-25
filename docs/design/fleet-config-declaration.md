@@ -185,7 +185,7 @@ See [remote landing](fleet-orchestration-lanes.md#remote-gtd-landing) for the co
 | `FleetService.resolve()` | absent section → `missing: ['no-declaration']`; `enabled: false` → members still resolved, `missing` gains `'fleet-disabled'` |
 | `spur projects list --fleet` | prints `fleet: disabled (agent.fleet.enabled: false)` / `fleet: no declaration (agent.fleet)`; help text names `agent.fleet` |
 | `GET /api/project/fleet` | adds `enabled: boolean`; `strategy` still read through `StrategyRuntime` (reconciled at start) |
-| Board hints (`ProjectsShell`, `AgentsView`, `useProjectContext`) | `.spur/fleet.json` → `agent.fleet in .spur/config.yaml` |
+| Board hints (`ProjectsShell`, `FleetRoster`, `useProjectContext`) | `.spur/fleet.json` → `agent.fleet in .spur/config.yaml` |
 
 **Workflow dispatch surface (0942, ADR-126, opt-in).** A workflow run may route its `agent.run`
 stages through this fleet instead of a subprocess by selecting the fleet executor
@@ -293,7 +293,7 @@ terminal scraping): `FleetService.resolve()` joins the newest session row per me
 `GET /api/project/fleet` member entries carry `session: { mode, id? }`; the `GET /api/processes`
 supervised entries carry the same field; `spur agent status` renders
 mode + a shortened id (8 chars) and carry the full object under `--json`; the Board roster
-(`AgentsView` / `MemberDetail`) shows the mode as read-only text. Members that never ran carry no
+(`FleetRoster` / `MemberDetail`) shows the mode as read-only text. Members that never ran carry no
 session field.
 
 **No-redelivery invariant:** delivery state lives in the DB, session continuity is agent memory

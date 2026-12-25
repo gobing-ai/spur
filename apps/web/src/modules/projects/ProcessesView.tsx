@@ -3,6 +3,8 @@ import { Badge, Loading, Tooltip } from '@/ui';
 import { scopedKey } from '../../components/base-path';
 import ResizeHandle from '../../components/ResizeHandle';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
+import { A2aMembersSection } from './A2aMembers';
+import FleetRoster from './FleetRoster';
 import MemberDetail from './MemberDetail';
 
 /** localStorage key for the user's last-set detail-panel width (px), shared with TaskDetail. */
@@ -15,8 +17,8 @@ import {
     type RegistryExecution,
     STATUS_POLL_MS,
 } from './MemberTerminal';
-import { type MemberObservedState, type RosterEntry, sessionLabel } from './roster';
-import type { MemberSession } from './useProjectContext';
+import { buildRoster, isFleetSnapshot, type MemberObservedState, type RosterEntry, sessionLabel } from './roster';
+import type { MemberSession, ProjectFleetSnapshot } from './useProjectContext';
 import { isRemoteMember, remoteMemberTarget, transportBadge, useProjectContext } from './useProjectContext';
 
 /** Unified table row for the Processes / Fleet watch list. */
@@ -34,6 +36,7 @@ export interface WatchRow {
     session?: MemberSession | null;
 }
 
+const fleetUrl = () => `${resolveApiUrl()}/project/fleet`;
 const processesUrl = () => `${resolveApiUrl()}/processes`;
 
 /**
@@ -164,7 +167,9 @@ function ProcessFilterControls({
 }
 
 /**
- * Processes tab (Projects, 0852) — the Teams process watch list
+ * Fleet tab (Projects): the declared fleet roster, the process watch list and the A2A members.
+ *
+ * The watch list is the Processes tab (0852) — the Teams process watch list
  * (0262/0264/0267) retired with its module in 0849, restored here so the
  * capability stays reachable (feature G64 R5).
  *
@@ -201,6 +206,25 @@ export default function ProcessesView({ pollMs = STATUS_POLL_MS }: { pollMs?: nu
         document.documentElement.style.setProperty('--detail-w', `${detailWidth}px`);
     }, [detailWidth]);
 
+    // Polled so capability, orchestrator and strategy changes show up; the context reads once.
+    const project = useProjectContext();
+    const [polledFleet, setPolledFleet] = useState<ProjectFleetSnapshot | null>(null);
+    const [fleetFailed, setFleetFailed] = useState(false);
+    const fleet = polledFleet ?? project.fleet ?? null;
+
+    const loadFleet = useCallback(async (signal: AbortSignal) => {
+        try {
+            const res = await fetchWithTimeout(new Request(fleetUrl(), { signal }));
+            const json: unknown = res.ok ? await res.json() : null;
+            if (!mountedRef.current) return;
+            const valid = isFleetSnapshot(json);
+            if (valid) setPolledFleet(json);
+            setFleetFailed(!valid);
+        } catch {
+            if (mountedRef.current && !signal.aborted) setFleetFailed(true);
+        }
+    }, []);
+
     const load = useCallback(async (signal: AbortSignal) => {
         try {
             const res = await fetchWithTimeout(new Request(processesUrl(), { signal }));
@@ -227,9 +251,14 @@ export default function ProcessesView({ pollMs = STATUS_POLL_MS }: { pollMs?: nu
         mountedRef.current = true;
         let active: AbortController | null = null;
         const poll = () => {
-            active?.abort();
-            active = new AbortController();
-            void load(active.signal);
+            // A feed slower than the poll must finish, not be aborted by the next tick; the
+            // controller only cancels on unmount.
+            if (active !== null) return;
+            const controller = new AbortController();
+            active = controller;
+            void Promise.all([load(controller.signal), loadFleet(controller.signal)]).finally(() => {
+                if (active === controller) active = null;
+            });
         };
         poll();
         const interval = setInterval(poll, pollMs);
@@ -238,7 +267,7 @@ export default function ProcessesView({ pollMs = STATUS_POLL_MS }: { pollMs?: nu
             active?.abort();
             clearInterval(interval);
         };
-    }, [load, pollMs]);
+    }, [load, loadFleet, pollMs]);
 
     const watchRows = useMemo(
         () => (snapshot ? buildWatchRows(snapshot.processes, snapshot.executions) : []),
@@ -247,24 +276,38 @@ export default function ProcessesView({ pollMs = STATUS_POLL_MS }: { pollMs?: nu
 
     const filteredRows = useMemo(() => filterWatchRows(watchRows, filters), [watchRows, filters]);
 
-    const project = useProjectContext();
+    const entries = useMemo(
+        () => (fleet && snapshot ? buildRoster(fleet, snapshot.processes) : null),
+        [fleet, snapshot],
+    );
+    // A roster card selects by member id, so its pane follows the polled state; a watch row selects itself.
+    const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
     const [selectedRow, setSelectedRow] = useState<WatchRow | null>(null);
     const openerRef = useRef<HTMLElement | null>(null);
 
     const openDetail = (row: WatchRow, opener?: HTMLElement) => {
         if (opener) openerRef.current = opener;
+        setSelectedMemberId(null);
         setSelectedRow(row);
+    };
+
+    const openMember = (instanceId: string, opener: HTMLElement) => {
+        openerRef.current = opener;
+        setSelectedRow(null);
+        setSelectedMemberId(instanceId);
     };
 
     const closeDetail = useCallback(() => {
         setSelectedRow(null);
+        setSelectedMemberId(null);
         openerRef.current?.focus();
     }, []);
 
     const selectedEntry: RosterEntry | null = useMemo(() => {
+        if (selectedMemberId !== null) return entries?.find((e) => e.instanceId === selectedMemberId) ?? null;
         if (!selectedRow) return null;
         const agentId = selectedRow.agentId ?? selectedRow.label;
-        const declaredMember = project.fleet?.members.find((m) => m.instanceId === agentId) ?? null;
+        const declaredMember = fleet?.members.find((m) => m.instanceId === agentId) ?? null;
         const process = snapshot?.processes.find((p) => p.agentId === agentId);
         return {
             instanceId: agentId,
@@ -280,10 +323,10 @@ export default function ProcessesView({ pollMs = STATUS_POLL_MS }: { pollMs?: nu
                 exitCode: selectedRow.exitCode ?? process?.exitCode ?? null,
                 session: selectedRow.session ?? process?.session ?? null,
             },
-            isOrchestrator: project.fleet?.orchestrator.instanceId === agentId,
+            isOrchestrator: fleet?.orchestrator.instanceId === agentId,
             issues: declaredMember ? [] : ['undeclared'],
         };
-    }, [selectedRow, project.fleet, snapshot]);
+    }, [selectedRow, selectedMemberId, entries, fleet, snapshot]);
 
     const selectedExecution = useMemo(() => {
         if (!selectedRow || selectedRow.source === 'supervisor') return null;
@@ -299,243 +342,264 @@ export default function ProcessesView({ pollMs = STATUS_POLL_MS }: { pollMs?: nu
         return `spur agent run ${selectedRow.agentId ?? selectedRow.label}`;
     }, [selectedRow]);
 
-    // ── Empty / error states ──
-    if (error && (!snapshot || watchRows.length === 0)) {
-        return (
-            <div className="p-4 text-sm text-error" role="alert" data-processes-tab-error>
-                Failed to load processes: {error}
-            </div>
-        );
-    }
+    const renderWatchList = () => {
+        // ── Empty / error states ──
+        if (error && (!snapshot || watchRows.length === 0)) {
+            return (
+                <div className="text-sm text-error" role="alert" data-processes-tab-error>
+                    Failed to load processes: {error}
+                </div>
+            );
+        }
 
-    if (!snapshot) {
-        return (
-            <div className="p-4" data-processes-tab-loading>
-                <Loading size="sm" />
-            </div>
-        );
-    }
+        if (!snapshot) {
+            return (
+                <div data-processes-tab-loading>
+                    <Loading size="sm" />
+                </div>
+            );
+        }
 
-    if (watchRows.length === 0) {
-        return (
-            <div className="p-4 text-sm text-spur-text-muted" data-processes-tab-empty>
-                No processes. Start an agent from the Agents tab or via{' '}
-                <code className="font-mono">spur agent start</code>.
-            </div>
-        );
-    }
+        if (watchRows.length === 0) {
+            return (
+                <div className="text-sm text-spur-text-muted" data-processes-tab-empty>
+                    No processes. Open a fleet member above to start it, or use{' '}
+                    <code className="font-mono">spur agent start</code>.
+                </div>
+            );
+        }
 
-    // R3: filters hide all rows — show controls so the user can widen the view.
-    if (filteredRows.length === 0) {
+        // R3: filters hide all rows — show controls so the user can widen the view.
+        if (filteredRows.length === 0) {
+            return (
+                <div data-processes-tab data-processes-tab-filtered-empty>
+                    <ProcessFilterControls
+                        filters={filters}
+                        onFilters={setFilters}
+                        totalCount={watchRows.length}
+                        shownCount={0}
+                    />
+                    <div className="p-4 text-sm text-spur-text-muted" data-processes-tab-no-matches>
+                        No processes match the current filters. Adjust or clear filters to see rows.
+                    </div>
+                </div>
+            );
+        }
+
+        const supervisedCount = snapshot.processes.length;
+        const otherCount = Math.max(0, watchRows.length - supervisedCount);
+
         return (
-            <div className="p-3 overflow-auto h-full" data-processes-tab data-processes-tab-filtered-empty>
+            <div data-processes-tab>
                 <ProcessFilterControls
                     filters={filters}
                     onFilters={setFilters}
                     totalCount={watchRows.length}
-                    shownCount={0}
+                    shownCount={filteredRows.length}
                 />
-                <div className="p-4 text-sm text-spur-text-muted" data-processes-tab-no-matches>
-                    No processes match the current filters. Adjust or clear filters to see rows.
+                <div className="flex items-center gap-2 mb-2 text-xs text-spur-text-muted">
+                    <span data-processes-header>
+                        Process watch list ({watchRows.length}
+                        {supervisedCount > 0 || otherCount > 0
+                            ? ` · ${supervisedCount} supervised${otherCount > 0 ? ` · ${otherCount} other` : ''}`
+                            : ''}
+                        )
+                    </span>
+                    <span className="italic">— ProcessExecutor registry (ts-runtime)</span>
                 </div>
+
+                <table className="table table-xs">
+                    <thead>
+                        <tr>
+                            <th>Agent / Instance</th>
+                            <th>Role</th>
+                            <th>Stages</th>
+                            <th>Executor</th>
+                            <th>Session</th>
+                            <th>Command</th>
+                            <th>PID</th>
+                            <th>Status</th>
+                            <th>Started</th>
+                            <th>Source</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {filteredRows.map((p) => {
+                            const running = p.status === 'running';
+                            const agentId = p.agentId ?? p.label;
+                            const member = fleet?.members.find((m) => m.instanceId === agentId);
+                            const isOrchestrator = fleet?.orchestrator.instanceId === agentId;
+
+                            const roleName = member?.role ?? (p.agentId ? 'agent' : 'process');
+                            const roleConfig = fleet?.roles?.find((r) => r.name === roleName);
+
+                            const stages: string[] =
+                                roleConfig?.stages && roleConfig.stages.length > 0
+                                    ? roleConfig.stages
+                                    : (fleet?.stages?.filter((s) => s.role === roleName).map((s) => s.id) ?? []);
+
+                            const remote = isRemoteMember(member);
+                            const executorName = remote
+                                ? (remoteMemberTarget(member) ?? 'remote')
+                                : member?.executor ||
+                                  roleConfig?.electedExecutor ||
+                                  (p.source === 'supervisor' ? 'spur' : null);
+                            const executor = fleet?.executors?.find(
+                                (e) => e.name === executorName || e.name === member?.executor,
+                            );
+                            const codingAgent = remote
+                                ? (transportBadge(member) ?? 'A2A')
+                                : executor?.agent ||
+                                  member?.executor ||
+                                  (p.source === 'supervisor' ? 'spur' : (p.command ?? 'cli'));
+                            const model = member?.model ?? executor?.model ?? '—';
+                            const tier = (executor as { tier?: string } | undefined)?.tier ?? roleConfig?.tier;
+
+                            const executorTooltip = [
+                                `Agent: ${codingAgent || '—'}`,
+                                `Model: ${model || '—'}`,
+                                tier ? `Tier: ${tier}` : '',
+                            ]
+                                .filter(Boolean)
+                                .join('\n');
+
+                            const session = p.session ?? member?.session;
+                            const sessionStr = sessionLabel(session);
+
+                            const fullCmd = p.command
+                                ? `${p.command}${p.args && p.args.length > 0 ? ` ${p.args.join(' ')}` : ''}`
+                                : `spur agent run ${agentId}`;
+
+                            return (
+                                <tr
+                                    key={p.key}
+                                    data-processes-row={p.key}
+                                    data-g6="open-member"
+                                    data-roster-entry={agentId}
+                                    tabIndex={0}
+                                    aria-haspopup="dialog"
+                                    className="hover:bg-spur-surface-2/40 cursor-pointer transition-colors focus:outline-none focus:bg-spur-surface-2/60"
+                                    onClick={(e) => openDetail(p, e.currentTarget)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter' || e.key === ' ') {
+                                            e.preventDefault();
+                                            openDetail(p, e.currentTarget);
+                                        }
+                                    }}
+                                >
+                                    <td>
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="font-mono text-xs font-semibold text-spur-text">
+                                                {p.label}
+                                            </span>
+                                            {isOrchestrator && (
+                                                <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-spur-accent/20 text-spur-accent tracking-wide uppercase">
+                                                    lead
+                                                </span>
+                                            )}
+                                            {transportBadge(member) === null ? null : (
+                                                <span
+                                                    data-processes-transport={transportBadge(member) ?? undefined}
+                                                    className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-spur-surface-3 text-spur-text-muted border border-spur-border tracking-wide"
+                                                >
+                                                    {transportBadge(member)}
+                                                </span>
+                                            )}
+                                            {member?.lifecycle?.state === 'blocked' && (
+                                                <span
+                                                    data-member-needs-human={agentId}
+                                                    title="This member reported blocked — it is waiting on a human (a permission prompt), so the strategy holds its work"
+                                                    className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-spur-warning/15 text-spur-warning tracking-wide uppercase"
+                                                >
+                                                    needs human
+                                                </span>
+                                            )}
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <span className="px-1.5 py-0.5 rounded text-[11px] font-mono font-medium bg-spur-accent/15 text-spur-accent">
+                                            {roleName}
+                                        </span>
+                                    </td>
+                                    <td>
+                                        {stages.length > 0 ? (
+                                            <div className="flex items-center gap-1 flex-wrap max-w-[200px]">
+                                                {stages.map((st) => (
+                                                    <span
+                                                        key={st}
+                                                        className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-base-200 text-spur-text-muted border border-spur-border/60"
+                                                    >
+                                                        {st}
+                                                    </span>
+                                                ))}
+                                            </div>
+                                        ) : (
+                                            <span className="font-mono text-xs text-spur-text-muted/60">—</span>
+                                        )}
+                                    </td>
+                                    <td>
+                                        <Tooltip
+                                            position="top"
+                                            tip={executorTooltip}
+                                            className="inline-flex! z-30 [&:before]:whitespace-pre-line! [&:before]:text-left! [&:before]:font-mono [&:before]:text-[11px] [&:before]:p-2 [&:before]:rounded-lg [&:before]:shadow-xl after:whitespace-pre-line after:text-left after:font-mono after:text-[11px]"
+                                        >
+                                            <span
+                                                className="font-mono text-xs font-semibold text-spur-text cursor-help hover:text-spur-accent transition-colors"
+                                                title={executorTooltip}
+                                                data-process-executor={executorName ?? 'none'}
+                                            >
+                                                {executorName ?? '—'}
+                                            </span>
+                                        </Tooltip>
+                                    </td>
+                                    <td>
+                                        <span className="font-mono text-xs text-spur-text-muted">
+                                            {sessionStr ?? '—'}
+                                        </span>
+                                    </td>
+                                    <td className="max-w-[240px]">
+                                        <span
+                                            className="font-mono text-xs text-spur-text-muted truncate block"
+                                            title={fullCmd}
+                                        >
+                                            {fullCmd}
+                                        </span>
+                                    </td>
+                                    <td className="font-mono text-xs text-spur-text-muted">{p.pid ?? '—'}</td>
+                                    <td>
+                                        <Badge variant={running ? 'success' : 'ghost'} size="xs">
+                                            {p.status}
+                                        </Badge>
+                                    </td>
+                                    <td className="text-xs text-spur-text-muted whitespace-nowrap">
+                                        {new Date(p.startedAt).toLocaleTimeString()}
+                                    </td>
+                                    <td className="text-xs text-spur-text-muted" data-process-source={p.source}>
+                                        {p.source}
+                                    </td>
+                                </tr>
+                            );
+                        })}
+                    </tbody>
+                </table>
             </div>
         );
-    }
-
-    const supervisedCount = snapshot.processes.length;
-    const otherCount = Math.max(0, watchRows.length - supervisedCount);
+    };
 
     return (
-        <div className="p-3 overflow-auto h-full relative" data-processes-tab>
-            <ProcessFilterControls
-                filters={filters}
-                onFilters={setFilters}
-                totalCount={watchRows.length}
-                shownCount={filteredRows.length}
-            />
-            <div className="flex items-center gap-2 mb-2 text-xs text-spur-text-muted">
-                <span data-processes-header>
-                    Process watch list ({watchRows.length}
-                    {supervisedCount > 0 || otherCount > 0
-                        ? ` · ${supervisedCount} supervised${otherCount > 0 ? ` · ${otherCount} other` : ''}`
-                        : ''}
-                    )
-                </span>
-                <span className="italic">— ProcessExecutor registry (ts-runtime)</span>
+        <div className="p-3 overflow-auto h-full relative" data-fleet-view>
+            <div className="space-y-6">
+                <FleetRoster
+                    fleet={fleet}
+                    fleetFailed={fleetFailed}
+                    entries={entries}
+                    processesFailed={error !== null}
+                    projectPath={project.path}
+                    onOpen={openMember}
+                />
+                {renderWatchList()}
+                <A2aMembersSection />
             </div>
-
-            <table className="table table-xs">
-                <thead>
-                    <tr>
-                        <th>Agent / Instance</th>
-                        <th>Role</th>
-                        <th>Stages</th>
-                        <th>Executor</th>
-                        <th>Session</th>
-                        <th>Command</th>
-                        <th>PID</th>
-                        <th>Status</th>
-                        <th>Started</th>
-                        <th>Source</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {filteredRows.map((p) => {
-                        const running = p.status === 'running';
-                        const agentId = p.agentId ?? p.label;
-                        const member = project.fleet?.members.find((m) => m.instanceId === agentId);
-                        const isOrchestrator = project.fleet?.orchestrator.instanceId === agentId;
-
-                        const roleName = member?.role ?? (p.agentId ? 'agent' : 'process');
-                        const roleConfig = project.fleet?.roles?.find((r) => r.name === roleName);
-
-                        const stages: string[] =
-                            roleConfig?.stages && roleConfig.stages.length > 0
-                                ? roleConfig.stages
-                                : (project.fleet?.stages?.filter((s) => s.role === roleName).map((s) => s.id) ?? []);
-
-                        const remote = isRemoteMember(member);
-                        const executorName = remote
-                            ? (remoteMemberTarget(member) ?? 'remote')
-                            : member?.executor ||
-                              roleConfig?.electedExecutor ||
-                              (p.source === 'supervisor' ? 'spur' : null);
-                        const executor = project.fleet?.executors?.find(
-                            (e) => e.name === executorName || e.name === member?.executor,
-                        );
-                        const codingAgent = remote
-                            ? (transportBadge(member) ?? 'A2A')
-                            : executor?.agent ||
-                              member?.executor ||
-                              (p.source === 'supervisor' ? 'spur' : (p.command ?? 'cli'));
-                        const model = member?.model ?? executor?.model ?? '—';
-                        const tier = (executor as { tier?: string } | undefined)?.tier ?? roleConfig?.tier;
-
-                        const executorTooltip = [
-                            `Agent: ${codingAgent || '—'}`,
-                            `Model: ${model || '—'}`,
-                            tier ? `Tier: ${tier}` : '',
-                        ]
-                            .filter(Boolean)
-                            .join('\n');
-
-                        const session = p.session ?? member?.session;
-                        const sessionStr = sessionLabel(session);
-
-                        const fullCmd = p.command
-                            ? `${p.command}${p.args && p.args.length > 0 ? ` ${p.args.join(' ')}` : ''}`
-                            : `spur agent run ${agentId}`;
-
-                        return (
-                            <tr
-                                key={p.key}
-                                data-processes-row={p.key}
-                                data-g6="open-member"
-                                data-roster-entry={agentId}
-                                tabIndex={0}
-                                aria-haspopup="dialog"
-                                className="hover:bg-spur-surface-2/40 cursor-pointer transition-colors focus:outline-none focus:bg-spur-surface-2/60"
-                                onClick={(e) => openDetail(p, e.currentTarget)}
-                                onKeyDown={(e) => {
-                                    if (e.key === 'Enter' || e.key === ' ') {
-                                        e.preventDefault();
-                                        openDetail(p, e.currentTarget);
-                                    }
-                                }}
-                            >
-                                <td>
-                                    <div className="flex items-center gap-1.5">
-                                        <span className="font-mono text-xs font-semibold text-spur-text">
-                                            {p.label}
-                                        </span>
-                                        {isOrchestrator && (
-                                            <span className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-spur-accent/20 text-spur-accent tracking-wide uppercase">
-                                                lead
-                                            </span>
-                                        )}
-                                        {transportBadge(member) === null ? null : (
-                                            <span
-                                                data-processes-transport={transportBadge(member) ?? undefined}
-                                                className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-spur-surface-3 text-spur-text-muted border border-spur-border tracking-wide"
-                                            >
-                                                {transportBadge(member)}
-                                            </span>
-                                        )}
-                                        {member?.lifecycle?.state === 'blocked' && (
-                                            <span
-                                                data-member-needs-human={agentId}
-                                                title="This member reported blocked — it is waiting on a human (a permission prompt), so the strategy holds its work"
-                                                className="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-spur-warning/15 text-spur-warning tracking-wide uppercase"
-                                            >
-                                                needs human
-                                            </span>
-                                        )}
-                                    </div>
-                                </td>
-                                <td>
-                                    <span className="px-1.5 py-0.5 rounded text-[11px] font-mono font-medium bg-spur-accent/15 text-spur-accent">
-                                        {roleName}
-                                    </span>
-                                </td>
-                                <td>
-                                    {stages.length > 0 ? (
-                                        <div className="flex items-center gap-1 flex-wrap max-w-[200px]">
-                                            {stages.map((st) => (
-                                                <span
-                                                    key={st}
-                                                    className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-base-200 text-spur-text-muted border border-spur-border/60"
-                                                >
-                                                    {st}
-                                                </span>
-                                            ))}
-                                        </div>
-                                    ) : (
-                                        <span className="font-mono text-xs text-spur-text-muted/60">—</span>
-                                    )}
-                                </td>
-                                <td>
-                                    <Tooltip
-                                        position="top"
-                                        tip={executorTooltip}
-                                        className="inline-flex! z-30 [&:before]:whitespace-pre-line! [&:before]:text-left! [&:before]:font-mono [&:before]:text-[11px] [&:before]:p-2 [&:before]:rounded-lg [&:before]:shadow-xl after:whitespace-pre-line after:text-left after:font-mono after:text-[11px]"
-                                    >
-                                        <span
-                                            className="font-mono text-xs font-semibold text-spur-text cursor-help hover:text-spur-accent transition-colors"
-                                            title={executorTooltip}
-                                            data-process-executor={executorName ?? 'none'}
-                                        >
-                                            {executorName ?? '—'}
-                                        </span>
-                                    </Tooltip>
-                                </td>
-                                <td>
-                                    <span className="font-mono text-xs text-spur-text-muted">{sessionStr ?? '—'}</span>
-                                </td>
-                                <td className="max-w-[240px]">
-                                    <span
-                                        className="font-mono text-xs text-spur-text-muted truncate block"
-                                        title={fullCmd}
-                                    >
-                                        {fullCmd}
-                                    </span>
-                                </td>
-                                <td className="font-mono text-xs text-spur-text-muted">{p.pid ?? '—'}</td>
-                                <td>
-                                    <Badge variant={running ? 'success' : 'ghost'} size="xs">
-                                        {p.status}
-                                    </Badge>
-                                </td>
-                                <td className="text-xs text-spur-text-muted whitespace-nowrap">
-                                    {new Date(p.startedAt).toLocaleTimeString()}
-                                </td>
-                                <td className="text-xs text-spur-text-muted" data-process-source={p.source}>
-                                    {p.source}
-                                </td>
-                            </tr>
-                        );
-                    })}
-                </tbody>
-            </table>
 
             {/* Slide-over floating drawer (matching Tasks module TaskDetail width & resize handle) */}
             {selectedEntry && (
