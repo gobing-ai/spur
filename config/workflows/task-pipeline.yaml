@@ -254,7 +254,6 @@ states:
               command: >-
                 [ -f ".spur/run/$wbs-base.tree" ] || { GIT_INDEX_FILE=".spur/run/$wbs-base.index" sh -c 'git read-tree HEAD && git add -A -- . && git write-tree' > ".spur/run/$wbs-base.tree" || rm -f ".spur/run/$wbs-base.tree"; rm -f ".spur/run/$wbs-base.index"; }
           # (e) auto-profile feature reopen; exit 1 when reactivation fails (0723 R3).
-          # (e) auto-profile feature reopen; exit 1 when reactivation fails (0723 R3).
           - kind: shell
             options:
               command: >-
