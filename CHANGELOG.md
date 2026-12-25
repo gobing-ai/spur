@@ -20,6 +20,145 @@
 - refuse MCP tool arguments and task fields whose names exist only on `Object.prototype`, such as `constructor`
   <!-- src: apps/server/src/modules/mcp/tools-shared.ts:49 · confidence: HIGH -->
 
+## [0.4.79] - 2026-12-25
+
+### Added
+- light gate reports changed-file coverage advisories, task delta and bounded heavy proofs (1721) (67aa7473a9)
+  <!-- src: packages/app/src/services/quality-gate.ts:318 · confidence: HIGH -->
+- admit workflow-configured paths in the implement scope guard (1720) (66ba6bdb32)
+  <!-- src: packages/config/src/index.ts:1042 · confidence: HIGH -->
+- detect Antigravity and Hermes MCP readiness (b43388773a)
+  <!-- src: packages/app/src/services/agent-mcp-readiness.ts:153, packages/app/src/services/agent-mcp-readiness.ts:188 · confidence: HIGH -->
+- move the fleet roster and A2A members to Projects › Fleet (eff01fa1fd)
+  <!-- src: apps/web/src/router.tsx:21 · confidence: HIGH -->
+- validate guard templates in composition lint (496265446f)
+  <!-- src: packages/app/src/workflow/composition-lint.ts:852 · confidence: HIGH -->
+- gate idea runs on input and follow-ups (07c92091ac)
+  <!-- src: packages/app/src/workflow/actions/idea-check.ts:14 · confidence: HIGH -->
+- scope plan and gtd to an existing feature (29e0be3dd3)
+  <!-- src: plugins/sp/commands/dev-plan.md:18 · confidence: HIGH -->
+- restore the hidden report verb for the lifecycle hook (b02bad6368)
+  <!-- src: apps/cli/src/commands/agent/report.ts:40 · confidence: HIGH -->
+
+### Fixed
+- answer 404 instead of the Board page for `/a2a/*` and `/mcp` when that listener is off (a8f20623d7)
+  <!-- src: apps/server/src/bootstrap.ts:101 · confidence: HIGH -->
+- refuse MCP tool arguments and task fields whose names exist only on `Object.prototype`, such as `constructor` (b97d802172)
+  <!-- src: apps/server/src/modules/mcp/tools-shared.ts:49 · confidence: HIGH -->
+- keep the dev-run glossary reference unique and record the 1721 precheck action (2c047efcb2)
+  <!-- src: plugins/sp/commands/dev-run.md:36 · confidence: HIGH -->
+- repoint the moved A2aMembers changelog anchor (aa09de8849)
+- refuse `--expires-in` day counts past the Date range (a8f7e96724)
+  <!-- src: apps/cli/src/commands/agent/caller.ts:140 · confidence: HIGH -->
+- hold paired-peer requests to the caller's own scopes (bcc59572f6)
+  <!-- src: apps/server/src/middleware/bearer-guard.ts:167 · confidence: HIGH -->
+- raise the fixgha run inventory cap so main can discover (65fdd3eddf)
+  <!-- src: packages/app/src/services/fixgha-run.ts:216 · confidence: HIGH -->
+- enter test hooks from a fresh event-loop turn, later replaced by the Bun.spawn early-exit wrapper (17400fdccb)
+  <!-- src: tests/setup.ts:68 · confidence: HIGH -->
+- drop the pre-G94 server auth shim and duplicate test env key after the batch merge (f538289546)
+- surface the server error reason on a refused fleet start (08002c3b43)
+  <!-- src: apps/web/src/modules/projects/MemberDetail.tsx:153 · confidence: HIGH -->
+- refuse writes while services drain (4dbd7b8f32)
+  <!-- src: apps/server/src/serve.ts:1604 · confidence: HIGH -->
+- keep the projects list read-only and adopt gateway-owned serves (070d149f47)
+  <!-- src: packages/app/src/services/project-registry.ts:339 · confidence: HIGH -->
+- refetch live run detail and fix the expand control (14e2777229)
+  <!-- src: apps/web/src/modules/observability/TraceTab.tsx:678 · confidence: HIGH -->
+- keep only the failed migration source during clean (a097ea0ca4)
+  <!-- src: packages/app/src/services/run-storage.ts:162 · confidence: HIGH -->
+- gate the external API bind and tighten the serve lifecycle (4d311f7c81)
+  <!-- src: packages/app/src/services/exposure-guard.ts:10 · confidence: HIGH -->
+- map handler 4xx errors to oRPC errors (317dbb0416)
+  <!-- src: apps/server/src/middleware/error-handler.ts:173 · confidence: HIGH -->
+- stop caching rejected lazy accessors (b6bf95cd99)
+  <!-- src: apps/server/src/context.ts:1046 · confidence: HIGH -->
+
+### Changed
+- merge 'sp/run-1683-aa9c' into main (275f59f5dd)
+- drop the hand-written `sp_*` tool totals and add the MCP-vs-CLI usage script (2152015a9e)
+- refresh the a2a serve and delegate workflow e2e receipts (3f4e282b3a)
+- update tasks after refinement (e6f2e86712)
+- record the breaking auth defaults in the changelog and env example (443b19a341)
+- record the a2a serve and delegate workflow e2e receipts (d2f5fae7d4)
+- drive the target agent in a linked worktree in the delegate-workflow e2e (63277f4f26)
+  <!-- src: scripts/commands/delegate-workflow-e2e.ts:96 · confidence: HIGH -->
+- upgrade project dependencies (896515961c)
+  <!-- src: package.json:38 · confidence: HIGH -->
+- update tasks after verification (38ac21b171)
+- update tasks after verification (3532990274)
+- update tasks after verification (b27a384b23)
+- add skill-structure contract assertions (27bc774adc)
+  <!-- src: plugins/sp/tests/skill-structure.test.ts:614 · confidence: HIGH -->
+- drop stale light-tier rules steps and pipeline comment (c85925b9ed)
+- await the effect-opened stream in fleet-view (a8b7708ff4)
+  <!-- src: apps/web/tests/modules/projects/fleet-view.test.ts:95 · confidence: HIGH -->
+- record G93 and G94 shipping in one release (5c446ad6a3)
+- record auth task evidence anchors and batch-report notes (8d5b7a2b04)
+- refresh the g94 auth-retirement e2e receipt at HEAD (668eec654b)
+- select workflow and command contract tests for builder edits (55a497d2da)
+- remove the unused bearer-guard surface marker (a7d35c6fdc)
+  <!-- src: apps/server/src/middleware/bearer-guard.ts:37 · confidence: HIGH -->
+- merge 'sp/runall-1718-1721-1d82' into the temporary merge branch (6b2c7a9080)
+- register the spawn-exit-race heavy proof in the A94 ownership report (34445a00a1)
+- correct the gateway port precedence comment (36411f1b62)
+- refresh the g94 auth-retirement e2e receipt (4b02e65683)
+- register peer-listener.heavy.test.ts in the serial lane (30dea01101)
+- dev-run --all 1718,1719,1720,1721 close-out writes (d7dfaedc99)
+- require a shell-declaring subagent before stage dispatch (1719) (522fabd161)
+- announce auto schedule resolution and inline advisory (1718) (b795d6250c)
+- merge origin/main into main (9935610bfb)
+- update tasks after refinement (56ff9e6467)
+- merge origin/main into main (2a1e894fb6)
+- refine tasks 1718–1721 against repo evidence (e236c65bdc)
+- clarify the native-subagent dispatch capability check (0176bdd662)
+- rework the spawn-exit race preload and affected tests (b8ad4c132d)
+  <!-- src: tests/setup.ts:68 · confidence: HIGH -->
+- prove unlocked gate overlap with a two-way barrier (9f46da3ed3)
+  <!-- src: plugins/sp/tests/quality-gate-lock.heavy.test.ts:399 · confidence: HIGH -->
+- add tasks 1718–1721 and reopen their features (271e1bda39)
+- refresh bun.lock (62b4ff1691)
+- isolate offline tests from a local Kev server (2a9ce169f3)
+  <!-- src: tests/setup.ts:196 · confidence: HIGH -->
+- keep skip-global-config in the dsh executor e2e child (84d4fc79a6)
+  <!-- src: apps/cli/tests/workflow/dsh-executor-e2e.heavy.test.ts:87 · confidence: HIGH -->
+- warn against bun link in batch worktrees (ef2376c8ee)
+- integrate sp/runall-g93-g94-b94-9dc2 (G93 unified auth, G94 retirement, B94 scoped manifest MCP) (dc61e31b09)
+- ignore bun cache dirs; the temporary pre-G94 server auth shim was later dropped (6966837b19)
+  <!-- src: .gitignore:227 · confidence: HIGH -->
+- harden the projects refresh sweep and task-write-guard isolation (9b6d29c208)
+  <!-- src: apps/cli/tests/commands/projects.test.ts:786, plugins/sp/tests/hooks/task-write-guard.test.ts:72 · confidence: HIGH -->
+- dev-run --all feature:G93,G94,B94 close-out writes (71955315bc)
+- dev-run --all feature:G93,G94,B94 batch writes (9f9d94a0b0)
+- retire the agy-gemini reviewer override (111 R1) (8edd370450)
+  <!-- src: .spur/config.yaml:360 · confidence: HIGH -->
+- widen the probe tool version deadline (727a8671f2)
+  <!-- src: packages/app/tests/settings/general-info.test.ts:42 · confidence: HIGH -->
+- pin receipt verification to the project root (573fecb366)
+  <!-- src: packages/app/tests/services/feature-transition.test.ts:56 · confidence: HIGH -->
+- close verified features and record receipts (bc983fad48)
+- verify the lifecycle report through the real CLI (5f7fa08768)
+  <!-- src: plugins/sp/tests/hooks/agent-lifecycle.test.ts:100 · confidence: HIGH -->
+- close conflict-audit doc and comment leftovers (142780842e)
+- document composition error enforcement (fab52f2fba)
+- route the feature selector to batch mode (064e102f40)
+- extend run-tests coverage and test setup (60b3dc144c)
+  <!-- src: scripts/commands/run-tests.test.ts:176 · confidence: HIGH -->
+- update tasks after refinement (201f126082)
+- tighten idea pipeline prompts and fix the reference link (a38e1f3077)
+- design B94 scoped manifest MCP delegation (d2b43e421e)
+- design unified auth and plan G93/G94/B94 (ac360a1c1e)
+- close task 1703 with pipeline verification receipts (e71ea73158)
+- cover the report verb in-process and the hook spawn failure (6ffd71a992)
+  <!-- src: apps/cli/tests/commands/agent/report.test.ts:16 · confidence: HIGH -->
+- reconcile verification receipts and reopen B92 (3cc095543c)
+- reconcile conflict-audit leftovers (e5c9ca6923)
+- align domain sources and test-lane manifest (13912d01d1)
+- file follow-up tasks 1701–1703 (1d88af0e70)
+- retire member reporting verbs and sync references (4984729f7f)
+- upgrade project dependencies (472f1790fb)
+  <!-- src: package.json:38 · confidence: HIGH -->
+
 ## [0.4.78] - 2026-12-23
 
 ### Added
