@@ -17,6 +17,8 @@ import type { DbAdapter } from '@gobing-ai/ts-db';
 export interface FailureClusterRef {
     kind: 'workflow-run' | 'rule-run' | 'tool-call';
     id: string;
+    /** Failed workflow runs only: the reason recorded on the run, redacted and bounded (task 1725). */
+    reason?: string;
 }
 
 /** One stable engineering failure cluster (additive `HistoryArtifact.failureClusters` entry). */
@@ -68,15 +70,12 @@ const MAX_WINDOW_DAYS = 31;
 const DAY_MS = 86_400_000;
 const DEFAULT_MAX_PER_PRODUCER = 10_000;
 
+const SECRET_RE = /(?:\bsk-[a-z0-9_-]{8,}|(?:api[_-]?key|token|secret|password)\s*[:=]\s*\S+|\bbearer\s+\S+)/gi;
+const MAX_REASON_CHARS = 300;
+
 /** Normalize one failure label: bounded, first line, volatile ids/numbers collapsed. */
 export function normalizeFailureSignature(raw: string): string {
-    const line = (raw.split('\n')[0] ?? '')
-        .replace(
-            /(?:\bsk-[a-z0-9_-]{8,}|(?:api[_-]?key|token|secret|password)\s*[:=]\s*\S+|\bbearer\s+\S+)/gi,
-            '[REDACTED]',
-        )
-        .replace(/\s+/g, ' ')
-        .trim();
+    const line = (raw.split('\n')[0] ?? '').replace(SECRET_RE, '[REDACTED]').replace(/\s+/g, ' ').trim();
     const collapsed = line
         .replace(/[0-9a-f]{8,}/gi, '<id>')
         .replace(/\d+/g, '<n>')
@@ -189,6 +188,14 @@ export async function collectFailureClusters(
     };
 
     const signature = (value: string) => normalizeFailureSignature(options.redactError?.(value) ?? value);
+    const recordedReason = (value: unknown): string | undefined => {
+        if (typeof value !== 'string' || value.trim() === '') return undefined;
+        const clean = (options.redactError?.(value) ?? value)
+            .replace(SECRET_RE, '[REDACTED]')
+            .replace(/\s+/g, ' ')
+            .trim();
+        return clean.length <= MAX_REASON_CHARS ? clean : `${clean.slice(0, MAX_REASON_CHARS)}…`;
+    };
     const collected: RawFailureRow[] = [];
     let truncated = false;
 
@@ -221,9 +228,11 @@ export async function collectFailureClusters(
             status: string;
             completed_at: unknown;
             terminal_reason: string | null;
+            failure_reason: unknown;
         }>(
             `SELECT DISTINCT r.id AS run_id, r.workflow_name AS workflow_name, t.kind AS link_kind, r.status AS status,
-                    r.completed_at AS completed_at, r.terminal_reason AS terminal_reason
+                    r.completed_at AS completed_at, r.terminal_reason AS terminal_reason,
+                    CASE WHEN json_valid(r.metadata_json) THEN json_extract(r.metadata_json, '$.failureReason') END AS failure_reason
              FROM runs r JOIN task_run_links t ON t.run_id = r.id
              WHERE r.status IN ('failed', 'done') AND r.completed_at IS NOT NULL
                AND ((typeof(r.completed_at) = 'integer' AND r.completed_at >= ? AND r.completed_at <= ?)
@@ -245,10 +254,11 @@ export async function collectFailureClusters(
             if (seen.has(dedupe)) continue;
             seen.add(dedupe);
             const failed = row.status === 'failed';
+            const reason = failed ? recordedReason(row.failure_reason) : undefined;
             out.push({
                 producer: 'runs',
                 dedupeKey: dedupe,
-                ref: { kind: 'workflow-run', id: row.run_id },
+                ref: { kind: 'workflow-run', id: row.run_id, ...(reason !== undefined ? { reason } : {}) },
                 category: 'workflow',
                 ownerSurface: row.workflow_name ?? 'workflow-unknown',
                 toolOrStage: row.link_kind ?? 'run',

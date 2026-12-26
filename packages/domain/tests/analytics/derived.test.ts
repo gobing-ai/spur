@@ -418,6 +418,26 @@ describe('computeDerived via SQL', () => {
         expect(derived.phases.phaseSupport).toBe('unsupported');
         expect(derived.phases.phases).toEqual([]);
     });
+
+    test('todo calls that yield no phase, valid or invalid, report unsupported phases (1725)', async () => {
+        const db = await setup();
+        await insertMessage(db, { record_hash: 'm1', session_id: 's1', seq: 1, role: 'user', ts: T0 });
+        await insertToolCall(db, {
+            record_hash: 't1',
+            message_hash: 'm1',
+            session_id: 's1',
+            seq: 1,
+            tool_name: 'TodoWrite',
+            args_raw: '{}',
+        });
+
+        const todos = await todoToolCalls(db, ALL);
+        expect(todos).toHaveLength(1);
+
+        const derived = computeDerived(await sessionSpans(db, ALL), await sessionToolDurations(db, ALL), todos);
+        expect(derived.phases).toEqual({ phaseSupport: 'unsupported', phases: [], invalidPhaseCount: 0 });
+        db.close();
+    });
 });
 
 describe('sessionSpans timestamp sanitization (0579)', () => {

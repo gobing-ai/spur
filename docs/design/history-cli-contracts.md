@@ -308,7 +308,8 @@ the fields are additive.
 after the SQL aggregation, each receiving `{ sessionSpans, sessionTools, todoCalls, results }` and
 returning an additive key. Defaults: `phases` (todo-tool `args_raw` replay — per-session first
 `in_progress` → first `completed` per todo name, `endedAt` falls back to the session's last todo-call
-ts; sources without todo tools report `phaseSupport: 'unsupported'`), `timeDecomposition` (per-session
+ts; sources without todo tools, or whose todo calls yield no phase at all, report
+`phaseSupport: 'unsupported'`), `timeDecomposition` (per-session
 `llmMs` + `toolMs` + `idleMs`, with `unattributedMs` holding the remainder whenever any duration in
 the session is unmeasured — the never-fabricate invariant extends to decomposition), and
 `bottlenecks` (time buckets ranked desc by `ms`, `share = ms / spanMs`). `derived` is optional on the
@@ -468,7 +469,8 @@ model-authored sections from 0491 are deliberately absent, not stubbed (task 055
 **Per-step sections (task 0581, feature E5):** the analyze artifact gains three additive fields
 (no schema bump, `schemaVersion` stays 1): `topStepsByTokens`, `topStepsByDuration`
 (`StepStat[]` — raw `history_message` columns, nulls preserved), `cacheWaste`
-(`{ steps, inputTokens, topSteps }`), and `stepSupport` (`StepSupportEntry[]` — per-source
+(`{ steps, inputTokens, topSteps }`, whose steps also carry the optional `previousModel` and
+`previousGapMs` of the session's previous assistant reply), and `stepSupport` (`StepSupportEntry[]` — per-source
 support verdicts derived from assistant rows, never hard-coded). Queries Q11–Q14 are
 `LIMIT ?`-bounded and watermarked like the Q1–Q10 set; Q13a is a single-row aggregate bounded
 by `LIMIT 1`. `renderForensics` renders `## Per-Step Analysis` (between Per-Tool Execution Time

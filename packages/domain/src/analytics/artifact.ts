@@ -155,6 +155,10 @@ export interface StepStat {
     outputTokens: number | null;
     costUsd: number | null;
     durationMs: number | null;
+    /** Cache-waste rows only: model of the session's previous assistant step (task 1725). */
+    previousModel?: string | null;
+    /** Cache-waste rows only: ms between the two steps' timestamps. */
+    previousGapMs?: number | null;
 }
 
 /** Per-source support for the per-step sections, derived from assistant rows (0581 R5). */

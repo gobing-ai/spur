@@ -975,6 +975,30 @@ describe('task 0581 — per-step rankings and cache waste (R2-bounded)', () => {
         expect(aggregate?.steps).toBe(1);
         expect(aggregate?.inputTokens).toBe(200_000);
         expect(offenders.map((row) => row.inputTokens)).toEqual([200_000]);
+        // Task 1725: the row says what ran before it and how long ago.
+        expect(offenders[0]).toMatchObject({ previousModel: 'k3.1-pro', previousGapMs: 60_000 });
+        db.close();
+    });
+
+    test('cache waste reports no previous step for a session id shared by unrelated files (1725)', async () => {
+        const db = await setup();
+        for (const seq of [1, 2]) {
+            await insertMessage(db, {
+                record_hash: `shared-${seq}`,
+                session_id: 'session',
+                seq,
+                role: 'assistant',
+                record_type: 'message',
+                disposition: 'conversation',
+                ts: `2026-06-01T00:0${seq}:00Z`,
+                model: 'k3.1-pro',
+                input: seq === 2 ? 200_000 : 1000,
+                cache_read: 0,
+            });
+        }
+        const offenders = await topCacheWasteSteps(db, ALL, 10);
+        expect(offenders).toHaveLength(1);
+        expect(offenders[0]).toMatchObject({ previousModel: null, previousGapMs: null });
         db.close();
     });
 

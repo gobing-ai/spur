@@ -27,7 +27,13 @@ async function freshDb(withEngine = true): Promise<DbAdapter> {
     return db;
 }
 
-async function seedRun(db: DbAdapter, id: string, status: string, completedAt: number | string | null) {
+async function seedRun(
+    db: DbAdapter,
+    id: string,
+    status: string,
+    completedAt: number | string | null,
+    metadataJson = '{}',
+) {
     await db.run(
         'INSERT INTO runs (id, workflow_name, mode, status, started_at, completed_at, metadata_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         id,
@@ -36,7 +42,7 @@ async function seedRun(db: DbAdapter, id: string, status: string, completedAt: n
         status,
         1765970000000,
         completedAt,
-        '{}',
+        metadataJson,
         1765970000000,
         1765970000000,
     );
@@ -222,6 +228,33 @@ describe('collectFailureClusters (1622 R1/R2)', () => {
         expect(cluster?.key).toMatch(/^workflow:task-pipeline:run:[a-f0-9]{10}$/);
         expect(cluster?.firstSeen).toBe(new Date(inMs).toISOString());
         expect(cluster?.truncated).toBe(false);
+    });
+
+    test('failed runs carry their recorded reason, redacted and bounded, without changing the grouping (1725)', async () => {
+        const db = await freshDb();
+        const at = Date.parse(IN);
+        const reasons = {
+            'run-1': JSON.stringify({ failureReason: 'agent exited with code 3' }),
+            'run-2': JSON.stringify({ failureReason: `token=hunter2hunter2 ${'x'.repeat(2000)}` }),
+            'run-3': '{}',
+            'run-4': 'not json',
+        };
+        for (const [id, metadata] of Object.entries(reasons)) {
+            await seedRun(db, id, 'failed', at, metadata);
+            await seedLink(db, `l-${id}`, id);
+        }
+
+        const result = await collectFailureClusters(db, { since: SINCE, until: UNTIL }, { maxRefs: 4 });
+        expect(result.warnings).toEqual([]);
+        expect(result.failureClusters).toHaveLength(1);
+        const refs = result.failureClusters[0]?.failureRefs ?? [];
+        expect(refs[0]).toEqual({ kind: 'workflow-run', id: 'run-1', reason: 'agent exited with code 3' });
+        expect(refs[1]?.reason).toContain('[REDACTED]');
+        expect(refs[1]?.reason).not.toContain('hunter2');
+        expect(refs[1]?.reason?.length).toBeLessThanOrEqual(301);
+        expect(refs[2]).toEqual({ kind: 'workflow-run', id: 'run-3' });
+        expect(refs[3]).toEqual({ kind: 'workflow-run', id: 'run-4' });
+        db.close();
     });
 
     test('action-run failures group by stage and count only definite outcomes, never pending rows', async () => {

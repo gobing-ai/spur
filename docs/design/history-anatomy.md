@@ -207,7 +207,8 @@ Every published report, in both modes, contains these twelve sections:
    a keyed option carries the frozen `**finding key:**` / `**target path:**` / `**hypothesis:**`
    block the sidecar gate parses (1620).
    The artifact also carries the additive top-level `failureClusters[]` fold (task 1622) with
-   canonical keys and typed refs; a narrowed selector omits it with a warning.
+   canonical keys and typed refs; a failed workflow-run ref carries its recorded `reason`,
+   redacted and bounded. A narrowed selector omits the fold with a warning.
 8. **Performance analysis** — wall time, LLM/tool/unattributed time split, tool errors,
    tokens and cache waste, per-step outliers, repeated work.
 9. **Workflow and process improvements** — gated (below).

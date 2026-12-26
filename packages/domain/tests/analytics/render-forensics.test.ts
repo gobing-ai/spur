@@ -475,6 +475,8 @@ describe('renderForensics — per-step sections (0581)', () => {
                         outputTokens: 100,
                         costUsd: null,
                         durationMs: 1000,
+                        previousModel: 'deepseek-v4-pro',
+                        previousGapMs: 360_000,
                     },
                 ],
             },
@@ -508,6 +510,7 @@ describe('renderForensics — per-step sections (0581)', () => {
             'Re-sent context: 2,478 steps · 354,130,045 fresh input tokens (input > 100,000 and < 10% cache reuse).',
         );
         expect(out).toContain('12.1%');
+        expect(out).toContain('| 12.1% | deepseek-v4-pro | 360.0s |');
     });
 
     test('no currency in per-step sections (R3)', () => {

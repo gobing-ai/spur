@@ -384,7 +384,7 @@ than widening). Each cluster carries:
 | `ownerSurface` / `toolOrStage` | Workflow name, rule id or tool name, and the link kind / action stage / evaluator. |
 | `count` | Distinct failure events (native row identity deduplicated; clusters need `count >= 2`). |
 | `failingRunIds` / `passingRunIds` | Up to three actual workflow run ids (failing) and contrastive passing run ids from the same producer/owner/stage — bounded, never fabricated (native rule runs and tool calls appear only in the typed refs). |
-| `failureRefs` / `passingRefs` | Typed refs `{ kind: workflow-run \| rule-run \| tool-call, id }`. |
+| `failureRefs` / `passingRefs` | Typed refs `{ kind: workflow-run \| rule-run \| tool-call, id }`. A failed workflow run also carries `reason` when one was recorded (redacted, at most 300 characters); quote it instead of guessing a cause. |
 | `firstSeen` / `lastSeen` | Deterministic window bounds of the events. |
 | `truncated` | Producer row cap or top-cluster cap was reached. |
 

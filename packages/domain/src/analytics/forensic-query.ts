@@ -1046,6 +1046,10 @@ export interface StepRow {
     outputTokens: number | null;
     costUsd: number | null;
     durationMs: number | null;
+    /** Cache-waste rows only: model of the session's previous assistant step (task 1725). */
+    previousModel?: string | null;
+    /** Cache-waste rows only: ms between the two steps' timestamps. */
+    previousGapMs?: number | null;
 }
 
 /** Per-source support verdict for the per-step sections, derived from assistant rows (0581 R5). */
@@ -1227,8 +1231,18 @@ export async function topCacheWasteSteps(
                     ELSE 'unknown'
                 END AS model,
                 m.input_tokens AS inputTokens, m.cache_read_tokens AS cacheReadTokens,
-                m.output_tokens AS outputTokens, m.cost_usd AS costUsd, m.duration_ms AS durationMs
+                m.output_tokens AS outputTokens, m.cost_usd AS costUsd, m.duration_ms AS durationMs,
+                prev.model AS previousModel,
+                CAST(ROUND((julianday(m.ts) - julianday(prev.ts)) * 86400000) AS INTEGER) AS previousGapMs
          FROM history_message m
+         LEFT JOIN history_message prev ON prev.rowid = (
+             SELECT p.rowid FROM history_message p
+             WHERE m.session_id NOT IN ('', 'unknown', 'session')
+               AND p.source = m.source AND p.session_id = m.session_id
+               AND p.role = 'assistant' AND p.seq < m.seq
+               AND (p.request_id IS NULL OR p.request_id IS NOT m.request_id)
+             ORDER BY p.seq DESC LIMIT 1
+         )
          ${wastePredicate2}
          AND NOT (
              m.model IS NOT NULL AND m.model != '' AND m.model != 'unknown'

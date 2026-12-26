@@ -379,14 +379,17 @@ function renderCacheWaste(artifact: HistoryArtifact): string[] {
         '',
     );
     if (cw.topSteps.length > 0) {
-        lines.push('| Model | Input | Cache read | Reuse % | Session |', '| --- | ---: | ---: | ---: | --- |');
+        lines.push(
+            '| Model | Input | Cache read | Reuse % | Previous model | Gap | Session |',
+            '| --- | ---: | ---: | ---: | --- | ---: | --- |',
+        );
         for (const s of cw.topSteps) {
             const reuse =
                 s.cacheReadTokens !== null && s.inputTokens !== null && s.inputTokens > 0
                     ? `${((s.cacheReadTokens / s.inputTokens) * 100).toFixed(1)}%`
                     : 'n/a';
             lines.push(
-                `| ${s.model ?? 'unknown'} | ${fmtTok(s.inputTokens)} | ${fmtTok(s.cacheReadTokens)} | ${reuse} | ${fmtSessionId(s.sessionId)} |`,
+                `| ${s.model ?? 'unknown'} | ${fmtTok(s.inputTokens)} | ${fmtTok(s.cacheReadTokens)} | ${reuse} | ${s.previousModel ?? 'n/a'} | ${s.previousGapMs == null ? 'n/a' : fmtDur(s.previousGapMs)} | ${fmtSessionId(s.sessionId)} |`,
             );
         }
         lines.push('');

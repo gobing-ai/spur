@@ -73,7 +73,8 @@ forensic dimensions (`messages`, `toolCalls`, `durationMs`, `durationUnmeasured`
 `schemaVersion`, `generatedAt`, `spurVersion`, `selector`, `coverage`, `totals`, `bySource`,
 `byModel`, `daily`, `byTool`, `bySession`, `loops`, `warnings` (0464 R2). Additive 0581 fields for
 the per-step sections: `topStepsByTokens`, `topStepsByDuration` (`StepStat[]`), `cacheWaste`
-(`{ steps, inputTokens, topSteps }`), `stepSupport` (`StepSupportEntry[]`) — all optional in the
+(`{ steps, inputTokens, topSteps }`; its steps add optional `previousModel` / `previousGapMs`),
+`stepSupport` (`StepSupportEntry[]`) — all optional in the
 type, absent on pre-0581 artifacts (schemaVersion stays 1).
 
 <a id="4-output-conventions"></a>

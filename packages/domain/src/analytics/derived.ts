@@ -323,7 +323,8 @@ function phasesMetric(ctx: MetricContext): void {
         return;
     }
     const { phases, invalidPhaseCount } = extractPhases(ctx.todoCalls);
-    ctx.results.phases = { phaseSupport: 'supported', phases, invalidPhaseCount };
+    const phaseSupport = phases.length > 0 || invalidPhaseCount > 0 ? 'supported' : 'unsupported';
+    ctx.results.phases = { phaseSupport, phases, invalidPhaseCount };
 }
 
 /** Metric: per-session time decomposition, aggregated across sessions. */
