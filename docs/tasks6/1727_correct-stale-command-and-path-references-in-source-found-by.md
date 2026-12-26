@@ -4,7 +4,7 @@ name: Correct stale command and path references in source found by the conflict 
 status: done
 template: issue
 created_at: 2026-12-26T07:54:44.342Z
-updated_at: "2026-12-26T17:08:33.889Z"
+updated_at: "2026-12-26T18:25:24.962Z"
 
 feature_id: H11
 ac_altitude: task-local
@@ -85,7 +85,7 @@ Applied from the 2026-12-25 conflict audit; landed in 5a885de579.
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | stale-cli-test-headers | — | apps/cli/tests/commands/feature/list.test.ts:2 |
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
