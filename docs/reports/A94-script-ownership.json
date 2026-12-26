@@ -351,6 +351,17 @@
             "downstreamReason": "Retained: installed-agent authentication and protocol scenario fixture for Spur, not reusable downstream runtime behavior"
         },
         {
+            "path": "scripts/commands/mcp-cli-usage-report.test.ts",
+            "responsibility": "Contract tests for the MCP versus CLI usage measurement script against a seeded history database",
+            "tests": [],
+            "callers": [],
+            "downstream": "retain",
+            "disposition": "retained",
+            "downstreamReason": "Retained: repository-only proof for a one-off measurement report with no downstream consumer",
+            "noRuntimeCaller": true,
+            "subject": "docs/reports/mcp-cli-usage.ts"
+        },
+        {
             "path": "scripts/commands/peer-auth-lane-harness.ts",
             "responsibility": "Process, environment-allowlist and HTTP helpers for the G93 pairing/auth proof lane (no receipt or scenario interpretation)",
             "tests": [],
