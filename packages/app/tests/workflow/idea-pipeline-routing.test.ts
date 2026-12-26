@@ -488,18 +488,17 @@ describe('idea-pipeline 1250 R3 — the decide rescues and their projections', (
         return dir;
     }
 
-    test('discovery declares the two catalog decides with the catalog ids, evidence and resultFile', () => {
+    test('discovery calls the recommendation maker only on rescue evidence, and never one for needs-design', () => {
         const decides = (DEF.states.find((s) => s.id === 'discovery')?.onEnter ?? []).filter(
             (a) => a.kind === 'decide',
         );
-        expect(decides.map((a) => a.options?.decision)).toEqual(['idea-recommendation', 'needs-design']);
-        expect(decides.map((a) => a.options?.resultFile)).toEqual([
-            `.spur/run/${RUN_ID_VAR}-idea-recommendation.decision`,
-            `.spur/run/${RUN_ID_VAR}-idea-needs-design.decision`,
-        ]);
-        for (const decide of decides) {
-            expect(decide.options?.evidence).toEqual([`.spur/run/${RUN_ID_VAR}-idea-eval-report.md`]);
-        }
+        // 1723 R1: no maker answered needs-design reliably, so a missing boolean goes straight to `design`.
+        expect(decides.map((a) => a.options?.decision)).toEqual(['idea-recommendation']);
+        expect(decides[0]?.options).toMatchObject({
+            evidence: [`.spur/run/${RUN_ID_VAR}-idea-recommendation-evidence.md`],
+            skipWhenEvidenceEmpty: true,
+            resultFile: `.spur/run/${RUN_ID_VAR}-idea-recommendation.decision`,
+        });
         // The deterministic parses stay FIRST — the rescue-only contract (design §4).
         const kinds = (DEF.states.find((s) => s.id === 'discovery')?.onEnter ?? []).map((a) => a.kind);
         expect(kinds.indexOf('decide')).toBeGreaterThan(kinds.indexOf('agent.run'));
@@ -553,47 +552,36 @@ describe('idea-pipeline 1250 R3 — the decide rescues and their projections', (
         expect(run(absent)).toBe('unknown');
     });
 
-    test('the needs-design projection falls back to design unless the model says skip', () => {
+    test('the recommendation evidence is the end of the report, and empty once the parser has the answer', () => {
+        const derive = shellCommand('discovery', "awk '/^## Recommendation/").replaceAll('$__runId', RUN_ID);
+        const run = (name: string, verdict: string): string => {
+            const dir = cell(name);
+            const base = join(dir, '.spur', 'run', `${RUN_ID}-idea`);
+            // Long enough that the head-keeping 2000-character bound used to drop the recommendation.
+            writeFileSync(`${base}-eval-report.md`, `${'filler line\n'.repeat(400)}## Recommendation\n\n${verdict}\n`);
+            writeFileSync(`${base}-recommendation-evidence.md`, 'stale evidence from an earlier attempt\n');
+            expect(spawnSync('/bin/sh', ['-c', derive], { cwd: dir, encoding: 'utf8' }).status).toBe(0);
+            return readFileSync(`${base}-recommendation-evidence.md`, 'utf8');
+        };
+        expect(run('ev-parsed', 'proceed - worth building')).toBe('');
+        const rescue = run('ev-unknown', 'Leans positive without a verdict.');
+        expect(rescue).toEndWith('## Recommendation\n\nLeans positive without a verdict.\n');
+        expect(rescue.length).toBeLessThanOrEqual(2000);
+    });
+
+    test('needs-design keeps a saved boolean and otherwise falls back to design', () => {
         const projection = shellCommand('discovery', '-idea-needs-design.json').replaceAll('$__runId', RUN_ID);
-        const run = (dir: string): string => {
-            const result = spawnSync('/bin/sh', ['-c', projection], { cwd: dir, encoding: 'utf8' });
-            expect(result.status).toBe(0);
-            return readFileSync(join(dir, '.spur', 'run', `${RUN_ID}-idea-needs-design.json`), 'utf8').trim();
-        };
-        const json = (dir: string, content: string | null): string => {
-            const path = join(dir, '.spur', 'run', `${RUN_ID}-idea-needs-design.json`);
-            if (content === null) rmSync(path, { force: true });
-            else writeFileSync(path, content, 'utf8');
-            return path;
-        };
-        const decision = (dir: string, row: string): void =>
-            writeFileSync(join(dir, '.spur', 'run', `${RUN_ID}-idea-needs-design.decision`), row, 'utf8');
-        // A valid boolean short-circuits: the decide row is never consulted.
-        const valid = cell('nd-valid');
-        json(valid, '{"needs_design": true}');
-        decision(valid, decideRow('model', 'skip'));
-        expect(run(valid)).toBe('{"needs_design": true}');
-        // Corrupt JSON + a model `skip` → design skipped.
-        const skip = cell('nd-skip');
-        json(skip, 'not-json');
-        decision(skip, decideRow('model', 'skip'));
-        expect(run(skip)).toBe('{"needs_design": false}');
-        // Corrupt JSON + any non-model source → the `design` fallback (needs_design true).
-        for (const [label, row] of [
-            ['default', decideRow('default', 'design')],
-            ['low-confidence', decideRow('default', 'design', 'low-confidence')],
-            ['error', decideRow('default', 'design', 'error')],
-            ['missing', ''],
+        for (const [name, saved, expected] of [
+            ['nd-true', '{"needs_design": true}', '{"needs_design": true}'],
+            ['nd-false', '{"needs_design": false}', '{"needs_design": false}'],
+            ['nd-corrupt', 'not-json', '{"needs_design": true}'],
+            ['nd-missing', null, '{"needs_design": true}'],
         ] as const) {
-            const dir = cell(`nd-${label}`);
-            json(dir, 'not-json');
-            if (row !== '') decision(dir, row);
-            expect(run(dir), `needs-design ${label}`).toBe('{"needs_design": true}');
+            const dir = cell(name);
+            const path = join(dir, '.spur', 'run', `${RUN_ID}-idea-needs-design.json`);
+            if (saved !== null) writeFileSync(path, saved);
+            expect(spawnSync('/bin/sh', ['-c', projection], { cwd: dir, encoding: 'utf8' }).status).toBe(0);
+            expect(readFileSync(path, 'utf8').trim(), name).toBe(expected);
         }
-        // Missing JSON behaves like corrupt JSON (fail-safe to design).
-        const missing = cell('nd-missing-file');
-        json(missing, null);
-        decision(missing, decideRow('model', 'design'));
-        expect(run(missing)).toBe('{"needs_design": true}');
     });
 });

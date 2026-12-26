@@ -87,6 +87,8 @@ export interface SpurWorkflowBuiltinsOptions {
     decisionEvaluator?: DecisionEvaluator;
     /** `workflows.decideDecisionMaker` switch for the non-pausing decide action (0941 R4). Default false. */
     decideDecisionMaker?: boolean;
+    /** `decisions.disabled`: catalog ids that take their fallback without a maker call (1723 R5). */
+    disabledDecisions?: readonly string[];
     /** Optional provider factory for the decide action backend (0941 R4); defaults to the shared lazy maker. */
     decideMaker?: () => Promise<DecisionMaker>;
     /** Catalog service factory for the catalog-reference decide path (task 1094). */
@@ -240,6 +242,7 @@ export function registerSpurBuiltins(host: WorkflowEngineHost, options: SpurWork
     host.registerAction(
         new DecideActionRunner(fileSystem, {
             enabled: options.decideDecisionMaker === true,
+            ...(options.disabledDecisions !== undefined ? { disabledDecisions: options.disabledDecisions } : {}),
             ...(options.decideMaker !== undefined ? { decisionMaker: options.decideMaker } : {}),
             ...(options.decisionService !== undefined ? { decisionService: options.decisionService } : {}),
             ...(options.warn !== undefined ? { warn: options.warn } : {}),

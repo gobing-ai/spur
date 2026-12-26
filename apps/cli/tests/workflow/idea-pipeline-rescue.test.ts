@@ -46,7 +46,7 @@ if (shellCommands.length !== 4 || REC_PROJECTION === undefined) {
     throw new Error('expected 4 discovery onEnter shell actions (retry copy + derivation + two projections)');
 }
 
-/** 1250 R3: the catalog decides that replaced the two `spur decision run` rescue shells. */
+/** 1250 R3 / 1723 R1: the typed rescue left in discovery. */
 function discoveryDecideIds(): string[] {
     return discoveryOnEnter.filter((a) => a.kind === 'decide').map((a) => String(a.options?.decision ?? ''));
 }
@@ -150,7 +150,7 @@ describe('idea-pipeline discovery rescue steps (task 1097)', () => {
         // decision lifecycle. The action's start→failure→end persistence and row shape are owned
         // by packages/app/tests/workflow/actions/decide*.test.ts and decision-gate-persistence.test.ts.
         expect(decisionRows(t.dir)).toHaveLength(0);
-        expect(discoveryDecideIds()).toEqual(['idea-recommendation', 'needs-design']);
+        expect(discoveryDecideIds()).toEqual(['idea-recommendation']);
         // The migration is real: no discovery shell invokes the CLI rescue any more; the shells
         // only derive and project, and the decide action reads the catalog.
         expect(shellCommands.filter((command) => command.includes('decision run'))).toEqual([]);
@@ -176,6 +176,6 @@ describe('idea-pipeline discovery rescue steps (task 1097)', () => {
         // the catalog entry's `fallback: design` — no default path may auto-skip the design pass.
         expect(readFileSync(t.nd, 'utf8')).toBe('{"needs_design": true}\n');
         expect(decisionRows(t.dir)).toHaveLength(0);
-        expect(discoveryDecideIds()).toEqual(['idea-recommendation', 'needs-design']);
+        expect(discoveryDecideIds()).toEqual(['idea-recommendation']);
     });
 });

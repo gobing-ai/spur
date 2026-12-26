@@ -64,7 +64,8 @@ decision point (§3.5).
     `redactAndBound(…, 2000)`.
   - The default `minConfidence` is 0.8.
   - It writes a frozen schemaVersion-1 `resultFile` row.
-  - It is gated by `workflows.decideDecisionMaker`, which defaults to false.
+  - It is gated by `workflows.decideDecisionMaker`, which defaults to false. With it on,
+    `decisions.disabled` (task 1723) lists single ids that still take their fallback without a call.
   - The inline driver (`inline-run-setup --decide`) and the engine share one runner. That parity
     must survive the change.
 - **ADR-113:** workflows resolve in layers:
@@ -97,7 +98,9 @@ decision point (§3.5).
     because 36 real calls accepted twice at 0.07–0.45 confidence while duplicating the
     deterministic pre-guard, and `review-failure-class` was retired after 15/15 runs answered
     its fallback. `failure-class` now declares `skipWhenEvidenceEmpty`, so a green gate's 0-byte
-    findings file costs no maker call.
+    errors file costs no maker call. Since task 1723 its evidence is `<wbs>-test-gate.errors`: the red
+    gate's own error lines, written by the quality gate and capped at 1,900 characters.
+    `.findings` keeps the `path:line` anchors for the repair hop only.
   - `maker-liveness.yaml` carries `maker-liveness`, served by exactly one caller: `spur decision
     status --probe` (§3.4). It declares `minConfidence: 0` because the probe asks whether the maker
     *answered*, not whether the answer was good — a working maker reporting low confidence must not

@@ -99,7 +99,7 @@ states:
             printf 'FAIL: idea text is empty\n' > ".spur/run/$__runId-idea-precheck-doctor.status"
 
   - id: discovery
-    description: "Dispatch sp:brainstorm: approaches with trade-offs, a design summary, the needs_design signal, and the idea-evaluation report (.spur/run/${vars.__runId}-idea-eval-report.md, per the `sp:spur-dev` `idea-evaluation` reference — named by skill, not repo path). The operator's verbatim idea is persisted at .spur/run/${vars.__runId}-idea-input.md by start. expectFile fails a silent no-op discovery. D66 1250 R3: the two rescues are typed `decide` actions whose projections keep the pre-1250 fallback semantics. The `idea.check` input gate then compares the report with the verbatim ask: a statement the report does not quote is a recorded FAIL that re-enters this state with the lost text named (cap 3)."
+    description: "Dispatch sp:brainstorm: approaches with trade-offs, a design summary, the needs_design signal, and the idea-evaluation report (.spur/run/${vars.__runId}-idea-eval-report.md, per the `sp:spur-dev` `idea-evaluation` reference — named by skill, not repo path). The operator's verbatim idea is persisted at .spur/run/${vars.__runId}-idea-input.md by start. expectFile fails a silent no-op discovery. D66 1250 R3: the recommendation rescue is a typed `decide` whose projection keeps the pre-1250 fallback semantics. The `idea.check` input gate then compares the report with the verbatim ask: a statement the report does not quote is a recorded FAIL that re-enters this state with the lost text named (cap 3)."
     onEnter:
       # agent.run deletes the report before each dispatch, so a retry repairs from this copy.
       - kind: shell
@@ -131,12 +131,16 @@ states:
           timeoutMs: ${vars.stepTimeoutMs}
       # Derive the eval recommendation ONCE (0769 pattern): the first non-blank line under
       # `## Recommendation` → proceed | reshape | drop | unknown. `unknown` routes to idea-eval.
+      # 1723 R1/R2: only `unknown` leaves rescue evidence, and it is the END of the report — the
+      # decide step keeps the first 2000 characters, which cut the recommendation off.
       - kind: shell
         options:
           command: >-
             awk '/^## Recommendation/{f=1;next} f&&NF{r=tolower($0);exit}
             END{print (match(r,/^[*_ ]*(proceed|reshape|drop)/) ? substr(r,RSTART,RLENGTH) : "unknown")}'
-            ".spur/run/$__runId-idea-eval-report.md" | tr -d '*_ ' > ".spur/run/$__runId-idea-recommendation.txt"
+            ".spur/run/$__runId-idea-eval-report.md" | tr -d '*_ ' > ".spur/run/$__runId-idea-recommendation.txt";
+            P=".spur/run/$__runId-idea"; : > "$P-recommendation-evidence.md";
+            [ "$(cat "$P-recommendation.txt")" != unknown ] || tail -c 1900 "$P-eval-report.md" > "$P-recommendation-evidence.md"
       # D66 1250 R3 (design §4 rescue-only): the awk parse above stays FIRST; this typed decide
       # replaces the former `spur decision run` shell and is consulted only for unclassifiable
       # output. It writes the frozen schemaVersion-1 row.
@@ -145,7 +149,8 @@ states:
           id: idea-recommendation
           decision: idea-recommendation
           evidence:
-            - .spur/run/${vars.__runId}-idea-eval-report.md
+            - .spur/run/${vars.__runId}-idea-recommendation-evidence.md
+          skipWhenEvidenceEmpty: true
           resultFile: .spur/run/${vars.__runId}-idea-recommendation.decision
       # Projection (1250 R3): a non-model source (switch off, backend failure, low confidence) reads
       # `unknown`, so no default can auto-create a feature — it routes to the idea-eval pause.
@@ -156,19 +161,12 @@ states:
             [ "$(cat "$f" 2>/dev/null)" = unknown ] || exit 0;
             v="$(jq -r 'if .source=="model" then .value else "unknown" end' ".spur/run/$__runId-idea-recommendation.decision" 2>/dev/null)";
             case "$v" in proceed|reshape|drop) printf '%s\n' "$v" > "$f" ;; esac
-      # D66 1250 R3: the same shape for the design signal — a valid boolean short-circuits in the
-      # projection; otherwise it falls back to `design` unless the model said `skip`.
-      - kind: decide
-        options:
-          id: needs-design
-          decision: needs-design
-          evidence:
-            - .spur/run/${vars.__runId}-idea-eval-report.md
-          resultFile: .spur/run/${vars.__runId}-idea-needs-design.decision
+      # The design signal: a saved boolean wins, anything else means `design`. 1723 R1 removed the
+      # model rescue — no maker answered it reliably, and the default is already the safe answer.
       - kind: shell
         options:
           command: >-
-            jq -e '.needs_design|type=="boolean"' ".spur/run/$__runId-idea-needs-design.json" >/dev/null 2>&1 && exit 0; jq -e '.source=="model" and .value=="skip"' ".spur/run/$__runId-idea-needs-design.decision" >/dev/null 2>&1 && printf '{"needs_design": false}\n' > ".spur/run/$__runId-idea-needs-design.json" || printf '{"needs_design": true}\n' > ".spur/run/$__runId-idea-needs-design.json"
+            jq -e '.needs_design|type=="boolean"' ".spur/run/$__runId-idea-needs-design.json" >/dev/null 2>&1 && exit 0; printf '{"needs_design": true}\n' > ".spur/run/$__runId-idea-needs-design.json"
 
       # Last, so the routing facts above exist whatever this records. No later gate reads the ask
       # again: they all trust the inventory, so text lost here would stay lost.

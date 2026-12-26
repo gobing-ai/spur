@@ -43,6 +43,7 @@ interface ActionDef {
         decision?: string;
         params?: Record<string, string>;
         evidence?: string[];
+        skipWhenEvidenceEmpty?: boolean;
         resultFile?: string;
         path?: string;
         var?: string;
@@ -243,7 +244,8 @@ describe('task-pipeline 1239 — deterministic lane projection in the gate state
         const failure = decideAction('gate', 'failure-class');
         expect(failure.options?.decision).toBe('failure-class');
         expect(failure.options?.resultFile).toBe(`.spur/run/\${vars.wbs}-failure-class.decision`);
-        expect(failure.options?.evidence).toEqual([`.spur/run/\${vars.wbs}-test-gate.findings`]);
+        expect(failure.options?.evidence).toEqual([`.spur/run/\${vars.wbs}-test-gate.errors`]);
+        expect(failure.options?.skipWhenEvidenceEmpty).toBe(true);
         // The lane depth lands in the mode/focus vars the review template reads.
         expect(onEnter('gate').some((a) => a.kind === 'file.read.into-var' && a.options?.var === 'mode')).toBe(true);
         expect(onEnter('gate').some((a) => a.kind === 'file.read.into-var' && a.options?.var === 'reviewFocus')).toBe(

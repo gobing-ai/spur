@@ -115,6 +115,13 @@ rules:
 # report scores accuracy through this map; without an entry it reports `accuracy: null` rather than
 # guessing. Keys are `String(value)` of the served answer.
 decisions:
+  # Task 1723: chosen from tests on cases with known answers. fm-local runs on this Mac.
+  makers:
+    idea-recommendation: fm-local
+    executor-failure-class: typesafe
+  # fm-local missed the bar on 30 labelled real gate failures: 73% accepted, two wrong `stop`s.
+  disabled:
+    - failure-class
   outcomeMap:
     # Already emitted by the pipeline on a gate recheck (`fixed` / `not-fixed`); `stop` triggers no
     # recheck, so it has no ground-truth label.
@@ -338,12 +345,10 @@ agent:
           enabled: false,
           project: ts-libs,
           member: coder-1,
-          authEnv: SPUR_A2A_TOKEN
+          authEnv: SPUR_MCP_TOKEN
         } # outbound A2A peer → ts-libs coder-1 (address spur-new-tslibs-coder)
-      - { id: macmini-coder, a2aEnv: MACMINI_A2A_URL, authEnv: SPUR_A2A_TOKEN } # remote peer; URL is per-machine in ~/.config/spur/.env
-      # Once the Mac mini runs a release with `projects pair` (after 0.4.78), pair it with
-      # `spur projects pair --host mac.lan --port 3070`; its members are then imported, so drop the
-      # macmini-coder line and MACMINI_A2A_URL (docs/design/fleet-config-declaration.md).
+      # The Mac mini's members are imported by `spur projects pair --host mac.lan --port 3070`,
+      # not declared here (docs/design/fleet-config-declaration.md).
 
   executors:
     # Refused for insufficient credits on 2026-12-10, re-enabled 2026-12-18; the 2026-12-25 usage

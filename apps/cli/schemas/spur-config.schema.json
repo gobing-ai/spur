@@ -683,6 +683,13 @@
                     },
                     "description": "Per-decision-point maker overrides, keyed by decision id; outrank decisions.maker."
                 },
+                "disabled": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "description": "Decision ids whose workflow decide step writes the catalog fallback without calling a maker."
+                },
                 "log": {
                     "type": "string",
                     "enum": ["full", "metadata", "off"]

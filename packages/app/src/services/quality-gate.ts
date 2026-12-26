@@ -185,6 +185,30 @@ export function extractFindings(logText: string): string {
         .join('');
 }
 
+/** Lines that say why a gate failed: test, type, lint, rule, coverage and environment failures. */
+const GATE_ERROR_LINE =
+    /^\(fail\)|^\s*(?:\w*Error|error|fatal|E[A-Z]{4,}):|error TS\d+:|^\s*[×✖✗] |^\s*(?:Expected|Received)\b.*:|coverage shortfall|command not found|: refused\b|^(?:ERROR|WARNING) |\slint\/\w+\/\w+|below .*threshold/;
+/** Log lines that carry no failure: passing tests, command echoes, coverage rows, exit summaries. */
+const GATE_NOISE_LINE =
+    /^\s*$|^\(pass\)|^\$ |^\S+ \S+ \$ |^\s*\S.*\|\s+[\d.]+\s+\||^error: script "|[Ee]xited with (?:exit )?code|^git-tree:|^check\.|^--- (?:gate visit|stage .*: PASS)|^\s+ok\s|^quality gate lock:/;
+/** Under the decide step's 2000-character evidence cut, so the first errors arrive whole. */
+const GATE_ERRORS_MAX_CHARS = 1900;
+
+/** The first error lines of a red gate log for `failure-class` (1723 R3); its tail when none match. */
+export function extractGateErrors(logText: string): string {
+    const lines = Bun.stripANSI(logText)
+        .split('\n')
+        .filter((line) => !GATE_NOISE_LINE.test(line))
+        .map((line) => line.trimEnd().slice(0, 300));
+    const errors = [...new Set(lines.filter((line) => GATE_ERROR_LINE.test(line)))];
+    let out = '';
+    for (const line of errors.length > 0 ? errors : lines.slice(-20)) {
+        if (out.length + line.length + 1 > GATE_ERRORS_MAX_CHARS) break;
+        out += `${line}\n`;
+    }
+    return out;
+}
+
 /** `tail -n <count>` on POSIX text: last count lines, newline-terminated. */
 export function tailLines(text: string, count: number): string {
     const lines = text.split('\n');
@@ -2209,10 +2233,24 @@ export function qualityGateMain(
         // 1319 R1: the tier could not decide (changed-path read timed out) — BLOCKED, not a pass.
         return light.blocked === undefined ? 0 : 2;
     }
+    // 1723 R3: every visit starts with no error lines, so a green or blocked one leaves none behind.
+    const errorsFile = join(options.cwd ?? '.', '.spur', 'run', `${env.wbs}-test-gate.errors`);
+    const writeErrors = (logFile?: string): void => {
+        const logPath = logFile === undefined ? undefined : join(options.cwd ?? '.', logFile);
+        const log = logPath !== undefined && existsSync(logPath) ? readFileSync(logPath, 'utf8') : '';
+        writeFileSync(errorsFile, extractGateErrors(log));
+    };
+    if (mode !== 'status') {
+        mkdirSync(dirname(errorsFile), { recursive: true });
+        writeErrors();
+    }
     if (mode === 'deferred') {
         // 1111 R1: light tier for per-task feedback, `DEFERRED`/`FAIL` for the status token —
         // exit 0 on DEFERRED so the YAML's `; exit 0` wrapper and the action result agree.
-        return runDeferredGate(env, gateOptions).status === 'DEFERRED' ? 0 : 1;
+        const deferred = runDeferredGate(env, gateOptions);
+        if (deferred.status === 'DEFERRED') return 0;
+        writeErrors(deferred.light.logFile);
+        return 1;
     }
     if (mode === 'status') {
         const runDir = join(options.cwd ?? '.', '.spur', 'run');
@@ -2239,7 +2277,9 @@ export function qualityGateMain(
         const result = runQualityGate(mode as 'run' | 'recheck', env, gateOptions);
         // 1319 R1: BLOCKED is exit 2 (usage/undecidable), never a red gate's exit 1.
         if (result.status === 'PASS') return 0;
-        return result.status === 'BLOCKED' ? 2 : 1;
+        if (result.status === 'BLOCKED') return 2;
+        writeErrors(result.logFile);
+        return 1;
     } catch (error) {
         // Fail closed (exit 2 = BLOCKED, never a gate verdict): the gate never runs beside a
         // holder it could not identify, and the holder is named on stderr.

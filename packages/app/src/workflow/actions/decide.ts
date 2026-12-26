@@ -142,6 +142,8 @@ export function isCatalogDecideOptions(
 /** Constructor dependencies: the feature switch (R4), the optional provider factory, and the optional decision-event bus (1095). */
 export interface DecideActionDeps {
     enabled: boolean;
+    /** Catalog ids switched off one by one through `decisions.disabled` (task 1723 R5). */
+    disabledDecisions?: readonly string[];
     decisionMaker?: () => Promise<DecisionMaker>;
     /**
      * Catalog service factory (task 1094): resolves the catalog-reference decide path.
@@ -425,7 +427,7 @@ export class DecideActionRunner implements ActionRunner {
 
         // Switch off (R1): the disabled row from the catalog's declared fallback — no events,
         // no maker. Identical routing holds because guards read the same resultFile field.
-        if (!this.deps.enabled) {
+        if (!this.deps.enabled || this.deps.disabledDecisions?.includes(options.decision)) {
             let description: DecisionDescription | undefined;
             try {
                 description = (await this.service())?.describe(options.decision);

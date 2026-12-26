@@ -144,6 +144,7 @@ doc-tripwire → metrics-record → branch-cleanup? → done | skipped | failed`
   every profile now takes those edges. A `decide` there would have nothing to rescue.
 - The discovery rescues (`idea-recommendation`, `needs-design`) move from `spur decision run`
   shells to `kind: decide` actions; the two existing catalog ids fit, and no entry is added.
+  Task 1723 later removed the `needs-design` call: a missing boolean goes straight to `design`.
 - `idea-eval` and `design-approval` remain operator pauses (taste).
 - Operator pauses on a host run (R10): an unanswered `hitl.confirm` pauses the run with its
   question. The empty-answer-means-`no` shell default is removed; only an explicit `no`/`cancel`

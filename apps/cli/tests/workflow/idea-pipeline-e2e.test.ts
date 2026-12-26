@@ -55,13 +55,9 @@ test('D66: the bundled idea pipeline records host discovery, pauses for the oper
         const approval = await invoke(['continue', runId, '--yes', '--answer-text', receipt]);
         expect(approval).toMatchObject({ status: 'paused', finalState: 'idea-eval' });
         expect(approval.pause).toMatchObject({ reason: 'hitl-pause', kind: 'hitl.confirm' });
-        for (const [id, suffix] of [
-            ['idea-recommendation', 'idea-recommendation'],
-            ['needs-design', 'idea-needs-design'],
-        ]) {
-            const row = JSON.parse(await readFile(join(runDir, `${runId}-${suffix}.decision`), 'utf8'));
-            expect(row.id).toBe(id);
-        }
+        // The parser read `proceed`, so the rescue still records a row but asks no maker (1723 R1).
+        const row = JSON.parse(await readFile(join(runDir, `${runId}-idea-recommendation.decision`), 'utf8'));
+        expect(row).toMatchObject({ id: 'idea-recommendation', source: 'default' });
         expect(await readFile(join(runDir, `${runId}-idea-recommendation.txt`), 'utf8')).toBe('proceed\n');
 
         const cancelled = await invoke(['continue', runId, '--yes', '--answer', 'cancel']);

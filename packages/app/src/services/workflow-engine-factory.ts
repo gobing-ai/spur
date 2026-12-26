@@ -144,6 +144,7 @@ export class WorkflowEngineFactory {
             improvementAssetsRoot: bundledConfigRoot() ?? '',
             // 0941 R4: decide degrades to its declared default unless the config switch is on.
             decideDecisionMaker: this.ctx.spurConfig?.workflows?.decideDecisionMaker === true,
+            disabledDecisions: this.ctx.spurConfig?.decisions?.disabled ?? [],
             // 1100: the workflow caller's decision-log sink — mode/secrets from this
             // caller's own config + env, never the cached DecisionService's state.
             decisionLog: await this.buildDecisionLogSink(),

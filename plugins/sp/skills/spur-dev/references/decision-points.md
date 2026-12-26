@@ -24,11 +24,10 @@ lifecycle's map of where each one sits.
 | Workflow · state | Decision id | Values (fallback) | Row | Consumer |
 | --- | --- | --- | --- | --- |
 | task-pipeline · `gate` | `task-triage` | low · standard · high (`standard`) | `.spur/run/<wbs>-triage.decision` | lane projection → `<wbs>-mode.txt` → review focus. Runs only after the deterministic floor (caller `mode`, sensitive path, > 400 lines) has not already pinned the lane |
-| task-pipeline · `gate` | `failure-class` | fix · stop (`fix`) | `.spur/run/<wbs>-failure-class.decision` | red gate: `stop` → `failed`, `fix` → `remediate` (under the attempt cap) |
+| task-pipeline · `gate` | `failure-class` | fix · stop (`fix`) | `.spur/run/<wbs>-failure-class.decision` | red gate, read from `<wbs>-test-gate.errors`: `stop` → `failed`, `fix` → `remediate` (under the attempt cap) |
 | task-pipeline · `review` | `review-failure-class` | fix · stop (`fix`) | `.spur/run/<wbs>-review-failure-class.decision` | non-PASS review: `stop` → `failed`, `fix` → `remediate` (same cap) |
 | task-pipeline · `review` | `gate-evidence` (approval `hitl.confirm`) | yes · no · defer (`defer`) | `.spur/run/<wbs>-approval.status` (APPROVED · DENIED) | `done` requires APPROVED; DENIED → `failed` (`cancelled`) |
-| idea-pipeline · discovery | `idea-recommendation` | proceed · reshape · drop · unknown (`unknown`) | `.spur/run/<runId>-idea-recommendation.decision` | rescue only: consulted when the awk parse says `unknown`; only a `source: model` answer is projected |
-| idea-pipeline · discovery | `needs-design` | design · skip (`design`) | `.spur/run/<runId>-idea-needs-design.decision` | rescue only: used when the report's boolean is missing; anything but a model `skip` keeps `design` |
+| idea-pipeline · discovery | `idea-recommendation` | proceed · reshape · drop · unknown (`unknown`) | `.spur/run/<runId>-idea-recommendation.decision` | rescue only: asked when the awk parse says `unknown`, on the end of the report; only a `source: model` answer is projected |
 | idea-pipeline · `idea-eval`, `design-approval` | `gate-evidence` | yes · no · defer (`defer`) | `__hitlAnswer` → `<runId>-idea-eval-answer.txt` etc. | a deferred answer is a denial there |
 | wrapup-pipeline · `branch-cleanup` | `gate-evidence` | yes · no · defer (`defer`) | `branchCleanupStatus` | consent record only; wrap-up performs no git operation |
 | history-anatomy · validate | `anatomy-validation-verdict` | PASS · FAIL (`FAIL`) | shell `spur decision run` (not a `decide` row) | rescue for an unparseable validation verdict; a deterministic FAIL is never overturned |
@@ -41,6 +40,7 @@ the live inventory; when it and this table disagree, the CLI wins and this table
 - **`workflows.decideDecisionMaker`** (default off) gates every `decide` action. Off, the action
   makes no model call and writes the fallback row (`source: default`). The pipeline still routes:
   a red gate is `fix` and goes to the bounded repair, the lane is `standard`.
+- **`decisions.disabled`** lists single decision ids to turn off the same way while the switch is on.
 - **`workflows.hitlDecisionMaker`** (default off) gates the evidence-mode HITL gates. Off,
   interactive gates ask the operator; under `profile=auto` the gate's answer is deferred, which
   task-pipeline treats as no objection and idea-pipeline treats as a denial.

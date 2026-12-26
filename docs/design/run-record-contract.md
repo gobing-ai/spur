@@ -193,7 +193,7 @@ Counts are a live `ls .spur/run/` grouping (1,576 files). The ~30 kinds fold int
 
 | Kind | Count | Drop reason |
 | --- | --- | --- |
-| `-test-gate.findings` (28), `-test-gate.log` (45) | ~73 | findings/log are the stdout stream already captured in the markdown; no separate file |
+| `-test-gate.findings` (28), `-test-gate.errors`, `-test-gate.log` (45) | ~73 | findings/errors/log are the stdout stream already captured in the markdown; no separate file |
 | `-pre-action.snapshot` (3), `-implement-pre-snapshot.txt` (4), `-pre-implement-snapshot.txt` (3), `-snapshot` (3) | ~13 | pre-action snapshots are transient comparison baselines; derive from git + cache on demand |
 | `-test-gate.log` dedup, `*.patch`, `*.err`, `*.bin`, `*.capnp`, `*.tsv`, `*.ts`, `*.test.ts`, `*.sh`, `*.toml`, `*.yaml`, `split`, `handoff`, `host-session-id`, `task-authoring-*`, `dogfood`, one-off UUID-named files | ~90 | scratch/debug artifacts; the durable facts (verdict, session, diff) are already in markdown+cache |
 

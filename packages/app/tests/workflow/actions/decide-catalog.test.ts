@@ -196,6 +196,27 @@ describe('DecideActionRunner catalog path (task 1094 R4)', () => {
 
     // 1262 AC4: a 0-byte evidence file carries nothing a model can read, so the decide degrades
     // to the catalog fallback without a maker call and without lifecycle events.
+    test('1723 R5: decisions.disabled turns off one decision and leaves the others on', async () => {
+        const workdir = await mkdtemp(join(tmpdir(), 'decide-disabled-'));
+        try {
+            const row = async (disabledDecisions: string[]): Promise<Record<string, unknown>> => {
+                const { fs, writes } = fakeFs();
+                const runner = new DecideActionRunner(fs, {
+                    enabled: true,
+                    disabledDecisions,
+                    decisionService: async () =>
+                        fakeService({ type: 'choice', fallback: 'human' }, served({ value: 'retry' })),
+                });
+                expect((await runner.execute(catalogOptions, makeContext(workdir))).ok).toBe(true);
+                return JSON.parse(Object.values(writes)[0] ?? '{}');
+            };
+            expect(await row(['pick-lane'])).toMatchObject({ value: 'human', source: 'default', reason: 'disabled' });
+            expect(await row(['another-decision'])).toMatchObject({ value: 'retry', source: 'model' });
+        } finally {
+            await rm(workdir, { recursive: true, force: true });
+        }
+    });
+
     test('AC4: skipWhenEvidenceEmpty with a 0-byte evidence file makes no maker call and no events', async () => {
         const { fs, writes } = fakeFs({ 'out/findings.log': '' });
         const { bus, rejected } = captureBus();

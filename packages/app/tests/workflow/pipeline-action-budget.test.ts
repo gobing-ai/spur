@@ -32,7 +32,8 @@ import { parse as parseYaml } from 'yaml';
 // 49 at dev-idea loss checks (2026-12-24): discovery and feature-create each keep a copy of their last
 // artifact for the retry (+2), discovery gains the input-coverage idea.check (+1; feature-create's
 // replaces its ledger shell), and plan-skip records the empty batch for --skip-plan (+1).
-const IDEA_ACTION_BUDGET = 49;
+// 48 at 1723: discovery no longer asks a maker for needs-design.
+const IDEA_ACTION_BUDGET = 48;
 // 50 at the session finding after 1088: the completion gate needs its own confidence action
 // (the proof-binding stamp must stay the state's last action and under the 800-char shell cap),
 // and `review-fail-triage` adds one decide action — the review-side twin of 0943's failure-class

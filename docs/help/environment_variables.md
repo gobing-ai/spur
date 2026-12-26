@@ -41,6 +41,12 @@ operator's machine settings.
 | `SPUR_TELEMETRY_ENABLED` | apps/cli | Anonymous usage telemetry opt-in | `false` |
 | `SPUR_TELEMETRY_ENDPOINT` | apps/cli | Telemetry collector (only when enabled) | empty |
 | `TYPESAFE_API_KEY` | packages/app workflow HITL DecisionMaker (via the `@gobing-ai/ts-ai-decision` typesafe built-in) | Provider credential for the optional decision policy (ADR-123); never read from project config and never echoed by `spur self status` (which reports only `credentialPresent`) | empty → decision policy defers/delegates |
+| `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_AUTH_TOKEN` | packages/app decision makers (`clef`) | Account and credential for the `clef` maker; both are required | empty → maker unavailable |
+| `GEMINI_API_KEY` | packages/app decision makers (`gemini`) | Credential for the `gemini` maker | empty → maker unavailable |
+| `OPENAI_API_KEY` | packages/app decision makers (`openai`) | Credential for the `openai` maker | empty → maker unavailable |
+| `KEV_BASE_URL`, `KEV_API_KEY` | packages/app decision makers (`kev-local`) | Server address and optional key for the `kev-local` maker | `http://127.0.0.1:8008`; no key |
+| `LAYA_MODEL_DIR` | packages/app decision makers (`laya-local`) | Local model directory for the `laya-local` maker | empty → maker unavailable |
+| `SPUR_MCP_TOKEN` | named by `server.auth.tokenEnv`; apps/cli, apps/server | Unified operator bearer token under its default name; `spur self init` generates it in `~/.config/spur/.env` | generated |
 
 > **Retired in G94.** `SPUR_MCP_AUTH_ENV` and `SPUR_A2A_AUTH_ENV` are rejected when present (even empty):
 > configuration loading fails with a message naming `server.auth.tokenEnv`. Name the one operator token
@@ -58,6 +64,7 @@ operator's machine settings.
 | `SPUR_SKIP_GLOBAL_CONFIG` | config loader | Skip global config resolution (isolation for tests) |
 | `SPUR_SKIP_PROJECT_CONFIG` | config loader | Skip project config resolution (isolation for tests) |
 | `SPUR_PROJECTS_FILE` | packages/app (projects registry) | Override the multi-project registry path |
+| `SPUR_PEERS_FILE` | packages/app (peer store) | Override the paired-peer store path (isolation for tests) |
 | `SPUR_SLASH_COMMANDS_FILE` | apps/cli | Override the slash-command surface file |
 | `SPUR_GATEWAY_EVENT_LOG` | packages/app (gateway, `spur mcp`) | Override the gateway and MCP bridge event log path (isolation for tests) |
 | `SPUR_GLOBAL_RULES_DIR` | apps/cli (`init`), rule service | Override the global rules directory |

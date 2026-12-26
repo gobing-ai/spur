@@ -593,9 +593,10 @@ states:
                 decision: failure-class
                 params:
                     wbs: ${vars.wbs}
+                # 1723 R3: the error lines, not the bare `path:line` anchors in `.findings`.
                 evidence:
-                    - .spur/run/${vars.wbs}-test-gate.findings
-                # 1262 R4: a green gate writes a 0-byte findings file — there is nothing to read,
+                    - .spur/run/${vars.wbs}-test-gate.errors
+                # 1262 R4: a green gate writes a 0-byte errors file — there is nothing to read,
                 # so the row degrades to the catalog `fix` fallback with no maker call and no events.
                 skipWhenEvidenceEmpty: true
                 resultFile: .spur/run/${vars.wbs}-failure-class.decision
