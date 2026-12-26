@@ -20,6 +20,27 @@
 - refuse MCP tool arguments and task fields whose names exist only on `Object.prototype`, such as `constructor`
   <!-- src: apps/server/src/modules/mcp/tools-shared.ts:49 · confidence: HIGH -->
 
+## [0.4.80] - 2026-12-25
+
+### Added
+- send decisions the right evidence and pick a maker per decision (fdd369359a)
+  <!-- src: config/workflows/idea-pipeline.yaml:143, packages/app/src/services/quality-gate.ts:198, packages/app/src/workflow/actions/decide.ts:430 · confidence: HIGH -->
+- surface failed scheduled jobs and unlisted agy models (d7c73e8fb9)
+  <!-- src: apps/cli/src/commands/self/status.ts:158, packages/app/src/services/agent-doctor-ops.ts:80 · confidence: HIGH -->
+
+### Fixed
+- store the peer's real inventory and isolate the peer store (e2068619be)
+  <!-- src: packages/app/src/services/peer-pairing.ts:1097, packages/app/src/services/peer-store.ts:115 · confidence: HIGH -->
+- report failure reasons, cache-waste context and phase support (884cd60ede)
+  <!-- src: packages/domain/src/analytics/failure-clusters.ts:235, packages/domain/src/analytics/derived.ts:326, packages/domain/src/analytics/render-forensics.ts:392 · confidence: HIGH -->
+
+### Changed
+- record the MCP measurement window and task 1726 (04c28928a7)
+- verify 1726 pi session ids and vanished-file scan handling (ace97e26c9)
+  <!-- src: apps/cli/tests/commands/history/import.test.ts:486, packages/app/tests/services/rule-service.test.ts:126 · confidence: HIGH -->
+- upgrade project dependencies (0b63e4d563)
+  <!-- src: package.json:32 · confidence: HIGH -->
+
 ## [0.4.79] - 2026-12-25
 
 ### Added
