@@ -1,5 +1,5 @@
 /**
- * Thin-wrapper integration tests for apps/cli/src/commands/feature.ts.
+ * Thin-wrapper integration tests for apps/cli/src/commands/feature/update.ts.
  * Behavioral tests for FeatureService live in
  * packages/app/tests/services/feature-service.test.ts.
  *

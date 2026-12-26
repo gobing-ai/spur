@@ -161,8 +161,8 @@ This is also how you build **meta-rules** — rules that validate the rule catal
       "ruleId": "probe-forbid-shape",
       "severity": "error",
       "message": "forbidden pattern found: registerRuleCommand",
-      "filePath": "apps/cli/src/commands/rule.ts",
-      "line": 12,
+      "filePath": "apps/cli/src/commands/rule/index.ts",
+      "line": 22,
       "code": "regex:found"
     }
   ],

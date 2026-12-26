@@ -1,5 +1,5 @@
 /**
- * Thin-wrapper integration tests for apps/cli/src/commands/rule.ts.
+ * Thin-wrapper integration tests for apps/cli/src/commands/rule/.
  * Behavioral tests for RuleService live in packages/app/tests/services/rule-service.test.ts.
  */
 import { describe, expect, test } from 'bun:test';

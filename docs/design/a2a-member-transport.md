@@ -362,7 +362,7 @@ and is handed to `A2aMemberTransport` exactly as a literal `a2a` value would be,
 ladder, write fencing, receipts and never-resend are unchanged. A remote entry, an unknown or
 ambiguous project, a gateway that is not answering, or a foreign listener on the gateway port each
 fail as a `not-started` turn whose message says what to do; `spur agent doctor` prints the resolved
-URL next to the rung. The address grammar on `--agent` and `spur message` is untouched — a member
+URL next to the rung. The address grammar on `--agent` is untouched — a member
 declaration names the target, so there is no new public verb.
 
 Existing configs are unchanged. `strategy`, `orchestrator`, `role` and `purpose` keep their

@@ -2,7 +2,7 @@
 kind: design
 title: "History Data Processing Architecture — Ingestion, Materialization, and Query Plane"
 created_at: 2026-08-22
-updated_at: 2026-12-14
+updated_at: 2026-12-26
 related: [E9, E93, "0631", "0632", "0633", "0712", "0722", "1028", "1029", "1030"]
 tags: [system, E9, history]
 ---

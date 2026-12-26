@@ -1,5 +1,5 @@
 /**
- * Thin-wrapper integration tests for apps/cli/src/commands/history.ts.
+ * Thin-wrapper integration tests for apps/cli/src/commands/history/analyze.ts.
  * Behavioral tests for HistoryService live in packages/app/tests/services/history-service.test.ts.
  */
 

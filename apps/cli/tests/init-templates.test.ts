@@ -394,7 +394,7 @@ describe('source-vs-bundle parity (task 0313)', () => {
         // The package-local copy (apps/cli/<cfg>) is gitignored and only produced at
         // publish (build:bundle) — CI check never runs that step — so we materialize a
         // fresh bundle into a temp dir via the same bundleConfig path used for the npm
-        // tarball (see scripts/commands/bundle-config.ts).
+        // tarball (see packages/app/src/builder/bundle-config.ts).
         // Split the 'config' segment so this test (the parity gate itself) does not trip
         // sp-runtime-path, which bans contiguous config/{templates,...} literals.
         const { bundleConfig } = await import('@gobing-ai/spur-app/builder');
