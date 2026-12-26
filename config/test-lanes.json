@@ -767,6 +767,10 @@
                 "reason": "direct"
             },
             {
+                "path": "scripts/commands/mcp-cli-usage-report.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "scripts/commands/release-alias.test.ts",
                 "reason": "direct"
             },

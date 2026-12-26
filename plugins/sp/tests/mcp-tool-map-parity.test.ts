@@ -67,6 +67,15 @@ describe('mcp-tools map parity (task 1394 R4)', () => {
         }
     });
 
+    // Task 1683 AC2: a hand-written total goes stale when a tool is added (41 was stated for 45 tools).
+    test('no doc states a hand-written tool total', () => {
+        const root = join(PLUGIN_ROOT, '..', '..');
+        const docs = ['docs/03_ARCHITECTURE.md', 'docs/04_DESIGN.md', 'docs/design/embedded-mcp-server.md'];
+        for (const path of [MAP_PATH, ...docs.map((doc) => join(root, doc))]) {
+            expect(readFileSync(path, 'utf8'), path).not.toMatch(/\b\d+ (built-in )?.?sp_|catalog \(\d+ tools/);
+        }
+    });
+
     test('the rule is stated in both skills and in the AGENTS template', () => {
         const cliSkill = readFileSync(join(PLUGIN_ROOT, 'skills', 'spur-cli', 'SKILL.md'), 'utf8');
         const crossCutting = readFileSync(

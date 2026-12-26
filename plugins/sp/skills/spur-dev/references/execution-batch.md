@@ -26,6 +26,9 @@ see_also:
   resume in a new session with `--continue`; the persisted report and markers carry the state. A
   near-full context slows every later turn and degrades judgment.
 
+> **MCP tools:** before the first `spur` corpus command below, apply the
+> [MCP-first rule](cross-cutting.md#mcp-first-tool-preference-b92-task-1394).
+
 ## What this file owns
 
 `/sp:dev-run --all` runs a **set** of task files through their pipelines in one operation, in

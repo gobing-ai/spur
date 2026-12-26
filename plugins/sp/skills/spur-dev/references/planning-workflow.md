@@ -9,6 +9,9 @@ see_also:
 
 # Planning Workflow
 
+> **MCP tools:** before the first `spur` corpus command below, apply the
+> [MCP-first rule](cross-cutting.md#mcp-first-tool-preference-b92-task-1394).
+
 ```
 vague description
   → intake (clarify scope, constraints — prompt work)

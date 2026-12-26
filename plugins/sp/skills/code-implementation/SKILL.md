@@ -18,9 +18,9 @@ metadata:
 
 Turn a task's requirements, acceptance criteria, and design into production code. This is the deep
 competency the spine (`sp:spur-dev`) dispatches to at its `implement` step — it owns
-*how to implement well*, not *when to implement* (the spine decides that). Every deterministic write
-to the corpus still goes through `spur task update` (the CLI-gated write contract in
-`sp:spur-dev`'s `cross-cutting.md`).
+*how to implement well*, not *when to implement* (the spine decides that). Every corpus write
+goes through `spur task update` or its MCP tool: apply the
+[MCP-first rule](../spur-dev/references/cross-cutting.md#mcp-first-tool-preference-b92-task-1394).
 
 ## When to use
 

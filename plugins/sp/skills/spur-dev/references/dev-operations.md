@@ -11,6 +11,9 @@ Every `sp:dev-*` command maps to exactly one **operation** defined here. This is
 reference: if an operation is not in this file, no command should delegate to it. The operation
 table is the index; the per-operation sections below are the detail.
 
+> **MCP tools:** before the first `spur` corpus command below, apply the
+> [MCP-first rule](cross-cutting.md#mcp-first-tool-preference-b92-task-1394).
+
 ## Two backing patterns
 
 | Pattern   | Meaning                                                                                                                                             | Commands                                                                                                                    |

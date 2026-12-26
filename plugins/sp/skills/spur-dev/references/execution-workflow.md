@@ -8,6 +8,9 @@ see_also:
 
 # Execution Workflow
 
+> **MCP tools:** before the first `spur` corpus command below, apply the
+> [MCP-first rule](cross-cutting.md#mcp-first-tool-preference-b92-task-1394).
+
 ```
 pick task (spur task list --json)
   → interactive omit/inline: spur workflow run task-pipeline.yaml with executor=host

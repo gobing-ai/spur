@@ -19,6 +19,9 @@ Turning a feature's acceptance criteria into a validated task batch. The LLM pro
 the CLI validates it against `task-batch.schema.json`; nothing is written until the gate
 passes.
 
+> **MCP tools:** before the first `spur` corpus command below, apply the
+> [MCP-first rule](../../spur-dev/references/cross-cutting.md#mcp-first-tool-preference-b92-task-1394).
+
 ## Granularity — two dimensions
 
 The frontmatter `granularity` knobs (`min_hours`, `target_min_hours`, `target_max_hours`,

@@ -19,7 +19,8 @@ not redefine it.
 ## MCP-first tool preference (B92, task 1394)
 
 When the session exposes the `sp_*` MCP tools, use them for the corpus reads and writes they cover;
-when it does not, use the CLI verb unchanged. Presence is the signal — never the agent's identity —
+when it does not, use the CLI verb unchanged. Tools listed by name only are exposed too: load them
+first (for example with a tool search), then call them. Presence is the signal — never the agent's identity —
 so this stays one rule across every platform. Map and CLI-only gaps:
 [spur-cli mcp-tools](../../spur-cli/references/mcp-tools.md); which agents see the tools:
 [mcp-agent-adoption](../../../../../docs/design/mcp-agent-adoption.md).

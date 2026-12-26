@@ -83,6 +83,9 @@ cert with rows and severity-tagged `checks`) and the scoped repair work item
 (`references/verify-remediation.md`). Step 10 describes the fix policy the workflow routes on; the
 graph's per-lane caps and progress fingerprints bound the loop.
 
+> **MCP tools:** before the first `spur` corpus command below, apply the
+> [MCP-first rule](../spur-dev/references/cross-cutting.md#mcp-first-tool-preference-b92-task-1394).
+
 ### Step 1 — Load the task and parse flags
 
 ```bash

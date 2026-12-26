@@ -21,8 +21,8 @@
  *   `source_file`; a session with neither is unattributed, never zero use; `.spur/run/` and temp
  *   cwd sessions are test fixtures and excluded (`.spur/worktrees/` and sibling `<root>-*` worktrees count as this project);
  * - availability: Claude — `sp_*` names in the transcript's `deferred_tools_delta` attachments;
- *   every other agent — an `sp_*` call in the session proves the tools were there, otherwise the
- *   session is unknown.
+ *   pi — `mcp__spur` in the opening system message; for every agent an `sp_*` call in the session also
+ *   proves the tools were there, otherwise the session is unknown.
  *
  * The hand-check sample at the end is deterministic (even stride over record_hash order): inspect
  * those matches by hand (open the ref) and record the false-positive rate, because search patterns
@@ -152,11 +152,12 @@ function cliMatches(text: string, pairs: Set<string>): { noun: string; verb: str
             const noun = match[1];
             const verb = match[2];
             if (pairs.has(`${noun} ${verb}`)) {
-                const tail = text.slice(match.index).split(/\n|;|&&|\|\|/)[0] ?? '';
+                // args_raw is JSON, so a line break is usually the two characters `\n` and a quote can follow a flag.
+                const tail = text.slice(match.index).split(/\n|\\n|;|&&|\|\|/)[0] ?? '';
                 matches.push({
                     noun,
                     verb,
-                    help: /(^|\s)(--help|-h)(\s|$)/.test(tail),
+                    help: /\s(--help|-h)(?![\w-])/.test(tail),
                     piped: /[|>]/.test(tail),
                 });
             }
@@ -194,6 +195,19 @@ function transcriptHeaderCwd(sourceFile: string): string | null {
         return null;
     } finally {
         closeSync(fd);
+    }
+}
+
+/**
+ * pi names its MCP servers in the opening system message (`- mcp__spur`). Only the first lines are read,
+ * because later tool output can quote the same text. No match proves nothing: the session stays unknown.
+ */
+function piTranscriptListsServer(sourceFile: string): boolean {
+    try {
+        const head = readFileSync(sourceFile, 'utf8').split('\n', 12);
+        return head.some((line) => /\\n- mcp__spur(?![\w-])/.test(line));
+    } catch {
+        return false;
     }
 }
 
@@ -357,7 +371,8 @@ function main(): void {
             else if (listed === null) availability = 'unknown';
             else availability = listed ? 'tools' : 'none';
         } else {
-            availability = proofSessions.has(key) ? 'tools' : 'unknown';
+            const listed = row.source === 'pi' && row.source_file !== null && piTranscriptListsServer(row.source_file);
+            availability = listed || proofSessions.has(key) ? 'tools' : 'unknown';
         }
         if (availability === 'tools') {
             tally.tools += 1;
