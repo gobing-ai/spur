@@ -118,7 +118,7 @@ test.skipIf(availableBrowserBinary() === undefined)(
                     const appRt = mockRuntime();
                     const ctx = createServerContext(appRt, { cwd: root, webDistPath: build, fs, dbUrl: ':memory:', bootConfig: serverBootstrapConfig(getEnvVars()) });
                     const app = createApp(appRt, { fs, ctx });
-                    const srv = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
+                    const srv = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 0, fetch: app.fetch });
                     console.log(srv.url.href);`,
                     root,
                     build,
@@ -555,6 +555,8 @@ test.skipIf(availableBrowserBinary() === undefined)(
             // ── Agents → Projects › Fleet: the link lands on the roster that moved there ──
             const refreshCounts = await evaluate<Record<string, number>>(`({...window.__refreshCounts})`);
             await click('#settings-tab-agents');
+            // The link renders under a loading banner; click only once the feed has settled the layout.
+            await wait('[data-roles-section]');
             await wait('[data-fleet-link] a');
             await click('[data-fleet-link] a');
             await wait('[data-fleet-section] [data-roster-grid]');

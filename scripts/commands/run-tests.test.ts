@@ -15,10 +15,10 @@
  * name to a log, so phase membership and order are observed, not inferred from argv.
  */
 import { afterEach, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { getEnvVars } from '@gobing-ai/spur-config';
+import { delimiter, join } from 'node:path';
+import { getEnvVar, getEnvVars } from '@gobing-ai/spur-config';
 
 const LAUNCHER = join(import.meta.dir, 'run-tests.ts');
 const HEAVY_ARGS = ['--config=bunfig.heavy.toml', 'test', '--reporter=dots', '.heavy.test.'];
@@ -186,6 +186,36 @@ test('an inherited project database URL never reaches test workers', () => {
     );
     const result = launch(dir, log, ['--config=bunfig.heavy.toml', 'test', probe], {
         DATABASE_URL: join(dir, 'operator.db'),
+    });
+    expect(result.code, result.stderr).toBe(0);
+});
+
+test('a stray install above the repository never shadows a PATH binary', () => {
+    // `bun run` prepends every ancestor's node_modules/.bin, so an outdated tool in ~/node_modules
+    // won over the operator's real one inside the gate only.
+    const { dir, log } = project({ noManifest: true });
+    // `bun run` derives these entries from the real cwd; macOS tmpdir() is a symlink.
+    const root = realpathSync(dir);
+    const repo = join(root, 'repo');
+    const strayBin = join(root, 'node_modules', '.bin');
+    const ownBin = join(repo, 'node_modules', '.bin');
+    mkdirSync(join(repo, '.git'), { recursive: true });
+    const probe = join(repo, 'path-env.test.ts');
+    writeFileSync(
+        probe,
+        [
+            "import { expect, test } from 'bun:test';",
+            "import { delimiter } from 'node:path';",
+            `import { getEnvVar } from ${JSON.stringify(import.meta.resolve('@gobing-ai/spur-config'))};`,
+            "test('PATH is isolated', () => {",
+            "    const entries = (getEnvVar('PATH') ?? '').split(delimiter);",
+            `    expect(entries).toContain(${JSON.stringify(ownBin)});`,
+            `    expect(entries).not.toContain(${JSON.stringify(strayBin)});`,
+            '});',
+        ].join('\n'),
+    );
+    const result = launch(repo, log, ['test', probe], {
+        PATH: [ownBin, strayBin, getEnvVar('PATH')].join(delimiter),
     });
     expect(result.code, result.stderr).toBe(0);
 });

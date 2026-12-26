@@ -153,7 +153,7 @@ describe('dsh executor E2E (heavy, 1458)', () => {
                 ],
                 cwd,
             );
-            expect(skillRun.code).toBe(0);
+            expect(skillRun.code, skillRun.stderr).toBe(0);
 
             const events = parseEvents(skillRun.stdout);
             const skillCall = events.find((event) => event.type === 'tool_call' && event.tool === 'skill');

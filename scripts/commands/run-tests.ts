@@ -135,6 +135,24 @@ function testTempRoot(): string {
 
 const tempRoot = testTempRoot();
 
+/**
+ * `bun run` prepends the node_modules/.bin of every ancestor directory, so an outdated tool
+ * installed in, say, ~/node_modules shadows the operator's real one inside the gate only.
+ * Keep the repository's own bins; drop those of directories above it.
+ */
+function pathWithoutAncestorBins(): string {
+    const strayBins = new Set<string>();
+    const repo = repositoryRoot();
+    for (let dir = repo; dir !== undefined && dirname(dir) !== dir; ) {
+        dir = dirname(dir);
+        strayBins.add(join(dir, 'node_modules', '.bin'));
+    }
+    return (getEnvVar('PATH') ?? '')
+        .split(delimiter)
+        .filter((entry) => !strayBins.has(entry))
+        .join(delimiter);
+}
+
 // One disposable registry for the whole run: registry paths must be visible to children,
 // and a per-file path would drift between workers.
 const registryDir = mkdtempSync(join(tempRoot, 'spur-test-env-'));
@@ -156,7 +174,7 @@ const env: Record<string, string | undefined> = {
     // Bare `spur` inside a test must resolve to this checkout's source-local CLI. A stale
     // global spur writes with its own older ts-db provisioning (buglog 2026-09-09: it
     // stamped a false importer_schema@ row into a worktree DB mid-gate).
-    PATH: `${join(import.meta.dir, '..', '..', 'tests', 'shims')}${delimiter}${getEnvVar('PATH') ?? ''}`,
+    PATH: `${join(import.meta.dir, '..', '..', 'tests', 'shims')}${delimiter}${pathWithoutAncestorBins()}`,
 };
 
 // A gate run is a child of the workflow process, so it inherits SPUR_WORKFLOW_RUN_ACTIVE;
