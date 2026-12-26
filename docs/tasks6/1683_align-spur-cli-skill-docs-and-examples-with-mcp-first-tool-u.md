@@ -4,7 +4,7 @@ name: Align spur-cli skill docs and examples with MCP-first tool use
 status: done
 template: standard
 created_at: 2026-12-22T20:29:26.039Z
-updated_at: "2026-12-26T00:20:19.554Z"
+updated_at: "2026-12-26T08:22:38.485Z"
 
 dependencies: ["1681", "1682"]
 priority: P2
@@ -108,6 +108,8 @@ After the fixes, 2026-12-22T21:28Z to 2026-12-25: 103 `sp_*` calls in `system_ev
 - **Which window does R1 use?** Closed: 2026-12-22T21:28Z to 2026-12-25T22:00Z, replacing the answer of 2026-12-25 ("2026-12-26T00:00Z"). The operator asked to finish the task now. MCP auth and server changes fall inside this window, so the report records them as a limit.
 - **Where is the before/after comparison?** Closed: task 1722, outside B92. It needs data from after the changed plugin is installed.
 - **Why are AC3 and AC6 marked `[docs-only]`?** Closed: they check what the report says, and no test runs that. AC1 and AC2 have tests.
+
+- **Is task 1722 still outside B92?** Closed 2026-12-26: no, the operator had it linked to B92, which was reopened for it.
 
 ### Design
 

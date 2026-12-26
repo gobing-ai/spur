@@ -4,11 +4,13 @@ name: Measure MCP use again after the MCP-first doc pointers ship
 status: todo
 template: standard
 created_at: 2026-12-26T00:04:33.774Z
-updated_at: "2026-12-26T01:45:40.810Z"
+updated_at: "2026-12-26T08:22:38.105Z"
 
 dependencies: ["1683"]
 priority: P3
 estimate_hours: 2
+feature_id: B92
+ac_altitude: task-local
 ---
 
 ## 1722. Measure MCP use again after the MCP-first doc pointers ship
@@ -70,6 +72,10 @@ The new text reaches an agent only through its installed copy of the plugin. Sta
 
 - **What are the window bounds?** Checked 2026-12-26T01:45Z: start 2026-12-26T01:44Z, earliest valid end 2026-12-29T02:14Z (72.5 hours). Spur 0.4.79 updated the last skill copy at 01:43:53Z and restarted the project server and gateway at 01:43:56Z. All three copies contain the new rule. No commit has touched the MCP auth or server paths since the first window ended. If one does before the end, the window restarts after it.
 - **Older processes:** several `spur mcp --gateway` processes started before 0.4.79 are still running. Agent sessions using them may hold the old text; count them per agent as Design says.
+
+- **Did the 0.4.80 reinstall change the window?** Checked 2026-12-26T07:34Z: no. The Claude package copy and the shared `~/.agents/skills` copy were rewritten at 07:32:56Z and 07:33:03Z and still contain the "Tools listed by name only" rule. The project server and gateway restarted at 07:33:32Z, and an `sp_self_status` MCP call succeeded after that. No commit since the window start touches the MCP auth or server paths. The bounds stay 2026-12-26T01:44Z to 2026-12-29T02:14Z at the earliest. Calls that failed during the restart, if any, still count and should be named in the report.
+
+- **Is this task linked to B92?** Closed 2026-12-26: yes, on the operator's instruction; this replaces "Left to the operator" above. B92 was reopened for it and stays `active` until this task is done.
 
 ### Design
 
