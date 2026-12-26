@@ -20,6 +20,29 @@
 - refuse MCP tool arguments and task fields whose names exist only on `Object.prototype`, such as `constructor`
   <!-- src: apps/server/src/modules/mcp/tools-shared.ts:49 · confidence: HIGH -->
 
+## [0.4.81] - 2026-12-26
+
+### Fixed
+- refuse an unreadable `--answer-text` receipt path (2fbd1bacf5)
+  <!-- src: packages/app/src/services/workflow-resume-ops.ts:690 · confidence: HIGH -->
+- correct stale command and path references from the conflict audit (5a885de579)
+  <!-- src: apps/web/src/modules/settings/ConfigView.tsx:186, packages/app/src/builder/emit-board-types.ts:38 · confidence: HIGH -->
+
+### Changed
+- link 1722 to B92 and record the 0.4.80 reinstall (13d057b037)
+- sync feature statuses and task links in the corpus (3cfb150110)
+- upgrade project dependencies (83915c5cf4)
+  <!-- src: package.json:32 · confidence: HIGH -->
+- correct remaining stale command, path and version references (d03512e2fa)
+  <!-- src: docs/00_ADR.md:416, docs/design/history-data-processing.md:59 · confidence: HIGH -->
+- mark verified features and tasks done (92e49b2230)
+- document INDEX refresh and check --verify stability (fe4b4ca61b)
+  <!-- src: plugins/sp/skills/spur-cli/references/features.md:204 · confidence: HIGH -->
+- correct stale test headers and remaining stale references (c62bfdf3f9)
+  <!-- src: apps/cli/tests/commands/feature/advance.test.ts:2, plugins/sp/skills/spur-cli/references/rules/authoring-rules.md:164 · confidence: HIGH -->
+- close H11 and task 1727 after verification (14afea9576)
+- update tasks after verification (522fa7f424)
+
 ## [0.4.80] - 2026-12-25
 
 ### Added
