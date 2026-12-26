@@ -4,7 +4,7 @@ name: Measure MCP use again after the MCP-first doc pointers ship
 status: todo
 template: standard
 created_at: 2026-12-26T00:04:33.774Z
-updated_at: "2026-12-26T00:38:38.329Z"
+updated_at: "2026-12-26T01:45:40.810Z"
 
 dependencies: ["1683"]
 priority: P3
@@ -67,6 +67,9 @@ The new text reaches an agent only through its installed copy of the plugin. Sta
 - **Who installs the plugin for Codex and pi?** Closed: the operator. It writes to agent configuration folders, which this task may not change.
 - **What if an MCP change lands inside the window?** Closed: the window restarts after it. Accepting it as a limit, as task 1683 did, needs the operator's decision.
 - **Link this task to B92?** Left to the operator. Task 1683 placed it outside B92 on purpose.
+
+- **What are the window bounds?** Checked 2026-12-26T01:45Z: start 2026-12-26T01:44Z, earliest valid end 2026-12-29T02:14Z (72.5 hours). Spur 0.4.79 updated the last skill copy at 01:43:53Z and restarted the project server and gateway at 01:43:56Z. All three copies contain the new rule. No commit has touched the MCP auth or server paths since the first window ended. If one does before the end, the window restarts after it.
+- **Older processes:** several `spur mcp --gateway` processes started before 0.4.79 are still running. Agent sessions using them may hold the old text; count them per agent as Design says.
 
 ### Design
 

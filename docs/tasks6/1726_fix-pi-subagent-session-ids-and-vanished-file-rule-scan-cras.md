@@ -1,0 +1,86 @@
+---
+schema_version: 1
+name: Fix pi subagent session IDs and vanished-file rule scan crashes in ts-libs
+status: wip
+template: standard
+created_at: 2026-12-26T03:52:25.831Z
+updated_at: "2026-12-26T04:54:55.532Z"
+
+---
+
+## 1726. Fix pi subagent session IDs and vanished-file rule scan crashes in ts-libs
+
+### Background
+
+Captured from the creation title: "Fix pi subagent session IDs and vanished-file rule scan crashes in ts-libs".
+
+### Requirements
+
+- [ ] R1. The pi importer derives a unique session ID for `<uuid>/run-N/session.jsonl` files from the run folder. Other sources keep their IDs.
+- [ ] R2. The rule engine's file discovery skips a path that vanishes during the walk and still fails when the scan root is missing.
+- [ ] R3. After the operator publishes the packages, Spur's catalog uses the new versions. Installing them waits until task 1722's window closes (2026-12-29T02:14Z).
+- [ ] R4. Existing rows stored under `session` are corrected after a database backup and a dry run, and only with the operator's approval.
+- [ ] R5. Replies recorded in two pi session files are counted once, or the remaining double count is measured and reported.
+
+### Acceptance Criteria
+
+- [ ] AC1 — Two pi subagent files named `session.jsonl` in different run folders get different session IDs; other files keep theirs (req: R1)
+- [ ] AC2 — A directory or file that vanishes during a scan is skipped, and a missing scan root still fails (req: R2)
+- [ ] AC3 — Spur's catalog resolves the published `ts-libs` versions, installed after 2026-12-29T02:14Z (req: R3)
+- [ ] AC4 — Old `session` rows are corrected only after a backup, a dry run and the operator's approval (req: R4)
+- [ ] AC5 — A pi reply copied into a second file is counted once (req: R5)
+
+### Q&A
+
+<!-- Open questions and their resolutions. Delete if none. -->
+
+### Design
+
+- **Session ID is `<run folder>-run-N`**, because pi names every subagent file `session.jsonl`.
+- **Skip vanished paths in the shared directory walk**, not by excluding one test folder: excludes apply after the walk, and other temporary folders hit the same crash. Only "not found" errors are skipped.
+- **Store pi's `responseId` as the request ID.** Spur already counts messages with the same request ID once, so copies need no new logic. In 396,992 stored replies, no ID was repeated within a file or used for two different replies.
+- **Old rows keep their values until R4.** Changing the ID also changes the record hash, so the dry run must check for duplicates after a re-import.
+
+### Plan
+
+1. Failing tests in ts-libs for R1 and R2, then the fixes.
+2. Hand over for publishing.
+3. After the 1722 window: bump, dry-run the row correction, ask, apply, and check double counting.
+
+### Solution
+
+Changes are in the `ts-libs` repository, uncommitted. R3 and R4 are open: they wait for the operator to publish, for task 1722's window to close, and for approval to change old rows.
+
+| File | What / why |
+| --- | --- |
+| @gobing-ai/ts-llm-jsonl-importer `src/mappers.ts` line 2309 | Session ID from the run folder (R1). |
+| @gobing-ai/ts-llm-jsonl-importer `src/mappers.ts` line 1412 | Stores `responseId` as the request ID (R5). |
+| @gobing-ai/ts-runtime `src/fs.ts` line 101 | The directory walk skips a folder that vanishes; a missing root still throws (R2). |
+| @gobing-ai/ts-rule-engine `src/evaluators/file-discovery.ts` line 141 | The scan skips a file that is gone when read (R2). |
+
+Checks in `ts-libs`: lint clean, 3,338 tests pass, 0 fail, rule checks pass. The rule checks ran with an empty home folder, because the global Spur config fails validation in that repository.
+
+### Testing
+
+<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+
+### Review
+
+<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+
+### References
+
+- Improvement review finding `0377119fa881e9e534fcaeda8e420baceb7a280ebb1d37f39eca6111a56326a5`, target `config/rules/boundary/test-subpath-boundary.yaml` (review `ir-24532e73fa6940977a5b2a945`)
+- Improvement review finding `145e2fb90a919d41c149f17e53dfe1bfd99759adab1d15a29293f543be7b18cf`, target `config/rules/strict/runtime-boundaries.yaml` (review `ir-24532e73fa6940977a5b2a945`)
+- Improvement review finding `3544aa0382ec40cef0ebc653a231bcdfd1c5422d5a05a8f2cd55d4090ebfbc8e`, target `config/rules/boundary/test-subpath-boundary.yaml` (review `ir-24532e73fa6940977a5b2a945`)
+- Improvement review finding `52f999c507dcb604a00bdc64eaccad616c8f50a170fd1adab55265663ee87248`, target `config/rules/strict/http-boundaries.yaml` (review `ir-24532e73fa6940977a5b2a945`)
+- Improvement review finding `83dbe2efb35a00a258c13ba58c99ecc531eb0a2dfb66a64dda8f69ede6d48d0b`, target `config/rules/ui/ui-import-boundary.yaml` (review `ir-24532e73fa6940977a5b2a945`)
+- Improvement review finding `e42e78c8612edce097b47ca9518a44e942aa5d80ca73d953538cbc798301c7a4`, target `config/rules/strict/runtime-boundaries.yaml` (review `ir-24532e73fa6940977a5b2a945`)
+- Improvement review finding `fe31f111c92477d411d13d06b98c4d1a1a5a217a9ede5f049d38b46fc739d87f`, target `config/rules/quality/tsdoc-exports.yaml` (review `ir-24532e73fa6940977a5b2a945`)
+- Improvement review finding `reliability:forensic-top-steps:duplicate-rows`, target `packages/domain/src/analytics/forensic-query.ts` (review `ir-64074181e84ce810ad590b18d`)
+
+### History
+
+- 2026-12-26T04:54:54.640Z backlog → todo (system)
+- 2026-12-26T04:54:55.532Z todo → wip (system)
+
