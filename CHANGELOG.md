@@ -20,6 +20,27 @@
 - refuse MCP tool arguments and task fields whose names exist only on `Object.prototype`, such as `constructor`
   <!-- src: apps/server/src/modules/mcp/tools-shared.ts:49 · confidence: HIGH -->
 
+## [0.4.82] - 2026-12-26
+
+### Added
+- delegate Board sign-in to a configured proxy host (a25b416380)
+  <!-- src: packages/app/src/services/project-gateway.ts:2152 · confidence: HIGH -->
+
+### Fixed
+- keep explicit Board sessions ahead of proxy sign-in and read `boardAuthHost` from the global config only (d83693beba)
+  <!-- src: packages/app/src/services/project-gateway.ts:2155, packages/config/src/loader.ts:769 · confidence: HIGH -->
+
+### Changed
+- correct workflow receipt path guidance in the dev-fixall and dev-verify commands (2f26d8ca33)
+  <!-- src: plugins/sp/commands/dev-fixall.md:49, plugins/sp/commands/dev-verify.md:49 · confidence: HIGH -->
+- scope session-review Spur fixes to the owning checkout (153a3e859c)
+  <!-- src: plugins/sp/skills/session-review/SKILL.md:97 · confidence: HIGH -->
+- disable git background maintenance during fixture copies (05b77a4dc0)
+  <!-- src: apps/cli/tests/commands/builder/show-branches.test.ts:73, plugins/sp/tests/quality-gate-lock.heavy.test.ts:66 · confidence: HIGH -->
+- require a refused workflow run to record its attempts (52316e4e7b)
+  <!-- src: packages/app/tests/workflow/improvement-code-latency-e2e.heavy.test.ts:1239 · confidence: HIGH -->
+- preserve Board proxy sign-in task 1728 (81a25ab55c)
+
 ## [0.4.81] - 2026-12-26
 
 ### Fixed
