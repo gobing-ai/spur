@@ -687,6 +687,9 @@ export class WorkflowResumeOps {
                     `Cannot resume run "${runId}": receipt '${opts.answerText}' is malformed. Resume refused; nothing was mutated.`,
                 );
             }
+            throw new ValidationError(
+                `Cannot resume run "${runId}": receipt '${opts.answerText.slice(0, 120)}' could not be read: no such file. --answer-text takes the path of the receipt file, not its contents. Resume refused; nothing was mutated.`,
+            );
         }
         const check = await validateWorkItemReceipt(fs, workdir, workItem, receipt);
         if (receipt === null || !check.ok) {

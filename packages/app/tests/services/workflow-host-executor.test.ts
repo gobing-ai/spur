@@ -157,8 +157,13 @@ describe('host pause resume (D65 1232 R2)', () => {
         const before = await actionRowCount(db, 'run-missing');
 
         await expect(svc.continuePaused('run-missing', { answerText: '.spur/run/never-written.json' })).rejects.toThrow(
-            /receipt .*could not be read/,
+            /receipt '\.spur\/run\/never-written\.json' could not be read: no such file/,
         );
+        // Pasting the receipt itself instead of its path is the likely mistake: say so, without echoing it all.
+        const pasted = JSON.stringify({ runId: 'run-missing', state: 'work', note: 'x'.repeat(5000) });
+        const refusal = await svc.continuePaused('run-missing', { answerText: pasted }).catch((e: Error) => e.message);
+        expect(refusal).toContain('--answer-text takes the path of the receipt file, not its contents');
+        expect(String(refusal).length).toBeLessThan(500);
 
         expect((await new RunDao(db).traceRowById('run-missing'))?.status).toBe('paused');
         expect(await actionRowCount(db, 'run-missing')).toBe(before);
