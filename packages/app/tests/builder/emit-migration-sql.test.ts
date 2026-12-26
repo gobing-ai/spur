@@ -28,6 +28,7 @@ describe('emit-migration-sql', () => {
     test('the committed generated module is exactly what the released SQL generates', async () => {
         const onDisk = await readFile(migrationSqlTarget(SOURCE_ROOT), 'utf-8');
         expect(onDisk).toBe(renderMigrationSqlModule(await readFile(migrationSqlSource(SOURCE_ROOT), 'utf-8')));
+        expect(onDisk).toContain('spur builder emit-migration-sql');
     });
 
     test('the export carries the released .sql bytes verbatim', async () => {

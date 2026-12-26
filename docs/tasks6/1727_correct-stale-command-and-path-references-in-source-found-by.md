@@ -1,13 +1,15 @@
 ---
 schema_version: 1
 name: Correct stale command and path references in source found by the conflict audit
-status: wip
+status: done
 template: issue
 created_at: 2026-12-26T07:54:44.342Z
-updated_at: "2026-12-26T08:34:09.463Z"
+updated_at: "2026-12-26T17:08:33.889Z"
 
 feature_id: H11
 ac_altitude: task-local
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1727. Correct stale command and path references in source found by the conflict audit
@@ -18,13 +20,15 @@ Captured from the creation title: "Correct stale command and path references in 
 
 ### Requirements
 
-1. Settings → Configuration shows an existing command when the global config is missing (no `spur self init --global`).
-2. Generated-file headers name `spur builder emit-migration-sql` and `spur builder emit-board-types`; generated outputs are regenerated from the emitters.
-3. Source comments cite existing verbs and CLI module paths (`task-service.ts`, `feature-transition.ts`, `rule-service.ts`, `gateway-event-log.ts`, `done-transition-guard.ts`, `workflow-inventory.ts`, `workflow-resolver.ts`).
+- [x] R1 Settings → Configuration shows an existing command when the global config is missing (no `spur self init --global`).
+- [x] R2 Generated-file headers name `spur builder emit-migration-sql` and `spur builder emit-board-types`; generated outputs are regenerated from the emitters.
+- [x] R3 Source comments cite existing verbs and CLI module paths (`task-service.ts`, `feature-transition.ts`, `rule-service.ts`, `gateway-event-log.ts`, `done-transition-guard.ts`, `workflow-inventory.ts`, `workflow-resolver.ts`).
 
 ### Acceptance Criteria
 
-<!-- System-tone Given/When/Then (what the SYSTEM does), or a `- [ ]` checklist for sub-tasks. Drives UAT and L4 coverage. -->
+- [x] AC1 When the global config file is missing, Settings → Configuration shows `spur self init` and no `--global` flag.
+- [x] AC2 The generated files' headers name `spur builder emit-migration-sql` and `spur builder emit-board-types`, and the committed files equal what the emitters render.
+- [x] AC3 [docs-only] The comments in the seven source files named in R3 cite verbs and module paths that exist.
 
 ### Q&A
 
@@ -56,17 +60,32 @@ Applied from the 2026-12-25 conflict audit; landed in 5a885de579.
 
 ### Testing
 
-2026-12-26, outside the command sandbox, on the final content:
+**Pipeline verify results**
 
-- `bun run test`: 15850 pass, 0 fail; `bun run test-repo-wide`: 66 pass, 0 fail
-- `bun run test:heavy`: exit 0 (149 pass, 1 skip; 105 pass; 0 fail). The changes were committed while this lane ran.
-- biome, typecheck, pre-check and post-check rules: pass
-- check-deps, shim, script-contract, workflow-promotion, importer-schema and reference-inventory checks: pass
-- `spur feature check H1` and `spur task check --corpus`: pass, warnings only
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | apps/web/src/modules/settings/ConfigView.tsx:186, apps/web/tests/modules/settings/config-view.test.tsx:1 |
+| R2 | MET | packages/app/src/builder/emit-migration-sql.ts:30, packages/app/src/builder/emit-board-types.ts:38, packages/domain/src/migration-sql.generated.ts:1, apps/cli/board/index.d.ts:1, apps/cli/board/kit/module-kit/index.d.ts:1 |
+| R3 | MET | packages/app/src/services/task-service.ts:382, packages/app/src/services/feature-transition.ts:69, packages/app/src/services/rule-service.ts:333, packages/app/src/services/gateway-event-log.ts:28, packages/app/src/services/done-transition-guard.ts:13, packages/app/src/workflow/workflow-inventory.ts:5, packages/app/src/workflow/workflow-resolver.ts:308 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | static-ref | apps/cli/src/commands/task/update.ts:122, apps/cli/src/commands/feature/sync.ts:54, apps/cli/src/commands/self/serve.ts:169, packages/app/src/services/task-transition.ts:266, apps/cli/src/commands/workflow/show.ts:76, apps/cli/src/commands/workflow/validate.ts:14 |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | stale-cli-test-headers | — | apps/cli/tests/commands/feature/list.test.ts:2 |
 
 ### References
 
@@ -76,4 +95,6 @@ Applied from the 2026-12-25 conflict audit; landed in 5a885de579.
 
 - 2026-12-26T08:12:37.729Z backlog → todo (system)
 - 2026-12-26T08:12:38.240Z todo → wip (system)
+- 2026-12-26T17:08:32.053Z wip → testing (system)
+- 2026-12-26T17:08:33.469Z testing → done (system)
 
