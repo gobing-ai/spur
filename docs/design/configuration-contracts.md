@@ -3,7 +3,7 @@ kind: design
 title: "Configuration and asset contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-12-24
+updated_at: 2026-12-25
 related: ["0857", "0858", "0861", "0890"]
 tags: [contract, config]
 ---
@@ -218,7 +218,7 @@ gateway (1395) — and `spur agent trace <runId>` can follow the receipt (1396).
 The request asks the target to create a task tagged `delegated-from:<senderSlug>:<wbs>` and to write
 a typed `spur.delegation-result/v1` artifact (`{ schema, wbs, delegatedFrom }`, G82 1547) beside its
 `WBS: <id>` reply line; the workflow reads the artifact copied into its own run directory and writes
-`delegated-to:<member>:<id>` on the requesting task, so `spur task list --tag …` joins both ends and no
+`delegated-to:<member>:<id>` on the requesting task, so the `tags` in `spur task list --json` join both ends and no
 new field or table is introduced. Expected member config (operator-declared, not shipped):
 
 ```yaml

@@ -3,7 +3,7 @@ kind: design
 title: "Run record — two-file contract + the Observability read plane"
 status: implemented
 created_at: 2026-08-18
-updated_at: 2026-12-18
+updated_at: 2026-12-26
 related: [E7, I6, D3, "0598", "0610", "0683", "0709", "0712", "0925", "1051", "1053", "1064", "1134", "1136"]
 tags: [contract, E7, I6, workflow, observability]
 ---
@@ -232,7 +232,7 @@ Every current reader of a `.spur/run/*` artifact, with `path:line`:
 | `verifyall` | `apps/cli/src/commands/task/verifyall-aggregate.ts` | `.spur/run/verifyall-batch-input.json` | yes | yes → cache key |
 | workflow shell guards | `apps/cli/tests/commands/workflow/run.test.ts` (canonical `test "$(cat …-gate.status …)" = PASS`) | `.spur/run/<RUNID>-gate.status` | yes (between steps) | yes → cache `state.gates` |
 | feature-sync verdict mtime vector | `packages/app/src/services/feature-sync-suppression.ts:99` (`readVerdictMtimeVector`, called `feature-service.ts:728`) | `-verdict.json` mtimes | yes (bounded loop) | yes → cache `state.verdict.updatedAt` |
-| eval-pipeline snapshot | `scripts/commands/eval-pipeline.ts:370`/`:401` (`snapshotDir(run.runDir)`) | whole dir | yes | yes — snapshots the two files instead of N |
+| eval-pipeline snapshot | `scripts/commands/eval-pipeline.ts:370`/`:401` (since absorbed into `spur workflow eval`, task 1413) (`snapshotDir(run.runDir)`) | whole dir | yes | yes — snapshots the two files instead of N |
 | `WorkflowRunLogSink` | `apps/cli/src/commands/workflow/run.ts` | (writes) `.spur/run/<RUNID>.log` | writer | n/a — becomes the markdown writer |
 
 **Conclusion:** every mid-run reader needs *state*, not *sequence*. All of them move to the read/write JSON cache. The append-only markdown has exactly **one** mid-run consumer — the human `--follow` tail, which is read-only and offset-based, therefore append-safe. **The strict append-only rule is feasible**; no relaxation required.
@@ -248,6 +248,8 @@ Every current reader of a `.spur/run/*` artifact, with `path:line`:
 ---
 
 ## 5. R5 — ToolUsingTab source migration
+
+**Historical:** the observability `ToolUsingTab.tsx` below was deleted on 2026-10-14; the current tab is `apps/web/src/modules/history/ToolUsingTab.tsx`.
 
 **Verdict (already proven at charting, re-cited here):** `apps/web/src/modules/observability/ToolUsingTab.tsx:6` fetches `GET /api/observability/tool-use` (`apps/server/src/modules/observability/index.ts:244`, documented `:233` as a "token-ledger tail"). The server serves it from `TokenLedgerWatcher` (`packages/app/src/services/token-ledger-watcher.ts:25`) over `.spur/context/token-ledger.jsonl` (`:245` `fs.watch` → SSE). **It reads the token ledger, not the `spur history import` → `analyze` plane — ruling 2's violation.**
 

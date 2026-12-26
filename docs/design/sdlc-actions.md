@@ -3,7 +3,7 @@ kind: design
 title: Stack-neutral SDLC actions — builder.actions, spur self exec, and script-structure consolidation
 status: implemented
 created_at: 2026-10-16
-updated_at: 2026-12-01
+updated_at: 2026-12-26
 related:
   - docs/features/A92_stack-neutral-sdlc-actions-builder-actions-spur-self-exec-and-script-structure-consolidation.md
   - docs/design/harness-surface-governance.md
@@ -55,6 +55,9 @@ bodies:
 | `spur-check-feature` | ✓ | ✓ (`= spur-check`) | — (workflow uses `spur-check`) |
 | `bump-ver`, `drop-tags` | ✓ | ✓ | ✓ |
 | `test:heavy`, `corpus-check`, contract checks | ✓ | partial | — |
+
+> **Current reading:** this table is the layering survey behind ADR-130. The `spur-new` build, emit, release
+> and evaluation scripts it lists have since moved to `spur builder`, `spur workflow` and `spur self`.
 
 **Common script layers.** Every file in the three trees falls into one of five layers:
 

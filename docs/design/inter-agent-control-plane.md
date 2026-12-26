@@ -3,7 +3,7 @@ kind: design
 title: "Inter-agent control plane"
 status: accepted
 created_at: 2026-08-12
-updated_at: 2026-12-08
+updated_at: 2026-12-25
 related: [G4, "0529", "0530", "0531", "0599", "0685", "0820", "1080", "1081", "1271"]
 tags: [system, G4, agent]
 ---
@@ -26,7 +26,7 @@ continuation. Native approvals and live input streams have a separate evidence b
 [capability and compatibility contract](fleet-task-turn-execution.md#31-compatibility-and-interactive-limits).
 
 Shapes + Wave-1/2 implementation notes. Rationale: `00` ADR-057 and `03` §17. Wave-2 verbs
-(`agent wait`, `send --wait`) **shipped** in task 0530; Wave-3 follow helper (`followSystemEventsAfter`)
+(`agent wait`, `send --wait`) **shipped** in task 0530 and are **retired** (G81 1512, G82 1544/1551; see §6); Wave-3 follow helper (`followSystemEventsAfter`)
 **shipped** in task 0531. First-class `blocked` **shipped** in task 1080.
 
 ## 1. Existing surfaces this design extends
@@ -161,11 +161,15 @@ No screen-manifest detector. No OSC/spinner matching.
 > **Blocked (1080):** the ledger row is first-class for dispatch and Board — `gtdStrategy` holds the
 > member with the `member-blocked` reason and the snapshot carries `lifecycle` to the `needs human`
 > badge. The occupancy wait projector above still reads `agent.invoke.*` only, so
-> `spur agent wait --until blocked` remains unsupported (exit 2).
+> `spur agent wait --until blocked` was never supported; the verb retired in G81 (task 1512).
 
 ## 6. Wait / send-wait surface
 
-**Shipped (task 0530).** Command signatures are documented in `04_DESIGN.md` §1.x and
+> **Historical.** `spur agent wait` retired with G81 (task 1512) and `spur message send` with G82
+> (task 1551). Current dispatch is `spur agent run --agent <member>` through `A2aTaskService`. The rest of
+> this section records the original contract.
+
+**Shipped (task 0530), since retired.** Command signatures were documented in `04_DESIGN.md` §1.x and
 `sp:spur-cli` (`agent.md`; `message.md` retired with G82 1551).
 
 ```text

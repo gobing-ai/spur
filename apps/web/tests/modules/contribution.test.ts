@@ -3,7 +3,7 @@
  *
  * `src/modules/contribution.ts` is the ONE authoring source the published
  * `@gobing-ai/spur/board` declaration is generated from (see
- * `scripts/commands/emit-board-types.ts`), so its shape is pinned here rather than by a second copy.
+ * `spur builder emit-board-types`), so its shape is pinned here rather than by a second copy.
  */
 import { describe, expect, test } from 'bun:test';
 import { readFile } from 'node:fs/promises';

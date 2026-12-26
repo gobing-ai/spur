@@ -3,7 +3,7 @@ kind: design
 title: "Planning records and lifecycle contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-12-14
+updated_at: 2026-12-26
 related: ["1055", "1061", "1089", "1109"]
 tags: [contract, planning]
 ---
@@ -268,7 +268,7 @@ Storage values stay lowercase canonical (DD-01); the icon is presentation-only a
 `apps/cli/schemas/section-matrix.schema.json`). The YAML declares a root `$schema` ref and is loaded
 
 - validated by the standard `loadStructuredConfig` path (`loadSpurConfig` in
-  `apps/cli/src/config/loader.ts`, with the schema embedded for `--compile` binaries) — a typo'd section
+  `packages/config/src/loader.ts`, with the schema embedded for `--compile` binaries) — a typo'd section
   name or status key fails loud at load instead of becoming a dead rule. (The Zod `sectionMatrixSchema`
   in domain remains the typed contract + unit-test surface.) Each **template variant**
   (`standard·feature-impl·issue·review·meta·brainstorm` — the unified

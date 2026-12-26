@@ -3,7 +3,7 @@ kind: design
 title: "Essential workflow checks and observable execution"
 status: implemented
 created_at: 2026-09-04
-updated_at: 2026-12-01
+updated_at: 2026-12-26
 related: [D61, "0765", "0766", "0767", "0768", "0769", "0770", "1147"]
 tags: [contract, D61, workflow]
 ---
@@ -165,7 +165,7 @@ accepted AC and task roster instead of re-planning. Brainstorm/plan states are d
 precheck validates the essential roster contract through CLI reads (identity, nonempty array,
 unique WBS identities, known statuses, no backlog/wip/testing/blocked member) and freezes the
 sorted todo list at `.spur/run/<runId>-feature-dev-tasks.txt`; execution dispatches exactly
-`/sp:dev-runall --tasks <frozen list>` (profile controls `--auto`); a nonempty all-terminal
+`/sp:dev-runall --tasks <frozen list>` (now `/sp:dev-run --all --tasks`; profile controls `--auto`); a nonempty all-terminal
 roster verifies directly with zero execution model calls; `feature-verify` runs
 `feature check --as done --json` exactly once and sibling guards read only the captured
 `.status` decision. No `--strict` elevation, no whole-corpus scan, no new planning flag.

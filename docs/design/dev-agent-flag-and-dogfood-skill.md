@@ -2,7 +2,7 @@
 kind: design
 title: "Design — `--agent` on critical dev-* commands + `sp:dogfood-testing` extraction"
 created_at: 2026-06-25
-updated_at: 2026-09-21
+updated_at: 2026-12-26
 related: ["0125", "0244", "0406", "0480", "0503", "0687"]
 tags: [contract, plugin, agent]
 ---
@@ -30,7 +30,7 @@ independent timeout/abort boundary, or tier-selected executor. The current contr
 
 ## Task 0503 amendment — interactive full-pipeline inversion
 
-Interactive `/sp:dev-run --mode full` and sequential `/sp:dev-runall` with `--agent` omitted or
+Interactive `/sp:dev-run --mode full` and sequential `/sp:dev-run --all` with `--agent` omitted or
 `inline` read `task-pipeline.yaml` as the SSOT and execute its model-bearing actions through their
 backing skills in the host session. The driver preserves declaration-order shell actions, guards,
 answer/diff artifacts, HITL behavior, and the iteration bound. It records a pipeline run link plus

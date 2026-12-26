@@ -2,9 +2,9 @@
 doc: 01_PRD
 owns: WHAT — product vision, users, scope (in / out / deferred)
 authority: authoritative-on-scope
-version: 1.15.0
+version: 1.16.0
 owner: Robin Min
-updated_at: 2026-12-07
+updated_at: 2026-12-25
 read_before: adding a command or feature
 edit_rules: 99 §6.2
 sync: [T1, T4, T6]
@@ -102,7 +102,7 @@ SQLite lock cause. Delivery depends on compatible released upstream capabilities
 | Actionable local observability context                     | Spur Board System Events + existing trace commands | system-event ledger + engine persistence   |
 | Workflow validate / run / list                             | `spur workflow ...`                                | `ts-dual-workflow-engine`                  |
 | Essential workflow checks, explicit corpus audits and visible plan/progress | existing `spur task check` / `feature check` / `workflow` surfaces | ADR-108 |
-| History import (10 sources)                                | `spur history import`                              | `ts-llm-jsonl-importer`                    |
+| History import (11 sources)                                | `spur history import`                              | `ts-llm-jsonl-importer`                    |
 | History cost analytics                                     | `spur history analyze`                             | local analytics consumer                   |
 | History report surface                                     | `spur history report`                              | pure artifact renderer (`--mode default\|forensics`, `--task`/`--top`; E5) |
 | Task management (markdown CRUD, WBS, sections, check)      | `spur task ...`                                    | task domain in `packages/` (ADR-021)       |

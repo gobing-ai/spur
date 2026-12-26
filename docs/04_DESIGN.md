@@ -2,10 +2,10 @@
 doc: 04_DESIGN
 owns: SURFACE — index of non-UI CLI, API, config, schema and boundary contracts
 authority: derived
-version: 1.125.0
+version: 1.126.0
 derived_from: [03_ARCHITECTURE, codebase]
 owner: Robin Min
-updated_at: 2026-12-24
+updated_at: 2026-12-25
 read_before: changing a command, flag, env var, or schema
 edit_rules: 99 §6.5
 sync: [T3, T9]
@@ -110,7 +110,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Unified MCP + A2A orchestration, native client, handoff and warm-pool contracts, and message surface retirement (G82/G83, ADR-160; remaining runtime gaps tracked in the linked design's review) | [unified-mcp-a2a-orchestration.md](design/unified-mcp-a2a-orchestration.md) |
 | Embedded MCP 2.0+ server in spur self serve — stateless Streamable HTTP `POST /mcp`, bearer auth, built-in `sp_*` tools over eight domains, `spur://` resources, tool-call telemetry with hop/caller headers, `spur mcp` stdio bridge, scoped manifest delegation by declared `effect` on project and gateway MCP (B9, B94, ADR-152; implemented by 1370–1374, 1445–1446, 1715–1717) | [embedded-mcp-server](design/embedded-mcp-server.md) |
 | Which agents can consume the embedded MCP server, over which transport, with sources and verdicts (B92, task 1393) | [mcp-agent-adoption](design/mcp-agent-adoption.md) |
-| Verified attached fleet occupants (G75, ADR-146; §3 guest renewal + §4 `join --member` implemented by 1279/1281, §5 attached stages + drain by 1282, probe report `docs/reports/fleet-host-capabilities.json` by 1280) | [fleet-attached-occupants.md](design/fleet-attached-occupants.md) |
+| Verified attached fleet occupants (historical: retired by G81 1512 and G82 1544; G75, ADR-146; §3 guest renewal + §4 `join --member` implemented by 1279/1281, §5 attached stages + drain by 1282, probe report `docs/reports/fleet-host-capabilities.json` by 1280) | [fleet-attached-occupants.md](design/fleet-attached-occupants.md) |
 | SpurOp — registered typed fleet operations over A2A: `spur.op/v1` envelope, `(type, action)` → slash-command registry, corpus done, pinned `to`, receiver `accepts` (G84, ADR-161; implemented by 1580–1583). §6: one operation catalog and call context behind every surface (G85, ADR-163; designed, not implemented) | [spur-op-dispatch.md](design/spur-op-dispatch.md) |
 | Operation execution paths and results in Trace: one read model, Turn and Work, failure cause, Operations list and message links (E722; designed, not implemented) | [operation-trace.md](design/operation-trace.md) |
 | Hub client profile schemaVersion 1, pull-lane worker loop, caller scopes and status-only hub doctor probe (task 1656 R2/R3/R6; ADR-162) | [hub-client-profile.md](design/hub-client-profile.md) |

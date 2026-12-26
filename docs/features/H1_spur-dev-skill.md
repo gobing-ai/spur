@@ -6,7 +6,7 @@ status: active
 priority: P1
 tags: [rd3-migration, wave-3]
 created_at: 2026-06-12T23:45:00.000Z
-updated_at: "2026-12-25T02:05:14.547Z"
+updated_at: "2026-12-26T08:15:47.602Z"
 ---
 
 # H1: spur-dev umbrella skill
@@ -36,7 +36,7 @@ guessing (Slice B, R26–R30).
 - The ADR-016-filtered `sp:dev-*` command subset (byte-stable surface).
 - Sequential batch execution with optional single-worktree isolation (`--worktree`, tasks 0141/0477/0496).
 - **Batch v2 Slice A:** per-task worktree isolation, bounded concurrency, and rebase-plus-fast-forward
-  integration for `/sp:dev-runall --mode parallel` (R21–R25).
+  integration for `/sp:dev-run --all --schedule parallel` (R21–R25).
 - **Batch v2 Slice B:** a question-artifact escalation contract for headless `agent.run` steps, a paused
   `hitl.input` state in `task-pipeline.yaml`, and `spur workflow continue --answer-text` (operator
   consent 2026-09-22) to resume with a free-text answer (R26–R30).
@@ -47,9 +47,9 @@ guessing (Slice B, R26–R30).
 - Automatic conflict resolution when integrating parallel task branches: a conflict always retains the
   worktree for the operator (R24).
 - The cross-process steering control channel (`docs/design/workflow-steering-control-channel.md`,
-  proposed only) and any agent-to-agent Q&A over `spur message`; Slice B uses the workflow pause and
+  proposed only) and any agent-to-agent Q&A (`spur message` is retired); Slice B uses the workflow pause and
   continue path only.
-- `/sp:dev-parallel` review-panel and investigation fan-out modes, which do not run task pipelines.
+- Review-panel and investigation fan-out modes, which do not run task pipelines.
 
 ## Acceptance Criteria
 
@@ -72,7 +72,7 @@ Feature: spur-dev umbrella skill
     When its definition is inspected
     Then it delegates to its owning skill and contains no pipeline logic
 
-  # ── Batch execution (task 0141 — /sp:dev-runall + sp:super-coder) ──
+  # ── Batch execution (task 0141 — /sp:dev-run --all + sp:super-planner) ──
   Scenario: R1.1 Run an explicit WBS list
     Given a set of tasks
     When the operator selects them by explicit WBS list
@@ -246,7 +246,7 @@ Feature: spur-dev umbrella skill
 
   Scenario: R1.1 The three batch commands accept --worktree
     Given the sp plugin command documents
-    When I inspect dev-runall, dev-refineall, and dev-verifyall
+    When I inspect dev-run, dev-refine, and dev-verify
     Then each declares --worktree in its frontmatter argument-hint
     And each lists --worktree in its Argument Flags table with default off
     And each shows --worktree in its Usage block
@@ -506,7 +506,7 @@ Feature: spur-dev umbrella skill
   # ── Batch execution v2, Slice A: per-task worktree isolation for parallel batches (supersedes 0142 R6) ──
   Scenario: R21 Parallel mode runs each concurrent task in its own worktree
     Given a frozen batch with two tasks that have no dependency path between them
-    When the operator runs /sp:dev-runall with --mode parallel
+    When the operator runs /sp:dev-run --all with --schedule parallel
     Then each concurrently running task gets its own git worktree and branch cut from the current base ref
     And no two task pipelines ever write to the same working tree
     And a marker under .spur/run records each task worktree's path, branch, base ref, and base SHA
@@ -516,7 +516,7 @@ Feature: spur-dev umbrella skill
     When the batch runs
     Then at most the bound (default 2) task pipelines run at once
     And a dependent task starts only after every in-set dependency has been integrated onto the base ref
-    And sequential remains the default when --mode is omitted
+    And sequential remains the default when --schedule is omitted
 
   Scenario: R23 A finished task integrates by rebase and fast-forward only
     Given a parallel task that succeeded while a sibling was already integrated
@@ -564,7 +564,7 @@ Feature: spur-dev umbrella skill
     And a step escalates at most twice before the pipeline routes to failed with the unanswered question recorded
 
   Scenario: R30 An unattended batch surfaces an escalation at the batch boundary
-    Given /sp:dev-runall running with --auto
+    Given /sp:dev-run --all running with --auto
     When a task pipeline pauses on an escalated question
     Then the batch never auto-answers it
     And the batch report lists the paused run, the question, and the exact continue command

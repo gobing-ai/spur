@@ -3,7 +3,7 @@ kind: design
 title: "Design: `--agent inline` — host-session-only execution guarantee"
 status: superseded
 created_at: 2026-08-15
-updated_at: 2026-08-26
+updated_at: 2026-12-26
 related: ["0565", "0566", "0687"]
 tags: [contract, agent, cli]
 ---
@@ -58,8 +58,8 @@ dispatch) — this keeps the primary use case (debugging dispatch issues on a ba
 Alternative considered: hard error — rejected; it makes the debugger's override useless exactly
 where batch dispatch bugs live.
 
-> **2026-10-10:** `dev-parallel` is retired; parallel task batches are `dev-runall --mode parallel|auto`.
-> The same rule carries over: explicit `--agent inline` pins `--mode auto` to sequential host-session
+> **2026-10-10:** `dev-parallel` is retired; parallel task batches are `dev-run --all --schedule parallel|auto`.
+> The same rule carries over: explicit `--agent inline` pins `--schedule auto` to sequential host-session
 > execution (execution-batch.md § 2.4a).
 
 ## Components

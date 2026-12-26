@@ -5,7 +5,7 @@ import type { ComponentType } from 'react';
  * (A8 / task 0988 R1).
  *
  * This file is the ONE authoring source for the declaration-only `@gobing-ai/spur/board`
- * package export: `scripts/commands/emit-board-types.ts` emits `apps/cli/board/index.d.ts`
+ * package export: `spur builder emit-board-types` emits `apps/cli/board/index.d.ts`
  * from it, so the published ABI cannot drift from the Board's own types. Keep it
  * type-only — no React *value* import may reach the CLI or plugin artifacts (the CLI
  * ships no React; the contributor supplies compatible React types through its own

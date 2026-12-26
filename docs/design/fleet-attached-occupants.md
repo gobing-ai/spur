@@ -3,12 +3,16 @@ kind: design
 title: Verified attached fleet occupants
 status: implemented
 created_at: 2026-10-21
-updated_at: 2026-10-26
+updated_at: 2026-12-25
 related: [G75, G74]
 tags: [contract, G75, agent, workflow]
 ---
 
 # Verified attached fleet occupants
+
+> **Historical.** G81 (task 1512) retired guest and attached occupancy, including
+> `spur agent join|leave|wait` and `fleet-guest-service`; G82 (task 1544) removed the attached
+> transport. Nothing below is current behavior; see `03_ARCHITECTURE.md` for the current dispatch path.
 
 ## 1. Issue and scope
 

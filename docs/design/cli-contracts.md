@@ -3,7 +3,7 @@ kind: design
 title: "CLI grammar, initialization, agents, teams and rules"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-12-24
+updated_at: 2026-12-26
 related: ["0822", "0850", "0856", "0857", "0860", "0861", "1064", "1080", "1081", "1326"]
 tags: [contract, cli, agent]
 ---
@@ -232,7 +232,7 @@ project. Re-running fills missing assets and preserves existing configuration/cu
 **Scaffold-variant parity invariant.** `SCAFFOLD_MANIFEST` ships exactly one
 `templates/task/<variant>.md` entry per `TASK_VARIANTS`
 (`standard·feature-impl·issue·review·brainstorm·meta`); enforced by
-`apps/cli/tests/commands/init.test.ts` to prevent template/manifest drift.
+`apps/cli/tests/commands/self/init.test.ts` to prevent template/manifest drift.
 
 <a id="spur-builder-bump-ver-package-id--all-version---push--spur-builder-drop-tags-package-id--all-version---remote"></a>
 
@@ -494,7 +494,7 @@ model stages may use a native subagent with host-session fallback). `--agent aut
 when the selector is omitted/`auto`/a name; explicit `--agent inline` rides the same unified inline resolution (subagent-first, host fallback)
 The applied trigger is named. Inline has no isolated workspace, per-stage subprocess action record,
 independent timeout/abort boundary, or tier-selected executor. Interactive `dev-run --mode full`
-and sequential `dev-runall` are ADR-047 control-inversion cases over `task-pipeline.yaml`;
+and sequential `dev-run --all` are ADR-047 control-inversion cases over `task-pipeline.yaml`;
 `dev-idea` and `dev-plan` use the same host driver over `idea-pipeline.yaml` but never dispatch a
 native subagent unless the operator asks. Task runs record a pipeline link; all inline runs append
 `stage <id> executed inline in session <session-id>` provenance. Explicit dev-command executors

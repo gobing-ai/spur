@@ -379,7 +379,7 @@ export class TaskService {
      */
     /**
      * Set a task's `assignee` (1078 R2). Deliberately OUTSIDE {@link updateField}'s allow-list:
-     * assignment has one validated caller (`spur task assign`) and its own `task.assigned` event,
+     * assignment has one validated caller (`spur task update --assignee`) and its own `task.assigned` event,
      * so widening the public `--field` surface for it would add a second write path for no gain.
      * Same atomic frontmatter write and same write-service path as `updateField`.
      */

@@ -3,7 +3,7 @@ kind: design
 title: "Workflow consolidation — one owner per lifecycle, D65 primitives everywhere"
 status: implemented
 created_at: 2026-10-17
-updated_at: 2026-10-18
+updated_at: 2026-12-26
 related: [D66, D64, D65, A92]
 tags: [system, D66, workflow]
 ---
@@ -156,7 +156,7 @@ doc-tripwire → metrics-record → branch-cleanup? → done | skipped | failed`
 
 - **Breaking:** projects that override or invoke `feature-verification.yaml`, `pr-review.yaml` or
   `wayfinder-resolution.yaml` by name. `spur self init` copies bundled config into `~/.config/spur/` and
-  never deletes (`apps/cli/src/commands/init.ts:179`), so an existing install keeps a stale seeded
+  never deletes (`apps/cli/src/commands/self/init.ts`), so an existing install keeps a stale seeded
   copy that `spur workflow run <deleted>.yaml` still resolves; a fresh install fails with
   definition-not-found. CHANGELOG `BREAKING CHANGE` note: migrate verification overrides to
   feature-lifecycle `verifying`; call `spur builder pr-*` directly; delete the three seeded copies

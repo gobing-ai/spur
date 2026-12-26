@@ -25,7 +25,7 @@ export function gatewayEventLogPath(home: string = homedir()): string {
 /**
  * Append-only JSONL sink for gateway events (feature K42, task 1384).
  *
- * The gateway handler stays IO-free (ADR-151): `apps/cli/src/commands/serve.ts` composes this sink
+ * The gateway handler stays IO-free (ADR-151): `apps/cli/src/commands/self/serve.ts` composes this sink
  * as `GatewayDeps.onEvent` — `~/Library/Logs/spur/gateway.events.jsonl` on darwin, next to the
  * launchd logs, and `~/.config/spur/logs/gateway.events.jsonl` elsewhere. Before each write the
  * active file is statted; when the next line would cross `maxBytes`, the active file rotates to

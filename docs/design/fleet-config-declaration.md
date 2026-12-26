@@ -3,7 +3,7 @@ kind: design
 title: "Fleet declaration in spur config — system design (feature G65)"
 status: accepted
 created_at: 2026-09-14
-updated_at: 2026-12-24
+updated_at: 2026-12-26
 related: [G65, "0856", "0857", "0858", "0859", "0860", "0861"]
 tags: [contract, G65, config, agent]
 ---
@@ -209,7 +209,7 @@ unpair --host mac-mini` removes the imported member and writes nothing to projec
 
 **Workflow dispatch surface (0942, ADR-126, opt-in).** A workflow run may route its `agent.run`
 stages through this fleet instead of a subprocess by selecting the fleet executor
-(`--agent fleet` on `dev-run`/`dev-runall` maps the run to `executor: 'fleet'`).
+(`--agent fleet` on `dev-run`, single or `--all`, maps the run to `executor: 'fleet'`).
 `dispatchToFleet` (`packages/app/src/workflow/fleet-dispatch.ts`) resolves the role through
 `FleetService` + `AgentCoordinationService`, persists the step prompt as a durable artifact
 (`.spur/run/<runId>/prompts/<state>.md`, ADR-057), and sends a keyed dispatch

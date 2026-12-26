@@ -2,9 +2,9 @@
 doc: 00_ADR
 owns: WHY — lasting architectural choices, context and tradeoffs
 authority: authoritative
-version: 1.88.0
+version: 1.88.1
 owner: Robin Min
-updated_at: 2026-12-24
+updated_at: 2026-12-26
 read_before: any structural change; before diverging from a decision
 edit_rules: 99 §6.1
 sync: [T1, T2]
@@ -526,7 +526,8 @@ migrated (ADR-140); task 1290 flattened `spur workflow commit-guard <start|stage
 `dogfood-gate|dogfood-validate-report`, `spur history anatomy <op>` to `anatomy-<op>`, and the
 `task batch-plan task-children` mode (a different grammar) to `task batch-plan-children`, removing
 each old spelling outright (no deprecation shims); and removed the hidden `builder pr <op>` alias. The hidden top-level `init|maintain|migrate|serve|status`
-commands are depth-1 back-compat aliases of their noun verbs and remain an allowed shape. A named
+commands were depth-1 back-compat aliases of their noun verbs and an allowed shape. *Current reading:
+task 1388 (feature A36) removed those aliases; `spur self <verb>` is the only spelling.* A named
 operand (`spur self exec <action>`) and a closed single-grammar operand (`spur task wrapup <op>`) are allowed.
 `apps/cli/tests/cli-depth-guard.test.ts` fails on any command, hidden or visible, at depth 3 or more. Why: two-level commands keep the
 surface discoverable from `spur <noun> --help`, keep the `sp:spur-cli` parity inventory flat, and
@@ -2066,8 +2067,8 @@ boundary is now a green gate receipt for the tree plus one reviewer verdict.
   run, so correctness never depends on cache freshness. A public `spur check` verb needs separate consent.
 - **Clarification (2026-10-07, task 1111 / feature H15):** the rejected "single end-of-run gate only"
   alternative is *narrowly* reopened for **opt-in parallel batches** by the shipped
-  `deferQualityGate` policy (`--defer-gate` on `spur-dev-runall --mode parallel` /
-  `spur-dev-parallel`). The rejection itself stands on its reason — losing early feedback during
+  `deferQualityGate` policy (`--defer-gate` on parallel batches, now
+  `/sp:dev-run --all --schedule parallel`). The rejection itself stands on its reason — losing early feedback during
   implement — so the shipped policy removes neither the per-task check nor the early signal: each
   task still runs the **light tier** (changed-scope format, per-workspace typecheck, related tests)
   and writes `DEFERRED` to `.spur/run/<wbs>-test-gate.status`. `DEFERRED` is never `PASS`: only the
@@ -2852,7 +2853,7 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
 
 - **Status:** Accepted (design) · **Date:** 2026-11-15 · **Feature:** G76 · **Amends:** ADR-127, ADR-126 A4 · **Extends:** ADR-140, ADR-145, ADR-148
 - **Decision:**
-  - `StrategyRuntime` is the only multi-task orchestrator. `/sp:dev-runall --mode parallel` becomes
+  - `StrategyRuntime` is the only multi-task orchestrator. `/sp:dev-run --all --schedule parallel` becomes
     a client that authorizes a frozen set and runs the same fenced tick in a foreground loop when
     `spur serve` is absent; the skill no longer drives worktrees or integration.
   - Every write-shaped fleet dispatch runs in its own worktree lane cut from the base tip. The write

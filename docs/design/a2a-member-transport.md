@@ -3,7 +3,7 @@ kind: design
 title: Named-agent dispatch with A2A as a hidden member transport
 status: accepted
 created_at: 2026-11-14
-updated_at: 2026-12-24
+updated_at: 2026-12-26
 related:
   - docs/features/G8_a2a-outbound-executor-edge-for-workflow-agent-run.md
   - docs/features/G9_cross-machine-fleet-spur-serve-speaks-a2a.md
@@ -81,7 +81,7 @@ spur agent run --agent coder "/sp:dev-run 1332 --auto"   # manual
 spur agent status                                         # who is busy, who is idle
 ```
 
-Automatic dispatch keeps its existing entry points: a workflow step or `/sp:dev-runall` naming a
+Automatic dispatch keeps its existing entry points: a workflow step or `/sp:dev-run --all` naming a
 member, and the `gtd` strategy for tasks tagged `fleet:auto`. Nothing in these commands names a
 transport, a surface or a daemon.
 
@@ -187,7 +187,7 @@ back as the turn output.
 
 **Proof.** `bun run a2a-member-e2e` drives a real remote Spur over HTTP+JSON: cold, live loop, real
 workflow `agent.run`, timeout → orphan sweep → fresh-transport re-attach, missing auth, unreachable
-card, doctor, and read-only refusal. Receipt: `docs/reports/a2a-member-e2e-receipt.json`.
+card, doctor, and read-only refusal. Each run writes `docs/reports/a2a-member-e2e-receipt.json` (not kept in the tree).
 Unit-level proof of the wire shape (paths, bearer header, token cache/refresh, redaction) is
 `packages/app/tests/services/a2a-http-client.test.ts`, which runs against a real local HTTP server.
 
@@ -292,7 +292,7 @@ caller (StrategyRuntime · agent.run · spur agent run · Board A2A thread APIs)
 | Removed | `fleet-guest-service`, the guest paths of `occupant-wait`, the hidden `agent join\|leave\|wait\|report` verbs (`report` restored as hook plumbing, task 1701), `agent-coordination-service` (folded into `InboxService`/`FleetService`), and the worktree batch prose |
 | Kept | Inbox keyed requests and leases (ADR-143), warm turns (ADR-145), StrategyRuntime, lanes, the integration queue, write fencing (`urn:spur:write-fencing:v1`), and the public card / bearer-only routes |
 | Interactive sessions | Use `spur agent run` or workflow dispatch for member work; the Board uses `a2a.threads.*`. Public message MCP tools and guest verbs are retired |
-| Proof | The existing stub E2Es, `docs/reports/g81-ephemeral-turn-perf.json` (ephemeral p50 ratio `1.0337 <= 1.10`), and `docs/reports/g81-real-agent-a2a-receipt.json` (real `codex-cli` round trip: send, get, queued-cancel, replay) |
+| Proof | The existing stub E2Es, `docs/reports/g81-ephemeral-turn-perf.json` (ephemeral p50 ratio `1.0337 <= 1.10`), and `docs/reports/g81-real-agent-a2a-receipt.json` (real `codex-cli` round trip: send, get, queued-cancel, replay). Both receipts are pruned; read them with `git show fb7aa4581b^:<path>` |
 
 Failure modes:
 - A duplicate `messageId` returns the same task.

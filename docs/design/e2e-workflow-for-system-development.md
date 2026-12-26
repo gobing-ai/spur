@@ -2,7 +2,7 @@
 kind: design
 title: "Design — End-to-end Workflow System for System Development"
 created_at: 2026-07-01
-updated_at: 2026-12-14
+updated_at: 2026-12-26
 related: ["0167", "0168", "0169", "0170", "0171", "0172"]
 tags: [system, workflow, plugin]
 ---
@@ -11,6 +11,12 @@ tags: [system, workflow, plugin]
 
 Owning task: [`0167`](../tasks2/0167_sp-plugin-hands-off-ready-idea-to-feature-flow-post-executio.md).
 Surface index row: [`04_DESIGN.md §0`](../04_DESIGN.md). Feature: `I` (sp plugin hands-off ready).
+
+> **Current reading (2026-12-26):** this document keeps the 0167-era design. `feature-dev.yaml` and
+> `planning-pipeline.yaml` are deleted, `/sp:dev-runall` is now `/sp:dev-run --all`, `--mode
+> sequential|parallel` is `--schedule`, and `/sp:dev-wrapall` is `/sp:dev-wrap --all`. For the live set,
+> read `config/workflows/`, `plugins/sp/README.md` and the
+> [argument contract](dev-command-argument-contract.md).
 
 ## Purpose
 

@@ -3,7 +3,7 @@ kind: design
 title: Concrete Spur self and tooling absorption
 status: implemented
 created_at: 2026-11-16
-updated_at: 2026-12-01
+updated_at: 2026-12-26
 related: [A93, docs/00_ADR.md, docs/design/harness-surface-governance.md]
 tags: [contract, A93, cli, planning]
 ---
@@ -19,7 +19,7 @@ The outcome is coherent machine setup, consolidated read-only status and gradual
 ## 2. Current evidence and ownership
 
 - self registration delegates to shared init, migrate and status builders: apps/cli/src/commands/self/index.ts.
-- status currently projects project/Git/spec/decision readiness: apps/cli/src/commands/status.ts.
+- status currently projects project/Git/spec/decision readiness: apps/cli/src/commands/status.ts (since moved under `commands/self/`).
 - agent and decision register status; decision status includes maker/catalog details beyond self's current decisionMaker field. (Point-in-time baseline: feature A861, task 1631, later authorized the seven remaining public nouns to expose read-only status leaves over the shared app collectors; self keeps `nounStatuses` plus one consolidated `nounStatus`.)
 - init has explicit opt-in global adoption and backup; migrate --check treats an absent DB as absent without creating it: apps/cli/src/commands/{init,migrate}.ts.
 - scripts/install.sh verifies before atomic binary replacement but calls hidden init with swallowed failure, then best-effort zg/a2a installation.

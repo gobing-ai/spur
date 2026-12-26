@@ -66,7 +66,7 @@ export interface GuardedFeatureTransitionDeps {
      * Read-only run-store ports for receipt validation (D63 task 0915): the
      * recording run's terminal status, persisted definition identity and artifact
      * registration. The server wires the same `RunDao`/`ArtifactDao` port the CLI
-     * commands use (CLI wiring precedent: `apps/cli/src/commands/feature.ts`).
+     * commands use (CLI wiring precedent: `apps/cli/src/commands/feature/sync.ts`).
      */
     receiptRunPort?: FeatureReceiptRunPort;
     /**

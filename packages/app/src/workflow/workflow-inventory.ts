@@ -2,7 +2,7 @@
  * Workflow inventory projection validation and identity binding (0814 R4).
  *
  * The CLI already resolves a workflow definition and returns `steps`, `version`,
- * and `definitionDigest` (`apps/cli/src/commands/workflow.ts`). This module is the
+ * and `definitionDigest` (`apps/cli/src/commands/workflow/show.ts`). This module is the
  * pure validation/normalization layer a driver uses BEFORE it reads the full YAML:
  * it accepts the projection JSON, fails closed on an unresolved/invalid definition,
  * and binds the inventory to a digest so later execution can reject identity drift.

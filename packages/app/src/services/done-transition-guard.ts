@@ -5,13 +5,13 @@
  * reach `done` regardless of what the verify leg produced, and `--no-lifecycle`
  * (used by `task-pipeline.yaml:182`, and by two definitions since retired —
  * `docs-pipeline.yaml` in 0866 and the wayfinder resolution spine in 1251)
- * bypassed even the section-status guard. This module backs the CLI-layer gate
+ * bypassed even the section-status guard. This module backs the shared gate
  * that consults the verdict artifact before any `done` transition is allowed
  * through.
  *
  * Design (0292, tightened post–F81 dogfood):
- *   - The guard runs at the CLI layer (`apps/cli/src/commands/task.ts`), the
- *     single choke point above both `--no-lifecycle` and the lifecycle adapter.
+ *   - The guard runs in `task-transition.ts`, the single choke point the CLI and
+ *     server share, above both `--no-lifecycle` and the lifecycle adapter.
  *     R8: `--no-lifecycle` skips the FSM, not this gate.
  *   - Missing artifact is a **deny** (not a silent allow). Docs-only / emergency
  *     closes use `--force-done --reason`. Pipelines certify via a measured

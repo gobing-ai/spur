@@ -2,10 +2,10 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.105.0
+version: 1.105.1
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
-updated_at: 2026-12-24
+updated_at: 2026-12-26
 read_before: cross-module, seam, or schema work
 edit_rules: 99 §6.4
 sync: [T1]
@@ -987,7 +987,7 @@ fresh, distinct-profile reviewer exists. Detail:
 [SpurOp dispatch](design/spur-op-dispatch.md). Local members pause a lane-pinned nested workflow; remote continuations use the verified
 remote identity persisted on the coordination row while the proxy retains its local identity.
 Answers resume the accepted delivery without member or subprocess fallback. Durable answer digests
-allow the same answer to reattach after a lost terminal response. The
+allow the same answer to reattach after a lost terminal response.
 The G82/G83 review (pruned; `git show fb7aa4581b^:docs/reports/2026-12-07-g82-g83-post-release-review.md`) preserves the original findings;
 task 1555 owns implementation and current verification evidence. Contract:
 [A2A member transport](design/a2a-member-transport.md).

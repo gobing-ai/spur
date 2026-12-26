@@ -3,7 +3,7 @@ kind: design
 title: Fleet orchestration lanes — worktree-isolated writers and a gated merge queue
 status: accepted
 created_at: 2026-11-15
-updated_at: 2026-11-15
+updated_at: 2026-12-26
 related:
   - docs/00_ADR.md#adr-149-the-fleet-runtime-is-the-one-orchestration-kernel-write-dispatch-is-worktree-isolated-and-lands-through-a-gated-queue
   - docs/features/G76_parallel-fleet-orchestration-worktree-lanes-and-a-gated-merge-queue.md
@@ -23,7 +23,7 @@ Before G76 the fleet ran one writer at a time, and parallel work lived in the sk
 
 - **The fleet is serial.** One in-flight keyed dispatch holds every other candidate (`packages/app/src/services/strategy-runtime.ts:281-284`), and there is one `'write'` claim per project path (`packages/app/src/services/write-slot-service.ts:70,126`).
 - **Fleet writes are not isolated.** Members write the project tree, and nothing integrates their work.
-- **Parallel work lives in skill prose.** `/sp:dev-runall --mode parallel` isolates and lands tasks through skill references (`plugins/sp/skills/spur-dev/references/execution-*.md`) that the LLM driver executes.
+- **Parallel work lives in skill prose.** `/sp:dev-run --all --schedule parallel` isolates and lands tasks through skill references (`plugins/sp/skills/spur-dev/references/execution-*.md`) that the LLM driver executes.
 
 This design defines the following, per ADR-149:
 
@@ -31,7 +31,7 @@ This design defines the following, per ADR-149:
 - the lane lifecycle
 - the integration queue
 - crash reconciliation
-- the client contract for `dev-runall`
+- the client contract for `dev-run --all`
 
 The contract for `task-pipeline.yaml`, the inbox and A2A wire behaviour does not change.
 
@@ -70,7 +70,7 @@ tick (fenced owner)
 - **Roles.** The coder member drives the whole pipeline run.
   - The pipeline's `role: reviewer` stage resolves to a declared reviewer member, using the existing ADR-126/148 role path, in a fresh conversation.
   - Without a reviewer member, the current executor resolution applies.
-- **Tick host.** This is `spur self serve` when running. Otherwise `/sp:dev-runall --mode parallel` runs the same tick in a foreground loop, under the same fencing. A second host loses the fence and exits.
+- **Tick host.** This is `spur self serve` when running. Otherwise `/sp:dev-run --all --schedule parallel` runs the same tick in a foreground loop, under the same fencing. A second host loses the fence and exits.
 
 ## 4. Contract and compatibility
 
@@ -145,14 +145,14 @@ Reconciliation compares claim rows, dispatch attempts and `git worktree list --p
   - Writes happen in a lane, not in the project tree.
   - A landing step is added.
 - Lane mode is on only when `agent.fleet.maxWriters` is present. An absent key keeps today's in-tree path unchanged; `maxWriters: 1` means one lane (task 1341 refinement, 2026-11-15).
-- `/sp:dev-runall --mode sequential` is unchanged.
+- `/sp:dev-run --all --schedule sequential` is unchanged.
 - The parallel-mode skill references are retired only after parity is proved (G76 R7).
 
 ## 5. Tradeoffs and open questions
 
 - **Re-gate only on tree change.** This keeps landings cheap when the base has not moved. A bors- or Zuul-style speculative queue is deferred until receipts show that re-gating dominates (ADR-149).
 - **Throughput.** The host-wide gate caps throughput, and the target is ≤ 0.6× serial-fleet wall time (G76 R10).
-- **Attached occupants (ADR-146)** cannot work in a lane `cwd`: a bound occupant's workspace is fixed at bind time (`packages/app/src/services/fleet-guest-service.ts:704-709`). In lane mode they take only review and read turns (task 1341 refinement).
+- **Attached occupants (ADR-146)** cannot work in a lane `cwd`: a bound occupant's workspace is fixed at bind time (the since-deleted `fleet-guest-service.ts`). In lane mode they took only review and read turns (task 1341 refinement). Attached occupants are retired; see [fleet-attached-occupants](fleet-attached-occupants.md).
 - **Lane cwd carrier.** The member derives the lane path from the request key `fleet:task:<wbs>:<attempt>` and the project config. There is no inbox or wire change. Remote members land through fetched branches (task 1345).
 - **Feature sync.** Running sync after each feature's last landing, rather than once at the end of the batch, could interleave with later lanes. Those lanes never write generated regions, so ordering is safe. The R6 fixture asserts this.
 

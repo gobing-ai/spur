@@ -330,7 +330,7 @@ export function createRuleEngine(options?: RuleEngineOptions): RuleEngine {
 
 /**
  * Application-layer service encapsulating all rule evaluation, validation, and
- * listing logic. Thin CLI wrappers in apps/cli/src/commands/rule.ts delegate
+ * listing logic. Thin CLI wrappers in apps/cli/src/commands/rule/ delegate
  * flag parsing and output formatting to this class.
  */
 export class RuleService {

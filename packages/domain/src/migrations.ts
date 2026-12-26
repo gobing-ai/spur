@@ -1339,7 +1339,7 @@ CREATE INDEX IF NOT EXISTS idx_history_message_imported_at
     ON history_message (imported_at);
 `;
 
-// Migration 0037 is generated from its released .sql by scripts/commands/emit-migration-sql.ts (task 1312).
+// Migration 0037 is generated from its released .sql by `spur builder emit-migration-sql` (task 1312).
 export { HISTORY_DIMENSION_MARTS_SCHEMA_SQL };
 
 /**
