@@ -193,14 +193,17 @@ local requests with absent credentials.
 
 ### Reverse-proxy Board sign-in
 
-Set `server.gateway.boardAuthHost` to a single hostname when the reverse proxy authenticates
+Set `server.gateway.boardAuthHost` in `~/.config/spur/config.yaml` only. Project overrides are ignored.
+Use a single hostname where the reverse proxy authenticates
 every request to that hostname, including the Board, prefixed API routes, and root API routes.
 Set the gateway bind address to loopback and list the hostname in `server.gateway.allowedHosts`.
 The proxy must connect over loopback, preserve the public Host, and set
 `X-Forwarded-Proto: https` from the incoming connection. For Cloudflare Tunnel, enforce the Access
 application at the connector with **Protect with Access** and cover the entire hostname.
 
-The gateway uses the operator credential named by `server.auth.tokenEnv` on the internal API hop.
+Explicit authorization headers and Spur session cookies take precedence. Clear an expired
+`spur_board_session` cookie for this host to resume proxy sign-in. For requests without those
+credentials the gateway uses the operator credential named by `server.auth.tokenEnv` on the internal API hop.
 Users admitted by the proxy receive operator-level Board access. Other hostnames, direct project
 listeners, MCP, A2A, and the peer listener use their normal credential checks. The Board leaves
 sign-out to the proxy. Treat local processes that can reach the gateway as trusted, since they

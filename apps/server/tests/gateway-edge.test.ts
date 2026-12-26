@@ -104,6 +104,10 @@ describe('gateway edge in front of a real serve (K4 R8)', () => {
                 body: '{}',
             });
             expect(mcp.status).toBe(401);
+            const invalidSession = await fetch(`${url}/p/api/project`, {
+                headers: { ...forwarded, cookie: 'spur_board_session=invalid' },
+            });
+            expect(invalidSession.status).toBe(401);
             expect(
                 (
                     await fetch(`${url}/p/api/project`, {

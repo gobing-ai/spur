@@ -17,6 +17,7 @@ import {
     handleBoardSessionPost,
     isCrossSiteCookieWrite,
     isPublicHttpsRequest,
+    readBoardSessionCookie,
 } from './board-session';
 import {
     type CallerPrincipal,
@@ -2150,6 +2151,8 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
 
     function proxyBoardCredential(req: Request): string | undefined {
         if (boardAuthHost === undefined || gatewayTokenEnv === null || req.headers.has('authorization')) return;
+        // Explicit sessions retain their caller scope, project restrictions and revocation checks.
+        if (readBoardSessionCookie(req.headers.get('cookie')) !== undefined) return;
         const hostname = hostHeaderHostname(req.headers.get('host') ?? undefined);
         if (
             hostname === undefined ||

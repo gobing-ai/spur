@@ -121,6 +121,21 @@ describe('resolveConfigLayers', () => {
 });
 
 describe('loadSpurConfig layering', () => {
+    test('only the global configuration can delegate Board authentication', async () => {
+        const project = 'server:\n  gateway:\n    boardAuthHost: other.example.com\n    port: 3070\n';
+        for (const hostname of [undefined, 'board.example.com']) {
+            const globalYaml = hostname && `server:\n  gateway:\n    boardAuthHost: ${hostname}\n`;
+            const dirs = await makeLayerDirs(globalYaml, project);
+            dirsToClean.push(dirs);
+            const out = await runLoaderScript(
+                dirs,
+                `const config = await loadSpurConfig('${dirs.projectDir}');
+                process.stdout.write(JSON.stringify(config.server.gateway));`,
+            );
+            expect(JSON.parse(out)).toEqual({ port: 3070, ...(hostname ? { boardAuthHost: hostname } : {}) });
+        }
+    });
+
     test('executor fragment merge: fields compose across layers (R1/R2)', async () => {
         const dirs = await makeLayerDirs(
             ['agent:', '  executors:', '    - name: omp', '      agent: omp', '      tier: standard'].join('\n'),

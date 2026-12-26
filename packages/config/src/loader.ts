@@ -764,6 +764,9 @@ async function loadMergedConfig(
     if (layers.project !== undefined) assertNoRetiredTeamKey(projectRaw, layers.project, replacementFile);
     assertNoRetiredServerAuthKeys(layers, globalRaw, projectRaw);
 
+    // A repository cannot choose the hostname that grants operator access.
+    const gateway = isPlainObject(projectRaw.server) ? projectRaw.server.gateway : undefined;
+    if (isPlainObject(gateway)) delete gateway.boardAuthHost;
     const merged = mergeSpurConfigLayers(globalRaw, projectRaw);
 
     if (validateJsonSchema) {
