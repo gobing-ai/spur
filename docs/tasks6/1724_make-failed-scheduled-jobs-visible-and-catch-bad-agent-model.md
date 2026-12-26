@@ -4,10 +4,12 @@ name: Make failed scheduled jobs visible and catch bad agent models early
 status: done
 template: standard
 created_at: 2026-12-26T03:52:25.023Z
-updated_at: "2026-12-26T05:30:04.324Z"
+updated_at: "2026-12-26T08:20:43.381Z"
 
 done_forced: "false"
 done_reason: unforced close
+feature_id: A22
+ac_altitude: task-local
 ---
 
 ## 1724. Make failed scheduled jobs visible and catch bad agent models early

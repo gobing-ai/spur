@@ -4,10 +4,12 @@ name: Send decisions the right evidence and pick a maker per decision
 status: done
 template: standard
 created_at: 2026-12-26T03:52:24.634Z
-updated_at: "2026-12-26T05:29:53.924Z"
+updated_at: "2026-12-26T08:20:44.709Z"
 
 done_forced: "false"
 done_reason: unforced close
+feature_id: D9612
+ac_altitude: task-local
 ---
 
 ## 1723. Send decisions the right evidence and pick a maker per decision

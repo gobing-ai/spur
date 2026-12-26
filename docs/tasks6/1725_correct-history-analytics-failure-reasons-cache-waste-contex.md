@@ -4,10 +4,12 @@ name: "Correct history analytics: failure reasons, cache-waste context and phase
 status: done
 template: standard
 created_at: 2026-12-26T03:52:25.423Z
-updated_at: "2026-12-26T05:30:19.907Z"
+updated_at: "2026-12-26T08:20:46.126Z"
 
 done_forced: "false"
 done_reason: unforced close
+feature_id: E5
+ac_altitude: task-local
 ---
 
 ## 1725. Correct history analytics: failure reasons, cache-waste context and phase support

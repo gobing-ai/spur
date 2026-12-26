@@ -4,10 +4,12 @@ name: Fix pi subagent session IDs and vanished-file rule scan crashes in ts-libs
 status: done
 template: standard
 created_at: 2026-12-26T03:52:25.831Z
-updated_at: "2026-12-26T06:51:32.775Z"
+updated_at: "2026-12-26T08:20:46.593Z"
 
 done_forced: "false"
 done_reason: unforced close
+feature_id: E5
+ac_altitude: task-local
 ---
 
 ## 1726. Fix pi subagent session IDs and vanished-file rule scan crashes in ts-libs
