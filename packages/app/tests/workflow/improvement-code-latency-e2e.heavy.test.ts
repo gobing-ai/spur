@@ -1235,6 +1235,8 @@ describe('code-latency experiment through the existing engine', () => {
                     BASELINE_SOURCE,
                 ],
             });
+            // A run refused before its first attempt must say why; the proof file is overwritten by the next run.
+            expect(outcome.state.attempts, JSON.stringify(outcome)).not.toHaveLength(0);
             const first = outcome.state.attempts[0];
             expect(first?.measurement).toBeNull();
             expect(String(first?.reason)).toContain('evaluator process failed');
