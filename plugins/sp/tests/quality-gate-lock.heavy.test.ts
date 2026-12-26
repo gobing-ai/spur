@@ -60,7 +60,12 @@ function taskRepo(prefix: string): string {
         git(templateRepo, ['init', '-q', '.']);
         writeFileSync(join(templateRepo, '.gitignore'), '.spur/\n');
         git(templateRepo, ['add', '.gitignore']);
+        // Background maintenance would add and remove lock files while the template is being copied.
         git(templateRepo, [
+            '-c',
+            'maintenance.auto=false',
+            '-c',
+            'gc.auto=0',
             '-c',
             'user.name=gate-lock',
             '-c',

@@ -69,7 +69,8 @@ function git(cwd: string, args: string[]): string {
 function commit(cwd: string, file: string, message: string): void {
     writeFileSync(join(cwd, file), `${message}\n`);
     git(cwd, ['add', '.']);
-    git(cwd, ['commit', '-q', '-m', message]);
+    // Background maintenance would add and remove lock files while the template is being copied.
+    git(cwd, ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', 'commit', '-q', '-m', message]);
 }
 
 /**
