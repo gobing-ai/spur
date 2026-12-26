@@ -28,6 +28,7 @@ export {
     findLatestSchedulerCustomJobInWindow,
     findPendingQueueJob,
     type JobQueue,
+    latestFailedSchedulerJobs,
     ORPHAN_TERMINATED_LAST_ERROR,
     openExistingDb,
     type PendingQueueJob,

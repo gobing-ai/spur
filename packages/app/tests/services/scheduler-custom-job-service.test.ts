@@ -194,6 +194,22 @@ describe('handleSchedulerCustomJob (task 0734 R6)', () => {
         expect(err.message.length).toBeLessThan(500);
     });
 
+    test('the failure cause leads, even behind import progress or a long stack trace (1724 R3)', async () => {
+        const progress = Array.from({ length: 40 }, (_, i) => `import progress: ${i} files`).join('\n');
+        const cause = 'workflow failed: history-anatomy -> enrich — no declared fleet member "coder"';
+        const trace = Array.from({ length: 40 }, (_, i) => `    at frame${i} (/x/y.ts:${i})`).join('\n');
+        const cases: Array<[Partial<ProcessResult>, string]> = [
+            [{ stderr: progress, stdout: `step one\n${cause}` }, `exited 1: ${cause}`],
+            [{ stderr: `SQLiteError: database is locked\n${trace}` }, 'exited 1: SQLiteError: database is locked'],
+        ];
+        for (const [streams, expected] of cases) {
+            const { executor } = fakeExecutor({ exitCode: 1, ...streams });
+            await expect(
+                handleSchedulerCustomJob({ cwd: '/proj', executor }, jobOf({ name: 'daily', command: 'x' })),
+            ).rejects.toThrow(expected);
+        }
+    });
+
     test('a null exit code (signal/timeout) throws naming the signal and elapsed time', async () => {
         const { executor } = fakeExecutor({ exitCode: null, signal: 'SIGTERM', stderr: 'killed', durationMs: 4_321 });
         await expect(

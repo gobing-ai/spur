@@ -3,13 +3,15 @@ import type { Command } from '@commander-js/extra-typings';
 import {
     collectLegacySelfNounStatuses,
     collectSelfStatus,
+    configuredSecretValues,
     FleetService,
     getDecisionService,
     readDecisionStatusReadiness,
+    redactAndBound,
     type SelfStatusSection,
 } from '@gobing-ai/spur-app';
 import { IN_MEMORY_DATABASE_URL } from '@gobing-ai/spur-config';
-import { SystemEventDao } from '@gobing-ai/spur-domain';
+import { latestFailedSchedulerJobs, SystemEventDao } from '@gobing-ai/spur-domain';
 import { bootFree } from '../../boot-free-route';
 import { CLI_CONFIG } from '../../config';
 import { EMBEDDED_SPUR_SCHEMAS } from '../../config/embedded-schemas';
@@ -65,9 +67,11 @@ async function runStatusCore(
     // aggregate (never inside its nine sections) so `spur self status` answers "is the gateway
     // daemon on?" without a second command. Read-only; skipped off macOS where it cannot exist.
     const daemon = await readDaemonStatusOrNull();
+    const dbUrl = resolveDatabaseUrl(context.cwd, context.env);
+    const hasDatabase = dbUrl === IN_MEMORY_DATABASE_URL || (await context.fs.exists(dbUrl));
+    const failedJobs = hasDatabase ? await readFailedJobs(context) : [];
     const decisionReadiness = async () => {
-        const dbUrl = resolveDatabaseUrl(context.cwd, context.env);
-        if (dbUrl !== IN_MEMORY_DATABASE_URL && !(await context.fs.exists(dbUrl))) {
+        if (!hasDatabase) {
             throw new Error('no project database yet; run `spur decision status --json`');
         }
         return readDecisionStatusReadiness(
@@ -99,6 +103,7 @@ async function runStatusCore(
         ...aggregate,
         ...(target === undefined ? {} : { target }),
         ...(daemon === null ? {} : { daemon }),
+        failedJobs,
         nounStatuses,
         nounStatus,
     };
@@ -139,10 +144,32 @@ async function runStatusCore(
                           : ` — gateway ${(daemon.health as { gateway?: boolean }).gateway === true ? 'on' : 'answered by a project serve'}`
                   }`,
               ]),
+        ...failedJobs.map((job) => `Failed job: ${job.name} at ${job.failedAt} — ${job.error}`),
         ...(target === undefined ? [] : [`Path: ${target.path}\t${target.size} bytes`]),
     ];
     context.output.write(lines.join('\n'));
     return aggregate.ok ? 0 : 1;
+}
+
+/**
+ * Configured scheduled jobs whose latest finished run failed (1724 R3), redacted. An unreadable
+ * queue reports none: status must not fail because this extra could not be read.
+ */
+async function readFailedJobs(context: CliContext): Promise<{ name: string; failedAt: string; error: string }[]> {
+    const configured = new Set((context.spurConfig?.bootstrap?.scheduler?.jobs ?? []).map((job) => job.name));
+    if (configured.size === 0) return [];
+    try {
+        const secrets = configuredSecretValues(context.env);
+        return (await latestFailedSchedulerJobs(await context.getDb()))
+            .filter((job) => configured.has(job.name))
+            .map((job) => ({
+                name: job.name,
+                failedAt: new Date(job.failedAt).toISOString(),
+                error: redactAndBound(job.lastError, secrets, 1000).replace(/\s+/g, ' ').trim(),
+            }));
+    } catch {
+        return [];
+    }
 }
 
 /**

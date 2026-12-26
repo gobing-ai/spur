@@ -198,4 +198,68 @@ describe('status command', () => {
             await rm(cwd, { recursive: true, force: true });
         }
     });
+
+    test('lists configured scheduled jobs whose latest run failed, with time and redacted error (1724 R3)', async () => {
+        const cwd = await mkdtemp(join(tmpdir(), 'spur-status-jobs-'));
+        try {
+            await mkdir(join(cwd, '.spur'), { recursive: true });
+            await writeFile(
+                join(cwd, '.spur', 'config.yaml'),
+                [
+                    'bootstrap:',
+                    '  scheduler:',
+                    '    jobs:',
+                    ...['daily', 'recovered', 'retrying'].flatMap((name) => [
+                        `      - name: ${name}`,
+                        "        cron: '0 8 * * *'",
+                        '        command: echo hi',
+                    ]),
+                    '',
+                ].join('\n'),
+            );
+            const dbPath = join(cwd, '.spur', 'spur.db');
+            const { createMigratedDb } = await import('@gobing-ai/spur-domain');
+            const db = await createMigratedDb({ url: dbPath });
+            const at = Date.parse('2026-12-25T16:00:00.000Z');
+            const rows: Array<[string, string, number, string | null]> = [
+                ['daily', 'completed', at - 1000, null],
+                ['daily', 'failed', at, 'exited 1: workflow failed: token=hunter2hunter2'],
+                ['recovered', 'failed', at - 1000, 'old failure'],
+                ['recovered', 'completed', at, null],
+                ['retrying', 'failed', at - 1000, 'still the latest finished run'],
+                ['retrying', 'pending', at, null],
+                ['removed-from-config', 'failed', at, 'gone'],
+            ];
+            for (const [i, [name, status, ms, error]] of rows.entries()) {
+                await db.run(
+                    `INSERT INTO queue_jobs (id, type, payload, status, created_at, updated_at, last_error)
+                     VALUES (?, 'scheduler.custom', ?, ?, ?, ?, ?)`,
+                    `q-${i}`,
+                    JSON.stringify({ name, command: 'x' }),
+                    status,
+                    ms,
+                    ms,
+                    error,
+                );
+            }
+            db.close();
+
+            const run = async (args: string[]): Promise<string> => {
+                const lines: string[] = [];
+                const output = { write: (m: string) => lines.push(m), error: () => {} };
+                await main(['self', 'status', ...args], { cwd, output: output as never, dbUrl: dbPath });
+                return lines.join('\n');
+            };
+            const json = JSON.parse(await run(['--json'])) as { failedJobs?: Array<Record<string, string>> };
+            expect(json.failedJobs?.map((job) => job.name)).toEqual(['daily', 'retrying']);
+            expect(json.failedJobs?.[0]?.failedAt).toBe('2026-12-25T16:00:00.000Z');
+            expect(json.failedJobs?.[0]?.error).toContain('workflow failed: [REDACTED]');
+            const text = await run([]);
+            expect(text).toContain('Failed job: daily at 2026-12-25T16:00:00.000Z — exited 1: workflow failed');
+            expect(text).not.toContain('hunter2');
+            expect(text).not.toContain('recovered');
+        } finally {
+            await rm(cwd, { recursive: true, force: true });
+        }
+    });
 });

@@ -59,6 +59,11 @@ export interface AgentRunDeps {
     signal?: AbortSignal;
     /** Test seam (B4/0683 Q1): filesystem for the detection cache; defaults to the context cwd. */
     fileSystem?: FileSystem;
+    /**
+     * Test seam (1724 R1): the model ids and names `agy models` lists; empty means unknown.
+     * An injected `doctorRunner` without this seam skips the check instead of spawning `agy`.
+     */
+    listAgyModels?: () => Promise<ReadonlySet<string>>;
     /** Test seam (B4/0683 Q1): clock for cache TTL; defaults to Date.now. */
     now?: () => number;
     /**

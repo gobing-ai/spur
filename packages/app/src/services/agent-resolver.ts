@@ -825,6 +825,8 @@ export class AgentResolver {
         // then refused by the pre-spawn guard, which would hard-fail a dispatch a later
         // eligible candidate could have served. Absent (the pre-1255 contract) walks unchanged.
         requires?: Partial<RequiresCapabilities>,
+        // 1724 R1: executors doctor already proved unusable; the binary check below cannot see it.
+        unusableExecutors?: ReadonlySet<string>,
     ): Promise<AgentResolveResult> {
         const executors = this.effectiveExecutors();
         if (executors === undefined || executors.length === 0) {
@@ -858,6 +860,7 @@ export class AgentResolver {
                     continue;
                 }
             }
+            if (unusableExecutors?.has(executor.name)) continue;
             const usable = await this.checkUsable(canonical, doctorRunner);
             if (usable.ok) {
                 // Attach the role's stage context (0482 R1 did the same for pins):

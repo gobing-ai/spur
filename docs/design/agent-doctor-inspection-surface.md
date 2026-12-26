@@ -136,6 +136,14 @@ snapshot — `{capturedAt, age, stale}` (stale at ≥6 h), or `usage: none` when
 The report is informational: it never warns, never gates the exit code, and doctor stays
 read-only — refresh belongs to the `spur agent usage` producer verb.
 
+### 3.6 Unlisted `agy` model (task 1724)
+
+`agy` starts with a model it does not offer and only fails at dispatch. When an enabled `agy`
+executor pins a model, doctor runs `agy models` once; a model listed by neither id nor display name
+turns that row `usable: false` with an `error` naming the model. An unavailable or empty catalog
+leaves the row usable and sets `modelStatus.status: unknown`. A role selector passes such an executor over, as dispatch does after
+the rejection; dispatch itself does not read the catalog.
+
 ## 4. Removing the auth signal
 
 The `authenticated` field leaves the doctor surface entirely: no table column (already gone, 0621),

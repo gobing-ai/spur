@@ -64,6 +64,11 @@ ledger facts to explicit `unavailable`. New leaves exit 0 for ready/degraded/mis
 1 for unavailable/error while still emitting JSON. Credential values are redacted at both boundaries;
 auth reference names remain visible.
 
+`spur self status` also lists configured `bootstrap.scheduler.jobs` whose latest finished run failed:
+`failedJobs[]` (`name`, `failedAt`, `error`, redacted and bounded) in JSON, one `Failed job:` line each
+in text. It never changes the exit code; without a database, or with an unreadable queue, the list is
+empty. A failed job's stored error leads with the line that names its cause.
+
 <a id="10-cli-grammar"></a>
 
 ### 1.0 CLI grammar

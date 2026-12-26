@@ -636,6 +636,34 @@ export async function queryQueueJobs(db: DbAdapter, spec: QueueJobQuerySpec = {}
     }
 }
 
+/** One scheduled job whose latest finished run failed. */
+export interface FailedSchedulerJob {
+    name: string;
+    /** When the run failed, epoch milliseconds. */
+    failedAt: number;
+    /** Raw queue error; redact before display. */
+    lastError: string;
+}
+
+/** Scheduled jobs whose newest finished run failed, by name. A missing queue table means none. */
+export async function latestFailedSchedulerJobs(db: DbAdapter): Promise<FailedSchedulerJob[]> {
+    try {
+        return await db.queryAll<FailedSchedulerJob>(
+            `SELECT name, updated_at AS failedAt, coalesce(last_error, '') AS lastError
+             FROM (SELECT json_extract(payload, '$.name') AS name, status, updated_at, last_error,
+                          row_number() OVER (PARTITION BY json_extract(payload, '$.name')
+                                             ORDER BY created_at DESC, id DESC) AS rn
+                   FROM queue_jobs
+                   WHERE type = 'scheduler.custom' AND status IN ('completed', 'failed') AND json_valid(payload))
+             WHERE rn = 1 AND status = 'failed'
+             ORDER BY name`,
+        );
+    } catch (error) {
+        if (error instanceof Error && error.message.includes('no such table: queue_jobs')) return [];
+        throw error;
+    }
+}
+
 /** Result shape for queueJobKpis. */
 export interface QueueJobKpisResult {
     activeJobs: number;

@@ -1,6 +1,7 @@
 import { isTierEligible } from '@gobing-ai/spur-domain';
-import { type DoctorResult, DoctorRunner } from '@gobing-ai/ts-ai-runner';
+import { type DoctorResult, DoctorRunner, resolveAgentName } from '@gobing-ai/ts-ai-runner';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import { runHostBinary } from '../agent/host-probe';
 import { toEnvelopeJson } from '../output/envelope';
 import type { DoctorCacheInfo, DoctorRow, DoctorUsageInfo } from './agent-doctor-report';
 import {
@@ -29,6 +30,54 @@ import {
     executorDisabled,
     getExecutorTier,
 } from './executor-tier';
+
+const AGY_MODELS_TIMEOUT_MS = 15_000;
+
+/** Ids and display names from `agy models` (`id<TAB>name` lines); anything else yields an empty set. */
+export function parseAgyModels(output: string): Set<string> {
+    return new Set(
+        output
+            .split('\n')
+            .filter((line) => line.includes('\t'))
+            .flatMap((line) => line.split('\t').map((cell) => cell.trim()))
+            .filter((cell) => cell !== ''),
+    );
+}
+
+async function listInstalledAgyModels(): Promise<Set<string>> {
+    const { exitCode, output } = await runHostBinary('agy', ['models'], AGY_MODELS_TIMEOUT_MS);
+    return exitCode === 0 ? parseAgyModels(output) : new Set();
+}
+
+/**
+ * 1724 R1: `agy` starts with a model it does not offer and only fails at dispatch, so a usable row
+ * whose configured model is missing from `agy models` becomes unusable. An empty catalog is unknown.
+ */
+async function markUnlistedAgyModels(
+    results: readonly DoctorResult[],
+    executors: readonly AgentExecutorConfig[] | undefined,
+    listModels: () => Promise<ReadonlySet<string>>,
+): Promise<DoctorResult[]> {
+    const modelByName = new Map(
+        (executors ?? []).flatMap((e) =>
+            e.model !== undefined && resolveAgentName(e.agent) === 'antigravity-cli' ? [[e.name, e.model]] : [],
+        ),
+    );
+    if (!results.some((r) => r.usable && modelByName.has(r.agent))) return [...results];
+    const listed = await listModels();
+    return results.map((result) => {
+        const model = modelByName.get(result.agent);
+        if (!result.usable || model === undefined || listed.has(model)) return result;
+        if (listed.size === 0) {
+            const detail = 'could not read `agy models`';
+            return { ...result, modelStatus: { status: 'unknown', detail, checkedAt: new Date().toISOString() } };
+        }
+        return { ...result, usable: false, error: unlistedModelError(model) };
+    });
+}
+
+const unlistedModelError = (model: string): string =>
+    `configured model '${model}' is not listed by \`agy models\` — set agent.executors[].model to a listed one`;
 
 /**
  * `spur agent doctor` for {@link AgentService}: detection + health probing, usage/capability
@@ -109,6 +158,11 @@ export class AgentDoctorOps {
                 : null;
         let doctorRunner =
             deps?.doctorRunner ?? new DoctorRunner({ env: this.ctx.env, executors: runnerExecutors, probeAuth: false });
+        const listAgyModels =
+            deps?.listAgyModels ??
+            (deps?.doctorRunner === undefined ? listInstalledAgyModels : async () => new Set<string>());
+        const checkModels = (rows: DoctorResult[]): Promise<DoctorResult[]> =>
+            markUnlistedAgyModels(rows, enabledExecutors, listAgyModels);
         if (args.agent === undefined) {
             if (serveCached !== null) {
                 cacheInfo = { hit: true, ageMs: serveCached.ageMs, path: DOCTOR_CACHE_REL };
@@ -125,7 +179,7 @@ export class AgentDoctorOps {
             // The runner reads an empty executor list as "none configured" and probes every host
             // agent; a config whose executors are all disabled must probe nothing instead.
             const allDisabled = (executors?.length ?? 0) > 0 && enabledExecutors?.length === 0;
-            const probeResults = allDisabled ? [] : await doctorRunner.runAll();
+            const probeResults = allDisabled ? [] : await checkModels(await doctorRunner.runAll());
             const results = withDisabledRows(probeResults, executors);
             if (cacheOn && !args.probeHealth) {
                 // R5: a forced refresh rewrites the file so capturedAt advances.
@@ -148,10 +202,29 @@ export class AgentDoctorOps {
             // R4: the role selector renders the FULL eligible ladder. One runAll()
             // returns every executor row; resolveRole picks the elected one via the
             // same doctor-walk dispatch uses. R8: resolveRole itself is untouched.
-            const resolved = await this.resolver.resolveRole(args.agent, roleDef.tier, doctorRunner);
+            // 1724 R1: probe first, so an executor with an unlisted model is passed over here just
+            // as dispatch falls over it once `agy` rejects the model.
+            // Cached rows already carry the verdict.
+            const rawRows = await doctorRunner.runAll();
+            const probed = cacheInfo.hit ? rawRows : await checkModels(rawRows);
+            const modelByName = new Map((executors ?? []).map((e) => [e.name, e.model ?? '']));
+            const unlisted = new Set(
+                probed
+                    .filter((row) => row.error === unlistedModelError(modelByName.get(row.agent) ?? ''))
+                    .map((row) => row.agent),
+            );
+            const resolved = await this.resolver.resolveRole(
+                args.agent,
+                roleDef.tier,
+                doctorRunner,
+                undefined,
+                undefined,
+                undefined,
+                unlisted,
+            );
             // 111 R5: disabled profiles stay visible in the ladder (appended after
             // the enabled rungs) — merged into the rowset without a probe.
-            const results = withDisabledRows(await doctorRunner.runAll(), executors);
+            const results = withDisabledRows(probed, executors);
             const rows = buildDoctorRows(results, executors, this.ctx.roles);
             const rowByName = new Map(rows.map((row) => [row.executor, row]));
             // Ladder rows in resolution order (cheapest eligible first); disabled
@@ -258,7 +331,7 @@ export class AgentDoctorOps {
                 usage,
             );
         }
-        const results = [await doctorRunner.runOne(args.agent)];
+        const results = await checkModels([await doctorRunner.runOne(args.agent)]);
         return this.renderDoctor(results, executors, args.json, args.agent, cacheInfo, args.enveloped, usage);
     }
 

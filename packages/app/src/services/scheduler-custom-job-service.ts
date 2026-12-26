@@ -235,6 +235,18 @@ const activeJobs = new Set<string>();
  * tick resumes it.
  */
 
+/** The line of a failed job's output that names the cause: a workflow verdict, else the first error line. */
+function failureCause(output: string): string {
+    const lines = Bun.stripANSI(output)
+        .split('\n')
+        .map((line) => line.trim());
+    const cause =
+        lines.findLast((line) => line.startsWith('workflow failed:')) ??
+        lines.find((line) => /^(?:error|\w*Error):\s/.test(line)) ??
+        '';
+    return cause.length > 400 ? `${cause.slice(0, 400)}…` : cause;
+}
+
 /**
  * Run one configured scheduler command. Exit code is the entire success verdict: a spawn
  * failure, timeout, signal, or non-zero exit throws so the queue records a failed attempt
@@ -291,7 +303,11 @@ export async function handleSchedulerCustomJob(deps: SchedulerCustomJobDeps, job
         // stderr leads; stdout detail is appended too. The history importer prints its
         // per-source verdict (degraded/failed reasons) on stdout while scope lines go
         // to stderr, so either stream alone can miss the actionable failure detail.
-        const detail = [outputTail(result.stderr), outputTail(result.stdout)].filter((part) => part !== '').join(' | ');
+        // 1724 R3: a 400-character tail can hold only import progress or stack frames, so the line
+        // that names the cause leads.
+        const cause = failureCause(`${result.stdout}\n${result.stderr}`);
+        const tails = [outputTail(result.stderr), outputTail(result.stdout)].filter((part) => part !== cause);
+        const detail = [cause, ...tails].filter((part) => part !== '').join(' | ');
         if (outcome.timedOut) {
             throw new Error(
                 describeBoundedFailure({ subject: `scheduler job "${payload.name}"`, outcome, outputTail: detail }),
