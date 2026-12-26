@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import {
     certificateFingerprint,
     createPeerService,
+    createPeerSyncService,
     type GatewayEvent,
     InviteRefusalError,
     type InviteView,
@@ -16,6 +17,7 @@ import {
     parseInviteCode,
     pinnedFetch,
     readPeerCertificate,
+    readPeersFile,
 } from '@gobing-ai/spur-app';
 import type { SpurConfig } from '@gobing-ai/spur-config';
 import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
@@ -868,6 +870,32 @@ describe('projects pair — service lifecycle with deterministic clock', () => {
                 b2.close();
                 a2.close();
             }
+        } finally {
+            b.close();
+            a.close();
+        }
+    });
+
+    test('the inviting side never records its own inventory as the peer inventory, and syncs the real one at once', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'spur-peers-inventory-'));
+        const clock = freshClock();
+        const b = startPeerNode(root, 'b', { now: () => clock.value });
+        const a = startPeerNode(root, 'a', { now: () => clock.value });
+        try {
+            const invite = b.service.createInvite({ scopes: ['a2a:send', 'mcp:read'] });
+            const outcome = await a.service.pair({ host: '127.0.0.1', port: b.port, code: invite.code });
+            expect(outcome.reverseReachable).toBe(true);
+
+            const projectNames = (node: PeerNode) =>
+                (readPeersFile(node.env).peers[0]?.inventory?.projects ?? []).map((project) => project.name);
+            // The initiator still receives the inviter's inventory in the exchange.
+            expect(outcome.peer.inventory.projects.map((project) => project.name)).toEqual(['b-proj']);
+            expect(projectNames(a)).toEqual(['b-proj']);
+            expect(projectNames(b)).toEqual([]);
+
+            // No clock advance: the first sync is due immediately and leaves no stale own entries behind.
+            await createPeerSyncService({ env: b.env, now: () => clock.value }).refreshDue();
+            expect(projectNames(b)).toEqual(['a-proj']);
         } finally {
             b.close();
             a.close();

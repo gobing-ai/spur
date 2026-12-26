@@ -169,6 +169,10 @@ const testSlashCommandsFile =
         ? join(launcherRegistryDir, `slash_commands-${process.pid}.json`)
         : (process.env.SPUR_SLASH_COMMANDS_FILE ?? join(testRegistryDir, 'slash_commands.json'));
 process.env.SPUR_SLASH_COMMANDS_FILE = testSlashCommandsFile;
+// Same for the peer store: once this machine is paired, its real ~/.config/spur/peers.json adds the
+// peer's projects and members to every listing. Suites that own a store under their own HOME unset this.
+const testPeersFile = join(dirname(testRegistryFile), `peers-${process.pid}.json`);
+process.env.SPUR_PEERS_FILE = testPeersFile;
 // Task 1681: the gateway and `spur mcp` log failures here and the Board counts them, so test
 // refusals must not reach the operator's real log.
 process.env.SPUR_GATEWAY_EVENT_LOG = join(dirname(testRegistryFile), `gateway-events-${process.pid}.jsonl`);
@@ -193,6 +197,7 @@ beforeEach(() => {
     process.env.SPUR_SKIP_PROJECT_CONFIG = 'true';
     process.env.SPUR_PROJECTS_FILE = testRegistryFile;
     process.env.SPUR_SLASH_COMMANDS_FILE = testSlashCommandsFile;
+    process.env.SPUR_PEERS_FILE = testPeersFile;
     process.env.KEV_BASE_URL = CLOSED_KEV_BASE_URL;
 });
 afterAll(() => {

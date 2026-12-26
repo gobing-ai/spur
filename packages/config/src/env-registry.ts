@@ -201,6 +201,13 @@ export const SPUR_ENV_REGISTRY: readonly SpurEnvEntry[] = [
         secret: false,
     },
     {
+        key: 'peersFile',
+        name: 'SPUR_PEERS_FILE',
+        category: 'config',
+        purpose: 'Override the paired-peer store file',
+        secret: false,
+    },
+    {
         key: 'gatewayEventLog',
         name: 'SPUR_GATEWAY_EVENT_LOG',
         category: 'config',

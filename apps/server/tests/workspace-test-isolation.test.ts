@@ -32,5 +32,7 @@ describe('apps/server workspace test isolation (1089 R5)', () => {
         // 1089 R5: the registry alone was not enough — the same run also wrote the
         // slash-command catalog into the operator's global config dir.
         expect(setupSource).toContain('SPUR_SLASH_COMMANDS_FILE');
+        // A paired machine's real peers.json would add the peer's rows to every listing.
+        expect(setupSource).toContain('SPUR_PEERS_FILE');
     });
 });

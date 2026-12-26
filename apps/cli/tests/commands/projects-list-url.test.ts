@@ -151,6 +151,7 @@ describe('spur projects list --url (K4 R7)', () => {
                 mode: 0o600,
             });
             setEnvVar('HOME', home);
+            removeEnvVar('SPUR_PEERS_FILE');
             writeFileSync(projectsFile, JSON.stringify({ schema_version: 1, projects: [] }), 'utf8');
 
             expect(await list(['--json'])).toBe(0);

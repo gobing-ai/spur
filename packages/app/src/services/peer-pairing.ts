@@ -813,7 +813,7 @@ export function createPeerService(deps: PeerServiceDeps): PeerService {
                 certificate: certificate.certPem,
                 scopes: existing.scopes,
                 token: existing.inboundToken,
-                inventory: existing.inventory ?? inventory,
+                inventory,
             };
             return Response.json(payload);
         }
@@ -835,7 +835,6 @@ export function createPeerService(deps: PeerServiceDeps): PeerService {
             inboundToken: issuedToken,
             outboundToken: incomingToken,
             scopes,
-            inventory,
             expiresAt,
             state: 'pending',
             inviteId: invite.id,
@@ -1090,11 +1089,13 @@ export function createPeerService(deps: PeerServiceDeps): PeerService {
         };
     }
 
-    function handleConfirm(body: Record<string, unknown>): Response {
+    async function handleConfirm(body: Record<string, unknown>): Promise<Response> {
         const pendingId = typeof body.pendingId === 'string' ? body.pendingId.trim() : '';
         if (pendingId === '') {
             throw new PeerPairError(400, 'INVALID_REQUEST', 'a pending exchange id is required');
         }
+        // This machine's own inventory, for the reply only. Read it before the store and any mutation.
+        const inventory = await deps.inventory();
         const certificate = localCertificate();
         const store = readPeersFile(deps.env);
         const pending = store.pending.find((entry) => entry.id === pendingId);
@@ -1113,7 +1114,7 @@ export function createPeerService(deps: PeerServiceDeps): PeerService {
                 certificate: certificate.certPem,
                 scopes: pending.scopes,
                 token: pending.inboundToken,
-                inventory: pending.inventory ?? { projects: [], members: [] },
+                inventory,
             };
             return Response.json(payload);
         }
@@ -1133,15 +1134,10 @@ export function createPeerService(deps: PeerServiceDeps): PeerService {
             certificate: pending.certificate,
             outboundToken: pending.outboundToken,
             scopes: pending.scopes,
-            inventory: pending.inventory ?? { projects: [], members: [] },
+            // The exchange does not carry the initiator's inventory. With no sync state the peer is due
+            // immediately, so the next sync tick fetches it.
             status: 'active',
             pairedAt: new Date(now()).toISOString(),
-            sync: {
-                lastAttemptAt: new Date(now()).toISOString(),
-                lastSuccessAt: new Date(now()).toISOString(),
-                consecutiveFailures: 0,
-                available: true,
-            },
         };
         store.peers = store.peers.filter((entry) => entry.id !== pending.peerId);
         store.peers.push(record);
@@ -1169,7 +1165,7 @@ export function createPeerService(deps: PeerServiceDeps): PeerService {
             certificate: certificate.certPem,
             scopes: pending.scopes,
             token: pending.inboundToken,
-            inventory: pending.inventory ?? { projects: [], members: [] },
+            inventory,
         };
         return Response.json(payload);
     }
@@ -1249,7 +1245,7 @@ export function createPeerService(deps: PeerServiceDeps): PeerService {
                     throw new PeerPairError(400, 'INVALID_REQUEST', 'a JSON request body is required');
                 }
                 if (body.phase === 'exchange') return await handleExchange(body, context);
-                if (body.phase === 'confirm') return handleConfirm(body);
+                if (body.phase === 'confirm') return await handleConfirm(body);
                 if (body.phase === 'rotate') return await handleRotate(req, body);
                 throw new PeerPairError(400, 'INVALID_REQUEST', 'unsupported exchange phase');
             }

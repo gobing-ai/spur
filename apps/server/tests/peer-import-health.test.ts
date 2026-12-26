@@ -22,6 +22,7 @@ describe('healthModule imported peer project projection (G93 1709)', () => {
         projectsFile = join(tempDir, 'projects.json');
         originalHome = getEnvVar('HOME');
         setEnvVar('HOME', homeDir);
+        removeEnvVar('SPUR_PEERS_FILE');
         setEnvVar('SPUR_PROJECTS_FILE', projectsFile);
         setEnvVar('SPUR_SKIP_GLOBAL_CONFIG', 'true');
     });

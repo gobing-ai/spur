@@ -135,7 +135,8 @@ A: spur projects pair --host B
 - **Merge.** The inventory stays in the peer store. Project and fleet listings merge it at read time under
   `<peer name>-<prefix>` and mark its origin. `projects.json` and project configuration are never written,
   so a hand-written entry always wins a name conflict and `unpair` leaves nothing behind.
-- **Sync.** The gateway refreshes each peer every 60 seconds with backoff to 10 minutes. A failed peer, or an
+- **Sync.** The gateway refreshes each peer every 60 seconds with backoff to 10 minutes. The inviting side
+  has no inventory for a new peer until its first sync, which is due as soon as pairing completes. A failed peer, or an
   entry missing from a good answer, is shown as unavailable; a missing entry is dropped after 7 days.
 - **Routing.** Only the gateway dials peers. For `/<peer name>-<prefix>/*` it authorizes the local caller,
   removes the local bearer, cookies and forwarding headers, adds the peer token, and uses the pinned

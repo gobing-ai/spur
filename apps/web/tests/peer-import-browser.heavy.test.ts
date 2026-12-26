@@ -61,6 +61,7 @@ async function startProjectServer(args: {
         const env = {
             ...((globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env ?? {}),
             HOME: home,
+            SPUR_PEERS_FILE: '',
             SPUR_CALLERS_FILE: callersFile,
             SPUR_PROJECTS_FILE: projectsFile,
             SPUR_AUTH_TOKEN_ENV: 'OP',
@@ -284,6 +285,7 @@ describe.skipIf(!browserReady)('Imported peer project browser proof (G93 1709 AC
             const bEnv = {
                 ...getEnvVars(),
                 HOME: bHome,
+                SPUR_PEERS_FILE: '',
                 SPUR_CALLERS_FILE: bCallers,
                 SPUR_PROJECTS_FILE: bProjects,
                 OP: OP_TOKEN,
@@ -384,6 +386,7 @@ describe.skipIf(!browserReady)('Imported peer project browser proof (G93 1709 AC
             const aEnv = {
                 ...getEnvVars(),
                 HOME: aHome,
+                SPUR_PEERS_FILE: '',
                 SPUR_CALLERS_FILE: aCallers,
                 SPUR_PROJECTS_FILE: aProjects,
                 OP: OP_TOKEN,

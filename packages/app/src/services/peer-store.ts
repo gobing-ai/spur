@@ -112,7 +112,7 @@ export class PeerStoreError extends Error {
 
 /** Where the peer store lives: `~/.config/spur/peers.json`. */
 export function peersFilePath(env: Record<string, string | undefined>): string {
-    return join(spurConfigDir(env), 'peers.json');
+    return env.SPUR_PEERS_FILE?.trim() || join(spurConfigDir(env), 'peers.json');
 }
 
 /** A fresh peer store document with no peers or pending exchanges. */
