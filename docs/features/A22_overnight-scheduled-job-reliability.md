@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A22"
 name: "Overnight scheduled job reliability"
-status: active
+status: done
 priority: P1
 tags: []
 created_at: "2026-12-17T23:10:29.405Z"
-updated_at: "2026-12-26T08:20:42.974Z"
+updated_at: "2026-12-26T08:57:11.668Z"
 ---
 
 # A22: Overnight scheduled job reliability
@@ -75,4 +75,6 @@ Feature: Overnight scheduled job reliability
 - 2026-12-19T17:55:10.431Z active → verifying (system)
 - 2026-12-19T18:15:48.824Z verifying → done (system)
 - 2026-12-26T08:20:42.974Z done → active (system)
+- 2026-12-26T08:36:49.430Z active → verifying (system)
+- 2026-12-26T08:57:11.668Z verifying → done (system)
 
