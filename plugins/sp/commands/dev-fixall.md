@@ -46,7 +46,7 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
   run/continue surface (default host executor, no silent subprocess fallback, no recursive dispatch):
   `spur workflow run fixall-pipeline.yaml --vars '{"executor":"host","validationCommand":"<cmd>","scope":"<scope>","maxRetry":"<n>","initialFindings":"<anchors>"}' --json`
   → perform the returned `repair` work item through the focused skill → write the work-item JSON
-  receipt and `spur workflow continue <run-id> --answer-text <receipt>`. Flag→var map:
+  receipt to `.spur/run/<runId>/receipts/<state>.json` and `spur workflow continue <run-id> --answer-text <receipt-path> --json`. Flag→var map:
   positional validation command → `validationCommand`; `--max-retry` → `maxRetry`;
   `--scope` → `scope`; `--findings` → `initialFindings`. `--findings` alone seeds the diagnosis; the
   graph's `gate`/`recheck` states own the final authoritative gate. Healthy input runs the gate once

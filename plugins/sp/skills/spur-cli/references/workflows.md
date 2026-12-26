@@ -359,7 +359,8 @@ workspace, then write a **JSON** receipt file there. Markdown and free-text prog
 not receipts. Read the current work item at every pause; use its exact `runId` and `state`, actual
 stage timestamps, and paths to the files produced by that stage. Every `files` path must resolve
 inside the pinned launch workspace — one outside it (e.g. a sibling-repo artifact) is refused as
-`receipt artifact ... outside the pinned launch workspace` and the resume does not advance. Create
+`receipt artifact ... outside the pinned launch workspace` and the resume does not advance. The
+receipt file itself has the same limit, so a system temp or scratch directory is refused. Create
 the receipt directory before writing the file. A complete example shape is:
 
 ```json

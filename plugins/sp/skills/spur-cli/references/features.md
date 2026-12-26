@@ -207,6 +207,8 @@ the AC coverage map. Habits that keep it green:
 - **Keep tracked files unchanged during `check --verify`.** A commit, install or edit while it runs
   fails the pass. To close several features, run them one at a time: an unchanged tree reuses the
   first PASS.
+- **Run `check --verify` last.** `/sp:dev-wrap` can edit docs and a release changes package versions;
+  either makes an earlier receipt stale (`L4.feature-receipt-stale`). Re-run it on the final tree.
 - **Scope `refresh` to one feature** with `--feature <id>` when only one feature's task links changed
   (INDEX.md is still regenerated for the whole tree): `spur feature refresh --feature H2`.
 - **The broad sweep is explicit** (task 0625 R5a): bare `spur feature refresh` refuses to sweep; pass
