@@ -1324,6 +1324,17 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
         expect(command).not.toContain('spur workflow run');
     });
 
+    test('session-review keeps Spur fixes in one pass and gates cross-repository edits', () => {
+        const skill = readFileSync(join(SKILLS_DIR, 'session-review', 'SKILL.md'), 'utf8');
+        const command = readFileSync(join(PLUGIN_ROOT, 'commands', 'dev-review-session.md'), 'utf8');
+        expect(skill).toContain(JSON.parse(readFileSync(join(PLUGIN_ROOT, '../../package.json'), 'utf8')).name);
+        expect(skill).toContain('Skip the separate Spur prompt');
+        expect(skill).toContain('Ask once for all confirmed Spur defects');
+        expect(skill).toContain('Without explicit approval, leave the findings in the review');
+        expect(command).toContain('without a second prompt');
+        expect(command).toContain('ask once before editing a separate Spur checkout');
+    });
+
     test('session-review --triage exception is reconciled across skill, command, design satellite, and ADR-089 (task 0913 R6)', () => {
         const skill = readFileSync(join(SKILLS_DIR, 'session-review', 'SKILL.md'), 'utf8');
         const command = readFileSync(join(PLUGIN_ROOT, 'commands', 'dev-review-session.md'), 'utf8');

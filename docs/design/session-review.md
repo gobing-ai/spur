@@ -87,5 +87,8 @@ work when the rollout contains no synchronous question-and-answer pair to attrib
   § 2. review). `--fix all` defers nothing and permits one class — every actionable finding fixed
   inline with re-verification, no task filed; decisions are asked, not deferred. Anything else
   stays a proposal.
+- Under `--fix all`, a Spur source checkout handles each root cause once with no extra Spur prompt.
+  In another project, finish local remediation first and ask once before editing a separate
+  Spur checkout for confirmed defects. Show the target path and require explicit approval.
 - No recurrence or trend claim from one session.
 - Ended sessions, cross-agent windows, and quantitative forensics route to history-anatomy.

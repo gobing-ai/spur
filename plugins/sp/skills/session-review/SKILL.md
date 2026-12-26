@@ -65,6 +65,9 @@ Report-only stays the default. With `--fix auto` or `--fix all`, run the same
 evidence pass, then remediate in three buckets — never skip triage and start fixing from the raw
 findings list. Steps 1–4 below are `--fix auto`; `--fix all` differs only as stated after them.
 
+First group findings by root cause and identify the owning repository. Apply the chosen fix mode
+to the active project. Keep external findings out of its task list.
+
 1. **Triage every finding into exactly one bucket:**
    - **Direct fix** — pure documentation work, or a one-to-two-line fix with obvious, local,
      low-risk scope. Read the root cause first; a "one-liner" that needs design or touches a
@@ -90,6 +93,23 @@ per-fix re-verification rule as direct fixes, then run the project gate once at 
 that needs a design or operator decision is asked through the host question tool, never deferred;
 one that still cannot be fixed (failed re-verification, blocked by the environment) stays in Open
 issues with its evidence. Notes stay report-only.
+
+### Spur ownership under `--fix all`
+
+- Resolve the active repository root from the project being reviewed. Identify Spur by its root
+  `package.json` name `@gobing-ai/spur` and tracked `plugins/sp/skills/session-review/SKILL.md`.
+  In a Spur checkout (including `spur`, `spur-new`, and renamed worktrees), fix each root cause
+  once in that checkout. Skip the separate Spur prompt, checkout search, and second gate.
+- In another project, finish its fixes and gate first. Only consider unresolved defects reproduced
+  in Spur itself. Keep uncertain causes, project configuration and environment issues in the report.
+  Skip the prompt when nothing qualifies or the operator already decided this scope.
+- Ask once for all confirmed Spur defects. Summarize the evidence and show the exact paths of
+  verified writable Spur source checkouts. Offer to fix in one selected checkout, save a local
+  report, or leave the findings in the review. If no checkout is available, omit the edit option.
+  Never edit an installed plugin or infer permission from a directory name.
+- Without explicit approval, leave the findings in the review. With approval, perform only the
+  selected action. For fixes, follow the selected checkout's instructions, verify each fix and run
+  its gate once. Report the two repositories' results separately. Never launch another session review.
 
 ## Protocol
 

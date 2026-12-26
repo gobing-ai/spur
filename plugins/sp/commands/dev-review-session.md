@@ -14,7 +14,10 @@ the session context is preserved — no workflow launch, history import, task cr
 remediation. With `--fix auto`, it first triages the findings, then applies direct fixes (pure
 documentation work and one-to-two-line fixes) inline and files everything remaining as one or more
 implement-ready tasks for further fixing; `--triage` is an alias of `--fix auto`. With `--fix all`,
-it defers nothing: every actionable finding is fixed inline and no task is filed. The result includes a non-overlapping time breakdown —
+it fixes actionable findings inline and files no task. In a Spur checkout (including `spur-new`),
+handle each issue once without a second prompt. In other projects, finish local fixes first and
+ask once before editing a separate Spur checkout for confirmed Spur defects.
+The result includes a non-overlapping time breakdown —
 work time, operator wait, tool calls and tokens (total / non-cached) per stage, measured from the host transcript by
 `spur history timeline` — with durations in `M:SS` or `H:MM:SS` form and `n/a` only when that
 measurement is unavailable. The transcript resolves from `--transcript`, else
