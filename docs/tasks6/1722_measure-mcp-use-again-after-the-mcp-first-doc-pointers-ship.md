@@ -1,40 +1,122 @@
 ---
 schema_version: 1
 name: Measure MCP use again after the MCP-first doc pointers ship
-status: backlog
+status: todo
 template: standard
 created_at: 2026-12-26T00:04:33.774Z
-updated_at: "2026-12-26T00:04:33.789Z"
+updated_at: "2026-12-26T00:38:38.329Z"
 
+dependencies: ["1683"]
+priority: P3
+estimate_hours: 2
 ---
 
 ## 1722. Measure MCP use again after the MCP-first doc pointers ship
 
 ### Background
 
-Captured from the creation title: "Measure MCP use again after the MCP-first doc pointers ship".
+Task 1683 measured how often agents use the `sp_*` MCP tools instead of the `spur` CLI, then pointed seven procedural docs to the MCP-first rule and made that rule say to load listed tools first (commit `1597b42a8c`). It did not measure whether that helped. This task does.
+
+Before figures, 2026-12-22T21:28Z to 2026-12-25T22:00Z, from `docs/reports/mcp-cli-usage.md`:
+
+| Agent | MCP calls | CLI calls | MCP share | Cause recorded |
+| --- | --- | --- | --- | --- |
+| Claude | 1 | 438 | 0% | Listed but not loaded |
+| Codex | 102 | 656 | 13% | Usable but the CLI chosen |
+| pi | 0 | 882 | 0% | Listed but not loaded |
+
+The new text reaches an agent only through its installed copy of the plugin. State on 2026-12-26T00:40Z:
+
+| Agent | Copy it reads | Has the new rule |
+| --- | --- | --- |
+| Claude | `~/.bun/install/global/node_modules/@gobing-ai/spur/plugins/sp` (a link to `apps/cli`, rebuilt by `build:bundle`) | Yes, since 2026-12-25T16:35 -0800 |
+| Codex, pi | `~/.agents/skills/sp-*` (written by `superskill install sp`) | No, last written 2026-12-24T09:57 -0800 |
+
+**Refine corrections (2026-12-25)**
+
+- "After the plugin is installed" reads as one event → each agent has its own copy, and only Claude's has the new rule → the window starts after the last of the three copies is updated.
+- "No MCP auth or server change" named no files → the Design now lists the paths and the command that checks them.
+- "Before and after figures" assumed the baseline can be reproduced → rerunning the script on the first window on 2026-12-25 gave the same per-agent figures → the recorded figures are used as they are.
+- "Hand-check 20 matches per agent" fails if an agent has fewer than 20 → all of them are checked in that case.
+- Background held only the title, and Acceptance Criteria, Design and Plan were empty → written.
 
 ### Requirements
 
-- [ ] R1. Rerun docs/reports/mcp-cli-usage.ts over a window of at least 72.5 hours that starts after the plugin containing the task 1683 doc pointers is installed, contains no MCP auth or server change, and starts no earlier than 2026-12-26T00:00Z.
-- [ ] R2. Add the per-agent before and after figures to docs/reports/mcp-cli-usage.md, including no change, and hand-check 20 CLI matches per agent.
+- [ ] R1. Rerun `docs/reports/mcp-cli-usage.ts` over a window of at least 72.5 hours that starts after the Claude, Codex and pi copies of the plugin all contain the task 1683 doc pointers, contains no MCP auth or server change, and starts no earlier than 2026-12-26T00:00Z.
+- [ ] R2. Add the per-agent before and after figures to `docs/reports/mcp-cli-usage.md`, including no change, and hand-check 20 CLI matches per agent, or all of them if there are fewer.
 - [ ] R3. If an agent stays below 50% MCP share, record its cause again and propose the next step; do not change MCP server, permission or agent configuration in this task.
+
+**Out of scope:** installing the plugin (the operator does this), further doc or rule changes, changes to how the script counts, a new `spur` command or flag, and creating the follow-up tasks that R3 proposes.
 
 ### Acceptance Criteria
 
-<!-- System-tone Given/When/Then (what the SYSTEM does), or a `- [ ]` checklist for sub-tasks. Drives UAT and L4 coverage. -->
+- [ ] AC1 — The second window is valid (req: R1) [docs-only]
+  - Given the three installed copies and the git history, when the window is chosen, then the report states its start and end, the time each copy was updated, and the result of the change check in Design, and the window meets every R1 condition. Observed by rerunning the Design commands.
+- [ ] AC2 — The second measurement can be repeated (req: R1)
+  - Given history is imported past the window end, when the script runs again with the recorded start and end, then it prints the per-agent figures in the report. `scripts/commands/mcp-cli-usage-report.test.ts` still passes.
+- [ ] AC3 — Before and after are shown per agent (req: R2) [docs-only]
+  - Given both windows, then one table shows MCP calls, CLI calls and MCP share before and after for Claude, Codex and pi, an unchanged share is stated as such, and an agent with fewer than 20 counted operations is marked "too little data".
+- [ ] AC4 — The CLI counts are checked by hand (req: R2) [docs-only]
+  - Given the sample the script prints, then the report gives the number checked and the number that were not executed commands, per agent.
+- [ ] AC5 — Each agent still below 50% has a cause and a next step (req: R3) [docs-only]
+  - Given the second window, then each such agent has one cause with a session reference, or is marked unknown, and one proposed next step. The diff changes no MCP server, permission or agent configuration.
 
 ### Q&A
 
-<!-- Open questions and their resolutions. Delete if none. -->
+- **When does the window start if agents get the plugin at different times?** Closed: after the last of the three, so one window covers all agents.
+- **Who installs the plugin for Codex and pi?** Closed: the operator. It writes to agent configuration folders, which this task may not change.
+- **What if an MCP change lands inside the window?** Closed: the window restarts after it. Accepting it as a limit, as task 1683 did, needs the operator's decision.
+- **Link this task to B92?** Left to the operator. Task 1683 placed it outside B92 on purpose.
 
 ### Design
 
-<!-- Decision record — WHAT/WHY. Chosen approach + 1-line reason, rejected alternatives, key signatures (not bodies), invariants. ≤2 illustrative snippets MAX. -->
+**Approach:** run the same script on a second window and compare it with the recorded first one. Changing how it counts was rejected, because the two windows would no longer be comparable.
+
+**No new API.** The only file this task changes is `docs/reports/mcp-cli-usage.md`. If the script turns out to have a bug, fix it with a failing test first and rerun both windows.
+
+**Window start:** the latest of these three times.
+
+1. 2026-12-26T00:00Z.
+2. The time the last copy got the new rule. Each command must print 1 or more; take the file's modification time:
+
+   ```bash
+   grep -c 'Tools listed by name only' ~/.bun/install/global/node_modules/@gobing-ai/spur/plugins/sp/skills/spur-dev/references/cross-cutting.md
+   grep -c 'Tools listed by name only' ~/.agents/skills/sp-spur-dev/references/cross-cutting.md
+   ```
+
+   A later rebuild or reinstall changes the modification time without changing the rule. It does not move the start if the operator's install time is known.
+3. The last change to MCP auth or server behaviour, including the restart that made it live:
+
+   ```bash
+   git log --since=<start> --until=<end> --format='%h %cI %s' -- apps/server/src/modules/mcp packages/app/src/services/api-auth.ts 'packages/app/src/services/mcp-*.ts' packages/app/src/services/agent-mcp-readiness.ts plugins/sp/mcp.json plugins/sp/mcp-tools.yaml
+   ```
+
+   Also read the other commits in the window for auth or gateway changes outside these paths. A commit that changes only comments or tests does not count. Any other one restarts the window after it.
+
+**Window end:** at least 72.5 hours after the start, with history imported past it. The first window was 72 hours 32 minutes.
+
+**Comparison**
+
+- Before figures come from the existing report. The first script output stays in the file; the second goes in its own section, with home paths shortened to `~`.
+- Share = MCP / (MCP + CLI), per agent. Report the change in percentage points. Do not claim the docs caused it: the windows differ in workload, and the first one contains MCP auth and server changes.
+- A session opened before the window start may still hold the old text. Report how many there are per agent.
+- 50% and 20 operations are the working thresholds from task 1683.
+
+**Causes:** use the task 1683 set: tools not available, listed but not loaded, call denied or failed, usable but the CLI chosen, or unknown. For an agent with no MCP calls, first rule out a broken connection: Codex made its last recorded call on 2026-12-24T05:03Z, before the auth keys were retired later that day.
+
+**Do not** edit agent configuration, install the plugin, or shorten the window to finish sooner.
+
+**Dependencies:** 1683 (done) supplies the script, the first window and the doc pointers. No task depends on this one, and no other task was open on 2026-12-25.
 
 ### Plan
 
-<!-- Ordered checklist or table of implementation steps (not prose). The how-to-execute order within this one task. -->
+- [ ] Precondition: both `grep` commands in Design find the new rule. If the `~/.agents` copy does not have it, stop and ask the operator to run `superskill install sp`.
+- [ ] R1: set the window start, run the change check, and confirm 72.5 hours have passed. If not, stop and report the earliest valid end time.
+- [ ] R1: run `spur history import --json`, confirm each agent's import succeeded and covers the window end, then run the script with the chosen start and end.
+- [ ] R2: open the sampled matches in their transcripts and count those that were not executed commands.
+- [ ] R2: add the second window, the before and after table and the limits to the report; update its opening result, which says the effect is not measured yet.
+- [ ] R3: record a cause and a proposed next step for each agent below 50%.
+- [ ] Verify: rerun the script and compare with the report, run `bun test scripts/commands/mcp-cli-usage-report.test.ts`, then `bun run spur-check`.
 
 ### Solution
 
@@ -50,6 +132,11 @@ Captured from the creation title: "Measure MCP use again after the MCP-first doc
 
 ### References
 
-<!-- Links to design docs, ADRs, related tasks/features. -->
+- Task 1683 (first measurement and doc pointers), commit `1597b42a8c`
+- `docs/reports/mcp-cli-usage.md`, `docs/reports/mcp-cli-usage.ts`, `scripts/commands/mcp-cli-usage-report.test.ts`
+- `plugins/sp/skills/spur-dev/references/cross-cutting.md` (MCP-first rule)
 
 ### History
+
+- 2026-12-26T00:38:38.329Z backlog → todo (system)
+
