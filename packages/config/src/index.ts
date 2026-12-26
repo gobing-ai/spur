@@ -1534,6 +1534,11 @@ export const bootstrapSectionSchema = bootstrapOptionsSchema.extend({
 /** Inferred type for the merged {@link bootstrapSectionSchema}. */
 export type BootstrapSection = z.infer<typeof bootstrapSectionSchema>;
 
+const boardAuthHostSchema = z
+    .string()
+    .regex(/^(?:[a-zA-Z0-9-]+\.)+[a-zA-Z][a-zA-Z0-9-]*$/)
+    .optional();
+
 /**
  * Optional `server:` block in `.spur/config.yaml` / `~/.config/spur/config.yaml` for protocol
  * surface switches (`mcp`, `a2a`, `gateway`). Environment variables (`SPUR_MCP_*`, `SPUR_A2A_*`,
@@ -1578,6 +1583,7 @@ export const serverProtocolConfigSchema = z
                 /** Gateway bind address only (e.g. `::` for LAN peers); project serves keep `server.host`. */
                 host: z.string().min(1).optional(),
                 allowedHosts: z.array(z.string().min(1)).optional(),
+                boardAuthHost: boardAuthHostSchema,
                 /** Peer listener port; defaults to the gateway port (G93 1707). */
                 peerPort: z.coerce.number().int().positive().optional(),
             })
@@ -1884,6 +1890,7 @@ export const configSchema = z.object({
                     port: z.coerce.number().int().positive().default(3000),
                     host: z.string().min(1).optional(),
                     allowedHosts: z.array(z.string().min(1)).default([]),
+                    boardAuthHost: boardAuthHostSchema,
                     peerPort: z.coerce.number().int().positive().optional(),
                 })
                 .default({ port: 3000, allowedHosts: [] }),
@@ -1993,6 +2000,7 @@ export function buildConfigFromEnv(
                 port: env[SPUR_ENV_VARS.gatewayPort] ?? fileServer?.gateway?.port,
                 host: fileServer?.gateway?.host,
                 allowedHosts: envAllowedHosts.length > 0 ? envAllowedHosts : (fileServer?.gateway?.allowedHosts ?? []),
+                boardAuthHost: fileServer?.gateway?.boardAuthHost,
                 peerPort: fileServer?.gateway?.peerPort,
             },
         },

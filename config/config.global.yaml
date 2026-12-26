@@ -221,6 +221,9 @@ server:
         # localApi: require # default; `warn` admits uncredentialed strictly-local /api/* calls
     # gateway:
     #     port: 3000
+    #     host: 127.0.0.1
+    #     allowedHosts: [board.example.com]
+    #     boardAuthHost: board.example.com # The reverse proxy must authenticate every request to this host.
     #     peerPort: 3000 # TLS listener for paired machines; defaults to the gateway port
     mcp:
         enabled: true

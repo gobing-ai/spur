@@ -6,6 +6,7 @@ import { createGatewayHandler } from '@gobing-ai/spur-app';
 import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import { createApp } from '../src/bootstrap';
 import type { ServerContext } from '../src/context';
+import { startGateway } from '../src/gateway';
 
 /**
  * Feature K4 R8 end to end: the gateway's edge in front of a real serve built by `createApp`, with a
@@ -62,6 +63,78 @@ afterAll(() => {
 });
 
 describe('gateway edge in front of a real serve (K4 R8)', () => {
+    test('delegates Board API authentication only on the configured proxy hostname', async () => {
+        const operatorToken = 'gateway-proxy-test-token';
+        const project = Bun.serve({
+            hostname: '127.0.0.1',
+            port: 0,
+            fetch: (request) =>
+                new Response(null, {
+                    status: request.headers.get('authorization') === `Bearer ${operatorToken}` ? 200 : 401,
+                }),
+        });
+        const env = { SPUR_AUTH_TOKEN_ENV: 'OP', OP: operatorToken };
+        const options = {
+            port: 0,
+            host: '127.0.0.1',
+            env,
+            mcp: { enabled: true, tokenEnv: 'OP', env },
+            deps: {
+                port: 0,
+                edge: { bindHost: '127.0.0.1', allowedHosts: ['board.example.com', 'other.example.com'] },
+                listProjects: async () => [entry],
+                ensureUpstream: async () => project.port as number,
+                boardAuthHost: 'board.example.com',
+            },
+            peerHosts: [],
+        };
+        let gatewayInstance: ReturnType<typeof startGateway> | undefined;
+        try {
+            expect(() => startGateway({ ...options, host: '0.0.0.0' })).toThrow(/loopback/);
+            gatewayInstance = startGateway(options);
+            const url = gatewayInstance.url;
+            const forwarded = { host: 'board.example.com', 'x-forwarded-proto': 'https' };
+            const board = await fetch(`${url}/p/api/project`, { headers: forwarded });
+            expect(board.status).toBe(200);
+            expect(board.headers.get('cache-control')).toBe('private, no-store');
+            expect(board.headers.get('x-spur-board-auth')).toBe('proxy');
+            const mcp = await fetch(`${url}/mcp`, {
+                method: 'POST',
+                headers: { ...forwarded, 'content-type': 'application/json', origin: 'https://board.example.com' },
+                body: '{}',
+            });
+            expect(mcp.status).toBe(401);
+            expect(
+                (
+                    await fetch(`${url}/p/api/project`, {
+                        headers: { ...forwarded, authorization: 'Bearer invalid' },
+                    })
+                ).status,
+            ).toBe(401);
+            expect((await fetch(`${url}/p/api/project`, { headers: { host: 'board.example.com' } })).status).toBe(401);
+            expect((await fetch(`${url}/p/api/project`)).status).toBe(401);
+            expect(
+                (await fetch(`${url}/p/api/project`, { headers: { ...forwarded, host: 'other.example.com' } })).status,
+            ).toBe(401);
+            expect(
+                (
+                    await fetch(`${url}/p/api/project`, {
+                        method: 'POST',
+                        headers: {
+                            ...forwarded,
+                            origin: 'https://other.example.com',
+                            'content-type': 'application/json',
+                        },
+                        body: '{}',
+                    })
+                ).status,
+            ).toBe(403);
+        } finally {
+            gatewayInstance?.stop();
+            project.stop(true);
+        }
+    });
+
     test('serves the tunnel host and rebases the Board HTML and manifest', async () => {
         const res = await gateway('/p/', { host: 'board.example.com' });
         expect(res.status).toBe(200);

@@ -30,6 +30,7 @@ const ARTIFACT_DIR = resolve(WEB_ROOT, '../../.spur/run/1706-auth');
 const serverRoot = resolve(WEB_ROOT, '../server');
 const OP_TOKEN = 'browser-proof-operator-token-1706';
 const PREFIX = '/proj';
+const PROXY_HOST = 'board.localhost';
 
 interface ProjectServerProcess {
     port: number;
@@ -517,7 +518,8 @@ beforeAll(async () => {
         localApi: 'require',
         bindHost: '127.0.0.1',
         remoteAddress: () => '127.0.0.1',
-        edge: { bindHost: '127.0.0.1', allowedHosts: ['localhost'] },
+        edge: { bindHost: '127.0.0.1', allowedHosts: ['localhost', PROXY_HOST] },
+        boardAuthHost: PROXY_HOST,
     };
     const handler = createGatewayHandler(deps);
     gateway = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 0, fetch: handler });
@@ -529,7 +531,11 @@ beforeAll(async () => {
             port: 0,
             idleTimeout: 0,
             tls: { cert: keys.cert, key: keys.key },
-            fetch: handler,
+            fetch: (request) => {
+                const headers = new Headers(request.headers);
+                headers.set('x-forwarded-proto', 'https');
+                return handler(new Request(request, { headers }));
+            },
         });
     }
 
@@ -572,6 +578,23 @@ afterAll(async () => {
 });
 
 describe.skipIf(!browserReady)('Board session sign-in browser proof (G93 1706 AC1)', () => {
+    test('proxy-authenticated hostname opens the Board without a Spur session', async () => {
+        if (!browser || !tlsGateway) throw new Error('HTTPS browser fixture missing');
+        const page = await browser.newPage();
+        await browser.send('Security.setIgnoreCertificateErrors', { ignore: true }, page);
+        const origin = `https://${PROXY_HOST}:${tlsGateway.port}`;
+        await browser.navigate(`${origin}${PREFIX}/board`, page);
+        await waitFor(
+            page,
+            'Boolean(document.querySelector("[data-testid=sidebar-footer]"))',
+            'Board loaded without a Spur session',
+        );
+        expect(await dom(page, 'document.querySelector("[data-testid=board-signin]") === null')).toBeTrue();
+        expect(await dom(page, 'document.querySelector("[data-testid=sidebar-sign-out]") === null')).toBeTrue();
+        expect((await cookiesFor(page, origin)).some((cookie) => cookie.name === 'spur_board_session')).toBeFalse();
+        observations.proxy = { boardOpened: true, spurSession: false };
+    }, 60_000);
+
     test('direct HTTP Board: one sign-in covers actions and streams; cross-site write refused; sign-out ends access', async () => {
         if (!browser || !project || !gateway || !evilPageServer) throw new Error('fixture missing');
         const page = await browser.newPage();

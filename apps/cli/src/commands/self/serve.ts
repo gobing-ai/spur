@@ -141,6 +141,9 @@ export function registerServeCommand(
                         },
                         deps: {
                             loadProjectConfig: registration.loadProjectConfig,
+                            ...(gatewayConfig.server.gateway.boardAuthHost === undefined
+                                ? {}
+                                : { boardAuthHost: gatewayConfig.server.gateway.boardAuthHost }),
                             // Read-only snapshot: routing must not heal, purge or probe on every request.
                             listProjects: async () => registry.peek().projects,
                             removeProject: async (path, host) => registry.remove(path, host),

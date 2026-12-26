@@ -15,6 +15,7 @@ import { builtinRegistry, type Registry } from './registry';
 export interface BoardRegistryValue {
     readonly registry: Registry;
     readonly hostDiagnostics: readonly BoardModuleDiagnostic[];
+    readonly proxyAuthenticated?: boolean;
 }
 
 const BoardRegistryContext = createContext<BoardRegistryValue>({

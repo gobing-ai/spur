@@ -172,7 +172,7 @@ interface Props {
 
 export default function LeftSidebar({ collapsed, onToggle, onMobileClose }: Props) {
     const projectName = useProjectName();
-    const { registry } = useBoardRegistry();
+    const { registry, proxyAuthenticated } = useBoardRegistry();
 
     return (
         <aside
@@ -257,7 +257,7 @@ export default function LeftSidebar({ collapsed, onToggle, onMobileClose }: Prop
                         <ThemeToggle />
                         <SettingsButton collapsed />
                         <GatewayButton collapsed />
-                        <SignOutButton collapsed />
+                        {!proxyAuthenticated && <SignOutButton collapsed />}
                         <SidebarFoldButton collapsed onToggle={onToggle} />
                     </>
                 ) : (
@@ -266,7 +266,7 @@ export default function LeftSidebar({ collapsed, onToggle, onMobileClose }: Prop
                             <ThemeToggle />
                             <SettingsButton />
                             <GatewayButton />
-                            <SignOutButton />
+                            {!proxyAuthenticated && <SignOutButton />}
                         </div>
                         <SidebarFoldButton collapsed={false} onToggle={onToggle} />
                     </>

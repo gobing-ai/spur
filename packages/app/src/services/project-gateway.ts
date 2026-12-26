@@ -28,12 +28,14 @@ import {
     resolveCallerToken,
 } from './caller-registry';
 import { type ExposedSurface, forwardingExposureViolation, isLoopbackBind } from './exposure-guard';
-import { allowedHostnames, isAllowedHost, rejectHost } from './host-guard';
+import { allowedHostnames, isAllowedHost, normalizeHostname, rejectHost } from './host-guard';
 import {
     extractBearerToken,
     FORWARDING_HEADER_NAMES,
     hasForwardingHeaders,
+    hostHeaderHostname,
     isGenuinelyLocalIngress,
+    isLoopbackRemoteAddress,
 } from './local-ingress';
 import { readLocalToken } from './local-token';
 import { loopbackFetch } from './loopback-client';
@@ -124,6 +126,8 @@ export interface GatewayDeps {
     tokenEnv?: string | null;
     /** G93 1705: `server.auth.localApi` policy for uncredentialed local API calls (default `require`). */
     localApi?: LocalApiPolicy;
+    /** Public hostname where the trusted loopback proxy authenticates all Board requests. */
+    boardAuthHost?: string;
     /** G93 1707: gateway-owned machine pairing routes (`/api/peers`, `/api/peers/invite`). */
     peers?: (req: Request) => Promise<Response>;
     /** G93 1709: pinned-fetch seam for peer project proxying and inventory refresh. */
@@ -1075,7 +1079,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         options?: {
             omitSyntheticForwarding?: boolean;
             forwardedProto?: string;
-            /** G93 1709: replace inbound credential for the local upstream (peer-served hop). */
+            /** Replace inbound credentials with a credential for the local upstream. */
             replaceCredential?: string | null;
             /** The caller behind `replaceCredential`: the upstream narrows that credential to its scopes. */
             delegate?: CallerPrincipal;
@@ -1296,6 +1300,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         const jsonApi = isApiPath(route);
         const required = peerRouteScope(route);
         let principal: CallerPrincipal | null = null;
+        let proxyAuthenticated = false;
         let stillAuthorized = () => true;
         // R4: everything but the static Board shell is authorized here, before the peer credential is
         // used. Unlike a local project, the peer cannot check this caller, so MCP and A2A take a bearer
@@ -1303,15 +1308,16 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         // Card, which the Board's own inspector does.
         if (jsonApi || required !== 'api') {
             const session = jsonApi || (method === 'GET' && isAgentCardPath(route));
-            const authorize = () => apiAuthOutcome(req, pathname, null, localApiPolicy, required, session).outcome;
-            const outcome = authorize();
+            const authorize = () => apiAuthOutcome(req, pathname, null, localApiPolicy, required, session, jsonApi);
+            const { outcome, proxyCredential } = authorize();
             if (!outcome.allowed) return apiDenial(outcome, required);
             if (outcome.principal?.projects !== undefined) {
                 return apiDenial({ allowed: false, principal: null, reason: 'project-forbidden', status: 403 });
             }
             recordApiDeprecation(outcome, pathname);
             principal = outcome.principal;
-            stillAuthorized = () => authorize().allowed;
+            proxyAuthenticated = proxyCredential !== undefined;
+            stillAuthorized = () => authorize().outcome.allowed;
         }
         let peer: ReturnType<typeof readPeersFile>['peers'][number] | undefined;
         try {
@@ -1387,6 +1393,10 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
             rest,
             method,
         );
+        if (proxyAuthenticated) {
+            adapted.headers.set('x-spur-board-auth', 'proxy');
+            adapted.headers.set('cache-control', 'private, no-store');
+        }
         return guardEventStream(adapted, stillAuthorized);
     }
 
@@ -2123,6 +2133,34 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
     const gatewayBindHost = deps.bindHost ?? deps.edge?.bindHost ?? 'localhost';
     const gatewayListenerLoopback = isLoopbackBind(gatewayBindHost);
     const gatewayTokenEnv = deps.tokenEnv !== undefined ? deps.tokenEnv : (authEnv[SPUR_ENV_VARS.authTokenEnv] ?? null);
+    const boardAuthHost = deps.boardAuthHost?.toLowerCase();
+    if (boardAuthHost !== undefined) {
+        if (!gatewayListenerLoopback) {
+            throw new Error('server.gateway.boardAuthHost requires a loopback gateway bind address');
+        }
+        if (!deps.edge?.allowedHosts.some((host) => host.toLowerCase() === boardAuthHost)) {
+            throw new Error('server.gateway.boardAuthHost must be listed in server.gateway.allowedHosts');
+        }
+        if (!gatewayTokenEnv || !authEnv[gatewayTokenEnv]) {
+            throw new Error(
+                'server.gateway.boardAuthHost requires the operator token configured by server.auth.tokenEnv',
+            );
+        }
+    }
+
+    function proxyBoardCredential(req: Request): string | undefined {
+        if (boardAuthHost === undefined || gatewayTokenEnv === null || req.headers.has('authorization')) return;
+        const hostname = hostHeaderHostname(req.headers.get('host') ?? undefined);
+        if (
+            hostname === undefined ||
+            normalizeHostname(hostname) !== boardAuthHost ||
+            normalizeHostname(new URL(req.url).hostname) !== boardAuthHost ||
+            !isLoopbackRemoteAddress(deps.remoteAddress?.(req)) ||
+            !isPublicHttpsRequest(req)
+        )
+            return;
+        return `Bearer ${authEnv[gatewayTokenEnv]}`;
+    }
 
     /** G93 1705: classify the original ingress before any header rewrite. */
     function ingressFacts(req: Request): { local: boolean; client: string } {
@@ -2143,10 +2181,12 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         localApi: LocalApiPolicy,
         scope: CallerScope = 'api',
         session = true,
+        proxyBoard = true,
     ) {
         const ingress = ingressFacts(req);
+        const proxyCredential = proxyBoard && scope === 'api' ? proxyBoardCredential(req) : undefined;
         const outcome = authorizeApiRequest({
-            authorization: req.headers.get('authorization'),
+            authorization: proxyCredential ?? req.headers.get('authorization'),
             cookie: session ? req.headers.get('cookie') : null,
             local: ingress.local,
             // The `warn` fallback belongs to `/api/*` only.
@@ -2158,7 +2198,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
             client: ingress.client,
             route: `${req.method.toUpperCase()} ${pathname}`,
         });
-        return { outcome, local: ingress.local, client: ingress.client };
+        return { outcome, local: ingress.local, client: ingress.client, proxyCredential };
     }
 
     function apiDenial(outcome: ReturnType<typeof authorizeApiRequest>, scope: CallerScope = 'api'): Response {
@@ -2211,6 +2251,9 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                 });
                 return refused;
             }
+        }
+        if (proxyBoardCredential(req) !== undefined && isCrossSiteCookieWrite(req)) {
+            return forbiddenOrigin();
         }
         if (url.pathname === '/' || url.pathname === '') {
             return index();
@@ -2364,6 +2407,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
         const prefixedApi = rest === '/api' || rest.startsWith('/api/');
         const sessionRoute = rest === '/api/session' && (method === 'POST' || method === 'DELETE');
         let cleanLocalHop = false;
+        let proxyCredential: string | undefined;
         let sessionSignIn = false;
         let sessionClient: string | null = null;
         if (prefixedApi) {
@@ -2387,10 +2431,15 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                     }
                 }
             } else {
-                const { outcome, local } = apiAuthOutcome(req, url.pathname, match.entry.path, localApiPolicy);
+                const {
+                    outcome,
+                    local,
+                    proxyCredential: credential,
+                } = apiAuthOutcome(req, url.pathname, match.entry.path, localApiPolicy);
                 if (!outcome.allowed) return apiDenial(outcome);
                 recordApiDeprecation(outcome, url.pathname);
                 cleanLocalHop = local;
+                proxyCredential = credential;
             }
         }
         // Task 1656 R1: protocol routes are validated against the effective target project config
@@ -2428,9 +2477,11 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
             if (refusal !== null) return refusal;
         }
 
-        const proxyOptions: { omitSyntheticForwarding?: boolean; forwardedProto?: string } = {};
+        const proxyOptions: { omitSyntheticForwarding?: boolean; forwardedProto?: string; replaceCredential?: string } =
+            {};
         if (cleanLocalHop) proxyOptions.omitSyntheticForwarding = true;
         if (sessionRoute && requestUsesHttps(req)) proxyOptions.forwardedProto = 'https';
+        if (proxyCredential !== undefined) proxyOptions.replaceCredential = proxyCredential;
         const response = await proxy(
             req,
             match.entry,
@@ -2443,12 +2494,19 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
             if (response.status >= 200 && response.status < 300) recordSessionSignInSuccess(sessionClient);
             else if (response.status === 401) recordSessionSignInFailure(sessionClient);
         }
+        if (proxyCredential !== undefined) {
+            response.headers.set('x-spur-board-auth', 'proxy');
+            response.headers.set('cache-control', 'private, no-store');
+        }
         return response;
     };
 
     // Not named `fetch`: a const of that name would shadow the global that line `fetchUpstream` falls back to.
     const fetchHandler = async (req: Request): Promise<Response> => {
         const response = await handle(req);
+        if (isApiPath(new URL(req.url).pathname) && proxyBoardCredential(req) !== undefined) {
+            response.headers.set('cache-control', 'private, no-store');
+        }
         if (deps.mcp !== undefined && req.method === 'POST' && new URL(req.url).pathname === '/mcp') {
             countMcp(response.status);
         }

@@ -1001,6 +1001,11 @@
                             },
                             "description": "Tunnel hostnames admitted by the gateway host guard (env: SPUR_GATEWAY_ALLOWED_HOSTS)."
                         },
+                        "boardAuthHost": {
+                            "type": "string",
+                            "pattern": "^(?:[a-zA-Z0-9-]+\\.)+[a-zA-Z][a-zA-Z0-9-]*$",
+                            "description": "Hostname where an authenticating reverse proxy handles Board sign-in. Requires a loopback gateway."
+                        },
                         "peerPort": {
                             "type": "integer",
                             "minimum": 1,

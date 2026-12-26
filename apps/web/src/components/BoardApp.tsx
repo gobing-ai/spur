@@ -55,6 +55,7 @@ type AuthState = 'checking' | 'signin' | 'ready';
  */
 export default function BoardApp() {
     const [auth, setAuth] = useState<AuthState>('checking');
+    const [proxyAuthenticated, setProxyAuthenticated] = useState(false);
     const [boot, setBoot] = useState<BoardBoot | null>(null);
 
     useEffect(() => {
@@ -64,6 +65,7 @@ export default function BoardApp() {
             try {
                 const response = await fetchWithTimeout(new Request(`${resolveApiUrl()}/project`));
                 if (cancelled) return;
+                setProxyAuthenticated(response.ok && response.headers.get('x-spur-board-auth') === 'proxy');
                 setAuth(response.status === 401 ? 'signin' : 'ready');
             } catch {
                 if (!cancelled) setAuth('ready');
@@ -106,7 +108,7 @@ export default function BoardApp() {
     if (!boot) return null;
 
     return (
-        <BoardRegistryProvider value={boot.value}>
+        <BoardRegistryProvider value={{ ...boot.value, proxyAuthenticated }}>
             <RouterProvider router={boot.router} />
         </BoardRegistryProvider>
     );

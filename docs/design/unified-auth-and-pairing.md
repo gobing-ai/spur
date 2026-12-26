@@ -178,6 +178,7 @@ together, or neither, is a usage error. `--host` on `unpair` matches the peer's 
 | --- | --- | --- |
 | `server.auth.tokenEnv` | unset | Variable holding the operator token |
 | `server.auth.localApi` | `require` | Policy for uncredentialed local `/api/*` calls |
+| `server.gateway.boardAuthHost` | unset | Hostname whose reverse proxy handles Board sign-in |
 | `server.gateway.peerPort` | gateway port | Peer listener port |
 
 G93 accepted the legacy `server.mcp.authEnv`, `server.a2a.authEnv`, their `allowUnauthenticated`
@@ -186,8 +187,24 @@ shipped on its own: G94 task 1712 replaced it before release with a hard loader 
 contract below). Legacy MCP/A2A auth remained surface-bound during G93, subject to the existing
 listener policy. The legacy API
 flag retained startup compatibility where consistent with the new ingress policy. External and
-tunneled API calls still require credentials. Explicit or default `warn` applies only to strictly
+tunneled API calls require credentials unless the gateway delegates Board authentication as described
+below. Explicit or default `warn` applies only to strictly
 local requests with absent credentials.
+
+### Reverse-proxy Board sign-in
+
+Set `server.gateway.boardAuthHost` to a single hostname when the reverse proxy authenticates
+every request to that hostname, including the Board, prefixed API routes, and root API routes.
+Set the gateway bind address to loopback and list the hostname in `server.gateway.allowedHosts`.
+The proxy must connect over loopback, preserve the public Host, and set
+`X-Forwarded-Proto: https` from the incoming connection. For Cloudflare Tunnel, enforce the Access
+application at the connector with **Protect with Access** and cover the entire hostname.
+
+The gateway uses the operator credential named by `server.auth.tokenEnv` on the internal API hop.
+Users admitted by the proxy receive operator-level Board access. Other hostnames, direct project
+listeners, MCP, A2A, and the peer listener use their normal credential checks. The Board leaves
+sign-out to the proxy. Treat local processes that can reach the gateway as trusted, since they
+can supply the same forwarded request headers.
 
 ### Operator upgrade note (G93 and G94)
 
@@ -200,8 +217,8 @@ settings stop startup and local API calls need a credential immediately.
   live event streams directly and through the gateway, and signing out ends browser access. Set
   `server.auth.tokenEnv` to the variable holding the operator token; legacy MCP/A2A tokens do not sign
   in to the Board.
-- **Tunnel sign-in.** Traffic arriving through a tunnel or reverse proxy on this machine counts as
-  external from this release, so tunnel users sign in on first use. External and tunneled `/api/*`
+- **Tunnel sign-in.** By default, traffic arriving through a tunnel or reverse proxy counts as
+  external, so tunnel users sign in on first use. External and tunneled `/api/*`
   calls without a credential are refused before any handler runs; `server.allowUnauthenticatedApi`
   never exempts them.
 - **Script credentials.** Scripts and services calling a loopback Spur `/api/*` route use the
