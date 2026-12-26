@@ -483,6 +483,56 @@ describe('history import scope and budget remedy (task 1144)', () => {
         return { cwd, root, bytes: Buffer.byteLength(bodyA) + Buffer.byteLength(bodyB) + Buffer.byteLength(bodyC) };
     }
 
+    test('1726 AC1/AC5 — pi subagent runs become separate sessions, and a reply copied into a second file is counted once', async () => {
+        const cwd = makeTmpCwd();
+        const root = join(cwd, 'sessions');
+        const reply = (responseId: string, output: number): string =>
+            `${JSON.stringify({
+                type: 'message',
+                id: responseId,
+                timestamp: '2026-12-25T10:00:00.000Z',
+                message: {
+                    role: 'assistant',
+                    model: 'm1',
+                    provider: 'p1',
+                    responseId,
+                    content: [{ type: 'text', text: 'ok' }],
+                    usage: { input: 10, output, cacheRead: 0, cacheWrite: 0, cost: { total: 0.5 } },
+                },
+            })}\n`;
+        const files: Record<string, string> = {
+            'proj/parent/aaa/run-0/session.jsonl': reply('resp_1', 100),
+            'proj/parent/bbb/run-0/session.jsonl': reply('resp_2', 20),
+            'proj/parent/subagent-artifacts/aaa_worker_transcript.jsonl': reply('resp_1', 100),
+        };
+        for (const [path, body] of Object.entries(files)) {
+            mkdirSync(join(root, path, '..'), { recursive: true });
+            writeFileSync(join(root, path), body);
+        }
+        const dbUrl = join(cwd, 'spur.db');
+        const { output, lines } = capturingOutput();
+
+        const exitCode = await main(['history', 'import', '--source', 'pi', '--root', root, '--json'], {
+            output,
+            cwd,
+            dbUrl,
+        });
+
+        expect(exitCode, lines.join('')).toBe(0);
+        const db = new Database(dbUrl, { readonly: true });
+        try {
+            const sessions = db.query('SELECT session_id AS id FROM history_message ORDER BY 1').all();
+            expect(sessions).toEqual([{ id: 'aaa-run-0' }, { id: 'aaa_worker_transcript' }, { id: 'bbb-run-0' }]);
+            const counted = db
+                .query('SELECT SUM(output_tokens) AS output, SUM(messages) AS messages FROM history_board_message_5m')
+                .get();
+            expect(counted).toEqual({ output: 120, messages: 2 });
+        } finally {
+            db.close();
+            rmSync(cwd, { recursive: true, force: true });
+        }
+    });
+
     test('1144 R1/AC1 — import --root reports the scope on stderr before any result, and text output stays on stdout', async () => {
         const { cwd, root, bytes } = scopeFixture();
         const { output, stdout, stderr } = capturingStreams();

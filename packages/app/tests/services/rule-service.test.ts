@@ -122,6 +122,61 @@ async function writeRuleFile(cwd: string, relativePath: string, ruleId: string):
 // ---------------------------------------------------------------------------
 
 describe('RuleService.evaluate()', () => {
+    // 1726 R2: a parallel test deleting its temp folder must not fail the whole scan.
+    test('1726 AC2 — a folder or file deleted mid-scan is skipped, and a missing scan root still fails', async () => {
+        const cwd = await createTempProject();
+        await mkdir(join(cwd, 'src/gone'), { recursive: true });
+        await writeFile(join(cwd, 'src/gone/a.ts'), 'export {};\n');
+        await writeFile(join(cwd, 'src/bad.ts'), 'forbiddenCall();\n');
+        await writeFile(join(cwd, 'src/deleted.ts'), 'export {};\n');
+        const rule = join(cwd, 'rule.yaml');
+        await writeFile(
+            rule,
+            [
+                'rules:',
+                '  - id: no-forbidden-call',
+                '    description: Sample rule',
+                '    evaluator:',
+                '      type: forbidden-import',
+                '      config:',
+                '        forbidden:',
+                "          - pattern: 'forbiddenCall'",
+                '        scope:',
+                '          include:',
+                "            - 'src/**/*.ts'",
+            ].join('\n'),
+        );
+        const real = createNodeFileSystem();
+        const fs = {
+            ...real,
+            readDir: async (path: string) => {
+                if (path.endsWith('src/gone')) rmSync(path, { recursive: true, force: true });
+                return real.readDir(path);
+            },
+            readFile: async (path: string) => {
+                if (path.endsWith('src/deleted.ts')) rmSync(path, { force: true });
+                return real.readFile(path);
+            },
+        };
+        const scan = (root: string) =>
+            new RuleService({ ...makeContext(root, nullOutput()), fs }).evaluate({
+                preset: 'recommended-pre-check',
+                file: rule,
+                failOn: 'error',
+                json: true,
+                verbose: false,
+                color: noColor(),
+                emit: false,
+            });
+
+        const result = await scan(cwd);
+        expect(result.findings.map((finding) => finding.filePath)).toEqual(['src/bad.ts']);
+
+        const missing = await scan(join(cwd, 'no-such-root'));
+        expect(missing.exitCode).toBe(1);
+        expect(missing.findings[0]?.message).toContain('ENOENT');
+    });
+
     // 1392 R3: a programmatic caller (the MCP `sp_rule_run` tool) wants the result, not stdout.
     test('emit: false writes nothing and returns the same result', async () => {
         const cwd = await createTempProject();

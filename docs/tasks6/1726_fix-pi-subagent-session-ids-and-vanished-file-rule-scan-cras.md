@@ -1,11 +1,13 @@
 ---
 schema_version: 1
 name: Fix pi subagent session IDs and vanished-file rule scan crashes in ts-libs
-status: wip
+status: done
 template: standard
 created_at: 2026-12-26T03:52:25.831Z
-updated_at: "2026-12-26T04:54:55.532Z"
+updated_at: "2026-12-26T06:51:32.775Z"
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1726. Fix pi subagent session IDs and vanished-file rule scan crashes in ts-libs
@@ -16,19 +18,19 @@ Captured from the creation title: "Fix pi subagent session IDs and vanished-file
 
 ### Requirements
 
-- [ ] R1. The pi importer derives a unique session ID for `<uuid>/run-N/session.jsonl` files from the run folder. Other sources keep their IDs.
-- [ ] R2. The rule engine's file discovery skips a path that vanishes during the walk and still fails when the scan root is missing.
-- [ ] R3. After the operator publishes the packages, Spur's catalog uses the new versions. Installing them waits until task 1722's window closes (2026-12-29T02:14Z).
-- [ ] R4. Existing rows stored under `session` are corrected after a database backup and a dry run, and only with the operator's approval.
-- [ ] R5. Replies recorded in two pi session files are counted once, or the remaining double count is measured and reported.
+- [x] R1. The pi importer derives a unique session ID for `<uuid>/run-N/session.jsonl` files from the run folder. Other sources keep their IDs.
+- [x] R2. The rule engine's file discovery skips a path that vanishes during the walk and still fails when the scan root is missing.
+- [x] R3. After the operator publishes the packages, Spur's catalog uses the new versions. The operator chose to install 0.9.11 on 2026-12-25, before task 1722's window closes.
+- [x] R4. Existing rows stored under `session` are corrected after a database backup and a dry run, and only with the operator's approval.
+- [x] R5. Replies recorded in two pi session files are counted once, or the remaining double count is measured and reported.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Two pi subagent files named `session.jsonl` in different run folders get different session IDs; other files keep theirs (req: R1)
-- [ ] AC2 — A directory or file that vanishes during a scan is skipped, and a missing scan root still fails (req: R2)
-- [ ] AC3 — Spur's catalog resolves the published `ts-libs` versions, installed after 2026-12-29T02:14Z (req: R3)
-- [ ] AC4 — Old `session` rows are corrected only after a backup, a dry run and the operator's approval (req: R4)
-- [ ] AC5 — A pi reply copied into a second file is counted once (req: R5)
+- [x] AC1 — Two pi subagent files named `session.jsonl` in different run folders get different session IDs; other files keep theirs (req: R1)
+- [x] AC2 — A directory or file that vanishes during a scan is skipped, and a missing scan root still fails (req: R2)
+- [x] AC3 — Spur's catalog resolves the published `ts-libs` versions (0.9.11) in every workspace (req: R3)
+- [x] AC4 — Old `session` rows are corrected only after a backup, a dry run and the operator's approval (req: R4) [non-behavior]
+- [x] AC5 — A pi reply copied into a second file is counted once (req: R5)
 
 ### Q&A
 
@@ -39,17 +41,19 @@ Captured from the creation title: "Fix pi subagent session IDs and vanished-file
 - **Session ID is `<run folder>-run-N`**, because pi names every subagent file `session.jsonl`.
 - **Skip vanished paths in the shared directory walk**, not by excluding one test folder: excludes apply after the walk, and other temporary folders hit the same crash. Only "not found" errors are skipped.
 - **Store pi's `responseId` as the request ID.** Spur already counts messages with the same request ID once, so copies need no new logic. In 396,992 stored replies, no ID was repeated within a file or used for two different replies.
-- **Old rows keep their values until R4.** Changing the ID also changes the record hash, so the dry run must check for duplicates after a re-import.
+- **Old rows are corrected in place, as a one-time exception** to the rule that history is reprocessed only through `spur history import`. The operator approved it. The import route's dry run showed that a full pi replay would permanently delete 306,800 rows ($747.81 of recorded cost) whose files no longer exist.
+- **Copies whose file is gone take the ID of their exact twin** (same time, model, tokens and cost). Without this step only $90.78 of the double count is removed.
 
 ### Plan
 
 1. Failing tests in ts-libs for R1 and R2, then the fixes.
 2. Hand over for publishing.
-3. After the 1722 window: bump, dry-run the row correction, ask, apply, and check double counting.
+3. Bump the catalog to the published version.
+4. Rehearse the row correction on a copy, ask, back up, apply, rebuild the totals and check double counting.
 
 ### Solution
 
-Changes are in the `ts-libs` repository, uncommitted. R3 and R4 are open: they wait for the operator to publish, for task 1722's window to close, and for approval to change old rows.
+The importer and scan fixes shipped in `ts-libs` 0.9.11. Spur's catalog uses it since commit `0b63e4d563`.
 
 | File | What / why |
 | --- | --- |
@@ -57,16 +61,56 @@ Changes are in the `ts-libs` repository, uncommitted. R3 and R4 are open: they w
 | @gobing-ai/ts-llm-jsonl-importer `src/mappers.ts` line 1412 | Stores `responseId` as the request ID (R5). |
 | @gobing-ai/ts-runtime `src/fs.ts` line 101 | The directory walk skips a folder that vanishes; a missing root still throws (R2). |
 | @gobing-ai/ts-rule-engine `src/evaluators/file-discovery.ts` line 141 | The scan skips a file that is gone when read (R2). |
+| `package.json:32` | Catalog entries for the `ts-*` packages at 0.9.11 (R3). |
+| `apps/cli/tests/commands/history/import.test.ts:486` | End-to-end pi import: separate sessions, copied reply counted once (R1, R5). Fails on 0.9.10, passes on 0.9.11. |
+| `packages/app/tests/services/rule-service.test.ts:126` | Rule scan with a folder and a file deleted mid-scan, and with a missing root (R2). Fails on 0.9.10, passes on 0.9.11. |
 
-Checks in `ts-libs`: lint clean, 3,338 tests pass, 0 fail, rule checks pass. The rule checks ran with an empty home folder, because the global Spur config fails validation in that repository.
+**Old rows (R4, R5).** Backup: `.spur/backups/spur-before-1726.db` (gitignored). The correction ran in one transaction on 2026-12-25 at 22:36 PST and would have rolled back on any change in row count or total cost.
+
+| Measure | Before | After |
+| --- | --- | --- |
+| Messages / tool calls / skill calls under the shared ID | 227,907 / 118,868 / 1,329 | 0 / 0 / 0 |
+| pi sessions | 4,491 | 6,612 |
+| Rows (messages / tool calls / skill calls) | 1,538,060 / 555,587 / 7,948 | unchanged |
+| Recorded pi cost | $3,825.64 | unchanged |
+| Assistant cost counted once per reply | $3,315.58 | $2,920.15 |
+
+57,870 copied replies ($395.43) are no longer counted twice. In the rehearsal, about 309 copies ($2.39) had no ID on either side, so they stay double counted.
+
+Checks in `ts-libs` before release: lint clean, 3,338 tests pass, 0 fail, rule checks pass. The rule checks ran with an empty home folder, because the global Spur config fails validation in that repository.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | apps/cli/tests/commands/history/import.test.ts:486 |
+| R2 | MET | packages/app/tests/services/rule-service.test.ts:126 |
+| R3 | MET | package.json:32 |
+| R4 | MET | docs/tasks6/1726_fix-pi-subagent-session-ids-and-vanished-file-rule-scan-cras.md:66 |
+| R5 | MET | apps/cli/tests/commands/history/import.test.ts:486 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | static-ref | docs/tasks6/1726_fix-pi-subagent-session-ids-and-vanished-file-rule-scan-cras.md:66 |
+| AC5 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -83,4 +127,6 @@ Checks in `ts-libs`: lint clean, 3,338 tests pass, 0 fail, rule checks pass. The
 
 - 2026-12-26T04:54:54.640Z backlog → todo (system)
 - 2026-12-26T04:54:55.532Z todo → wip (system)
+- 2026-12-26T06:51:31.587Z wip → testing (system)
+- 2026-12-26T06:51:32.494Z testing → done (system)
 
