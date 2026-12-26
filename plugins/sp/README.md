@@ -630,7 +630,7 @@ graph TB
     end
 
     subgraph "Execution layer"
-        CLI["spur CLI<br/>task · feature · rule · workflow<br/>· agent · history · message"]
+        CLI["spur CLI<br/>task · feature · rule · workflow<br/>· agent · history"]
         SCRIPT["scripts/hooks/task-write-guard.ts"]
     end
 

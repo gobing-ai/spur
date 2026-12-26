@@ -2,7 +2,7 @@
 doc: 00_ADR
 owns: WHY — lasting architectural choices, context and tradeoffs
 authority: authoritative
-version: 1.88.1
+version: 1.88.2
 owner: Robin Min
 updated_at: 2026-12-26
 read_before: any structural change; before diverging from a decision
@@ -412,6 +412,8 @@ Full text moved to [docs/00_ADR-history.md#adr-046-workflow-specific-rejection-o
 - **Detail:** feature H83; cross-cutting/flag glossary; agent runner/runtime seams; ADR-045.
 
 **Amendment (2026-08-10).** Interactive `dev-run --mode full` and sequential `dev-runall` with omit/`inline` now invert control at the command/skill layer and execute the existing task-pipeline stages in the host session; named/auto, parallel, and headless paths remain subprocesses.
+
+*Current reading: `dev-runall` is now `dev-run --all`. ADR-140 (task 1242) deleted the inline driver, so `inline-pipeline-driver.md` in this and the next amendment is a historical reference.*
 
 **Why.** Interactive omit/inline must honor the invoking session while retaining the YAML gates and auditable provenance.
 

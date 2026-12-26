@@ -76,7 +76,7 @@ formal proofs (exhaustive finite-state model checks and structural-induction pro
 - **Invariant:** `cacheHitRatio(t) ∈ [0, 1] ∪ {null}`, returning `null` iff `recordsWithUsage === 0 ∨ inputTokens ≤ 0`; `computeRecordCost` is non-negative and monotonic in token counts.
 - **Counterexample found on `main`:** `cacheHitRatio` returned `3.39` (> 1.0) when `cacheReadTokens > inputTokens`. **Fixed & verified over 500 trials.**
 
-### Theorem 8 — Corpus & Gate Fail-Closed Integrity (`task-check.ts`, `corpus-check.ts`, `transition-shims.ts`, `rule-service.ts`, `bdd/parser.ts`, `config/loader.ts`)
+### Theorem 8 — Corpus & Gate Fail-Closed Integrity (`task-check.ts`, `corpus-check.ts`, `transition-shims.ts`, `rule-service.ts`, `bdd/parser.ts`, `packages/config/src/loader.ts`)
 - **Counterexamples found on `main` & fixed:**
   - `TaskCheckService.checkDependencyReadiness` `??=` short-circuit missed transitive dependency cycles behind non-done tasks.
   - `corpus-check.ts` `resolveProjectRoot` omitted `await` on `fs.exists(...)` (always truthy).
@@ -88,7 +88,7 @@ formal proofs (exhaustive finite-state model checks and structural-induction pro
   - `transition-shims.ts` crashed on `null` JSON, ignored duplicate IDs, and looped on symlink cycles.
   - `RuleService` exited 0 on `info`-severity evaluator crashes (`kind === 'error'`).
   - `bdd/parser.ts` misparsed escaped pipes `\|`, stripped DocString indentation, and leaked `descriptionLines`.
-  - `config/loader.ts` `mergeDeep` used prototype-chain `in` instead of `Object.hasOwn`.
+  - `packages/config/src/loader.ts` `mergeDeep` used prototype-chain `in` instead of `Object.hasOwn`.
   - `apps/cli/src/boot-free-route.ts` failed `--help`/`--version` with `EPERM` when `~/.config/spur/config.yaml` was unreadable.
 
 ---

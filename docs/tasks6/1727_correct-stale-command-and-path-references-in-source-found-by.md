@@ -4,7 +4,7 @@ name: Correct stale command and path references in source found by the conflict 
 status: wip
 template: issue
 created_at: 2026-12-26T07:54:44.342Z
-updated_at: "2026-12-26T08:20:47.832Z"
+updated_at: "2026-12-26T08:34:09.463Z"
 
 feature_id: H11
 ac_altitude: task-local
@@ -47,20 +47,22 @@ Captured from the creation title: "Correct stale command and path references in 
 
 ### Solution
 
-Applied from the 2026-12-25 conflict audit (findings C1-C3).
+Applied from the 2026-12-25 conflict audit; landed in 5a885de579.
 
 - Settings shows `spur self init`, which seeds a missing global config.
 - Emitters and their generated outputs name `spur builder emit-*`.
 - Seven stale source comments corrected.
+- Operator-approved follow-up (2026-12-26): H1 acceptance criteria use the current batch commands, ADR-051 has a current reading on the removed top-level aliases, and stale paths and retired commands in the ADR, `03` and the design satellites are corrected or marked historical.
 
 ### Testing
 
-2026-12-26, outside the command sandbox:
+2026-12-26, outside the command sandbox, on the final content:
 
-- `bun run test`: 15850 pass, 0 fail
-- post-check rules: 2 passed; pre-check rules: 50 passed
-- `biome check .` and `bun run typecheck`: pass
-- After the final formatting-only edit: emitter failure suite, biome, typecheck and pre-check rerun, all pass; the full suite was not rerun.
+- `bun run test`: 15850 pass, 0 fail; `bun run test-repo-wide`: 66 pass, 0 fail
+- `bun run test:heavy`: exit 0 (149 pass, 1 skip; 105 pass; 0 fail). The changes were committed while this lane ran.
+- biome, typecheck, pre-check and post-check rules: pass
+- check-deps, shim, script-contract, workflow-promotion, importer-schema and reference-inventory checks: pass
+- `spur feature check H1` and `spur task check --corpus`: pass, warnings only
 
 ### Review
 

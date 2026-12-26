@@ -311,7 +311,7 @@ ready checklist, the deterministic `task check` must pass as `todo`, and a backl
 to `todo` (idempotent). `--skip-ready` captures caller content without model execution. Success JSON
 carries `readiness:{status: ready|skipped, depth: ready}`; preparation failures emit
 `preparation-failed` with the stage and the exact recovery command (`/sp:dev-refine … --depth ready`
-or `/sp:dev-refineall … --depth ready`). In the idea pipeline, `batch-create-run` invokes
+or `/sp:dev-refine --all … --depth ready`). In the idea pipeline, `batch-create-run` invokes
 `batch-create --skip-ready` and the dedicated `ready-prepare` state has the planning owner prepare
 each created task and write the run-scoped ready-evidence sidecar (`.spur/run/<runId>-idea-ready.json`);
 `handoff-finalize` verifies row status, planning digest and checklist evidence before recommending
