@@ -201,8 +201,12 @@ the AC coverage map. Habits that keep it green:
   titles, so keep titles stable even as you renumber-around them.
 - **Before `verifying`**, run `spur feature check <id> --json` and clear: orphan scenarios (AC with
   no task), coverage orphans (tasks claiming AC that doesn't exist), and broken edges.
-- **Run `refresh` after hand-edits or task status changes** so the `## Tasks` block and tree reflect
-  the files (files win). This is **not** `sync` — it does not change feature status.
+- **Run `refresh` after hand-edits and after task or feature status changes** (`update`, `advance`
+  and `sync` leave `INDEX.md` stale) so the `## Tasks` block and tree reflect the files (files win).
+  This is **not** `sync` — it does not change feature status.
+- **Keep tracked files unchanged during `check --verify`.** A commit, install or edit while it runs
+  fails the pass. To close several features, run them one at a time: an unchanged tree reuses the
+  first PASS.
 - **Scope `refresh` to one feature** with `--feature <id>` when only one feature's task links changed
   (INDEX.md is still regenerated for the whole tree): `spur feature refresh --feature H2`.
 - **The broad sweep is explicit** (task 0625 R5a): bare `spur feature refresh` refuses to sweep; pass
