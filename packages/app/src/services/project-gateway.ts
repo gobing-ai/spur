@@ -56,9 +56,11 @@ import {
 import { readPeersFile } from './peer-store';
 import {
     GATEWAY_FAVICON_SVG,
+    type GatewayIndexCollision,
     type GatewayIndexDiagnostic,
     type GatewayIndexMcp,
     type GatewayIndexNamespace,
+    type GatewayIndexPeerSummary,
     type GatewayIndexProject,
     type GatewayIndexRouting,
     renderGatewayIndex,
@@ -1013,11 +1015,18 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
     async function index(): Promise<Response> {
         const entries = await deps.listProjects();
         const live = await liveness(entries);
+        const collisionsMap = findPrefixCollisions(entries);
+        const collisions: GatewayIndexCollision[] = [...collisionsMap.entries()].map(([prefix, names]) => ({
+            prefix,
+            names,
+        }));
         const projects = entries.flatMap<GatewayIndexProject>((entry) => {
             const running = live.get(identityKey(entry)) === true;
             if (!isLocalHost(entry.host)) return [{ entry, prefix: null, live: running }];
             const prefix = resolveProjectPrefix(entry);
-            return prefix === null ? [] : [{ entry, prefix, live: running }];
+            if (prefix === null) return [];
+            const collisionWith = collisionsMap.get(prefix);
+            return [{ entry, prefix, live: running, ...(collisionWith ? { collisionWith } : {}) }];
         });
         const imported = (await importedProjectRows(entries)).map<GatewayIndexProject>((row) => ({
             entry: {
@@ -1031,7 +1040,25 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
             live: row.available,
             imported: true,
             origin: row.peerName,
+            sourceName: row.sourceName,
+            peerState: row.state,
+            ...(row.unavailableReason !== undefined ? { unavailableReason: row.unavailableReason } : {}),
+            ...(row.missingSince !== undefined ? { missingSince: row.missingSince } : {}),
         }));
+        let peers: GatewayIndexPeerSummary[] = [];
+        if (deps.env !== undefined) {
+            try {
+                peers = readPeersFile(deps.env).peers.map((peer) => ({
+                    name: peer.name,
+                    available: peer.sync?.available !== false,
+                    ...(peer.sync?.lastSuccessAt !== undefined ? { lastSuccessAt: peer.sync.lastSuccessAt } : {}),
+                    ...(peer.sync?.lastAttemptAt !== undefined ? { lastAttemptAt: peer.sync.lastAttemptAt } : {}),
+                    consecutiveFailures: peer.sync?.consecutiveFailures ?? 0,
+                }));
+            } catch {
+                peers = [];
+            }
+        }
         // Sampled at render time from the current process — no polling, no persistence (ADR-151).
         return new Response(
             renderGatewayIndex({
@@ -1040,8 +1067,16 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                 projects: [...projects, ...imported],
                 mcp: await mcpIndexSnapshot(entries),
                 routing: counterSnapshot(),
+                peers,
+                collisions,
             }),
-            { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } },
+            {
+                status: 200,
+                headers: {
+                    'content-type': 'text/html; charset=utf-8',
+                    'cache-control': 'no-store',
+                },
+            },
         );
     }
 

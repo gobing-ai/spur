@@ -323,4 +323,119 @@ describe('renderGatewayIndex — MCP client setup (task 1697)', () => {
     it('offers no setup icon without an MCP snapshot', () => {
         expect(render()).not.toContain('id="mcp-setup-trigger"');
     });
+
+    it('adds a one-click stdio bridge switch button on legacy HTTP panels', () => {
+        const html = render({});
+        expect(html).toContain('class="mcp-warn"');
+        expect(html).toContain('data-switch-agent="claude"');
+        expect(html).toContain('data-switch-agent="codex"');
+        expect(html).toContain('data-switch-agent="pi"');
+        expect(html).toContain('Switch to stdio bridge');
+    });
+});
+
+describe('renderGatewayIndex — overhaul (counts, peer sections, collisions, dialogs)', () => {
+    it('counts imported peer projects separately, hides local port badges, and shows unavailability reasons', () => {
+        const html = renderGatewayIndex({
+            port: 3070,
+            peers: [{ name: 'mac.lan', available: false, consecutiveFailures: 3 }],
+            projects: [
+                {
+                    entry: { name: 'local-app', path: '/srv/local-app', port: 3001 },
+                    prefix: '/local-app',
+                    live: true,
+                },
+                {
+                    entry: { name: 'mac.lan-alpha', path: 'peer:p1:/alpha', port: 0, prefix: '/mac-lan-alpha' },
+                    prefix: '/mac-lan-alpha',
+                    live: false,
+                    imported: true,
+                    origin: 'mac.lan',
+                    sourceName: 'alpha',
+                    peerState: 'running',
+                    unavailableReason: 'peer-unavailable',
+                },
+                {
+                    entry: { name: 'mac.lan-beta', path: 'peer:p1:/beta', port: 0, prefix: '/mac-lan-beta' },
+                    prefix: '/mac-lan-beta',
+                    live: false,
+                    imported: true,
+                    origin: 'mac.lan',
+                    sourceName: 'beta',
+                    unavailableReason: 'entry-missing',
+                },
+                {
+                    entry: { name: 'other-gamma', path: 'peer:p2:/gamma', port: 0, prefix: '/other-gamma' },
+                    prefix: '/other-gamma',
+                    live: false,
+                    imported: true,
+                    origin: 'other',
+                    unavailableReason: 'alias-ambiguous',
+                },
+            ],
+        });
+
+        expect(html).toContain('1 local &middot; 3 peer');
+        expect(html).toContain('1 local / 3 peer / 0 remote');
+        expect(html).toContain('data-peer-name="mac.lan"');
+        expect(html).toContain('Offline');
+        expect(html).toContain('<span class="card-title">alpha</span>');
+        expect(html).toContain('Imported from mac.lan');
+        expect(html).not.toContain('>from mac.lan</span>');
+        expect(html).not.toContain('aria-label="Remove mac.lan-alpha');
+        const markup = html.slice(html.indexOf('id="workspace-root"'), html.indexOf('</main>'));
+        expect(markup.match(/data-port-badge/g)).toHaveLength(1);
+        expect(html).toContain('Peer mac.lan is offline — gateway retries automatically');
+        expect(html).toContain('No longer listed on mac.lan (retained up to 7 days)');
+        expect(html).toContain('Route prefix conflicts with another paired peer');
+    });
+
+    it('sorts running local projects ahead of stopped ones and renders prefix collision banner', () => {
+        const html = renderGatewayIndex({
+            port: 3070,
+            collisions: [{ prefix: '/dup', names: ['dup-one', 'dup-two'] }],
+            projects: [
+                { entry: { name: 'stopped-first', path: '/srv/s', port: 0 }, prefix: '/stopped-first', live: false },
+                {
+                    entry: { name: 'running-second', path: '/srv/r', port: 3001 },
+                    prefix: '/running-second',
+                    live: true,
+                },
+                {
+                    entry: { name: 'dup-one', path: '/srv/d1', port: 0 },
+                    prefix: '/dup',
+                    live: false,
+                    collisionWith: ['dup-one', 'dup-two'],
+                },
+            ],
+        });
+
+        expect(html.indexOf('running-second')).toBeLessThan(html.indexOf('stopped-first'));
+        expect(html).toContain('data-collision-banner');
+        expect(html).toContain('Prefix collision detected');
+        expect(html).toContain('dup-one');
+        expect(html).toContain('dup-two');
+        expect(html).toContain('has-collision');
+        expect(html).toContain('data-running-summary>1 running &middot; 3 total<');
+    });
+
+    it('uses native dialogs for remove and auth, filter pills above 4 projects, and safe error parsing', () => {
+        const projects = Array.from({ length: 5 }, (_, i) => ({
+            entry: { name: `p-${i}`, path: `/srv/p-${i}`, port: i === 0 ? 3001 : 0 },
+            prefix: `/p-${i}`,
+            live: i === 0,
+        }));
+        const html = renderGatewayIndex({ port: 3070, projects });
+
+        expect(html).toContain('<dialog class="modal-dialog" id="remove-modal"');
+        expect(html).toContain('<dialog class="modal-dialog" id="auth-modal"');
+        expect(html).toContain('/api/session');
+        expect(html).toContain('id="filter-empty"');
+        expect(html).toContain('id="refresh-btn"');
+        expect(html).toContain('data-filter-kind="running"');
+        expect(html).toContain('data-filter-kind="local"');
+        expect(html).toContain('data.error.message');
+        expect(html).toContain('prefers-reduced-motion: reduce');
+        expect(html).toContain('Filter by name, prefix, path…');
+    });
 });

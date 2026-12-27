@@ -81,9 +81,26 @@ describe('gateway liveness and project lifecycle (K47 R11/R13)', () => {
         };
         expect(body.projects.map((p) => `${p.name}:${p.running}`)).toEqual(['live:true', 'stale:false']);
 
-        const html = await (await handler(get('/'))).text();
+        const htmlRes = await handler(get('/'));
+        expect(htmlRes.headers.get('cache-control')).toBe('no-store');
+        const html = await htmlRes.text();
         expect(html).toContain('data-state="running"');
         expect(html).toContain('data-state="stopped"');
+    });
+
+    it('surfaces derived prefix collisions on GET / and sets Cache-Control: no-store', async () => {
+        const first = entry('my-app', '/srv/first', { port: 0 });
+        const second = entry('my_app', '/srv/second', { port: 0 });
+        const { handler } = harness([first, second]);
+
+        const res = await handler(get('/'));
+        expect(res.status).toBe(200);
+        expect(res.headers.get('cache-control')).toBe('no-store');
+        const html = await res.text();
+        expect(html).toContain('data-collision-banner');
+        expect(html).toContain('my-app');
+        expect(html).toContain('my_app');
+        expect(html).toContain('/my-app');
     });
 
     it('refuses non-POST, bad bodies, unknown and remote entries with actionable statuses', async () => {
