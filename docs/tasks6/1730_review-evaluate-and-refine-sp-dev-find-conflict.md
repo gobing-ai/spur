@@ -1,15 +1,17 @@
 ---
 schema_version: 1
 name: Review, evaluate and refine /sp:dev-find-conflict
-status: backlog
+status: done
 template: feature-impl
 created_at: 2026-12-27T05:31:28.904Z
-updated_at: "2026-12-27T05:46:47.412Z"
+updated_at: "2026-12-27T06:12:54.047Z"
 feature_id: H86
 
 dependencies: ["1729"]
 priority: P2
 estimate_hours: 3
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1730. Review, evaluate and refine /sp:dev-find-conflict
@@ -30,14 +32,14 @@ Weakest dimensions: skill anti-hallucination 0.50, conciseness 0.76.
 
 ### Requirements
 
-- [ ] R1. Review `/sp:dev-find-conflict` and `sp:conflict-finding` (SKILL.md + references) against the current tree and research the lens topics from primary sources; record defects (`file:line`) and sources (URL → claim). Covers AC1 — Each lens is refined from evidence.
-- [ ] R2. Refine via `superskill` evaluate/refine plus cited manual edits until the stop condition in Design holds; every change appears in the Solution Change ledger with its citation. Covers AC1 — Each lens is refined from evidence.
-- [ ] R3. Raise the skill's anti-hallucination dimension (0.50) by tightening evidence/verification language where the skill makes or reports claims, without weakening the existing `false_positive_check` evidence bar. Covers AC1 — Each lens is refined from evidence.
+- [x] R1. Review `/sp:dev-find-conflict` and `sp:conflict-finding` (SKILL.md + references) against the current tree and research the lens topics from primary sources; record defects (`file:line`) and sources (URL → claim). Covers AC1 — Each lens is refined from evidence.
+- [x] R2. Refine via `superskill` evaluate/refine plus cited manual edits until the stop condition in Design holds; every change appears in the Solution Change ledger with its citation. Covers AC1 — Each lens is refined from evidence.
+- [x] R3. Raise the skill's anti-hallucination dimension (0.50) by tightening evidence/verification language where the skill makes or reports claims, without weakening the existing `false_positive_check` evidence bar. Covers AC1 — Each lens is refined from evidence.
 - Out of scope: new lenses, renaming the command, new `spur` verbs, numeric changes to the R42b budget, edits to other lenses' skills.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Each lens is refined from evidence (req: R1, R2, R3)
+- [x] AC1 — Each lens is refined from evidence (req: R1, R2, R3)
 
 ```gherkin
 Scenario: AC1 — Each lens is refined from evidence
@@ -81,26 +83,70 @@ Test layer: `superskill … evaluate --json` output (before/after recorded in So
 
 ### Plan
 
-0. Precondition: 1729 is landed (`plugins/sp/commands/dev-find-conflict.md` exists, `dev-find.md` absent). Re-run the baseline evaluations; if they differ from Background, record the new baseline in Solution first.
-1. Review: read the command, `SKILL.md` and every reference end to end; list defects with `file:line` (stale names, contradictions with dev-operations/design docs, vague done-conditions, unverifiable claims).
-2. Research: fetch the primary sources for the research topics; record URL → claim.
-3. Evaluate: `superskill command evaluate` / `superskill skill evaluate --json`; `superskill … refine --dry-run`.
-4. Apply cited changes: evaluator low-risk fixes, anti-hallucination wording, conciseness only by moving detail into existing references (no new reference file unless a section exceeds the reference it would join).
-5. Re-evaluate; repeat 4 until the stop condition holds or no cited change remains.
-6. Verify: focused tests, `(cd plugins/sp && bun test)`, `bun test scripts/commands`, `bun run plugin-smoke`, Biome on any changed `.ts`.
-7. Write the Change ledger and before/after scores into Solution.
+- [x] Precondition: 1729 is landed (`plugins/sp/commands/dev-find-conflict.md` exists, `dev-find.md` absent). Re-run the baseline evaluations; if they differ from Background, record the new baseline in Solution first.
+- [x] Review: read the command, `SKILL.md` and every reference end to end; list defects with `file:line` (stale names, contradictions with dev-operations/design docs, vague done-conditions, unverifiable claims).
+- [x] Research: fetch the primary sources for the research topics; record URL → claim.
+- [x] Evaluate: `superskill command evaluate` / `superskill skill evaluate --json`; `superskill … refine --dry-run`.
+- [x] Apply cited changes: evaluator low-risk fixes, anti-hallucination wording, conciseness only by moving detail into existing references (no new reference file unless a section exceeds the reference it would join).
+- [x] Re-evaluate; repeat 4 until the stop condition holds or no cited change remains.
+- [x] Verify: focused tests, `(cd plugins/sp && bun test)`, `bun test scripts/commands`, `bun run plugin-smoke`, Biome on any changed `.ts`.
+- [x] Write the Change ledger and before/after scores into Solution.
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+Goal: refine `/sp:dev-find-conflict` and `sp:conflict-finding` from evidence with no public-surface change (AC1). Non-goals: new lenses/verbs/dependencies, finding-contract schema change, numeric R42b budget change, edits to other lenses' skills.
+
+**Baseline vs after (`superskill … evaluate --json`)**
+- `plugins/sp/commands/dev-find-conflict.md`: 0.911 / A / PASS → 0.911 / A / PASS (unchanged; no command defect found, refine dry-run's only auto-apply items were unverified CLI dependency and escaping-link false positives, not applied).
+- `plugins/sp/skills/conflict-finding`: 0.873 / B / PASS → 0.949 / A / PASS; anti-hallucination 0.50 → 1.00, conciseness 0.770 → 0.780, no dimension drop.
+
+**Research (URL → claim)**
+- https://www.iso.org/standard/72089.html — ISO/IEC/IEEE 29148:2018 §6.4.3.5 requires bidirectional requirement traceability to verification entities and uses it for coverage/compliance analysis; supports citing source anchors and cross-checking both sides.
+- https://www.sei.cmu.edu/library/static-analysis-alert-audits-lexicon-rules/ — shared audit rules and a lexicon make different auditors reach the same determination on an alert; supports keeping the challenge/false-positive bar explicit.
+- https://pagebeam.dev/documentation-drift — documentation checks must separate proven findings from review candidates; supports verifying anchors against the current tree before citing them.
+- https://codeknife.robertguss.com/blades/docs/ — a docs path that does not exist is a stale-reference rule (`CK_DOC_DEAD_PATH`); supports fixing the hardcoded task-folder path.
+
+**Change ledger (file:line → defect/source → change)**
+- `plugins/sp/skills/conflict-finding/SKILL.md:68` (removed row) → defect: command `plugins/sp/commands/dev-find-conflict.md:6` declares no positional selector and 1729 dropped the expired alias → removed the `[<wbs|path>]` argument row.
+- `plugins/sp/skills/conflict-finding/SKILL.md:100-110` → same defect → target selection no longer treats a positional as a second selector kind; a bare positional is refused with the explicit-flag remedy.
+- `plugins/sp/skills/conflict-finding/SKILL.md:145,152,159,178,185` → evaluator finding: anti-hallucination 0.50 (R3) + ISO 29148 / CMU SEI / pagebeam sources → verify tool results and anchors against the current tree, cite `path:line` or a structural anchor, cross-check candidate claims on both sides, cross-check the four challenges, and cite source anchors in the report; `false_positive_check` bar unchanged.
+- `plugins/sp/skills/conflict-finding/references/comparison-protocol.md:38` → defect: hardcoded stale task folder `docs/tasks3/<wbs>_<slug>.md` (live tasks are created under `docs/tasks6/`, e.g. 1729/1730) + CodeKnife dead-path rule → generalized to `docs/tasks*/<wbs>_<slug>.md`.
+- `plugins/sp/skills/spur-dev/references/flag-glossary.md:350,370` → defect: duplicated rename artifact `(formerly \`dev-find-conflict\`)` and `--pillar` described as "pillar pair" while the flag bounds one pillar (`plugins/sp/commands/dev-find-conflict.md:22`) → rewrote both rows against the command surface.
+- `plugins/sp/skills/spur-dev/references/flag-glossary.md:406` → defect: the shared `--mode` entry omitted `dev-find-conflict`'s `adaptive|full` mode even though the mode homonym motivated the 1729 split → added it.
+
+**Verification (this pass)**
+- `(cd plugins/sp && bun test tests/command-flag-parity.test.ts tests/skill-structure.test.ts)` — 215 pass, 0 fail.
+- `(cd plugins/sp && bun test)` — 1404 pass, 0 fail.
+- `bun test scripts/commands` — 292 pass, 0 fail.
+- `bun run plugin-smoke` — PASS.
+- No `.ts` changed in this task, so Biome applies to none of the edits (markdown paths are ignored by `biome.json`).
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | docs/tasks6/1730_review-evaluate-and-refine-sp-dev-find-conflict.md:101, docs/tasks6/1730_review-evaluate-and-refine-sp-dev-find-conflict.md:108 |
+| R2 | MET | docs/tasks6/1730_review-evaluate-and-refine-sp-dev-find-conflict.md:97, docs/tasks6/1730_review-evaluate-and-refine-sp-dev-find-conflict.md:107 |
+| R3 | MET | docs/tasks6/1730_review-evaluate-and-refine-sp-dev-find-conflict.md:99, plugins/sp/skills/conflict-finding/SKILL.md:145 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/command-flag-parity.test.ts tests/skill-structure.test.ts (PASS), env -u SPUR_MCP_AUTH_ENV -u SPUR_A2A_AUTH_ENV -u SPUR_MCP_ENABLED -u SPUR_A2A_ENABLED -u SPUR_AUTH_TOKEN_ENV -u SPUR_AUTH_LOCAL_API SPUR_SKIP_GLOBAL_CONFIG=true bun run test-pre-check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -109,4 +155,7 @@ Test layer: `superskill … evaluate --json` output (before/after recorded in So
 ### History
 
 - 2026-12-27T05:42:35.794Z feature_id N → H86 (system)
+- 2026-12-27T06:11:55.446Z backlog → wip (system)
+- 2026-12-27T06:12:52.227Z wip → testing (system)
+- 2026-12-27T06:12:54.040Z testing → done (system)
 

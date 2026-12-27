@@ -47,10 +47,12 @@ own gates. This skill still creates no tasks itself.
 
 ## When to Use
 
+### Use for
+
 - "Which feature next?" / "what should I work on?" / "rank the frontier" / "find next"
 - Portfolio hygiene: which features are stale-done, blocked, or ill-specified.
 
-**Do NOT use for:**
+### Do not use for
 
 - Advancing an already-chosen task or feature — that is `/sp:dev-next` (`sp:next-router`).
 - Applying tree changes — that is `/sp:dev-feature-change` (feature F31).
@@ -76,28 +78,33 @@ Run the steps in order. Each step's depth lives in its reference; this file is t
    [references/signal-derivation.md](references/signal-derivation.md) §1.
 3. **Derive the four surviving signals** per gated survivor — AC coverage, churn exposure, dogfood
    proximity, authority pull — with the exact commands in
-   [references/signal-derivation.md](references/signal-derivation.md) §2. A signal that comes back
-   degenerate on the current frontier is reported as rejected-with-spread, never silently dropped.
+   [references/signal-derivation.md](references/signal-derivation.md) §2. Verify each derived
+   signal against its frozen capture and cite the command-derived source number or `file:line`.
+   A signal that comes back degenerate on the current frontier is reported as rejected-with-spread,
+   never silently dropped.
 4. **Tier, don't score.** Place each candidate per
    [references/ranking-rubric.md](references/ranking-rubric.md): ordinal tiers, explicit
    tie-breaks, evidence per candidate. No candidate carries a number derived from estimates the
    corpus does not hold.
 5. **Defect pass.** Check the tree for rank-distorting defects D1–D4 per
-   [references/proposal-contract.md](references/proposal-contract.md). Each emitted proposal
-   conforms to the `docs/plans/feature-tree-restructure-map.md` schema and clears the evidence bar
-   (`false_positive_check` mandatory). **Silence is a valid outcome.**
+   [references/proposal-contract.md](references/proposal-contract.md). Cross-check every emitted
+   proposal against the four challenge classes and validate it against the
+   `docs/plans/feature-tree-restructure-map.md` schema; the `false_positive_check` is required and
+   the evidence bar must hold. **Silence is a valid outcome.**
 6. **Report + handoff.** Ranked frontier table + gated list + proposals, per
-   [references/handoff-routing.md](references/handoff-routing.md). Without `--task` the report stops
-   at the ranking; advancing a chosen feature is `/sp:dev-next`'s job.
+   [references/handoff-routing.md](references/handoff-routing.md); every ranked row must carry its
+   evidence, and document every rejected signal with its measured spread. Without `--task` the
+   report stops at the ranking; advancing a chosen feature is `/sp:dev-next`'s job.
 7. **`--task` only — confirm, then dispatch the planning half.** Offer the rank-1 candidate (or the
    id passed as `--task <feature-id>` — which may name a **gated** feature, since T2/T3/T4 are tiers
    the rubric assigns to the gated list and only T1 comes from the ranked frontier). **Without
    `--auto`:** take an explicit operator confirmation (accept the offer, name another candidate, or
-   decline). **With `--auto`:** auto-accept the offered target (rank-1 for bare `--task`, or the
+   decline); ensure the confirmed target matches the tier this run assigned. **With `--auto`:** auto-accept the offered target (rank-1 for bare `--task`, or the
    explicit id) — the flag is operator pre-consent to take the ranking's recommendation — then
    proceed without a HITL pause. Route on the tier step 4 already assigned: T3 with zero tasks →
-   `/sp:dev-plan --feature <id>` then `/sp:dev-refine --all --feature <id> --auto --depth ready`; T1 →
-   refineall only; T3 with invalid AC, T2, and T4 stop with their reason. **This skill creates no
+   `/sp:dev-plan --feature <id>` then `/sp:dev-refine --all --feature <id> --auto --depth ready`; T1
+   → `/sp:dev-refine --all --feature <id> --auto --depth ready` only; T3 with invalid AC, T2, and
+   T4 stop with their reason. **This skill creates no
    tasks itself** — the dispatched commands own decomposition and its schema gate. Forward `--auto`
    into the dispatched children. Full contract:
    [references/handoff-routing.md](references/handoff-routing.md).

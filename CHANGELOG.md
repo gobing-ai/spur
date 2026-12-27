@@ -1371,7 +1371,7 @@
 - session timelines read antigravity transcripts (2414d26bf)
   <!-- src: packages/app/src/services/history-board-service.ts:138 · confidence: HIGH -->
 - `dev-find` selects its lens with `--lens`, defaulting to `next` (305b7b14f)
-  <!-- src: plugins/sp/commands/dev-find.md:5 · confidence: HIGH -->
+  <!-- src: docs/tasks5/1391_merge-the-dev-find-commands-into-dev-find-lens.md:32 · confidence: HIGH -->
 
 ### Fixed
 - canary settlement reconstructs a missing baseline from the equal-duration pre-promotion window, a Tier-1 promotion keeps its proposal `evaluating` until settlement, and the aggregator hashes a redacted signature key (d250b6873, 8d2a0e9eb, 5db1cdbdc)

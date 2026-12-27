@@ -39,7 +39,7 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
 
 **`--task` — confirm, then dispatch.** The command offers the rank-1 candidate (or the id you pass),
 then routes on the tier the ranking already assigned: a **T3** feature with valid AC and no tasks
-goes to `/sp:dev-plan --feature <id>` and then `/sp:dev-refine --feature <id> --auto --depth ready`;
+goes to `/sp:dev-plan --feature <id>` and then `/sp:dev-refine --all --feature <id> --auto --depth ready`;
 a **T1** feature (open tasks already exist) goes to that refine only, never a second decomposition;
 **T2** (blocked), **T4** (stale-done), and T3 with invalid AC stop with their reason. The command
 creates no tasks itself — decomposition and its schema gate belong to `/sp:dev-plan`.

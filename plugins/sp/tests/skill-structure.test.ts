@@ -1022,7 +1022,7 @@ describe('sp plugin structure — functional split invariants (task 0161 / ADR-0
             // evidence-anchor rules moved into the body (condensed) and the references/ dir is gone.
             // 1288 R10: +394 B identical ADR-147 Search-routing block (task AC: body placement,
             // same wording in all four locating skills; hybrid-search design §4 Skills).
-            wayfinder: 27_139,
+            // 1733: wayfinder graduated — body split into references/ and now under BODY_BUDGET.
             // 0622 R9: +921B of live-matrix reconciliation (section table, SPUR_BIN
             // refusal, artifact-size discipline). Not permanent — split into references.
             // 1288 R10: +388 B identical ADR-147 Search-routing block (task AC: body placement,

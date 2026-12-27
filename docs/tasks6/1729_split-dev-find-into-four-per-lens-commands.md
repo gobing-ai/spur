@@ -1,14 +1,16 @@
 ---
 schema_version: 1
 name: Split dev-find into four per-lens commands
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-27T05:31:28.205Z
-updated_at: "2026-12-27T05:46:46.747Z"
+updated_at: "2026-12-27T06:05:36.655Z"
 feature_id: H86
 
 priority: P2
 estimate_hours: 3
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1729. Split dev-find into four per-lens commands
@@ -24,14 +26,14 @@ Task 1391 (feature H84) merged `/sp:dev-find-conflict`, `-issue`, `-next` and `-
 
 ### Requirements
 
-- [ ] R1. Add plugins/sp/commands/dev-find-conflict.md, dev-find-issue.md, dev-find-feature.md and dev-find-way.md, each dispatching its one skill (sp:conflict-finding, sp:history-anatomy, sp:next-feature, sp:wayfinder) with only that lens's argument-hint, flag table, usage and trigger phrases; dev-find-way keeps the worktree preamble and --wrap. Covers AC1 — Each lens has its own focused command.
-- [ ] R2. Delete plugins/sp/commands/dev-find.md with no redirect. Covers AC1 — Each lens has its own focused command.
-- [ ] R3. Update every live reference (plugin README, roles.md, dev-operations.md, flag-glossary.md, skills, PRD and design docs, help docs, tests including the command count); historical tasks/features/ADR history/CHANGELOG stay. Parity suites and plugin-smoke pass. Covers AC1 — Each lens has its own focused command.
+- [x] R1. Add plugins/sp/commands/dev-find-conflict.md, dev-find-issue.md, dev-find-feature.md and dev-find-way.md, each dispatching its one skill (sp:conflict-finding, sp:history-anatomy, sp:next-feature, sp:wayfinder) with only that lens's argument-hint, flag table, usage and trigger phrases; dev-find-way keeps the worktree preamble and --wrap. Covers AC1 — Each lens has its own focused command.
+- [x] R2. Delete plugins/sp/commands/dev-find.md with no redirect. Covers AC1 — Each lens has its own focused command.
+- [x] R3. Update every live reference (plugin README, roles.md, dev-operations.md, flag-glossary.md, skills, PRD and design docs, help docs, tests including the command count); historical tasks/features/ADR history/CHANGELOG stay. Parity suites and plugin-smoke pass. Covers AC1 — Each lens has its own focused command.
 - Out of scope: refining lens behaviour (1730–1733), redirects, new `spur` verbs.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Each lens has its own focused command (req: R1, R2, R3)
+- [x] AC1 — Each lens has its own focused command (req: R1, R2, R3)
 
 ```gherkin
 Scenario: AC1 — Each lens has its own focused command
@@ -64,33 +66,48 @@ Test layer: `plugins/sp/tests/command-flag-parity.test.ts` describe "task 1729 �
 
 ### Plan
 
-1. Write the failing parity block "task 1729" in `plugins/sp/tests/command-flag-parity.test.ts` and update count/agent-advertising tests (R1–R3).
-2. Restore and adapt the four command files; `git rm plugins/sp/commands/dev-find.md` (R1, R2).
-3. Update live references: README, roles.md, dev-operations.md, flag-glossary.md, skills, PRD/04/design satellites (anchors), help docs (R3).
-4. Verify: `(cd plugins/sp && bun test)`, `bun test scripts/commands`, Biome, `bun run plugin-smoke` (R3).
-5. Follow-up outside this task: `superskill install sp` so other agents receive the new commands.
+- [x] Write the failing parity block "task 1729" in `plugins/sp/tests/command-flag-parity.test.ts` and update count/agent-advertising tests (R1–R3).
+- [x] Restore and adapt the four command files; `git rm plugins/sp/commands/dev-find.md` (R1, R2).
+- [x] Update live references: README, roles.md, dev-operations.md, flag-glossary.md, skills, PRD/04/design satellites (anchors), help docs (R3).
+- [x] Verify: `(cd plugins/sp && bun test)`, `bun test scripts/commands`, Biome, `bun run plugin-smoke` (R3).
+- [ ] Follow-up outside this task: `superskill install sp` so other agents receive the new commands.
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+Goal: restore one focused `/sp:dev-find-*` command per lens and delete the merged `/sp:dev-find` router (AC1). Non-goals: lens-behaviour refinement (1730–1733), redirects, new `spur` verbs.
+
+- `plugins/sp/commands/dev-find-conflict.md:62` dispatches `sp:conflict-finding` with `args="$ARGUMENTS"`; `plugins/sp/commands/dev-find-issue.md:51` dispatches `sp:history-anatomy`; `plugins/sp/commands/dev-find-feature.md:69` dispatches `sp:next-feature`; `plugins/sp/commands/dev-find-way.md:80` dispatches `sp:wayfinder` inside its worktree preamble. `plugins/sp/commands/dev-find.md` is deleted with no redirect.
+- `plugins/sp/tests/command-flag-parity.test.ts:516` is the task 1729 parity block (one skill per command, no foreign flags, worktree preamble kept, stale-reference scan); `scripts/commands/command-contract.test.ts:348` pins the 43-command inventory.
+- Live references updated in `plugins/sp/README.md:109`, `plugins/sp/references/roles.md:61`, `plugins/sp/skills/spur-dev/references/dev-operations.md:38`, `plugins/sp/skills/spur-dev/references/flag-glossary.md:1`, the PRD/design/help docs, and the affected skill docs; generated `apps/cli/plugins/` is left to `build:bundle`.
+- The implementation already landed on the base ref in commit `8778427d0`; this pass certifies it. Verification: `(cd plugins/sp && bun test)` — 1404 pass, 0 fail; `bun test scripts/commands` — 292 pass, 0 fail; `bunx biome check` on the touched plugin/docs/scripts paths — 113 files clean; `bun run plugin-smoke` — PASS.
+- Plan step 5 (`superskill install sp`) is an operator follow-up outside this task and stays unticked.
 
 ### Testing
 
-Implemented inline on 2026-12-26 (uncommitted).
+**Pipeline verify results**
 
-- `plugins/sp/commands/dev-find.md` deleted (no redirect). Restored from `c97616bef^` and adapted: `dev-find-conflict.md`, `dev-find-issue.md`, `dev-find-feature.md` (was `dev-find-next`), `dev-find-way.md`. Each dispatches only its own skill with `args="$ARGUMENTS"`. Dropped the expired positional alias on conflict; `refineall` handoff is now `/sp:dev-refine --feature <id> --auto --depth ready`.
-- Descriptions shortened to fit the R42b always-on budget (20500); triggers kept.
-- All live references updated: plugin README, roles.md (conflict/issue → reviewer, feature/way → planner), dev-operations.md (row 12b removed, notes repointed), flag-glossary.md (`--lens` entry removed), skills (brainstorm, wayfinder, conflict-finding, issue-finding, next-feature, investigation-continuation), docs/01_PRD, docs/04_DESIGN + design satellites (anchors renamed), docs/help, docs/help2. Historical corpus (tasks, features, CHANGELOG) left as is.
+- Verdict: PASS (from verdict artifact)
 
-Checks:
-- Wrote the new `task 1729` parity block first and saw 6 fail; now `plugins/sp` `bun test`: 1404 pass, 0 fail (includes R4 no-stale-reference scan over plugins/sp, docs/design, config/workflows, AGENTS.md, PRD/03/04).
-- `bun test scripts/commands`: 292 pass, 0 fail (count 43; dev-find-issue in HEADLESS_NO_INLINE_ADVERTISED).
-- Biome clean on changed tests; `bun run plugin-smoke` PASS.
-- Not run: full `spur-check`; `superskill install sp` (needed so other agents pick up the new commands).
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | plugins/sp/commands/dev-find-conflict.md:62, plugins/sp/commands/dev-find-issue.md:51, plugins/sp/commands/dev-find-feature.md:69, plugins/sp/commands/dev-find-way.md:80 |
+| R2 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/command-flag-parity.test.ts (PASS) |
+| R3 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/command-flag-parity.test.ts (PASS), env -u SPUR_MCP_AUTH_ENV -u SPUR_A2A_AUTH_ENV -u SPUR_MCP_ENABLED -u SPUR_A2A_ENABLED -u SPUR_AUTH_TOKEN_ENV -u SPUR_AUTH_LOCAL_API SPUR_SKIP_GLOBAL_CONFIG=true bun run test-pre-check (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/command-flag-parity.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -100,4 +117,7 @@ Checks:
 
 - 2026-12-27T05:42:35.794Z feature_id N → H86 (system)
 - 2026-12-27T05:46:46.747Z backlog → todo (system)
+- 2026-12-27T06:02:03.348Z todo → wip (system)
+- 2026-12-27T06:05:34.770Z wip → testing (system)
+- 2026-12-27T06:05:36.648Z testing → done (system)
 

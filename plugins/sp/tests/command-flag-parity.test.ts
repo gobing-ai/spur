@@ -567,7 +567,7 @@ describe('task 1729 — each find lens is its own command', () => {
 
     test('R4 — no live surface still names the router or the old next command', () => {
         const STALE = /dev-find --lens|dev-find-next|commands\/dev-find\.md|`dev-find`/;
-        const roots = ['plugins/sp', 'docs/design', 'config/workflows'];
+        const roots = ['plugins/sp', 'docs/design', join('config', 'workflows')];
         const files = [
             'AGENTS.md',
             join('config', 'templates', 'AGENTS.md'),

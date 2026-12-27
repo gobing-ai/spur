@@ -347,9 +347,9 @@ Two senses, one rule: drop the default narrowing and operate on the full set. De
 
 **Anchor:** `#flag-pillar`.
 
-On the conflict lens (`dev-find-conflict`, formerly `dev-find-conflict`): which pillar pair the
-authority-aware audit compares. `all` (the default) walks every pair; naming one pillar bounds the
-audit to conflicts that touch it, which is how a focused re-audit stays cheap after a scoped fix.
+On `dev-find-conflict`: which pillar the authority-aware audit scans. `all` (the default) walks
+every pillar; naming one pillar bounds the audit to conflicts that touch it, which is how a
+focused re-audit stays cheap after a scoped fix.
 
 ### `--recompute` — ignore the cache branch and recompute
 
@@ -357,7 +357,7 @@ audit to conflicts that touch it, which is how a focused re-audit stays cheap af
 
 **Anchor:** `#flag-recompute`.
 
-On the issue lens (`dev-find-issue`, formerly `dev-find-issue`): bypass the history-anatomy cache
+On `dev-find-issue`: bypass the history-anatomy cache
 branch and recompute the report from the imported history. Use it after a re-import or when the
 cached branch no longer matches the data; the default reuses the cache.
 
@@ -367,7 +367,7 @@ cached branch no longer matches the data; the default reuses the cache.
 
 **Anchor:** `#flag-resolve`.
 
-On the conflict lens (`dev-find-conflict`, formerly `dev-find-conflict`): a confirmed finding may be
+On `dev-find-conflict`: a confirmed finding may be
 routed to its owner surface through the confirmation workflow. Without the flag the lens is
 read-only — it reports and never mutates.
 
@@ -402,7 +402,8 @@ Select an execution mode: `full|implement` on `dev-run` (full pipeline vs implem
 `sequential|parallel|auto` on `dev-run --all` (serial, fanned-out independent subset, or chosen from the
 frozen batch's dependency waves — see [execution-batch.md § 2.4](execution-batch.md#24-topological-sort)),
 the reconstruction depth
-`briefing|structure|architecture|design|full` on `dev-reverse`, and `daily|ad-hoc` on
+`briefing|structure|architecture|design|full` on `dev-reverse`,
+`adaptive|full` on `dev-find-conflict` (audit scan protocol), and `daily|ad-hoc` on
 `dev-find-issue` (the history-anatomy report mode). Mode selection is explicit and orthogonal
 to `--next`.
 
@@ -429,10 +430,11 @@ the effect are per-command — this flag is a family, not one behavior:
 - `dev-brainstorm` `[<feature-id>]` — **creates** one task from the chosen approach, landing at
   `todo` ready for refine. Optional feature id scopes it.
 - `dev-find-feature` `[<feature-id>]` — after confirm, dispatches the planning half on the ranked
-  winner (`/sp:dev-plan` to decompose, then `/sp:dev-refine --all --depth ready` to freeze
-  implement-ready). Creates no task itself. Interactive by default; with `--auto`, auto-accepts the
+  winner (`/sp:dev-plan` to decompose, then `/sp:dev-refine --all --feature <id> --auto --depth ready`
+  to freeze implement-ready). Creates no task itself. Interactive by default; with `--auto`, auto-accepts the
   offered target (rank-1 or the explicit id) and forwards `--auto` to the children. Optional feature
-  id names the target instead of offering rank 1.
+  id names the target instead of offering rank 1. T3 dispatches `/sp:dev-plan --feature <id>` then
+  `/sp:dev-refine --all --feature <id> --auto --depth ready`; T1 dispatches the refine only.
 - `dev-debug` `[<wbs>]` — **attaches** findings to an existing task. Optional WBS names it.
 - `dev-dogfood` (no value) — **creates** a new review-template task for the run's findings
   (`spur task create --template review`); it does not attach to or update the task under test.

@@ -35,7 +35,7 @@ entries is never silently dropped.
 | Pillar      | Identity                                                     | Path                          | Anchor                               | Provenance / freshness                  | Scan status                       |
 | ----------- | ------------------------------------------------------------ | ----------------------------- | ------------------------------------ | --------------------------------------- | --------------------------------- |
 | `source`    | module / symbol / command / flag / DTO / schema / config key | repo-relative file            | symbol, heading, line, command name  | git commit/date, blame, change cone     | `scanned` / `sampled` / `skipped` |
-| `tasks`     | WBS id, task file id                                         | `docs/tasks3/<wbs>_<slug>.md` | WBS number, Requirement/AC heading   | `git log` mtime, spur lifecycle verdict | `scanned` / `sampled` / `skipped` |
+| `tasks`     | WBS id, task file id                                         | `docs/tasks*/<wbs>_<slug>.md` | WBS number, Requirement/AC heading   | `git log` mtime, spur lifecycle verdict | `scanned` / `sampled` / `skipped` |
 | `features`  | feature id (e.g. `H11`)                                      | feature file path             | feature id, AC title, status section | git mtime, feature-tree status          | `scanned` / `sampled` / `skipped` |
 | `authority` | document id (e.g. `00_ADR`, `99_CONSTITUTION`)               | `AGENTS.md`, `docs/0*.md`     | heading, ADR entry, decision id      | git mtime, last-touched commit          | `scanned` / `sampled` / `skipped` |
 

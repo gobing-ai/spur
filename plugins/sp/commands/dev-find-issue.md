@@ -30,7 +30,7 @@ owns imported-history windows, recurrence, trends, and quantitative forensics on
 | `--until` `<RFC3339>`                  | Inclusive upper bound (ad-hoc; required).                                                          | omitted  |
 | `--recompute`                          | Force the full analyze/render/enrich/validate path; records disposition forced-recompute.          | off      |
 | `--agent` `<auto\|name>`               | Execution surface selector. This target is engine-driven (headless). Per task 0687, omit and explicit `--agent inline` resolve identically — tier resolution with one warning naming the substituted executor; there is deliberately **no** host-session inline driver for `history-anatomy.yaml` (mechanism (b)). A name pins the executor. | omitted  |
-| `--output` `<path>`                    | Explicit report output path (ad-hoc; default writes to the run directory).                         | run dir  |
+| `--output` `<path>`                    | Explicit report output path (ad-hoc; default is `docs/report/<date>-history-anatomy.md`).         | `docs/report` |
 
 For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag-glossary.md).
 
