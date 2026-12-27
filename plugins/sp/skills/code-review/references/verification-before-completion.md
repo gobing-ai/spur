@@ -43,7 +43,7 @@ Before reporting a task as complete, a test as passing, a bug as fixed, or a fea
 ## Under the pipeline
 
 `task-pipeline.yaml` enforces this gate deterministically. The `gate` state runs `spur task gate`
-and a red result goes through the `failure-class` decision to `remediate`; the `review` state
+and a red result goes through the `task-failure-class` decision to `remediate`; the `review` state
 certifies the review answer with `spur task verdict`, which writes the `VerifyVerdict` artifact.
 `review → done` requires that PASS plus the approval decision point, and `done`'s `spur task record`
 close transcribes the verdict to the task's `## Testing` section.

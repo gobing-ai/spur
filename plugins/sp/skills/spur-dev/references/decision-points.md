@@ -24,7 +24,7 @@ lifecycle's map of where each one sits.
 | Workflow · state | Decision id | Values (fallback) | Row | Consumer |
 | --- | --- | --- | --- | --- |
 | task-pipeline · `gate` | `task-triage` | low · standard · high (`standard`) | `.spur/run/<wbs>-triage.decision` | lane projection → `<wbs>-mode.txt` → review focus. Runs only after the deterministic floor (caller `mode`, sensitive path, > 400 lines) has not already pinned the lane |
-| task-pipeline · `gate` | `failure-class` | fix · stop (`fix`) | `.spur/run/<wbs>-failure-class.decision` | red gate, read from `<wbs>-test-gate.errors`: `stop` → `failed`, `fix` → `remediate` (under the attempt cap) |
+| task-pipeline · `gate` | `task-failure-class` | fix · stop (`fix`) | `.spur/run/<wbs>-task-failure-class.decision` | red gate, read from `<wbs>-test-gate.errors`: `stop` → `failed`, `fix` → `remediate` (under the attempt cap) |
 | task-pipeline · `review` | `review-failure-class` | fix · stop (`fix`) | `.spur/run/<wbs>-review-failure-class.decision` | non-PASS review: `stop` → `failed`, `fix` → `remediate` (same cap) |
 | task-pipeline · `review` | `gate-evidence` (approval `hitl.confirm`) | yes · no · defer (`defer`) | `.spur/run/<wbs>-approval.status` (APPROVED · DENIED) | `done` requires APPROVED; DENIED → `failed` (`cancelled`) |
 | idea-pipeline · discovery | `idea-recommendation` | proceed · reshape · drop · unknown (`unknown`) | `.spur/run/<runId>-idea-recommendation.decision` | rescue only: asked when the awk parse says `unknown`, on the end of the report; only a `source: model` answer is projected |

@@ -289,7 +289,7 @@ esac`,
             (t) => t.from === 'gate' && t.to === 'review' && t.guard?.options?.command?.includes('= PASS') === true,
         );
         expect(toReview).toBeDefined();
-        // The BLOCKED edge is declared BEFORE the failure-class/cap edges, so an undecidable
+        // The BLOCKED edge is declared BEFORE the task-failure-class/cap edges, so an undecidable
         // gate can never be mislabeled as a red gate and sent into remediation.
         const transitions = PIPELINE.transitions ?? [];
         const idx = (predicate: (t: PipelineTransition) => boolean): number => transitions.findIndex(predicate);
