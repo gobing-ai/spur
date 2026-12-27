@@ -48,7 +48,7 @@ An override is one executable path. Keep multi-argument workflow invocations in 
 
 ```bash
 if [[ -z ${SPUR_BIN:-} && -f apps/cli/src/index.ts && -f apps/cli/package.json ]] &&
-   grep -Eq '"name"[[:space:]]*:[[:space:]]*"@gobing-ai/spur"' apps/cli/package.json; then
+   bun -e 'process.exit((await Bun.file("apps/cli/package.json").json()).name === "@gobing-ai/spur" ? 0 : 1)'; then
     spur_source() { bun apps/cli/src/index.ts "$@"; }
     SPUR_BIN=spur_source
 fi

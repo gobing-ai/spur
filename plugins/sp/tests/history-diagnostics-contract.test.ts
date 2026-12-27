@@ -6,8 +6,9 @@
  * prose assertions cover the portable installed-binary recipes shipped to downstream projects.
  */
 import { describe, expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { captureCliSurface } from './helpers/cli-surface';
 
 const ROOT = join(import.meta.dir, '..', '..', '..');
@@ -51,10 +52,26 @@ describe('history diagnostics — live facade and provenance contract (1675)', (
         ] as const) {
             const result = Bun.spawnSync(['bash', '-c', `${resolver}\necho "$SPUR_BIN"`], {
                 cwd,
-                env: { SPUR_BIN: override },
+                env: { SPUR_BIN: override, PATH: `${dirname(process.execPath)}:/bin:/usr/bin` },
             });
             expect(result.exitCode).toBe(0);
             expect(result.stdout.toString().trim()).toBe(expected);
+        }
+        const downstream = mkdtempSync(join(tmpdir(), 'spur-cli-resolution-'));
+        try {
+            const cli = join(downstream, 'apps/cli');
+            mkdirSync(join(cli, 'src'), { recursive: true });
+            writeFileSync(join(cli, 'src/index.ts'), 'throw new Error("foreign CLI")');
+            const { name } = JSON.parse(read('apps/cli/package.json'));
+            writeFileSync(join(cli, 'package.json'), JSON.stringify({ name: 'other', metadata: { name } }));
+            const result = Bun.spawnSync(['bash', '-c', `${resolver}\necho "$SPUR_BIN"`], {
+                cwd: downstream,
+                env: { SPUR_BIN: '', PATH: `${dirname(process.execPath)}:/bin:/usr/bin` },
+            });
+            expect(result.exitCode).toBe(0);
+            expect(result.stdout.toString().trim()).toBe('spur');
+        } finally {
+            rmSync(downstream, { recursive: true, force: true });
         }
         expect(issueFinding).toContain('source provenance');
     });
