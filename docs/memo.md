@@ -9,9 +9,15 @@
 
 Anything remained in current task? if any, you should get all of them done and all PASS and shippable before we commit all the changes in next step
 
-Anything remained in these tasks for feature G85? if any, you should get all of them done and all PASS and shippable before we commit all the changes in next step
+Anything remained in these tasks for feature H86? if any, you should get all of them done and all PASS and shippable before we commit all the changes in next step
 
 ====================================
+You should figure out proper and safe ways to merge the following worktrees/branches back to the main branch if needed, then get rid of them if the mergings are done successfully or they are already landed on the main branch:
+
+```
+
+====================================
+
 
 For the remaining 3 tasks (1150,11), I need your help to:
 
@@ -173,11 +179,13 @@ You improved some cases as you just mention. For deleting half the codebase with
 I need your more focus on the architecture, system design and system implementation and conduct the sam simplication again. By the end of this job, you should also list all these major changes with proper reasons and impacts. Here comes my original requirement, and can enhance it based on what you've learned from previous round:
 
 ```
+
 - make this 100x faster;
 - delete half the codebase without breaking anything or lost any feature excluding these legacy stales;
 - turn every bug we've ever fixed into a property test;
 - find all implicit invariants, formally prove them or find counterexamples;
 - Based on the principle of "high cohesion, low coupling", strive to reuse Spur’s own capabilities as much as possible internally.
+
 ```
 
 ==========================================
@@ -200,27 +208,29 @@ Here comes my first round feedback for the refactoring on module `Settings` by t
 - As we mentioned before, we no longer need to show installation, configuration, Corpus, Schema, Dependencies and Gateway. You can find out the result of `spur <noun>` from command `spur --help`. Here comes the result:
 
 ```
+
 spur --help --no-logo
 Usage: spur [options] [command]
 
 Options:
- -V, --version      output the version number
- -v, --cli-verbose  Show internal diagnostics
- --no-logo          Suppress the startup ASCII banner
- -h, --help         display help for command
+-V, --version output the version number
+-v, --cli-verbose Show internal diagnostics
+--no-logo Suppress the startup ASCII banner
+-h, --help display help for command
 
 Commands:
- agent              run and inspect supported coding agents
- builder            release plumbing: version bumps, tags, branch topology, and PR-review ops
- decision           decision catalog and maker surface (list, show, run, status)
- feature            manage features (hierarchical IDs)
- history            import and analyze coding-agent history
- projects           manage the Spur multi-project registry
- rule               manage constraint rules and presets
- self               inspect and manage the Spur installation itself
- task               manage tasks
- workflow           validate and execute workflow YAML files
- help [command]     display help for command
+agent run and inspect supported coding agents
+builder release plumbing: version bumps, tags, branch topology, and PR-review ops
+decision decision catalog and maker surface (list, show, run, status)
+feature manage features (hierarchical IDs)
+history import and analyze coding-agent history
+projects manage the Spur multi-project registry
+rule manage constraint rules and presets
+self inspect and manage the Spur installation itself
+task manage tasks
+workflow validate and execute workflow YAML files
+help [command] display help for command
+
 ```
 
 - We should build one dedicated blockor card for each `spur <nout>` based on its current result of command `spur <nout> status` instead of a uniformal card as now.
@@ -249,3 +259,4 @@ What we need is to show thesyntax highlighted contents. This is the easiest way 
 Help to refine my feedback first, then kick off the enhancement directly,
 
 if you also find anything should be fixed or improved, you can add them.
+```
