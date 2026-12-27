@@ -3,7 +3,7 @@ kind: design
 title: "History anatomy: daily cache, ad-hoc diagnosis, and bounded migration"
 status: implemented
 created_at: 2026-08-24
-updated_at: 2026-12-14
+updated_at: 2026-12-26
 related: [I8, "0657", "0658", "0659", "0660", "0661", "0669", "1326"]
 tags: [system, I8, history]
 ---
@@ -48,9 +48,9 @@ Baseline artifacts: `.spur/run/7fa52fa5-…-idea-eval-report.md` (idea evaluatio
 ## Operator surface
 
 ```text
-/sp:dev-find-issue [--mode daily] [--date YYYY-MM-DD] [--recompute] [--agent <inline|auto|name>]
+/sp:dev-find-issue [--mode daily] [--date YYYY-MM-DD] [--recompute] [--agent <auto|name>]
 /sp:dev-find-issue "<focus>" --mode ad-hoc --since <RFC3339> --until <RFC3339>
-                   [--agent <inline|auto|name>] [--output <path>]
+                   [--agent <auto|name>] [--output <path>]
 ```
 
 `--mode <daily|ad-hoc>` replaces `--full`. The replaced flag conflated *report intent* with
@@ -63,7 +63,7 @@ could not have keyed the cache at all.
 | `--date <YYYY-MM-DD>` | optional; defaults to today | rejected |
 | `--since` / `--until` | rejected | **both required**, ordered, inclusive |
 | `--recompute` | optional | rejected (ad-hoc is never cached) |
-| `--output <path>` | rejected (path is the cache path) | optional; defaults to the run directory |
+| `--output <path>` | rejected (path is the cache path) | optional; defaults to `docs/report/<date>-history-anatomy.md` |
 | `--agent` | optional | optional |
 
 Every conflict fails loud, naming the offending argument. Dropped from the previous 17-option

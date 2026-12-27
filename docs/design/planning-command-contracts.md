@@ -3,7 +3,7 @@ kind: design
 title: "Feature sync and agent command contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-12-23
+updated_at: 2026-12-26
 related: []
 tags: [contract, planning, cli]
 ---
@@ -129,8 +129,8 @@ Enum flags are validated at Step 1 (`--pillar` ∈ `source|tasks|features|author
 the valid set — no silent coercion. At most one target selector; more than one exits 2. `--tasks`
 /`--feature` resolve once through the shared batch resolver (status pseudo-lists and `ready`
 refused); `--scope` paths must exist and are normalized/collapsed as in `dev-review`. The frozen
-objects seed **one** audit so cross-object conflicts stay visible. The positional `<wbs|path>` is a
-deprecated one-release alias; free-form subjects are no longer accepted.
+objects seed **one** audit so cross-object conflicts stay visible. A bare positional argument is
+refused — name `--tasks <wbs>` or `--scope <path>` explicitly.
 
 Behavior: audits the four pillars (source code, task files, feature files, project authority files)
 for within-pillar and cross-pillar semantic conflicts. Authority is resolved per **subject + claim
@@ -193,8 +193,8 @@ valid outcome. (6) Report — the command performs no `spur feature move` and wr
 structure proposal to a changed tree. (7) **`--task` only (task 0498, resolving OQ1 toward the
 planning half):** offer the rank-1 candidate (or the id passed to `--task`), then route on the tier
 step 4 assigned — T3 with valid AC and zero tasks → `/sp:dev-plan --feature <id>` then
-`/sp:dev-refine --feature <id> --auto --depth ready`; T1 → feature refinement only (a live frontier already
-exists; a second decomposition duplicates it); T3 with invalid AC → stop with next-router's B4 hop,
+`/sp:dev-refine --all --feature <id> --auto --depth ready`; T1 → `/sp:dev-refine --all --feature <id>
+--auto --depth ready` only (a live frontier already exists; a second decomposition duplicates it); T3 with invalid AC → stop with next-router's B4 hop,
 never inventing idea text; T2 (blocked) and T4 (stale-done) → refuse with the reason. The skill
 **creates no tasks itself** — decomposition and the `spur task batch-create` schema gate belong to
 `/sp:dev-plan`. Confirm is interactive by default; **`--auto` auto-accepts the offered target**

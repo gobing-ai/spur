@@ -3,7 +3,7 @@ kind: design
 title: "History CLI and refresh contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-12-14
+updated_at: 2026-12-26
 related: ["1326"]
 tags: [contract, history, cli]
 ---
@@ -544,7 +544,7 @@ names keep failing with `UnknownReportModeError` naming the registered set.
 **Report-first surface (task 0556, superseded 0661):** `/sp:dev-find-issue` was the report-first
 entry over the forensics renderer + `sp:issue-finding`. **As of HA-S1 (0661) it is a thin forwarder
 to `sp:history-anatomy`** with the reduced surface `[<focus>] [--mode <daily|ad-hoc>] [--date
-<YYYY-MM-DD>] [--since <RFC3339>] [--until <RFC3339>] [--recompute] [--agent <inline|auto|name>]
+<YYYY-MM-DD>] [--since <RFC3339>] [--until <RFC3339>] [--recompute] [--agent <auto|name>]
 [--output <path>]`; the fourteen legacy flags (`--full`, `--save`, `--source`, `--sessions`,
 `--feature`, `--template`, `--priority`, `--severity`, `--category`, `--top`, `--min-cost`,
 `--strict-topic`, `--create-task`, `--json`) are dropped, `/sp:dev-history-load` is deleted (its
