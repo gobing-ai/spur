@@ -35,10 +35,10 @@ each would be scope creep for one-liner procedures.
 > backbone skill (which owns the 4-phase dogfood protocol, the live ledger, and the report template);
 > it does not map to a numbered dev-\* operation. See its command file and the backing skill for details.
 
-> **`dev-find --lens issue`** (row 12b above) is a lens, not a separate operation: it is a thin `Skill()`
+> **`dev-find-issue`** is not in this table. It is a thin `Skill()`
 > wrapper over **`sp:history-anatomy`** for daily/ad-hoc imported-history forensics: fixed twelve-section report,
 > baseline comparison, cache branch, independent validation, and atomic publication. It never
-> imports history or creates a task. See `plugins/sp/commands/dev-find.md` and
+> imports history or creates a task. See `plugins/sp/commands/dev-find-issue.md` and
 > `plugins/sp/skills/history-anatomy/SKILL.md`.
 
 > **`dev-review-session`** is not in this table. It is a thin `Skill()` wrapper over
@@ -49,12 +49,12 @@ each would be scope creep for one-liner procedures.
 > imports no history. Use it before the active session ends; use history-anatomy for ended sessions,
 > cross-agent windows, trends, or quantitative forensics.
 
-> **`dev-find --lens conflict`** (row 12b above) is a lens, not a separate operation: a thin `Skill()`
+> **`dev-find-conflict`** is not in this table. It is a thin `Skill()`
 > wrapper over **`sp:conflict-finding`** (authority-aware four-pillar semantic audit → optional
 > confirmed, owner-routed remediation). Standalone audit — not a spine pipeline stage. Audit mode is read-only;
 > `--resolve` opens a proposal/confirmation workflow that routes each approved repair through its
 > owner surface (`spur task`/`spur feature`, `sp:doc-evolve`, the Spur dev lifecycle, or the
-> Superskill capability lifecycle). See `plugins/sp/commands/dev-find.md` and
+> Superskill capability lifecycle). See `plugins/sp/commands/dev-find-conflict.md` and
 > `plugins/sp/skills/conflict-finding/SKILL.md`.
 
 > **`dev-next`** is likewise not a numbered spine operation. It is a thin `Skill()` wrapper over the
@@ -87,8 +87,7 @@ each would be scope creep for one-liner procedures.
 | 11b | job-resume | `dev-job-resume` (deprecated) | `Skill()`         | `sp:spur-dev` (`job-resume`) | `--file <path>` |
 | 11c | job-continue | `dev-job-continue`      | `Skill()`         | `sp:spur-dev` (`job-continue`) | `[--file <path>] [--handoff <path>] [--session <path>] [--agent <inline\|auto\|name>] [--auto]` |
 | 12  | brainstorm | `dev-brainstorm`    | `Skill()`         | `sp:brainstorm` (`dev-brainstorm`)                                                 | `<topic> [--depth <basic\|detailed\|comprehensive>] [--options <n>] [--agent <inline\|auto\|name>] [--skip-discovery] [--task [<feature-id>]] [--feature [<parent-id>]] [--next]`          |
-| 12a | find-way   | `dev-find --lens way`      | `Skill()`         | `sp:wayfinder` (worktree-isolated)           | `<idea> \| <feature-id> [<wbs>] [--agent <inline\|auto\|name>] [--auto] [--worktree [<name>]] [--wrap]` |
-| 12b | find       | `dev-find`          | `Skill()`         | `sp:conflict-finding` / `sp:history-anatomy` / `sp:next-feature` / `sp:wayfinder` by lens | `[--lens <conflict\|issue\|next\|way>] [--tasks <selector>] [--feature <id>] [--scope <path>] [--pillar <source\|tasks\|features\|authority\|all>] [--mode <adaptive\|full>] [--resolve] [--date <YYYY-MM-DD>] [--since <RFC3339>] [--until <RFC3339>] [--recompute] [--output <path>] [--task [<feature-id>]] [--agent <inline\|auto\|name>] [--auto] [--json] [--worktree [<name>]] [--wrap]` |
+| 12a | find-way   | `dev-find-way`      | `Skill()`         | `sp:wayfinder` (worktree-isolated)           | `<idea> \| <feature-id> [<wbs>] [--agent <inline\|auto\|name>] [--auto] [--worktree [<name>]] [--wrap]` |
 | 14  | wrap       | `dev-wrap`          | `Skill()`         | `spur workflow run` (wrapup-pipeline; one task, or the `--all` batch set)                          | `[<wbs>] [--all] [--tasks <selector>] [--since <iso>] [--feature <id>[,<id>]] [--status <s>] [--agent <inline\|auto\|name>] [--auto] [--merge] [--dry-run] or --worktree <path> [--dry-run]` |
 | 16  | idea       | `dev-idea`          | `Skill()`         | host executor (`idea-pipeline`) or async workflow                                  | `"<idea>" \| --from-file <path> [--skip-design] [--agent <inline\|auto\|name>] [--auto] [--skip-plan] [--skip-run]`                                                                                                                              |
 | 17  | refactor   | `dev-refactor`      | `Skill()`         | `refactor-pipeline` (host executor) + `sp:code-refactoring` work items | `[<description>] [--scope <path>] [--focus <api\|architect\|tests\|ui\|auto>] [--fix <none\|blockers-first\|all>] [--check <cmd>] [--agent <inline\|auto\|name>] [--auto]`                                                                                          |
@@ -555,13 +554,13 @@ gate commands, pending questions and approval requirements.>
   Report the new task WBS and file path; the task lands at `todo`, ready for `/sp:dev-refine`.
 
 - **Delegation:** `Skill(skill="sp:brainstorm", args="dev-brainstorm --context <decision-tree> --options <n>")`
-- **Scope boundary:** brainstorm never charts a multi-session map. A foggy destination stops the run with a recommendation to use `/sp:dev-find --lens way` (§ 12a).
+- **Scope boundary:** brainstorm never charts a multi-session map. A foggy destination stops the run with a recommendation to use `/sp:dev-find-way` (§ 12a).
 
 ### 12a. find-way
 
 - **Purpose:** Wayfinding — chart a multi-session investigation map for a foggy destination (`<idea>`), or resolve exactly one ticket of an existing map (`<feature-id> [<wbs>]`).
 - **Isolation (mandatory):** every invocation runs in an isolated worktree + branch per [execution-batch.md § Worktree isolation](execution-batch.md#worktree-isolation---worktree-name) as a run of one — marker `command: dev-find-way`, `selector` `chart:<slug>` or `<feature-id>:<wbs>`, branch `sp/wayfind-<slug|wbs>-<short-id>`. Omitted `--worktree` equals bare `--worktree` (create); `--worktree <name>` adopts. No in-place or branch-switch mode.
-- **Parallel sessions:** frontier selection excludes tickets held by other `dev-find --lens way` markers (`active`/`retained`) in the invoking tree's `.spur/run/`, because a `wip` claim is invisible outside its worktree until the merge.
+- **Parallel sessions:** frontier selection excludes tickets held by other `dev-find-way` markers (`active`/`retained`) in the invoking tree's `.spur/run/`, because a `wip` claim is invisible outside its worktree until the merge.
 - **`--wrap`:** work mode only — `/sp:dev-wrap <wbs>` inside the worktree after the ticket reaches `done`, before the WT-3b commit; skipped with a reason in chart mode.
 - **Delegation:** `Skill(skill="sp:wayfinder", args="$ARGUMENTS")` inside the worktree.
 

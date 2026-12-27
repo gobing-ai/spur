@@ -127,7 +127,7 @@ numbered-document mutation of any kind. With `--resolve`, no write happens until
 presented, explicitly confirmed, and freshness-revalidated.
 
 Validate every enum flag against the domain declared by the command surface
-(`plugins/sp/commands/dev-find.md`, conflict lens): `--pillar` ∈ `source|tasks|features|authority|all`,
+(`plugins/sp/commands/dev-find-conflict.md`): `--pillar` ∈ `source|tasks|features|authority|all`,
 `--mode` ∈ `adaptive|full`, `--agent` ∈ `inline|auto|name`. An out-of-domain value **refuses** the
 audit before any discovery work — report the received value, the flag's valid domain, and stop;
 never silently coerce or ignore it.
@@ -251,7 +251,7 @@ unverified; it is never replaced by a broader rediscovery pass.
 
 ### Claude Code
 
-- Invoke via `/sp:dev-find --lens conflict …` or `Skill(skill="sp:conflict-finding", args="…")`.
+- Invoke via `/sp:dev-find-conflict …` or `Skill(skill="sp:conflict-finding", args="…")`.
 - Prefer structured tools for discovery; read full artifacts only for candidate subjects.
 
 ### Codex / OpenClaw / OpenCode / Antigravity / Pi
@@ -261,16 +261,16 @@ unverified; it is never replaced by a broader rediscovery pass.
 
 ## Shipped command
 
-### `/sp:dev-find --lens conflict`
+### `/sp:dev-find-conflict`
 
 Thin wrapper: `Skill(skill="sp:conflict-finding", args="$ARGUMENTS")`.
 
 ```
-/sp:dev-find --lens conflict
-/sp:dev-find --lens conflict --scope docs/00_ADR.md
-/sp:dev-find --lens conflict --tasks 0486,0487 --pillar tasks --mode full
-/sp:dev-find --lens conflict --feature H11 --resolve
-/sp:dev-find --lens conflict --scope apps/cli --resolve --auto --json
+/sp:dev-find-conflict
+/sp:dev-find-conflict --scope docs/00_ADR.md
+/sp:dev-find-conflict --tasks 0486,0487 --pillar tasks --mode full
+/sp:dev-find-conflict --feature H11 --resolve
+/sp:dev-find-conflict --scope apps/cli --resolve --auto --json
 ```
 
 ## Common rationalizations

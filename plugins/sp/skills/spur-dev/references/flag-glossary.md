@@ -241,7 +241,7 @@ offers `--continue` and `--next` as competing options only when the batch was in
 After the main step completes, run the wrap hop (learnings, metrics, doc-sync). On `dev-run --all`
 with `--next`, wrap runs **once for the batch** after every task reaches terminal status, mirroring
 the batch-once shippable gate `dev-verify --all` uses. Without `--next`, `--wrap` is wrap-without-
-chaining — the single task or batch wraps without advancing the lifecycle. On `dev-find --lens way` it
+chaining — the single task or batch wraps without advancing the lifecycle. On `dev-find-way` it
 wraps the one resolved ticket inside the worktree before the merge, and is skipped in chart mode.
 Mutually exclusive with `--wrap-pr`.
 
@@ -275,7 +275,7 @@ or irreversible HITL gates.
 
 **Anchor:** `#flag-feature`.
 
-Scope the operation to tasks under a feature id (`^[A-Z][1-9]*$`). `dev-refine --feature <id>` implies batch mode. On `dev-run --all`, `dev-verify --all`, `dev-wrap --all`, `dev-review`, `dev-find --lens conflict`, and `dev-gtd` it takes a comma list (`--feature <id>[,<id>]`) — the union of the feature task sets, resolved once and frozen. Explicit multi-feature verification certifies each selected feature independently after all task legs. With `--next`, advance only after the batch and all selected strict checks PASS.
+Scope the operation to tasks under a feature id (`^[A-Z][1-9]*$`). `dev-refine --feature <id>` implies batch mode. On `dev-run --all`, `dev-verify --all`, `dev-wrap --all`, `dev-review`, `dev-find-conflict`, and `dev-gtd` it takes a comma list (`--feature <id>[,<id>]`) — the union of the feature task sets, resolved once and frozen. Explicit multi-feature verification certifies each selected feature independently after all task legs. With `--next`, advance only after the batch and all selected strict checks PASS.
 
 ### `--check <cmd>` — validation command for iterate-and-check loops
 
@@ -314,8 +314,8 @@ all dimensions.
 
 **Anchor:** `#flag-scope`.
 
-Limit the operation to a file or directory path (`dev-arch`, `dev-debug`, `dev-find`, `dev-fixall`, `dev-gitmsg`, `dev-refactor`, `dev-review`, `dev-simplify`) to
-bound the working set. On `dev-review` and `dev-find --lens conflict` it takes a comma list of paths —
+Limit the operation to a file or directory path (`dev-arch`, `dev-debug`, `dev-find-conflict`, `dev-fixall`, `dev-gitmsg`, `dev-refactor`, `dev-review`, `dev-simplify`) to
+bound the working set. On `dev-review` and `dev-find-conflict` it takes a comma list of paths —
 normalized, nested and duplicate paths merged; `dev-review` runs one advisory sub-review per
 surviving path seeds one audit with all of them.
 
@@ -341,24 +341,13 @@ Two senses, one rule: drop the default narrowing and operate on the full set. De
   every feature. An explicit `--scope <path>` (or `--feature`/`--tasks`/`--status` on `dev-gtd`)
   still bounds the result and always wins over auto-discovery.
 
-### `--lens <conflict|issue|next|way>` — select the dev-find lens
-
-<a id="flag-lens"></a>
-
-**Anchor:** `#flag-lens`.
-
-Pick which lens `dev-find` routes to: `conflict` (`sp:conflict-finding`), `issue`
-(`sp:history-anatomy`), `next` (`sp:next-feature`) or `way` (`sp:wayfinder`, worktree-isolated).
-Omitted → `next`. The command strips the flag and forwards every other argument verbatim to the lens
-skill; an unknown value prints the lens table and stops (task 1477).
-
 ### `--pillar <source|tasks|features|authority|all>` — audit pillar selection
 
 <a id="flag-pillar"></a>
 
 **Anchor:** `#flag-pillar`.
 
-On the conflict lens (`dev-find --lens conflict`, formerly `dev-find-conflict`): which pillar pair the
+On the conflict lens (`dev-find-conflict`, formerly `dev-find-conflict`): which pillar pair the
 authority-aware audit compares. `all` (the default) walks every pair; naming one pillar bounds the
 audit to conflicts that touch it, which is how a focused re-audit stays cheap after a scoped fix.
 
@@ -368,7 +357,7 @@ audit to conflicts that touch it, which is how a focused re-audit stays cheap af
 
 **Anchor:** `#flag-recompute`.
 
-On the issue lens (`dev-find --lens issue`, formerly `dev-find-issue`): bypass the history-anatomy cache
+On the issue lens (`dev-find-issue`, formerly `dev-find-issue`): bypass the history-anatomy cache
 branch and recompute the report from the imported history. Use it after a re-import or when the
 cached branch no longer matches the data; the default reuses the cache.
 
@@ -378,7 +367,7 @@ cached branch no longer matches the data; the default reuses the cache.
 
 **Anchor:** `#flag-resolve`.
 
-On the conflict lens (`dev-find --lens conflict`, formerly `dev-find-conflict`): a confirmed finding may be
+On the conflict lens (`dev-find-conflict`, formerly `dev-find-conflict`): a confirmed finding may be
 routed to its owner surface through the confirmation workflow. Without the flag the lens is
 read-only — it reports and never mutates.
 
@@ -397,9 +386,9 @@ is the contract; divergence between `--dry-run` and the real run is a bug.
 
 **Anchor:** `#flag-tasks`.
 
-Batch operation (`dev-find`, `dev-gtd`, `dev-refine`, `dev-review`, `dev-run`, `dev-verify`, `dev-wrap`). An
+Batch operation (`dev-find-conflict`, `dev-gtd`, `dev-refine`, `dev-review`, `dev-run`, `dev-verify`, `dev-wrap`). An
 explicit selector — WBS list, status pseudo-list (`todo`, `wip`), `feature:<id>[,<id>]`, or `ready` —
-resolving to the set the batch runs over. On `dev-review` and `dev-find --lens conflict` the selector is restricted to the
+resolving to the set the batch runs over. On `dev-review` and `dev-find-conflict` the selector is restricted to the
 review-safe forms: comma WBS list and `feature:<id>` — status pseudo-lists and `ready` are
 rejected (they select work to do, not work to review). Wrap accepts comma WBS and feature unions. On `dev-run --all` and `dev-verify --all` supply `--tasks` or `--feature`; `--tasks` takes precedence. On batch `dev-refine`, supply `--feature` or `--tasks`. `--tasks` takes precedence if both are supplied and requires `--all` when used without `--feature`.
 
@@ -414,7 +403,7 @@ Select an execution mode: `full|implement` on `dev-run` (full pipeline vs implem
 frozen batch's dependency waves — see [execution-batch.md § 2.4](execution-batch.md#24-topological-sort)),
 the reconstruction depth
 `briefing|structure|architecture|design|full` on `dev-reverse`, and `daily|ad-hoc` on
-`dev-find --lens issue` (the history-anatomy report mode). Mode selection is explicit and orthogonal
+`dev-find-issue` (the history-anatomy report mode). Mode selection is explicit and orthogonal
 to `--next`.
 
 ### `--date <YYYY-MM-DD>` — local calendar day selection
@@ -423,7 +412,7 @@ to `--next`.
 
 **Anchor:** `#flag-date`.
 
-Select a local calendar day on `dev-find --lens issue` (daily mode) and `dev-daily` (report date). DST-aware:
+Select a local calendar day on `dev-find-issue` (daily mode) and `dev-daily` (report date). DST-aware:
 `--date <that-date>` spans the full local calendar day including any daylight-saving shift, never a
 fixed 24-hour offset.
 
@@ -434,12 +423,12 @@ fixed 24-hour offset.
 **Anchor:** `#flag-task`.
 
 Connect the current command's result to task work, or narrow a history analysis to one task
-(`dev-brainstorm`, `dev-debug`, `dev-dogfood`, `dev-find`). The value and
+(`dev-brainstorm`, `dev-debug`, `dev-dogfood`, `dev-find-feature`). The value and
 the effect are per-command — this flag is a family, not one behavior:
 
 - `dev-brainstorm` `[<feature-id>]` — **creates** one task from the chosen approach, landing at
   `todo` ready for refine. Optional feature id scopes it.
-- `dev-find --lens next` `[<feature-id>]` — after confirm, dispatches the planning half on the ranked
+- `dev-find-feature` `[<feature-id>]` — after confirm, dispatches the planning half on the ranked
   winner (`/sp:dev-plan` to decompose, then `/sp:dev-refine --all --depth ready` to freeze
   implement-ready). Creates no task itself. Interactive by default; with `--auto`, auto-accepts the
   offered target (rank-1 or the explicit id) and forwards `--auto` to the children. Optional feature
@@ -456,7 +445,7 @@ the effect are per-command — this flag is a family, not one behavior:
 
 **Anchor:** `#flag-since`.
 
-Lower bound on a range: a git ref on `dev-changelog`, or an ISO date on `dev-find --lens issue` and
+Lower bound on a range: a git ref on `dev-changelog`, or an ISO date on `dev-find-issue` and
 `dev-wrap --all` (filters done
 tasks by `updated_at >= date`).
 
@@ -487,7 +476,7 @@ fixes every actionable finding inline and files no task. Deprecated on `dev-revi
 **Anchor:** `#flag-until`.
 
 Upper bound on a range: a git ref on `dev-changelog` (defaults to `HEAD`), or an ISO date on
-`dev-find --lens issue` (defaults to now).
+`dev-find-issue` (defaults to now).
 
 ### `--source <source>` — agent source to scope the operation
 
@@ -566,8 +555,8 @@ that are awkward to quote (0887 R7).
 
 **Anchor:** `#flag-output`.
 
-Write the command's result to a file path (`dev-daily`, `dev-find`, `dev-reverse`) instead of
-stdout. On `dev-find --lens issue` (ad-hoc mode) an explicit path replaces the default run-directory write.
+Write the command's result to a file path (`dev-daily`, `dev-find-issue`, `dev-reverse`) instead of
+stdout. On `dev-find-issue` (ad-hoc mode) an explicit path replaces the default run-directory write.
 
 ### `--merge` — trigger branch cleanup
 
@@ -701,10 +690,10 @@ of `--fix auto` ([`--fix`](#flag-fix)).
 On `dev-wrap`, supply the path of an existing retained worktree. This selects landing
 recovery. A bare flag is invalid because creating a new tree cannot recover a previous run.
 
-Batch commands plus single-task `dev-run`, review triage and wayfinding (`dev-find`, `dev-refine`, `dev-review`, `dev-run`, `dev-verify`): run the entire driver loop inside an isolated
+Batch commands plus single-task `dev-run`, review triage and wayfinding (`dev-find-way`, `dev-refine`, `dev-review`, `dev-run`, `dev-verify`): run the entire driver loop inside an isolated
 worktree instead of the operator's working directory. On `dev-review` the flag requires `--triage`
 and wraps the review-plus-triage pass
-([dev-operations.md § 2. review](dev-operations.md#2-review)). On `dev-find --lens way` isolation is
+([dev-operations.md § 2. review](dev-operations.md#2-review)). On `dev-find-way` isolation is
 mandatory: omitting the flag means create mode
 ([dev-operations.md § 12a. find-way](dev-operations.md#12a-find-way)). One flag, two modes:
 

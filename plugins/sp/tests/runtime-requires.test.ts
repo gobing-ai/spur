@@ -180,9 +180,10 @@ function checkRequires(list: Entity[]): string[] {
 }
 
 describe('runtime-requires (task 1291 / feature I14 R1, R2)', () => {
-    test('89 sp entities are collected (45 skills, 40 commands, 4 agents)', () => {
-        expect(entities.length).toBe(89);
-        expect(byPath.size).toBe(89);
+    test('92 sp entities are collected (45 skills, 43 commands, 4 agents)', () => {
+        // 1729: dev-find splits back into four per-lens commands (+3).
+        expect(entities.length).toBe(92);
+        expect(byPath.size).toBe(92);
     });
 
     test('R2a/AC1: every entity declares a valid, sorted, deduped requires list containing local-fs', () => {
@@ -224,11 +225,12 @@ describe('runtime-requires (task 1291 / feature I14 R1, R2)', () => {
         // D68 1644: dev-fixall now requires cli:spur,local-fs and quality-gate-remediation adds one.
         // 1671: code-testing and dev-unit use the project SDLC action bindings.
         // 1679: dev-simplify dispatches the workflow-backed code-refactoring skill.
+        // 1729: the dev-find split adds dev-find-conflict/-feature/-way (spur) and dev-find-issue (local-fs).
         expect(groups).toEqual({
-            'cli:spur,local-fs': 74,
+            'cli:spur,local-fs': 76,
             // D69 1648: fixgha also dispatches spur; ci-repair is scratch-only.
             'cli:gh,cli:spur,local-fs': 4,
-            'local-fs': 11,
+            'local-fs': 12,
         });
     });
 

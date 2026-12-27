@@ -345,16 +345,17 @@ describe('(b) frontmatter schema — description, argument-hint, allowed-tools',
         }
     });
 
-    test('40 command files exist with unique basenames', () => {
+    test('43 command files exist with unique basenames', () => {
         const files = listCommandFiles();
         // 1041: dev-job-dump and dev-job-resume added; dev-find-way split out of dev-brainstorm.
         // 1391: dev-find merges the four find lenses into one routing command.
         // 1476: the eight H84 one-release redirects (dev-find-*, dev-*all) are removed.
         // dev-job-continue: recover a job stranded by an agent usage limit.
         // 1557: dev-review-improvement (renamed from dev-improvement-review) adds the evidence/approval coordinator entry.
-        expect(files.length).toBe(40);
+        // 1729: dev-find splits back into dev-find-conflict/-issue/-feature/-way (+3).
+        expect(files.length).toBe(43);
         const names = new Set(files.map((f) => f.replace(/\.md$/, '')));
-        expect(names.size).toBe(40);
+        expect(names.size).toBe(43);
     });
 });
 
@@ -1132,13 +1133,13 @@ describe('(i) task 0316 — dev-debug and dev-daily entry points', () => {
         expect(raw).not.toContain('Skill(skill="sp:daily-summary"');
     });
 
-    test('dev-find --lens issue delegates to sp:history-anatomy (0661; redirect removed in 1476)', () => {
-        const raw = readFileSync(join(COMMANDS_DIR, 'dev-find.md'), 'utf8');
-        expect(raw).toMatch(/^argument-hint:.*issue: \[<focus>\]/m);
+    test('dev-find-issue delegates to sp:history-anatomy (0661; split back out of dev-find in 1729)', () => {
+        const raw = readFileSync(join(COMMANDS_DIR, 'dev-find-issue.md'), 'utf8');
+        expect(raw).toMatch(/^argument-hint:\s*"\[<focus>\]/m);
         expect(raw).toMatch(/^argument-hint:.*--date </m);
         expect(raw).toContain('--recompute');
-        expect(implSection(raw)).toContain('Skill(skill="sp:history-anatomy", args="$ARGS_WITHOUT_LENS")');
-        expect(existsSync(join(COMMANDS_DIR, 'dev-find-issue.md'))).toBe(false);
+        expect(implSection(raw)).toContain('Skill(skill="sp:history-anatomy", args="$ARGUMENTS")');
+        expect(existsSync(join(COMMANDS_DIR, 'dev-find.md'))).toBe(false);
         // Skill SSOT exists for target resolution.
         expect(existsSync(join(SKILLS_DIR, 'history-anatomy', 'SKILL.md'))).toBe(true);
         // Legacy skill remains packaged and directly invocable (coexistence, not removal).

@@ -110,12 +110,12 @@ dev commands. Full shapes:
 
 <a id="131-spdev-find-conflict--authority-aware-conflict-audit-feature-h11-task-0486"></a>
 
-#### 1.3.1 `/sp:dev-find --lens conflict` — authority-aware conflict audit (feature H11, task 0486)
+#### 1.3.1 `/sp:dev-find-conflict` — authority-aware conflict audit (feature H11, task 0486)
 
 Thin wrapper over the `sp:conflict-finding` skill. Standalone audit, not a spine pipeline stage.
 
 ```text
-/sp:dev-find --lens conflict [--tasks <selector> | --feature <id>[,<id>] | --scope <path>[,<path>]]  # default: whole project
+/sp:dev-find-conflict [--tasks <selector> | --feature <id>[,<id>] | --scope <path>[,<path>]]  # default: whole project
     [--pillar <source|tasks|features|authority|all>]   # default all
     [--mode <adaptive|full>]                            # default adaptive
     [--resolve]                                         # default off
@@ -160,16 +160,16 @@ not be claimed against a false value. v1 adds no production analyzer, index/cach
 dependency, CLI noun, workflow, or dedicated subagent. SSOT:
 `plugins/sp/skills/conflict-finding/SKILL.md` + its four references.
 
-<a id="132-spdev-find-next--feature-frontier-prioritizer-feature-h12-tasks-0497-0498"></a>
+<a id="132-spdev-find-feature--feature-frontier-prioritizer-feature-h12-tasks-0497-0498"></a>
 
-#### 1.3.2 `/sp:dev-find --lens next` — feature frontier prioritizer (feature H12, tasks 0497, 0498)
+#### 1.3.2 `/sp:dev-find-feature` — feature frontier prioritizer (feature H12, tasks 0497, 0498)
 
 Thin wrapper over the `sp:next-feature` skill. Standalone report, not a spine pipeline stage.
 Answers "which feature should we work on now?" — the target-omitted case `sp:next-router`
 declares out of v1 (routing-table §0 step 1c); within-target routing stays `/sp:dev-next`'s.
 
 ```text
-/sp:dev-find --lens next
+/sp:dev-find-feature
     [--task [<feature-id>]]                             # default omitted
     [--agent <inline|auto|name>]                        # default omitted
     [--auto]                                            # default off

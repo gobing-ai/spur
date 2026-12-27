@@ -209,7 +209,8 @@ describe('sp plugin — command flag parity with dev-operations.md (R8/R9, task 
         // that forwarded it are removed.
         // dev-job-continue joins it (dispatches the recovered handoff to the selected agent).
         // G68/1566: dev-gtd joins it (fleet-aware GTD sweep controller with --agent override).
-        expect(agentCommands.length).toBe(21);
+        // 1729: dev-find splits into four per-lens commands, each declaring --agent (+3).
+        expect(agentCommands.length).toBe(24);
     });
 
     // ---------- compatibility alias owning-contract assertions ----------
@@ -508,71 +509,85 @@ describe('task 1032 — dev-review P4 advisory sweep', () => {
     });
 });
 
-// ---------- task 1391 (feature H84): dev-find --lens <lens> routing shell ----------
+// ---------- task 1729 (feature H86): dev-find splits back into four per-lens commands ----------
+//
+// 1391 merged the four find commands behind `--lens`; their flag sets share nothing, so the merged
+// argument-hint became a union nobody could read. Each lens is its own command again.
+describe('task 1729 — each find lens is its own command', () => {
+    const LENSES = [
+        ['dev-find-conflict', 'sp:conflict-finding', ['find conflict', 'semantic conflict', 'stale projection']],
+        ['dev-find-issue', 'sp:history-anatomy', ['find historical issues', 'post-mortem', 'history-anatomy']],
+        ['dev-find-feature', 'sp:next-feature', ['which feature', 'feature ranking', 'what should I work on']],
+        ['dev-find-way', 'sp:wayfinder', ['wayfind', 'chart a course', 'multi-session investigation']],
+    ] as const;
+    const raw = (name: string) => readFileSync(join(COMMANDS_DIR, `${name}.md`), 'utf8');
 
-describe('task 1391 — dev-find routes four lenses', () => {
-    const findRaw = readFileSync(join(COMMANDS_DIR, 'dev-find.md'), 'utf8');
-
-    test('R1 — the lens table names all four lenses and their skills', () => {
-        for (const [lens, skill] of [
-            ['conflict', 'sp:conflict-finding'],
-            ['issue', 'sp:history-anatomy'],
-            ['next', 'sp:next-feature'],
-            ['way', 'sp:wayfinder'],
-        ] as const) {
-            expect(findRaw, `dev-find must dispatch the ${lens} lens`).toContain(skill);
-            expect(findRaw, `dev-find must document the ${lens} lens`).toMatch(new RegExp(`\\b${lens}\\b`));
+    test('R1 — four commands exist and each dispatches only its own skill with the arguments verbatim', () => {
+        for (const [name, skill] of LENSES) {
+            const body = raw(name);
+            expect(body, `${name} must dispatch ${skill}`).toContain(`Skill(skill="${skill}", args="$ARGUMENTS")`);
+            for (const [, other] of LENSES) {
+                if (other !== skill)
+                    expect(body, `${name} must not dispatch ${other}`).not.toContain(`skill="${other}"`);
+            }
         }
-        // An unknown lens value prints the table and stops — no dispatch, no side effect.
-        expect(findRaw).toContain(
-            'An unknown `--lens` value (or `--lens` with no value) prints the lens table and stops',
-        );
+        // No router remains, and the old `next` name is not restored (it read as /sp:dev-next).
+        for (const gone of ['dev-find', 'dev-find-next']) {
+            expect(existsSync(join(COMMANDS_DIR, `${gone}.md`)), `${gone}.md must not exist`).toBe(false);
+        }
     });
 
-    test('R1b — the lens is an optional --lens flag defaulting to next; no positional spelling (task 1477)', () => {
-        const hint = findRaw.match(/^argument-hint:\s*"(.*)"$/m)?.[1] ?? '';
-        expect(hint.startsWith('[--lens <conflict|issue|next|way>]')).toBe(true);
-        expect(findRaw).toMatch(/^\| `--lens` `<conflict\\\|issue\\\|next\\\|way>` \|.*\| next \|$/m);
-        expect(findRaw).toContain('`next` when absent');
-        // The way lens forwards the stripped arguments too, so the skill never sees --lens.
-        expect(findRaw).not.toContain('args="$ARGUMENTS"');
+    test("R1b — no hint carries --lens or another lens's flags", () => {
+        const hint = (name: string) => raw(name).match(/^argument-hint:\s*"(.*)"$/m)?.[1] ?? '';
+        for (const [name] of LENSES) expect(hint(name), name).not.toContain('--lens');
+        expect(hint('dev-find-conflict')).not.toMatch(/--date|--worktree|--task\b/);
+        expect(hint('dev-find-issue')).not.toMatch(/--pillar|--resolve|--worktree/);
+        expect(hint('dev-find-feature')).not.toMatch(/--pillar|--date|--worktree/);
+        expect(hint('dev-find-way')).not.toMatch(/--pillar|--date|--task\b/);
     });
 
-    test('R2 — the way lens keeps the worktree lifecycle and --wrap preamble verbatim', () => {
+    test('R2 — the way command keeps the worktree lifecycle and --wrap preamble', () => {
         for (const line of [
             'Worktree lifecycle: [execution-batch.md § Worktree isolation]',
             'the skill owns charting, ticket resolution, fog graduation and the one-ticket-per-session rule',
             '/sp:dev-wrap <wbs> [--agent <value>]',
             'inside the worktree before WT-3b',
         ]) {
-            expect(findRaw, `dev-find must carry the moved way preamble: ${line}`).toContain(line);
+            expect(raw('dev-find-way'), `dev-find-way must carry: ${line}`).toContain(line);
         }
     });
 
-    test('R3 — the description carries the union of the four trigger sets', () => {
+    test('R3 — each description keeps its lens triggers', () => {
         // Auto-invocation reads these phrases; a lens whose triggers were dropped becomes unfindable.
-        for (const trigger of [
-            'find conflict',
-            'semantic conflict',
-            'stale projection',
-            'find historical issues',
-            'post-mortem',
-            'history-anatomy',
-            'find next',
-            'which feature',
-            'what should I work on',
-            'wayfind',
-            'chart a course',
-            'multi-session investigation',
-        ]) {
-            expect(findRaw, `dev-find description must keep the trigger "${trigger}"`).toContain(trigger);
+        for (const [name, , triggers] of LENSES) {
+            const description = raw(name).match(/^description:\s*(.*)$/m)?.[1] ?? '';
+            for (const trigger of triggers) expect(description, `${name}: "${trigger}"`).toContain(trigger);
         }
     });
 
-    test('R4 — the one-release redirects are removed after their release (task 1476)', () => {
-        for (const command of ['dev-find-conflict', 'dev-find-issue', 'dev-find-next', 'dev-find-way']) {
-            expect(existsSync(join(COMMANDS_DIR, `${command}.md`)), `${command}.md outlived its window`).toBe(false);
+    test('R4 — no live surface still names the router or the old next command', () => {
+        const STALE = /dev-find --lens|dev-find-next|commands\/dev-find\.md|`dev-find`/;
+        const roots = ['plugins/sp', 'docs/design', 'config/workflows'];
+        const files = [
+            'AGENTS.md',
+            join('config', 'templates', 'AGENTS.md'),
+            'docs/01_PRD.md',
+            'docs/03_ARCHITECTURE.md',
+            'docs/04_DESIGN.md',
+        ];
+        const offenders: string[] = [];
+        const scan = (rel: string) => {
+            for (const [i, line] of readFileSync(join(ROOT, rel), 'utf8').split('\n').entries()) {
+                if (STALE.test(line)) offenders.push(`${rel}:${i + 1}`);
+            }
+        };
+        for (const dir of roots) {
+            for (const f of readdirSync(join(ROOT, dir), { recursive: true, encoding: 'utf8' })) {
+                if (/\.(md|ya?ml)$/.test(f) && !f.includes('node_modules')) scan(join(dir, f));
+            }
         }
+        for (const f of files) scan(f);
+        expect(offenders).toEqual([]);
     });
 });
 
