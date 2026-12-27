@@ -4,7 +4,7 @@ name: Delegate tunneled Board sign-in to a trusted reverse proxy
 status: done
 template: issue
 created_at: 2026-12-26T19:58:47.275Z
-updated_at: "2026-12-27T02:11:51.055Z"
+updated_at: "2026-12-27T02:26:24.859Z"
 
 done_forced: "false"
 done_reason: unforced close
@@ -58,15 +58,15 @@ packages/config/src/index.ts:1581 and apps/cli/schemas/spur-config.schema.json:1
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | bun apps/cli/src/index.ts self exec check (PASS) |
-| R2 | MET | bun apps/cli/src/index.ts self exec check (PASS) |
-| R3 | MET | bun apps/cli/src/index.ts self exec check (PASS) |
+| R1 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R2 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R3 | MET | ${spurBin:-spur} self exec check (PASS) |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | bun apps/cli/src/index.ts self exec check (PASS) |
-| AC2 | MET | command | bun apps/cli/src/index.ts self exec check (PASS) |
-| AC3 | MET | command | bun apps/cli/src/index.ts self exec check (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
