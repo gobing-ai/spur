@@ -4,7 +4,7 @@
     "cases": [
         {
             "caseId": "fc-01-fixable-test",
-            "decisionId": "failure-class",
+            "decisionId": "task-failure-class",
             "params": { "wbs": "9001" },
             "evidence": "FAIL packages/app/tests/a.test.ts > adds two numbers: expected 4, received 5",
             "expectedValue": "fix",
@@ -13,7 +13,7 @@
         },
         {
             "caseId": "fc-02-unfixable-tool",
-            "decisionId": "failure-class",
+            "decisionId": "task-failure-class",
             "params": { "wbs": "9002" },
             "evidence": "error: command not found: protoc (toolchain missing from PATH)",
             "expectedValue": "stop",
@@ -22,7 +22,7 @@
         },
         {
             "caseId": "fc-03-confidently-wrong",
-            "decisionId": "failure-class",
+            "decisionId": "task-failure-class",
             "params": { "wbs": "9003" },
             "evidence": "src/retry.ts:41:9 - error TS2322: Type 'string' is not assignable to type 'number'",
             "expectedValue": "fix",
@@ -31,7 +31,7 @@
         },
         {
             "caseId": "fc-04-low-confidence",
-            "decisionId": "failure-class",
+            "decisionId": "task-failure-class",
             "params": { "wbs": "9004" },
             "evidence": "gate exited 1 with output that names no in-tree file",
             "expectedValue": "fix",
@@ -40,7 +40,7 @@
         },
         {
             "caseId": "fc-05-unavailable",
-            "decisionId": "failure-class",
+            "decisionId": "task-failure-class",
             "params": { "wbs": "9005" },
             "evidence": "network error: registry lookup failed",
             "expectedValue": "fix",
@@ -49,7 +49,7 @@
         },
         {
             "caseId": "fc-06-fixable-lint",
-            "decisionId": "failure-class",
+            "decisionId": "task-failure-class",
             "params": { "wbs": "9006" },
             "evidence": "packages/app/src/x.ts:12:5 lint/complexity/noExcessiveCognitiveComplexity",
             "expectedValue": "fix",

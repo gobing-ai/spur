@@ -76,7 +76,7 @@
             "from": "gate",
             "to": "failed",
             "kind": "shell",
-            "command": "jq -e '.value == \"stop\"' \".spur/run/$wbs-failure-class.decision\" >/dev/null 2>&1"
+            "command": "jq -e '.value == \"stop\"' \".spur/run/$wbs-task-failure-class.decision\" >/dev/null 2>&1"
         },
         {
             "from": "gate",
@@ -88,7 +88,7 @@
             "from": "gate",
             "to": "remediate",
             "kind": "shell",
-            "command": "jq -e '.value == \"fix\"' \".spur/run/$wbs-failure-class.decision\" >/dev/null 2>&1"
+            "command": "jq -e '.value == \"fix\"' \".spur/run/$wbs-task-failure-class.decision\" >/dev/null 2>&1"
         },
         {
             "from": "gate",

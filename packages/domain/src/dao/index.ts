@@ -34,6 +34,8 @@ export {
 export {
     type CreateDecisionLogInput,
     DECISION_LOG_RETENTION_ROWS,
+    type DecisionLogBreakdownRow,
+    type DecisionLogBreakdowns,
     DecisionLogDao,
     type DecisionLogFacets,
     type DecisionLogListResult,
@@ -42,6 +44,7 @@ export {
     type DecisionLogSummaryCounts,
     type DecisionLogSummaryRow,
     type DecisionSummaryVolumeBucket,
+    UNRESOLVED_MAKER_KEY,
 } from './decision-log-dao';
 export {
     EvolutionDailyObservationDao,

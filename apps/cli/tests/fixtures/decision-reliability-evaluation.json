@@ -314,7 +314,7 @@
         },
         {
             "invocationId": "e3146e42-a7b4-4df5-8ef0-846b8e97a1e5",
-            "decisionId": "failure-class",
+            "decisionId": "task-failure-class",
             "runId": "8e8bf9e0-549c-465a-b587-12371aadf6f0",
             "evidenceDigest": "sha256:9ae85be78dddd1a3edc3f1cceb7f61b7cfa8c4b71059aae97aabacda998c4846",
             "source": "config/decisions/task-pipeline.yaml",
@@ -348,7 +348,7 @@
         },
         {
             "invocationId": "353635a5-f25e-49ed-8814-bc4c61ab166b",
-            "decisionId": "failure-class",
+            "decisionId": "task-failure-class",
             "runId": "eb15d4d7-d03d-4a78-aca3-283b8689db3d",
             "evidenceDigest": "sha256:9ae85be78dddd1a3edc3f1cceb7f61b7cfa8c4b71059aae97aabacda998c4846",
             "source": "config/decisions/task-pipeline.yaml",
@@ -382,7 +382,7 @@
         },
         {
             "invocationId": "65d53724-9094-41dc-a79c-465707a21447",
-            "decisionId": "failure-class",
+            "decisionId": "task-failure-class",
             "runId": "16c92666-87d8-4df0-9f4c-c49874255e7c",
             "evidenceDigest": "sha256:9ae85be78dddd1a3edc3f1cceb7f61b7cfa8c4b71059aae97aabacda998c4846",
             "source": "config/decisions/task-pipeline.yaml",
@@ -416,7 +416,7 @@
         },
         {
             "invocationId": "03ca1f55-1d4d-476b-908b-3cce5f9c2213",
-            "decisionId": "failure-class",
+            "decisionId": "task-failure-class",
             "runId": "91d6069b-0ecb-4b10-bde4-b22e18c8e9d8",
             "evidenceDigest": "sha256:9ae85be78dddd1a3edc3f1cceb7f61b7cfa8c4b71059aae97aabacda998c4846",
             "source": "config/decisions/task-pipeline.yaml",
@@ -450,7 +450,7 @@
         },
         {
             "invocationId": "1748d9fd-cc94-4f87-b161-447c9209abc3",
-            "decisionId": "failure-class",
+            "decisionId": "task-failure-class",
             "runId": "cfe7592c-a833-41e2-9c05-5ec23a26f152",
             "evidenceDigest": "sha256:9ae85be78dddd1a3edc3f1cceb7f61b7cfa8c4b71059aae97aabacda998c4846",
             "source": "config/decisions/task-pipeline.yaml",
@@ -484,7 +484,7 @@
         },
         {
             "invocationId": "4127f3b2-6750-4dbd-81ae-446478218934",
-            "decisionId": "failure-class",
+            "decisionId": "task-failure-class",
             "runId": "fced6b84-c07d-4b8b-b6a1-06cea41c9cef",
             "evidenceDigest": "sha256:ae2e280f929aca46d22bf499e7ee0aa9d3ef4227b409864c894861bad793c8a2",
             "source": "config/decisions/task-pipeline.yaml",
@@ -518,7 +518,7 @@
         },
         {
             "invocationId": "53cf7244-c41e-4a82-9481-3388e0e95a31",
-            "decisionId": "failure-class",
+            "decisionId": "task-failure-class",
             "runId": "0d95ae0f-74e6-4d78-967e-10219d1c94b8",
             "evidenceDigest": "sha256:1da9bc0840570228ae0d61e91f4574e7099893cc99b0df3971d0a744e447142e",
             "source": "config/decisions/task-pipeline.yaml",
@@ -552,7 +552,7 @@
         },
         {
             "invocationId": "212b7ab9-3367-4009-a9bb-f762fe573c92",
-            "decisionId": "failure-class",
+            "decisionId": "task-failure-class",
             "runId": "40d15587-3e8a-4720-a71f-a186cf4ec3d9",
             "evidenceDigest": "sha256:f08d8d1d75c7d20fd35f1e33f74ba13549d650161b499946f5ad6c86f648e52f",
             "source": "config/decisions/task-pipeline.yaml",
@@ -586,7 +586,7 @@
         },
         {
             "invocationId": "f8d26121-dfe4-490b-8e91-0097464f06d6",
-            "decisionId": "failure-class",
+            "decisionId": "task-failure-class",
             "runId": "40d15587-3e8a-4720-a71f-a186cf4ec3d9",
             "evidenceDigest": "sha256:d3a69f0380c51004b5ff6adfa96e4832239503d632914636a658a3ece92e2d38",
             "source": "config/decisions/task-pipeline.yaml",
@@ -620,7 +620,7 @@
         },
         {
             "invocationId": "3fcd969b-032c-4218-9b71-c3a3f82339b2",
-            "decisionId": "failure-class",
+            "decisionId": "task-failure-class",
             "runId": "4ef0e486-0823-4221-88fb-f8e8a3c5966d",
             "evidenceDigest": "sha256:acf55374b5f0e5bcbd302441c5354d068e3fd3e79a079e1e013fc5a18a8a0526",
             "source": "config/decisions/task-pipeline.yaml",
@@ -654,7 +654,7 @@
         },
         {
             "invocationId": "d556f68c-6919-4226-8644-3a85b5548b90",
-            "decisionId": "failure-class",
+            "decisionId": "task-failure-class",
             "runId": "338e48c3-dc3b-472f-a0d6-1623e145cc16",
             "evidenceDigest": "sha256:8270d5e7cddc80e2e10fe53840e6599aa0cbc8e7899b8edc30eaced03359a450",
             "source": "config/decisions/task-pipeline.yaml",

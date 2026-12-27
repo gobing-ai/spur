@@ -270,7 +270,7 @@ describe('collectSelfStatus — tool, corpus and config-error sections', () => {
         const fs = fakeFs(['/usr/bin/git', '/project/.spur/config.yaml']);
         const aggregate = await collectSelfStatus(baseContext({ fs, env: { PATH: '/usr/bin' } }));
         expect(aggregate.sections.dependencies.state).toBe('degraded'); // bun missing in this fake PATH
-        expect(aggregate.sections.dependencies.data?.missingOptional).toEqual(['rg', 'sg', 'zg', 'superskill']);
+        expect(aggregate.sections.dependencies.data?.missingOptional).toEqual(['rg', 'sg', 'zg', 'superskill', 'a2a']);
     });
 
     test('a task and feature corpus is counted; an absent one is not-applicable', async () => {

@@ -179,35 +179,6 @@ export default function GeneralView() {
                 {integrationError && <p className="text-xs text-spur-text-muted">{integrationError}</p>}
                 {integrations && <Services status={integrations} />}
             </section>
-            <section className="space-y-2" aria-label="Paths" data-paths>
-                <h3 className="text-xs font-semibold uppercase tracking-wide text-spur-text-muted">Paths</h3>
-                <div className="overflow-x-auto rounded-xl border border-spur-border/60">
-                    <table className="w-full text-xs text-left">
-                        <thead className="bg-spur-surface-2 text-spur-text-muted">
-                            <tr>
-                                <th className="px-3 py-1.5">Name</th>
-                                <th className="px-3 py-1.5">Scope</th>
-                                <th className="px-3 py-1.5">Path</th>
-                                <th className="px-3 py-1.5">State</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            {(info?.paths ?? []).map((row) => (
-                                <tr key={`${row.label}-${row.path}`} className="border-t border-spur-border/40">
-                                    <td className="px-3 py-1.5 whitespace-nowrap">{row.label}</td>
-                                    <td className="px-3 py-1.5 text-spur-text-muted">{row.scope}</td>
-                                    <td className="px-3 py-1.5 font-mono break-all">{row.path}</td>
-                                    <td className="px-3 py-1.5">
-                                        <Badge size="sm" variant={row.exists ? 'success' : 'ghost'}>
-                                            {row.exists ? 'Found' : 'Missing'}
-                                        </Badge>
-                                    </td>
-                                </tr>
-                            ))}
-                        </tbody>
-                    </table>
-                </div>
-            </section>
 
             {/* Dependencies */}
             <section className="space-y-2" aria-label="Dependencies" data-dependencies>
@@ -314,6 +285,37 @@ export default function GeneralView() {
                         </div>
                     ),
                 )}
+            </section>
+
+            {/* Paths */}
+            <section className="space-y-2" aria-label="Paths" data-paths>
+                <h3 className="text-xs font-semibold uppercase tracking-wide text-spur-text-muted">Paths</h3>
+                <div className="overflow-x-auto rounded-xl border border-spur-border/60">
+                    <table className="w-full text-xs text-left">
+                        <thead className="bg-spur-surface-2 text-spur-text-muted">
+                            <tr>
+                                <th className="px-3 py-1.5">Name</th>
+                                <th className="px-3 py-1.5">Scope</th>
+                                <th className="px-3 py-1.5">Path</th>
+                                <th className="px-3 py-1.5">State</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {(info?.paths ?? []).map((row) => (
+                                <tr key={`${row.label}-${row.path}`} className="border-t border-spur-border/40">
+                                    <td className="px-3 py-1.5 whitespace-nowrap">{row.label}</td>
+                                    <td className="px-3 py-1.5 text-spur-text-muted">{row.scope}</td>
+                                    <td className="px-3 py-1.5 font-mono break-all">{row.path}</td>
+                                    <td className="px-3 py-1.5">
+                                        <Badge size="sm" variant={row.exists ? 'success' : 'ghost'}>
+                                            {row.exists ? 'Found' : 'Missing'}
+                                        </Badge>
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
             </section>
         </div>
     );

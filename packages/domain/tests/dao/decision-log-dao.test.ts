@@ -1,7 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { createDbAdapter } from '@gobing-ai/ts-db';
 import type { CreateDecisionLogInput } from '../../src/index';
-import { applyCliMigrations, createId, DECISION_LOG_RETENTION_ROWS, DecisionLogDao } from '../../src/index';
+import {
+    applyCliMigrations,
+    createId,
+    DECISION_LOG_RETENTION_ROWS,
+    DecisionLogDao,
+    UNRESOLVED_MAKER_KEY,
+} from '../../src/index';
 
 function row(overrides: Partial<CreateDecisionLogInput> = {}): CreateDecisionLogInput {
     return {
@@ -201,6 +207,7 @@ describe('DecisionLogDao', () => {
         expect((await dao.list({})).rows).toEqual([]);
         expect((await dao.summary({})).count).toBe(0);
         expect(await dao.facets({})).toEqual({ decisionIds: [], makers: [] });
+        expect(await dao.breakdowns({})).toEqual({ byMaker: [], byDecision: [] });
         expect(await dao.get('dcl_x')).toBeNull();
         adapter.close();
     });
@@ -285,6 +292,68 @@ describe('DecisionLogDao', () => {
 
         // Empty on invalid range
         expect(await dao.volumeBuckets({ since: until, until: since })).toEqual([]);
+
+        adapter.close();
+    });
+
+    test('breakdowns groups outcomes by maker and decision, bucketing null makers as unresolved', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
+        const dao = new DecisionLogDao(adapter);
+
+        await dao.insert(
+            row({
+                id: 'dcl_1',
+                decision_id: 'publish.pr',
+                maker_name: 'maker-a',
+                outcome: 'accepted',
+                caller: 'cli',
+                started_at: '2026-07-04T01:00:00.000Z',
+            }),
+        );
+        await dao.insert(
+            row({
+                id: 'dcl_2',
+                decision_id: 'publish.pr',
+                maker_name: 'maker-a',
+                outcome: 'fallback',
+                caller: 'cli',
+                started_at: '2026-07-04T02:00:00.000Z',
+            }),
+        );
+        await dao.insert(
+            row({
+                id: 'dcl_3',
+                decision_id: 'task.triage',
+                maker_name: null,
+                outcome: 'rejected',
+                caller: 'workflow',
+                run_id: 'run_1',
+                started_at: '2026-07-04T03:00:00.000Z',
+            }),
+        );
+
+        const all = await dao.breakdowns({});
+        expect(all.byMaker).toEqual([
+            { key: 'maker-a', total: 2, accepted: 1, fallback: 1, rejected: 0 },
+            { key: UNRESOLVED_MAKER_KEY, total: 1, accepted: 0, fallback: 0, rejected: 1 },
+        ]);
+        expect(all.byDecision).toEqual([
+            { key: 'publish.pr', total: 2, accepted: 1, fallback: 1, rejected: 0 },
+            { key: 'task.triage', total: 1, accepted: 0, fallback: 0, rejected: 1 },
+        ]);
+
+        const scoped = await dao.breakdowns({ caller: 'workflow', run_id: 'run_1' });
+        expect(scoped.byMaker).toEqual([
+            { key: UNRESOLVED_MAKER_KEY, total: 1, accepted: 0, fallback: 0, rejected: 1 },
+        ]);
+        expect(scoped.byDecision).toEqual([{ key: 'task.triage', total: 1, accepted: 0, fallback: 0, rejected: 1 }]);
+
+        const since = await dao.breakdowns({ since: '2026-07-04T02:00:00.000Z' });
+        expect(since.byDecision).toEqual([
+            { key: 'publish.pr', total: 1, accepted: 0, fallback: 1, rejected: 0 },
+            { key: 'task.triage', total: 1, accepted: 0, fallback: 0, rejected: 1 },
+        ]);
 
         adapter.close();
     });

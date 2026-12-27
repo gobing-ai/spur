@@ -93,8 +93,8 @@ const FILES: Array<{ key: string; path: string; values: string[] }> = [
     // (stop/fix) or fail closed when the file is missing/corrupt. `retryable` stays as a boundary
     // value: 0976 R2 collapsed that lane, so a stale row must fall through to the defense.
     {
-        key: 'failure-class.decision',
-        path: `.spur/run/${WBS}-failure-class.decision`,
+        key: 'task-failure-class.decision',
+        path: `.spur/run/${WBS}-task-failure-class.decision`,
         values: ['{"value":"stop"}\n', '{"value":"retryable"}\n', '{"value":"fix"}\n', 'not-json\n'],
     },
     { key: 'verdict.json', path: `.spur/run/${WBS}-verdict.json`, values: verdictVariants() },

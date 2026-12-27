@@ -97,7 +97,7 @@ describe('shipped decision catalog content — frozen routing contract', () => {
         }
     });
 
-    test('failure-class keeps the degraded routing fallback', () => {
-        expect(decisions['failure-class']?.fallback).toBe('fix');
+    test('task-failure-class keeps the degraded routing fallback', () => {
+        expect(decisions['task-failure-class']?.fallback).toBe('fix');
     });
 });

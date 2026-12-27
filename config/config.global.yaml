@@ -179,14 +179,14 @@ decisions:
     # its catalog fallback. To choose a different backend, override maker or makers.
     maker: kev-local
     # makers:
-    #     failure-class: laya-local
+    #     task-failure-class: laya-local
     # What "the decision was right" means (task 1263 R5): per decision id, the recorded outcomes
     # that count as correct for each served value. `String(value)` keys, so a yes/no decision uses
     # "true"/"false". The outcome verb records them (`spur decision outcome <invocation-id> ...`);
     # `spur decision status --reliability` scores accuracy against this map and reports null for a
     # decision with no entry, rather than guessing.
     outcomeMap:
-        failure-class:
+        task-failure-class:
             fix: [fixed]
         idea-recommendation:
             proceed: [approved]

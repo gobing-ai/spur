@@ -36,7 +36,7 @@ interface TaskVocabulary {
 
 /** The two shipped decisions under evaluation, and the vocabulary each one answers from. */
 const VOCABULARY: Record<string, TaskVocabulary> = {
-    'failure-class': { criteria: ['fix', 'stop'], fallback: 'fix', requiredWbs: true },
+    'task-failure-class': { criteria: ['fix', 'stop'], fallback: 'fix', requiredWbs: true },
     'executor-failure-class': {
         criteria: ['resource-exhaustion', 'auth', 'task-defect'],
         fallback: 'task-defect',
@@ -45,7 +45,7 @@ const VOCABULARY: Record<string, TaskVocabulary> = {
 };
 
 const OUTCOME_MAP: Record<string, Record<string, string[]>> = {
-    'failure-class': { fix: ['fixed'], stop: ['not-fixed'] },
+    'task-failure-class': { fix: ['fixed'], stop: ['not-fixed'] },
     'executor-failure-class': {
         'resource-exhaustion': ['resource'],
         auth: ['auth'],
@@ -89,11 +89,11 @@ async function main(argv: string[], cwd: string): Promise<{ code: number; stdout
 
 /**
  * The project catalog that replaces the shipped one. Layers win per FILE BASENAME, so an override of
- * `failure-class` must be named `task-pipeline.yaml` and an override of `executor-failure-class`
+ * `task-failure-class` must be named `task-pipeline.yaml` and an override of `executor-failure-class`
  * must be named `executor.yaml`; a new basename would duplicate the decision id instead.
  */
 function catalogFileFor(decisionId: string): string {
-    return decisionId === 'failure-class' ? 'task-pipeline.yaml' : 'executor.yaml';
+    return decisionId === 'task-failure-class' ? 'task-pipeline.yaml' : 'executor.yaml';
 }
 
 /** A catalog redeclaring one decision with an explicit shadow (the only way to configure one). */
@@ -720,7 +720,7 @@ describe('decision evaluation (P2 1561)', () => {
             }
         }
         expect(JSON.stringify(report.cases)).not.toContain(
-            '"role":"shadow","decisionId":"failure-class","maker":"unknown"',
+            '"role":"shadow","decisionId":"task-failure-class","maker":"unknown"',
         );
     }, 120_000);
 
@@ -728,12 +728,12 @@ describe('decision evaluation (P2 1561)', () => {
         const project = tempProject();
         writeFileSync(
             join(project, '.spur/decisions/task-pipeline.yaml'),
-            shadowCatalog('failure-class').replace('        shadow: typesafe\n', ''),
+            shadowCatalog('task-failure-class').replace('        shadow: typesafe\n', ''),
         );
         const configPath = join(project, '.spur/config.yaml');
         writeFileSync(
             configPath,
-            'decisions:\n    maker: kev-local\n    outcomeMap:\n        failure-class:\n            fix: [fixed]\n',
+            'decisions:\n    maker: kev-local\n    outcomeMap:\n        task-failure-class:\n            fix: [fixed]\n',
         );
         const before = readFileSync(configPath, 'utf8');
         const primary = wireServer(FIXTURE.cases[0] as EvalCase, 'primary');
@@ -743,7 +743,7 @@ describe('decision evaluation (P2 1561)', () => {
             const evidencePath = join(project, 'evidence.txt');
             writeFileSync(evidencePath, 'gate exited 1: no in-tree file named\n');
             const run = await main(
-                ['decision', 'run', 'failure-class', '--param', 'wbs=9001', '--evidence', evidencePath, '--json'],
+                ['decision', 'run', 'task-failure-class', '--param', 'wbs=9001', '--evidence', evidencePath, '--json'],
                 project,
             );
             expect(run.code).toBe(0);
@@ -796,7 +796,7 @@ interface DailyCase {
 }
 
 const DAILY_VOCABULARY = {
-    'failure-class': { criteria: ['fix', 'stop'], fallback: 'fix' },
+    'task-failure-class': { criteria: ['fix', 'stop'], fallback: 'fix' },
     'idea-recommendation': { criteria: ['proceed', 'reshape', 'drop', 'unknown'], fallback: 'unknown' },
     'needs-design': { criteria: ['design', 'skip'], fallback: 'design' },
 } as const;
@@ -861,7 +861,7 @@ function buildDailyCases(rows: DailyCase[]) {
         const artifactState = dailyArtifactState(row.artifact);
         let label: string | null = null;
         let deterministic: string | null = null;
-        if (row.decisionId === 'failure-class') {
+        if (row.decisionId === 'task-failure-class') {
             label =
                 inputState === 'complete' && artifactState === 'complete'
                     ? classifyGateEvidence(row.instructions)
@@ -878,7 +878,7 @@ function buildDailyCases(rows: DailyCase[]) {
             }
         }
         const eligibility =
-            row.decisionId === 'failure-class'
+            row.decisionId === 'task-failure-class'
                 ? inputState === 'complete' && artifactState === 'complete' && label !== null
                 : deterministic === null || deterministic === 'unknown';
         return {
@@ -955,7 +955,7 @@ function buildDailyCases(rows: DailyCase[]) {
 /** Deterministic routing baseline on one case: declared fallback / parsed idea artifacts. */
 function dailyDeterministic(entry: BuiltDailyCase): { value: string; parsed: boolean } {
     const vocab = DAILY_VOCABULARY[entry.decisionId as DailyDecisionId];
-    if (entry.decisionId === 'failure-class') return { value: vocab.fallback, parsed: true };
+    if (entry.decisionId === 'task-failure-class') return { value: vocab.fallback, parsed: true };
     if (entry.decisionId === 'idea-recommendation') {
         if (entry.effectiveDeterministic !== null && entry.effectiveDeterministic !== 'unknown') {
             return { value: entry.effectiveDeterministic, parsed: true };
@@ -1087,14 +1087,14 @@ states:
     onEnter:
       - kind: decide
         options:
-          id: failure-class
-          decision: failure-class
+          id: task-failure-class
+          decision: task-failure-class
           params:
             wbs: "9999"
           evidence:
             - .spur/run/findings.txt
           skipWhenEvidenceEmpty: true
-          resultFile: .spur/run/failure-class.decision
+          resultFile: .spur/run/task-failure-class.decision
   - id: done
 terminalStates:
   - done
@@ -1116,7 +1116,7 @@ describe('decision reliability daily replay (task 1659)', () => {
         // from the separately available artifacts instead of the truncated text.
         expect(accounting.truncatedInput).toHaveLength(10);
         for (const id of accounting.truncatedInput) {
-            expect(built.cases.find((entry) => entry.invocationId === id)?.decisionId).not.toBe('failure-class');
+            expect(built.cases.find((entry) => entry.invocationId === id)?.decisionId).not.toBe('task-failure-class');
         }
         expect(accounting.missingArtifacts).toEqual([]);
         expect(accounting.truncatedArtifacts).toEqual([]);
@@ -1125,7 +1125,7 @@ describe('decision reliability daily replay (task 1659)', () => {
         expect(accounting.eligible).toBe(11);
         expect(accounting.unnecessaryInvocations).toBe(10);
         expect(accounting.byDecision).toMatchObject({
-            'failure-class': { cases: 11, lowConfidence: 11, errors: 0, eligible: 11, unnecessaryInvocations: 0 },
+            'task-failure-class': { cases: 11, lowConfidence: 11, errors: 0, eligible: 11, unnecessaryInvocations: 0 },
             'idea-recommendation': {
                 cases: 5,
                 lowConfidence: 3,
@@ -1142,7 +1142,7 @@ describe('decision reliability daily replay (task 1659)', () => {
         }
 
         // Synthetic missing/truncated inputs and artifacts become unlabeled and drop out of accuracy.
-        const base = DAILY_FIXTURE.cases.find((entry) => entry.decisionId === 'failure-class') as DailyCase;
+        const base = DAILY_FIXTURE.cases.find((entry) => entry.decisionId === 'task-failure-class') as DailyCase;
         const synthetic: DailyCase[] = [
             { ...base, invocationId: 'synthetic-missing', instructions: '', evidenceDigest: null },
             {
@@ -1192,7 +1192,7 @@ describe('decision reliability daily replay (task 1659)', () => {
         expect(baselineRows).toHaveLength(21);
         expect(baselineRows.every((row) => row.correct)).toBe(true);
 
-        // Controlled maker replay: only rescue-eligible cases (the 11 failure-class rows).
+        // Controlled maker replay: only rescue-eligible cases (the 11 task-failure-class rows).
         const eligible = cases.filter((entry) => entry.effectiveEligibility);
         expect(eligible).toHaveLength(11);
         const controlledRows: Array<{
@@ -1258,7 +1258,7 @@ describe('decision reliability daily replay (task 1659)', () => {
         const rejectedEvidence = join(rejectedProject, 'evidence.txt');
         writeFileSync(rejectedEvidence, 'packages/app/src/x.ts:12 lint/rule\n');
         const rejectedRun = await main(
-            ['decision', 'run', 'failure-class', '--evidence', rejectedEvidence, '--json'],
+            ['decision', 'run', 'task-failure-class', '--evidence', rejectedEvidence, '--json'],
             rejectedProject,
         );
         expect(rejectedRun.code).toBe(1);
@@ -1310,7 +1310,7 @@ describe('decision reliability daily replay (task 1659)', () => {
         const ideaCases = cases.filter(
             (entry) => entry.decisionId === 'idea-recommendation' || entry.decisionId === 'needs-design',
         );
-        const failureCases = cases.filter((entry) => entry.decisionId === 'failure-class');
+        const failureCases = cases.filter((entry) => entry.decisionId === 'task-failure-class');
         const recommendations = [
             {
                 decisionId: 'idea-recommendation+needs-design',
@@ -1321,7 +1321,7 @@ describe('decision reliability daily replay (task 1659)', () => {
                 reason: '10/10 idea invocations (5 idea-recommendation + 5 needs-design) had a valid deterministic parse (proceed/design) yet still called kev-local; 0 accepted answers at the 0.8 floor. The bounded correction edits the idea-pipeline workflow definition, which needs the existing operator authorization; evaluation stays isolated and the shipped policy is unchanged.',
             },
             {
-                decisionId: 'failure-class',
+                decisionId: 'task-failure-class',
                 candidate: 'keep the declared fix fallback and 0.8 confidence floor',
                 conclusion: 'defer',
                 owner: 'operator (live maker replay authorization)',
@@ -1464,9 +1464,9 @@ describe('decision reliability daily replay (task 1659)', () => {
         const repoRoot = resolve(import.meta.dir, '../../../..');
         const ideaYaml = readFileSync(join(repoRoot, 'config', 'workflows', 'idea-pipeline.yaml'), 'utf8');
         const taskYaml = readFileSync(join(repoRoot, 'config', 'workflows', 'task-pipeline.yaml'), 'utf8');
-        // Shipped wiring stays: the failure-class decide skips a 0-byte findings file, and the
+        // Shipped wiring stays: the task-failure-class decide skips a 0-byte findings file, and the
         // idea-eval/design-approval operator gates are untouched.
-        expect(taskYaml).toMatch(/decision: failure-class[\s\S]{0,500}skipWhenEvidenceEmpty: true/);
+        expect(taskYaml).toMatch(/decision: task-failure-class[\s\S]{0,500}skipWhenEvidenceEmpty: true/);
         expect(ideaYaml).toMatch(/kind: hitl\.confirm/);
         expect(ideaYaml).toContain('idea-eval-report.md');
 
@@ -1548,7 +1548,7 @@ describe('decision reliability daily replay (task 1659)', () => {
         expect(classifyGateEvidence('error: command not found: protoc (toolchain missing from PATH)')).toBe('stop');
         const actionable = await decisionWithWire({
             project: tempProject(),
-            decisionId: 'failure-class',
+            decisionId: 'task-failure-class',
             evidenceText: 'packages/app/src/x.ts:12 lint/rule',
             params: { wbs: '9001' },
             answer: 'stop',
@@ -1557,7 +1557,7 @@ describe('decision reliability daily replay (task 1659)', () => {
         expect(actionable.served).toMatchObject({ value: 'stop', source: 'model', reason: 'accepted' });
         const environmental = await decisionWithWire({
             project: tempProject(),
-            decisionId: 'failure-class',
+            decisionId: 'task-failure-class',
             evidenceText: 'error: command not found: protoc (toolchain missing from PATH)',
             params: { wbs: '9002' },
             answer: 'stop',
@@ -1572,11 +1572,11 @@ describe('decision reliability daily replay (task 1659)', () => {
         writeFileSync(join(wfProject, '.spur', 'run', 'findings.txt'), '');
         writeFileSync(
             join(wfProject, '.spur', 'config.yaml'),
-            'workflows:\n  decideDecisionMaker: true\ndecisions:\n  makers:\n    failure-class: kev-local\n',
+            'workflows:\n  decideDecisionMaker: true\ndecisions:\n  makers:\n    task-failure-class: kev-local\n',
         );
         const workflowPath = join(wfProject, 'decide-empty-check.yaml');
         writeFileSync(workflowPath, EMPTY_FINDINGS_WORKFLOW);
-        const server = dailyWireServer('failure-class', 'fix', 0.92);
+        const server = dailyWireServer('task-failure-class', 'fix', 0.92);
         const previous = getEnvVar('KEV_BASE_URL');
         setEnvVar('KEV_BASE_URL', server.baseURL);
         try {
@@ -1591,7 +1591,7 @@ describe('decision reliability daily replay (task 1659)', () => {
                     } satisfies MainOptions,
                 );
                 if (code !== 0) throw new Error(`workflow run failed (${code}): ${messages.join('\n')}`);
-                return readFileSync(join(wfProject, '.spur', 'run', 'failure-class.decision'), 'utf8');
+                return readFileSync(join(wfProject, '.spur', 'run', 'task-failure-class.decision'), 'utf8');
             };
             const emptyRow = JSON.parse(await runWorkflow('decide-empty')) as Record<string, unknown>;
             expect(emptyRow).toMatchObject({ value: 'fix', degraded: true, reason: 'no-evidence', backend: null });

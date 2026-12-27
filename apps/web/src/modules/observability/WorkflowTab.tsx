@@ -1,6 +1,7 @@
 import type { OperationalWorkflowSummary, OperationalWorkflowVolumeBucket } from '@gobing-ai/spur-contracts';
 import { PanelRightOpen } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Badge } from '@/ui';
 import { formatLocalTime } from '../../lib/format';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
 import { fmtInt, fmtMs } from '../history/charts';
@@ -30,6 +31,49 @@ function formatRelatedTo(relatedTo: string | null): string {
 export function formatWorkflowLatency(value: number | null | undefined): string {
     if (value === null || value === undefined || !Number.isFinite(value)) return '—';
     return fmtMs(value);
+}
+
+/** Raw millisecond count without `ms`/`s` postfix for tabular `(ms)` columns. */
+function formatDurationMsValue(value: number | null | undefined): string {
+    if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+    return Math.round(value).toLocaleString();
+}
+
+function workflowStatusBadgeProps(status: string): { variant: 'outline'; className: string } {
+    const base = 'font-mono text-[10px] font-medium lowercase tracking-wide border whitespace-nowrap';
+    switch (status) {
+        case 'done':
+        case 'completed':
+        case 'exited':
+            return { variant: 'outline', className: `${base} text-success border-success/35 bg-success/10` };
+        case 'failed':
+        case 'errored':
+            return { variant: 'outline', className: `${base} text-error border-error/35 bg-error/10` };
+        case 'running':
+        case 'pending':
+        case 'paused':
+        case 'interrupted':
+            return { variant: 'outline', className: `${base} text-warning border-warning/35 bg-warning/10` };
+        case 'cancelled':
+            return { variant: 'outline', className: `${base} text-info border-info/35 bg-info/10` };
+        default:
+            return { variant: 'outline', className: `${base} text-base-content/70 border-base-content/20` };
+    }
+}
+
+function workflowOutcomeBadgeVariant(outcome: string): 'success' | 'error' | 'info' | 'warning' | 'ghost' {
+    switch (outcome) {
+        case 'success':
+            return 'success';
+        case 'failed':
+            return 'error';
+        case 'cancelled':
+            return 'info';
+        case 'nonterminal':
+            return 'warning';
+        default:
+            return 'ghost';
+    }
 }
 
 /** Shortened run id shown in the recent-runs table; the full id stays in the title. */
@@ -332,10 +376,10 @@ export default function WorkflowTab(props: ObservabilityTabProps) {
                                                 {fmtInt(row.total)}
                                             </td>
                                             <td className="text-right text-base-content/80 tabular-nums">
-                                                {formatWorkflowLatency(row.avgDurationMs)}
+                                                {formatDurationMsValue(row.avgDurationMs)}
                                             </td>
                                             <td className="text-right text-base-content/80 tabular-nums">
-                                                {formatWorkflowLatency(row.p95DurationMs)}
+                                                {formatDurationMsValue(row.p95DurationMs)}
                                             </td>
                                             <td className="text-right text-base-content/50">
                                                 {row.lastStartedAt === null ? '—' : formatLocalTime(row.lastStartedAt)}
@@ -364,7 +408,7 @@ export default function WorkflowTab(props: ObservabilityTabProps) {
                                         <th>Status</th>
                                         <th>Outcome</th>
                                         <th className="text-right">Started</th>
-                                        <th className="text-right">Duration</th>
+                                        <th className="text-right">Duration (ms)</th>
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -400,13 +444,21 @@ export default function WorkflowTab(props: ObservabilityTabProps) {
                                             >
                                                 {formatRelatedTo(run.relatedTo)}
                                             </td>
-                                            <td className="text-base-content/80">{run.status}</td>
-                                            <td className="text-base-content/80">{run.outcome}</td>
+                                            <td>
+                                                <Badge size="xs" {...workflowStatusBadgeProps(run.status)}>
+                                                    {run.status}
+                                                </Badge>
+                                            </td>
+                                            <td>
+                                                <Badge size="sm" variant={workflowOutcomeBadgeVariant(run.outcome)}>
+                                                    {run.outcome}
+                                                </Badge>
+                                            </td>
                                             <td className="text-right text-base-content/50">
                                                 {formatLocalTime(run.startedAt)}
                                             </td>
                                             <td className="text-right text-base-content/80 tabular-nums">
-                                                {run.durationMs === null ? '—' : fmtMs(run.durationMs)}
+                                                {formatDurationMsValue(run.durationMs)}
                                             </td>
                                         </tr>
                                     ))}

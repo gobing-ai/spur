@@ -323,6 +323,9 @@ The following matrix fixes summary behavior, retained facts, and outcome support
 | `agent.lifecycle.changed` | `member`, `state`, `seq` | `[agent] {member} · {state}` | `state` |
 | `strategy.changed` | `projectPath`, `strategy`, `version` | `[strategy] {strategy} (v{version})` | — |
 | `fleet.capacity.changed` | `projectPath`, `change`, `holderId` | `[fleet] write slot {change} — {holderId}` | — |
+| `fleet.idle-hold` | `source`, `holdKey`, `projectPath` | `[fleet] idle hold ({holdKey}, {source})` | — |
+| `fleet.member-session` | `mode`, `id` | `[fleet] member session ({mode})` | — |
+| `fleet.member-session-reset` | `mode`, `reason` | `[fleet] member session reset ({reason}, {mode})` | — |
 | `fleet.phase.enqueue` | `phase`, `key`, `taskId`, `member`, `monotonicMs` | `[fleet] phase enqueue {key}` | — |
 | `fleet.phase.claim` | `phase`, `key`, `member`, `runId`, `executionId` | `[fleet] phase claim {key}` | — |
 | `fleet.phase.preflight` | `phase`, `key`, `member` | `[fleet] phase preflight {key}` | — |

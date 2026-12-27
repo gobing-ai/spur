@@ -194,7 +194,7 @@ const GATE_NOISE_LINE =
 /** Under the decide step's 2000-character evidence cut, so the first errors arrive whole. */
 const GATE_ERRORS_MAX_CHARS = 1900;
 
-/** The first error lines of a red gate log for `failure-class` (1723 R3); its tail when none match. */
+/** The first error lines of a red gate log for `task-failure-class` (1723 R3); its tail when none match. */
 export function extractGateErrors(logText: string): string {
     const lines = Bun.stripANSI(logText)
         .split('\n')

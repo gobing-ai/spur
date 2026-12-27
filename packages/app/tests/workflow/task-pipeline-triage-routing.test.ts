@@ -160,7 +160,10 @@ function stage(options: {
     const runDir = join(cwd, '.spur/run');
     mkdirSync(runDir, { recursive: true });
     if (options.failureDecision !== undefined && options.failureDecision !== null) {
-        writeFileSync(join(runDir, `${WBS}-failure-class.decision`), `${JSON.stringify(options.failureDecision)}\n`);
+        writeFileSync(
+            join(runDir, `${WBS}-task-failure-class.decision`),
+            `${JSON.stringify(options.failureDecision)}\n`,
+        );
     }
     if (options.gateStatus !== undefined) {
         // The gate writes both tokens: its own status file and the typed command.gate outcome.
@@ -240,10 +243,10 @@ describe('task-pipeline 1239 — deterministic lane projection in the gate state
             onEnter('gate')
                 .filter((a) => a.kind === 'decide')
                 .map((a) => a.options?.id),
-        ).toEqual(['failure-class']);
-        const failure = decideAction('gate', 'failure-class');
-        expect(failure.options?.decision).toBe('failure-class');
-        expect(failure.options?.resultFile).toBe(`.spur/run/\${vars.wbs}-failure-class.decision`);
+        ).toEqual(['task-failure-class']);
+        const failure = decideAction('gate', 'task-failure-class');
+        expect(failure.options?.decision).toBe('task-failure-class');
+        expect(failure.options?.resultFile).toBe(`.spur/run/\${vars.wbs}-task-failure-class.decision`);
         expect(failure.options?.evidence).toEqual([`.spur/run/\${vars.wbs}-test-gate.errors`]);
         expect(failure.options?.skipWhenEvidenceEmpty).toBe(true);
         // The lane depth lands in the mode/focus vars the review template reads.
@@ -480,7 +483,7 @@ describe('task-pipeline 1239 — failure-class routing inside the gate state (09
         for (const failureDecision of [undefined, null]) {
             const staged = stage({ gateStatus: 'FAIL\n', attempts: '0\n', failureDecision });
             if (failureDecision === null) {
-                writeFileSync(join(staged.cwd, '.spur/run', `${WBS}-failure-class.decision`), 'not-json\n');
+                writeFileSync(join(staged.cwd, '.spur/run', `${WBS}-task-failure-class.decision`), 'not-json\n');
             }
             const edge = firstPassingEdge('gate', staged.cwd, staged.vars);
             expect(edge.to).toBe('failed');
@@ -506,7 +509,7 @@ describe('task-pipeline 1263 — outcome recording is routing-neutral', () => {
     test('AC4: the gate records the previous failure-class outcome between the gate and the decide', () => {
         const gate = actionIndex('gate', (action) => action.kind === 'command.gate');
         const record = actionIndex('gate', mentions('--gate-status'));
-        const decide = actionIndex('gate', isDecide('failure-class'));
+        const decide = actionIndex('gate', isDecide('task-failure-class'));
         expect(gate).toBeGreaterThanOrEqual(0);
         expect(record).toBeGreaterThan(gate);
         expect(decide).toBeGreaterThan(record);
@@ -519,7 +522,7 @@ describe('task-pipeline 1263 — outcome recording is routing-neutral', () => {
             files: { 'apps/cli/src/index.ts': 'export const start = 2;\n' },
             gateStatus: 'PASS',
         });
-        writeFileSync(join(staged.cwd, '.spur/run', `${WBS}-failure-class.decision`), '{"value":"fix"}\n');
+        writeFileSync(join(staged.cwd, '.spur/run', `${WBS}-task-failure-class.decision`), '{"value":"fix"}\n');
         // A CLI that would fail loudly proves the step never forks a decision: the guard exits first.
         runShellsMatching('gate', ['--gate-status'], staged.cwd, {
             ...staged.vars,
@@ -537,7 +540,7 @@ describe('task-pipeline 1263 — outcome recording is routing-neutral', () => {
             gateStatus: 'PASS',
         });
         writeFileSync(
-            join(staged.cwd, '.spur/run', `${WBS}-failure-class.decision`),
+            join(staged.cwd, '.spur/run', `${WBS}-task-failure-class.decision`),
             '{"value":"fix","invocationId":"inv-ac4"}\n',
         );
         // A recording stub stands in for the CLI; the verb's own PASS → fixed mapping is pinned in

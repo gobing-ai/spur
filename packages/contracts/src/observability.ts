@@ -68,6 +68,15 @@ export const observabilityTopEventTypeSchema = z.object({
     avgDurationMs: z.number().nullable(),
     /** Count of this type with `presentation.severity === 'error'`. */
     failureCount: z.number(),
+    /** Count breakdown by severity; optional/defaulted for older servers. */
+    bySeverity: z
+        .object({
+            info: z.number(),
+            warning: z.number(),
+            error: z.number(),
+            unknown: z.number(),
+        })
+        .optional(),
 });
 /**
  * Top occurring event type aggregated by name.
@@ -780,13 +789,43 @@ export const decisionLogSummarySchema = z.object({
 export type DecisionLogSummary = z.infer<typeof decisionLogSummarySchema>;
 
 /**
+ * One grouped outcome breakdown row over the filtered decision window.
+ */
+export const decisionLogBreakdownRowSchema = z.object({
+    key: z.string(),
+    total: z.number(),
+    accepted: z.number(),
+    fallback: z.number(),
+    rejected: z.number(),
+});
+/**
+ * One grouped outcome breakdown row over the filtered decision window.
+ */
+export type DecisionLogBreakdownRow = z.infer<typeof decisionLogBreakdownRowSchema>;
+
+/**
+ * Per-maker and per-decision outcome breakdowns over the filtered decision window.
+ */
+export const decisionLogBreakdownsSchema = z.object({
+    byMaker: z.array(decisionLogBreakdownRowSchema),
+    byDecision: z.array(decisionLogBreakdownRowSchema),
+});
+/**
+ * Per-maker and per-decision outcome breakdowns over the filtered decision window.
+ */
+export type DecisionLogBreakdowns = z.infer<typeof decisionLogBreakdownsSchema>;
+
+/**
  * Response for decision-log listings: newest-first page, KPI strip, filter
- * facets and the next-page cursor.
+ * facets, outcome breakdowns and the next-page cursor.
  */
 export const decisionLogListResponseSchema = z.object({
     rows: z.array(decisionLogRowSchema),
     summary: decisionLogSummarySchema,
     facets: z.object({ decisionIds: z.array(z.string()), makers: z.array(z.string()) }),
+    breakdowns: decisionLogBreakdownsSchema.default({ byMaker: [], byDecision: [] }),
+    /** Catalog descriptions keyed by decision id, for Board tooltips. */
+    descriptions: z.record(z.string(), z.string()).default({}),
     nextCursor: z.string().nullable(),
 });
 /**

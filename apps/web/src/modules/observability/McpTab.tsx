@@ -25,6 +25,21 @@ export function formatMcpLatency(value: number | null | undefined): string {
     return fmtMs(value);
 }
 
+/** Raw millisecond count without `ms`/`s` postfix for tabular `(ms)` columns. */
+function formatDurationMsValue(value: number | null | undefined): string {
+    if (value === null || value === undefined || !Number.isFinite(value)) return '—';
+    return Math.round(value).toLocaleString();
+}
+
+function formatZeroAsEmpty(value: number): string {
+    return value === 0 ? '' : fmtInt(value);
+}
+
+function formatSuccessRate(success: number, total: number): string {
+    if (total <= 0) return '—';
+    return `${Math.round((success / total) * 100)}%`;
+}
+
 /** Dedicated operational MCP tab: dense outcome volume, latency and per-tool detail (1666 R2/R3/R4). */
 export default function McpTab(props: ObservabilityTabProps) {
     const timeRange = props.timeRange ?? '4h';
@@ -275,11 +290,10 @@ function McpMetrics(props: ObservabilityTabProps) {
                                 <th>Tool</th>
                                 <th>Origin</th>
                                 <th>Access</th>
-                                <th>Schema</th>
                                 <th className="text-right">Success</th>
                                 <th className="text-right">Failed</th>
                                 <th className="text-right">Refused</th>
-                                <th className="text-right">Total</th>
+                                <th className="text-right">Success Rate</th>
                                 <th className="text-right">Avg (ms)</th>
                                 <th className="text-right">p95 (ms)</th>
                                 <th className="text-right">Last Called</th>
@@ -288,6 +302,7 @@ function McpMetrics(props: ObservabilityTabProps) {
                         <tbody>
                             {rows.map((row) => {
                                 const tool = advertised.get(row.tool);
+                                const schemaTooltip = tool ? JSON.stringify(tool.inputSchema, null, 2) : undefined;
                                 return (
                                     <tr
                                         key={row.tool}
@@ -295,7 +310,13 @@ function McpMetrics(props: ObservabilityTabProps) {
                                         data-testid={`mcp-tool-row-${row.tool}`}
                                     >
                                         <td className="font-semibold text-base-content">
-                                            {row.tool}{' '}
+                                            <span
+                                                title={schemaTooltip}
+                                                className={schemaTooltip ? 'cursor-help' : undefined}
+                                                data-testid="mcp-tool-name"
+                                            >
+                                                {row.tool}
+                                            </span>{' '}
                                             {catalog.data && !tool && (
                                                 <Badge size="sm" variant="warning">
                                                     Unadvertised
@@ -304,43 +325,31 @@ function McpMetrics(props: ObservabilityTabProps) {
                                         </td>
                                         <td>{tool?.origin ?? '—'}</td>
                                         <td>{tool ? (tool.annotations.readOnlyHint ? 'read' : 'write') : '—'}</td>
-                                        <td>
-                                            {tool ? (
-                                                <details>
-                                                    <summary className="cursor-pointer">input schema</summary>
-                                                    <pre className="max-h-64 max-w-xs overflow-auto whitespace-pre-wrap break-all">
-                                                        {JSON.stringify(tool.inputSchema, null, 2)}
-                                                    </pre>
-                                                </details>
-                                            ) : (
-                                                '—'
-                                            )}
-                                        </td>
                                         <td className="text-right text-base-content/80 tabular-nums">
-                                            {fmtInt(row.success)}
+                                            {formatZeroAsEmpty(row.success)}
                                         </td>
                                         <td
                                             className={`text-right tabular-nums ${
                                                 row.failed > 0 ? 'text-error font-semibold' : 'text-base-content/80'
                                             }`}
                                         >
-                                            {fmtInt(row.failed)}
+                                            {formatZeroAsEmpty(row.failed)}
                                         </td>
                                         <td
                                             className={`text-right tabular-nums ${
                                                 row.refused > 0 ? 'text-warning font-semibold' : 'text-base-content/80'
                                             }`}
                                         >
-                                            {fmtInt(row.refused)}
+                                            {formatZeroAsEmpty(row.refused)}
                                         </td>
                                         <td className="text-right text-base-content/80 tabular-nums">
-                                            {fmtInt(row.total)}
+                                            {formatSuccessRate(row.success, row.total)}
                                         </td>
                                         <td className="text-right text-base-content/80 tabular-nums">
-                                            {formatMcpLatency(row.avgDurationMs)}
+                                            {formatDurationMsValue(row.avgDurationMs)}
                                         </td>
                                         <td className="text-right text-base-content/80 tabular-nums">
-                                            {formatMcpLatency(row.p95DurationMs)}
+                                            {formatDurationMsValue(row.p95DurationMs)}
                                         </td>
                                         <td className="text-right text-base-content/50">
                                             {row.lastCalledAt === null ? '—' : formatLocalTime(row.lastCalledAt)}

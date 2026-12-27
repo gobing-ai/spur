@@ -3327,3 +3327,24 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
   certificate per machine, and remote work depends on the local gateway. Programs of the same OS user are not
   separated from each other.
 - **Detail:** [unified auth and machine pairing](design/unified-auth-and-pairing.md).
+
+## ADR-165: Decision Catalog IDs Use Three-Segment `<noun>-<noun/verb>-<noun/verb>` Names
+
+- **Status:** Accepted 2026-12-26 (operator request) · **Date:** 2026-12-26
+- **Context:** Decision catalog IDs appear without surrounding workflow context in CLI output,
+  Board Observability tables, outcome-breakdown charts, and configuration overrides
+  (`decisions.makers.<id>`). Two-segment names like `failure-class` are ambiguous alongside
+  `executor-failure-class` and `review-failure-class`.
+- **Decision:** Every decision ID in `config/decisions/` **MUST** follow the three-segment
+  kebab-case format `<noun>-<noun/verb>-<noun/verb>` (domain/subject first, then the specific
+  classification or action). As the first alignment under this rule, `failure-class` in
+  `config/decisions/task-pipeline.yaml` (and its workflow/config references) is renamed to
+  `task-failure-class`.
+- **Alternatives:** Keeping free-form kebab-case IDs saves a rename but leaves domain ownership
+  ambiguous in flat lists and cross-project telemetry; adding a slash/dot namespace separator
+  diverges from the existing catalog ID convention and file-name projection (`<wbs>-<id>.decision`).
+- **Consequence:** New decisions must adopt `<noun>-<noun/verb>-<noun/verb>`. Existing historical
+  rows in `decision_logs` retain their recorded `decision_id` values untouched; other shipped
+  two-segment IDs (`gate-evidence`, `idea-recommendation`, `needs-design`, `maker-liveness`) are
+  grandfathered until explicitly migrated.
+- **Detail:** [config/decisions/task-pipeline.yaml](../config/decisions/task-pipeline.yaml).

@@ -1,10 +1,12 @@
+import type { ObservabilitySummaryResponse } from '@gobing-ai/spur-contracts';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { CopyValueButton, Loading } from '@/ui';
 import { PinnableTooltip } from '../../components/ui/PinnableTooltip';
 import { formatLocalTime, formatDuration as sharedFormatDuration } from '../../lib/format';
 import { subscribePlanningConnection, subscribePlanningEvents } from '../../lib/planning-events';
-import { fetchWithTimeout } from '../../lib/rpc-client';
+import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
 import { useMediaQuery } from '../../lib/use-media-query';
+import { fmtInt } from '../history/charts';
 import ColumnCustomizer, {
     ALL_COLUMNS,
     DEFAULT_VISIBLE_COLUMNS,
@@ -20,6 +22,7 @@ import ObservabilityFilters, {
     timeRangeSince,
 } from './ObservabilityFilters';
 import type { ObservabilityNavIntent, ObservabilityTabProps, ObservabilityTimeRange } from './tabs';
+import { capStackedSeries, VolumeCard } from './volume-chart';
 
 export type { ObservabilityFilterValues as FilterState };
 export {
@@ -745,6 +748,12 @@ export default function SystemEventsTab({ onLivenessChange, timeRange, navIntent
     const [hasMore, setHasMore] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
 
+    // Summary chart & per-event-type rollup (mirrors WorkflowTab's Volume + Detail sections).
+    const [summary, setSummary] = useState<ObservabilitySummaryResponse | null>(null);
+    const [summaryLoading, setSummaryLoading] = useState(true);
+    const [summaryError, setSummaryError] = useState<string | null>(null);
+    const summaryFetchIdRef = useRef(0);
+
     const [filter, setFilter] = useState<ObservabilityFilterValues>(() =>
         applyNavIntentToFilter(DEFAULT_FILTER, navIntent),
     );
@@ -799,6 +808,53 @@ export default function SystemEventsTab({ onLivenessChange, timeRange, navIntent
         trimmedEvents?.filter(({ name }) => filter.selectedPrefixes.size === 0 || filter.selectedPrefixes.has(name)) ??
         null;
     const activeFilter = useMemo(() => serializeFilter(debouncedFilter, timeRange), [debouncedFilter, timeRange]);
+
+    // Fetch event volume buckets and per-event-type summary over the selected time range.
+    useEffect(() => {
+        const myId = ++summaryFetchIdRef.current;
+        const controller = new AbortController();
+        setSummaryLoading(true);
+        setSummaryError(null);
+        (async () => {
+            try {
+                const nowMs = Date.now();
+                const sinceIso = timeRangeSince(timeRange, nowMs) ?? new Date(0).toISOString();
+                const untilIso = new Date(nowMs).toISOString();
+                const params = new URLSearchParams({ since: sinceIso, until: untilIso, range: timeRange });
+                const res = await fetchWithTimeout(
+                    new Request(`${resolveApiUrl()}/observability/summary?${params.toString()}`, {
+                        signal: controller.signal,
+                    }),
+                    10_000,
+                );
+                if (myId !== summaryFetchIdRef.current) return;
+                if (!res.ok) {
+                    const errText = await res.text();
+                    throw new Error(`HTTP ${res.status}: ${errText || res.statusText}`);
+                }
+                const json = (await res.json()) as ObservabilitySummaryResponse;
+                if (myId !== summaryFetchIdRef.current) return;
+                setSummary(json);
+                setSummaryLoading(false);
+            } catch (err) {
+                if (controller.signal.aborted || myId !== summaryFetchIdRef.current) return;
+                setSummaryError(err instanceof Error ? err.message : String(err));
+                setSummaryLoading(false);
+            }
+        })();
+        return () => controller.abort();
+    }, [timeRange]);
+
+    const eventVolume = useMemo(
+        () =>
+            capStackedSeries(
+                Array.isArray(summary?.eventVolumeBuckets) ? summary.eventVolumeBuckets : [],
+                (b) => b.byPrefix,
+            ),
+        [summary?.eventVolumeBuckets],
+    );
+    const topEventTypes = Array.isArray(summary?.topEventTypes) ? summary.topEventTypes : [];
+    const hasUnknownSeverity = topEventTypes.some((row) => (row.bySeverity?.unknown ?? 0) > 0);
 
     // Initial + filter-change fetch (resets the page to the newest page).
     const fetchIdRef = useRef(0);
@@ -1056,7 +1112,120 @@ export default function SystemEventsTab({ onLivenessChange, timeRange, navIntent
                 }
             />
 
+            <VolumeCard
+                title="Event Volume Over Time"
+                subtitle="Distribution stacked by event prefix"
+                volume={eventVolume}
+                loading={summaryLoading}
+                error={summaryError && `Failed to load event volume: ${summaryError}`}
+                emptyText="No event activity recorded in this time range."
+                testIds={{
+                    chart: 'system-events-volume-chart',
+                    empty: 'system-events-chart-empty',
+                    loading: 'system-events-volume-loading',
+                    error: 'system-events-volume-error',
+                }}
+            />
+
+            <div className="bg-base-200 rounded-xl border border-base-content/10 p-4 flex flex-col gap-3">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">Event Detail</h3>
+                {summaryLoading ? (
+                    <div className="h-24 bg-base-300/60 rounded-lg animate-pulse" />
+                ) : summaryError ? (
+                    <div className="p-3 rounded-lg bg-error/10 border border-error/20 text-error text-xs">
+                        Failed to load event summary: {summaryError}
+                    </div>
+                ) : topEventTypes.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-base-content/50">
+                        No event activity recorded in this time range.
+                    </div>
+                ) : (
+                    <div className="overflow-x-auto">
+                        <table
+                            className="table table-xs w-full font-mono text-xs"
+                            data-testid="system-events-detail-table"
+                        >
+                            <thead>
+                                <tr className="border-b border-base-content/10 text-base-content/60">
+                                    <th>Event Name</th>
+                                    <th>Prefix</th>
+                                    <th className="text-right">Count</th>
+                                    <th className="text-right">Info</th>
+                                    <th className="text-right">Warning</th>
+                                    <th className="text-right">Error</th>
+                                    {hasUnknownSeverity && <th className="text-right">Unknown</th>}
+                                    <th className="text-right">Avg (ms)</th>
+                                    <th className="text-right">Latest</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                {topEventTypes.map((row) => {
+                                    const sev = row.bySeverity;
+                                    const errCount = sev?.error ?? row.failureCount;
+                                    return (
+                                        <tr key={row.name} className="hover:bg-base-300/40">
+                                            <td className="font-semibold text-base-content">{row.name}</td>
+                                            <td className={getPrefixColor(row.prefix)}>{row.prefix}</td>
+                                            <td className="text-right text-base-content/80 tabular-nums font-semibold">
+                                                {fmtInt(row.count)}
+                                            </td>
+                                            <td
+                                                className={`text-right tabular-nums ${
+                                                    (sev?.info ?? 0) > 0
+                                                        ? 'text-base-content/80'
+                                                        : 'text-base-content/40'
+                                                }`}
+                                            >
+                                                {sev ? fmtInt(sev.info) : '—'}
+                                            </td>
+                                            <td
+                                                className={`text-right tabular-nums ${
+                                                    (sev?.warning ?? 0) > 0
+                                                        ? 'text-warning font-semibold'
+                                                        : 'text-base-content/40'
+                                                }`}
+                                            >
+                                                {sev ? fmtInt(sev.warning) : '—'}
+                                            </td>
+                                            <td
+                                                className={`text-right tabular-nums ${
+                                                    errCount > 0 ? 'text-error font-semibold' : 'text-base-content/40'
+                                                }`}
+                                            >
+                                                {fmtInt(errCount)}
+                                            </td>
+                                            {hasUnknownSeverity && (
+                                                <td
+                                                    className={`text-right tabular-nums ${
+                                                        (sev?.unknown ?? 0) > 0
+                                                            ? 'text-base-content/70'
+                                                            : 'text-base-content/40'
+                                                    }`}
+                                                >
+                                                    {sev ? fmtInt(sev.unknown) : '—'}
+                                                </td>
+                                            )}
+                                            <td className="text-right text-base-content/80 tabular-nums">
+                                                {row.avgDurationMs !== null && Number.isFinite(row.avgDurationMs)
+                                                    ? Math.round(row.avgDurationMs).toLocaleString()
+                                                    : '—'}
+                                            </td>
+                                            <td className="text-right text-base-content/50 whitespace-nowrap">
+                                                {formatLocalTime(row.latestAt)}
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
+                            </tbody>
+                        </table>
+                    </div>
+                )}
+            </div>
+
             <div className="bg-base-200 rounded-xl shadow-sm border border-base-content/10 overflow-hidden flex flex-col">
+                <div className="px-4 pt-4 pb-2 flex items-center justify-between gap-2">
+                    <h3 className="text-xs font-semibold uppercase tracking-wider text-base-content/60">Recent Runs</h3>
+                </div>
                 {sortedPage.length === 0 ? (
                     <div className="p-8 text-sm text-spur-text-muted italic text-center">
                         {page.length === 0

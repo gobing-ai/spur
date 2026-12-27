@@ -439,6 +439,18 @@ const BASE_CATALOG = [
         package: 'spur',
         subsystem: 'write-slot',
     }),
+    baseEvent('fleet.idle-hold', 'agent', 'agent', 'metadata-only', 'default', {
+        package: 'spur',
+        subsystem: 'agent-loop',
+    }),
+    baseEvent('fleet.member-session', 'agent', 'agent', 'metadata-only', 'default', {
+        package: 'spur',
+        subsystem: 'fleet-member',
+    }),
+    baseEvent('fleet.member-session-reset', 'agent', 'agent', 'metadata-only', 'default', {
+        package: 'spur',
+        subsystem: 'fleet-member',
+    }),
     // Task 1273: fleet execution phase marks. One boundary mark per name so the KPI driver
     // joins dispatch→claim→turn→terminal by (run, execution) identity.
     baseEvent('fleet.phase.enqueue', 'agent', 'agent', 'metadata-only', 'default', {
@@ -1038,6 +1050,36 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
             const change = s(data, 'data.change');
             const holder = s(data, 'data.holderId');
             return `[fleet] write slot ${change ?? 'changed'}${holder !== undefined ? ` — ${holder}` : ''}`;
+        },
+        outcome: unsupported,
+    },
+    'fleet.idle-hold': {
+        description:
+            'Recorded when an idle fleet agent loop has no runnable work; captures the hold key and reasons until work changes.',
+        fields: f(['source', 'Source'], ['holdKey', 'Hold key'], ['projectPath', 'Project']),
+        summary: ({ data }) => {
+            const holdKey = s(data, 'holdKey');
+            const source = s(data, 'source');
+            return `[fleet] idle hold (${holdKey ?? 'idle'}${source !== undefined ? `, ${source}` : ''})`;
+        },
+        outcome: unsupported,
+    },
+    'fleet.member-session': {
+        description: 'Recorded when a fleet member resolves its session mode or captures a resume id.',
+        fields: f(['mode', 'Mode'], ['id', 'Session ID']),
+        summary: ({ data }) => {
+            const mode = s(data, 'mode');
+            return `[fleet] member session (${mode ?? 'unknown'})`;
+        },
+        outcome: unsupported,
+    },
+    'fleet.member-session-reset': {
+        description: 'Recorded when a fleet member session is deliberately reset, clearing any stored resume id.',
+        fields: f(['mode', 'Mode'], ['reason', 'Reason']),
+        summary: ({ data }) => {
+            const reason = s(data, 'reason');
+            const mode = s(data, 'mode');
+            return `[fleet] member session reset (${reason ?? 'unspecified'}${mode !== undefined ? `, ${mode}` : ''})`;
         },
         outcome: unsupported,
     },

@@ -243,6 +243,12 @@ export interface EventSummaryTopType {
     latestAt: string;
     avgDurationMs: number | null;
     failureCount: number;
+    bySeverity: {
+        info: number;
+        warning: number;
+        error: number;
+        unknown: number;
+    };
 }
 
 /**
@@ -955,7 +961,11 @@ export class SystemEventDao {
                     se.event_name AS name,
                     COALESCE(
                         CASE WHEN instr(se.payload_json, 'severity') > 0 AND json_valid(se.payload_json) = 1
-                             THEN json_extract(se.payload_json, '$.presentation.severity') END,
+                             THEN COALESCE(
+                                 json_extract(se.payload_json, '$.presentation.severity'),
+                                 json_extract(se.payload_json, '$.data.severity'),
+                                 json_extract(se.payload_json, '$.severity')
+                             ) END,
                         'unknown'
                     ) AS sev,
                     COUNT(*) AS cnt,
@@ -1007,6 +1017,7 @@ export class SystemEventDao {
                     durSum: number;
                     durCnt: number;
                     failureCount: number;
+                    bySeverity: { info: number; warning: number; error: number; unknown: number };
                 }
             >();
             for (const row of groupedRows) {
@@ -1018,20 +1029,20 @@ export class SystemEventDao {
                 totalEvents += cnt;
                 if (row.sev === 'error') errorEventCount += cnt;
                 else if (row.sev === 'warning') warningEventCount += cnt;
+                const sevKey: 'info' | 'warning' | 'error' | 'unknown' =
+                    row.sev === 'info' || row.sev === 'warning' || row.sev === 'error' ? row.sev : 'unknown';
                 if (b !== undefined) {
                     b.total += cnt;
                     b.byPrefix[prefix] = (b.byPrefix[prefix] ?? 0) + cnt;
-                    if (row.sev === 'info' || row.sev === 'warning' || row.sev === 'error') {
-                        b.bySeverity[row.sev] += cnt;
-                    } else {
-                        b.bySeverity.unknown += cnt;
-                    }
+                    b.bySeverity[sevKey] += cnt;
                 }
                 const prev = byType.get(row.name);
                 const durSum = Number(row.dur_sum ?? 0);
                 const durCnt = Number(row.dur_cnt ?? 0);
                 const failures = row.sev === 'error' ? cnt : 0;
                 if (prev === undefined) {
+                    const bySeverity = { info: 0, warning: 0, error: 0, unknown: 0 };
+                    bySeverity[sevKey] = cnt;
                     byType.set(row.name, {
                         name: row.name,
                         prefix,
@@ -1040,6 +1051,7 @@ export class SystemEventDao {
                         durSum,
                         durCnt,
                         failureCount: failures,
+                        bySeverity,
                     });
                 } else {
                     prev.count += cnt;
@@ -1047,6 +1059,7 @@ export class SystemEventDao {
                     prev.durSum += durSum;
                     prev.durCnt += durCnt;
                     prev.failureCount += failures;
+                    prev.bySeverity[sevKey] += cnt;
                 }
             }
             const topEventTypes = Array.from(byType.values())
@@ -1059,6 +1072,7 @@ export class SystemEventDao {
                     latestAt: t.latestAt,
                     avgDurationMs: t.durCnt > 0 ? t.durSum / t.durCnt : null,
                     failureCount: t.failureCount,
+                    bySeverity: t.bySeverity,
                 }));
 
             // 4. Recent event errors (suppress companion workflow.run.finalized when workflow.run.failed exists for the same run)

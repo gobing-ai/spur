@@ -465,7 +465,7 @@ states:
     # (probe-then-full), `deferred` under the opt-in batch policy.
     #
     # The review lane is resolved deterministically from the diffstat (no model call); the
-    # gate's own failure class (catalog `failure-class`) drives the red-gate transitions and
+    # gate's own failure class (catalog `task-failure-class`) drives the red-gate transitions and
     # degrades to its catalog fallback with no model call while
     # `workflows.decideDecisionMaker` is off.
     - id: gate
@@ -477,7 +477,7 @@ states:
           Typed quality gate: resolve the task path/priority, produce the diffstat lane
           evidence, resolve the review depth from it deterministically, run `${vars.qualityGateCmd}` through `spur task gate <wbs> <mode>` under the
           host-wide lock (tree-hash receipt reuse on the same tree), then classify a red gate
-          through `failure-class`. Writes the typed outcome to
+          through `task-failure-class`. Writes the typed outcome to
           `.spur/run/<runId>-gate.status` and the gate's own token to
           `.spur/run/<wbs>-test-gate.status`; always a recorded outcome, never a state failure.
       onEnter:
@@ -574,14 +574,14 @@ states:
                 # 1319 R2(c): group-owned backstop. The gate's own per-spawn bound (R1) bounds
                 # each command; this bounds the action and reaps any surviving descendant.
                 timeoutMs: "${vars.gateBackstopMs}"
-          # (d) record what the PREVIOUS gate visit's failure-class answer turned out to be
+          # (d) record what the PREVIOUS gate visit's task-failure-class answer turned out to be
           # (1263 R3a): a recheck visit means the last class was `fix` and the repair hop ran, so
           # this visit's gate status says whether it was right. First write wins, the step never
           # changes routing, and a missing invocationId (degraded row) or a first visit is a no-op.
           - kind: shell
             options:
                 command: >-
-                  ID="$(jq -r '.invocationId // empty' ".spur/run/$wbs-failure-class.decision" 2>/dev/null)"; [ "$gateMode" = recheck ] && [ -n "$ID" ] && $spurBin decision outcome "$ID" --gate-status "$__runId" --source gate-recheck --no-logo >/dev/null 2>&1 || true
+                  ID="$(jq -r '.invocationId // empty' ".spur/run/$wbs-task-failure-class.decision" 2>/dev/null)"; [ "$gateMode" = recheck ] && [ -n "$ID" ] && $spurBin decision outcome "$ID" --gate-status "$__runId" --source gate-recheck --no-logo >/dev/null 2>&1 || true
           # (d) failure class of the gate this visit produced (0943 R3): stop → failed
           # before the cap can mislabel it, fix → the bounded remediation hop. A missing or
           # corrupt row fails closed to failed-check. Runs unconditionally (no onEnter
@@ -589,8 +589,8 @@ states:
           # the decision switch is off — the green path ignores it.
           - kind: decide
             options:
-                id: failure-class
-                decision: failure-class
+                id: task-failure-class
+                decision: task-failure-class
                 params:
                     wbs: ${vars.wbs}
                 # 1723 R3: the error lines, not the bare `path:line` anchors in `.findings`.
@@ -599,7 +599,7 @@ states:
                 # 1262 R4: a green gate writes a 0-byte errors file — there is nothing to read,
                 # so the row degrades to the catalog `fix` fallback with no maker call and no events.
                 skipWhenEvidenceEmpty: true
-                resultFile: .spur/run/${vars.wbs}-failure-class.decision
+                resultFile: .spur/run/${vars.wbs}-task-failure-class.decision
 
     # ── remediate hop (bounded repair; former `test-fix`) ─────────────────────
     - id: remediate
@@ -1098,7 +1098,7 @@ transitions:
           kind: shell
           options:
               command: >-
-                  jq -e '.value == "stop"' ".spur/run/$wbs-failure-class.decision" >/dev/null 2>&1
+                  jq -e '.value == "stop"' ".spur/run/$wbs-task-failure-class.decision" >/dev/null 2>&1
     - from: gate
       to: failed
       terminalReason: retry-exhausted
@@ -1116,12 +1116,12 @@ transitions:
           kind: shell
           options:
               command: >-
-                  jq -e '.value == "fix"' ".spur/run/$wbs-failure-class.decision" >/dev/null 2>&1
-    # Defense: missing/corrupt gate status or failure-class decision — fail closed.
+                  jq -e '.value == "fix"' ".spur/run/$wbs-task-failure-class.decision" >/dev/null 2>&1
+    # Defense: missing/corrupt gate status or task-failure-class decision — fail closed.
     - from: gate
       to: failed
       terminalReason: failed-check
-      description: Gate status or failure-class decision missing/corrupt — stop at failed.
+      description: Gate status or task-failure-class decision missing/corrupt — stop at failed.
       guard:
           kind: always
     - from: remediate

@@ -99,7 +99,15 @@ describe('collectGeneralInfo', () => {
             'Database target',
         ]);
         expect(result.paths?.find((field) => field.label === 'Project root')?.path).toBe(cwd);
-        expect(result.dependencies.map((row) => row.name)).toEqual(['git', 'bun', 'rg', 'sg', 'zg', 'superskill']);
+        expect(result.dependencies.map((row) => row.name)).toEqual([
+            'git',
+            'bun',
+            'rg',
+            'sg',
+            'zg',
+            'superskill',
+            'a2a',
+        ]);
 
         const byName = new Map(result.envVars.map((envVar) => [envVar.name, envVar]));
         expect(byName.get('SPUR_MCP_TOKEN')).toMatchObject({

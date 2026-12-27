@@ -5,7 +5,13 @@
  * handler over the DAO.
  */
 
-import type { DecisionLogDao, DecisionLogQuery, DecisionLogRow, DecisionLogSummaryRow } from '@gobing-ai/spur-domain';
+import type {
+    DecisionLogBreakdowns,
+    DecisionLogDao,
+    DecisionLogQuery,
+    DecisionLogRow,
+    DecisionLogSummaryRow,
+} from '@gobing-ai/spur-domain';
 import { type ConfidenceLevel, confidenceLevel } from './confidence-level';
 import type { DecisionCaller } from './decision-events';
 
@@ -79,6 +85,8 @@ export interface DecisionLogListResponse {
     rows: DecisionLogSummaryEntry[];
     summary: DecisionLogSummary;
     facets: { decisionIds: string[]; makers: string[] };
+    /** Outcome breakdowns by maker and by decision over `(since, caller, runId)`. */
+    breakdowns: DecisionLogBreakdowns;
     /** Cursor for the next older page; null at the end. */
     nextCursor: string | null;
 }
@@ -177,13 +185,18 @@ function daoQuery(spec: DecisionLogQuerySpec): DecisionLogQuery {
 export class DecisionLogQueryService {
     constructor(private readonly dao: DecisionLogDao) {}
 
-    /** One list page plus the KPI strip and filter facets over the same filter set. */
+    /** One list page plus the KPI strip, filter facets and outcome breakdowns over the window. */
     async list(spec: DecisionLogQuerySpec = {}): Promise<DecisionLogListResponse> {
         const query = daoQuery(spec);
-        const [page, counts, facets] = await Promise.all([
+        const [page, counts, facets, breakdowns] = await Promise.all([
             this.dao.list(query),
             this.dao.summary(query),
             this.dao.facets({ ...(spec.since !== undefined ? { since: spec.since } : {}) }),
+            this.dao.breakdowns({
+                ...(spec.since !== undefined ? { since: spec.since } : {}),
+                ...(spec.caller !== undefined ? { caller: spec.caller } : {}),
+                ...(spec.runId !== undefined ? { run_id: spec.runId } : {}),
+            }),
         ]);
         return {
             rows: page.rows.map(toSummaryEntry),
@@ -194,6 +207,7 @@ export class DecisionLogQueryService {
                 p95DurationMs: decisionLogP95(counts.durations),
             },
             facets,
+            breakdowns,
             nextCursor: page.nextCursor !== null ? `${page.nextCursor.started_at}|${page.nextCursor.id}` : null,
         };
     }

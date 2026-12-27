@@ -82,7 +82,7 @@ describe('task-pipeline proportional routing (task 0759, S5; re-keyed by D65 123
         expect(
             actions.some((a) => a.kind === 'shell' && String(a.options?.command ?? '').includes('sensitive == true')),
         ).toBe(true);
-        expect(actions.filter((a) => a.kind === 'decide').map((a) => a.options?.id)).toEqual(['failure-class']);
+        expect(actions.filter((a) => a.kind === 'decide').map((a) => a.options?.id)).toEqual(['task-failure-class']);
     });
 
     test('R1/R2: the resolved lane sets the review depth and never skips certification', () => {

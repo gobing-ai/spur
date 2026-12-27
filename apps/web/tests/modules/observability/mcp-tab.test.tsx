@@ -156,7 +156,7 @@ describe('McpTab (1666 R3/R4)', () => {
         expect(row.textContent).toContain('built-in');
         expect(row.textContent).toContain('read');
         expect(row.textContent).toContain('—');
-        expect(row.querySelector('details')?.textContent).toContain('"type": "object"');
+        expect(row.querySelector('[data-testid="mcp-tool-name"]')?.getAttribute('title')).toContain('"type": "object"');
         expect(view.getByText('Exposure findings')).toBeTruthy();
         expect(view.getByText(/duplicate.yaml.*Rename the workflow/)).toBeTruthy();
         expect(view.getByTestId('mcp-tool-row-sp_task_show').textContent).not.toContain('Unadvertised');

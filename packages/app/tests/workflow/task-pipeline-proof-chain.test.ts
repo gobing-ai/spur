@@ -330,7 +330,7 @@ describe('task-pipeline evidence chain — the gate state owns the quality gate 
             writeFileSync(join(dir, '.spur/run', '1239-test-gate.status'), 'FAIL\n');
             writeFileSync(join(dir, '.spur/run', '1239-test-fix-attempt'), '2\n');
             writeFileSync(join(dir, '.spur/run', 'run-loop-review-fix-attempt'), '2\n');
-            writeFileSync(join(dir, '.spur/run', '1239-failure-class.decision'), '{"value":"fix"}\n');
+            writeFileSync(join(dir, '.spur/run', '1239-task-failure-class.decision'), '{"value":"fix"}\n');
             expect(firstPassingEdge('gate', dir, vars)).toBe('remediate');
             // The remediation hop counts its attempt on the gate lane: legacy WBS and review
             // counters are not the gate lane's budget.
@@ -400,7 +400,7 @@ describe('task-pipeline evidence chain — the gate state owns the quality gate 
             // Independent gate lane: the exhausted review cap does not stop a gate repair.
             writeFileSync(join(run, 'run-new-gate.status'), 'FAIL\n');
             writeFileSync(join(run, '1239-test-gate.status'), 'FAIL\n');
-            writeFileSync(join(run, '1239-failure-class.decision'), '{"value":"fix"}\n');
+            writeFileSync(join(run, '1239-task-failure-class.decision'), '{"value":"fix"}\n');
             expect(firstPassingEdge('gate', dir, vars)).toBe('remediate');
             runSh(cmdOf('remediate', 'fix-attempt'), dir, vars);
             expect(readFileSync(join(run, 'run-new-gate-fix-attempt'), 'utf8').trim()).toBe('1');

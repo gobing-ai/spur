@@ -621,7 +621,7 @@ describe('collectNounStatuses (feature A861)', () => {
                         version: '1.2',
                         decisions: {
                             maker: 'kev-local',
-                            makers: { 'failure-class': 'laya-local' },
+                            makers: { 'task-failure-class': 'laya-local' },
                         },
                     } as NounStatusContext['config'],
                 }),
@@ -634,8 +634,8 @@ describe('collectNounStatuses (feature A861)', () => {
             const laya = parsed.details.makerRows.find((row) => row.name === 'laya-local');
             expect(laya).toMatchObject({
                 configured: false,
-                serves: ['failure-class'],
-                configuredBy: ['decisions.makers.failure-class'],
+                serves: ['task-failure-class'],
+                configuredBy: ['decisions.makers.task-failure-class'],
             });
             expect(laya?.requirements).toContain('LAYA_MODEL_DIR');
             expect(parsed.details.assignedMakers).toBe(2);

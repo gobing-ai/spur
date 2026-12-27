@@ -1,10 +1,12 @@
 import {
+    collectDecisionCatalog,
     configuredSecretValues,
     DecisionLogQueryService,
     type DecisionLogQuerySpec,
     InvalidWorkflowRunIdError,
     OperationTraceService,
     readUnattributedMcpFailures,
+    registeredDecisionPaths,
     resolveRetentionQuotas,
     summarizeProjectOutcome,
     type ToolUseEvent,
@@ -33,6 +35,7 @@ import type { ServerContext } from '../../context';
 import { isApiStreamStillAuthorized as stillAuthorized } from '../../middleware/api-auth';
 import { eventRetentionConfig } from '../../server-config';
 import { buildOpDoneDeps } from '../a2a';
+import { systemEventCatalogEntry } from '../events/event-names';
 import { enqueueSseFrame, sendSseKeepalive, sseKeepaliveIntervalMs } from '../sse/stream-helpers';
 import type { ServerModule } from '../types';
 
@@ -305,12 +308,37 @@ function parseDecisionLogQuery(c: Context): DecisionLogQuerySpec | null {
     return spec;
 }
 
+async function resolveDecisionDescriptions(ctx: ServerContext): Promise<Record<string, string>> {
+    if (!ctx.cwd) return {};
+    try {
+        const config = (await ctx.reloadAgentConfig?.().catch(() => ctx.spurConfig)) ?? ctx.spurConfig ?? null;
+        const catalog = await collectDecisionCatalog({
+            cwd: ctx.cwd,
+            registered: registeredDecisionPaths(config),
+        });
+        const descriptions: Record<string, string> = {};
+        for (const file of catalog.files) {
+            for (const dec of file.decisions) {
+                const desc = dec.question.trim();
+                if (desc !== '' && desc !== dec.id) descriptions[dec.id] = desc;
+            }
+        }
+        return descriptions;
+    } catch {
+        return {};
+    }
+}
+
 function handleDecisionLogs(ctx: ServerContext) {
     return async (c: Context) => {
         try {
             const spec = parseDecisionLogQuery(c);
             const service = new DecisionLogQueryService(new DecisionLogDao(await ctx.getDb()));
-            return c.json(await service.list(spec ?? {}));
+            const [result, descriptions] = await Promise.all([
+                service.list(spec ?? {}),
+                resolveDecisionDescriptions(ctx),
+            ]);
+            return c.json({ ...result, descriptions });
         } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
             return c.json({ error: message }, message.startsWith('invalid ') ? 400 : 500);
@@ -512,6 +540,28 @@ function handleObservabilitySummary(ctx: ServerContext) {
                 .sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt))
                 .slice(0, 10);
 
+            const topEventTypes = eventSummary.topEventTypes.map((row) => {
+                const unknown = row.bySeverity?.unknown ?? 0;
+                if (unknown <= 0) return row;
+                // Match buildSystemEventEnvelope's fallback (`entry?.severity ?? 'warning'`) so
+                // Event Detail severity counts always agree with Recent Runs.
+                const rawFallback = systemEventCatalogEntry(row.name)?.severity;
+                const fallbackSev =
+                    rawFallback === 'info' || rawFallback === 'warning' || rawFallback === 'error'
+                        ? rawFallback
+                        : 'warning';
+                const bySeverity = {
+                    ...row.bySeverity,
+                    [fallbackSev]: (row.bySeverity?.[fallbackSev] ?? 0) + unknown,
+                    unknown: 0,
+                };
+                return {
+                    ...row,
+                    failureCount: fallbackSev === 'error' ? row.failureCount + unknown : row.failureCount,
+                    bySeverity,
+                };
+            });
+
             const payload: ObservabilitySummaryResponse = {
                 window: {
                     since,
@@ -529,7 +579,7 @@ function handleObservabilitySummary(ctx: ServerContext) {
                 },
                 eventVolumeBuckets: eventSummary.eventVolumeBuckets,
                 decisionVolumeBuckets: decisionBuckets,
-                topEventTypes: eventSummary.topEventTypes,
+                topEventTypes,
                 recentErrors: combinedErrors,
                 ...(outcomes ? { outcomes } : {}),
             };

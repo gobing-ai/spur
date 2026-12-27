@@ -102,6 +102,44 @@ export interface DecisionLogFacets {
     makers: string[];
 }
 
+/** Label used when a decision log row has `maker_name = NULL` (e.g. rejected before maker resolution). */
+export const UNRESOLVED_MAKER_KEY = '(unresolved)';
+
+/** One grouped outcome breakdown row over the filtered decision window. */
+export interface DecisionLogBreakdownRow {
+    /** Maker name (or `(unresolved)` when null) or decision id. */
+    key: string;
+    total: number;
+    accepted: number;
+    fallback: number;
+    rejected: number;
+}
+
+/** Per-maker and per-decision outcome breakdowns over the filtered decision window. */
+export interface DecisionLogBreakdowns {
+    byMaker: DecisionLogBreakdownRow[];
+    byDecision: DecisionLogBreakdownRow[];
+}
+
+function aggregateBreakdownRows(
+    rows: readonly { key: string; outcome: string; n: number }[],
+): DecisionLogBreakdownRow[] {
+    const map = new Map<string, DecisionLogBreakdownRow>();
+    for (const row of rows) {
+        let entry = map.get(row.key);
+        if (!entry) {
+            entry = { key: row.key, total: 0, accepted: 0, fallback: 0, rejected: 0 };
+            map.set(row.key, entry);
+        }
+        const n = Number(row.n);
+        entry.total += n;
+        if (row.outcome === 'accepted') entry.accepted += n;
+        else if (row.outcome === 'fallback') entry.fallback += n;
+        else if (row.outcome === 'rejected') entry.rejected += n;
+    }
+    return [...map.values()].sort((a, b) => b.total - a.total || a.key.localeCompare(b.key));
+}
+
 /** Dense time-bucketed decision volume distribution across [since, until). */
 export interface DecisionSummaryVolumeBucket {
     timestamp: string;
@@ -338,6 +376,47 @@ export class DecisionLogDao {
             return {
                 decisionIds: decisionIds.map((row) => row.decision_id),
                 makers: makers.map((row) => row.maker_name).filter((name): name is string => name !== null),
+            };
+        } catch (error) {
+            if (error instanceof Error && error.message.includes('no such table: decision_logs')) return empty;
+            throw error;
+        }
+    }
+
+    /**
+     * Outcome counts grouped by maker name and by decision id over the window (`since`, `caller`, `run_id`).
+     * Intentionally ignores `outcome`, `decision_id`, `maker_name`, `before` and `limit` so the Board
+     * outcome-ratio charts always reflect the full composition and allow one-click cross-filtering.
+     * Rows with `maker_name IS NULL` are bucketed under {@link UNRESOLVED_MAKER_KEY}.
+     */
+    async breakdowns(spec: Pick<DecisionLogQuery, 'since' | 'caller' | 'run_id'> = {}): Promise<DecisionLogBreakdowns> {
+        const { clauses, params } = buildWhere({
+            ...(spec.since !== undefined ? { since: spec.since } : {}),
+            ...(spec.caller !== undefined ? { caller: spec.caller } : {}),
+            ...(spec.run_id !== undefined ? { run_id: spec.run_id } : {}),
+        });
+        const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+        const empty: DecisionLogBreakdowns = { byMaker: [], byDecision: [] };
+        try {
+            const [makerRows, decisionRows] = await Promise.all([
+                this.adapter.queryAll<{ key: string; outcome: string; n: number }>(
+                    `SELECT COALESCE(maker_name, ?) AS key, outcome, COUNT(*) AS n
+                     FROM decision_logs ${where}
+                     GROUP BY COALESCE(maker_name, ?), outcome`,
+                    UNRESOLVED_MAKER_KEY,
+                    ...params,
+                    UNRESOLVED_MAKER_KEY,
+                ),
+                this.adapter.queryAll<{ key: string; outcome: string; n: number }>(
+                    `SELECT decision_id AS key, outcome, COUNT(*) AS n
+                     FROM decision_logs ${where}
+                     GROUP BY decision_id, outcome`,
+                    ...params,
+                ),
+            ]);
+            return {
+                byMaker: aggregateBreakdownRows(makerRows),
+                byDecision: aggregateBreakdownRows(decisionRows),
             };
         } catch (error) {
             if (error instanceof Error && error.message.includes('no such table: decision_logs')) return empty;

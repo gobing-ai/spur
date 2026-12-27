@@ -71,6 +71,15 @@ describe('DecisionLogQueryService.list', () => {
         // Durations 1..10ms; nearest-rank p95 over 10 samples is the 10th → 10.
         expect(page.summary.p95DurationMs).toBe(10);
         expect(page.facets.decisionIds).toEqual(['publish.pr']);
+        expect(page.breakdowns.byDecision).toEqual([
+            { key: 'publish.pr', total: 10, accepted: 5, fallback: 5, rejected: 0 },
+        ]);
+        // Breakdowns ignore outcome/decision/maker filters so charts keep the full ratio composition.
+        const filtered = await service.list({ outcome: 'fallback', decisionId: 'publish.pr' });
+        expect(filtered.summary.count).toBe(5);
+        expect(filtered.breakdowns.byDecision).toEqual([
+            { key: 'publish.pr', total: 10, accepted: 5, fallback: 5, rejected: 0 },
+        ]);
         adapter.close();
     });
 
@@ -109,6 +118,7 @@ describe('DecisionLogQueryService.list', () => {
         expect(page.rows).toEqual([]);
         expect(page.summary).toEqual({ count: 0, acceptedRate: 0, fallbackRate: 0, p95DurationMs: null });
         expect(page.facets).toEqual({ decisionIds: [], makers: [] });
+        expect(page.breakdowns).toEqual({ byMaker: [], byDecision: [] });
         expect(page.nextCursor).toBeNull();
         adapter.close();
     });

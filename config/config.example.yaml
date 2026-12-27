@@ -195,9 +195,9 @@ workflows:
 #   maker: kev-local
 #   paths: []
 #   makers:
-#     failure-class: kev-local
+#     task-failure-class: kev-local
 #   outcomeMap:
-#     failure-class:
+#     task-failure-class:
 #       fix: [fixed]
 #     idea-recommendation:
 #       proceed: [approved]

@@ -187,7 +187,7 @@ describe('WorkflowTab (1668 R2/R3/R4)', () => {
 
         expect(view.getByTestId('observability-workflow-recent-runs').textContent).toContain('run-12345678');
         expect(view.getByTestId('workflow-recent-run-id-run-1234567890abcdef').textContent).toBe('run-12345678…');
-        expect(view.getByTestId('workflow-recent-run-run-1234567890abcdef').textContent).toContain('1.5s');
+        expect(view.getByTestId('workflow-recent-run-run-1234567890abcdef').textContent).toContain('1,500');
         expect(view.getByTestId('workflow-recent-run-run-abcdef1234567890').textContent).toContain('—');
         expect(view.getByTestId('workflow-recent-run-run-abcdef1234567890').textContent).toContain('nonterminal');
     });
@@ -238,7 +238,7 @@ describe('WorkflowTab (1668 R2/R3/R4)', () => {
             'Status',
             'Outcome',
             'Started',
-            'Duration',
+            'Duration (ms)',
         ]);
         expect(view.getByTestId('workflow-recent-run-related-run-1234567890abcdef').textContent).toBe('task 1669');
         expect(view.getByTestId('workflow-recent-run-related-run-abcdef1234567890').textContent).toBe('—');

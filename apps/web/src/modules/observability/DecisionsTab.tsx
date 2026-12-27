@@ -5,6 +5,7 @@ import { Badge, Button, Input, Loading, Select } from '@/ui';
 import { formatDuration, formatLocalTime } from '../../lib/format';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
 import CoverageInfo, { PartialSourceLines, usePartialSources } from './CoverageInfo';
+import { type BreakdownSort, DecisionBreakdownCard } from './DecisionBreakdownCard';
 import DecisionDetailDrawer from './DecisionDetailDrawer';
 import { SegmentedToggle, timeRangeSince } from './ObservabilityFilters';
 import { KpiCard } from './SummaryTab';
@@ -20,6 +21,23 @@ function outcomeBadgeVariant(outcome: string): 'success' | 'warning' | 'error' {
             return 'warning';
         default:
             return 'error';
+    }
+}
+
+function decisionTypeBadgeProps(type: string): {
+    variant: 'info' | 'primary' | 'accent' | 'outline';
+    className: string;
+} {
+    const base = 'font-mono text-[10px] font-medium uppercase tracking-wider border';
+    switch (type) {
+        case 'choice':
+            return { variant: 'outline', className: `${base} text-info border-info/35 bg-info/10` };
+        case 'noul':
+            return { variant: 'outline', className: `${base} text-primary border-primary/35 bg-primary/10` };
+        case 'score':
+            return { variant: 'outline', className: `${base} text-accent border-accent/35 bg-accent/10` };
+        default:
+            return { variant: 'outline', className: `${base} text-base-content/70 border-base-content/20` };
     }
 }
 
@@ -43,12 +61,13 @@ const FacetSelect: FC<{
     label: string;
     value: string;
     options: string[];
+    descriptions?: Readonly<Record<string, string>>;
     onChange: (next: string) => void;
-}> = ({ label, value, options, onChange }) => (
+}> = ({ label, value, options, descriptions, onChange }) => (
     <Select value={value} onChange={(e) => onChange(e.target.value)} size="sm" aria-label={label}>
         <option value="">{label}: all</option>
         {options.map((opt) => (
-            <option key={opt} value={opt}>
+            <option key={opt} value={opt} title={descriptions?.[opt]}>
                 {opt}
             </option>
         ))}
@@ -57,8 +76,9 @@ const FacetSelect: FC<{
 
 const DecisionTableRow: FC<{
     row: DecisionLogRow;
+    description?: string;
     onOpen: (row: DecisionLogRow, opener: HTMLTableRowElement) => void;
-}> = memo(({ row, onOpen }) => (
+}> = memo(({ row, description, onOpen }) => (
     <tr
         tabIndex={0}
         aria-haspopup="dialog"
@@ -72,7 +92,16 @@ const DecisionTableRow: FC<{
         }}
         data-testid="decision-row"
     >
-        <td className="font-mono text-xs font-semibold">{row.decisionId}</td>
+        <td className="font-mono text-xs font-semibold whitespace-nowrap" title={description}>
+            <span className="inline-flex items-center gap-1.5">
+                {row.decisionType && (
+                    <Badge size="xs" {...decisionTypeBadgeProps(row.decisionType)} data-testid="decision-type-tag">
+                        {row.decisionType}
+                    </Badge>
+                )}
+                <span>{row.decisionId}</span>
+            </span>
+        </td>
         <td>
             <Badge variant={outcomeBadgeVariant(row.outcome)} size="sm">
                 {row.outcome}
@@ -83,7 +112,9 @@ const DecisionTableRow: FC<{
         </td>
         <td className="text-xs">{row.makerName ?? '—'}</td>
         <td className="text-xs text-base-content/60">{row.reason ?? '—'}</td>
-        <td className="text-right font-mono text-xs">{formatDuration(row.durationMs) ?? '—'}</td>
+        <td className="text-right font-mono text-xs tabular-nums">
+            {Number.isFinite(row.durationMs) ? Math.round(row.durationMs).toLocaleString() : '—'}
+        </td>
         <td className="text-xs text-base-content/60 whitespace-nowrap">{formatLocalTime(row.startedAt)}</td>
     </tr>
 ));
@@ -106,6 +137,7 @@ export default function DecisionsTab({ timeRange, onNavigate }: ObservabilityTab
     const [runId, setRunId] = useState('');
     const [debouncedRunId, setDebouncedRunId] = useState('');
     const [selected, setSelected] = useState<DecisionLogRow | null>(null);
+    const [breakdownSort, setBreakdownSort] = useState<BreakdownSort>('volume');
     // Bumped by the Refresh button (DESIGN.md:462-466); see `listQuery`.
     const [refreshKey, setRefreshKey] = useState(0);
     const fetchIdRef = useRef(0);
@@ -230,6 +262,7 @@ export default function DecisionsTab({ timeRange, onNavigate }: ObservabilityTab
     };
 
     const summary = data?.summary;
+    const descriptions = data?.descriptions ?? {};
     const partialDecisions = usePartialSources('decisions', timeRange);
 
     return (
@@ -256,6 +289,7 @@ export default function DecisionsTab({ timeRange, onNavigate }: ObservabilityTab
                         label="Decision"
                         value={decisionId}
                         options={data?.facets.decisionIds ?? []}
+                        descriptions={descriptions}
                         onChange={setDecisionId}
                     />
                     <FacetSelect label="Maker" value={maker} options={data?.facets.makers ?? []} onChange={setMaker} />
@@ -323,6 +357,33 @@ export default function DecisionsTab({ timeRange, onNavigate }: ObservabilityTab
                 />
             </div>
 
+            {/* Outcome breakdowns by maker and by decision */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4" data-testid="decisions-breakdowns">
+                <DecisionBreakdownCard
+                    title="By Maker"
+                    rows={data?.breakdowns?.byMaker ?? []}
+                    sort={breakdownSort}
+                    onSortChange={setBreakdownSort}
+                    activeKey={maker}
+                    onSelectKey={setMaker}
+                    loading={loading}
+                    error={error}
+                    testId="decision-breakdown-maker"
+                />
+                <DecisionBreakdownCard
+                    title="By Decision"
+                    rows={data?.breakdowns?.byDecision ?? []}
+                    sort={breakdownSort}
+                    onSortChange={setBreakdownSort}
+                    activeKey={decisionId}
+                    onSelectKey={setDecisionId}
+                    descriptions={descriptions}
+                    loading={loading}
+                    error={error}
+                    testId="decision-breakdown-decision"
+                />
+            </div>
+
             {/* Decisions table */}
             <div className="rounded-xl border border-base-content/10 bg-base-200/50 shadow-xs overflow-hidden flex flex-col">
                 <div className="px-4 py-3 border-b border-base-content/10 bg-base-200 flex items-center justify-between flex-wrap gap-2">
@@ -361,13 +422,18 @@ export default function DecisionsTab({ timeRange, onNavigate }: ObservabilityTab
                                     <th>Value</th>
                                     <th>Maker</th>
                                     <th>Reason</th>
-                                    <th className="text-right">Duration</th>
+                                    <th className="text-right">Duration(ms)</th>
                                     <th>Started</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 {rows.map((row) => (
-                                    <DecisionTableRow key={row.id} row={row} onOpen={openDetail} />
+                                    <DecisionTableRow
+                                        key={row.id}
+                                        row={row}
+                                        description={descriptions[row.decisionId]}
+                                        onOpen={openDetail}
+                                    />
                                 ))}
                             </tbody>
                         </table>
