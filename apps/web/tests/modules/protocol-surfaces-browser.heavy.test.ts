@@ -116,17 +116,16 @@ test.skipIf(availableBrowserBinary() === undefined)(
                                 );
                             }
                             await open('/board/integrations?tab=mcp', '/board/observability?tab=mcp');
-                            await exists('[data-testid=mcp-tool-row-sp_task_list] details');
+                            const taskName = '[data-testid=mcp-tool-row-sp_task_list] [data-testid=mcp-tool-name]';
+                            await exists(`${taskName}[title]`);
                             await wait(
-                                'Array.from(document.querySelectorAll("[data-testid^=mcp-tool-row-]")).some(r => r.cells[7].textContent.trim() === "0" && r.querySelector("details"))',
+                                'Array.from(document.querySelectorAll("[data-testid^=mcp-tool-row-]")).some(r => r.cells[6].textContent.trim() === "—" && r.querySelector("[data-testid=mcp-tool-name][title]"))',
                             );
                             expect(
-                                Number(await content('[data-testid=mcp-tool-row-sp_task_list] td:nth-child(8)')),
+                                Number(await content('[data-testid=mcp-tool-row-sp_task_list] td:nth-child(4)')),
                             ).toBeGreaterThan(0);
-                            await click('[data-testid=mcp-tool-row-sp_task_list] summary');
-                            expect(
-                                await content('[data-testid=mcp-tool-row-sp_task_list] details[open] pre'),
-                            ).toContain('type');
+                            const schema = await dom<string>(`${selector(taskName)}.title`);
+                            expect(JSON.parse(schema).type).toBe('object');
                             await wait('document.body?.innerText.includes("Exposure findings")');
                             expect(await dom<string>('document.body.innerText')).toContain('duplicate');
                             await dom(

@@ -358,31 +358,40 @@ export default function DecisionsTab({ timeRange, onNavigate }: ObservabilityTab
             </div>
 
             {/* Outcome breakdowns by maker and by decision */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4" data-testid="decisions-breakdowns">
-                <DecisionBreakdownCard
-                    title="By Maker"
-                    rows={data?.breakdowns?.byMaker ?? []}
-                    sort={breakdownSort}
-                    onSortChange={setBreakdownSort}
-                    activeKey={maker}
-                    onSelectKey={setMaker}
-                    loading={loading}
-                    error={error}
-                    testId="decision-breakdown-maker"
-                />
-                <DecisionBreakdownCard
-                    title="By Decision"
-                    rows={data?.breakdowns?.byDecision ?? []}
-                    sort={breakdownSort}
-                    onSortChange={setBreakdownSort}
-                    activeKey={decisionId}
-                    onSelectKey={setDecisionId}
-                    descriptions={descriptions}
-                    loading={loading}
-                    error={error}
-                    testId="decision-breakdown-decision"
-                />
-            </div>
+            {(() => {
+                const breakdownError =
+                    error ??
+                    (!loading && data !== null && data.breakdowns === undefined
+                        ? 'Breakdowns unavailable from this server version — restart the server from this checkout.'
+                        : null);
+                return (
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4" data-testid="decisions-breakdowns">
+                        <DecisionBreakdownCard
+                            title="By Maker"
+                            rows={data?.breakdowns?.byMaker ?? []}
+                            sort={breakdownSort}
+                            onSortChange={setBreakdownSort}
+                            activeKey={maker}
+                            onSelectKey={setMaker}
+                            loading={loading}
+                            error={breakdownError}
+                            testId="decision-breakdown-maker"
+                        />
+                        <DecisionBreakdownCard
+                            title="By Decision"
+                            rows={data?.breakdowns?.byDecision ?? []}
+                            sort={breakdownSort}
+                            onSortChange={setBreakdownSort}
+                            activeKey={decisionId}
+                            onSelectKey={setDecisionId}
+                            descriptions={descriptions}
+                            loading={loading}
+                            error={breakdownError}
+                            testId="decision-breakdown-decision"
+                        />
+                    </div>
+                );
+            })()}
 
             {/* Decisions table */}
             <div className="rounded-xl border border-base-content/10 bg-base-200/50 shadow-xs overflow-hidden flex flex-col">
