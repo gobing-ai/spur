@@ -20,6 +20,16 @@
 - refuse MCP tool arguments and task fields whose names exist only on `Object.prototype`, such as `constructor`
   <!-- src: apps/server/src/modules/mcp/tools-shared.ts:49 · confidence: HIGH -->
 
+## [0.4.83] - 2026-12-26
+
+### Added
+- expand decision observability with by-maker and by-decision breakdown cards, decision descriptions and type tags, an event volume chart and millisecond durations, and rename the task-pipeline `failure-class` decision to `task-failure-class` (3daf57a0bf)
+  <!-- src: apps/web/src/modules/observability/DecisionBreakdownCard.tsx:54, apps/web/src/modules/observability/DecisionsTab.tsx:361, apps/web/src/modules/observability/SystemEventsTab.tsx:851, config/decisions/task-pipeline.yaml:19 · confidence: HIGH -->
+
+### Changed
+- resolve Spur per target project in plugin skills and make sequential worktree landing explicit in the dev-run batch contract (fb2edc3011)
+  <!-- src: plugins/sp/skills/spur-cli/SKILL.md:37, plugins/sp/skills/spur-dev/references/execution-batch-report.md:221 · confidence: HIGH -->
+
 ## [0.4.82] - 2026-12-26
 
 ### Added
