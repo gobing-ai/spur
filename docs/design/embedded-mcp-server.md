@@ -127,6 +127,9 @@ live once in `tools-shared.ts`. `BUILTIN_TOOL_NAMES` and `MCP_BUILTIN_TOOL_NAMES
 On a local Spur server, `sp_workflow_run` accepts `background: true` and returns
 `{ status: "started", runId }` after the CLI's detached worker registers the run. Use
 `sp_workflow_status` with that ID to observe progress, or `sp_workflow_cancel` to cancel.
+Use background launch when a gate may outlast the client's request deadline. With
+`vars.executor: "host"`, the host still performs the inline review when the run pauses.
+A foreground request timeout can leave the run active. Check its status before relaunching.
 If registration cannot be confirmed, inspect the reported ID before retrying. Background
 launch is unavailable to embedded contexts without the local CLI launcher and cannot be
 combined with `dryRun`.
