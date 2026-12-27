@@ -4,7 +4,7 @@ name: Review, evaluate and refine /sp:dev-find-issue
 status: done
 template: feature-impl
 created_at: 2026-12-27T05:31:29.592Z
-updated_at: "2026-12-27T06:20:27.762Z"
+updated_at: "2026-12-27T08:18:24.227Z"
 feature_id: H86
 
 dependencies: ["1729"]
@@ -133,13 +133,13 @@ Goal: refine `/sp:dev-find-issue` and `sp:history-anatomy` from evidence without
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | docs/tasks6/1731_review-evaluate-and-refine-sp-dev-find-issue.md:104, docs/tasks6/1731_review-evaluate-and-refine-sp-dev-find-issue.md:109 |
-| R2 | MET | docs/tasks6/1731_review-evaluate-and-refine-sp-dev-find-issue.md:99, docs/tasks6/1731_review-evaluate-and-refine-sp-dev-find-issue.md:109 |
-| R3 | MET | docs/tasks6/1731_review-evaluate-and-refine-sp-dev-find-issue.md:114, docs/tasks6/1731_review-evaluate-and-refine-sp-dev-find-issue.md:117 |
+| R1 | MET | docs/tasks6/1731_review-evaluate-and-refine-sp-dev-find-issue.md:106 |
+| R2 | MET | docs/tasks6/1731_review-evaluate-and-refine-sp-dev-find-issue.md:111 |
+| R3 | MET | plugins/sp/README.md:380, plugins/sp/skills/history-anatomy/SKILL.md:56, docs/tasks6/1731_review-evaluate-and-refine-sp-dev-find-issue.md:119 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/command-flag-parity.test.ts tests/skill-structure.test.ts (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/command-contract.test.ts commands/flag-contract-parity.test.ts (PASS), env -u SPUR_MCP_AUTH_ENV -u SPUR_A2A_AUTH_ENV -u SPUR_MCP_ENABLED -u SPUR_A2A_ENABLED -u SPUR_AUTH_TOKEN_ENV -u SPUR_AUTH_LOCAL_API SPUR_SKIP_GLOBAL_CONFIG=true bun run test-pre-check (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

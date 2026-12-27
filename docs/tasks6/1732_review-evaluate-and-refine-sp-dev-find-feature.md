@@ -4,7 +4,7 @@ name: Review, evaluate and refine /sp:dev-find-feature
 status: done
 template: feature-impl
 created_at: 2026-12-27T05:31:30.263Z
-updated_at: "2026-12-27T06:25:31.485Z"
+updated_at: "2026-12-27T08:18:48.098Z"
 feature_id: H86
 
 dependencies: ["1729"]
@@ -129,13 +129,13 @@ Goal: refine `/sp:dev-find-feature` and `sp:next-feature` from evidence without 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | docs/tasks6/1732_review-evaluate-and-refine-sp-dev-find-feature.md:101, docs/tasks6/1732_review-evaluate-and-refine-sp-dev-find-feature.md:107 |
-| R2 | MET | docs/tasks6/1732_review-evaluate-and-refine-sp-dev-find-feature.md:97, docs/tasks6/1732_review-evaluate-and-refine-sp-dev-find-feature.md:107 |
-| R3 | MET | docs/tasks6/1732_review-evaluate-and-refine-sp-dev-find-feature.md:110, docs/tasks6/1732_review-evaluate-and-refine-sp-dev-find-feature.md:111, docs/tasks6/1732_review-evaluate-and-refine-sp-dev-find-feature.md:112 |
+| R1 | MET | docs/tasks6/1732_review-evaluate-and-refine-sp-dev-find-feature.md:103 |
+| R2 | MET | docs/tasks6/1732_review-evaluate-and-refine-sp-dev-find-feature.md:109 |
+| R3 | MET | plugins/sp/commands/dev-find-feature.md:42, plugins/sp/skills/next-feature/SKILL.md:105 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/command-flag-parity.test.ts tests/skill-structure.test.ts (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/command-contract.test.ts commands/flag-contract-parity.test.ts (PASS), env -u SPUR_MCP_AUTH_ENV -u SPUR_A2A_AUTH_ENV -u SPUR_MCP_ENABLED -u SPUR_A2A_ENABLED -u SPUR_AUTH_TOKEN_ENV -u SPUR_AUTH_LOCAL_API SPUR_SKIP_GLOBAL_CONFIG=true bun run test-pre-check (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -4,7 +4,7 @@ name: Review, evaluate and refine /sp:dev-find-way
 status: done
 template: feature-impl
 created_at: 2026-12-27T05:31:30.954Z
-updated_at: "2026-12-27T06:33:07.221Z"
+updated_at: "2026-12-27T08:19:12.423Z"
 feature_id: H86
 
 dependencies: ["1729"]
@@ -130,13 +130,13 @@ Goal: refine `/sp:dev-find-way` and `sp:wayfinder` from evidence, making the way
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | docs/tasks6/1733_review-evaluate-and-refine-sp-dev-find-way.md:102, docs/tasks6/1733_review-evaluate-and-refine-sp-dev-find-way.md:108 |
-| R2 | MET | docs/tasks6/1733_review-evaluate-and-refine-sp-dev-find-way.md:98, docs/tasks6/1733_review-evaluate-and-refine-sp-dev-find-way.md:108 |
-| R3 | MET | docs/tasks6/1733_review-evaluate-and-refine-sp-dev-find-way.md:100, docs/tasks6/1733_review-evaluate-and-refine-sp-dev-find-way.md:109, docs/tasks6/1733_review-evaluate-and-refine-sp-dev-find-way.md:111 |
+| R1 | MET | docs/tasks6/1733_review-evaluate-and-refine-sp-dev-find-way.md:104 |
+| R2 | MET | docs/tasks6/1733_review-evaluate-and-refine-sp-dev-find-way.md:110 |
+| R3 | MET | plugins/sp/skills/wayfinder/SKILL.md:186, plugins/sp/skills/wayfinder/SKILL.md:199 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/command-flag-parity.test.ts tests/skill-structure.test.ts (PASS), cd scripts && bun test --timeout 20000 --coverage --coverage-reporter=text commands/command-contract.test.ts commands/flag-contract-parity.test.ts (PASS), env -u SPUR_MCP_AUTH_ENV -u SPUR_A2A_AUTH_ENV -u SPUR_MCP_ENABLED -u SPUR_A2A_ENABLED -u SPUR_AUTH_TOKEN_ENV -u SPUR_AUTH_LOCAL_API SPUR_SKIP_GLOBAL_CONFIG=true bun run test-pre-check (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

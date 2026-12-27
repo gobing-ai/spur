@@ -4,7 +4,7 @@ name: Split dev-find into four per-lens commands
 status: done
 template: feature-impl
 created_at: 2026-12-27T05:31:28.205Z
-updated_at: "2026-12-27T06:05:36.655Z"
+updated_at: "2026-12-27T08:11:38.964Z"
 feature_id: H86
 
 priority: P2
@@ -91,12 +91,12 @@ Goal: restore one focused `/sp:dev-find-*` command per lens and delete the merge
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
 | R1 | MET | plugins/sp/commands/dev-find-conflict.md:62, plugins/sp/commands/dev-find-issue.md:51, plugins/sp/commands/dev-find-feature.md:69, plugins/sp/commands/dev-find-way.md:80 |
-| R2 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/command-flag-parity.test.ts (PASS) |
-| R3 | MET | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/command-flag-parity.test.ts (PASS), env -u SPUR_MCP_AUTH_ENV -u SPUR_A2A_AUTH_ENV -u SPUR_MCP_ENABLED -u SPUR_A2A_ENABLED -u SPUR_AUTH_TOKEN_ENV -u SPUR_AUTH_LOCAL_API SPUR_SKIP_GLOBAL_CONFIG=true bun run test-pre-check (PASS) |
+| R2 | MET | ${spurBin:-spur} self exec check (PASS) |
+| R3 | MET | plugins/sp/README.md:109, plugins/sp/tests/command-flag-parity.test.ts:569 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/command-flag-parity.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
