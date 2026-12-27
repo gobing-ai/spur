@@ -40,8 +40,9 @@ const codexBaselineProof = async () => {
     let failure: string | null = null;
     try {
         expect(binary).not.toBeNull();
-        const init = Bun.spawnSync(['git', 'init', '--quiet', cwd]);
-        expect(init.exitCode).toBe(0);
+        // Keep the isolated fixture inside the configured project. A nested git init
+        // changes the project root for every run and loses project-scoped policy.
+        expect(Bun.spawnSync(['git', 'rev-parse', '--show-toplevel'], { cwd }).stdout.toString().trim()).toBe(root);
         const version = await runner.runVersionCommand('codex');
         expect(version.exitCode).toBe(0);
         writeFileSync(join(cwd, 'version.txt'), version.stdout);

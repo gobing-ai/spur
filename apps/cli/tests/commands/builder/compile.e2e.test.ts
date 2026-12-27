@@ -1,9 +1,20 @@
-import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, test } from 'bun:test';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEnvVars } from '@gobing-ai/spur-config';
 import { runCli } from '../../helpers';
+
+// Release compiled binaries before the next test allocates another checkout.
+const scratchDirs: string[] = [];
+function scratchDir(prefix: string): string {
+    const dir = mkdtempSync(join(tmpdir(), prefix));
+    scratchDirs.push(dir);
+    return dir;
+}
+afterEach(() => {
+    for (const dir of scratchDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
 
 test('a standalone binary carries config and rule seeds without source or sibling assets', async () => {
     const seedModule = join(import.meta.dir, '../../../../../packages/app/src/services/global-seed.ts');
@@ -63,7 +74,6 @@ interface Fixture {
     cwd: string;
     env: Record<string, string | undefined>;
     distFile: string;
-    cleanup: () => void;
 }
 
 /**
@@ -71,7 +81,7 @@ interface Fixture {
  * dist carrying the variable specifier the patch rewrites.
  */
 function checkout(options: { entry?: string } = {}): Fixture {
-    const root = mkdtempSync(join(tmpdir(), 'spur-build-'));
+    const root = scratchDir('spur-build-');
     const dist = join(root, 'node_modules', '@gobing-ai', 'ts-runtime', 'dist');
     mkdirSync(dist, { recursive: true });
     writeFileSync(
@@ -93,7 +103,6 @@ function checkout(options: { entry?: string } = {}): Fixture {
         cwd: root,
         env: { ...getEnvVars() },
         distFile,
-        cleanup: () => {},
     };
 }
 
@@ -101,7 +110,7 @@ const lockPath = (fx: Fixture): string => `${fx.distFile}.spur-compile.lock`;
 
 describe('spur builder build-cli — source root validation', () => {
     test('validation bypasses database boot and unrelated malformed project configuration', async () => {
-        const dir = mkdtempSync(join(tmpdir(), 'spur-build-no-boot-'));
+        const dir = scratchDir('spur-build-no-boot-');
         mkdirSync(join(dir, '.spur'));
         writeFileSync(join(dir, '.spur', 'config.yaml'), 'invalid: [unterminated');
         const result = await runCli(['builder', 'build-cli', '--source-root', dir, '--json'], dir);
@@ -111,7 +120,7 @@ describe('spur builder build-cli — source root validation', () => {
     });
 
     test('a directory that is not a Spur checkout is refused before any mutation', async () => {
-        const dir = mkdtempSync(join(tmpdir(), 'spur-not-a-checkout-'));
+        const dir = scratchDir('spur-not-a-checkout-');
         const result = await runCli(['builder', 'build-cli', '--source-root', dir, '--json'], dir);
         expect(result.code).toBe(1);
         const payload = result.json as { error: { code: string; message: string } };
@@ -123,55 +132,39 @@ describe('spur builder build-cli — source root validation', () => {
 describe('spur builder build-cli — lock and restoration', () => {
     test('a concurrent build is refused by the single compile lock and leaves the tree untouched', async () => {
         const fx = checkout();
-        try {
-            writeFileSync(lockPath(fx), 'other-pid');
-            const result = await runCli(['builder', 'build-cli', '--source-root', fx.root, '--json'], fx.cwd, fx.env);
-            expect(result.code).toBe(1);
-            const payload = result.json as { error: { message: string } };
-            expect(payload.error.message).toContain('another compiled build holds');
-            // The pre-existing lock is not ours to remove, and no patch was applied.
-            expect(existsSync(lockPath(fx))).toBe(true);
-            expect(readFileSync(fx.distFile, 'utf-8')).toBe(TS_RUNTIME_DIST);
-        } finally {
-            fx.cleanup();
-        }
+        writeFileSync(lockPath(fx), 'other-pid');
+        const result = await runCli(['builder', 'build-cli', '--source-root', fx.root, '--json'], fx.cwd, fx.env);
+        expect(result.code).toBe(1);
+        const payload = result.json as { error: { message: string } };
+        expect(payload.error.message).toContain('another compiled build holds');
+        // The pre-existing lock is not ours to remove, and no patch was applied.
+        expect(existsSync(lockPath(fx))).toBe(true);
+        expect(readFileSync(fx.distFile, 'utf-8')).toBe(TS_RUNTIME_DIST);
     });
 
     test('a compiler failure restores the patch and reports nonzero', async () => {
         const broken = 'export const = ;\n';
         const fx = checkout({ entry: broken });
-        try {
-            const result = await runCli(
-                ['builder', 'build-server', '--source-root', fx.root, '--json'],
-                fx.cwd,
-                fx.env,
-            );
-            expect(result.code).toBe(1);
-            expect(readFileSync(fx.distFile, 'utf-8')).toBe(TS_RUNTIME_DIST);
-            expect(existsSync(lockPath(fx))).toBe(false);
-        } finally {
-            fx.cleanup();
-        }
+        const result = await runCli(['builder', 'build-server', '--source-root', fx.root, '--json'], fx.cwd, fx.env);
+        expect(result.code).toBe(1);
+        expect(readFileSync(fx.distFile, 'utf-8')).toBe(TS_RUNTIME_DIST);
+        expect(existsSync(lockPath(fx))).toBe(false);
     }, 20_000);
 });
 
 describe('spur builder build-cli — cold checkout artifact', () => {
     test('a host-native build produces the binary and restores the patch', async () => {
         const fx = checkout();
-        try {
-            const result = await runCli(['builder', 'build-cli', '--source-root', fx.root, '--json'], fx.cwd, fx.env);
-            const payload = result.json as { ok: boolean; artifacts: { path: string }[]; diagnostics: unknown[] };
-            expect(result.code, JSON.stringify(payload)).toBe(0);
-            expect(payload.ok).toBe(true);
-            const binary = join(fx.root, 'dist', 'cli', 'spur');
-            expect(payload.artifacts.some((artifact) => artifact.path === binary)).toBe(true);
-            expect(existsSync(binary)).toBe(true);
-            expect(payload.diagnostics.length).toBeGreaterThan(0);
-            // Restoration is the contract: the checkout is unchanged after a successful build.
-            expect(readFileSync(fx.distFile, 'utf-8')).toBe(TS_RUNTIME_DIST);
-            expect(existsSync(lockPath(fx))).toBe(false);
-        } finally {
-            fx.cleanup();
-        }
+        const result = await runCli(['builder', 'build-cli', '--source-root', fx.root, '--json'], fx.cwd, fx.env);
+        const payload = result.json as { ok: boolean; artifacts: { path: string }[]; diagnostics: unknown[] };
+        expect(result.code, JSON.stringify(payload)).toBe(0);
+        expect(payload.ok).toBe(true);
+        const binary = join(fx.root, 'dist', 'cli', 'spur');
+        expect(payload.artifacts.some((artifact) => artifact.path === binary)).toBe(true);
+        expect(existsSync(binary)).toBe(true);
+        expect(payload.diagnostics.length).toBeGreaterThan(0);
+        // Restoration is the contract: the checkout is unchanged after a successful build.
+        expect(readFileSync(fx.distFile, 'utf-8')).toBe(TS_RUNTIME_DIST);
+        expect(existsSync(lockPath(fx))).toBe(false);
     }, 60_000);
 });

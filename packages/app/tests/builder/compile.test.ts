@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { afterEach, describe, expect, test } from 'bun:test';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { releaseAssetNames, writeSha256Sums } from '../../src/builder/binaries';
@@ -14,6 +14,17 @@ import {
     resolveSourceRoot,
 } from '../../src/builder/compile';
 
+// Release compiled binaries before the next test allocates another checkout.
+const scratchDirs: string[] = [];
+function scratchDir(prefix: string): string {
+    const dir = mkdtempSync(join(tmpdir(), prefix));
+    scratchDirs.push(dir);
+    return dir;
+}
+afterEach(() => {
+    for (const dir of scratchDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
 /**
  * Compile service internals (A93 1354 R2/R3). The decision rules under test are the ones a failed
  * build depends on: refuse a non-checkout, one lock, and the ts-runtime patch restored even when the
@@ -24,7 +35,7 @@ export async function load() { return await import(moduleSpecifier); }
 `;
 
 function checkout(): string {
-    const root = mkdtempSync(join(tmpdir(), 'spur-compile-unit-'));
+    const root = scratchDir('spur-compile-unit-');
     const dist = join(root, 'node_modules', '@gobing-ai', 'ts-runtime', 'dist');
     mkdirSync(dist, { recursive: true });
     writeFileSync(join(root, 'node_modules', '@gobing-ai', 'ts-runtime', 'package.json'), '{"name":"x","main":"m"}');
@@ -137,7 +148,7 @@ describe('buildCli and release assets', () => {
             'spur-windows-x64.exe',
             'spur-windows-arm64.exe',
         ]);
-        const dir = mkdtempSync(join(tmpdir(), 'spur-sums-'));
+        const dir = scratchDir('spur-sums-');
         writeFileSync(join(dir, 'spur-linux-x64'), 'bytes');
         const content = await writeSha256Sums(dir, ['spur-linux-x64']);
         expect(content).toBe(`${new Bun.CryptoHasher('sha256').update('bytes').digest('hex')}  spur-linux-x64\n`);

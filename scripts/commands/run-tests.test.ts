@@ -98,6 +98,35 @@ const phaseLines = (stderr: string): string[] =>
         .filter((line) => line.startsWith('run-tests: phase '))
         .map((line) => line.replace(/ wall=\S+$/, ''));
 
+test('a failed worker leaves no scratch files in the ambient temp directory', () => {
+    const { dir, log } = project({ heavy: [{ name: 'leak' }] });
+    const ambient = join(dir, 'ambient');
+    mkdirSync(ambient);
+    mkdirSync(join(ambient, '.spur'));
+    const sentinel = join(ambient, '.spur', 'keep');
+    writeFileSync(sentinel, 'untouched');
+    writeFileSync(
+        join(dir, 'scripts/leak.heavy.test.ts'),
+        `
+        import { test } from 'bun:test';
+        import { tmpdir } from 'node:os';
+        import { mkdtempSync, writeFileSync } from 'node:fs';
+        import { join } from 'node:path';
+        test('leave scratch', () => {
+            const scratch = mkdtempSync(join(tmpdir(), 'orphan-'));
+            writeFileSync(${JSON.stringify(log)}, scratch);
+            throw new Error('fixture failure');
+        });
+    `,
+    );
+    const result = launch(dir, log, HEAVY_ARGS, { TMPDIR: ambient });
+    expect(result.code).toBe(1);
+    expect(result.ran).toHaveLength(1);
+    expect(result.ran[0]).not.toStartWith(ambient);
+    expect(existsSync(result.ran[0] as string)).toBe(false);
+    expect(readFileSync(sentinel, 'utf8')).toBe('untouched');
+});
+
 test('runs the concurrent lane first, then the serial lane alone (1463 R1)', () => {
     const { dir, log } = project({
         heavy: [{ name: 'serial-one', lane: 'serial' }, { name: 'alpha' }, { name: 'beta' }],
