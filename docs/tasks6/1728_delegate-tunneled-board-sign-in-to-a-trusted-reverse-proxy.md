@@ -1,11 +1,13 @@
 ---
 schema_version: 1
 name: Delegate tunneled Board sign-in to a trusted reverse proxy
-status: wip
+status: done
 template: issue
 created_at: 2026-12-26T19:58:47.275Z
-updated_at: "2026-12-26T20:04:28.126Z"
+updated_at: "2026-12-27T02:11:51.055Z"
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1728. Delegate tunneled Board sign-in to a trusted reverse proxy
@@ -16,15 +18,15 @@ Robin uses a protected HTTPS tunnel and wants a single Board sign-in. The machin
 
 ### Requirements
 
-- [ ] R1. Allow one explicitly configured proxy-authenticated hostname to open the Board through a loopback-only gateway without asking for a Spur token.
-- [ ] R2. Keep credential checks for direct, LAN, other hostname, and non-Board protocol requests.
-- [ ] R3. Verify through real HTTP listeners.
+- [x] R1. Allow one explicitly configured proxy-authenticated hostname to open the Board through a loopback-only gateway without asking for a Spur token.
+- [x] R2. Keep credential checks for direct, LAN, other hostname, and non-Board protocol requests.
+- [x] R3. Verify through real HTTP listeners.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — A browser behind the configured HTTPS proxy opens the prefixed Board without a Spur cookie (req: R1).
-- [ ] AC2 — Direct and alternate hosts, cross-origin writes and unauthenticated MCP requests remain denied (req: R2).
-- [ ] AC3 — Real gateway and project HTTP fixtures exercise the configuration (req: R3).
+- [x] AC1 — A browser behind the configured HTTPS proxy opens the prefixed Board without a Spur cookie (req: R1).
+- [x] AC2 — Direct and alternate hosts, cross-origin writes and unauthenticated MCP requests remain denied (req: R2).
+- [x] AC3 — Real gateway and project HTTP fixtures exercise the configuration (req: R3).
 
 ### Q&A
 
@@ -50,11 +52,32 @@ packages/config/src/index.ts:1581 and apps/cli/schemas/spur-config.schema.json:1
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | bun apps/cli/src/index.ts self exec check (PASS) |
+| R2 | MET | bun apps/cli/src/index.ts self exec check (PASS) |
+| R3 | MET | bun apps/cli/src/index.ts self exec check (PASS) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | bun apps/cli/src/index.ts self exec check (PASS) |
+| AC2 | MET | command | bun apps/cli/src/index.ts self exec check (PASS) |
+| AC3 | MET | command | bun apps/cli/src/index.ts self exec check (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -63,4 +86,6 @@ packages/config/src/index.ts:1581 and apps/cli/schemas/spur-config.schema.json:1
 ### History
 
 - 2026-12-26T20:04:01.123Z todo → wip (system)
+- 2026-12-27T02:11:49.175Z wip → testing (system)
+- 2026-12-27T02:11:50.639Z testing → done (system)
 
