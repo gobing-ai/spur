@@ -469,7 +469,7 @@ export function verifyReadyChecks(checks: ReadyCheckRow[] | undefined): { ok: bo
 }
 
 /** Citation token in ready-checklist `premises` evidence: `<path>.<ext>:<start line>` (task 0947). */
-const PREMISE_CITATION_PATTERN = /[\w./@-]+\.(?:ts|tsx|yaml|yml|json|md|sql):(\d+)/g;
+const PREMISE_CITATION_PATTERN = /[\w./@-]+\.(?:ts|tsx|js|jsx|mjs|cjs|py|sh|yaml|yml|json|toml|md|sql):(\d+)/g;
 
 /** Injected fs seam for `lintPremiseEvidence` (same async testability style as `ReadyPostCheck`). */
 export interface PremiseLintIo {

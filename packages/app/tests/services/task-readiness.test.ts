@@ -461,6 +461,26 @@ describe('task readiness — premises evidence lint (0947 R1b)', () => {
         }
     });
 
+    test('script and config citations count as path:line evidence; host:port does not', async () => {
+        for (const path of [
+            'scripts/a.py',
+            'scripts/a.sh',
+            'src/a.js',
+            'src/a.jsx',
+            'src/a.mjs',
+            'src/a.cjs',
+            'a.toml',
+        ]) {
+            expect(await lintPremiseEvidence(`premise at ${path}:3`, stubIo({ [path]: 5 }))).toEqual({
+                ok: true,
+                reasons: [],
+            });
+            expect((await lintPremiseEvidence(`premise at ${path}:9`, stubIo({ [path]: 5 }))).ok).toBe(false);
+        }
+        const hostPort = await lintPremiseEvidence('served from example.com:8080', stubIo({}));
+        expect(hostPort.reasons).toEqual(['premises evidence carries no path:line citation']);
+    });
+
     test('one bad citation among valid ones still fails and names the bad token', async () => {
         const result = await lintPremiseEvidence(
             'good at src/a.ts:2 and stale at src/b.ts:99',
