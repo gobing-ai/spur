@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Review, evaluate and refine /sp:dev-find-issue
-status: backlog
+status: todo
 template: feature-impl
 created_at: 2026-12-27T05:31:29.592Z
-updated_at: "2026-12-27T05:46:48.083Z"
+updated_at: "2026-12-27T05:59:40.567Z"
 feature_id: H86
 
 dependencies: ["1729"]
@@ -111,4 +111,5 @@ Test layer: `superskill … evaluate --json` output (before/after recorded in So
 ### History
 
 - 2026-12-27T05:42:35.794Z feature_id N → H86 (system)
+- 2026-12-27T05:59:40.567Z backlog → todo (system)
 
