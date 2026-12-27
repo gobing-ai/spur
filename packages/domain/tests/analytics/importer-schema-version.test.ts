@@ -103,6 +103,13 @@ describe('importer-schema-version (task 0748)', () => {
             expect(drift?.remediation).toContain('0.4.51');
             expect(drift?.remediation).toContain(IMPORTER_SCHEMA_KEY);
             expect(drift?.remediation).toContain('spur self migrate');
+            // Mixed builds on one DB are the usual cause: syncing the stale build comes first, and
+            // `self migrate` from the stale build would only move the drift to the other binary.
+            const text = drift?.remediation ?? '';
+            expect(text).toContain('another spur build');
+            expect(text.indexOf('bun install')).toBeGreaterThanOrEqual(0);
+            expect(text.indexOf('bun install')).toBeLessThan(text.indexOf('spur self migrate'));
+            expect(text).toContain('newest build');
             db.close();
         });
 

@@ -88,7 +88,9 @@ export async function checkImporterSchemaVersion(db: DbAdapter): Promise<Importe
     const remediation =
         recorded === null
             ? `Database has no recorded importer schema key (installed DDL key: ${installed}). Run \`spur self migrate\` to apply schema updates or \`bun install\` to resync workspace packages.`
-            : `Recorded importer schema key (${recorded}) does not match the installed DDL key (${installed}). Run \`spur self migrate\` to apply schema updates or \`bun install\` to resync workspace packages.`;
+            : // Keys are content hashes, so direction is unknowable here; the usual cause is two builds
+              // (a source checkout with stale node_modules and the global binary) sharing one DB.
+              `Recorded importer schema key (${recorded}) does not match the installed DDL key (${installed}): another spur build with different importer DDL last wrote this database. If this is a source checkout, run \`bun install\` so node_modules matches bun.lock; otherwise use the same spur version as the other build. Run \`spur self migrate\` only from the newest build: from a stale build it re-stamps the database and moves the failure to the other build.`;
 
     return {
         recorded,
