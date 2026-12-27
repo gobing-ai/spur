@@ -26,7 +26,7 @@ see_also:
 
 # sp:spur-composer — compose, select and tune spur artifacts
 
-One cross-noun method (ADR-114, [spur artifact evolution](../../../../docs/design/spur-artifact-evolution.md)
+One cross-noun method (ADR-114, spur artifact evolution (Spur source: docs/design/spur-artifact-evolution.md)
 §2): **select** an existing artifact, **compose** a new one up the ladder, **tune** it against
 evidence, and **apply** the proposals the operator accepts from `sp:spur-doctor`. It never judges
 its own output and never runs a recurring loop — evaluation is the doctor's job.
@@ -56,6 +56,15 @@ its own output and never runs a recurring loop — evaluation is the doctor's jo
 
 Do not drive the planning→execution lifecycle from here — that is `sp:spur-dev`.
 
+## Project context
+
+Confirm the target project root and requested outcome (recommend, draft, apply or run).
+For recommendations, report the match and evidence, then stop before writes or execution.
+Check the installed leaf command’s `--help` before use. If catalog discovery fails, report
+the blocker and keep any draft in the response. Only a successful lookup can establish no match.
+Paths labeled “Spur source” refer to the matching upstream release. In downstream projects
+use bundled references and installed schemas. Flag any missing contract before applying changes.
+
 ## Workflow catalog selection
 
 Run this **before composing anything new**, exactly as the
@@ -65,8 +74,8 @@ procedure: the catalog is `spur workflow list --json` across all layers, and eac
 
 | Catalog match | Action |
 | --- | --- |
-| Matches the intent | **Run it as is.** No new artifact. |
-| Near match | **Same-name override in the project layer** (`.spur/workflows/<name>.yaml`) — the project layer wins name resolution — and tune from there. |
+| Matches the intent | **Reuse it as is.** Execute only when requested. No new artifact. |
+| Near match | Preview the difference from the resolved workflow in scratch first. For a project-wide change use a **same-name override in the project layer** (`.spur/workflows/<name>.yaml`) — the project layer wins name resolution — and tune from there. |
 | No match | **Compose** up the ladder (§ Composition ladder). |
 
 Never glob a folder to enumerate candidates: layers you skip that way are layers a bare name
@@ -95,7 +104,7 @@ cannot resolve from.
 The consolidation and cache-window rules are taught once in
 [workflow-fit-and-tuning.md](../spur-cli/references/workflows/workflow-fit-and-tuning.md#consolidation-and-cache-windows-adr-115)
 and owned by the
-[workflow composition contract](../../../../docs/design/workflow-composition-contract.md#composition-budgets-adr-115);
+workflow composition contract (Spur source: docs/design/workflow-composition-contract.md#composition-budgets-adr-115);
 link them, never restate them. While composing or tuning a workflow, apply them with the ADR-115
 budgets:
 
@@ -114,11 +123,11 @@ recorded decision before the shared step.
 A project adds its own Spur Board modules (ADR-128) by declaration, never by editing the installed
 package. The contract — the `react`/`iframe` union, the `@gobing-ai/spur/board` type, the Vite
 externals and the frame/trust limits — is owned by
-[downstream Board modules §6](../../../../docs/design/downstream-board-modules.md#6-authoring-guide);
+downstream Board modules §6 (Spur source: docs/design/downstream-board-modules.md#6-authoring-guide);
 the user walkthrough is
-[docs/help/how_to_customize_project_modules.md](../../../../docs/help/how_to_customize_project_modules.md).
+the customization guide (Spur source: docs/help/how_to_customize_project_modules.md).
 Whatever the shell must look like — anatomy, tabs, density, states, tokens — is owned by
-root [`DESIGN.md` § Product UI — Module Shell](../../../../DESIGN.md#product-ui--module-shell-built-in-and-downstream-modules).
+root `DESIGN.md` § Product UI — Module Shell (Spur source: DESIGN.md#product-ui--module-shell-built-in-and-downstream-modules).
 Link them, never restate them; [references/board-module-ui.md](references/board-module-ui.md) is
 the one routing index for the `compose` and `build` rows below.
 
@@ -134,7 +143,7 @@ the one routing index for the `compose` and `build` rows below.
 - Declare only trusted code — importing a `react` entry evaluates it. Spur never starts or proxies an
   `iframe` app, and a frame the child refuses stays blank by design.
 - Changing a built-in module is internal Board work in the spur repository
-  ([docs/help/how_to_add_a_new_ui_module.md](../../../../docs/help/how_to_add_a_new_ui_module.md)),
+  (Spur source: docs/help/how_to_add_a_new_ui_module.md),
   not a downstream declaration.
 
 ## Rule tuning loop
@@ -172,10 +181,12 @@ Same select → compose → tune shape, applied to the decision catalog
 `sp:spur-doctor` ([../spur-doctor/SKILL.md](../spur-doctor/SKILL.md)) returns a proposal table;
 the operator accepts rows; **this skill applies them**:
 
-1. For each accepted row, run its `apply` route — always the `spur` verb or ladder step named in
+1. For each accepted row, check its target and evidence against current project state. Skip satisfied rows and stop on stale or conflicting inputs.
+   For a current row, run its `apply` route — always the `spur` verb or ladder step named in
    the row. Composer never invents a write route.
-2. Re-run that row's `verify` evidence and confirm it clears. An accepted row that cannot verify
-   is reported as not applied, never waved through.
+2. Re-run that row's `verify` evidence and confirm it clears. If verification fails after a write,
+   report “changed, unverified” with the affected path or id and failed check. Inspect current
+   state before retrying to avoid duplicate writes.
 3. A `task` row carries the history-anatomy finding `key` in the task body — the existing handoff
    route. Keep it.
 4. A row that changes a shared workflow goes through the ladder's shared step and its recorded

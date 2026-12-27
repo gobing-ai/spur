@@ -27,7 +27,13 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
 ## Implementation
 
 - Run `fixgha-pipeline.yaml` with the host executor by default. Preserve the positional context, `--max-retry` (default 3), and `--no-push`. No additional public flags.
-  - Pass JSON variables using a structured argv encoder: `context`, `maxRetry`, `noPush`, `executor:"host"`, `remoteAuthorized` (true only when no-push is absent), `workflowEditsAuthorized:"true"`, and the trusted configured `validationCommand` (project quality gate, or `spur self exec check`). Never interpolate context into a shell command.
+  - Pass JSON variables using a structured argv encoder: `context`, `maxRetry`, `noPush`, `executor:"host"`, `remoteAuthorized:"false"`, `workflowEditsAuthorized:"false"`, and the trusted configured `validationCommand` (project quality gate, or `spur self exec check`). Never interpolate context into a shell command.
+  - Resolve permissions before starting the graph. Set each authorization to `"true"` only with
+    explicit permission for that effect in the selected repository. Remote permission covers
+    push/rerun and workflow permission covers edits under `.github/workflows/`. Treat them
+    independently. `--no-push always wins` over remote permission. If remote permission is
+    missing and local-only mode was not requested, pause before launch. Pass `noPush` as
+    `"true"` for local-only runs and `"false"` otherwise.
   - `spur workflow run fixgha-pipeline.yaml --vars '<encoded JSON>' --json` → perform each returned work item using the [CI repair skill](../skills/ci-repair/SKILL.md) → write the host receipt for its declared scratch output → `spur workflow continue <run-id> --answer-text <receipt-path> --json`. When a configured subprocess owns the execution, omit `executor`, use its configured agent and the same graph.
   - The graph performs `gh auth status`, freezes repo, ref, current SHA, expected workflows and selected failed run identities. Ambiguous context, missing results, outdated or foreign identities block. The host runs the gate, records the exact verified commit, verifies ordinary push readback, and observes every expected workflow at the exact pushed SHA. It never blindly rebases or repeats an uncertain mutation.
   - `--no-push` suppresses push, rerun and post-push verification. Report `local-only` as such. Remote success requires all expected checks at the verified SHA. Distinguish `blocked`, `failed` and unknown effects. Read `.spur/run/<runId>-fixgha-{scope,summary}.json` and `-fixgha-report.md` for the run report; interruption retains the mutation intent and readback evidence.

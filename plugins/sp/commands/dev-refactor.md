@@ -51,7 +51,7 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
     headless.
   - Omitted `--check` (wrapper-bound, no silent guessing): the wrapper resolves the bound project
     gate literal and passes it as `checkCommand` — the configured `qualityGateCmd` when a project
-    binds one, otherwise the source-local invocation `${spurBin:-spur} self exec check` (this repo:
+    binds one, otherwise resolve the CLI per `sp:spur-cli` for `${spurBin:-spur} self exec check` (Spur source:
     `bun apps/cli/src/index.ts self exec check`) when that gate is bound. With no bound gate the
     wrapper passes no command and resolve stops with `trusted-check-missing`; it never guesses a
     command or uses a model `verify` string as the trusted check.

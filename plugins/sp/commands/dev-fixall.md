@@ -51,5 +51,6 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
   `--scope` → `scope`; `--findings` → `initialFindings`. `--findings` alone seeds the diagnosis; the
   graph's `gate`/`recheck` states own the final authoritative gate. Healthy input runs the gate once
   with zero repair dispatch; the report is `.spur/run/<runId>-fixall-report.md` plus the summary JSON.
-- Run the tree's own CLI entry (`${spurBin}` / `bun apps/cli/src/index.ts`) inside the execution
-  tree, never a bare published `spur` binary from another checkout.
+- Run the workflow’s bound `${spurBin}` inside the execution tree. For manual checks follow
+  `sp:spur-cli` resolution. Use `bun apps/cli/src/index.ts` in Spur’s own source tree and the
+  project-resolved or installed `spur` downstream.

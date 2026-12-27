@@ -6,7 +6,7 @@ not agent identity — if the harness exposes `sp_*` tools, prefer them for thes
 does not, run the CLI verb unchanged. The result shapes match, so a task written through a tool and
 the same task written through the CLI are indistinguishable on disk.
 
-Which agents expose these tools: [mcp-agent-adoption](../../../../../docs/design/mcp-agent-adoption.md).
+Which agents expose these tools: mcp-agent-adoption (Spur source: docs/design/mcp-agent-adoption.md).
 
 ## Read and write map
 

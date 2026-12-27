@@ -10,9 +10,9 @@ see_also:
 
 The verb catalog is [../decision.md](../decision.md). This file is the per-noun procedure: how a
 decision point is born, proven, diagnosed and improved. Contracts it links rather than restates:
-[decision catalog design](../../../../../../docs/design/decision-catalog.md) (§3.1 SSOT, §3.2 layers,
+decision catalog design (Spur source: docs/design/decision-catalog.md) (§3.1 SSOT, §3.2 layers,
 §3.6 maker precedence) and
-[decision observability](../../../../../../docs/design/decision-observability-and-adoption.md) (§3.4
+decision observability (Spur source: docs/design/decision-observability-and-adoption.md) (§3.4
 reliability, §4 workflow audit, §5 staged adoption). The upstream format authority is the
 `@gobing-ai/ts-ai-decision` README and its `schemas/decision-catalog.schema.json`.
 

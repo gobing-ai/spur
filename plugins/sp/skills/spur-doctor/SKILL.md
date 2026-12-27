@@ -26,7 +26,7 @@ see_also:
 
 # sp:spur-doctor — evaluate spur artifacts and propose changes
 
-One cross-noun method (ADR-114, [spur artifact evolution](../../../../docs/design/spur-artifact-evolution.md)
+One cross-noun method (ADR-114, spur artifact evolution (Spur source: docs/design/spur-artifact-evolution.md)
 §2): gather **read-only evidence** about tasks, features, rules, workflows, agent specs, and
 plan/design Markdown; **reflect** over `sp:history-anatomy` findings; and return a
 **proposal table**. It diagnoses spur artifacts — definitions, rules, corpus records and documents —

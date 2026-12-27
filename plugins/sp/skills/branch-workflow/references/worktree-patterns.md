@@ -27,11 +27,11 @@ Isolated working directories are owned by the Spur runtime (`WorktreeLaneService
 - Lane lifecycle & integration: `packages/app/src/services/worktree-lane-service.ts` and `packages/app/src/services/fleet-integration-queue.ts`
 - Disk-space awareness: check `df -h .` before starting large parallel runs (each checkout is ~500MB–2GB).
 
-## `spur` on PATH is not this checkout
+## Resolve Spur inside the lane
 
-`spur` (`~/.bun/bin/spur`) resolves to a *published* bundle in `~/node_modules/`, not to the repo you are standing in and not to the isolated lane. `resolveSpurBin()` propagates whichever binary you entered through into `vars.spurBin`, which the `task-lifecycle.yaml` guards run as `$spurBin task check` — so one wrong entry point silently gate-checks against the published bundle.
-
-Inside a worktree, and in the monorepo whenever CLI behavior is under test, invoke the tree's own source:
+Use the pipeline’s bound `vars.spurBin` for lifecycle guards. For manual checks resolve the CLI
+with `sp:spur-cli` in the lane root. Downstream projects use their configured or installed Spur.
+In a Spur source checkout a published binary can miss local changes. Check the lane’s source directly:
 
 ```bash
 cd "<worktree>" && bun apps/cli/src/index.ts task check <wbs> --json

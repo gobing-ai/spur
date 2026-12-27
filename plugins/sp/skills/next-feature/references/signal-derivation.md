@@ -9,8 +9,8 @@ cannot be derived is reported as **unavailable**, never fabricated.
 ```bash
 # Monorepo-safe spur resolution (0568 R6): SPUR_BIN env > monorepo-local CLI > PATH.
 # Defined once here; §1+ reuse $SPUR_BIN — §0 runs first by construction.
-SPUR_BIN="${SPUR_BIN:-$([ -f apps/cli/src/index.ts ] && echo 'bun apps/cli/src/index.ts' || echo spur)}"
-$SPUR_BIN feature sync --all --dry-run --json
+# Resolve SPUR_BIN once per shell per sp:spur-cli § Resolve the CLI in the target project.
+"$SPUR_BIN" feature sync --all --dry-run --json
 ```
 
 Feature `status` is manual bookkeeping and drifts (0493: 24 of 25 rankable features would change
@@ -37,7 +37,7 @@ renamed, the fallback key is its content: "frontier = open ∧ unblocked".)
 Inputs per candidate feature:
 
 ```bash
-$SPUR_BIN task preflight <id> --next --json
+"$SPUR_BIN" task preflight <id> --next --json
 ```
 
 The read-only planner resolves all configured task folders, including archived linked tasks, and

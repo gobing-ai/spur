@@ -426,9 +426,9 @@ gate is **active**, evaluate feature AC satisfaction via the existing CLI.
    Run (0568 R6 monorepo-safe: SPUR_BIN env > local CLI > PATH):
 
    ```bash
-   SPUR_BIN="${SPUR_BIN:-$([ -f apps/cli/src/index.ts ] && echo 'bun apps/cli/src/index.ts' || echo spur)}"
-   $SPUR_BIN feature check <featureId> --as done --strict --json
-   $SPUR_BIN task list --feature <featureId> --json
+   # Resolve SPUR_BIN once per shell per sp:spur-cli § Resolve the CLI in the target project.
+   "$SPUR_BIN" feature check <featureId> --as done --strict --json
+   "$SPUR_BIN" task list --feature <featureId> --json
    ```
 
    If the only missing/stale evidence is the feature-verification receipt, run

@@ -25,8 +25,8 @@ see_also:
 # sp:spur-check — the two-tier check primitive (ADR-124)
 
 One check primitive with two tiers behind `spur task gate <wbs> <mode>`
-([task 0939](../../../../docs/tasks5/0939_add-the-two-tier-spur-check-primitive-with-fingerprint-bound.md),
-[workflow catalogue refactor §4](../../../../docs/design/workflow-catalogue-refactor.md)): light
+(task 0939 (Spur source: docs/tasks5/0939_add-the-two-tier-spur-check-primitive-with-fingerprint-bound.md),
+workflow catalogue refactor §4 (Spur source: docs/design/workflow-catalogue-refactor.md)): light
 checks accumulate during development, the full chain runs once at the quality boundary, and every
 gate writes a fingerprint-bound receipt that downstream stages read instead of re-running checks.
 

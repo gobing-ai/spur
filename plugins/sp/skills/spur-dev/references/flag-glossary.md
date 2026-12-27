@@ -93,7 +93,7 @@ stage dispatches through the agent fleet control plane instead of spawning a sub
 subprocess fallback only when the run declares `executorFallback: 'traditional'`; otherwise an
 unavailable fleet fails the stage loudly (0937 `failed-agent`). `fleet` is deliberately not part of
 the `<inline|auto|name>` selector grammar above — the value table and the executor precedence chain
-are unchanged. Contract: [fleet-config-declaration.md](../../../../../docs/design/fleet-config-declaration.md).
+are unchanged. Contract: fleet-config-declaration.md (Spur source: docs/design/fleet-config-declaration.md).
 
 #### `--inline` (removed — collapsed into `--agent`)
 
@@ -721,6 +721,10 @@ mandatory: omitting the flag means create mode
   `.spur/run/` state marker, and runs. On a fully successful batch the branch is fast-forward-merged
   onto its base ref **but the worktree and branch are retained**; on failure/halt/non-FF the tree is
   retained, same as create mode.
+
+For `dev-run`, [Step 7 — Landing](execution-batch-report.md#step-7--landing) verifies delivery
+before completion. `--wrap` uses local fast-forward. `--wrap-pr` replaces local integration with
+a verified PR and retains the branch. A dirty or moved base requires an operator decision.
 
 **Ownership rule (one statement, both modes): the flag removes only what it created.** In create
 mode the flag owns the tree, so cleanup is its job; in reuse mode the operator owns it, so the flag

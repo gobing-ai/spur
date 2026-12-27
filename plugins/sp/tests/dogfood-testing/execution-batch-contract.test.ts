@@ -402,6 +402,72 @@ write_marker
         writeFileSync(join(WT4_PROOF_DIR, `${name}.json`), `${JSON.stringify(payload, null, 4)}\n`);
     }
 
+    test('inline batch owns the final handoff even when auto and next are combined', () => {
+        const command = readFileSync(
+            join(referencePath('execution-batch.md'), '../../../../commands/dev-run.md'),
+            'utf8',
+        );
+        const report = readFileSync(referencePath('execution-batch-report.md'), 'utf8');
+        expect(command).toContain('Step 7 — Landing');
+        expect(SPEC).toContain('Step 7 — Landing');
+        expect(report).toContain('landing=pending');
+        expect(report).toContain('landing=pr-open');
+        expect(report).toContain('/sp:dev-wrap --worktree');
+        expect(report).toContain('landing=blocked');
+    });
+
+    test('run the published sequential landing check against linked worktrees', () => {
+        const report = readFileSync(referencePath('execution-batch-report.md'), 'utf8');
+        const script = report.split('## Step 7 — Landing')[1]?.split('```bash')[1]?.split('```')[0];
+        if (!script) throw new Error('missing sequential landing check');
+        const base = mkdtempSync(join(tmpdir(), 'spur landing-'));
+        try {
+            const tree = seedTree(base, 'base');
+            const lane = join(base, 'execution tree');
+            const start = gitOut(tree, ['rev-parse', 'HEAD']);
+            gitRun(tree, ['worktree', 'add', '-b', BATCH_BRANCH, lane, start]);
+            let tip = start;
+            const land = () =>
+                Bun.spawnSync(['bash', '-c', script], {
+                    cwd: lane,
+                    env: {
+                        BASE_TREE: tree,
+                        BASE_REF,
+                        BASE_START: start,
+                        WT_PATH: lane,
+                        BRANCH: BATCH_BRANCH,
+                        TIP: tip,
+                    },
+                });
+            expect(land().exitCode).not.toBe(0);
+            tip = commitHere(lane, 'feature.md', 'verified');
+            writeFileSync(join(tree, 'personal.md'), 'keep');
+            expect(land().exitCode).not.toBe(0);
+            expect(gitOut(tree, ['rev-parse', 'HEAD'])).toBe(start);
+            expect(readFileSync(join(tree, 'personal.md'), 'utf8')).toBe('keep');
+            gitRun(tree, ['add', 'personal.md']);
+            expect(land().exitCode).not.toBe(0);
+            gitRun(tree, ['commit', '-m', 'independent work']);
+            const moved = gitOut(tree, ['rev-parse', 'HEAD']);
+            expect(land().exitCode).not.toBe(0);
+            expect(gitOut(tree, ['rev-parse', 'HEAD'])).toBe(moved);
+            gitRun(lane, ['rebase', BASE_REF]);
+            tip = gitOut(lane, ['rev-parse', 'HEAD']);
+            expect(land().exitCode).not.toBe(0);
+            // A fresh, independently verified run can land on its own recorded base.
+            const fresh = Bun.spawnSync(['bash', '-c', script], {
+                cwd: lane,
+                env: { BASE_TREE: tree, BASE_REF, BASE_START: moved, WT_PATH: lane, BRANCH: BATCH_BRANCH, TIP: tip },
+            });
+            expect(fresh.exitCode).toBe(0);
+            expect(gitOut(tree, ['rev-parse', 'HEAD'])).toBe(tip);
+            expect(land().exitCode).toBe(0);
+            expect(gitOut(tree, ['rev-parse', 'HEAD'])).toBe(tip);
+        } finally {
+            rmSync(base, { recursive: true, force: true });
+        }
+    });
+
     test('case 1 — clean FF: ancestry ok, merge lands, marker merged with mergeCommit BATCH_TIP', () => {
         const base = mkdtempSync(join(tmpdir(), 'spur-1059-wt4-'));
         try {

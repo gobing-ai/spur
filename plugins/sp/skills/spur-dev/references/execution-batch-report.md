@@ -36,6 +36,7 @@ runs, which have no executor to pin.
 **Mode:** stop-the-batch | --keep-going | --auto (keep-going)
 **Executor pin:** <name> (from <wbs>|--agent)   ← `--agent auto`/`--agent <name>` runs only
 **Verdict:** clean | halted | aborted
+**Landing:** <pending | landed | pr-open | blocked | not-applicable> · <base, tip, proof or blocker>
 
 | WBS | Status | Executor | Reason |
 |-----|--------|----------|--------|
@@ -98,8 +99,7 @@ not by hand.
 **Stage records are worktree-local too (0948 R9, E7 Finding 5; persisted by 0975 R1).** Each task's
 own per-stage run record (`.spur/memory/runs/<runId>.md` + `.state.json`) and the worktree DB's run rows are
 written inside the worktree and **are removed with it** in create mode — the E7 batch lost exactly
-this evidence. Copying them out is no longer a manual audit-time duty: WT-4a (create-mode block
-below) runs `spur workflow persist-out --from "$WT_PATH"` **before** WT-4b holder cleanup,
+this evidence. Copying them out is no longer a manual audit-time duty: WT-4a (Step 7 below) runs `spur workflow persist-out --from "$WT_PATH"` **before** WT-4b holder cleanup,
 which copies the run/action/phase/transition/workflow-state rows and both record files into the
 invoking tree.
 
@@ -213,9 +213,86 @@ spur workflow commit-guard-stage --run "$RUN_ID" -- <files the wrap wrote> \
 git commit -m "chore(wrap): <command> <selector> close-out writes"
 ```
 
-**PR landing (`--wrap-pr`):** Under `--wrap-pr`, the wrap hop and close-out commit execute identically
-on `$BRANCH`, and the runtime pushes the branch to remote origin and opens a Pull Request targeting
-`$BASE_REF` via `gh pr create`.
+**PR landing (`--wrap-pr`):** Keep the close-out on the execution branch and follow Step 7's PR path.
 
 > **Forbidden:** `git add -A` and `git add .` — here as in every driver commit step. In the
 > worktree batch the same rule rides in the WT-3b block above.
+
+## Step 7 — Landing
+
+The invoking controller must finish this step for sequential `dev-run --worktree`, including
+inline `--all --auto --agent inline --next --worktree --wrap`. Keep `landing=pending` in the
+invoking marker and Step 5 report until reconciled. Record each result in both and print it
+even under `--no-summary`. A missing receipt blocks completion. For a dedicated non-worktree `--wrap-pr` branch apply only the PR path after successful wrap.
+Skip ordinary non-worktree runs and zero-task runs without a marker. Fleet integrations keep their own queue.
+
+1. Require the frozen batch's full success, applicable gates, successful requested wrap and
+   guarded close-out (or verified empty diff). Bind the **post-wrap** execution SHA as `TIP`
+   in the marker. A partial batch, pause, failed wrap or uncommitted work retains both paths.
+   Copy out the report and verdicts per Step 5 before cleanup.
+2. **PR only.** For `--wrap-pr`, push the dedicated branch to origin and use `gh pr create`
+   targeting the recorded base. First reconcile an existing PR by repository, head, base and
+   SHA. Verify the remote head and PR identity and record `landing=pr-open` with URL and SHA.
+   Keep the checkout and branch. Stop here. Missing permissions or failed publication block
+   without falling back to local integration.
+3. **Local WT-4.** Resolve the recorded paths and branches against `git worktree list --porcelain`.
+   Require distinct registered trees in the same repository, matching identity, a verified
+   execution commit beyond the start and no Git operation in progress. If the run used a named tree with previous commits, confirm the entire range belongs to the
+   requested delivery before merging. Use absolute paths,
+   short branch names and full recorded OIDs. Run this Bash block with those bindings:
+
+```bash
+set -eu
+base() { git -C "${BASE_TREE:?}" "$@"; }
+lane() { git -C "${WT_PATH:?}" "$@"; }
+test "$(base symbolic-ref --short HEAD)" = "${BASE_REF:?}"
+test "$(lane symbolic-ref --short HEAD)" = "${BRANCH:?}"
+test "$(lane rev-parse HEAD)" = "${TIP:?}"
+test "$TIP" != "${BASE_START:?}"
+base merge-base --is-ancestor "$BASE_START" "$TIP"
+for tree in "$BASE_TREE" "$WT_PATH"; do
+    changes=$(git -C "$tree" status --porcelain --untracked-files=all)
+    if test -n "$changes"; then
+        printf 'dirty %s\n%s\n' "$tree" "$changes" >&2
+        exit 1
+    fi
+done
+current=$(base rev-parse HEAD)
+if ! base merge-base --is-ancestor "$TIP" "$current"; then
+    if test "$current" != "$BASE_START"; then
+        echo "base moved: $BASE_START -> $current; execution $TIP" >&2
+        exit 1
+    fi
+    base merge --ff-only --no-edit --no-overwrite-ignore "$TIP"
+fi
+base merge-base --is-ancestor "$TIP" "refs/heads/$BASE_REF"
+test "$(base symbolic-ref --short HEAD)" = "$BASE_REF"
+test "$(lane rev-parse HEAD)" = "$TIP"
+base rev-parse "refs/heads/$BASE_REF"
+```
+
+4. **Prove and clean up.** Record the verified base SHA and `mergeCommit` before teardown.
+   From the invoking checkout run Step 5's `spur workflow persist-out` with every merged task
+   file, save its success JSON, then `spur workflow persist-check --from "$WT_PATH" --root "$BASE_TREE" --success-json <file>`
+   with the same task files and forwarded run IDs. On either failure report **merged, evidence
+   pending**, retain the tree and resume persistence only. Follow the
+   [dev-wrap cleanup guards](../../../commands/dev-wrap.md#implementation) for an owned create-mode
+   tree. Retain adopted trees. Record `landing=landed` with base ref, before/after SHAs, tip,
+   persistence proof and cleanup outcome. Distinguish cleanup pending from an unmerged branch.
+
+If cleanup is authorized, verify the lane still has the same branch, tip and clean status,
+then use ordinary `git worktree remove` and `git branch -d` only for this run’s created pair.
+If a holder or missing authorization blocks removal, report the retained path and reason.
+
+**WT-5 — operator decision.** On any refusal or missing proof record `landing=blocked`, the
+failed step, paths, branch names, recorded and observed SHAs and exact dirty paths. Keep the
+branch and tree. Pause even with `--auto`; unattended runs return blocked with these options:
+
+- **Dirty base:** let the operator clean it and retry, request permission for specific paths
+  to be committed separately, or retain and stop. Never auto-stash, reset or stage unrelated work.
+- **Moved base:** show both tips and whether the tip is already reachable. Offer a fresh checked
+  fast-forward if still possible, a tested temporary merge via recovery for divergence, or retain
+  and stop. Recheck after the choice. No automatic rebase, force, branch switch or push.
+- For a successful local wrap with a clean retained tree show `/sp:dev-wrap --worktree "<path>" --dry-run` and the same
+  command without `--dry-run` to recover. For a PR retry only publication after checking the
+  existing remote and PR. For incomplete work resume the original run with `--continue`.

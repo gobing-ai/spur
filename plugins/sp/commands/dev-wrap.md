@@ -36,6 +36,11 @@ For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag
 
 **Retained worktree landing**
 
+For `dev-run` markers check delivery mode first. A PR run resumes publication in
+[Step 7 — Landing](../skills/spur-dev/references/execution-batch-report.md#step-7--landing)
+through its original controller. Refuse local integration for that mode. After local integration
+require the same persistence checks from Step 7 before removing a retained checkout.
+
 `/sp:dev-wrap --worktree <path> [--dry-run]` resumes the Git landing step only. Require an explicit path. Reject a bare flag before any Git mutation.
 Resolve the path via `git worktree list --porcelain`. For a missing path, inspect any recorded landing receipt and refs. Report already landed only with matching evidence. Match the run marker, recorded base
 and branch, successful task receipts and wrap result. Refuse ambiguous ownership, an

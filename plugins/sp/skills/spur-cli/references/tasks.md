@@ -189,7 +189,7 @@ Valid statuses are the canonical `TaskStatus` vocabulary — **`TASK_STATUSES` i
 transitions against the shipped `task-lifecycle` graph (the engine's bundled workflow, resolved per
 project).
 Operator-facing semantics (the freeze, its guards, the exempt write set) live in the design
-satellite [`task-deprecated-status.md`](../../../../../docs/design/task-deprecated-status.md) — read it
+satellite `task-deprecated-status.md` (Spur source: docs/design/task-deprecated-status.md) — read it
 there rather than restating the vocabulary. Two transitions are **guarded by `check`**:
 `wip→testing` runs `spur task check <wbs> --as testing`, and `testing→done` runs
 `spur task check <wbs> --as done` (F92 R3 — target-aware guards) — a failing

@@ -659,7 +659,10 @@ describe('D69 active fixgha command and semantic skill (1648)', () => {
         expect(hint(active)).toBe(hint(legacyDoc));
         expect(active).toContain('executor:"host"');
         expect(active).toContain('fixgha-pipeline.yaml');
-        expect(active).toContain('remoteAuthorized');
+        expect(active).toContain('remoteAuthorized:"false"');
+        expect(active).toContain('workflowEditsAuthorized:"false"');
+        expect(active).toContain('explicit permission');
+        expect(active).toContain('--no-push always wins');
         expect(active).toContain('zero remote mutation, including transient reruns');
         expect(active).toContain('spur workflow continue');
         expect(active).toContain('sp:ci-repair');

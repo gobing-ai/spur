@@ -23,7 +23,7 @@ when it does not, use the CLI verb unchanged. Tools listed by name only are expo
 first (for example with a tool search), then call them. Presence is the signal — never the agent's identity —
 so this stays one rule across every platform. Map and CLI-only gaps:
 [spur-cli mcp-tools](../../spur-cli/references/mcp-tools.md); which agents see the tools:
-[mcp-agent-adoption](../../../../../docs/design/mcp-agent-adoption.md).
+mcp-agent-adoption (Spur source: docs/design/mcp-agent-adoption.md).
 
 ## Inline-default execution surface
 
@@ -78,7 +78,7 @@ and scribe stages default to `fresh`; a reviewer stage may declare `session: reu
 A runner record without resume capability (`supportsResumeById: false`) forces a fresh dispatch,
 and a disabled pinned executor re-resolves once, then starts fresh. Run traces record the session
 provenance (`reused | fresh`). This is a summary only: the owning contract is
-[session-pinned-dispatch.md §4](../../../../../docs/design/session-pinned-dispatch.md) with role
+session-pinned-dispatch.md §4 (Spur source: `../../../../../docs/design/session-pinned-dispatch.md`) with role
 semantics in [roles.md](../../../references/roles.md); this section does not restate that
 contract.
 
@@ -675,7 +675,9 @@ principles determine which gates route around HITL and which still pause.
    **Exception — the runtime worktree batch success path.** The `--worktree --auto` full-batch
    success landing is owned by the runtime (`FleetIntegrationQueue` fast-forward / cleanup): it
    refuses rather than rewriting history when the base ref has moved, and retains the worktree
-   and branch intact when fast-forward is impossible. Every other branch-deletion, `--merge` /
+   and branch intact when fast-forward is impossible. For sequential inline batches the host
+   must verify [Step 7 — Landing](execution-batch-report.md#step-7--landing) directly. Fleet
+   cleanup authority is limited to fleet-owned lanes. Every other branch-deletion, `--merge` /
    `--force`, force-push, and schema-migration action continues to pause regardless of `--auto`.
 7. **Error → stop.** Any unexpected error (CLI crash, schema parse failure, missing file) stops the
    run. `--auto` is not a license to power through errors; it is a license to skip *objective* HITL

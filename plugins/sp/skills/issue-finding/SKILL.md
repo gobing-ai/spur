@@ -142,12 +142,12 @@ sessions (typed ETL via `spur history` — or raw JSONL under the three fallback
 
 ```bash
 # Explicit override > Spur source checkout > installed CLI for downstream projects.
-SPUR_BIN="${SPUR_BIN:-$([ -f apps/cli/src/index.ts ] && grep -q '"name": "@gobing-ai/spur"' apps/cli/package.json && echo 'bun apps/cli/src/index.ts' || echo spur)}"
-$SPUR_BIN --version || exit 1  # record binary version/provenance; missing CLI is an error
+# Resolve SPUR_BIN once per shell per sp:spur-cli § Resolve the CLI in the target project.
+"$SPUR_BIN" --version || exit 1  # record binary version/provenance; missing CLI is an error
 
-$SPUR_BIN history import --source <source> --json   # checkpoint resume; record provenance header
-$SPUR_BIN history analyze --session <id> --source <src> --out <artifact> --json
-$SPUR_BIN history report <artifact> --mode forensics
+"$SPUR_BIN" history import --source <source> --json   # checkpoint resume; record provenance header
+"$SPUR_BIN" history analyze --session <id> --source <src> --out <artifact> --json
+"$SPUR_BIN" history report <artifact> --mode forensics
 ```
 
 **Artifact-size discipline:** analyze one selected session per invocation or a bounded source/date

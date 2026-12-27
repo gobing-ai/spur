@@ -8,9 +8,9 @@ restates none of them — a second copy of a rule is a second rule that drifts.
 
 | Question | Owner |
 | --- | --- |
-| What a module shell must look like — header anatomy, append-only tabs, density and width, empty/loading/diagnostic states, right panel, light/dark tokens | root [`DESIGN.md` § Product UI — Module Shell](../../../../../DESIGN.md#product-ui--module-shell-built-in-and-downstream-modules) |
-| How a project declares, builds and loads a module — declaration schema, `webModule`, Vite externals, paths, trust and failure containment | [`downstream Board modules` §6 authoring guide](../../../../../docs/design/downstream-board-modules.md#6-authoring-guide) |
-| What the host shares with a contribution — the UI-kit specifiers, exports, versioning, type-only declarations and failure diagnostic | [`Board module UI kit`](../../../../../docs/design/board-module-ui-kit.md) |
+| What a module shell must look like — header anatomy, append-only tabs, density and width, empty/loading/diagnostic states, right panel, light/dark tokens | root `DESIGN.md` § Product UI — Module Shell (Spur source: DESIGN.md#product-ui--module-shell-built-in-and-downstream-modules) |
+| How a project declares, builds and loads a module — declaration schema, `webModule`, Vite externals, paths, trust and failure containment | `downstream Board modules` §6 authoring guide (Spur source: docs/design/downstream-board-modules.md#6-authoring-guide) |
+| What the host shares with a contribution — the UI-kit specifiers, exports, versioning, type-only declarations and failure diagnostic | `Board module UI kit` (Spur source: docs/design/board-module-ui-kit.md) |
 
 A rule that appears in two of those files is a conflict to resolve in the owning file, not something
 to reconcile here.

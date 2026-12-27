@@ -53,7 +53,7 @@ wrong choice visible in the transcript.
 
 ## Composition with ADR-033
 
-[ADR-033](../../../../../docs/00_ADR.md) owns **model-tier selection** through the stage registry's
+ADR-033 (Spur source: docs/00_ADR.md) owns **model-tier selection** through the stage registry's
 `model_policy` (`min_tier` + ordered `fallback` chain, keyed on the canonical `stage_id`). This
 reference owns **execution-surface selection**. The two axes are orthogonal and vary independently:
 

@@ -30,7 +30,7 @@ Wraps the **sp:spur-dev** and **sp:code-implementation** skills.
 | `--wrap` | Run the wrap hop after the main step. The `--agent` selector is preserved into the `/sp:dev-wrap <wbs>` handoff when supplied; omission remains omission. The wrap hop is workflow-backed and reports its trigger-3 subprocess override. Mutually exclusive with `--wrap-pr`. | off |
 | `--wrap-pr` | Run the wrap hop after the main step, commit close-out writes, push the worktree branch to remote origin, and open a Pull Request targeting the base ref (WT-PR). Mutually exclusive with `--wrap`. Full mode only; requires `--worktree` or a dedicated non-base branch. | off |
 | `--continue` | Resume an interrupted task from its checkpoint. | off |
-| `--worktree` `[<name>]` | Run the task pipeline in an isolated git worktree; FF-merge on success, retain on failure. Bare `--worktree` creates a fresh tree; `--worktree <name>` adopts an existing worktree by name/path/branch. Full mode only. | off |
+| `--worktree` `[<name>]` | Run the task pipeline in an isolated git worktree; FF-merge on local success, retain on failure or PR handoff. Bare `--worktree` creates a fresh tree; `--worktree <name>` adopts an existing worktree by name/path/branch. Full mode only. | off |
 | `--no-summary` | Skip the measured execution summary (per-stage time, wait, tool calls, total / non-cached tokens) printed after a full-mode run. | off (summary printed) |
 
 For shared semantics, see the [flag glossary](../skills/spur-dev/references/flag-glossary.md).
@@ -92,6 +92,15 @@ in the worktree copy; the invoking tree keeps the pre-run statuses until the FF-
 
 ## Implementation
 
+**Completion owner for `--worktree`.** After publishing the plan, add a final open todo
+[Step 7 — Landing](../skills/spur-dev/references/execution-batch-report.md#step-7--landing).
+The invoking controller owns it across inline, delegated and resumed runs. Keep it open through
+the last task, batch wrap and `--next`. Before returning, show the verified base SHA for local
+landing, the verified PR URL for `--wrap-pr`, or a visible blocker with recovery choices.
+`--auto` and `--no-summary` cannot suppress this result. The captured base is the starting
+branch (often `main`). Only `--worktree` requests isolation. `--wrap-pr` leaves local base unchanged.
+
+
 - **Bootstrap reads (1128):** before the first dispatch, read [SKILL.md § Bootstrap reads](../skills/spur-dev/SKILL.md#bootstrap-reads) and load only that mode's files — everything else under `references/` is on demand.
 - **Publish the generated plan first (1105):** your first tool call — before invoking the skill,
   reading any reference, or showing the task — is `spur workflow show task-pipeline.yaml --no-logo
@@ -133,7 +142,7 @@ in the worktree copy; the invoking tree keeps the pre-run statuses until the FF-
   requires `--worktree` or execution on a dedicated non-base branch (refuses execution directly on `main`).
 
 `--worktree` `[<name>]` (run the task's pipeline in an isolated git worktree — FF-merge onto the
-base ref on full success, retain intact on any failure/halt/non-FF; bare form creates a fresh tree,
+base ref on full local success (PR delivery keeps the base unchanged), retain intact on any failure/halt/non-FF; bare form creates a fresh tree,
 `<name>` form adopts an existing worktree by name/path/branch). The lifecycle — dirty-tree precheck,
 creation or adoption, crash-safe `.spur/run/` marker, merge-or-retain, `--continue` re-entry — is
 the flag glossary's `--worktree` section (the flag glossary link above points there)

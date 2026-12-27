@@ -21,6 +21,13 @@ Resume identity comes from persisted batch artifacts, in priority order:
    invoking-tree Step 5 report of a non-worktree batch): its `Plan:` row IS the frozen ordered
    membership — the resumed loop iterates exactly those WBS rows.
 
+**Reconcile landing before re-dispatch.** Restore the original base, paths, ownership, wrap mode
+and delivery target from WT-3. A completed frozen set with pending or blocked landing resumes
+[Step 7 — Landing](execution-batch-report.md#step-7--landing) from the last verified receipt,
+even when the live selector is empty. Reconcile actual ancestry or the PR head before retrying.
+Never rerun a successful wrap or recreate a worktree to repair missing delivery evidence.
+Ambiguous or missing identity blocks with both paths and a recovery choice.
+
 Re-running the selector is a **validation, not a re-definition**: tasks that newly match the
 selector but are absent from the frozen plan are reported `not-admitted` and never executed —
 freshly listed tasks do not join a resumed batch implicitly. A frozen task whose dependencies

@@ -40,7 +40,22 @@ describe('history diagnostics — live facade and provenance contract (1675)', (
         expect(issueFinding).toContain('history analyze --session <id> --source <src> --out <artifact> --json');
         expect(issueFinding).toContain('history report <artifact> --mode forensics');
         expect(issueFinding).toContain('SPUR_BIN');
-        expect(issueFinding).toContain('echo spur');
+        expect(issueFinding).toContain('sp:spur-cli § Resolve the CLI');
+        const facade = read('plugins/sp/skills/spur-cli/SKILL.md');
+        const resolver = facade.split('## Resolve the CLI')[1]?.split('```bash')[1]?.split('```')[0];
+        expect(resolver).toBeDefined();
+        for (const [cwd, override, expected] of [
+            [ROOT, '', 'spur_source'],
+            [join(ROOT, 'plugins', 'sp'), '', 'spur'],
+            [ROOT, '/custom path/spur', '/custom path/spur'],
+        ] as const) {
+            const result = Bun.spawnSync(['bash', '-c', `${resolver}\necho "$SPUR_BIN"`], {
+                cwd,
+                env: { SPUR_BIN: override },
+            });
+            expect(result.exitCode).toBe(0);
+            expect(result.stdout.toString().trim()).toBe(expected);
+        }
         expect(issueFinding).toContain('source provenance');
     });
 

@@ -25,9 +25,9 @@ see_also:
 
 # code-refactoring — the workflow-backed lens-routed refactoring coordinator
 
-Backs `/sp:dev-refactor`. Authority: [dev-refactor-command.md](../../../../docs/design/dev-refactor-command.md)
+Backs `/sp:dev-refactor`. Authority: dev-refactor-command.md (Spur source: docs/design/dev-refactor-command.md)
 (surface, flags, artifacts) and
-[workflow-owned-refactor.md](../../../../docs/design/workflow-owned-refactor.md) (workflow, lens and
+workflow-owned-refactor.md (Spur source: docs/design/workflow-owned-refactor.md) (workflow, lens and
 proposal ownership).
 
 The command is a thin wrapper (ADR-032) that routes its existing flags through

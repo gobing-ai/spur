@@ -18,7 +18,7 @@ Inspect corpus state via `--json` only (`spur feature list --json`, `spur task l
 `git worktree list --porcelain` and `spur projects list --fleet --json`). Never scrape human output
 or read task/feature folders directly.
 
-Canonical statuses ([schema.ts](../../../../../packages/domain/src/planning/schema.ts)):
+Canonical statuses (schema.ts (Spur source: packages/domain/src/planning/schema.ts)):
 - **Features:** `backlog`, `active`, `verifying`, `blocked`, `done`, `cancelled`, `deprecated`.
 - **Tasks:** `backlog`, `todo`, `wip`, `testing`, `blocked`, `done`, `cancelled`, `deprecated`.
 

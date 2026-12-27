@@ -199,7 +199,8 @@ describe('(0556 R5) documented flags / modes / --json tied to real command defin
         }
         expect(recipe).not.toContain('history analyze --sessions');
         expect(recipe).toContain('history report <artifact> --mode forensics');
-        expect(recipe).toContain('echo spur');
+        expect(recipe).toContain('sp:spur-cli § Resolve the CLI');
+        expect(recipe).toContain('"$SPUR_BIN" history import');
     });
 });
 

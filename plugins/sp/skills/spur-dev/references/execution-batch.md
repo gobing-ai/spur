@@ -18,8 +18,9 @@ see_also:
   `<wbs>-question.md` (paused on an operator question).
 - **Re-read per state** — this file (Steps 1–5), [execution-batch-report.md](execution-batch-report.md)
   at Step 5, [execution-batch-continuation.md](execution-batch-continuation.md) for `--continue`. Worktree
-  isolation and landing (`--worktree`, `--schedule parallel`) are owned by the runtime
-  (`WorktreeLaneService`, `FleetIntegrationQueue`, `StrategyRuntime`), not manual git commands in prose.
+  isolation and landing for parallel lanes belong to the fleet runtime (WorktreeLaneService,
+  FleetIntegrationQueue). For sequential
+  `--worktree` the invoking controller owns [Step 7 — Landing](execution-batch-report.md#step-7--landing).
 - **Never re-derive the plan** — the frozen plan is the persisted report; a new selector match is
   `not-admitted`, not a plan change.
 - **Fresh session per segment** — when host context nears its limit, stop after a task terminal and
@@ -597,9 +598,18 @@ template, the worktree evidence-persistence rules and Step 6 Batch wrap (`--wrap
 
 ## Worktree isolation (`--worktree [<name>]`)
 
-Worktree isolation and landing (`--worktree`) are owned by the runtime (`WorktreeLaneService`,
-`FleetIntegrationQueue`). While the batch runs, corpus writes land in the isolated tree copy, so
-the operator’s main tree shows pre-run statuses until the landing merge — expected, not a bug.
+For sequential `dev-run`, after readiness and before writes, bind the invoking checkout,
+its checked-out base branch and HEAD. Require a clean base including untracked files. On a dirty
+base apply the [operator choices](execution-batch-report.md#step-7--landing) before starting.
+For bare `--worktree` create a fresh sibling from that SHA on a unique run branch. For named
+reuse apply the [ownership rules](flag-glossary.md#flag-worktree). Verify the registered path,
+branch and actual working directory before the first write. Stop if isolation fails.
+
+Persist both paths, branch names, starting SHA, create/reuse ownership and requested delivery
+(local or PR) in the invoking WT-3 marker with `landing=pending`. Keep this obligation on the
+host plan across every handoff. Step 5 is provisional. After Step 6 (even when skipped) return
+to **Step 7 — Landing** before reporting success or advancing `--next` outside this batch.
+The task pipeline runs in the isolated checkout. Its terminal status alone cannot prove integration.
 
 ## Gate preflight
 

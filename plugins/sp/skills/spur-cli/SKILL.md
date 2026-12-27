@@ -34,6 +34,27 @@ dispatch reference** — it tells you which verb does what and routes you to the
 **not** an orchestrator and contains **no competency logic**: the skill knows *how to invoke*; the
 CLI knows *what is valid*; the **spine** (`sp:spur-dev`) knows *how to drive the lifecycle*.
 
+## Resolve the CLI in the target project
+
+Use the workflow’s bound invocation first. Otherwise use an explicit `SPUR_BIN` executable,
+then the source entry only in a verified Spur checkout (`apps/cli/package.json` names
+`@gobing-ai/spur` and `apps/cli/src/index.ts` exists), then installed `spur`. Keep the same
+working directory and invocation through verification. Check `--version` and leaf `--help`
+before relying on a flag. If unsupported, report the missing capability before writing.
+“Spur source” citations refer to the matching upstream checkout.
+
+For Bash/Zsh recipes using `SPUR_BIN`, run this in the same shell before the first call.
+An override is one executable path. Keep multi-argument workflow invocations in their native argv form.
+
+```bash
+if [[ -z ${SPUR_BIN:-} && -f apps/cli/src/index.ts && -f apps/cli/package.json ]] &&
+   grep -Eq '"name"[[:space:]]*:[[:space:]]*"@gobing-ai/spur"' apps/cli/package.json; then
+    spur_source() { bun apps/cli/src/index.ts "$@"; }
+    SPUR_BIN=spur_source
+fi
+SPUR_BIN="${SPUR_BIN:-spur}"
+```
+
 ## Noun routing
 
 Pick the noun, read its reference. Each Tier A and Tier B reference owns that noun's full verb catalog and conventions.

@@ -132,7 +132,7 @@ The flags (`--detail`, `--verbose`, `--trace-file`, `--follow`, `--output`) are 
 
 Simplicity is the operating constraint, and it is already measurable — `spur workflow validate`
 reports it with a `warn`/`error` level. Do not invent a second threshold; author to the ADR-115
-tiers frozen in [surface governance §1.2](../../../../../../docs/design/harness-surface-governance.md).
+tiers frozen in surface governance §1.2 (Spur source: docs/design/harness-surface-governance.md).
 
 | Element | Clean | Warn (advisory) | Error |
 | --- | --- | --- | --- |
@@ -164,7 +164,7 @@ is never a reason to hot-edit an executing pipeline.
 
 Two composition rules sit next to this budget: the table above stays the measure surface, these
 decide where steps are cut. The rules are owned by the
-[workflow composition contract](../../../../../../docs/design/workflow-composition-contract.md#composition-budgets-adr-115);
+workflow composition contract (Spur source: docs/design/workflow-composition-contract.md#composition-budgets-adr-115);
 the text below is the operating summary, not a second owner.
 
 **Consolidation — one model step per judgment.** Merge adjacent `agent.run` steps only when they
