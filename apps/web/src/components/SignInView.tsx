@@ -93,8 +93,13 @@ export default function SignInView({ onSignedIn }: { onSignedIn: () => void }) {
                     <div id="board-signin-help" className="text-xs text-spur-text-subtle space-y-1">
                         <p>
                             Where to find it: the operator token is the value of the environment variable named by{' '}
-                            <code>server.auth.tokenEnv</code> on the machine running this Board. On that machine, the
-                            local operator token lives in <code>~/.config/spur/local-token</code> (local access only).
+                            <code>server.auth.tokenEnv</code> on the machine running this Board. The token in{' '}
+                            <code>~/.config/spur/local-token</code> works only from a browser on that machine over
+                            localhost, never through a tunnel or reverse proxy.
+                        </p>
+                        <p>
+                            Behind an access proxy such as Cloudflare Access, set{' '}
+                            <code>server.gateway.boardAuthHost</code> to that hostname to skip this sign-in.
                         </p>
                         <p>
                             You can also ask the machine&apos;s operator for an <code>api</code>-scoped caller token

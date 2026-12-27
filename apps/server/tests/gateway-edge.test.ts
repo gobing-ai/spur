@@ -2,7 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createGatewayHandler } from '@gobing-ai/spur-app';
+import { createGatewayHandler, issueBoardSession } from '@gobing-ai/spur-app';
 import type { ProjectEntry } from '@gobing-ai/spur-config/loader';
 import { createApp } from '../src/bootstrap';
 import type { ServerContext } from '../src/context';
@@ -104,10 +104,20 @@ describe('gateway edge in front of a real serve (K4 R8)', () => {
                 body: '{}',
             });
             expect(mcp.status).toBe(401);
+            // A stale or invalid session cookie must not shadow the proxy credential: the Access-protected
+            // host keeps working after a session expires or the signing secret rotates.
             const invalidSession = await fetch(`${url}/p/api/project`, {
                 headers: { ...forwarded, cookie: 'spur_board_session=invalid' },
             });
-            expect(invalidSession.status).toBe(401);
+            expect(invalidSession.status).toBe(200);
+            expect(invalidSession.headers.get('x-spur-board-auth')).toBe('proxy');
+            // A valid session still takes precedence: the proxy credential is not substituted for it.
+            const session = issueBoardSession({ token: operatorToken, local: false, env, tokenEnv: 'OP' });
+            expect(session).not.toBeNull();
+            const validSession = await fetch(`${url}/p/api/project`, {
+                headers: { ...forwarded, cookie: `spur_board_session=${session?.value}` },
+            });
+            expect(validSession.headers.get('x-spur-board-auth')).toBeNull();
             expect(
                 (
                     await fetch(`${url}/p/api/project`, {
