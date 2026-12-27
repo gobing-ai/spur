@@ -9,6 +9,12 @@ see-also:
 
 Execute from code-verification Step 10.
 
+In a Spur checkout, serialize canonical test runs. If a gate reports `already running in this
+workspace`, wait for the recorded owner to exit before retrying. Preserve its lock and results.
+For `stale-tree`, inspect the changed paths, preserve concurrent work and rerun on a stable tree.
+Check task preflight again before starting a second full gate. Reuse only current verified proof
+when the caller permits reuse. A forced audit still needs fresh review.
+
 Execute this step before emitting the final verdict. Start with the actual task and gate evidence,
 including any known failing check on the current tree. An existing non-PASS result is work to
 diagnose under a fix policy, even when every requirement/AC row already has implementation evidence.
