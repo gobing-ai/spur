@@ -351,7 +351,7 @@ describe('(b) frontmatter schema — description, argument-hint, allowed-tools',
         // 1391: dev-find merges the four find lenses into one routing command.
         // 1476: the eight H84 one-release redirects (dev-find-*, dev-*all) are removed.
         // dev-job-continue: recover a job stranded by an agent usage limit.
-        // 1557: dev-improvement-review adds the evidence/approval coordinator entry.
+        // 1557: dev-review-improvement (renamed from dev-improvement-review) adds the evidence/approval coordinator entry.
         expect(files.length).toBe(40);
         const names = new Set(files.map((f) => f.replace(/\.md$/, '')));
         expect(names.size).toBe(40);

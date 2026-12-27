@@ -107,7 +107,7 @@ list this README is checked against.
 | `dev-plan`       | Plan a feature from a written description — intake → feature create → AC generation → decomposition → batch-create                                                              |
 | `dev-brainstorm` | Interactive solution design — heuristic discovery interview followed by structured ideation with trade-offs and confidence scoring                                              |
 | `dev-find` | Find things — one routing command for four lenses: `conflict` (authority-aware semantic audit), `issue` (history-anatomy diagnostic report), `next` (feature frontier prioritizer), `way` (Wayfinder, worktree-isolated) |
-| `dev-improvement-review` | Review a supplied evidence report with explicit per-action approval, bounded direct-fix routing, and one task handoff |
+| `dev-review-improvement` | Triage today's daily improvement report (fix simple/doc findings, task the rest), or review a supplied evidence report with explicit per-action approval |
 | `dev-refine`     | Refine task requirements via structured Q&A — clarify scope, elicit missing details, tighten acceptance criteria; `--depth ready` audits and corrects existing claims, freezes the spec, promotes to todo |
 
 #### Lifecycle — execution

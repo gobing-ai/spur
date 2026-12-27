@@ -62,7 +62,7 @@ roles:
     stages: [verify, review, dogfood]
   - id: planner
     tier: capable-2
-    commands: [dev-plan, dev-refine, dev-brainstorm, dev-idea, dev-find, dev-next, dev-gtd, dev-job-resume, dev-job-continue, dev-arch, dev-feature-change, dev-rsi, dev-improvement-review]
+    commands: [dev-plan, dev-refine, dev-brainstorm, dev-idea, dev-find, dev-next, dev-gtd, dev-job-resume, dev-job-continue, dev-arch, dev-feature-change, dev-rsi, dev-review-improvement]
     stages: [plan, refine, brainstorm]
 ```
 

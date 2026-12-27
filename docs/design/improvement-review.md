@@ -3,7 +3,7 @@ kind: design
 title: Improvement Review evidence and approval routing
 status: current
 created_at: 2026-12-08
-updated_at: 2026-12-08
+updated_at: 2026-12-26
 related: [I627, I622, I626]
 tags: [contract, workflow, improvement]
 ---
@@ -107,12 +107,20 @@ explicit reconciliation of run state, bytes, task markers and native output reco
 
 ## 6. Command transport and daily schedule
 
-Starting `/sp:dev-improvement-review <report-path> --source <producer>` maps optional sidecar/feature
+Starting `/sp:dev-review-improvement <report-path> --source <producer>` maps optional sidecar/feature
 into the existing workflow run transport. Public decisions require all of run-id, review and decisions:
 inspect that exact paused approval work item, match the review and sealed fingerprints, copy the
 operator-selected decision artifact into the run, then continue with the standard host receipt.
 Unsupported shorthand and ambiguous/latest-run selection are rejected. Internal host stages use a
 separate receipt-path argument. The skill's references/stages.md owns exact JSON and continuation.
+
+A bare `/sp:dev-review-improvement` is the daily default. It resolves the one paused review that the
+`daily-improvement-review` job dispatched today, or starts the review that job would have started
+when its report exists, and stops when the choice is ambiguous. That operator invocation is a standing
+decision for this one review: simple code corrections and pure documentation are planned direct and
+approved after their sealed diffs are shown, other work is approved to the task route, and the meta
+task is split into child tasks under `--parent` when it bundles independent changes. Protected-target
+routing, native checks and the no-replay rule are unchanged. Scheduled jobs never supply this decision.
 
 `daily-improvement-review` replaces the old daily report job in tracked/example configuration.
 History import and report generation stay synchronous, retaining timeout and importer exclusion.

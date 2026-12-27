@@ -48,7 +48,9 @@ owner/check identity and edit digest into the fingerprint. It performs no target
 Present every sealed action and fingerprint, exact direct content/diff, owner, native check argv,
 impact and reversibility. Human review still decides whether the semantic change is low-impact.
 Ask for explicit approval, rejection or deferral per action and wait for the actual answer. A job,
-profile, DecisionMaker, old approval or stage prompt cannot answer. Then write
+profile, DecisionMaker, old approval or stage prompt cannot answer. The one exception is the
+operator's bare `/sp:dev-review-improvement` invocation: that standing decision approves every
+sealed action of the review it resolved, after they are shown. Then write
 `.spur/run/<run-id>-review-approval.json`:
 
 ```json

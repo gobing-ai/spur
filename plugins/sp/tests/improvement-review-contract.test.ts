@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = join(import.meta.dir, '..');
 const skill = readFileSync(join(root, 'skills', 'improvement-review', 'SKILL.md'), 'utf8');
-const command = readFileSync(join(root, 'commands', 'dev-improvement-review.md'), 'utf8');
+const command = readFileSync(join(root, 'commands', 'dev-review-improvement.md'), 'utf8');
 
 test('improvement review keeps evidence collection report-only', () => {
     expect(skill).toContain('never interprets raw history');
@@ -54,8 +54,25 @@ test('the command remains a thin reusable adapter', () => {
     expect(command).toContain('sp:improvement-review');
     expect(command).toContain('history-anatomy');
     expect(command).toMatch(/never approves, mutates,\s+starts an experiment or creates a task/);
+    expect(existsSync(join(root, 'commands', 'dev-improvement-review.md'))).toBe(false);
     expect(command).toContain('persisted `--review`');
     expect(command).toContain('--decisions <path>');
     expect(command).toContain('--run-id <run-id>');
     expect(command).not.toMatch(/\|\s*`--(?:approve|reject)\b/);
+});
+
+test('a bare invocation triages the daily scheduler report under a standing operator decision', () => {
+    const stages = readFileSync(join(root, 'skills', 'improvement-review', 'references', 'stages.md'), 'utf8');
+    const workflow = readFileSync(join(root, '..', '..', 'config', 'workflows', 'improvement-review.yaml'), 'utf8');
+    expect(command).toContain('Daily default');
+    expect(skill).toContain('## Daily default');
+    // Simple code corrections and pure documentation are applied directly; the rest lands in tasks.
+    expect(skill).toMatch(/simple code corrections?\s+and\s+pure\s+documentation/);
+    expect(skill).toContain('--parent');
+    // Only the operator's own bare invocation is the standing decision; jobs and stage prompts are not.
+    expect(skill).toContain('standing decision');
+    expect(stages).toContain('standing decision');
+    expect(skill).toMatch(/never\s+(?:choose|pick) (?:a|the) (?:newest|latest)/);
+    expect(workflow).toContain('/sp:dev-review-improvement --stage triage');
+    expect(workflow).not.toContain('dev-improvement-review');
 });
