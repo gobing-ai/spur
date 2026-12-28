@@ -20,6 +20,28 @@
 - refuse MCP tool arguments and task fields whose names exist only on `Object.prototype`, such as `constructor`
   <!-- src: apps/server/src/modules/mcp/tools-shared.ts:49 · confidence: HIGH -->
 
+## [0.4.86] - 2026-12-28
+
+### Fixed
+- ask each decision's own `instructions` or `description` as the question and send the caller's evidence as `state.input`, for `choice`, `score` and `noul` alike; a catalog without `instructions` no longer sends the evidence as the question (f1bd2e6566)
+  <!-- src: package.json:33, config/decisions/task-pipeline.yaml:24, config/decisions/executor.yaml:26 · confidence: HIGH -->
+
+### Changed
+- reserve `input` as a decision parameter name: a catalog that declares it now fails to load (f1bd2e6566)
+  <!-- src: plugins/sp/skills/spur-cli/references/decision/lifecycle.md:64 · confidence: HIGH -->
+- update the `@gobing-ai/ts-*` packages to 0.9.13 (f1bd2e6566)
+  <!-- src: package.json:32 · confidence: HIGH -->
+
+## [0.4.85] - 2026-12-28
+
+### Changed
+- overhaul the project gateway index with a brand mark and icons, peer sync sections, local, peer and remote counts and a prefix-collision banner, and stop browsers from caching it (31debf772c)
+  <!-- src: packages/app/src/services/project-gateway.ts:1019, packages/app/src/services/project-gateway.ts:1078 · confidence: HIGH -->
+
+### Fixed
+- accept JavaScript, Python, shell and TOML `path:line` citations as premise evidence (293b1b5e42)
+  <!-- src: packages/app/src/services/task-readiness.ts:472 · confidence: HIGH -->
+
 ## [0.4.84] - 2026-12-27
 
 ### Added
