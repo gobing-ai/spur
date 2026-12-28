@@ -2,10 +2,10 @@
 doc: 04_DESIGN
 owns: SURFACE — index of non-UI CLI, API, config, schema and boundary contracts
 authority: derived
-version: 1.126.0
+version: 1.127.0
 derived_from: [03_ARCHITECTURE, codebase]
 owner: Robin Min
-updated_at: 2026-12-25
+updated_at: 2026-12-28
 read_before: changing a command, flag, env var, or schema
 edit_rules: 99 §6.5
 sync: [T3, T9]
@@ -59,6 +59,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Projects Database tab — read-only table browser over the project database (feature G631) | [projects-database-tab](design/projects-database-tab.md) |
 | Essential workflow checks and observable execution | [essential-workflow-checks.md](design/essential-workflow-checks.md) |
 | Executor availability | [executor-availability.md](design/executor-availability.md) |
+| Stage-based model routing policy (feature B22, proposed) | [stage-model-routing.md](design/stage-model-routing.md) |
 | Session-pinned headless dispatch and executor availability lifecycle (B6/B7/B8/G66) | [session-pinned-dispatch.md](design/session-pinned-dispatch.md) |
 | rd3 Migration — System Design | [rd3-migration-design.md](design/rd3-migration-design.md) |
 | Server-Side Adjustment — Design | [server-side-adjustment-design.md](design/server-side-adjustment-design.md) |

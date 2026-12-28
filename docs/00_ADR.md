@@ -2,9 +2,9 @@
 doc: 00_ADR
 owns: WHY — lasting architectural choices, context and tradeoffs
 authority: authoritative
-version: 1.88.2
+version: 1.89.0
 owner: Robin Min
-updated_at: 2026-12-26
+updated_at: 2026-12-28
 read_before: any structural change; before diverging from a decision
 edit_rules: 99 §6.1
 sync: [T1, T2]
@@ -309,6 +309,10 @@ escalation test in `packages/app/tests/services/agent-service.test.ts`.
 > 0452).
 
 **Current reading:** ADR-078 owns the config-backed role table. Canonical stages derive from roles; the task-0536 explicit-stage wording above is historical, not a public CLI flag.
+
+**Amendment (proposed 2026-12-28, ADR-166).** When `agent.routing` is enabled it supplies the stage's
+tier floor and ladder; the registry seeds apply only without it. Quota failover excludes executors by
+provider account instead of by CLI.
 
 ## ADR-034: Domain Status Vocabulary; Accessible Board Encoding
 
@@ -2034,6 +2038,10 @@ boundary is now a green gate receipt for the tree plus one reviewer verdict.
   members. Alternatives rejected: TTY dispatch (needs injection, ADR-057), forbidding guests (loses the
   cooperative case at no safety gain). Detail: [agent fleet inbox redesign](plans/2026-10-04-agent-fleet-inbox-redesign.md) §3.2.
 
+**Amendment (proposed 2026-12-28, ADR-166).** When `agent.routing` is enabled, a stage that needs a higher
+tier than the run's pin resolves again, replaces the pin and starts a fresh session. Verification
+resolves at its first dispatch, once the implementer is known. Explicit pins are unaffected.
+
 ## ADR-122: Interrupted-Run Recovery Is an Upstream Engine Contract; Spur Claims Resume at Its Own Boundary
 
 - **Status:** Accepted · **Date:** 2026-09-19
@@ -3348,3 +3356,22 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
   two-segment IDs (`gate-evidence`, `idea-recommendation`, `needs-design`, `maker-liveness`) are
   grandfathered until explicitly migrated.
 - **Detail:** [config/decisions/task-pipeline.yaml](../config/decisions/task-pipeline.yaml).
+
+## ADR-166: One Operator-Owned Policy Routes Models by Stage
+
+- **Status:** Proposed · **Date:** 2026-12-28 · **Feature:** B22
+- **Decision:** An optional `agent.routing` block in the layered config decides each stage's minimum
+  capability tier from stage, scope, task complexity, priority and repair number. The existing resolver
+  elects the executor. Precedence is explicit pin, routing policy, role tier, stage seed. Policy is
+  operator-owned and separate from automatically maintained availability. Quota exclusion follows the
+  provider account and review independence follows the model vendor; neither follows the CLI name.
+  Coding may climb a tier on quota within a recorded cap; design and verification never go below their
+  floor.
+- **Why:** A role alone cannot express difficulty or risk, so work is either overpaid or under-designed;
+  and one CLI can serve many accounts and vendors.
+- **Alternatives:** Changing role tiers is simpler but cannot vary by task. A learned router lacks
+  comparable outcome data and adds a model call to each dispatch. A separate policy file would create a
+  second source of truth.
+- **Consequence:** Runs may change executor, and lose a warm session, when a stage needs a higher tier.
+  The policy stays opt-in until a real-task trial is accepted.
+- **Detail:** [stage model routing](design/stage-model-routing.md).
