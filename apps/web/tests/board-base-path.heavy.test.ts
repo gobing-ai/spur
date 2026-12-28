@@ -8,8 +8,8 @@
  * first load, a deep-link refresh (SPA fallback), a client-side navigation, an API call, a Markdown
  * link target and a lazy chunk.
  *
- * An escaping request is detected structurally: the gateway answers an unknown root path with 404,
- * so any request the browser makes outside `/<prefix>/` shows up in `browser.failedRequests()`.
+ * Capture incoming paths before gateway routing so even successful requests to root routes
+ * are checked for prefix escapes during Board navigation.
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
 import { writeFileSync } from 'node:fs';
@@ -33,6 +33,7 @@ let browser: BrowserSession;
 let page: string;
 /** Paths the gateway forwarded upstream — proves the prefix left the URL. */
 const upstreamPaths: string[] = [];
+const gatewayRequests: string[] = [];
 
 /** Read one DOM value from the page. */
 async function dom<T>(expression: string): Promise<T> {
@@ -79,7 +80,15 @@ beforeAll(async () => {
         tokenEnv: OPERATOR_TOKEN_ENV,
     };
     const handler = createGatewayHandler(deps);
-    gateway = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 0, fetch: handler });
+    gateway = Bun.serve({
+        hostname: '127.0.0.1',
+        port: 0,
+        idleTimeout: 0,
+        fetch(request) {
+            gatewayRequests.push(new URL(request.url).pathname);
+            return handler(request);
+        },
+    });
     gatewayPort = gateway.port ?? 0;
 
     browser = await launchBrowser();
@@ -112,6 +121,8 @@ describe('Board base path (heavy)', () => {
                 return response.status;
             })()`);
             expect(signInStatus).toBe(204);
+            // Sign-in belongs to the gateway root. Measure from the first Board navigation.
+            gatewayRequests.length = 0;
             await browser.navigate(`http://127.0.0.1:${gatewayPort}${PREFIX}/board`, page);
             await waitFor(
                 'Boolean(document.querySelector("[data-testid=sidebar-collapse], [data-testid=sidebar-expand]"))',
@@ -147,14 +158,6 @@ describe('Board base path (heavy)', () => {
             expect(upstreamPaths).toContain('/api/events/planning');
             expect(upstreamPaths.some((path) => path.startsWith('/api/tasks'))).toBe(true);
 
-            // Nothing escaped the prefix. The stub upstream answers 404 for `/api/*` (it serves no
-            // API), so failure status is expected — WHICH paths failed is the evidence: every request
-            // the browser issued carries the prefix, and the gateway would 404 a bare root path.
-            // `failedRequests()` entries are prefixed with the status ("404 http://…").
-            const gatewayRequests = browser
-                .failedRequests()
-                .filter((entry: string) => entry.includes(`:${gatewayPort}`))
-                .map((entry: string) => new URL(entry.replace(/^\d+\s+/, '')).pathname);
             expect(gatewayRequests.length).toBeGreaterThan(0);
             expect(gatewayRequests.filter((pathname) => !pathname.startsWith(`${PREFIX}/`))).toEqual([]);
             expect(gatewayRequests.some((pathname) => pathname.includes('/api/'))).toBe(true);

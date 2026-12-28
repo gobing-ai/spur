@@ -58,9 +58,9 @@ workflow run row remains authoritative for engine state; the checkpoint is an ad
 
 | Surface | Start/resume obligation |
 | --- | --- |
-| `sp:conflict-finding` (`dev-find --lens conflict`) | Freeze the conflict seed set and authority inputs; reuse the prior inventory/coverage artifact before any new scan. |
+| `sp:conflict-finding` (`dev-find-conflict`) | Freeze the conflict seed set and authority inputs; reuse the prior inventory/coverage artifact before any new scan. |
 | `sp:reverse-engineering` (`dev-reverse`) | Freeze target path, mode, focus, and output; reuse verified evidence and keep missing sections unverified. |
-| `sp:wayfinder` (`dev-find --lens way`) | Treat the feature map and one-ticket frontier as the authoritative scope; persist open questions and the next ticket/action. |
+| `sp:wayfinder` (`dev-find-way`) | Treat the feature map and one-ticket frontier as the authoritative scope; persist open questions and the next ticket/action. |
 | `sp:sys-architecture` (`dev-arch`) | Freeze the survey scope and candidate evidence; resume the report from the next candidate rather than rescanning all modules. |
 | `sp:indexed-context` | Record the handoff/checkpoint path and identity in `memory.md`; `.spur/context` remains supporting context, never a replacement authority. |
 | `dev-job-dump`, `dev-job-continue`, `dev-job-resume`, `dev-handover` | Preserve the payload in the Markdown snapshot and validated typed twin when available; unverified completion stays remaining work. |

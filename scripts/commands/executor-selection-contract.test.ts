@@ -46,8 +46,8 @@ const EXCLUDED_COMMANDS = [
 // 0676 R1/R2: engine-driven headless surfaces must not present `inline` as usable.
 // They either omit it from the advertised options (this set) or document the stable
 // rejection explicitly (dev-wrap/dev-wrap --all shape, covered by their own docs).
-// 1476: empty since the dev-find-issue redirect was removed; the guard stays for future headless surfaces.
-const HEADLESS_NO_INLINE_ADVERTISED: readonly string[] = [];
+// 1729: dev-find-issue is its own command again; history-anatomy.yaml has no inline driver.
+const HEADLESS_NO_INLINE_ADVERTISED: readonly string[] = ['dev-find-issue'];
 
 describe('task 0406 / H82 — unified --agent execution-surface contract', () => {
     test('the unified --agent selector governs the surface; inline is the default and resolves identically to omit', () => {

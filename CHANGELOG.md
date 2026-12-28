@@ -20,6 +20,35 @@
 - refuse MCP tool arguments and task fields whose names exist only on `Object.prototype`, such as `constructor`
   <!-- src: apps/server/src/modules/mcp/tools-shared.ts:49 · confidence: HIGH -->
 
+## [0.4.84] - 2026-12-27
+
+### Added
+- rename `/sp:dev-improvement-review` to `/sp:dev-review-improvement`; a bare invocation triages today's scheduled report under one standing decision, applying simple corrections and pure docs directly and routing the rest to tasks (4dfc734bf)
+  <!-- src: plugins/sp/commands/dev-review-improvement.md:14, plugins/sp/skills/improvement-review/SKILL.md:49 · confidence: HIGH -->
+- split `/sp:dev-find` into `/sp:dev-find-conflict`, `/sp:dev-find-issue`, `/sp:dev-find-feature` and `/sp:dev-find-way`, each advertising only its own flags (8778427d0)
+  <!-- src: plugins/sp/README.md:109, plugins/sp/README.md:110, plugins/sp/README.md:111, plugins/sp/README.md:112 · confidence: HIGH -->
+- refine the conflict-finding, history-anatomy, next-feature and wayfinder skills and split the wayfinder rules into charting, fog-and-scope, rationalizations and working-the-map references (27bb1fb35)
+  <!-- src: plugins/sp/skills/history-anatomy/SKILL.md:56, plugins/sp/skills/conflict-finding/SKILL.md:145, plugins/sp/skills/next-feature/SKILL.md:81, plugins/sp/skills/wayfinder/SKILL.md:76 · confidence: HIGH -->
+
+### Fixed
+- ignore an expired or otherwise invalid `spur_board_session` cookie so a valid proxy credential still applies on the Access-protected gateway host (efe810d0f)
+  <!-- src: packages/app/src/services/project-gateway.ts:2160 · confidence: HIGH -->
+- name the mixed-build cause in importer schema drift errors and recommend `bun install` from a stale checkout instead of running `spur self migrate` from a stale build (31671c0b3)
+  <!-- src: packages/domain/src/analytics/importer-schema-version.ts:93 · confidence: HIGH -->
+- compare the code-latency clock probe against a captured monotonic timer so a scheduling stall cannot mask clock distortion (08648aee3)
+  <!-- src: config/improvement/evaluators/code-latency.mjs:224 · confidence: HIGH -->
+- give test workers a private `TMPDIR` and reclaim scratch directories on success and failure (b0f849089)
+  <!-- src: scripts/commands/run-tests.ts:155, scripts/commands/run-tests.ts:478, apps/cli/tests/commands/builder/compile.e2e.test.ts:15 · confidence: HIGH -->
+
+### Changed
+- capture every gateway request path in the Board base-path heavy test so prefix escapes are caught even when the request succeeds at the root (187162d66)
+  <!-- src: apps/web/tests/board-base-path.heavy.test.ts:88 · confidence: HIGH -->
+- correct lens-command flag and report output-path references in the history anatomy, history CLI and planning contract design docs (76e3ec530)
+  <!-- src: docs/design/history-anatomy.md:51, docs/design/history-anatomy.md:66 · confidence: HIGH -->
+- merge main into sp/runall-h86-6f17 (206f612d1)
+- update task files after refinement (1439d418d)
+- close out H86 and mark tasks 1729-1733 done after refreshing their verification evidence (897673674)
+
 ## [0.4.83] - 2026-12-26
 
 ### Added
@@ -1371,7 +1400,7 @@
 - session timelines read antigravity transcripts (2414d26bf)
   <!-- src: packages/app/src/services/history-board-service.ts:138 · confidence: HIGH -->
 - `dev-find` selects its lens with `--lens`, defaulting to `next` (305b7b14f)
-  <!-- src: plugins/sp/commands/dev-find.md:5 · confidence: HIGH -->
+  <!-- src: docs/tasks5/1391_merge-the-dev-find-commands-into-dev-find-lens.md:32 · confidence: HIGH -->
 
 ### Fixed
 - canary settlement reconstructs a missing baseline from the equal-duration pre-promotion window, a Tier-1 promotion keeps its proposal `evaluating` until settlement, and the aggregator hashes a redacted signature key (d250b6873, 8d2a0e9eb, 5db1cdbdc)

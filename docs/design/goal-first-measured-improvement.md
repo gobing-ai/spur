@@ -289,9 +289,12 @@ measures reach: measurement/comparison primitives are captured before the import
 the result channel is sealed (`process.stdout.write` counted, `process.exit`/`reallyExit`/`abort`
 stubbed, any `Object.prototype.toJSON` hook deleted before the envelope is serialized), any identity
 drift on a watched global or a candidate stdout/process-control call refuses as `global-mutation`, and
-a behavioural clock probe (fixed busy loop sized to about 5 ms, timed before the import and after the
-samples; ratio of minimum-of-five runs within 0.55-2.2) refuses as `clock-distorted` — the case that a runtime whose
-clock cannot be frozen by binding (Bun 1.3.14) would otherwise slip past an identity check.
+a behavioural clock probe detects scale changes that binding alone can miss. Before import and
+after sampling, the adapter times the same calibrated loop (about 5 ms) with both `performance.now`
+and a pre-captured `Bun.nanoseconds`. Each phase keeps the pair with the shortest reference time
+from five runs. The adapter divides each reading by its reference duration so that scheduler stalls
+affect both clocks equally. A non-finite post/pre ratio or one outside 0.55–2.2 yields
+`clock-distorted`.
 
 The boundary is nevertheless a boundary: a candidate can write directly to file descriptor 1
 (`writeSync`) or register process-exit handlers, which no in-process guard can intercept, and a

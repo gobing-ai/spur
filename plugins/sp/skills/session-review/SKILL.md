@@ -212,7 +212,7 @@ Classify each lesson before proposing it (1563):
 When the operator asks to act on them, save this report to `.spur/reports/session-review-<date>.md` and its typed sidecar
 ([shape](../history-anatomy/references/report-contract.md#typed-proposal-sidecar-i622--1492-r5),
 one row per lesson, `findingKey` matching a report anchor) to `.spur/run/session-review.proposals.json`,
-then print `/sp:dev-improvement-review <report> --source session-review --sidecar <file>`. That review
+then print `/sp:dev-review-improvement <report> --source session-review --sidecar <file>`. That review
 owns approval, Superskill validation of skill and command owners, SIM deduplication and task creation.
 
 ### Triage (only with `--fix auto|all`)

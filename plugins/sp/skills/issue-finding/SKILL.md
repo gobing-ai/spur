@@ -383,7 +383,7 @@ With `--create-task`, include `"task": { "wbs": "…", "file": "…", "status": 
 
 ## Shipped command
 
-None: `/sp:dev-find --lens issue` routes to `sp:history-anatomy`. Invoke this legacy path directly;
+None: `/sp:dev-find-issue` routes to `sp:history-anatomy`. Invoke this legacy path directly;
 example `args`:
 
 ```

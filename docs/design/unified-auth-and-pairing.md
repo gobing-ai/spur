@@ -201,8 +201,9 @@ The proxy must connect over loopback, preserve the public Host, and set
 `X-Forwarded-Proto: https` from the incoming connection. For Cloudflare Tunnel, enforce the Access
 application at the connector with **Protect with Access** and cover the entire hostname.
 
-Explicit authorization headers and Spur session cookies take precedence. Clear an expired
-`spur_board_session` cookie for this host to resume proxy sign-in. For requests without those
+Explicit authorization headers and valid Spur session cookies take precedence. An expired or
+otherwise invalid `spur_board_session` cookie is ignored on this host, so proxy sign-in resumes
+without clearing it. For requests without those
 credentials the gateway uses the operator credential named by `server.auth.tokenEnv` on the internal API hop.
 Users admitted by the proxy receive operator-level Board access. Other hostnames, direct project
 listeners, MCP, A2A, and the peer listener use their normal credential checks. The Board leaves

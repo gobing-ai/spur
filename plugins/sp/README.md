@@ -106,8 +106,11 @@ list this README is checked against.
 | `dev-idea`       | Turn a vague idea into features with AC and a decomposed task batch for each (`--skip-plan`: features only) — discovery, idea-eval, feature-create, AC, system-design, decompose, batch-create, handoff |
 | `dev-plan`       | Plan a feature from a written description — intake → feature create → AC generation → decomposition → batch-create                                                              |
 | `dev-brainstorm` | Interactive solution design — heuristic discovery interview followed by structured ideation with trade-offs and confidence scoring                                              |
-| `dev-find` | Find things — one routing command for four lenses: `conflict` (authority-aware semantic audit), `issue` (history-anatomy diagnostic report), `next` (feature frontier prioritizer), `way` (Wayfinder, worktree-isolated) |
-| `dev-improvement-review` | Review a supplied evidence report with explicit per-action approval, bounded direct-fix routing, and one task handoff |
+| `dev-find-conflict` | Authority-aware semantic audit across source, tasks, features and authority docs; confirmed repairs route to owner surfaces |
+| `dev-find-issue` | Daily or ad-hoc history-anatomy diagnostic report over already-imported history |
+| `dev-find-feature` | Rank the open feature frontier — which feature to work on now — with evidence |
+| `dev-find-way` | Wayfinder: chart a multi-session investigation map, or resolve one ticket, in an isolated worktree |
+| `dev-review-improvement` | Triage today's daily improvement report (fix simple/doc findings, task the rest), or review a supplied evidence report with explicit per-action approval |
 | `dev-refine`     | Refine task requirements via structured Q&A — clarify scope, elicit missing details, tighten acceptance criteria; `--depth ready` audits and corrects existing claims, freezes the spec, promotes to todo |
 
 #### Lifecycle — execution
@@ -260,11 +263,11 @@ plugins/sp/
 │   │   └── references/session-formats.md
 │   ├── conflict-finding/            # Authority-aware four-pillar semantic conflict audit
 │   │   └── references/{authority-resolution.md, comparison-protocol.md, finding-contract.md, remediation-routing.md}
-│   ├── next-feature/                # Prompt-first feature frontier prioritizer (backs /sp:dev-find --lens next)
+│   ├── next-feature/                # Prompt-first feature frontier prioritizer (backs /sp:dev-find-feature)
 │   │   └── references/{signal-derivation.md, ranking-rubric.md, proposal-contract.md, handoff-routing.md}
 │   ├── redesign-web-ui/             # Existing-UI visual upgrade past generic AI defaults
 │   │   └── references/{audit-checklist, upgrade-techniques}.md
-│   ├── history-anatomy/             # Diagnostic interpretation owner over already-imported history (backs /sp:dev-find --lens issue)
+│   ├── history-anatomy/             # Diagnostic interpretation owner over already-imported history (backs /sp:dev-find-issue)
 │   ├── improvement-review/          # Evidence-backed triage, explicit approvals, bounded direct fixes and one task handoff
 │   │   └── references/{modes.md, report-contract.md, operations.md}
 │   ├── session-review/              # Inline, report-only review of the active coding-agent session
@@ -354,8 +357,8 @@ surface or run one workflow. All skills target the same five core platforms: `cl
 | `doc-evolve`                | 1.1   | Key-document evolution per `docs/99_PROJECT_CONSTITUTION.md` — drift audits, same-commit sync checks, frontmatter-contract verification, machine-appended lessons                                                                          |
 | `reverse-engineering`       | 1.1   | Codebase analysis / HLD generation / audit — depth-driven reverse engineering with orthogonal mode, focus, and format controls; backs `/sp:dev-reverse`                                                                                    |
 | `issue-finding`             | 2.0   | Session-log forensics — multi-source discovery, bottleneck ranking, optional topic focus, CLI-gated fix task generation; **legacy path** — superseded by `history-anatomy` for indexed reporting; backs no current command; directly invocable as sp:issue-finding |
-| `conflict-finding`          | 1.0   | Authority-aware semantic audit — four-pillar (source/task/feature/authority) conflict discovery, claim-specific authority resolution, reproducible evidence, confirmed owner-routed remediation; backs `/sp:dev-find --lens conflict`             |
-| `next-feature`              | 1.0   | Prompt-first feature frontier prioritizer — sync-first precondition, B3 actionability gate (cited, never restated), tiered rubric over measured signals, D1–D4 defect proposals conforming to the restructure map schema; backs `/sp:dev-find --lens next` |
+| `conflict-finding`          | 1.0   | Authority-aware semantic audit — four-pillar (source/task/feature/authority) conflict discovery, claim-specific authority resolution, reproducible evidence, confirmed owner-routed remediation; backs `/sp:dev-find-conflict`             |
+| `next-feature`              | 1.0   | Prompt-first feature frontier prioritizer — sync-first precondition, B3 actionability gate (cited, never restated), tiered rubric over measured signals, D1–D4 defect proposals conforming to the restructure map schema; backs `/sp:dev-find-feature` |
 | `pr-reviewing`              | 2.0.0 | Local-first PR review — status, local `/sp:dev-review` branch-diff review, and validated fixes; `--codex` opts into the GitHub Codex review spine via direct `spur builder pr-status`/`pr-check`/`pr-open`/`pr-review` verbs; backs `/sp:dev-pr-review` |
 | `indexed-context`           | 1.0   | Cross-agent project context — anatomy/learnings/pitfalls/buglog/memory in `.spur/context/`; hook-tracked token-ledger; graceful degradation on agents without hooks                                                                        |
 | `history-anatomy`           | 1.0   | Diagnostic interpretation owner over already-imported history — daily/ad-hoc mode contract, closed finding taxonomy, twelve-section report contract, `enrich`/`validate` rubrics; no workflow launch, no JSONL fallback, no corpus mutation                                                                   |
@@ -374,7 +377,7 @@ surface or run one workflow. All skills target the same five core platforms: `cl
 
 #### Bounded coexistence and retirement gate — `sp:issue-finding` (HA-S1 0661)
 
-`sp:issue-finding` remains packaged and directly invocable as the **legacy path**; `/sp:dev-find --lens issue` resolves to `sp:history-anatomy`. No logic is shared between them. This coexistence is _bounded_, not permanent — the retirement gate below is the contract:
+`sp:issue-finding` remains packaged and directly invocable as the **legacy path**; `/sp:dev-find-issue` resolves to `sp:history-anatomy`. No logic is shared between them. This coexistence is _bounded_, not permanent — the retirement gate below is the contract:
 
 - **Parity fixtures** the new contract must cover before retirement is considered: typed history analysis; daily and focused range selection; repeated-work and error reporting; evidence and confidence; remediation proposals; performance analysis; process observations; positive patterns.
 - **Intentional exclusions, not gaps:** raw history-file parsing and task creation are deliberately out of scope for `history-anatomy`; a missing parity item is checked against this list before it counts as a gap.

@@ -2,7 +2,13 @@
 
 The corpus carries no value/effort estimates, so no numeric score is honest (0493: WSJF/RICE/CD3
 rejected for absent denominators; Eisenhower's tiered shape selected with modification). The rubric
-produces **tiers with evidence**, and the operator overrides.
+produces **tiers with evidence**, and the operator overrides. SAFe's WSJF divides a relative cost
+of delay by a job-size estimate (https://framework.scaledagile.com/wsjf), and RICE multiplies
+reach, impact and confidence and divides by an effort estimate
+(https://www.intercom.com/blog/rice-simple-prioritization-for-product-managers) — both require
+estimates this corpus does not carry. Ordinal-scale selection decisions agree substantially with
+ratio-scale decisions at lower estimation cost (Karlsson, Höst & Regnell, 2006,
+https://doi.org/10.1145/1159733.1159782), so ordinal tiers stay the rubric.
 
 ## Tiers
 

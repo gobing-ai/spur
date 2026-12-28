@@ -58,11 +58,11 @@ roles:
     stages: [implement, test, wrap]
   - id: reviewer
     tier: capable-1
-    commands: [dev-verify, dev-review, dev-review-session, dev-pr-review, dev-dogfood, dev-refactor, rule-scan]
+    commands: [dev-verify, dev-review, dev-review-session, dev-pr-review, dev-dogfood, dev-refactor, dev-find-conflict, dev-find-issue, rule-scan]
     stages: [verify, review, dogfood]
   - id: planner
     tier: capable-2
-    commands: [dev-plan, dev-refine, dev-brainstorm, dev-idea, dev-find, dev-next, dev-gtd, dev-job-resume, dev-job-continue, dev-arch, dev-feature-change, dev-rsi, dev-improvement-review]
+    commands: [dev-plan, dev-refine, dev-brainstorm, dev-idea, dev-find-feature, dev-find-way, dev-next, dev-gtd, dev-job-resume, dev-job-continue, dev-arch, dev-feature-change, dev-rsi, dev-review-improvement]
     stages: [plan, refine, brainstorm]
 ```
 
@@ -80,9 +80,8 @@ must not sit below the highest `min_tier` among its folded stages.
 - **`coder` (standard).** Implementation and delivery: running the pipeline, unit tests, debugging,
   simplification, fix-everything sweeps, reverse engineering, and wrap-up. Folds `implement`, `test`, `wrap`.
 - **`reviewer` (capable-1).** Verification and analysis: per-task verify/review, batch verify,
-  dogfooding, anti-pattern scanning (`rule-scan`) and immediate session review. The conflict and
-  issue audit lenses ride on `dev-find` (planner) since H84 merged the four `dev-find-*` commands;
-  `dev-review-session` routes through `sp:session-review` in the active host context. Folds
+  dogfooding, anti-pattern scanning (`rule-scan`), the conflict and issue audits (`dev-find-conflict`,
+  `dev-find-issue`) and immediate session review; `dev-review-session` routes through `sp:session-review` in the active host context. Folds
   `verify`, `review`, `dogfood`.
 - **`planner` (capable-2).** The planning half: feature planning, requirement refinement (single
   and batch), brainstorm, idea intake, batch run/parallel orchestration, next-step routing,
@@ -92,11 +91,11 @@ must not sit below the highest `min_tier` among its folded stages.
 **Placement notes (directory closure, task 0535).** The decided four-row table listed 31 commands.
 The current command inventory comes from `plugins/sp/commands/`; `dev-history-load`
 was removed in HA-S1 0661. The six additions to the original mapping were placed by the
-same stage logic: `dev-refine --all` folds `refine` → planner; `dev-find-next` is planning-side
+same stage logic: `dev-refine --all` folds `refine` → planner; the feature-frontier command (now `dev-find-feature`) is planning-side
 frontier work → planner; `dev-feature-change` is planning-half corpus surgery on the feature tree →
 planner; `dev-gtd` was later repurposed (G68) into the fleet-aware GTD sweep/closeout controller → planner; `dev-find-conflict` and `dev-find-issue`
-are audits/analysis → reviewer (same reasoning as `rule-scan`); H84 later merged the four `dev-find-*`
-commands into `dev-find` (planner) and the `*all` commands into `--all` on their base commands. Later additions: `dev-pr-review` is review orchestration —
+are audits/analysis → reviewer (same reasoning as `rule-scan`); H84 later merged the four find commands
+into one router (planner), split back in 1729 with their original roles, and folded the `*all` commands into `--all` on their base commands. Later additions: `dev-pr-review` is review orchestration —
 driving the external PR review and triaging its findings folds the `review` stage → reviewer;
 `dev-review-session` performs evidence-backed review over the active conversation → reviewer.
 

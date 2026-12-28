@@ -28,15 +28,15 @@ see_also:
 
 Owns **interpretation only** over already-imported history. It decides which arguments are legal
 in which mode, what counts as evidence, how findings are keyed and graded, and what a published
-report must contain, plus the rubrics its `enrich` and `validate` operations follow. It never
-launches a workflow, never reprocesses raw history files, and never mutates the corpus, docs, or sources —
-all orchestration lives in `history-anatomy.yaml` (0660), not here.
+report must contain, plus the rubrics its `enrich` and `validate` operations follow. It reads the
+artifact plane only and leaves raw history files, the corpus, docs, and sources unchanged; all
+orchestration lives in `history-anatomy.yaml` (0660).
 
 The workflow is the typed artifact producer: every current and baseline result has an explicit run-scoped artifact path and source, selector, and artifact provenance. Reports cite those exact
-paths; they never use `latest.json` as evidence identity.
+paths as evidence identity and never use `latest.json` as evidence identity.
 
 This body routes to the three references; the procedure lives there (the BODY_BUDGET shape — a
-fresh skill cannot be added to the BASELINE exemption map).
+fresh skill stays outside the BASELINE exemption map).
 
 **Choose the mode first.** The single entry is `--mode daily|ad-hoc` (default `daily`):
 `references/modes.md`.
@@ -53,16 +53,29 @@ dead end is not re-proposed — [report-contract.md § Typed proposal sidecar](r
 
 ## Primary directive
 
-- The artifact is the only evidence plane. A dimension the forensics artifact cannot support is a
-  **telemetry gap** reported as `not available` — never a raw history-file fallback.
-- Every causal claim needs **two independent signals** (or one labelled hypothesis with a
-  confirmation path). Every finding carries at least one evidence anchor. No anchor, no finding.
-- The report never states a trend, delta, or percentage it cannot support — an insufficient or
-  materially different baseline renders `not comparable`, with no fabricated comparison.
-- Findings are keyed on a **stable key**, never the prose title, so rewording never reclassifies
-  recurrence.
-- Remediation options are **proposals only**: an owner surface, expected impact, a verification
-  method, and reversibility. No applied change, diff, or command the report claims to have run.
+### Evidence rules
+
+- Treat the forensics artifact as the only evidence plane. When the artifact cannot support a
+  dimension, report a **telemetry gap** as `not available`; read raw history files only through
+  their importer path.
+- Every causal claim requires **two independent signals**, or a labelled hypothesis with a
+  confirmation path. Every finding must carry at least one evidence anchor; state each finding
+  with its anchor.
+- Support every trend, delta, or percentage with a comparable baseline. State `not comparable`
+  when the baseline is insufficient or materially different, and reserve every comparison for a
+  supported baseline.
+- Verify every cited anchor against the artifact before publishing; cross-check each claim
+  against the evidence ledger and cite the source artifact or `path:line`.
+- Key findings on a **stable key** so rewording preserves recurrence identity.
+- Attribute each finding to a systemic owner surface; the report evaluates systems and processes
+  rather than individuals.
+
+### Proposal rules
+
+- Present remediation as **proposals only**: an owner surface, expected impact, a verification
+  method, and reversibility. Validate each proposal against the report contract and document
+  every unsupported claim as a telemetry gap.
+- Keep the report free of applied changes, diffs, or commands it claims to have run.
 
 ## Read the references
 

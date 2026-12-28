@@ -68,7 +68,6 @@ dependency, or dedicated subagent.
 | `--tasks <selector>`                                 | Task set (comma WBS list or `feature:<id>`, batch selector grammar) seeding the audit.                                                                | —               |
 | `--feature <id>[,<id>]`                              | Union of the `feature:<id>` task sets plus the feature records themselves, seeding the audit.                                                        | —               |
 | `--scope <path>[,<path>]`                            | Tracked files under one or more existing paths, seeding the audit.                                                                                   | —               |
-| `[<wbs\|path>]`                                      | Deprecated positional alias for `--tasks <wbs>` / `--scope <path>` (one release).                                                                    | —               |
 | `--pillar <source\|tasks\|features\|authority\|all>` | Limit the internal audit to one pillar; the minimum authorities needed to judge it still load.                                                       | `all`           |
 | `--mode <adaptive\|full>`                            | Scan protocol — `adaptive` reuses fresh, provenance-verifiable indexed context and discloses skipped areas; `full` forces a cold comprehensive scan. | `adaptive`      |
 | `--resolve`                                          | Enable the proposal, confirmation, and owner-routed remediation workflow. Its absence guarantees no source/corpus/numbered-doc mutation.             | off             |
@@ -98,9 +97,9 @@ target + flags
 Resolve the target and `--pillar`; confirm the repository root; establish **audit-only** versus
 `--resolve` mode.
 
-**Target selection.** At most one of `--tasks`, `--feature`, `--scope` (a deprecated positional
-beside an explicit selector counts as a second kind) — more than one refuses the audit naming the
-conflicting selectors. None → the whole project. Resolve the set **once** and freeze it:
+**Target selection.** At most one of `--tasks`, `--feature`, `--scope` — more than one refuses the
+audit naming the conflicting selectors. None → the whole project. Resolve the set **once** and
+freeze it:
 
 - `--tasks` / `--feature` go through the shared batch resolver
   ([execution-batch.md § Step 1](../spur-dev/references/execution-batch.md#step-1--selector-resolution-r1));
@@ -108,8 +107,7 @@ conflicting selectors. None → the whole project. Resolve the set **once** and 
   join the seed set. Status pseudo-lists and `ready` are refused. An unresolvable WBS/feature refuses
   the audit.
 - `--scope` paths must exist; normalize them, drop duplicates, collapse nested paths to the ancestor.
-- Deprecated positional: a `^\d{4}$` token with a resolvable task → `--tasks <wbs>`; an existing path
-  → `--scope <path>`; anything else refuses. Emit a deprecation warning naming the replacement.
+- A bare positional argument is refused — name `--tasks <wbs>` or `--scope <path>` explicitly.
 
 The frozen objects **seed one audit** — they are the starting nodes of the candidate graph (Step 5),
 not the boundary of what may be read: the authorities and counterpart artifacts needed to judge them
@@ -127,7 +125,7 @@ numbered-document mutation of any kind. With `--resolve`, no write happens until
 presented, explicitly confirmed, and freshness-revalidated.
 
 Validate every enum flag against the domain declared by the command surface
-(`plugins/sp/commands/dev-find.md`, conflict lens): `--pillar` ∈ `source|tasks|features|authority|all`,
+(`plugins/sp/commands/dev-find-conflict.md`): `--pillar` ∈ `source|tasks|features|authority|all`,
 `--mode` ∈ `adaptive|full`, `--agent` ∈ `inline|auto|name`. An out-of-domain value **refuses** the
 audit before any discovery work — report the received value, the flag's valid domain, and stop;
 never silently coerce or ignore it.
@@ -144,21 +142,23 @@ the audit. Full matrix and fallback rules: [references/authority-resolution.md](
 ### Step 3 — Run deterministic preflight
 
 Use `git`, `rg`, `spur task/feature … --json`, relevant `spur … check`, and `sp:doc-evolve` audit
-surfaces when available. Tool failures become **coverage evidence**, never silent omission; record
-them in `errors` and degrade `coverage.complete` accordingly.
+surfaces when available. Verify every tool result against the current tree before citing it. Tool
+failures become **coverage evidence**, never silent omission; record them in `errors` and degrade
+`coverage.complete` accordingly.
 
 ### Step 4 — Build inventories
 
 For each pillar record: identity, path, anchor, provenance/freshness, and scan status. Optional
-files may be absent; a selected pillar may **not** be silently omitted. Unavailable line numbers
-must be replaced with a stable structural anchor (heading, symbol, WBS, feature ID, command), never
-fabricated.
+files may be absent; a selected pillar may **not** be silently omitted. Verify each anchor against
+the current tree and cite it as repo-relative `path:line` or a stable structural anchor (heading,
+symbol, WBS, feature ID, command), never fabricated.
 
 ### Step 5 — Build the candidate graph
 
 Join claims using explicit links, WBS/feature IDs, dependencies, AC titles, paths, symbols,
-command/flag names, DTO/schema/config keys, and normalized domain terms. **Do not compare every
-artifact with every other artifact** — an unbounded all-pairs comparison is prohibited. See
+command/flag names, DTO/schema/config keys, and normalized domain terms. Cross-check a candidate
+claim against both artifacts before recording the edge. **Do not compare every artifact with every
+other artifact** — an unbounded all-pairs comparison is prohibited. See
 [references/comparison-protocol.md](references/comparison-protocol.md).
 
 ### Step 6 — Audit within each pillar
@@ -175,15 +175,16 @@ every boundary applicable to the selected scope.
 
 ### Step 8 — Classify and challenge
 
-Before asserting a conflict, test each candidate against lifecycle, supersession,
+Before asserting a conflict, cross-check each candidate against lifecycle, supersession,
 abstraction-level, and intentional-deprecation explanations. Mere wording or abstraction-level
 difference is **not** a conflict. Low confidence never disappears — it is reported as a candidate or
 unresolved item, not promoted to a definitive conflict.
 
 ### Step 9 — Report
 
-Order findings by severity then confidence. Show clean boundaries, unresolved authority, coverage
-gaps, reused context, scan cost, and the recommended owner. Markdown and `--json` carry the same
+Order findings by severity then confidence. Cite the source anchor(s) for every finding, and
+document unresolved authority, clean boundaries, coverage gaps, reused context, scan cost, and the
+recommended owner. Markdown and `--json` carry the same
 findings, evidence, authority provenance, coverage, unresolved decisions, and remediation state. See
 [references/finding-contract.md](references/finding-contract.md).
 
@@ -251,7 +252,7 @@ unverified; it is never replaced by a broader rediscovery pass.
 
 ### Claude Code
 
-- Invoke via `/sp:dev-find --lens conflict …` or `Skill(skill="sp:conflict-finding", args="…")`.
+- Invoke via `/sp:dev-find-conflict …` or `Skill(skill="sp:conflict-finding", args="…")`.
 - Prefer structured tools for discovery; read full artifacts only for candidate subjects.
 
 ### Codex / OpenClaw / OpenCode / Antigravity / Pi
@@ -261,16 +262,16 @@ unverified; it is never replaced by a broader rediscovery pass.
 
 ## Shipped command
 
-### `/sp:dev-find --lens conflict`
+### `/sp:dev-find-conflict`
 
 Thin wrapper: `Skill(skill="sp:conflict-finding", args="$ARGUMENTS")`.
 
 ```
-/sp:dev-find --lens conflict
-/sp:dev-find --lens conflict --scope docs/00_ADR.md
-/sp:dev-find --lens conflict --tasks 0486,0487 --pillar tasks --mode full
-/sp:dev-find --lens conflict --feature H11 --resolve
-/sp:dev-find --lens conflict --scope apps/cli --resolve --auto --json
+/sp:dev-find-conflict
+/sp:dev-find-conflict --scope docs/00_ADR.md
+/sp:dev-find-conflict --tasks 0486,0487 --pillar tasks --mode full
+/sp:dev-find-conflict --feature H11 --resolve
+/sp:dev-find-conflict --scope apps/cli --resolve --auto --json
 ```
 
 ## Common rationalizations

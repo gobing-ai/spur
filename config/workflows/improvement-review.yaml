@@ -49,7 +49,7 @@ states:
         options:
           agent: "${vars.agent}"
           role: planner
-          input: "/sp:dev-improvement-review --stage triage --receipt \"${vars.reviewReceiptPath}\" --run-id ${vars.__runId}"
+          input: "/sp:dev-review-improvement --stage triage --receipt \"${vars.reviewReceiptPath}\" --run-id ${vars.__runId}"
           expectFile: .spur/run/${vars.__runId}-review-proposals.json
   - id: reconcile
     description: "Validate the host's reconciled proposals against the same frozen evidence identity."
@@ -69,7 +69,7 @@ states:
         options:
           agent: "${vars.agent}"
           role: planner
-          input: "/sp:dev-improvement-review --stage approval --receipt \"${vars.reviewReceiptPath}\" --run-id ${vars.__runId}"
+          input: "/sp:dev-review-improvement --stage approval --receipt \"${vars.reviewReceiptPath}\" --run-id ${vars.__runId}"
           expectFile: .spur/run/${vars.__runId}-review-approval.json
   - id: plan
     description: "Host prepares exact bounded edits and native check argv before any operator approval."
@@ -78,7 +78,7 @@ states:
         options:
           agent: "${vars.agent}"
           role: planner
-          input: "/sp:dev-improvement-review --stage plan --receipt \"${vars.reviewReceiptPath}\" --run-id ${vars.__runId}"
+          input: "/sp:dev-review-improvement --stage plan --receipt \"${vars.reviewReceiptPath}\" --run-id ${vars.__runId}"
           expectFile: .spur/run/${vars.__runId}-review-plan.json
   - id: seal
     description: "Freeze exact content, owner process and check argv into the approval fingerprint."

@@ -83,6 +83,7 @@ const RAW_ABORT = process.abort;
 
 const CAPTURED = Object.freeze({
     now: RAW_PERFORMANCE_NOW.bind(performance),
+    referenceNs: Bun.nanoseconds.bind(Bun),
     clone: RAW_STRUCTURED_CLONE.bind(globalThis),
     keys: Object.keys,
     entries: Object.entries,
@@ -171,8 +172,8 @@ function hostileInfraction() {
  *
  * Identity checks miss a runtime whose clock method cannot be frozen by binding (review-verified on
  * Bun 1.3.14: `performance.now = () => real() * 0.4` was invisible to the identity watch and halved
- * every measured duration). The same fixed work must therefore take the same measured time before the
- * candidate is imported and after the samples: a distorted clock shows up as a ratio far from 1.
+ * every measured duration). Compare performance.now with a separately captured monotonic timer over
+ * the same interval. Scheduling stalls and changes in CPU speed affect both timers equally.
  *
  * The loop count is CALIBRATED to a target duration instead of being a fixed constant, so the probe
  * costs the same wall time on an idle and on a loaded host — a constant count turns a busy machine
@@ -187,49 +188,51 @@ const CLOCK_PROBE_MIN_RATIO = 0.55;
 const CLOCK_PROBE_MAX_RATIO = 2.2;
 const CLOCK_PROBE_RUNS = 5;
 
-/** One timed busy loop of `steps` iterations; returns the measured milliseconds. */
+/** Time the same loop on both clocks and return both durations in milliseconds. */
 function runProbeLoop(steps) {
+    const referenceStart = CAPTURED.referenceNs();
     const startedAt = CAPTURED.now();
     let accumulator = 0;
     for (let step = 0; step < steps; step += 1) accumulator = (accumulator + step) % 1_000_003;
     const elapsed = CAPTURED.now() - startedAt;
+    const referenceMs = (CAPTURED.referenceNs() - referenceStart) / 1_000_000;
     // Keep the loop observable so no engine can elide it.
     if (accumulator === -1) throw new Error('unreachable probe state');
-    return elapsed;
+    return { elapsed, referenceMs };
 }
 
 /** A step count whose loop costs about {@link CLOCK_PROBE_TARGET_MS} on this host right now. */
 function calibrateProbeSteps() {
-    const elapsed = runProbeLoop(CLOCK_PROBE_CALIBRATION_STEPS);
+    const { elapsed } = runProbeLoop(CLOCK_PROBE_CALIBRATION_STEPS);
     if (!(elapsed > 0)) return CLOCK_PROBE_CALIBRATION_STEPS;
     const scaled = Math.round((CLOCK_PROBE_CALIBRATION_STEPS * CLOCK_PROBE_TARGET_MS) / elapsed);
     return CAPTURED.min(CLOCK_PROBE_MAX_STEPS, CAPTURED.max(CLOCK_PROBE_MIN_STEPS, scaled));
 }
 
-/** Fastest of `runs` fixed-work loops; host contention only inflates a run, never shrinks it. */
+// Keep each reading paired with its reference, including when a worker was preempted.
 function clockProbe(steps, runs) {
-    let fastest = Number.POSITIVE_INFINITY;
-    for (let run = 0; run < runs; run += 1) {
-        const elapsed = runProbeLoop(steps);
-        if (elapsed < fastest) fastest = elapsed;
+    let fastest = runProbeLoop(steps);
+    for (let run = 1; run < runs; run += 1) {
+        const probe = runProbeLoop(steps);
+        if (probe.referenceMs < fastest.referenceMs) fastest = probe;
     }
     return fastest;
 }
 
-/** Refuse when the post-import clock no longer measures fixed work the way the pre-import clock did. */
-function assertClockStable(baselineMs, steps) {
+function assertClockStable(baseline, steps) {
     const after = clockProbe(steps, CLOCK_PROBE_RUNS);
-    if (baselineMs <= 0) return;
-    const ratio = after / baselineMs;
-    if (ratio < CLOCK_PROBE_MIN_RATIO || ratio > CLOCK_PROBE_MAX_RATIO)
+    const ratio = after.elapsed / after.referenceMs / (baseline.elapsed / baseline.referenceMs);
+    if (!CAPTURED.isFinite(ratio) || ratio < CLOCK_PROBE_MIN_RATIO || ratio > CLOCK_PROBE_MAX_RATIO)
         throw new UnavailableMeasurement(
             'clock-distorted',
             `the measurement clock changed scale during the run (post/pre ratio ${ratio.toFixed(3)})`,
             {
                 schemaVersion: DIAGNOSTIC_SCHEMA_VERSION,
                 clockProbeRatio: ratio,
-                clockProbeBaselineMs: baselineMs,
-                clockProbeAfterMs: after,
+                clockProbeBaselineMs: baseline.elapsed,
+                clockProbeBaselineReferenceMs: baseline.referenceMs,
+                clockProbeAfterMs: after.elapsed,
+                clockProbeAfterReferenceMs: after.referenceMs,
             },
         );
 }
@@ -480,7 +483,7 @@ async function measure(argv) {
     sealResultChannel();
     // Baseline the clock before the candidate exists, so a later scale change is visible.
     const clockProbeSteps = calibrateProbeSteps();
-    const clockBaselineMs = clockProbe(clockProbeSteps, CLOCK_PROBE_RUNS);
+    const clockBaseline = clockProbe(clockProbeSteps, CLOCK_PROBE_RUNS);
     const callable = await resolveCallable(bindings);
 
     // Warm predictive execution, excluded from every sample: outputs and failures are not a verdict.
@@ -554,7 +557,7 @@ async function measure(argv) {
 
     const score = median(samplesMs);
     // A runtime whose clock binding cannot be frozen is caught here rather than trusted.
-    assertClockStable(clockBaselineMs, clockProbeSteps);
+    assertClockStable(clockBaseline, clockProbeSteps);
     // Indexed extremes, not `Math.min(...samples)`: spreading an array walks its iterator, so a hooked
     // `Array.prototype[Symbol.iterator]` could suppress the noise refusal (review-verified).
     let minimum = Number.POSITIVE_INFINITY;

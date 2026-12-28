@@ -27,7 +27,9 @@ describe('Board sign-in view (G93 1706 R5)', () => {
         expect(input.labels?.[0]?.textContent).toContain('Access token');
         const help = view.getByText(/server\.auth\.tokenEnv/);
         expect(help.textContent).toContain('server.auth.tokenEnv');
-        expect(view.getByText(/~\/\.config\/spur\/local-token/)).toBeTruthy();
+        const localHelp = view.getByText(/~\/\.config\/spur\/local-token/);
+        expect(localHelp.closest('p')?.textContent).toContain('never through a tunnel or reverse proxy');
+        expect(view.getByText(/server\.gateway\.boardAuthHost/)).toBeTruthy();
         expect(view.getByText(/caller-issue --scope api/)).toBeTruthy();
 
         // Keyboard submit path: Enter on the form's submit event runs the same handler.

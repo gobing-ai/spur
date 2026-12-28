@@ -962,6 +962,44 @@ describe('bundled code-latency adapter protocol', () => {
         }
     }, 120_000);
 
+    for (const scale of [1, 0.4]) {
+        test(`post-import scheduling stalls preserve clock qualification at scale ${scale}`, () => {
+            const project = createProject({ target: WRONG_RESULT_SOURCE });
+            try {
+                // Exercise the behavioural guard independently of the global identity check.
+                // Both clocks observe each stall. Only the measurement clock changes scale.
+                const instrumented = readFileSync(ADAPTER_PATH, 'utf8')
+                    .replace('function runProbeLoop(steps) {', 'let imported = false; function runProbeLoop(steps) {')
+                    .replace('const callable = await resolveCallable(bindings);', '$& imported = true;')
+                    .replace(
+                        'let accumulator = 0;',
+                        'if (imported) { Bun.sleepSync(30); CAPTURED.stderr("probe-stalled"); } let accumulator = 0;',
+                    )
+                    .replace(
+                        'const elapsed = CAPTURED.now() - startedAt;',
+                        `const elapsed = (CAPTURED.now() - startedAt) * (imported ? ${scale} : 1);`,
+                    );
+                writeFileSync(join(project.root, 'probe.mjs'), instrumented);
+                writeFileSync(join(project.root, 'bindings.json'), JSON.stringify(adapterBindings()));
+                const result = Bun.spawnSync([process.execPath, 'probe.mjs', 'bindings.json', TUNING_CASES], {
+                    cwd: project.root,
+                });
+                expect(result.stderr.toString().match(/probe-stalled/g)).toHaveLength(5);
+                const payload = JSON.parse(result.stdout.toString());
+                if (scale === 1) {
+                    expect(payload).toMatchObject({ passed: false });
+                    expect(result.exitCode).toBe(0);
+                } else {
+                    expect(payload).toMatchObject({ error: 'unavailable-measurement', reason: 'clock-distorted' });
+                    expect(payload).not.toHaveProperty('score');
+                    expect(result.exitCode).not.toBe(0);
+                }
+            } finally {
+                project.dispose();
+            }
+        }, 120_000);
+    }
+
     test('refuses a candidate that patches the clock instead of certifying a fabricated gain', () => {
         // The candidate runs in this process, so a patched clock would otherwise time every call at 0
         // and calibrate/final validation would accept a ~93% "improvement" that never happened.

@@ -46,6 +46,30 @@ JSON, and continue through the existing host receipt transport. Reject unsupport
 missing identities and ambiguous runs; never choose the newest matching action.
 The public review value is the persisted reviewId; internal receipt paths use a separate argument.
 
+## Daily default
+
+With no arguments, review today's report from the `daily-improvement-review` scheduler job.
+
+1. Find the review that today's job dispatched:
+   `spur workflow trace --workflow improvement-review --status paused --since <today> --json`,
+   keeping runs whose source is history-anatomy. Exactly one run: continue it. Several: list them
+   and stop; never choose the newest. None, for example because the job failed before dispatch:
+   start the review the job would have started,
+   `spur workflow run improvement-review.yaml --vars '{"date":"yesterday"}' --json`, only if that
+   report exists; otherwise stop and report the missing report.
+2. Perform the triage and plan work items as usual. Route simple code corrections and pure
+   documentation edits direct; route everything else to task under the Routing rules below.
+3. The operator's bare invocation is a standing decision for this one review: approve every sealed
+   direct action and every task-route action, without asking per action. Still show each sealed
+   action, fingerprint and diff before writing the approval receipt. The standing decision covers
+   only this run; a scheduled job, profile, stage prompt or earlier review never supplies it.
+4. Let the native step apply and check the direct edits. A failed check or drift keeps its claim for
+   reconciliation; do not retry the write.
+5. After the handoff creates the meta task, split it when it bundles independent changes: one child
+   per change that is verified on its own, via
+   `spur task create --parent <meta-wbs> [--feature <id>] --json`. One cohesive change stays a single
+   task. Report the applied edits, check outcomes and task WBS ids; run tasks with `/sp:dev-run`.
+
 ## Evidence and identity
 
 Every action retains `(findingKey, actionKey, sourceRevision, evidenceRef, targetPath, targetHash)`.
@@ -58,7 +82,8 @@ corrupt state needs explicit reconciliation.
 ## Triage and approval
 
 Show finding, evidence, owner, proposed exact change, impact, verification, reversibility, existing
-active task and disposition. Approval is explicit per action and follows plan sealing. Present the
+active task and disposition. Approval is explicit per action and follows plan sealing, except under
+the Daily default's standing decision. Present the
 sealed content or diff and fingerprint before asking; wait for the operator's actual response.
 Workflow profile=auto, DecisionMaker, a previous task approval, report publication or model completion
 cannot answer. Rejected, deferred, stale and completed outcomes remain visible on retries.

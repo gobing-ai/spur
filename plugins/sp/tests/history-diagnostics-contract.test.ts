@@ -22,7 +22,7 @@ const historyReportContract = read('plugins/sp/skills/history-anatomy/references
 const historyWorkflow = read(join('config', 'workflows', 'history-anatomy.yaml'));
 const dailySummary = read('plugins/sp/skills/daily-summary/SKILL.md');
 const sessionReview = read('plugins/sp/skills/session-review/SKILL.md');
-const devFind = read('plugins/sp/commands/dev-find.md');
+const devFind = read('plugins/sp/commands/dev-find-issue.md');
 const devDaily = read('plugins/sp/commands/dev-daily.md');
 const devReviewSession = read('plugins/sp/commands/dev-review-session.md');
 const improvementReview = read('plugins/sp/skills/improvement-review/SKILL.md');
@@ -123,7 +123,7 @@ describe('history diagnostics — live facade and provenance contract (1675)', (
 
     test('thin command and downstream consumers retain the ownership boundary', () => {
         expect(devFind).toMatch(/argument-hint:.*--mode <daily\|ad-hoc>/);
-        expect(devFind).toContain('Skill(skill="sp:history-anatomy", args="$ARGS_WITHOUT_LENS")');
+        expect(devFind).toContain('Skill(skill="sp:history-anatomy", args="$ARGUMENTS")');
         expect(devDaily).toMatch(/argument-hint:.*--all-projects/);
         expect(devReviewSession).toContain('no workflow launch, history import, task creation');
         expect(devReviewSession).toContain('CODEX_SESSION_ID');

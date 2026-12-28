@@ -68,7 +68,7 @@ interface TestConfig {
  * project would then sit in the git work tree, so walk-up project-root and git detection latch
  * onto this checkout instead of the scratch project — 46 tests that assert "outside a
  * repository" behaviour went red on 2026-11-06 under `TMPDIR=<repo>/.spur/tmp`.
- * The operator's TMPDIR survives untouched whenever it already lies outside the repository.
+ * Prefer the operator's temp root as the parent of the run's private scratch directory.
  */
 function repositoryRoot(): string | undefined {
     let dir = resolve(process.cwd());
@@ -106,29 +106,22 @@ function testTempRoot(): string {
         return [...roots].some((root) => absolute === root || absolute.startsWith(`${root}${sep}`));
     };
     const ambient = tmpdir();
-    const ambientInsideRepo = insideRepo(ambient) || insideRepo(realpathSync(ambient));
-    if (!ambientInsideRepo) {
-        const ambientBytes = dirIndexBytes(ambient);
-        if (ambientBytes <= BLOATED_TMPDIR_BYTES) return ambient;
-        const smaller = ['/tmp', '/var/tmp']
-            .filter(
-                (candidate) =>
-                    existsSync(candidate) &&
-                    !insideRepo(candidate) &&
-                    !insideRepo(realpathSync(candidate)) &&
-                    dirIndexBytes(candidate) < ambientBytes,
-            )
-            .sort((a, b) => dirIndexBytes(a) - dirIndexBytes(b))[0];
-        return smaller ?? ambient;
-    }
-    const fallback = ['/tmp', '/var/tmp']
-        .filter((candidate) => existsSync(candidate) && !insideRepo(candidate) && !insideRepo(realpathSync(candidate)))
-        .sort((a, b) => dirIndexBytes(a) - dirIndexBytes(b))[0];
+    // Workers use a private TMPDIR. A marker in its parent would make unmarked fixtures
+    // resolve to a shared project and send their run artifacts outside the fixture.
+    const usable = (dir: string): boolean =>
+        existsSync(dir) &&
+        !insideRepo(dir) &&
+        !insideRepo(realpathSync(dir)) &&
+        !existsSync(join(dir, '.spur')) &&
+        !existsSync(join(dir, 'package.json'));
+    const ambientUsable = usable(ambient);
+    const ambientBytes = dirIndexBytes(ambient);
+    if (ambientUsable && ambientBytes <= BLOATED_TMPDIR_BYTES) return ambient;
+    const fallback = ['/tmp', '/var/tmp'].filter(usable).sort((a, b) => dirIndexBytes(a) - dirIndexBytes(b))[0];
+    if (ambientUsable && (fallback === undefined || ambientBytes <= dirIndexBytes(fallback))) return ambient;
     // Failing loudly beats a red suite that reads as a code regression.
     if (fallback === undefined) {
-        throw new Error(
-            `run-tests: TMPDIR (${ambient}) is inside the repository under test and no OS temp root is available`,
-        );
+        throw new Error(`run-tests: TMPDIR (${ambient}) is unsuitable and no clean OS temp root is available`);
     }
     return fallback;
 }
@@ -158,7 +151,8 @@ function pathWithoutAncestorBins(): string {
 const registryDir = mkdtempSync(join(tempRoot, 'spur-test-env-'));
 const env: Record<string, string | undefined> = {
     ...getEnvVars(),
-    TMPDIR: tempRoot,
+    // Reclaim unclosed databases, binaries and other worker scratch on both success and failure.
+    TMPDIR: registryDir,
     // Config layers: never read the operator's ~/.config/spur or this checkout's live
     // .spur/config.yaml.
     SPUR_SKIP_GLOBAL_CONFIG: 'true',
