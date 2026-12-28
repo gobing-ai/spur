@@ -54,6 +54,8 @@ export interface Row {
     cache_read_tokens?: number;
     output_tokens?: number;
     tool_calls?: Array<{ name?: string }>;
+    /** Claude `call-started` rows: the call that began to run. */
+    toolUseId?: string;
     /** Claude tool_result rows: who approved the call; a `user*` source means an interactive prompt. */
     permissionDecision?: { source?: string };
     message?: {
@@ -72,10 +74,13 @@ export interface Row {
 /** Running measurement of one segment or window. */
 export interface Acc {
     last: number;
-    askMs: number;
+    /** Operator waits as [start, end]; parallel calls wait together, so read them through `unionMs`. */
+    waits: Array<[number, number]>;
     asks: Map<string, number>;
     /** Claude tool_use start times, so an interactively approved call's prompt time can be wait. */
     calls: Map<string, number>;
+    /** Claude `call-started` times: when an approved call began to run, ending its wait. */
+    started: Map<string, number>;
     toolIds: Set<string>;
     messages: Map<string, Tokens>;
     compactions: number;
@@ -108,6 +113,9 @@ export function formatTokenSplit(t: Tokens | null): string {
     const nonCached = t.input + t.cacheCreate + t.output;
     return `${formatTokens(nonCached + t.cacheRead)} / ${formatTokens(nonCached)}`;
 }
+
+/** Claude `user` rows the host writes itself: local command output and background task completions. */
+const HOST_TEXT = /^<(?:local-command-stdout|task-notification)>/;
 
 /** Host tools whose call→result gap is the operator answering, not the agent working. */
 const OPERATOR_TOOLS = new Set(['AskUserQuestion', 'ask_user_question']);
@@ -180,7 +188,7 @@ export function promptText(row: Row): string | undefined {
     }
     if (row.type !== 'user' || row.isMeta || row.isCompactSummary) return undefined;
     const content = row.message?.content;
-    if (typeof content === 'string') return content.startsWith('<local-command-stdout>') ? undefined : content;
+    if (typeof content === 'string') return HOST_TEXT.test(content) ? undefined : content;
     if (!Array.isArray(content) || (content as Block[]).some((b) => b.type === 'tool_result')) return undefined;
     return (content as Block[]).find((b) => b.type === 'text')?.text;
 }
@@ -205,9 +213,10 @@ export function sumSpans(spans: Span[]): Span {
 /** A fresh segment/window accumulator anchored at epoch-ms `ts`. */
 export const newAcc = (ts: number): Acc => ({
     last: ts,
-    askMs: 0,
+    waits: [],
     asks: new Map(),
     calls: new Map(),
+    started: new Map(),
     toolIds: new Set(),
     messages: new Map(),
     compactions: 0,
@@ -262,10 +271,11 @@ export function accumulate(acc: Acc, row: Row, ts: number): void {
                     output: u.output ?? 0,
                 });
         } else if (m?.role === 'toolResult' && m.toolCallId && acc.asks.has(m.toolCallId)) {
-            acc.askMs += ts - (acc.asks.get(m.toolCallId) ?? ts);
+            acc.waits.push([acc.asks.get(m.toolCallId) ?? ts, ts]);
         }
         return;
     }
+    if (row.type === 'call-started' && row.toolUseId) acc.started.set(row.toolUseId, ts);
     if (row.type === 'compaction') acc.compactions++; // pi-only row type (1130 R4)
     const blocks = Array.isArray(row.message?.content) ? (row.message.content as Block[]) : [];
     for (const b of blocks) {
@@ -274,11 +284,10 @@ export function accumulate(acc: Acc, row: Row, ts: number): void {
             acc.calls.set(b.id, ts);
             if (b.name && OPERATOR_TOOLS.has(b.name)) acc.asks.set(b.id, ts);
         } else if (b.type === 'tool_result' && b.tool_use_id && acc.asks.has(b.tool_use_id)) {
-            acc.askMs += ts - (acc.asks.get(b.tool_use_id) ?? ts);
+            acc.waits.push([acc.asks.get(b.tool_use_id) ?? ts, ts]);
         } else if (b.type === 'tool_result' && b.tool_use_id && row.permissionDecision?.source?.startsWith('user')) {
-            // ponytail: the transcript stamps only call and result, so the approved command's own
-            // run time is counted as wait too; split it when the host records the approval time.
-            acc.askMs += ts - (acc.calls.get(b.tool_use_id) ?? ts);
+            // Older hosts write no `call-started` row; there the command's own run time stays in wait.
+            acc.waits.push([acc.calls.get(b.tool_use_id) ?? ts, acc.started.get(b.tool_use_id) ?? ts]);
         }
     }
     const u = row.message?.usage;
@@ -386,7 +395,7 @@ interface Resolved extends Call {
 }
 
 /** Union length of a set of intervals, clipped to [start, end]. */
-function unionMs(spans: Array<[number, number]>, start: number, end: number): number {
+export function unionMs(spans: Array<[number, number]>, start: number, end: number): number {
     const clipped = spans
         .map(([a, b]) => [Math.max(a, start), Math.min(b, end)] as [number, number])
         .filter(([a, b]) => b > a)
@@ -597,9 +606,10 @@ export function buildRunSummary(
         const acc = newAcc(start);
         for (const [row, ts] of rows)
             if (ts >= start && ts <= end && promptText(row) === undefined) accumulate(acc, row, ts);
+        const waitMs = unionMs(acc.waits, start, end);
         const span = {
-            workMs: end - start - acc.askMs,
-            waitMs: acc.askMs,
+            workMs: end - start - waitMs,
+            waitMs,
             toolCalls: acc.toolIds.size,
             tokens: sumTokens([...acc.messages.values()]),
         };

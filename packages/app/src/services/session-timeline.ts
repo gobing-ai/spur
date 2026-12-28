@@ -3,7 +3,7 @@
  * breakdown. The visible conversation carries no timestamps or usage; the host transcript carries
  * both. Reads the active Claude Code, pi or Codex JSONL without modifying it,
  * one segment per operator prompt: work = prompt → last activity; wait = idle until the next prompt
- * plus time spent answering an AskUserQuestion; tokens counted once per message id and rendered
+ * plus time spent answering an AskUserQuestion or approving a call (overlaps count once); tokens counted once per message id and rendered
  * `<total> / <non-cached>`. `--group "1-3,4"` sums segments into stages. No transcript →
  * `{available:false}`, exit 0. Absorbed from the retired `plugins/sp/scripts/session-timeline.ts`
  * (script-absorption PR-6; argv, stdout and exit codes pinned by the PR-6 golden).
@@ -20,6 +20,7 @@ import {
     type Span,
     sumSpans,
     sumTokens,
+    unionMs,
 } from '../workflow/run-summary';
 import { parseTranscriptRows, resolveTranscript, sniffTranscriptFormat } from '../workflow/transcript';
 
@@ -153,13 +154,14 @@ export function buildTimeline(lines: string[], group?: string): Timeline {
         (seg, i): Rendered<Span & { index: number; start: string; prompt: string; compactions?: number }> => {
             const next = open[i + 1]?.start;
             const idle = next === undefined ? 0 : Math.max(0, next - seg.last);
+            const asked = unionMs(seg.waits, seg.start, seg.last);
             const oneLine = seg.prompt.replace(/\s+/g, ' ').trim();
             const span = {
                 index: i + 1,
                 start: new Date(seg.start).toISOString(),
                 prompt: oneLine.length > PROMPT_EXCERPT ? `${oneLine.slice(0, PROMPT_EXCERPT)}…` : oneLine,
-                workMs: seg.last - seg.start - seg.askMs,
-                waitMs: idle + seg.askMs,
+                workMs: seg.last - seg.start - asked,
+                waitMs: idle + asked,
                 toolCalls: seg.toolIds.size,
                 tokens: sumTokens([...seg.messages.values()]),
             };

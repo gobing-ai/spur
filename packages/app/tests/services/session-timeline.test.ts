@@ -68,6 +68,10 @@ function sourceText(dir: 'lib' | 'scripts'): string {
  *      the `<local-command-caveat>` meta row before a `/model`) count as activity → the idle gap reads
  *      as work (observed: 1:20:21 "work" for a turn that ended 71 minutes earlier); and the
  *      `<local-command-stdout>` row opens a segment although no operator typed it.
+ *  F14 parallel calls wait at approval prompts at the same time → summing each wait counts the overlap
+ *      twice and work goes negative (observed: "-1:-57"); and an approved command's own run time,
+ *      after the host's `call-started` row, reads as wait.
+ *  F15 a background task's `<task-notification>` row is `type: user` → opens a segment no operator typed.
  */
 
 const T0 = Date.parse('2026-10-04T03:00:00.000Z');
@@ -664,6 +668,51 @@ test('an interactive permission approval is wait; an auto-approved call stays wo
         { type: 'assistant', timestamp: at(3_700), message: { id: 'a9', content: [{ type: 'text' }] } },
     ].map((r) => JSON.stringify(r));
     expect(buildTimeline(rows).segments[0]).toMatchObject({ workMs: 100_000, waitMs: 3_600_000, toolCalls: 2 });
+});
+
+test('overlapping approval prompts count once and end when the call starts (F14)', () => {
+    const call = (s: number, id: string) => ({
+        type: 'assistant',
+        timestamp: at(s),
+        message: { id: `m-${id}`, content: [{ type: 'tool_use', id, name: 'Bash' }] },
+    });
+    const started = (s: number, toolUseId: string) => ({ type: 'call-started', timestamp: at(s), toolUseId });
+    const result = (s: number, id: string) => ({
+        type: 'user',
+        timestamp: at(s),
+        permissionDecision: { decision: 'accept', source: 'user_temporary' },
+        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id }] },
+    });
+    const rows = [
+        { type: 'user', timestamp: at(0), message: { role: 'user', content: 'check both' } },
+        started(90, 'c1'), // the host writes this row ahead of the call it belongs to
+        call(10, 'c1'),
+        call(12, 'c2'),
+        result(100, 'c1'),
+        started(300, 'c2'),
+        result(320, 'c2'),
+    ].map((r) => JSON.stringify(r));
+    // Waiting: 10-90 and 12-300 → 290 s in union; work: 0-10 and c2's own 20 s run.
+    expect(buildTimeline(rows).segments[0]).toMatchObject({ workMs: 30_000, waitMs: 290_000, toolCalls: 2 });
+});
+
+test('a background task notification opens no segment (F15)', () => {
+    const user = (s: number, content: string) => ({
+        type: 'user',
+        timestamp: at(s),
+        message: { role: 'user', content },
+    });
+    const rows = [
+        user(0, 'run the gate'),
+        { type: 'assistant', timestamp: at(10), message: { id: 'm1', content: [{ type: 'text' }] } },
+        user(600, '<task-notification>\n<task-id>b1</task-id>\n</task-notification>'),
+        { type: 'assistant', timestamp: at(620), message: { id: 'm2', content: [{ type: 'text' }] } },
+        user(700, 'thanks'),
+    ].map((r) => JSON.stringify(r));
+    expect(buildTimeline(rows).segments.map((s) => [s.prompt, s.workMs, s.waitMs])).toEqual([
+        ['run the gate', 620_000, 80_000],
+        ['thanks', 0, 0],
+    ]);
 });
 
 describe('token split (F10)', () => {
