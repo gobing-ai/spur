@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
+import { afterAll, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -46,7 +46,7 @@ test('receipt is committed before invoke-exit listeners run, even when a listene
         durationMs: 1,
     });
     try {
-        const svc = new AgentService({ cwd: '/tmp', env: {}, output: nullOutput(), events, getDb: async () => db });
+        const svc = new AgentService({ cwd: TEST_CWD, env: {}, output: nullOutput(), events, getDb: async () => db });
         const { deps } = mockDeps();
         expect(
             await svc.run(
@@ -1522,10 +1522,10 @@ describe('AgentService.run --cwd flag', () => {
     test('--cwd propagates to AgentRunOptions', async () => {
         const svc = makeService();
         const { deps, runner } = mockDeps();
-        await svc.run('hello', { agent: 'pi', cwd: '/tmp' }, deps);
+        await svc.run('hello', { agent: 'pi', cwd: TEST_CWD }, deps);
 
         const callArgs = runner.runPromptCommand.mock.calls[0] as [string, unknown, { cwd: string }];
-        expect(callArgs[2].cwd).toBe('/tmp');
+        expect(callArgs[2].cwd).toBe(TEST_CWD);
     });
 });
 
@@ -4135,6 +4135,10 @@ describe('AgentService tier fallback under real failure (0540)', () => {
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { executorFingerprint } from '../../src/services/agent-service';
 
+// A run writes `.spur/` under its cwd; a shared `/tmp/.spur` makes later runs treat `/tmp` as a project.
+const TEST_CWD = mkdtempSync(join(tmpdir(), 'spur-test-cwd-'));
+afterAll(() => rmSync(TEST_CWD, { recursive: true, force: true }));
+
 function memoryFs(): FileSystem {
     const files = new Map<string, string>();
     const fs = {
@@ -4757,7 +4761,7 @@ describe('in-run quota exclusion (0799 R3)', () => {
 
 test('the final dispatch guard runs after resolution and prevents a revoked launch', async () => {
     const { deps, runner, doctor } = mockDeps();
-    const service = new AgentService({ cwd: '/tmp', env: {}, output: nullOutput() });
+    const service = new AgentService({ cwd: TEST_CWD, env: {}, output: nullOutput() });
     const result = await service.runTraced('work', { agent: 'pi' }, deps, {
         beforeDispatch: async () => {
             expect(doctor.runOne).toHaveBeenCalled();

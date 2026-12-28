@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -12,8 +12,12 @@ import { AgentRunActionRunner } from '../../src/workflow/actions/agent-run';
 import type { FleetDispatchDeps } from '../../src/workflow/fleet-dispatch';
 import { accepted, completed as completedTask, type FakeTasks, refused, unknownAfterWait } from '../support/a2a-fakes';
 
+// A run writes `.spur/` under its cwd; a shared `/tmp/.spur` makes later runs treat `/tmp` as a project.
+const TEST_CWD = mkdtempSync(join(tmpdir(), 'spur-test-cwd-'));
+afterAll(() => rmSync(TEST_CWD, { recursive: true, force: true }));
+
 function makeCtx(overrides: Partial<ActionRunContext> = {}): ActionRunContext {
-    return { runId: 'test-1', stateOrNodeId: 's1', workdir: '/tmp', vars: {}, env: {}, ...overrides };
+    return { runId: 'test-1', stateOrNodeId: 's1', workdir: TEST_CWD, vars: {}, env: {}, ...overrides };
 }
 
 function invocation(overrides: Partial<AgentRunInvocation> = {}): AgentRunInvocation {
@@ -22,7 +26,7 @@ function invocation(overrides: Partial<AgentRunInvocation> = {}): AgentRunInvoca
         source: 'default',
         command: 'claude',
         argv: ['-p', 'hello'],
-        cwd: '/tmp',
+        cwd: TEST_CWD,
         mode: 'text',
         outputMode: 'buffered',
         continue: false,
@@ -699,7 +703,7 @@ describe('agent.run fleet executor surface (0942/ADR-126, G71 R2/R5)', () => {
 
     test('mapFleetExecutorVar seam: vars.executor reaches the action context through the run var only', async () => {
         // Guard the frozen var name against accidental renames (executor: 'fleet').
-        const result = await newRunner(svcWithRunTraced({}), fleetDeps('/tmp', { declaration: null })).execute(
+        const result = await newRunner(svcWithRunTraced({}), fleetDeps(TEST_CWD, { declaration: null })).execute(
             { role: 'coder', input: 'hello' },
             makeCtx({ vars: { executor: 'Fleet' } }),
         );

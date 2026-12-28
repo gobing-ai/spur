@@ -5,7 +5,7 @@
  * docs/design/session-pinned-dispatch.md.
  */
 
-import { describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -27,8 +27,12 @@ import { DoctorProbeActionRunner } from '../../src/workflow/actions/doctor-probe
 import { registerSpurBuiltins } from '../../src/workflow/builtins';
 import type { WorkflowObservabilityEventMap } from '../../src/workflow/observability';
 
+// A run writes `.spur/` under its cwd; a shared `/tmp/.spur` makes later runs treat `/tmp` as a project.
+const TEST_CWD = mkdtempSync(join(tmpdir(), 'spur-test-cwd-'));
+afterAll(() => rmSync(TEST_CWD, { recursive: true, force: true }));
+
 function makeCtx(overrides: Partial<ActionRunContext> = {}): ActionRunContext {
-    return { runId: 'run-b7', stateOrNodeId: 's1', workdir: '/tmp', vars: {}, env: {}, ...overrides };
+    return { runId: 'run-b7', stateOrNodeId: 's1', workdir: TEST_CWD, vars: {}, env: {}, ...overrides };
 }
 
 function invocation(overrides: Partial<AgentRunInvocation> = {}): AgentRunInvocation {
@@ -37,7 +41,7 @@ function invocation(overrides: Partial<AgentRunInvocation> = {}): AgentRunInvoca
         source: 'default',
         command: 'claude',
         argv: ['-p', 'hello'],
-        cwd: '/tmp',
+        cwd: TEST_CWD,
         mode: 'text',
         outputMode: 'buffered',
         continue: false,
@@ -207,14 +211,14 @@ describe('0894 R2: per-role session slots', () => {
         const ctx = pinnedCtx({
             __agentSession: 'open',
             __agentSessionAgent: 'pi-coder',
-            '__session.coder.dir': '/tmp/.spur/run/run-b7/agent-sessions/pi-coder',
+            '__session.coder.dir': join(TEST_CWD, '.spur/run/run-b7/agent-sessions/pi-coder'),
             '__session.coder.id': 'sess-9',
         });
         const result = await runner.execute({ role: 'coder', input: 'step two' }, ctx);
 
         expect(result.ok).toBe(true);
         // Affinity resumes via sessionDir/sessionId — bare `continue` stays unset.
-        expect(captured.sessionDir).toBe('/tmp/.spur/run/run-b7/agent-sessions/pi-coder');
+        expect(captured.sessionDir).toBe(join(TEST_CWD, '.spur/run/run-b7/agent-sessions/pi-coder'));
         expect(captured.sessionId).toBe('sess-9');
         expect(result.data).toMatchObject({ session: 'reused', sessionSource: 'default' });
     });
@@ -287,7 +291,7 @@ describe('0894 R4: declared vs defaulted session policy', () => {
         const ctx = pinnedCtx({
             __agentSession: 'open',
             __agentSessionAgent: 'pi-reviewer',
-            '__session.reviewer.dir': '/tmp/.spur/run/run-b7/agent-sessions/pi-reviewer',
+            '__session.reviewer.dir': join(TEST_CWD, '.spur/run/run-b7/agent-sessions/pi-reviewer'),
             '__session.reviewer.id': 'sess-r',
         });
         const result = await runner.execute({ role: 'reviewer', input: 'review it' }, ctx);
@@ -307,7 +311,7 @@ describe('0894 R4: declared vs defaulted session policy', () => {
         const ctx = pinnedCtx({
             __agentSession: 'open',
             __agentSessionAgent: 'pi-reviewer',
-            '__session.reviewer.dir': '/tmp/.spur/run/run-b7/agent-sessions/pi-reviewer',
+            '__session.reviewer.dir': join(TEST_CWD, '.spur/run/run-b7/agent-sessions/pi-reviewer'),
             '__session.reviewer.id': 'sess-r',
         });
         const result = await runner.execute({ role: 'reviewer', input: 'review it', session: 'reuse' }, ctx);

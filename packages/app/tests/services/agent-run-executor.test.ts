@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, mock, test } from 'bun:test';
+import { afterAll, afterEach, describe, expect, mock, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -11,6 +11,10 @@ import {
     RolePropagatingProcessExecutor,
     TURN_OUTCOME_UNKNOWN_SIGNAL,
 } from '../../src/services/agent-run-executor';
+
+// A run writes `.spur/` under its cwd; a shared `/tmp/.spur` makes later runs treat `/tmp` as a project.
+const TEST_CWD = mkdtempSync(join(tmpdir(), 'spur-test-cwd-'));
+afterAll(() => rmSync(TEST_CWD, { recursive: true, force: true }));
 
 // AgentRunExecutor (the `spur agent run` dispatch core) and the two process executors it dispatches
 // through. The executor tests run real (tiny) subprocesses: the behaviour under test is the spawn
@@ -260,7 +264,7 @@ describe('AgentRunExecutor dispatch wiring', () => {
             return ok(options, 'hello from child\n');
         });
         const events: AgentExecutionEvent[] = [];
-        const svc = new AgentService({ cwd: '/tmp', env: {}, output: { write: () => {}, error: () => {} } });
+        const svc = new AgentService({ cwd: TEST_CWD, env: {}, output: { write: () => {}, error: () => {} } });
         const traced = await svc.runTraced('work', { agent: 'pi' }, resolutionDeps(), {
             observer: (event) => events.push(event),
             heartbeatMs: 0,
@@ -306,7 +310,7 @@ describe('AgentRunExecutor dispatch wiring', () => {
             throw new Error('aborted');
         });
         const events: AgentExecutionEvent[] = [];
-        const svc = new AgentService({ cwd: '/tmp', env: {}, output: { write: () => {}, error: () => {} } });
+        const svc = new AgentService({ cwd: TEST_CWD, env: {}, output: { write: () => {}, error: () => {} } });
         const traced = await svc.runTraced('work', { agent: 'pi' }, resolutionDeps(), {
             signal: external.signal,
             observer: (event) => events.push(event),
@@ -319,7 +323,7 @@ describe('AgentRunExecutor dispatch wiring', () => {
 
     test('1275 R5: a named fallback spawns the one-shot path exactly once', async () => {
         const seen = stubSpawn(async (options) => ok(options, 'one-shot work'));
-        const svc = new AgentService({ cwd: '/tmp', env: {}, output: { write: () => {}, error: () => {} } });
+        const svc = new AgentService({ cwd: TEST_CWD, env: {}, output: { write: () => {}, error: () => {} } });
         let dispatches = 0;
         const traced = await svc.runTraced('work', { agent: 'pi' }, resolutionDeps(), {
             dispatchTurn: async () => {
@@ -336,7 +340,7 @@ describe('AgentRunExecutor dispatch wiring', () => {
 
     test('1275 R3: a fresh-role fallback discards implementation resume flags', async () => {
         const seen = stubSpawn(async (options) => ok(options, 'independent review'));
-        const svc = new AgentService({ cwd: '/tmp', env: {}, output: { write: () => {}, error: () => {} } });
+        const svc = new AgentService({ cwd: TEST_CWD, env: {}, output: { write: () => {}, error: () => {} } });
         const traced = await svc.runTraced(
             'review',
             { agent: 'pi', role: 'reviewer', 'session-id': 'implementation-session', continue: true },
@@ -354,7 +358,7 @@ describe('AgentRunExecutor dispatch wiring', () => {
         const seen = stubSpawn(async () => {
             throw new Error('a warm terminal must never spawn a fresh process');
         });
-        const svc = new AgentService({ cwd: '/tmp', env: {}, output: { write: () => {}, error: () => {} } });
+        const svc = new AgentService({ cwd: TEST_CWD, env: {}, output: { write: () => {}, error: () => {} } });
         const warm: TurnOutcome = {
             kind: 'success',
             turnId: 'turn-1',
@@ -380,7 +384,7 @@ describe('AgentRunExecutor dispatch wiring', () => {
         const seen = stubSpawn(async () => {
             throw new Error('an uncertain turn must never respawn');
         });
-        const svc = new AgentService({ cwd: '/tmp', env: {}, output: { write: () => {}, error: () => {} } });
+        const svc = new AgentService({ cwd: TEST_CWD, env: {}, output: { write: () => {}, error: () => {} } });
         const unknown: TurnOutcome = {
             kind: 'outcome-unknown',
             turnId: 'turn-2',

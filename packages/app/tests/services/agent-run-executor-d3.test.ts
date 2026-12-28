@@ -1,6 +1,13 @@
-import { afterEach, describe, expect, mock, test } from 'bun:test';
+import { afterAll, afterEach, describe, expect, mock, test } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { NodeProcessExecutor, type ProcessOptions, type ProcessResult } from '@gobing-ai/ts-runtime';
 import { type AgentRunDeps, AgentService } from '../../src/index';
+
+// A run writes `.spur/` under its cwd; a shared `/tmp/.spur` makes later runs treat `/tmp` as a project.
+const TEST_CWD = mkdtempSync(join(tmpdir(), 'spur-test-cwd-'));
+afterAll(() => rmSync(TEST_CWD, { recursive: true, force: true }));
 
 // D3 (task 1323): executor circuit breaker (R1), adaptive per-node budgets (R2)
 // and measured ladder ordering (R3), driven through the real dispatch core.
@@ -51,7 +58,7 @@ function twoExecutorService(
     latency?: Record<string, { meanMs: number; samples: number; successRate?: number }>,
 ): AgentService {
     return new AgentService({
-        cwd: '/tmp',
+        cwd: TEST_CWD,
         env: {},
         output: { write: () => {}, error: () => {} },
         agentConfig: {
@@ -170,7 +177,7 @@ describe('1323 AC2 — adaptive timeout budgets (R2)', () => {
     test('with no alternative executor the node dispatches under the static cap with the derived budget visible', async () => {
         stubSpawn(async (options) => ok(options, 'slow executor got it done anyway'));
         const svc = new AgentService({
-            cwd: '/tmp',
+            cwd: TEST_CWD,
             env: {},
             output: { write: () => {}, error: () => {} },
             agentConfig: { executors: [{ name: 'pi-flash', agent: 'pi', tier: 'standard', disabled: false }] },
@@ -210,7 +217,7 @@ describe('1323 review finding 1 — escalation walk excludes run-scoped breaker-
      */
     function capableLadderService(executors: Array<{ name: string; agent: 'pi' | 'codex' | 'claude' }>): AgentService {
         return new AgentService({
-            cwd: '/tmp',
+            cwd: TEST_CWD,
             env: {},
             output: { write: () => {}, error: () => {} },
             agentConfig: {
