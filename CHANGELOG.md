@@ -2,24 +2,6 @@
 
 ## [Unreleased]
 
-### Added
-- share the Board module UI kit with native contributions as `@gobing-ai/spur/board/ui`, with type-only declarations in the installed package (ADR-150)
-  <!-- src: apps/web/src/modules/runtime/manifest.ts:10 · confidence: HIGH -->
-- ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
-  <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
-
-### Changed
-- **BREAKING:** retired server auth settings (`server.mcp.authEnv`, `server.a2a.authEnv`, the `allowUnauthenticated` keys and their environment variables) now stop startup with upgrade guidance; use `server.auth.tokenEnv`. Upgrading from v0.4.78 or earlier gets no warning release
-  <!-- src: packages/config/src/loader.ts:382 · confidence: HIGH -->
-- **BREAKING:** local `/api/*` calls need a credential by default; set `server.auth.localApi: warn` to keep uncredentialed local calls working
-  <!-- src: packages/config/src/index.ts:1971 · confidence: HIGH -->
-
-### Fixed
-- answer 404 instead of the Board page for `/a2a/*` and `/mcp` when that listener is off
-  <!-- src: apps/server/src/bootstrap.ts:101 · confidence: HIGH -->
-- refuse MCP tool arguments and task fields whose names exist only on `Object.prototype`, such as `constructor`
-  <!-- src: apps/server/src/modules/mcp/tools-shared.ts:49 · confidence: HIGH -->
-
 ## [0.4.86] - 2026-12-28
 
 ### Fixed
@@ -201,6 +183,10 @@
   <!-- src: apps/server/src/context.ts:1046 · confidence: HIGH -->
 
 ### Changed
+- **BREAKING:** retired server auth settings (`server.mcp.authEnv`, `server.a2a.authEnv`, the `allowUnauthenticated` keys and their environment variables) now stop startup with upgrade guidance; use `server.auth.tokenEnv`. Upgrading from v0.4.78 or earlier gets no warning release
+  <!-- src: packages/config/src/loader.ts:382 · confidence: HIGH -->
+- **BREAKING:** local `/api/*` calls need a credential by default; set `server.auth.localApi: warn` to keep uncredentialed local calls working
+  <!-- src: packages/config/src/index.ts:1971 · confidence: HIGH -->
 - merge 'sp/run-1683-aa9c' into main (275f59f5dd)
 - drop the hand-written `sp_*` tool totals and add the MCP-vs-CLI usage script (2152015a9e)
 - refresh the a2a serve and delegate workflow e2e receipts (3f4e282b3a)
@@ -1985,6 +1971,10 @@
 ## [0.4.37] - 2026-11-16
 
 ### Added
+- share the Board module UI kit with native contributions as `@gobing-ai/spur/board/ui`, with type-only declarations in the installed package (ADR-150)
+  <!-- src: apps/web/src/modules/runtime/manifest.ts:10 · confidence: HIGH -->
+- ship the module-kit declaration mirror behind the CLI package's `./board/ui` export
+  <!-- src: packages/app/src/builder/emit-board-types.ts:76 · confidence: HIGH -->
 - reach every local project through one gateway port under its own path prefix, with the Board served under that prefix and a macOS user LaunchAgent keeping the gateway on (a4a9fa38b)
   <!-- src: packages/app/src/services/project-gateway.ts:304 · confidence: HIGH -->
 - move machine setup into `spur self install`, whose per-step states make a rerun convergent instead of repeating work (b6d922605)
