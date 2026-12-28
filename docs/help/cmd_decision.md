@@ -75,7 +75,7 @@ spur decision run [options] <id>
 | Option | Description |
 |---|---|
 | `--param <k=v>` | Repeatable declared input; values for `number`/`boolean`/`json` params are parsed |
-| `--evidence <file>` | Repeatable; redacted, bounded to 2000 chars, rides the implicit `instructions` input |
+| `--evidence <file>` | Repeatable; redacted, bounded to 2000 chars, reaches the model as `state.input` |
 | `--maker <name>` | Override the resolved DecisionMaker (unregistered name exits 1) |
 | `--json` | Output machine-readable JSON |
 | `--json-envelope` | Wrap `--json` output in the `{ok, data}` envelope |

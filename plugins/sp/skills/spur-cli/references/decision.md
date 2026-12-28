@@ -214,9 +214,8 @@ loader derives `required: !hasDefault`). Undeclared keys exit 1.
 
 `--evidence <file>` is repeatable; each file is read, **redacted and bounded to
 `DECIDE_EVIDENCE_MAX_CHARS` (2000 chars)** via the same `redactAndBound` used by workflow
-agent execution. Evidence rides the hub's implicit `instructions` input parameter — it reaches the
-maker through the rendered question, never as a raw input key (the hub rejects undeclared input
-keys). An unreadable evidence file exits 1 before any backend call.
+agent execution. Evidence reaches the model as `state.input`, apart from the catalog's question; never pass
+it as a `--param` (undeclared keys exit 1). `-` for stdin is not supported; use a file or `<(cmd)`. An unreadable evidence file exits 1 before any backend call.
 
 ## Effective maker resolution
 
@@ -265,7 +264,7 @@ guards: [decision/lifecycle.md](decision/lifecycle.md) §1, §3.
 spur decision list --json | jq -r '.[].id'
 spur decision show task-failure-class               # inspect contract before serving
 spur decision run task-failure-class --param wbs=1093 \
-    --evidence .spur/run/<runId>-test-output.txt    # redacted evidence -> instructions
+    --evidence .spur/run/<runId>-test-output.txt    # redacted evidence -> state.input
 spur decision status --json | jq '.loadErrors'      # audit catalog health
 spur decision status                                 # readiness marks: registered / configured / recorded
 spur decision status --probe                          # prove each effective maker answers now

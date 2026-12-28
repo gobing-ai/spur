@@ -157,8 +157,8 @@ export function registerDecisionCommand(program: Command, context: CliContext): 
                 'exits 1 only for caller mistakes before any backend call: unknown id,',
                 'missing/invalid parameter, unknown or unregistered maker, unreadable',
                 'evidence file. Evidence is redacted and bounded before it leaves the',
-                'process and rides the implicit instructions channel of the rendered',
-                'question. Never writes a workflow resultFile.',
+                'process and reaches the model as state.input, apart from the question.',
+                'Never writes a workflow resultFile.',
             ].join('\n'),
         )
         .argument('<id>', 'decision id')
@@ -831,7 +831,7 @@ function collect(value: string, previous: string[] | undefined): string[] {
  * catalog loader would (number/boolean/json); strings and enums pass verbatim.
  * Unknown keys and unparseable values throw here — before any backend call.
  * Evidence (already redacted and bounded) joins onto the implicit `instructions`
- * channel so the maker reads it inside the rendered question.
+ * input, which the hub sends to the maker as `state.input`, apart from the question.
  */
 function parseParams(
     id: string,

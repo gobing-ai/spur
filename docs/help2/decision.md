@@ -54,7 +54,7 @@ missing required parameter, type-invalid parameter, unregistered maker, unreadab
 | Option | Description |
 |---|---|
 | `--param <pairs...>` | Repeatable declared input as `k=v`; `number`/`boolean`/`json` values are parsed |
-| `--evidence <files...>` | Repeatable; redacted, bounded to 2000 chars, rides the implicit `instructions` input |
+| `--evidence <files...>` | Repeatable; redacted, bounded to 2000 chars, reaches the model as `state.input` |
 | `--maker <name>` | Override the resolved DecisionMaker for this call |
 | `--json` | Output machine-readable JSON (bare payload) |
 | `--json-envelope` | Wrap `--json` output in the `{ok, data}` envelope |

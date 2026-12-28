@@ -110,7 +110,7 @@ export interface DecisionMakerProbe {
 export const LIVENESS_DECISION_ID = 'maker-liveness';
 
 /**
- * Rendered as the implicit `instructions` channel the probe entry declares. One sentence
+ * Sent as the probe's `state.input`; the catalog entry's `description` asks the question. One sentence
  * the maker can answer from its own state: a probe never asks the maker to classify anything.
  */
 export const LIVENESS_PROBE_QUESTION =

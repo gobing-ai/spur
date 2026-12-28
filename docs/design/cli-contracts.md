@@ -453,8 +453,8 @@ Full authoring and config keys: `docs/design/decision-catalog.md`; agent-facing 
   catalog-decision → catalog-default`). Unknown id exits 1.
 - `run <id>` — serve one outcome. `--param k=v` is repeatable and type-coerced against the
   decision's declared parameters; a parameter without a `default` is required. `--evidence <file>`
-  is repeatable; files are redacted and bounded to 2000 chars and ride the hub's implicit
-  `instructions` input. `run` **never writes a workflow resultFile**. Every backend-observed
+  is repeatable; files are redacted and bounded to 2000 chars and reach the model as
+  `state.input`, apart from the question. `run` **never writes a workflow resultFile**. Every backend-observed
   outcome serves with exit 0 (the envelope carries `source`/`confidence`); exit 1 is reserved for
   caller mistakes caught before the backend: unknown id, unknown parameter, missing required
   parameter, type-invalid parameter, unregistered `--maker`, unreadable evidence file.
