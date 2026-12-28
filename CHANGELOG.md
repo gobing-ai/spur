@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [0.4.88] - 2026-12-28
+
+### Fixed
+- count overlapping approval waits once in the session timeline, count an approved command's run time as work, and stop background task notifications from opening a segment (8b8a42d1e4)
+  <!-- src: packages/app/src/services/session-timeline.ts:157, packages/app/src/services/session-timeline.ts:161, packages/app/src/workflow/run-summary.ts:290, packages/app/src/workflow/run-summary.ts:118 · confidence: HIGH -->
+
+### Changed
+- document that decision evidence reaches the model as `state.input` rather than through the rendered question (53ab7a4b5a)
+  <!-- src: apps/cli/src/commands/decision.ts:160, docs/design/cli-contracts.md:457, plugins/sp/skills/spur-cli/references/decision.md:217 · confidence: HIGH -->
+
 ## [0.4.86] - 2026-12-28
 
 ### Fixed
