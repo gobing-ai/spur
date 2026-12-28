@@ -215,7 +215,7 @@ describe('decision log persistence + query service', () => {
         const page = await service.list({});
         expect(page.rows).toEqual([]);
         expect(page.summary).toEqual({ count: 0, acceptedRate: 0, fallbackRate: 0, p95DurationMs: null });
-        expect(page.facets).toEqual({ decisionIds: [], makers: [] });
+        expect(page.facets).toEqual({ decisionIds: [], makers: [], reasons: [] });
         expect(page.nextCursor).toBeNull();
         adapter.close();
     });

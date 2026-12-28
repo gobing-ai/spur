@@ -74,11 +74,52 @@ describe('DecisionLogQueryService.list', () => {
         expect(page.breakdowns.byDecision).toEqual([
             { key: 'publish.pr', total: 10, accepted: 5, fallback: 5, rejected: 0 },
         ]);
-        // Breakdowns ignore outcome/decision/maker filters so charts keep the full ratio composition.
-        const filtered = await service.list({ outcome: 'fallback', decisionId: 'publish.pr' });
+        expect(page.breakdowns.byCaller).toEqual([{ key: 'cli', total: 10, accepted: 5, fallback: 5, rejected: 0 }]);
+        // Breakdowns ignore outcome/decision/maker/caller/reason filters so charts keep the full ratio composition.
+        const filtered = await service.list({ outcome: 'fallback', decisionId: 'publish.pr', caller: 'cli' });
         expect(filtered.summary.count).toBe(5);
         expect(filtered.breakdowns.byDecision).toEqual([
             { key: 'publish.pr', total: 10, accepted: 5, fallback: 5, rejected: 0 },
+        ]);
+        adapter.close();
+    });
+
+    test('reason filter narrows rows and summary while breakdowns keep all callers and reasons', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
+        const dao = new DecisionLogDao(adapter);
+        await dao.insert(
+            buildDecisionLogRow(
+                { dao, secrets: [], mode: 'full' },
+                record({ id: 'dcl_a', caller: 'cli', reason: 'high-confidence', outcome: 'accepted' }),
+            ),
+        );
+        await dao.insert(
+            buildDecisionLogRow(
+                { dao, secrets: [], mode: 'full' },
+                record({
+                    id: 'dcl_b',
+                    caller: 'workflow',
+                    reason: 'no-backend',
+                    outcome: 'fallback',
+                    startedAtMs: BASE_MS + 1000,
+                    endedAtMs: BASE_MS + 2000,
+                }),
+            ),
+        );
+
+        const service = new DecisionLogQueryService(dao);
+        const filtered = await service.list({ caller: 'workflow', reason: 'no-backend' });
+        expect(filtered.rows.map((r) => r.id)).toEqual(['dcl_b']);
+        expect(filtered.summary.count).toBe(1);
+        expect(filtered.facets.reasons).toEqual(['high-confidence', 'no-backend']);
+        expect(filtered.breakdowns.byCaller).toEqual([
+            { key: 'cli', total: 1, accepted: 1, fallback: 0, rejected: 0 },
+            { key: 'workflow', total: 1, accepted: 0, fallback: 1, rejected: 0 },
+        ]);
+        expect(filtered.breakdowns.byReason).toEqual([
+            { key: 'high-confidence', total: 1, accepted: 1, fallback: 0, rejected: 0 },
+            { key: 'no-backend', total: 1, accepted: 0, fallback: 1, rejected: 0 },
         ]);
         adapter.close();
     });
@@ -117,8 +158,8 @@ describe('DecisionLogQueryService.list', () => {
         const page = await service.list({});
         expect(page.rows).toEqual([]);
         expect(page.summary).toEqual({ count: 0, acceptedRate: 0, fallbackRate: 0, p95DurationMs: null });
-        expect(page.facets).toEqual({ decisionIds: [], makers: [] });
-        expect(page.breakdowns).toEqual({ byMaker: [], byDecision: [] });
+        expect(page.facets).toEqual({ decisionIds: [], makers: [], reasons: [] });
+        expect(page.breakdowns).toEqual({ byMaker: [], byDecision: [], byCaller: [], byReason: [] });
         expect(page.nextCursor).toBeNull();
         adapter.close();
     });

@@ -66,6 +66,8 @@ export interface DecisionLogQuery {
     caller?: string;
     /** Filter by workflow/agent run id. */
     run_id?: string;
+    /** Filter by outcome reason (e.g. `no-backend`, `accepted`). */
+    reason?: string;
     /**
      * Exclusive keyset cursor. Rows strictly older than `(started_at, id)` are
      * returned; concurrent inserts with a newer timestamp cannot reappear on
@@ -100,14 +102,18 @@ export interface DecisionLogSummaryCounts {
 export interface DecisionLogFacets {
     decisionIds: string[];
     makers: string[];
+    reasons: string[];
 }
 
 /** Label used when a decision log row has `maker_name = NULL` (e.g. rejected before maker resolution). */
 export const UNRESOLVED_MAKER_KEY = '(unresolved)';
 
+/** Label used when a decision log row has `reason IS NULL` or empty string. */
+export const UNSPECIFIED_REASON_KEY = '(none)';
+
 /** One grouped outcome breakdown row over the filtered decision window. */
 export interface DecisionLogBreakdownRow {
-    /** Maker name (or `(unresolved)` when null) or decision id. */
+    /** Maker name (or `(unresolved)` when null), decision id, caller, or reason (or `(none)` when empty). */
     key: string;
     total: number;
     accepted: number;
@@ -115,10 +121,12 @@ export interface DecisionLogBreakdownRow {
     rejected: number;
 }
 
-/** Per-maker and per-decision outcome breakdowns over the filtered decision window. */
+/** Per-maker, per-decision, per-caller and per-reason outcome breakdowns over the filtered decision window. */
 export interface DecisionLogBreakdowns {
     byMaker: DecisionLogBreakdownRow[];
     byDecision: DecisionLogBreakdownRow[];
+    byCaller: DecisionLogBreakdownRow[];
+    byReason: DecisionLogBreakdownRow[];
 }
 
 function aggregateBreakdownRows(
@@ -208,6 +216,10 @@ function buildWhere(spec: DecisionLogQuery): { clauses: string[]; params: unknow
     if (spec.run_id !== undefined) {
         clauses.push('run_id = ?');
         params.push(spec.run_id);
+    }
+    if (spec.reason !== undefined) {
+        clauses.push('reason = ?');
+        params.push(spec.reason);
     }
     if (spec.before !== undefined) {
         clauses.push('(started_at < ? OR (started_at = ? AND id < ?))');
@@ -350,9 +362,9 @@ export class DecisionLogDao {
         }
     }
 
-    /** Distinct decision ids and maker names over a window, for Board filter facets. */
+    /** Distinct decision ids, maker names and reasons over a window, for Board filter facets. */
     async facets(spec: Pick<DecisionLogQuery, 'since'> = {}): Promise<DecisionLogFacets> {
-        const empty: DecisionLogFacets = { decisionIds: [], makers: [] };
+        const empty: DecisionLogFacets = { decisionIds: [], makers: [], reasons: [] };
         const clauses: string[] = [];
         const params: unknown[] = [];
         if (spec.since !== undefined) {
@@ -373,9 +385,18 @@ export class DecisionLogDao {
                 `SELECT DISTINCT maker_name FROM decision_logs ${makerWhere} ORDER BY maker_name`,
                 ...params,
             );
+            const reasonWhere =
+                clauses.length > 0
+                    ? `WHERE ${clauses.join(' AND ')} AND reason IS NOT NULL AND reason != ''`
+                    : "WHERE reason IS NOT NULL AND reason != ''";
+            const reasons = await this.adapter.queryAll<{ reason: string | null }>(
+                `SELECT DISTINCT reason FROM decision_logs ${reasonWhere} ORDER BY reason`,
+                ...params,
+            );
             return {
                 decisionIds: decisionIds.map((row) => row.decision_id),
                 makers: makers.map((row) => row.maker_name).filter((name): name is string => name !== null),
+                reasons: reasons.map((row) => row.reason).filter((reason): reason is string => reason !== null),
             };
         } catch (error) {
             if (error instanceof Error && error.message.includes('no such table: decision_logs')) return empty;
@@ -384,10 +405,11 @@ export class DecisionLogDao {
     }
 
     /**
-     * Outcome counts grouped by maker name and by decision id over the window (`since`, `caller`, `run_id`).
-     * Intentionally ignores `outcome`, `decision_id`, `maker_name`, `before` and `limit` so the Board
+     * Outcome counts grouped by maker name, decision id, caller and reason over the window (`since`, `caller`, `run_id`).
+     * Intentionally ignores `outcome`, `decision_id`, `maker_name`, `reason`, `before` and `limit` so the Board
      * outcome-ratio charts always reflect the full composition and allow one-click cross-filtering.
      * Rows with `maker_name IS NULL` are bucketed under {@link UNRESOLVED_MAKER_KEY}.
+     * Rows with `reason IS NULL` or empty string are bucketed under {@link UNSPECIFIED_REASON_KEY}.
      */
     async breakdowns(spec: Pick<DecisionLogQuery, 'since' | 'caller' | 'run_id'> = {}): Promise<DecisionLogBreakdowns> {
         const { clauses, params } = buildWhere({
@@ -396,9 +418,9 @@ export class DecisionLogDao {
             ...(spec.run_id !== undefined ? { run_id: spec.run_id } : {}),
         });
         const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
-        const empty: DecisionLogBreakdowns = { byMaker: [], byDecision: [] };
+        const empty: DecisionLogBreakdowns = { byMaker: [], byDecision: [], byCaller: [], byReason: [] };
         try {
-            const [makerRows, decisionRows] = await Promise.all([
+            const [makerRows, decisionRows, callerRows, reasonRows] = await Promise.all([
                 this.adapter.queryAll<{ key: string; outcome: string; n: number }>(
                     `SELECT COALESCE(maker_name, ?) AS key, outcome, COUNT(*) AS n
                      FROM decision_logs ${where}
@@ -413,10 +435,26 @@ export class DecisionLogDao {
                      GROUP BY decision_id, outcome`,
                     ...params,
                 ),
+                this.adapter.queryAll<{ key: string; outcome: string; n: number }>(
+                    `SELECT caller AS key, outcome, COUNT(*) AS n
+                     FROM decision_logs ${where}
+                     GROUP BY caller, outcome`,
+                    ...params,
+                ),
+                this.adapter.queryAll<{ key: string; outcome: string; n: number }>(
+                    `SELECT COALESCE(NULLIF(reason, ''), ?) AS key, outcome, COUNT(*) AS n
+                     FROM decision_logs ${where}
+                     GROUP BY COALESCE(NULLIF(reason, ''), ?), outcome`,
+                    UNSPECIFIED_REASON_KEY,
+                    ...params,
+                    UNSPECIFIED_REASON_KEY,
+                ),
             ]);
             return {
                 byMaker: aggregateBreakdownRows(makerRows),
                 byDecision: aggregateBreakdownRows(decisionRows),
+                byCaller: aggregateBreakdownRows(callerRows),
+                byReason: aggregateBreakdownRows(reasonRows),
             };
         } catch (error) {
             if (error instanceof Error && error.message.includes('no such table: decision_logs')) return empty;

@@ -275,6 +275,8 @@ function parseDecisionLogQuery(c: Context): DecisionLogQuerySpec | null {
     if (maker !== undefined && maker !== '') spec.maker = maker;
     const runId = c.req.query('run');
     if (runId !== undefined && runId !== '') spec.runId = runId;
+    const reason = c.req.query('reason');
+    if (reason !== undefined && reason !== '') spec.reason = reason;
     const before = c.req.query('before');
     if (before !== undefined && before !== '') spec.before = before;
     const outcome = c.req.query('outcome');
@@ -352,9 +354,9 @@ function handleDecisionLogDetail(ctx: ServerContext) {
         if (id === undefined || id === '') return c.json({ error: 'missing decision log id' }, 400);
         try {
             const service = new DecisionLogQueryService(new DecisionLogDao(await ctx.getDb()));
-            const row = await service.get(id);
+            const [row, descriptions] = await Promise.all([service.get(id), resolveDecisionDescriptions(ctx)]);
             if (row === null) return c.json({ error: `decision log row not found: ${id}` }, 404);
-            return c.json(row);
+            return c.json({ ...row, description: descriptions[row.decisionId] ?? null });
         } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
             return c.json({ error: message }, 500);

@@ -1,45 +1,50 @@
 import type { DecisionLogListResponse, DecisionLogRow } from '@gobing-ai/spur-contracts';
+import { ArrowDown, ArrowUp, ArrowUpDown, RotateCw } from 'lucide-react';
 import { type FC, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { Badge, Button, Input, Loading, Select } from '@/ui';
+import { Badge, Button, CopyValueButton, Input, Loading, Select } from '@/ui';
 import { formatDuration, formatLocalTime } from '../../lib/format';
+import { sortRowsBy, type TableSort, toggleTableSort } from '../../lib/integration-helpers';
 import { fetchWithTimeout, resolveApiUrl } from '../../lib/rpc-client';
 import CoverageInfo, { PartialSourceLines, usePartialSources } from './CoverageInfo';
 import { type BreakdownSort, DecisionBreakdownCard } from './DecisionBreakdownCard';
-import DecisionDetailDrawer from './DecisionDetailDrawer';
-import { SegmentedToggle, timeRangeSince } from './ObservabilityFilters';
+import DecisionDetailDrawer, { decisionTypeBadgeProps, outcomeBadgeVariant } from './DecisionDetailDrawer';
+import { timeRangeSince } from './ObservabilityFilters';
 import { KpiCard } from './SummaryTab';
 import type { ObservabilityTabProps } from './tabs';
 
 type OutcomeFilter = 'all' | 'accepted' | 'fallback' | 'rejected';
 
-function outcomeBadgeVariant(outcome: string): 'success' | 'warning' | 'error' {
-    switch (outcome) {
-        case 'accepted':
-            return 'success';
-        case 'fallback':
-            return 'warning';
-        default:
-            return 'error';
-    }
+export type DecisionTableColumn =
+    | 'decisionId'
+    | 'outcome'
+    | 'value'
+    | 'makerName'
+    | 'caller'
+    | 'runId'
+    | 'reason'
+    | 'durationMs'
+    | 'startedAt';
+
+interface DecisionColumnDef {
+    key: DecisionTableColumn;
+    label: string;
+    align?: 'right';
 }
 
-function decisionTypeBadgeProps(type: string): {
-    variant: 'info' | 'primary' | 'accent' | 'outline';
-    className: string;
-} {
-    const base = 'font-mono text-[10px] font-medium uppercase tracking-wider border';
-    switch (type) {
-        case 'choice':
-            return { variant: 'outline', className: `${base} text-info border-info/35 bg-info/10` };
-        case 'noul':
-            return { variant: 'outline', className: `${base} text-primary border-primary/35 bg-primary/10` };
-        case 'score':
-            return { variant: 'outline', className: `${base} text-accent border-accent/35 bg-accent/10` };
-        default:
-            return { variant: 'outline', className: `${base} text-base-content/70 border-base-content/20` };
-    }
-}
+const DECISION_COLUMNS: readonly DecisionColumnDef[] = [
+    { key: 'decisionId', label: 'Decision' },
+    { key: 'outcome', label: 'Outcome' },
+    { key: 'value', label: 'Value' },
+    { key: 'makerName', label: 'Maker' },
+    { key: 'caller', label: 'Caller' },
+    { key: 'runId', label: 'Run ID' },
+    { key: 'reason', label: 'Reason' },
+    { key: 'durationMs', label: 'Duration(ms)', align: 'right' },
+    { key: 'startedAt', label: 'Started' },
+];
+
+const DEFAULT_TABLE_SORT: TableSort<DecisionTableColumn> = { column: 'startedAt', dir: 'desc' };
 
 function pct(rate: number): string {
     return `${Math.round(rate * 100)}%`;
@@ -57,22 +62,76 @@ function valueSnippet(value: string | null): string {
     return text.length > 48 ? `${text.slice(0, 48)}…` : text;
 }
 
-const FacetSelect: FC<{
+function shortRunId(id: string): string {
+    return id.length > 12 ? `${id.slice(0, 12)}…` : id;
+}
+
+function withActiveOption(options: readonly string[], active: string): string[] {
+    if (active === '' || options.includes(active)) return [...options];
+    return [active, ...options];
+}
+
+/** Sort decision invocation rows deterministically with missing values always last. */
+export function sortDecisionRows(
+    rows: readonly DecisionLogRow[],
+    sort: TableSort<DecisionTableColumn> | null,
+): DecisionLogRow[] {
+    return sortRowsBy(
+        rows,
+        sort,
+        (row, column) => {
+            switch (column) {
+                case 'startedAt': {
+                    const ms = Date.parse(row.startedAt);
+                    return Number.isNaN(ms) ? row.startedAt : ms;
+                }
+                case 'durationMs':
+                    return Number.isFinite(row.durationMs) ? row.durationMs : null;
+                case 'decisionId':
+                    return row.decisionId;
+                case 'outcome':
+                    return row.outcome;
+                case 'value':
+                    return row.value;
+                case 'makerName':
+                    return row.makerName;
+                case 'caller':
+                    return row.caller;
+                case 'runId':
+                    return row.runId;
+                case 'reason':
+                    return row.reason;
+            }
+        },
+        (row) => row.id,
+    );
+}
+
+const InlineFacetSelect: FC<{
     label: string;
     value: string;
-    options: string[];
+    options: readonly string[];
     descriptions?: Readonly<Record<string, string>>;
     onChange: (next: string) => void;
-}> = ({ label, value, options, descriptions, onChange }) => (
-    <Select value={value} onChange={(e) => onChange(e.target.value)} size="sm" aria-label={label}>
-        <option value="">{label}: all</option>
-        {options.map((opt) => (
-            <option key={opt} value={opt} title={descriptions?.[opt]}>
-                {opt}
-            </option>
-        ))}
-    </Select>
-);
+}> = ({ label, value, options, descriptions, onChange }) => {
+    const mergedOptions = withActiveOption(options, value);
+    return (
+        <Select
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            size="xs"
+            aria-label={label}
+            className="w-full min-w-20 font-normal"
+        >
+            <option value="">All</option>
+            {mergedOptions.map((opt) => (
+                <option key={opt} value={opt} title={descriptions?.[opt]}>
+                    {opt}
+                </option>
+            ))}
+        </Select>
+    );
+};
 
 const DecisionTableRow: FC<{
     row: DecisionLogRow;
@@ -110,8 +169,23 @@ const DecisionTableRow: FC<{
         <td className="font-mono text-xs max-w-[16rem] truncate" title={row.value ?? ''}>
             {valueSnippet(row.value)}
         </td>
-        <td className="text-xs">{row.makerName ?? '—'}</td>
-        <td className="text-xs text-base-content/60">{row.reason ?? '—'}</td>
+        <td className="text-xs whitespace-nowrap">{row.makerName ?? '—'}</td>
+        <td className="whitespace-nowrap">
+            <Badge variant="outline" size="xs" className="font-mono text-[10px]">
+                {row.caller}
+            </Badge>
+        </td>
+        <td className="font-mono text-xs whitespace-nowrap">
+            {row.runId ? (
+                <span className="inline-flex items-center gap-1">
+                    <span title={row.runId}>{shortRunId(row.runId)}</span>
+                    <CopyValueButton value={row.runId} label="run id" />
+                </span>
+            ) : (
+                <span className="text-base-content/50">—</span>
+            )}
+        </td>
+        <td className="text-xs text-base-content/60 whitespace-nowrap">{row.reason ?? '—'}</td>
         <td className="text-right font-mono text-xs tabular-nums">
             {Number.isFinite(row.durationMs) ? Math.round(row.durationMs).toLocaleString() : '—'}
         </td>
@@ -122,7 +196,7 @@ const DecisionTableRow: FC<{
 /** Caller values the decisions API accepts (apps/server observability route validation). */
 const DECISION_CALLERS = ['cli', 'workflow', 'gate', 'executor', 'mcp'];
 
-/** Board Decisions tab (task 1100 §3.6): decision log KPIs, filters, newest-first list. */
+/** Board Decisions tab (task 1100 §3.6): decision log KPIs, 4 breakdowns, inline-filterable sortable table. */
 export default function DecisionsTab({ timeRange, onNavigate }: ObservabilityTabProps) {
     const [searchParams] = useSearchParams();
     const [data, setData] = useState<DecisionLogListResponse | null>(null);
@@ -134,11 +208,13 @@ export default function DecisionsTab({ timeRange, onNavigate }: ObservabilityTab
     const [decisionId, setDecisionId] = useState(() => searchParams.get('decision') ?? '');
     const [maker, setMaker] = useState('');
     const [caller, setCaller] = useState('');
+    const [reason, setReason] = useState('');
     const [runId, setRunId] = useState('');
     const [debouncedRunId, setDebouncedRunId] = useState('');
     const [selected, setSelected] = useState<DecisionLogRow | null>(null);
     const [breakdownSort, setBreakdownSort] = useState<BreakdownSort>('volume');
-    // Bumped by the Refresh button (DESIGN.md:462-466); see `listQuery`.
+    const [sort, setSort] = useState<TableSort<DecisionTableColumn>>(DEFAULT_TABLE_SORT);
+    // Bumped by the Refresh / Retry buttons (DESIGN.md:462-466); see `listQuery`.
     const [refreshKey, setRefreshKey] = useState(0);
     const fetchIdRef = useRef(0);
     const loadOlderAbortRef = useRef<AbortController | null>(null);
@@ -163,17 +239,44 @@ export default function DecisionsTab({ timeRange, onNavigate }: ObservabilityTab
         openerRef.current?.focus();
     }, []);
 
+    const activeFilterCount =
+        (outcome !== 'all' ? 1 : 0) +
+        (decisionId !== '' ? 1 : 0) +
+        (maker !== '' ? 1 : 0) +
+        (caller !== '' ? 1 : 0) +
+        (reason !== '' ? 1 : 0) +
+        (runId.trim() !== '' ? 1 : 0);
+
+    const clearFilters = useCallback(() => {
+        setOutcome('all');
+        setDecisionId('');
+        setMaker('');
+        setCaller('');
+        setReason('');
+        setRunId('');
+        setDebouncedRunId('');
+    }, []);
+
     /**
      * The list fetch's inputs. `generation` makes a Refresh click a real input to the effect
      * (same idiom as FeatureDetail's `loadTarget`): it refetches with the current filters.
      */
     const listQuery = useMemo(
-        () => ({ timeRange, outcome, decisionId, maker, caller, runId: debouncedRunId, generation: refreshKey }),
-        [timeRange, outcome, decisionId, maker, caller, debouncedRunId, refreshKey],
+        () => ({
+            timeRange,
+            outcome,
+            decisionId,
+            maker,
+            caller,
+            reason,
+            runId: debouncedRunId,
+            generation: refreshKey,
+        }),
+        [timeRange, outcome, decisionId, maker, caller, reason, debouncedRunId, refreshKey],
     );
 
     useEffect(() => {
-        const { timeRange, outcome, decisionId, maker, caller, runId } = listQuery;
+        const { timeRange, outcome, decisionId, maker, caller, reason, runId } = listQuery;
         const controller = new AbortController();
         const fetchId = ++fetchIdRef.current;
         loadOlderAbortRef.current?.abort();
@@ -191,6 +294,7 @@ export default function DecisionsTab({ timeRange, onNavigate }: ObservabilityTab
                 if (decisionId !== '') params.set('decision', decisionId);
                 if (maker !== '') params.set('maker', maker);
                 if (caller !== '') params.set('caller', caller);
+                if (reason !== '') params.set('reason', reason);
                 if (runId !== '') params.set('run', runId);
                 params.set('limit', '100');
 
@@ -238,6 +342,7 @@ export default function DecisionsTab({ timeRange, onNavigate }: ObservabilityTab
             if (decisionId !== '') params.set('decision', decisionId);
             if (maker !== '') params.set('maker', maker);
             if (caller !== '') params.set('caller', caller);
+            if (reason !== '') params.set('reason', reason);
             if (debouncedRunId !== '') params.set('run', debouncedRunId);
             params.set('limit', '100');
             params.set('before', nextCursorRef.current);
@@ -261,61 +366,17 @@ export default function DecisionsTab({ timeRange, onNavigate }: ObservabilityTab
         }
     };
 
+    const sortedRows = useMemo(() => sortDecisionRows(rows, sort), [rows, sort]);
     const summary = data?.summary;
     const descriptions = data?.descriptions ?? {};
     const partialDecisions = usePartialSources('decisions', timeRange);
+    const staleBreakdownMessage =
+        'Breakdowns unavailable from this server version — rebuild and restart the server from this checkout.';
+    const breakdownErrorFor = (field: 'byMaker' | 'byDecision' | 'byCaller' | 'byReason'): string | null =>
+        error ?? (!loading && data !== null && data.breakdowns?.[field] === undefined ? staleBreakdownMessage : null);
 
     return (
         <div className="flex flex-col gap-4" data-testid="observability-decisions-tab">
-            {/* Controls bar */}
-            <div className="flex items-center justify-between flex-wrap gap-2">
-                <div className="flex items-center gap-2 flex-wrap">
-                    <CoverageInfo tab="decisions" partial={(partialDecisions?.length ?? 0) > 0}>
-                        <p>The newest 10,000 decisions are kept.</p>
-                        <PartialSourceLines partial={partialDecisions} />
-                    </CoverageInfo>
-                    <SegmentedToggle
-                        label="Outcome"
-                        value={outcome}
-                        onChange={setOutcome}
-                        options={[
-                            { value: 'all', label: 'All' },
-                            { value: 'accepted', label: 'Accepted' },
-                            { value: 'fallback', label: 'Fallback' },
-                            { value: 'rejected', label: 'Rejected' },
-                        ]}
-                    />
-                    <FacetSelect
-                        label="Decision"
-                        value={decisionId}
-                        options={data?.facets.decisionIds ?? []}
-                        descriptions={descriptions}
-                        onChange={setDecisionId}
-                    />
-                    <FacetSelect label="Maker" value={maker} options={data?.facets.makers ?? []} onChange={setMaker} />
-                    <FacetSelect label="Caller" value={caller} options={DECISION_CALLERS} onChange={setCaller} />
-                    <Input
-                        type="text"
-                        placeholder="Run id"
-                        aria-label="Filter by run id"
-                        value={runId}
-                        onChange={(e) => setRunId(e.target.value)}
-                        size="xs"
-                        className="w-40 font-mono"
-                    />
-                    <Button
-                        variant="ghost"
-                        size="xs"
-                        disabled={loading}
-                        onClick={() => setRefreshKey((k) => k + 1)}
-                        aria-label="Refresh decisions"
-                        data-testid="decisions-refresh-btn"
-                    >
-                        Refresh
-                    </Button>
-                </div>
-            </div>
-
             {/* KPI strip */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4" data-testid="decisions-kpi-strip">
                 <KpiCard
@@ -357,114 +418,298 @@ export default function DecisionsTab({ timeRange, onNavigate }: ObservabilityTab
                 />
             </div>
 
-            {/* Outcome breakdowns by maker and by decision */}
-            {(() => {
-                const breakdownError =
-                    error ??
-                    (!loading && data !== null && data.breakdowns === undefined
-                        ? 'Breakdowns unavailable from this server version — restart the server from this checkout.'
-                        : null);
-                return (
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4" data-testid="decisions-breakdowns">
-                        <DecisionBreakdownCard
-                            title="By Maker"
-                            rows={data?.breakdowns?.byMaker ?? []}
-                            sort={breakdownSort}
-                            onSortChange={setBreakdownSort}
-                            activeKey={maker}
-                            onSelectKey={setMaker}
-                            loading={loading}
-                            error={breakdownError}
-                            testId="decision-breakdown-maker"
-                        />
-                        <DecisionBreakdownCard
-                            title="By Decision"
-                            rows={data?.breakdowns?.byDecision ?? []}
-                            sort={breakdownSort}
-                            onSortChange={setBreakdownSort}
-                            activeKey={decisionId}
-                            onSelectKey={setDecisionId}
-                            descriptions={descriptions}
-                            loading={loading}
-                            error={breakdownError}
-                            testId="decision-breakdown-decision"
-                        />
-                    </div>
-                );
-            })()}
+            {/* Outcome breakdowns: By Maker, By Decision, By Caller, By Reason */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4" data-testid="decisions-breakdowns">
+                <DecisionBreakdownCard
+                    title="By Maker"
+                    rows={data?.breakdowns?.byMaker ?? []}
+                    sort={breakdownSort}
+                    onSortChange={setBreakdownSort}
+                    activeKey={maker}
+                    onSelectKey={setMaker}
+                    loading={loading}
+                    error={breakdownErrorFor('byMaker')}
+                    testId="decision-breakdown-maker"
+                />
+                <DecisionBreakdownCard
+                    title="By Decision"
+                    rows={data?.breakdowns?.byDecision ?? []}
+                    sort={breakdownSort}
+                    onSortChange={setBreakdownSort}
+                    activeKey={decisionId}
+                    onSelectKey={setDecisionId}
+                    descriptions={descriptions}
+                    loading={loading}
+                    error={breakdownErrorFor('byDecision')}
+                    testId="decision-breakdown-decision"
+                />
+                <DecisionBreakdownCard
+                    title="By Caller"
+                    rows={data?.breakdowns?.byCaller ?? []}
+                    sort={breakdownSort}
+                    onSortChange={setBreakdownSort}
+                    activeKey={caller}
+                    onSelectKey={setCaller}
+                    loading={loading}
+                    error={breakdownErrorFor('byCaller')}
+                    testId="decision-breakdown-caller"
+                />
+                <DecisionBreakdownCard
+                    title="By Reason"
+                    rows={data?.breakdowns?.byReason ?? []}
+                    sort={breakdownSort}
+                    onSortChange={setBreakdownSort}
+                    activeKey={reason}
+                    onSelectKey={setReason}
+                    loading={loading}
+                    error={breakdownErrorFor('byReason')}
+                    testId="decision-breakdown-reason"
+                />
+            </div>
 
-            {/* Decisions table */}
+            {/* Decisions data table with inline filters and column sorting */}
             <div className="rounded-xl border border-base-content/10 bg-base-200/50 shadow-xs overflow-hidden flex flex-col">
                 <div className="px-4 py-3 border-b border-base-content/10 bg-base-200 flex items-center justify-between flex-wrap gap-2">
-                    <span className="text-xs font-semibold uppercase tracking-wider text-base-content/70">
-                        Decision Invocations
-                    </span>
-                    <span className="text-xs text-base-content/50 font-mono">
-                        Showing {rows.length} of {summary?.count ?? 0} row(s)
-                    </span>
+                    <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-xs font-semibold uppercase tracking-wider text-base-content/70">
+                            Decision Invocations
+                        </span>
+                        <CoverageInfo tab="decisions" partial={(partialDecisions?.length ?? 0) > 0}>
+                            <p>The newest 10,000 decisions are kept.</p>
+                            <PartialSourceLines partial={partialDecisions} />
+                        </CoverageInfo>
+                        {activeFilterCount > 0 && (
+                            <>
+                                <Badge variant="primary" size="xs" data-testid="decisions-active-filter-count">
+                                    {activeFilterCount} active
+                                </Badge>
+                                <Button
+                                    variant="ghost"
+                                    size="xs"
+                                    onClick={clearFilters}
+                                    data-testid="decisions-clear-filters-btn"
+                                >
+                                    Clear filters
+                                </Button>
+                            </>
+                        )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <span className="text-xs text-base-content/50 font-mono">
+                            Showing {sortedRows.length} of {summary?.count ?? 0} row(s)
+                        </span>
+                        <Button
+                            variant="ghost"
+                            size="xs"
+                            disabled={loading}
+                            onClick={() => setRefreshKey((k) => k + 1)}
+                            aria-label="Refresh decisions"
+                            data-testid="decisions-refresh-btn"
+                        >
+                            <RotateCw className={`size-3.5${loading ? ' animate-spin' : ''}`} aria-hidden="true" />
+                            Refresh
+                        </Button>
+                    </div>
                 </div>
 
-                {error ? (
-                    <div className="p-4 text-xs text-error" role="alert" data-testid="decisions-table-error">
-                        Failed to load decisions: {error}
-                    </div>
-                ) : loading && rows.length === 0 ? (
-                    <div className="flex items-center justify-center h-32 text-base-content/50 text-sm">
-                        <Loading size="md" />
-                    </div>
-                ) : rows.length === 0 ? (
-                    <div className="p-8 text-center text-sm text-base-content/50" data-testid="decisions-empty">
-                        No decision invocations recorded in this window.
-                        <div className="mt-1 text-xs">
-                            {timeRange === 'all'
-                                ? 'No retained invocations match these filters.'
-                                : 'Select All in the time range to see older invocations.'}
-                        </div>
-                    </div>
-                ) : (
-                    <div className="overflow-x-auto">
-                        <table className="table table-sm" data-testid="decisions-table">
-                            <thead>
-                                <tr className="text-xs text-base-content/60 border-base-content/10">
-                                    <th>Decision</th>
-                                    <th>Outcome</th>
-                                    <th>Value</th>
-                                    <th>Maker</th>
-                                    <th>Reason</th>
-                                    <th className="text-right">Duration(ms)</th>
-                                    <th>Started</th>
+                <div className="overflow-x-auto">
+                    <table className="table table-sm" data-testid="decisions-table">
+                        <thead>
+                            <tr className="text-xs text-base-content/60 border-base-content/10">
+                                {DECISION_COLUMNS.map((col) => {
+                                    const sorted = sort.column === col.key;
+                                    const ariaSort = sorted
+                                        ? sort.dir === 'desc'
+                                            ? 'descending'
+                                            : 'ascending'
+                                        : 'none';
+                                    return (
+                                        <th
+                                            key={col.key}
+                                            scope="col"
+                                            aria-sort={ariaSort}
+                                            className={`whitespace-nowrap${col.align === 'right' ? ' text-right' : ''}`}
+                                        >
+                                            <button
+                                                type="button"
+                                                onClick={() => setSort((prev) => toggleTableSort(prev, col.key))}
+                                                data-sort-col={col.key}
+                                                className={`group inline-flex items-center gap-1 cursor-pointer hover:text-base-content transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-primary/60 rounded${
+                                                    col.align === 'right' ? ' ml-auto justify-end' : ''
+                                                }`}
+                                            >
+                                                <span>{col.label}</span>
+                                                {sorted ? (
+                                                    sort.dir === 'desc' ? (
+                                                        <ArrowDown className="size-3" aria-hidden="true" />
+                                                    ) : (
+                                                        <ArrowUp className="size-3" aria-hidden="true" />
+                                                    )
+                                                ) : (
+                                                    <ArrowUpDown
+                                                        className="size-3 opacity-30 group-hover:opacity-70 transition-opacity"
+                                                        aria-hidden="true"
+                                                    />
+                                                )}
+                                            </button>
+                                        </th>
+                                    );
+                                })}
+                            </tr>
+                            <tr className="bg-base-200/40 border-base-content/10" data-testid="decisions-table-filters">
+                                <th className="py-1.5 px-2">
+                                    <InlineFacetSelect
+                                        label="Decision"
+                                        value={decisionId}
+                                        options={data?.facets.decisionIds ?? []}
+                                        descriptions={descriptions}
+                                        onChange={setDecisionId}
+                                    />
+                                </th>
+                                <th className="py-1.5 px-2">
+                                    <Select
+                                        value={outcome}
+                                        onChange={(e) => setOutcome(e.target.value as OutcomeFilter)}
+                                        size="xs"
+                                        aria-label="Outcome"
+                                        className="w-full min-w-22 font-normal"
+                                    >
+                                        <option value="all">All</option>
+                                        <option value="accepted">accepted</option>
+                                        <option value="fallback">fallback</option>
+                                        <option value="rejected">rejected</option>
+                                    </Select>
+                                </th>
+                                <th className="py-1.5 px-2" aria-label="Value filter not available" />
+                                <th className="py-1.5 px-2">
+                                    <InlineFacetSelect
+                                        label="Maker"
+                                        value={maker}
+                                        options={data?.facets.makers ?? []}
+                                        onChange={setMaker}
+                                    />
+                                </th>
+                                <th className="py-1.5 px-2">
+                                    <InlineFacetSelect
+                                        label="Caller"
+                                        value={caller}
+                                        options={DECISION_CALLERS}
+                                        onChange={setCaller}
+                                    />
+                                </th>
+                                <th className="py-1.5 px-2">
+                                    <Input
+                                        type="text"
+                                        placeholder="Filter run…"
+                                        aria-label="Filter by run id"
+                                        value={runId}
+                                        onChange={(e) => setRunId(e.target.value)}
+                                        size="xs"
+                                        className="w-full min-w-28 font-mono font-normal"
+                                    />
+                                </th>
+                                <th className="py-1.5 px-2">
+                                    <InlineFacetSelect
+                                        label="Reason"
+                                        value={reason}
+                                        options={data?.facets.reasons ?? []}
+                                        onChange={setReason}
+                                    />
+                                </th>
+                                <th className="py-1.5 px-2" aria-label="Duration filter not available" />
+                                <th className="py-1.5 px-2" aria-label="Started filter not available" />
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {error ? (
+                                <tr>
+                                    <td colSpan={DECISION_COLUMNS.length} className="p-4">
+                                        <div
+                                            className="flex items-center justify-between gap-3 flex-wrap text-xs text-error"
+                                            role="alert"
+                                            data-testid="decisions-table-error"
+                                        >
+                                            <span>Failed to load decisions: {error}</span>
+                                            <Button
+                                                variant="outline"
+                                                size="xs"
+                                                onClick={() => setRefreshKey((k) => k + 1)}
+                                            >
+                                                Retry
+                                            </Button>
+                                        </div>
+                                    </td>
                                 </tr>
-                            </thead>
-                            <tbody>
-                                {rows.map((row) => (
+                            ) : loading && rows.length === 0 ? (
+                                <tr>
+                                    <td colSpan={DECISION_COLUMNS.length}>
+                                        <div className="flex items-center justify-center h-32 text-base-content/50 text-sm">
+                                            <Loading size="md" />
+                                        </div>
+                                    </td>
+                                </tr>
+                            ) : sortedRows.length === 0 ? (
+                                <tr>
+                                    <td colSpan={DECISION_COLUMNS.length}>
+                                        <div
+                                            className="p-8 text-center text-sm text-base-content/50"
+                                            data-testid="decisions-empty"
+                                        >
+                                            No decision invocations recorded in this window.
+                                            <div className="mt-1 text-xs">
+                                                {activeFilterCount > 0 ? (
+                                                    <Button
+                                                        variant="ghost"
+                                                        size="xs"
+                                                        onClick={clearFilters}
+                                                        className="mt-1"
+                                                    >
+                                                        Clear filters
+                                                    </Button>
+                                                ) : timeRange === 'all' ? (
+                                                    'No retained invocations yet — run `spur decision run` to record one.'
+                                                ) : (
+                                                    'Select All in the time range to see older invocations.'
+                                                )}
+                                            </div>
+                                        </div>
+                                    </td>
+                                </tr>
+                            ) : (
+                                sortedRows.map((row) => (
                                     <DecisionTableRow
                                         key={row.id}
                                         row={row}
                                         description={descriptions[row.decisionId]}
                                         onOpen={openDetail}
                                     />
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                )}
+                                ))
+                            )}
+                        </tbody>
+                    </table>
+                </div>
 
                 {nextCursorRef.current !== null && rows.length > 0 && (
                     <div className="p-3 border-t border-base-content/10 flex justify-center">
-                        <button
-                            type="button"
-                            className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-base-content/20 hover:bg-base-200 transition-colors cursor-pointer"
+                        <Button
+                            variant="outline"
+                            size="xs"
                             data-testid="load-older-decisions"
                             onClick={() => void loadOlder()}
                             disabled={loadingOlder}
                         >
                             {loadingOlder ? 'Loading…' : 'Load older'}
-                        </button>
+                        </Button>
                     </div>
                 )}
             </div>
 
-            <DecisionDetailDrawer row={selected} onClose={closeDrawer} onNavigate={onNavigate} />
+            <DecisionDetailDrawer
+                row={selected}
+                description={selected ? descriptions[selected.decisionId] : undefined}
+                onClose={closeDrawer}
+                onNavigate={onNavigate}
+            />
         </div>
     );
 }

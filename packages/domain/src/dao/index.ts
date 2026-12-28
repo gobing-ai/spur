@@ -45,6 +45,7 @@ export {
     type DecisionLogSummaryRow,
     type DecisionSummaryVolumeBucket,
     UNRESOLVED_MAKER_KEY,
+    UNSPECIFIED_REASON_KEY,
 } from './decision-log-dao';
 export {
     EvolutionDailyObservationDao,

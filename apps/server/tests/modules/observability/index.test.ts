@@ -1049,7 +1049,13 @@ describe('observability decision-log routes (task 1100)', () => {
         const body = (await res.json()) as {
             rows: Array<Record<string, unknown>>;
             summary: { count: number; acceptedRate: number; fallbackRate: number; p95DurationMs: number | null };
-            facets: { decisionIds: string[]; makers: string[] };
+            facets: { decisionIds: string[]; makers: string[]; reasons: string[] };
+            breakdowns: {
+                byMaker: Array<{ key: string; total: number }>;
+                byDecision: Array<{ key: string; total: number }>;
+                byCaller: Array<{ key: string; total: number }>;
+                byReason: Array<{ key: string; total: number }>;
+            };
             nextCursor: string | null;
         };
         // Newest first; list rows map to camelCase and omit the mode-gated payload (§3.6).
@@ -1067,6 +1073,15 @@ describe('observability decision-log routes (task 1100)', () => {
         expect(body.summary.p95DurationMs).toBe(4000);
         expect(body.facets.decisionIds).toEqual(['publish.pr', 'triage.mode']);
         expect(body.facets.makers).toEqual(['planner', 'router']);
+        expect(body.facets.reasons).toEqual(['high confidence']);
+        expect(body.breakdowns.byCaller.map((r) => [r.key, r.total])).toEqual([
+            ['workflow', 2],
+            ['cli', 1],
+        ]);
+        expect(body.breakdowns.byReason.map((r) => [r.key, r.total])).toEqual([
+            ['(none)', 2],
+            ['high confidence', 1],
+        ]);
         expect(body.nextCursor).toBeNull();
         db.close();
     });
@@ -1075,7 +1090,7 @@ describe('observability decision-log routes (task 1100)', () => {
         const db = await setupDecisionDb();
         const app = mountWithDb(db);
         const filtered = await app.request(
-            '/api/observability/decisions?since=2026-09-06T00:00:00.000Z&decision=publish.pr&maker=planner&run=run1&outcome=accepted&caller=workflow&limit=10',
+            '/api/observability/decisions?since=2026-09-06T00:00:00.000Z&decision=publish.pr&maker=planner&run=run1&outcome=accepted&caller=workflow&reason=high%20confidence&limit=10',
         );
         expect(filtered.status).toBe(200);
         const filteredBody = (await filtered.json()) as {
@@ -1136,11 +1151,13 @@ describe('observability decision-log routes (task 1100)', () => {
         expect(res.status).toBe(200);
         const body = (await res.json()) as {
             id: string;
+            description: string | null;
             question: string | null;
             inputJson: string | null;
             phases: Array<{ phase: string; startedAt: number; durationMs: number }>;
         };
         expect(body.id).toBe('d1');
+        expect(body.description).toBeNull();
         expect(body.question).toBe('Ship it?');
         expect(body.inputJson).toBe('{"x":1}');
         expect(body.phases).toEqual([{ phase: 'maker', startedAt: 12, durationMs: 900 }]);

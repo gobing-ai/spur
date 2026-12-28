@@ -1,3 +1,4 @@
+import { X } from 'lucide-react';
 import { type ReactNode, useEffect } from 'react';
 import { Button } from './Button';
 
@@ -8,6 +9,8 @@ export interface DetailDrawerProps {
     closeTestId: string;
     headerLeft: ReactNode;
     headerActions?: ReactNode;
+    /** Optional Tailwind max-width class for the drawer panel. Defaults to `max-w-xl`. */
+    widthClass?: string;
     onClose: () => void;
     children: ReactNode;
 }
@@ -19,6 +22,7 @@ export function DetailDrawer({
     closeTestId,
     headerLeft,
     headerActions,
+    widthClass = 'max-w-xl',
     onClose,
     children,
 }: DetailDrawerProps) {
@@ -43,14 +47,14 @@ export function DetailDrawer({
             data-testid={testId}
         >
             <div
-                className="w-full max-w-xl h-full bg-base-100 border-l border-base-content/10 shadow-2xl flex flex-col overflow-hidden"
+                className={`w-full ${widthClass} h-full bg-base-100 border-l border-base-content/10 shadow-2xl flex flex-col overflow-hidden`}
                 onClick={(e) => e.stopPropagation()}
                 onKeyDown={(e) => e.stopPropagation()}
                 role="document"
             >
-                <div className="px-5 py-4 border-b border-base-content/10 flex items-center justify-between bg-base-200/50">
-                    <div className="flex items-center gap-2">{headerLeft}</div>
-                    <div className="flex items-center gap-2">
+                <div className="px-5 py-4 border-b border-base-content/10 flex items-center justify-between gap-3 bg-base-200/50 shrink-0">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">{headerLeft}</div>
+                    <div className="flex items-center gap-2 shrink-0">
                         {headerActions}
                         <Button
                             variant="ghost"
@@ -59,7 +63,7 @@ export function DetailDrawer({
                             aria-label="Close drawer"
                             data-testid={closeTestId}
                         >
-                            ✕
+                            <X className="size-4" aria-hidden="true" />
                         </Button>
                     </div>
                 </div>

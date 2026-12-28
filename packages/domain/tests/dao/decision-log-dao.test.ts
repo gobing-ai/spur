@@ -7,6 +7,7 @@ import {
     DECISION_LOG_RETENTION_ROWS,
     DecisionLogDao,
     UNRESOLVED_MAKER_KEY,
+    UNSPECIFIED_REASON_KEY,
 } from '../../src/index';
 
 function row(overrides: Partial<CreateDecisionLogInput> = {}): CreateDecisionLogInput {
@@ -105,6 +106,7 @@ describe('DecisionLogDao', () => {
         expect((await dao.list({ outcome: 'fallback' })).rows.map((r) => r.id)).toEqual(['dcl_b']);
         expect((await dao.list({ caller: 'workflow' })).rows.map((r) => r.id)).toEqual(['dcl_c']);
         expect((await dao.list({ run_id: 'run_x' })).rows).toHaveLength(1);
+        expect((await dao.list({ reason: 'confidence' })).rows.map((r) => r.id)).toEqual(['dcl_c', 'dcl_b', 'dcl_a']);
         expect((await dao.list({ since: '2026-07-04T02:00:00.000Z' })).rows.map((r) => r.id)).toEqual([
             'dcl_c',
             'dcl_b',
@@ -157,26 +159,43 @@ describe('DecisionLogDao', () => {
         adapter.close();
     });
 
-    test('facets returns distinct decision ids and non-null makers', async () => {
+    test('facets returns distinct decision ids, non-null makers and non-empty reasons', async () => {
         const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
         await applyCliMigrations(adapter);
         const dao = new DecisionLogDao(adapter);
-        await dao.insert(row({ id: 'dcl_a', decision_id: 'publish.pr', maker_name: 'm1' }));
+        await dao.insert(row({ id: 'dcl_a', decision_id: 'publish.pr', maker_name: 'm1', reason: 'confidence' }));
         await dao.insert(
             row({
                 id: 'dcl_b',
                 decision_id: 'publish.changelog',
                 maker_name: 'm2',
+                reason: 'no-backend',
                 started_at: '2026-07-04T02:00:00.000Z',
             }),
         );
         await dao.insert(
-            row({ id: 'dcl_c', decision_id: 'publish.pr', maker_name: null, started_at: '2026-07-04T03:00:00.000Z' }),
+            row({
+                id: 'dcl_c',
+                decision_id: 'publish.pr',
+                maker_name: null,
+                reason: null,
+                started_at: '2026-07-04T03:00:00.000Z',
+            }),
+        );
+        await dao.insert(
+            row({
+                id: 'dcl_d',
+                decision_id: 'publish.pr',
+                maker_name: 'm1',
+                reason: '',
+                started_at: '2026-07-04T04:00:00.000Z',
+            }),
         );
 
         const facets = await dao.facets({});
         expect(facets.decisionIds).toEqual(['publish.changelog', 'publish.pr']);
         expect(facets.makers).toEqual(['m1', 'm2']);
+        expect(facets.reasons).toEqual(['confidence', 'no-backend']);
         adapter.close();
     });
 
@@ -206,8 +225,8 @@ describe('DecisionLogDao', () => {
         const dao = new DecisionLogDao(adapter);
         expect((await dao.list({})).rows).toEqual([]);
         expect((await dao.summary({})).count).toBe(0);
-        expect(await dao.facets({})).toEqual({ decisionIds: [], makers: [] });
-        expect(await dao.breakdowns({})).toEqual({ byMaker: [], byDecision: [] });
+        expect(await dao.facets({})).toEqual({ decisionIds: [], makers: [], reasons: [] });
+        expect(await dao.breakdowns({})).toEqual({ byMaker: [], byDecision: [], byCaller: [], byReason: [] });
         expect(await dao.get('dcl_x')).toBeNull();
         adapter.close();
     });
@@ -296,7 +315,7 @@ describe('DecisionLogDao', () => {
         adapter.close();
     });
 
-    test('breakdowns groups outcomes by maker and decision, bucketing null makers as unresolved', async () => {
+    test('breakdowns groups outcomes by maker, decision, caller and reason', async () => {
         const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
         await applyCliMigrations(adapter);
         const dao = new DecisionLogDao(adapter);
@@ -308,6 +327,7 @@ describe('DecisionLogDao', () => {
                 maker_name: 'maker-a',
                 outcome: 'accepted',
                 caller: 'cli',
+                reason: 'high-confidence',
                 started_at: '2026-07-04T01:00:00.000Z',
             }),
         );
@@ -318,6 +338,7 @@ describe('DecisionLogDao', () => {
                 maker_name: 'maker-a',
                 outcome: 'fallback',
                 caller: 'cli',
+                reason: null,
                 started_at: '2026-07-04T02:00:00.000Z',
             }),
         );
@@ -328,6 +349,7 @@ describe('DecisionLogDao', () => {
                 maker_name: null,
                 outcome: 'rejected',
                 caller: 'workflow',
+                reason: '',
                 run_id: 'run_1',
                 started_at: '2026-07-04T03:00:00.000Z',
             }),
@@ -342,12 +364,24 @@ describe('DecisionLogDao', () => {
             { key: 'publish.pr', total: 2, accepted: 1, fallback: 1, rejected: 0 },
             { key: 'task.triage', total: 1, accepted: 0, fallback: 0, rejected: 1 },
         ]);
+        expect(all.byCaller).toEqual([
+            { key: 'cli', total: 2, accepted: 1, fallback: 1, rejected: 0 },
+            { key: 'workflow', total: 1, accepted: 0, fallback: 0, rejected: 1 },
+        ]);
+        expect(all.byReason).toEqual([
+            { key: UNSPECIFIED_REASON_KEY, total: 2, accepted: 0, fallback: 1, rejected: 1 },
+            { key: 'high-confidence', total: 1, accepted: 1, fallback: 0, rejected: 0 },
+        ]);
 
         const scoped = await dao.breakdowns({ caller: 'workflow', run_id: 'run_1' });
         expect(scoped.byMaker).toEqual([
             { key: UNRESOLVED_MAKER_KEY, total: 1, accepted: 0, fallback: 0, rejected: 1 },
         ]);
         expect(scoped.byDecision).toEqual([{ key: 'task.triage', total: 1, accepted: 0, fallback: 0, rejected: 1 }]);
+        expect(scoped.byCaller).toEqual([{ key: 'workflow', total: 1, accepted: 0, fallback: 0, rejected: 1 }]);
+        expect(scoped.byReason).toEqual([
+            { key: UNSPECIFIED_REASON_KEY, total: 1, accepted: 0, fallback: 0, rejected: 1 },
+        ]);
 
         const since = await dao.breakdowns({ since: '2026-07-04T02:00:00.000Z' });
         expect(since.byDecision).toEqual([

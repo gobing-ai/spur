@@ -7,6 +7,7 @@ export type BreakdownSort = 'volume' | 'problem';
 export const MAX_BREAKDOWN_ROWS = 12;
 const OTHER_KEY = 'Other';
 const UNRESOLVED_MAKER_KEY = '(unresolved)';
+const UNSPECIFIED_REASON_KEY = '(none)';
 
 function pctInt(part: number, total: number): number {
     return total > 0 ? Math.round((part / total) * 100) : 0;
@@ -136,7 +137,10 @@ export function DecisionBreakdownCard({
                         const accPct = row.total > 0 ? (row.accepted / row.total) * 100 : 0;
                         const fbPct = row.total > 0 ? (row.fallback / row.total) * 100 : 0;
                         const rejPct = row.total > 0 ? (row.rejected / row.total) * 100 : 0;
-                        const isSynthetic = row.key === OTHER_KEY || row.key === UNRESOLVED_MAKER_KEY;
+                        const isSynthetic =
+                            row.key === OTHER_KEY ||
+                            row.key === UNRESOLVED_MAKER_KEY ||
+                            row.key === UNSPECIFIED_REASON_KEY;
                         const isActive = !isSynthetic && activeKey === row.key;
                         const titleText = rowTitle(row, isSynthetic ? undefined : descriptions?.[row.key]);
 

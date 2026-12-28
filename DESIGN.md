@@ -467,41 +467,39 @@ new component library.
 - **Header strip.** Four KPI cards, reusing Summary's `KpiCard`: Invocations, Accepted rate,
   Fallback rate, and p95 duration. They are computed for the active filters and the shell time
   range. Decisions defaults to All retained invocations until the operator explicitly selects a
-  time range.
-- **Filters row.** Decision id and maker are selects populated from the response facets. Outcome
-  is a segmented toggle (All / Accepted / Fallback / Rejected) reusing `SegmentedToggle`. Caller is
-  a select. Run id is a text input. The row starts with the shared coverage icon and ends with
-  a Refresh button. Filters are tab-local; the
-  time range stays shell-owned.
-- **Columns:**
-  - Time: relative, with the absolute time in a tooltip.
-  - Decision: mono.
-  - Caller.
-  - Maker, with maker source as secondary text.
-  - Value: mono.
-  - Outcome: icon + text. Accepted uses success semantics; fallback uses warning semantics and
-    shows its reason (e.g. `fallback · no-backend`); rejected uses error semantics.
-  - Confidence: two decimals, or `-`.
-  - Duration: `formatDuration`.
-  - Run: short id, or `-`.
-- **Order and paging.** Newest first. Infinite paging uses the `before` cursor. A missing value
-  renders as `-`.
-- **Detail drawer.** Row activation (click or Enter) opens a drawer, modelled on `JobDetailDrawer`.
-  It has these sections:
-  - Summary: decision, caller, maker and source, catalog layer and file, and min confidence.
-  - Result: value, fallback, source, reason, confidence with its derived level
-    (`HIGH`/`MEDIUM`/`LOW`, always present — a row with no maker confidence reads `LOW`), and error.
-  - Timeline: one horizontal bar per phase, scaled to total duration, with ms labels.
-  - Input: pretty-printed mono JSON with a Copy action. When input capture was off, it shows
-    "Input not recorded (decisions.log: metadata)". When the input was cut, it shows a truncated notice.
-  - Links: "View run events", which navigates to System Events filtered by the run id through the
-    existing nav intent, shown only when a run id exists.
-- **States and accessibility.**
-  - Empty state: "No decisions recorded in this range". Its hint names `spur decision run`.
-  - Error state: an actionable message with Retry.
-  - The tab streams nothing. It fetches on mount, on filter or range change, and on Refresh.
-  - Keyboard: rows are focusable, Enter opens the drawer, Escape closes it, and focus returns to
-    the row.
+  time range. No separate top-of-page filter bar is rendered.
+- **Breakdowns.** A 2×2 grid of outcome-ratio cards: **By Maker**, **By Decision**, **By Caller**,
+  and **By Reason**. Each supports sorting by Volume or Problem % and one-click cross-filtering
+  into the table.
+- **Data table & inline filters.** The `Decision Invocations` card header holds the shared
+  `CoverageInfo` icon, active-filter count with `Clear filters`, row count, and `Refresh`. The
+  table keeps its header row always mounted with clickable column sorting (`aria-sort`) and a
+  second header row containing inline column filters (`Decision`, `Outcome`, `Maker`, `Caller`,
+  debounced `Run ID`, `Reason`).
+- **Columns:** Decision (type tag + mono id), Outcome (semantic badge), Value (mono snippet),
+  Maker, Caller (badge), Run ID (shortened mono + copy button, or `—`), Reason, Duration(ms)
+  (right-aligned tabular-nums), and Started (local timestamp).
+- **Order and paging.** Default sort is `Started` descending; sorting applies deterministically
+  over the loaded rows with missing values last. Cursor paging uses `before` ("Load older").
+- **Detail drawer.** Row activation (click or Enter) opens a right-docked drawer (`max-w-2xl`):
+  - Header: decision type tag, mono decision id, outcome badge, and optional "View run events"
+    action when `runId` is present.
+  - Summary hero card: answer/value (with copy), confidence badge (`HIGH`/`MEDIUM`/`LOW` plus raw
+    confidence and min threshold), Duration, Source, Reason, and optional Fallback row.
+  - Execution & Attribution card: Invocation ID, Started At, Caller, Maker, Catalog layer,
+    Catalog source, and Served model (only when reported).
+  - Correlation card (only when populated): Run ID, Workflow, Node, WBS, and Evidence digest.
+  - Description (immediately before Input): catalog description, falling back to inline question,
+    plus a distinct Question block when both exist.
+  - Input: redacted pretty-printed JSON with semantic syntax highlighting (`JsonCodeBlock`), input
+    key badges, Copy action, metadata-mode copy, and truncation warning when cut.
+  - Output (immediately after Input): structured JSON object rendered with the same semantic syntax
+    highlighting and Copy action.
+  - Phases timeline: horizontal duration bars scaled to total invocation duration with ms and %
+    labels.
+- **States and accessibility.** Empty, loading, and error states (with Retry) render inside the
+  table body so inline filters remain accessible. Rows are focusable, Enter/Space opens the
+  drawer, Escape closes it, and focus returns to the row.
 
 ## Product UI — Operational execution trends
 

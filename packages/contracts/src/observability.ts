@@ -765,6 +765,7 @@ export type DecisionLogRow = z.infer<typeof decisionLogRowSchema>;
  * phase timings (detail drawer only).
  */
 export const decisionLogDetailSchema = decisionLogRowSchema.extend({
+    description: z.string().nullable().optional(),
     question: z.string().nullable(),
     inputJson: z.string().nullable(),
     phases: z.array(decisionPhaseSchema),
@@ -804,14 +805,16 @@ export const decisionLogBreakdownRowSchema = z.object({
 export type DecisionLogBreakdownRow = z.infer<typeof decisionLogBreakdownRowSchema>;
 
 /**
- * Per-maker and per-decision outcome breakdowns over the filtered decision window.
+ * Per-maker, per-decision, per-caller and per-reason outcome breakdowns over the filtered decision window.
  */
 export const decisionLogBreakdownsSchema = z.object({
     byMaker: z.array(decisionLogBreakdownRowSchema),
     byDecision: z.array(decisionLogBreakdownRowSchema),
+    byCaller: z.array(decisionLogBreakdownRowSchema).default([]),
+    byReason: z.array(decisionLogBreakdownRowSchema).default([]),
 });
 /**
- * Per-maker and per-decision outcome breakdowns over the filtered decision window.
+ * Per-maker, per-decision, per-caller and per-reason outcome breakdowns over the filtered decision window.
  */
 export type DecisionLogBreakdowns = z.infer<typeof decisionLogBreakdownsSchema>;
 
@@ -822,8 +825,12 @@ export type DecisionLogBreakdowns = z.infer<typeof decisionLogBreakdownsSchema>;
 export const decisionLogListResponseSchema = z.object({
     rows: z.array(decisionLogRowSchema),
     summary: decisionLogSummarySchema,
-    facets: z.object({ decisionIds: z.array(z.string()), makers: z.array(z.string()) }),
-    breakdowns: decisionLogBreakdownsSchema.default({ byMaker: [], byDecision: [] }),
+    facets: z.object({
+        decisionIds: z.array(z.string()),
+        makers: z.array(z.string()),
+        reasons: z.array(z.string()).default([]),
+    }),
+    breakdowns: decisionLogBreakdownsSchema.default({ byMaker: [], byDecision: [], byCaller: [], byReason: [] }),
     /** Catalog descriptions keyed by decision id, for Board tooltips. */
     descriptions: z.record(z.string(), z.string()).default({}),
     nextCursor: z.string().nullable(),

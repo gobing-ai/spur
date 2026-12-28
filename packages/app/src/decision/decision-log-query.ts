@@ -24,6 +24,7 @@ export interface DecisionLogQuerySpec {
     outcome?: 'accepted' | 'fallback' | 'rejected';
     caller?: DecisionCaller;
     runId?: string;
+    reason?: string;
     /** Max rows per page (newest first). */
     limit?: number;
     /** Opaque next-page cursor from a previous response (`started_at|id`). */
@@ -84,8 +85,8 @@ export interface DecisionLogSummary {
 export interface DecisionLogListResponse {
     rows: DecisionLogSummaryEntry[];
     summary: DecisionLogSummary;
-    facets: { decisionIds: string[]; makers: string[] };
-    /** Outcome breakdowns by maker and by decision over `(since, caller, runId)`. */
+    facets: { decisionIds: string[]; makers: string[]; reasons: string[] };
+    /** Outcome breakdowns by maker, decision, caller and reason over `(since, runId)`. */
     breakdowns: DecisionLogBreakdowns;
     /** Cursor for the next older page; null at the end. */
     nextCursor: string | null;
@@ -176,6 +177,7 @@ function daoQuery(spec: DecisionLogQuerySpec): DecisionLogQuery {
         ...(spec.outcome !== undefined ? { outcome: spec.outcome } : {}),
         ...(spec.caller !== undefined ? { caller: spec.caller } : {}),
         ...(spec.runId !== undefined ? { run_id: spec.runId } : {}),
+        ...(spec.reason !== undefined ? { reason: spec.reason } : {}),
         ...(before !== undefined ? { before } : {}),
         ...(spec.limit !== undefined ? { limit: spec.limit } : {}),
     };
@@ -194,7 +196,6 @@ export class DecisionLogQueryService {
             this.dao.facets({ ...(spec.since !== undefined ? { since: spec.since } : {}) }),
             this.dao.breakdowns({
                 ...(spec.since !== undefined ? { since: spec.since } : {}),
-                ...(spec.caller !== undefined ? { caller: spec.caller } : {}),
                 ...(spec.runId !== undefined ? { run_id: spec.runId } : {}),
             }),
         ]);
