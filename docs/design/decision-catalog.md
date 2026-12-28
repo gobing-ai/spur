@@ -104,8 +104,12 @@ decision point (§3.5).
   - `maker-liveness.yaml` carries `maker-liveness`, served by exactly one caller: `spur decision
     status --probe` (§3.4). It declares `minConfidence: 0` because the probe asks whether the maker
     *answered*, not whether the answer was good — a working maker reporting low confidence must not
-    read as a dead one. No workflow may reference it, and it ships no parameters: the implicit
-    `instructions` parameter carries the probe question.
+    read as a dead one. No workflow may reference it, and it ships no parameters: the maker is
+    asked its `description`, with the probe text as `state.input`.
+  - Shipped decisions keep the question in `instructions` (or `description`) and never embed
+    `${params.instructions}`: ts-ai-decision 0.9.13 and later sends caller evidence as
+    `state.input` for `choice`, `score` and `noul` alike, as Jev specifies
+    (<https://docs.typesafe.ai/primitives>). A question may name the evidence as `` `input` ``.
 - `bundle-config.ts`:
   - `schemaFor()` gains a `decisions/` mapping, so the bundled copy carries `$schema`.
   - The upstream `decision-catalog.schema.json` is copied into `apps/cli/schemas/`.

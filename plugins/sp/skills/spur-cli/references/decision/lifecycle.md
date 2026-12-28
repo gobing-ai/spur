@@ -61,7 +61,9 @@ decisions:
 ```
 
    - A parameter with no `default` is **required**. `instructions` is reserved: it is the implicit
-     channel `--evidence` and workflow `evidence:` feed. Never declare it.
+     channel `--evidence` and workflow `evidence:` feed. Never declare it, nor `input`: the model
+     receives that text as `state.input`. Put only the question in the catalog's `instructions` (or
+     `description`), for every type, and do not embed `${params.instructions}` in it.
    - `fallback` is the outcome on `no-backend`, `timeout`, `error` and `low-confidence`. Choose the
      answer that is **safe when wrong** (`full`, `fix`, `defer`, `standard`), not the most common one.
    - Leave `maker` out of shipped catalogs. Operator config outranks the catalog
@@ -84,7 +86,7 @@ deprecated (composition lint and the runner warn once per site):
       id: review-scope                       # step id; one resultFile per step
       decision: review-scope                 # catalog id
       params: { wbs: '${vars.wbs}' }
-      evidence:                              # redacted + bounded to 2000 chars, joined into instructions
+      evidence:                              # redacted + bounded to 2000 chars, joined, sent as state.input
           - .spur/run/${vars.wbs}-diffstat.json
       resultFile: .spur/run/${vars.wbs}-review-scope.decision
 ```

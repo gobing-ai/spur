@@ -23,7 +23,7 @@ decisions:
         instructions: |
             You are classifying why one agent dispatch exited non-zero, after every deterministic
             rule already declined to classify it.
-            Failure output: ${params.instructions}
+            The failure output is `input`.
             Answer `resource-exhaustion` only when the output states a provider-side capacity or
             billing limit: a quota/credit/billing message, a 429 or rate-limit body, a token or
             request budget, or an "overloaded"/"capacity" error. Answer `auth` only when the

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SpurConfig } from '@gobing-ai/spur-config';
@@ -58,6 +58,21 @@ test('embedded catalog schemas preserve validation and cached service context', 
         expect((await resolveDecisionCatalogs(options)).files).toHaveLength(1);
     } finally {
         await rm(cwd, { recursive: true, force: true });
+    }
+});
+
+test('shipped decisions ask their own question and leave caller evidence to `state.input`', async () => {
+    const dir = join(import.meta.dir, '../../../../config/decisions');
+    const files = (await readdir(dir)).filter((name) => name.endsWith('.yaml'));
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+        const parsed = Bun.YAML.parse(await Bun.file(join(dir, file)).text()) as {
+            decisions: Record<string, { description?: string; instructions?: string }>;
+        };
+        for (const [id, decision] of Object.entries(parsed.decisions)) {
+            expect((decision.instructions ?? decision.description ?? '').trim().length, id).toBeGreaterThan(20);
+            expect(JSON.stringify(decision), id).not.toContain('{params.instructions}');
+        }
     }
 });
 

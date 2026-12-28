@@ -27,9 +27,7 @@ defaults:
 decisions:
     maker-liveness:
         type: choice
-        # Rendered as the question when the caller passes no `instructions`: the probe
-        # always does pass one, so this description is the fallback wording, not the
-        # probe prompt.
+        # This is the question. The probe's own text reaches the maker as `state.input`.
         description: >
             Liveness probe. Answer `ok` if this maker can serve a decision right now.
         criteria:

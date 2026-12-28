@@ -164,11 +164,11 @@
                 },
                 "description": {
                     "type": "string",
-                    "description": "Documentation only; never sent to the model."
+                    "description": "What the decision asks. Sent to the model as the question when `instructions` is not authored or renders blank; otherwise documentation only."
                 },
                 "instructions": {
                     "$ref": "#/$defs/jevEntry",
-                    "description": "Templated Jev entry; defaults to \"${params.instructions}\"."
+                    "description": "The question, as a templated Jev entry; defaults to `description`. The caller's text is sent as evidence in `state.input` unless a template embeds ${params.instructions}."
                 },
                 "parameters": {
                     "type": "object",
