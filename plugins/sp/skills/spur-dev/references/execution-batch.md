@@ -225,8 +225,8 @@ For each dependency edge to a task **outside** the frozen set, resolve its curre
 
 Do not hand-run the sort — compute it. Write the remaining in-set, non-blocked tasks to a temp file
 as a JSON array of `{wbs, dependencies, files?}` (`dependencies` from `spur task show <wbs> --json`
-frontmatter; `files` = repo paths the task's Design/Plan names; omit when it names none, and then do not run
-that task in parallel: with no files there is no overlap to detect) and run:
+frontmatter; `files` = repo paths the task's Design/Plan names; omit when it names none, and the
+scheduler then gives that task a wave of its own) and run:
 
 ```bash
 spur task batch-plan order --tasks <tasks.json> [--concurrency <n>]
@@ -250,7 +250,8 @@ execute work whose ordering is undefined. The script reports it as `cycle` (e.g.
 
 **File overlap.** Two tasks that declare the same file get a serialization edge oriented by their
 dependency order (`overlaps[]` records each), so overlap never creates a cycle and never puts
-overlapping tasks in the same wave (`sp:parallel-execution` row 3). It only matters under parallel
+overlapping tasks in the same wave (`sp:parallel-execution` row 3). A task that declares no files
+may touch anything, so it gets an edge to every other task, recorded with empty `files`. It only matters under parallel
 execution; sequential order stays a valid topological order either way.
 
 ### 2.4a `--schedule auto` resolution

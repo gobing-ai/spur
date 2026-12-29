@@ -412,7 +412,8 @@ function findCycle(remaining: Set<string>, preds: Map<string, Set<string>>): str
 /**
  * Schedule a frozen batch for `/sp:dev-run --all`. In-set `dependencies[]` are edges; out-of-set ones
  * are ignored because Step 2.3 already resolved them by status. Declared file overlap adds a
- * serialization edge (sp:parallel-execution row 3). Recommends `parallel` only when some wave
+ * serialization edge (sp:parallel-execution row 3); a task that declares no files has an unknown
+ * footprint, so it serializes against every task (recorded as an overlap with empty `files`). Recommends `parallel` only when some wave
  * holds ≥2 tasks and `concurrency` ≥2 — a chain gains nothing from worktree fan-out.
  */
 export function scheduleBatch(tasks: ScheduleTask[], opts: { concurrency?: number } = {}): BatchSchedule {
@@ -442,7 +443,8 @@ export function scheduleBatch(tasks: ScheduleTask[], opts: { concurrency?: numbe
         const beforeFiles = files.get(before) ?? new Set<string>();
         for (const after of depOrder.slice(i + 1)) {
             const shared = [...beforeFiles].filter((f) => files.get(after)?.has(f)).sort();
-            if (shared.length === 0) continue;
+            const undeclared = beforeFiles.size === 0 || (files.get(after)?.size ?? 0) === 0;
+            if (shared.length === 0 && !undeclared) continue;
             overlaps.push({ before, after, files: shared });
             preds.get(after)?.add(before);
         }
@@ -466,7 +468,7 @@ export function scheduleBatch(tasks: ScheduleTask[], opts: { concurrency?: numbe
     let reason = `widest wave holds ${widest} independent tasks`;
     if (nodes.length < 2) reason = 'fewer than two tasks';
     else if (concurrency < 2) reason = 'concurrency is 1';
-    else if (widest < 2) reason = 'every wave holds one task (dependency or file-overlap chain)';
+    else if (widest < 2) reason = 'every wave holds one task (dependency, file-overlap or undeclared-files chain)';
     const mode = nodes.length >= 2 && concurrency >= 2 && widest >= 2 ? 'parallel' : 'sequential';
     return { order, waves, cycle: null, overlaps, mode, reason };
 }

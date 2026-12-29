@@ -311,10 +311,10 @@ describe('buildBatchPlan (1104 AC5)', () => {
 describe('scheduleBatch (dev-runall --mode auto)', () => {
     test('orders by §2.4 Kahn with WBS-ascending tie-break and groups dependency waves', () => {
         const s = scheduleBatch([
-            { wbs: '0042', dependencies: ['0040'] },
-            { wbs: '0041' },
-            { wbs: '0040' },
-            { wbs: '0043', dependencies: ['0042', '0041'] },
+            { wbs: '0042', dependencies: ['0040'], files: ['c.ts'] },
+            { wbs: '0041', files: ['b.ts'] },
+            { wbs: '0040', files: ['a.ts'] },
+            { wbs: '0043', dependencies: ['0042', '0041'], files: ['d.ts'] },
         ]);
         expect(s.cycle).toBeNull();
         expect(s.order).toEqual(['0040', '0041', '0042', '0043']);
@@ -335,7 +335,11 @@ describe('scheduleBatch (dev-runall --mode auto)', () => {
     });
 
     test('out-of-set dependencies are ignored (Step 2.3 resolves them) and duplicates collapse', () => {
-        const s = scheduleBatch([{ wbs: '0002', dependencies: ['0999'] }, { wbs: '0001' }, { wbs: '0001' }]);
+        const s = scheduleBatch([
+            { wbs: '0002', dependencies: ['0999'], files: ['b.ts'] },
+            { wbs: '0001', files: ['a.ts'] },
+            { wbs: '0001', files: ['a.ts'] },
+        ]);
         expect(s.order).toEqual(['0001', '0002']);
         expect(s.waves).toEqual([['0001', '0002']]);
     });
@@ -365,6 +369,18 @@ describe('scheduleBatch (dev-runall --mode auto)', () => {
         expect(s.waves).toEqual([['0001', '0003'], ['0002']]);
         expect(s.overlaps).toEqual([{ before: '0001', after: '0002', files: ['src/a.ts'] }]);
         expect(s.mode).toBe('parallel');
+    });
+
+    test('a task that declares no files never shares a wave', () => {
+        const s = scheduleBatch([
+            { wbs: '0001', files: ['src/a.ts'] },
+            { wbs: '0002' },
+            { wbs: '0003', files: [] },
+            { wbs: '0004', files: ['src/b.ts'] },
+        ]);
+        expect(s.waves).toEqual([['0001'], ['0002'], ['0003'], ['0004']]);
+        expect(s.overlaps).toContainEqual({ before: '0001', after: '0002', files: [] });
+        expect(s.mode).toBe('sequential');
     });
 
     test('overlap edges follow dependency order, so they never create a cycle', () => {
