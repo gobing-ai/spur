@@ -493,3 +493,77 @@ describe('fleet lanes (G76 1341)', () => {
         rig.runtime.stop();
     });
 });
+
+describe('lane admission with an unknown file footprint (1746)', () => {
+    test('AC1/AC2: a task with no declared files cannot join a lane and runs alone once free', async () => {
+        const rig = await makeRig({ maxWriters: 2, coders: 2, tasks: { '0101': ['src/a.ts'], '0102': [] } });
+        const first = await rig.runtime.tick(rig.project, tickOpts);
+        expect(first.dispatched.map((d) => d.taskId)).toEqual(['0101']);
+        expect(first.holds).toContainEqual({
+            wbs: '0102',
+            reason: 'file-overlap',
+            detail: '0102 has no usable file declaration',
+        });
+        await rig.settle('0101', 'completed');
+        expect((await rig.runtime.observe(rig.project, { ownerEpoch: 1 })).released.length).toBe(1);
+        const second = await rig.runtime.tick(rig.project, tickOpts);
+        expect(second.dispatched.map((d) => d.taskId)).toEqual(['0102']);
+        rig.runtime.stop();
+    });
+
+    test('AC3: declared non-overlapping tasks still run together', async () => {
+        const rig = await makeRig({ maxWriters: 2, coders: 2, tasks: { '0301': ['src/a.ts'], '0302': ['src/b.ts'] } });
+        const report = await rig.runtime.tick(rig.project, tickOpts);
+        expect(report.dispatched.map((d) => d.taskId).sort()).toEqual(['0301', '0302']);
+        expect(report.holds).toEqual([]);
+        rig.runtime.stop();
+    });
+
+    test('AC4/R3: tasks that will create the same file do not run together', async () => {
+        const rig = await makeRig({
+            maxWriters: 2,
+            coders: 2,
+            tasks: {
+                '0401': ['src/a.ts', 'src/new.ts'],
+                '0402': ['src/b.ts', 'src/new.ts'],
+            },
+        });
+        const report = await rig.runtime.tick(rig.project, tickOpts);
+        expect(report.dispatched.map((d) => d.taskId)).toEqual(['0401']);
+        expect(report.holds).toContainEqual({ wbs: '0402', reason: 'file-overlap', detail: '0401 src/new.ts' });
+        rig.runtime.stop();
+    });
+
+    test('AC5/R1-R4: a task whose declared files are all missing runs alone', async () => {
+        const rig = await makeRig({
+            maxWriters: 2,
+            coders: 2,
+            tasks: { '0501': ['src/fresh.ts'], '0502': ['src/b.ts'] },
+        });
+        const report = await rig.runtime.tick(rig.project, tickOpts);
+        expect(report.dispatched.map((d) => d.taskId)).toEqual(['0501']);
+        expect(report.holds).toContainEqual({
+            wbs: '0502',
+            reason: 'file-overlap',
+            detail: '0501 has no usable file declaration',
+        });
+        rig.runtime.stop();
+    });
+
+    test('an unreadable task file counts as an unknown footprint', async () => {
+        const rig = await makeRig({
+            maxWriters: 2,
+            coders: 2,
+            tasks: { '0601': ['src/a.ts'], '0602': ['src/b.ts'] },
+        });
+        await rm(join(rig.project, 'tasks', '0602_t.md'));
+        const report = await rig.runtime.tick(rig.project, tickOpts);
+        expect(report.dispatched.map((d) => d.taskId)).toEqual(['0601']);
+        expect(report.holds).toContainEqual({
+            wbs: '0602',
+            reason: 'file-overlap',
+            detail: '0602 has no usable file declaration',
+        });
+        rig.runtime.stop();
+    });
+});

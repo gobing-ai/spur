@@ -84,18 +84,25 @@ function read(rel: string): string {
     return readFileSync(join(REPO_ROOT, rel), 'utf-8');
 }
 
-function tracked(rel: string): boolean {
-    try {
-        execFileSync('git', ['ls-files', '--error-unmatch', rel], { cwd: REPO_ROOT, stdio: 'ignore' });
-        return true;
-    } catch {
-        return false;
-    }
+/**
+ * 1743 R3: a path is present when it is tracked OR an untracked, non-ignored file — the same
+ * candidate universe the listing below reads, so an uncommitted new script can never slip past
+ * the ownership check.
+ */
+function present(rel: string): boolean {
+    const listed = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', rel], {
+        cwd: REPO_ROOT,
+        encoding: 'utf-8',
+    });
+    return listed.trim().length > 0;
 }
 
 /** Every in-scope script candidate, regenerated from the tree (never a fixed count). */
 function trackedCandidates(): string[] {
-    const listed = execFileSync('git', ['ls-files', 'scripts'], { cwd: REPO_ROOT, encoding: 'utf-8' });
+    const listed = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'scripts'], {
+        cwd: REPO_ROOT,
+        encoding: 'utf-8',
+    });
     return listed
         .split('\n')
         .filter(Boolean)
@@ -175,8 +182,8 @@ describe('A94 script ownership report shape', () => {
     test('a moving entry reads done only once its file is gone', () => {
         const problems: string[] = [];
         for (const entry of report.entries) {
-            if (entry.disposition === 'done' && tracked(entry.path)) {
-                problems.push(`${entry.path}: claims done while still tracked`);
+            if (entry.disposition === 'done' && present(entry.path)) {
+                problems.push(`${entry.path}: claims done while the file is still present`);
             }
         }
         expect(problems).toEqual([]);
@@ -186,7 +193,7 @@ describe('A94 script ownership report shape', () => {
         const problems: string[] = [];
         for (const entry of report.entries) {
             for (const test of entry.tests) {
-                if (!tracked(test)) problems.push(`${entry.path}: test ${test} is not tracked`);
+                if (!present(test)) problems.push(`${entry.path}: test ${test} is not present`);
             }
             for (const caller of entry.callers) {
                 const absolute = join(REPO_ROOT, caller.path);

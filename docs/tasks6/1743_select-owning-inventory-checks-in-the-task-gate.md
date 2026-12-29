@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Select owning inventory checks in the task gate
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-28T22:16:52.162Z
-updated_at: "2026-12-28T22:16:52.208Z"
+updated_at: "2026-12-29T06:15:23.532Z"
 feature_id: F54
 priority: P2
 tags:
@@ -12,6 +12,8 @@ tags:
   - reliability
 estimate_hours: 4
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1743. Select owning inventory checks in the task gate
@@ -31,19 +33,19 @@ Rubric: E4 D1 L2 C1 R1 = 9; one gate-selection change plus the one check it expo
 
 ### Requirements
 
-- [ ] R1. Select each repo-wide inventory check from the changed paths it owns, in the existing scope map.
-- [ ] R2. Fail the task gate with the check's own message when the inventory drifted.
-- [ ] R3. Include untracked, non-ignored scripts in the script-ownership check.
-- [ ] R4. Prove on one fixture that drift fails the task gate, that repairing it passes the gate and the wrapup tripwire, and that a real violation still fails both.
-- [ ] R5. Select no repo-wide check for paths that no inventory check owns.
+- [x] R1. Select each repo-wide inventory check from the changed paths it owns, in the existing scope map.
+- [x] R2. Fail the task gate with the check's own message when the inventory drifted.
+- [x] R3. Include untracked, non-ignored scripts in the script-ownership check.
+- [x] R4. Prove on one fixture that drift fails the task gate, that repairing it passes the gate and the wrapup tripwire, and that a real violation still fails both.
+- [x] R5. Select no repo-wide check for paths that no inventory check owns.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — dominant avoidable causes no longer fail a run (req: R1; R4)
-- [ ] AC2 — correct gate rejections still fail (req: R2; R4)
-- [ ] AC3 — inventory drift fails in the task that caused it (req: R1; R2)
-- [ ] AC4 — an uncommitted new script is part of the ownership check (req: R3)
-- [ ] AC5 — unrelated changes do not run repo-wide checks (req: R5)
+- [x] AC1 — dominant avoidable causes no longer fail a run (req: R1; R4)
+- [x] AC2 — correct gate rejections still fail (req: R2; R4)
+- [x] AC3 — inventory drift fails in the task that caused it (req: R1; R2)
+- [x] AC4 — an uncommitted new script is part of the ownership check (req: R3)
+- [x] AC5 — unrelated changes do not run repo-wide checks (req: R5)
 
 Focused checks: `(cd packages/app && bun test tests/services/quality-gate-affected-scope.test.ts)` and `(cd repo-wide-tests && bun test a93-script-ownership.test.ts)`.
 
@@ -74,26 +76,65 @@ Integrated acceptance proof (AC1, AC2, AC3, AC5): `packages/app/tests/services/q
 
 ### Plan
 
-1. Write failing cases for each row of the table, for an unowned path, and for an uncommitted script without an ownership entry.
-2. Add the scope map entries.
-3. Change the ownership check to see untracked scripts.
-4. Add the drift, repair and genuine-violation fixture.
-5. Run the focused suite, `bun run test-repo-wide`, then `bun run spur-check`.
+- [x] Write failing cases for each row of the table, for an unowned path, and for an uncommitted script without an ownership entry.
+- [x] Add the scope map entries.
+- [x] Change the ownership check to see untracked scripts.
+- [x] Add the drift, repair and genuine-violation fixture.
+- [ ] Run the focused suite, `bun run test-repo-wide`, then `bun run spur-check`. (Focused suites passed: `quality-gate-affected-scope.test.ts` 44 pass, `repo-wide-tests/a93-script-ownership.test.ts` 18 pass; the full gate is the pipeline `gate` state's job.)
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+Goal: each repo-wide inventory check is selected by the task gate from the paths it owns, and the script-ownership check sees uncommitted new scripts. Non-goals: running the whole repo-wide suite per task; weakening any check. Addresses: AC1–AC5 (R1–R5).
+
+| Change | Where |
+| --- | --- |
+| Four `builder.scopeTestMap` rows in the project config select `a93-script-ownership`, `a94-shipped-surface`, `changelog-confidence` and `adr-supersession` from their owned paths (scripts + ownership report; package.json/config/plugins + report; CHANGELOG; ADR/architecture/design docs) | `.spur/config.yaml:214`, `.spur/config.yaml:219`, `.spur/config.yaml:222`, `.spur/config.yaml:225`, `.spur/config.yaml:228` |
+| Script-ownership candidates listed with `git ls-files --cached --others --exclude-standard -- scripts` so an untracked, non-ignored script is part of the check | `repo-wide-tests/a93-script-ownership.test.ts:102` |
+| `present()` replaces `tracked()` with the same listing rule (`--cached --others --exclude-standard`): a done entry whose file is still present, and every listed test, are judged against the same universe | `repo-wide-tests/a93-script-ownership.test.ts:92`, `repo-wide-tests/a93-script-ownership.test.ts:185`, `repo-wide-tests/a93-script-ownership.test.ts:196` |
+| Tests: every table row selects its check, an unowned path selects nothing, and the R4 fixture proves drift fails the task gate and the tripwire, repair passes both, and a committed script without an entry still fails both | `packages/app/tests/services/quality-gate-affected-scope.test.ts:804`, `packages/app/tests/services/quality-gate-affected-scope.test.ts:887` |
+
+Non-obvious: the fixture binds `test-changed` to a check that applies the same ownership rule (candidates from `git ls-files --cached --others --exclude-standard -- scripts`, report coverage both ways); the light gate selects it through a `scopeTestMap` row, so the proof exercises the real selection path rather than calling the check directly. `spur task update`/`task show` surface nothing new; the config map is read by `lightScope` (`packages/app/src/services/quality-gate.ts:803`).
+
+Known limits unchanged: the feature gate and the wrapup tripwire keep running the full repo-wide suite; a source file that starts importing a script is still caught only by that full suite.
+
+probe: not-applicable (no public CLI verb or flag changed; config map and repo-wide test only)
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | .spur/config.yaml:214, .spur/config.yaml:219, packages/app/tests/services/quality-gate-affected-scope.test.ts:804 |
+| R2 | MET | packages/app/tests/services/quality-gate-affected-scope.test.ts:887 |
+| R3 | MET | repo-wide-tests/a93-script-ownership.test.ts:102, repo-wide-tests/a93-script-ownership.test.ts:92 |
+| R4 | MET | packages/app/tests/services/quality-gate-affected-scope.test.ts:887 |
+| R5 | MET | packages/app/tests/services/quality-gate-affected-scope.test.ts:804 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts (PASS) |
+| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts (PASS) |
+| AC3 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts (PASS) |
+| AC4 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts (PASS) |
+| AC5 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| P4 | `packages/app/tests/services/quality-gate-affected-scope.test.ts:887` | The R4 fixture proves the loop with a check that mirrors the ownership rule rather than the real `repo-wide-tests/a93` file (which reads the real checkout root) | Keep the rule mirrored in the fixture if a93's candidate rule changes |
 
 ### References
 
 - Feature: F54
 
 ### History
+
+- 2026-12-29T06:14:41.235Z todo → wip (system)
+- 2026-12-29T06:15:22.400Z wip → testing (system)
+- 2026-12-29T06:15:23.528Z testing → done (system)
+

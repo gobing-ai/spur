@@ -197,3 +197,158 @@ describe('G81 1514 — sequential foreground batch loop', () => {
         expect(batchPaused.end).toBe('paused');
     });
 });
+
+describe('G811 1747 — foreground batch prerequisite ordering', () => {
+    test('AC1 — a dependent never overlaps its prerequisite at cap 2 (req: R1)', async () => {
+        const events: string[] = [];
+        let active = 0;
+        let maxActive = 0;
+        const tasks = [
+            { wbs: '0001', dependencies: [] as string[], status: 'todo' },
+            { wbs: '0002', dependencies: ['0001'], status: 'todo' },
+        ];
+        const result = await runForegroundBatch(
+            { orderedTaskIds: ['0001', '0002'], maxWriters: 2, executor: 'host', batchId: 'b-dep-cap2' },
+            {
+                listTasks: async () => tasks,
+                dispatchTask: async (wbs) => {
+                    active += 1;
+                    maxActive = Math.max(maxActive, active);
+                    events.push(`start:${wbs}`);
+                    await Promise.resolve();
+                    events.push(`done:${wbs}`);
+                    active -= 1;
+                    return { wbs, status: 'done' };
+                },
+            },
+        );
+        expect(result.end).toBe('completed');
+        expect(maxActive).toBe(1);
+        expect(events).toEqual(['start:0001', 'done:0001', 'start:0002', 'done:0002']);
+        expect(result.outcomes.map((o) => [o.wbs, o.status])).toEqual([
+            ['0001', 'done'],
+            ['0002', 'done'],
+        ]);
+    });
+
+    test('AC2 — a failed prerequisite skips its chain and names each unmet prerequisite (req: R2)', async () => {
+        const dispatched: string[] = [];
+        const tasks = [
+            { wbs: '0001', dependencies: [] as string[], status: 'todo' },
+            { wbs: '0002', dependencies: ['0001'], status: 'todo' },
+            { wbs: '0003', dependencies: ['0002'], status: 'todo' },
+        ];
+        const result = await runForegroundBatch(
+            { orderedTaskIds: ['0001', '0002', '0003'], maxWriters: 2, executor: 'host', batchId: 'b-chain' },
+            {
+                keepGoing: true,
+                listTasks: async () => tasks,
+                dispatchTask: async (wbs) => {
+                    dispatched.push(wbs);
+                    return { wbs, status: 'failed', reason: 'gate red' };
+                },
+            },
+        );
+        expect(result.end).toBe('completed');
+        expect(dispatched).toEqual(['0001']);
+        expect(result.outcomes).toEqual([
+            { wbs: '0001', status: 'failed', reason: 'gate red' },
+            { wbs: '0002', status: 'skipped', reason: 'dependency 0001 failed' },
+            { wbs: '0003', status: 'skipped', reason: 'dependency 0002 skipped' },
+        ]);
+    });
+
+    test('AC3 — independent tasks fill a round up to the writer cap and wait for the next round (req: R3)', async () => {
+        const events: string[] = [];
+        let active = 0;
+        let maxActive = 0;
+        const tasks = [
+            { wbs: '0001', dependencies: [] as string[], status: 'todo' },
+            { wbs: '0002', dependencies: [] as string[], status: 'todo' },
+            { wbs: '0003', dependencies: [] as string[], status: 'todo' },
+        ];
+        const result = await runForegroundBatch(
+            { orderedTaskIds: ['0001', '0002', '0003'], maxWriters: 2, executor: 'host', batchId: 'b-cap2' },
+            {
+                listTasks: async () => tasks,
+                dispatchTask: async (wbs) => {
+                    active += 1;
+                    maxActive = Math.max(maxActive, active);
+                    events.push(`start:${wbs}`);
+                    await Promise.resolve();
+                    events.push(`done:${wbs}`);
+                    active -= 1;
+                    return { wbs, status: 'done' };
+                },
+            },
+        );
+        expect(result.end).toBe('completed');
+        expect(maxActive).toBe(2);
+        expect(events).toEqual(['start:0001', 'start:0002', 'done:0001', 'done:0002', 'start:0003', 'done:0003']);
+        expect(result.outcomes.map((o) => [o.wbs, o.status])).toEqual([
+            ['0001', 'done'],
+            ['0002', 'done'],
+            ['0003', 'done'],
+        ]);
+    });
+
+    test('AC4 — a dependency cycle skips its members with the unmet prerequisite and ends the batch (req: R4)', async () => {
+        const dispatched: string[] = [];
+        const tasks = [
+            { wbs: '0001', dependencies: ['0002'], status: 'todo' },
+            { wbs: '0002', dependencies: ['0001'], status: 'todo' },
+            { wbs: '0003', dependencies: [] as string[], status: 'todo' },
+        ];
+        const result = await runForegroundBatch(
+            { orderedTaskIds: ['0001', '0002', '0003'], maxWriters: 2, executor: 'host', batchId: 'b-cycle' },
+            {
+                listTasks: async () => tasks,
+                dispatchTask: async (wbs) => {
+                    dispatched.push(wbs);
+                    return { wbs, status: 'done' };
+                },
+            },
+        );
+        expect(result.end).toBe('completed');
+        expect(dispatched).toEqual(['0003']);
+        expect(result.outcomes).toEqual([
+            { wbs: '0003', status: 'done' },
+            { wbs: '0001', status: 'skipped', reason: 'dependency 0002 not done' },
+            { wbs: '0002', status: 'skipped', reason: 'dependency 0001 not done' },
+        ]);
+    });
+
+    test('AC5 — a cap of one keeps the given order and outcomes (req: R3; R5)', async () => {
+        const events: string[] = [];
+        let active = 0;
+        let maxActive = 0;
+        const tasks = [
+            { wbs: '0001', dependencies: [] as string[], status: 'todo' },
+            { wbs: '0002', dependencies: ['0001'], status: 'todo' },
+            { wbs: '0003', dependencies: [] as string[], status: 'todo' },
+        ];
+        const result = await runForegroundBatch(
+            { orderedTaskIds: ['0001', '0002', '0003'], maxWriters: 1, executor: 'host', batchId: 'b-cap1' },
+            {
+                listTasks: async () => tasks,
+                dispatchTask: async (wbs) => {
+                    active += 1;
+                    maxActive = Math.max(maxActive, active);
+                    events.push(`start:${wbs}`);
+                    await Promise.resolve();
+                    events.push(`done:${wbs}`);
+                    active -= 1;
+                    return { wbs, status: 'done' };
+                },
+            },
+        );
+        expect(result.end).toBe('completed');
+        expect(maxActive).toBe(1);
+        expect(events).toEqual(['start:0001', 'done:0001', 'start:0002', 'done:0002', 'start:0003', 'done:0003']);
+        expect(result.outcomes.map((o) => [o.wbs, o.status])).toEqual([
+            ['0001', 'done'],
+            ['0002', 'done'],
+            ['0003', 'done'],
+        ]);
+    });
+});

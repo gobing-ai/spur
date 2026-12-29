@@ -2,11 +2,11 @@
 schema_version: 1
 id: "F54"
 name: "Diagnose and reduce wrapup and task-pipeline run failures"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-28T21:55:27.968Z"
-updated_at: "2026-12-28T22:15:25.015Z"
+updated_at: "2026-12-29T06:15:23.095Z"
 ---
 
 # F54: Diagnose and reduce wrapup and task-pipeline run failures
@@ -103,9 +103,12 @@ Feature: Diagnose and reduce wrapup and task-pipeline run failures
 | --- | ---- | ------ |
 | 1744 | Name the failing check when the wrapup tripwire fails | todo |
 | 1745 | Report every failed pipeline run with its cause | todo |
-| 1743 | Select owning inventory checks in the task gate | todo |
+| 1743 | Select owning inventory checks in the task gate | testing |
 <!-- END AUTO-GENERATED -->
 
 ## Notes
 
 ## History
+
+- 2026-12-29T06:15:23.095Z backlog → active (system)
+

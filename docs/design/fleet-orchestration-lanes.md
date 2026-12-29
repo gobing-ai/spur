@@ -88,7 +88,7 @@ Validation is by Zod in `packages/config`. A value outside these bounds fails co
 | Reason | Detail carried |
 | --- | --- |
 | `awaiting-integration` | The prerequisite wbs is done but not landed |
-| `file-overlap` | The in-flight wbs and the shared path |
+| `file-overlap` | The in-flight wbs and the shared path, or the wbs whose file declaration is missing (unknown footprint) |
 | `writer-cap` | Lanes in use / `maxWriters` |
 | `integration-conflict` | Lane path and branch, both retained |
 

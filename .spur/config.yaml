@@ -211,6 +211,21 @@ builder:
     - when: "^plugins/sp/commands/.*\\.md$"
       tests:
         - scripts/commands/command-contract.test.ts
+    # 1743 (F54): each repo-wide inventory check is selected from the paths it owns, so drift
+    # fails the task that caused it instead of a later wrapup tripwire. The feature gate and the
+    # wrapup tripwire still run the full repo-wide suite.
+    - when: "^(scripts/.*|docs/reports/A94-script-ownership\\.json)$"
+      tests:
+        - repo-wide-tests/a93-script-ownership.test.ts
+    - when: "^(package\\.json|config/.*|plugins/sp/.*|docs/reports/A94-script-ownership\\.json)$"
+      tests:
+        - repo-wide-tests/a94-shipped-surface.test.ts
+    - when: "^CHANGELOG\\.md$"
+      tests:
+        - repo-wide-tests/changelog-confidence.test.ts
+    - when: "^(docs/00_ADR\\.md|docs/00_ADR-history\\.md|docs/03_ARCHITECTURE\\.md|docs/04_DESIGN\\.md|docs/design/spur-team-mode-design\\.md)$"
+      tests:
+        - repo-wide-tests/adr-supersession.test.ts
   # A92 / docs/design/sdlc-actions.md §3.5: `bun` binds the reserved action
   # vocabulary to this repo's bun scripts (the default, declared so the dogfood
   # exercises the map); the custom actions below are this repo's own names, each

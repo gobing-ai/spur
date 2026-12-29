@@ -128,7 +128,11 @@ export type DispatchHoldReason =
     | 'dispatch-in-flight'
     /** Lane mode (G76 1341): lanes in use reached `agent.fleet.maxWriters`; detail `<inUse>/<max>`. */
     | 'writer-cap'
-    /** Lane mode (G76 1341): a declared file is shared with an in-flight lane; detail `<wbs> <path>`. */
+    /**
+     * Lane mode (G76 1341, 1746): a declared file is shared with an in-flight lane, or either
+     * side has no usable file declaration (unknown footprint); detail `<wbs> <path>` or
+     * `<wbs> has no usable file declaration`.
+     */
     | 'file-overlap'
     /**
      * G76 1342: a prerequisite finished its pipeline but its lane has not landed, so the code it
@@ -196,6 +200,7 @@ export interface StrategyContext {
      * Lane admission (G76 1341). Absent = the legacy single-writer path (one in-flight
      * attempt holds everything). Present: in-flight lanes with their declared files, the
      * cap, and each candidate's declared files (`declaredTaskFiles`, resolved by the runtime).
+     * An empty file list means an unknown footprint (1746).
      */
     lanes?: {
         maxWriters: number;
@@ -358,9 +363,19 @@ export const gtdStrategy: Strategy = {
                     continue;
                 }
                 const mine = new Set(files);
-                const clash = inUse.find((lane) => lane.files.some((file) => mine.has(file)));
+                // 1746: an empty file list is an unknown footprint, so it clashes with any lane.
+                const clash = inUse.find(
+                    (lane) =>
+                        files.length === 0 || lane.files.length === 0 || lane.files.some((file) => mine.has(file)),
+                );
                 if (clash !== undefined) {
-                    hold('file-overlap', `${clash.wbs} ${clash.files.find((file) => mine.has(file))}`);
+                    const shared = clash.files.find((file) => mine.has(file));
+                    hold(
+                        'file-overlap',
+                        shared !== undefined
+                            ? `${clash.wbs} ${shared}`
+                            : `${files.length === 0 ? candidate.wbs : clash.wbs} has no usable file declaration`,
+                    );
                     continue;
                 }
             } else if (inFlight.length > 0) {
@@ -1187,8 +1202,9 @@ export class StrategyRuntime {
     }
 
     /**
-     * Lane admission inputs (G76 1341): each candidate's declared files that exist in the
-     * base tree, and the in-flight attempts (no definite receipt) holding a lane.
+     * Lane admission inputs (G76 1341, 1746): each candidate's usable declared files — all
+     * declared paths when at least one exists in the base tree, otherwise an empty (unknown)
+     * footprint — and the in-flight attempts (no definite receipt) holding a lane.
      */
     private async laneSnapshot(
         normalized: string,
@@ -1198,18 +1214,24 @@ export class StrategyRuntime {
     ): Promise<NonNullable<StrategyContext['lanes']>> {
         const maxWriters = lanes.maxWriters;
         const fs = createNodeFileSystem(normalized);
+        // 1746 R3: declared files are compared in full once at least one exists; none existing
+        // means the whole footprint is unknown, which admission treats as a clash with any lane.
+        const footprint = async (content: string): Promise<string[]> => {
+            const declared = declaredTaskFiles(content);
+            for (const file of declared) {
+                if (await fs.exists(join(normalized, file))) return declared;
+            }
+            return [];
+        };
         const files = new Map<string, string[]>();
         for (const candidate of candidates) {
             let content = '';
             try {
                 if (candidate.filePath !== undefined) content = await fs.readFile(candidate.filePath);
             } catch {
-                // An unreadable task file declares nothing; admission falls back to the writer cap.
+                // An unreadable task file is an unknown footprint, held against any in-flight lane.
             }
-            const declared: string[] = [];
-            for (const file of declaredTaskFiles(content))
-                if (await fs.exists(join(normalized, file))) declared.push(file);
-            files.set(candidate.wbs, declared);
+            files.set(candidate.wbs, await footprint(content));
         }
         const inUseByWbs = new Map<string, string[]>();
         for (const [wbs, state] of dispatchAttempts.entries()) {
@@ -1232,14 +1254,9 @@ export class StrategyRuntime {
                 try {
                     const all = await this.ctx.tasks.list({});
                     const found = all.find((t) => t.wbs === lane.wbs);
-                    if (found?.filePath !== undefined) {
-                        const content = await fs.readFile(found.filePath);
-                        for (const file of declaredTaskFiles(content)) {
-                            if (await fs.exists(join(normalized, file))) declared.push(file);
-                        }
-                    }
+                    if (found?.filePath !== undefined) declared = await footprint(await fs.readFile(found.filePath));
                 } catch {
-                    // Best-effort declared file lookup for non-candidate in-flight lane.
+                    // Best-effort footprint for a non-candidate in-flight lane: unreadable means unknown.
                 }
             }
             inUseByWbs.set(lane.wbs, declared);

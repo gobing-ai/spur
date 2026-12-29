@@ -800,3 +800,125 @@ describe('task 1721 — light-tier coverage advisories and heavy proofs', () => 
         expect(configText).toContain('advisories');
     });
 });
+
+describe('1743 repo-wide inventory checks selected from owned paths (F54)', () => {
+    const repoRoot = join(import.meta.dir, '..', '..', '..', '..');
+    const realBuilder = (
+        parseYaml(readFileSync(join(repoRoot, '.spur', 'config.yaml'), 'utf8')) as {
+            builder: { scopeTestMap: Array<{ when: string; tests: string[] }> };
+        }
+    ).builder;
+    const realExists = (p: string): boolean => existsSync(join(repoRoot, p));
+
+    // `config`/`workflows` split to comply with the sp-runtime-path literal ban.
+    const WORKFLOW_PATH = ['config', 'workflows', 'task-pipeline.yaml'].join('/');
+    const rows: Array<[string, string]> = [
+        ['scripts/commands/new-script.ts', 'repo-wide-tests/a93-script-ownership.test.ts'],
+        ['docs/reports/A94-script-ownership.json', 'repo-wide-tests/a93-script-ownership.test.ts'],
+        ['docs/reports/A94-script-ownership.json', 'repo-wide-tests/a94-shipped-surface.test.ts'],
+        ['package.json', 'repo-wide-tests/a94-shipped-surface.test.ts'],
+        [WORKFLOW_PATH, 'repo-wide-tests/a94-shipped-surface.test.ts'],
+        ['plugins/sp/skills/x/SKILL.md', 'repo-wide-tests/a94-shipped-surface.test.ts'],
+        ['CHANGELOG.md', 'repo-wide-tests/changelog-confidence.test.ts'],
+        ['docs/00_ADR.md', 'repo-wide-tests/adr-supersession.test.ts'],
+        ['docs/00_ADR-history.md', 'repo-wide-tests/adr-supersession.test.ts'],
+        ['docs/03_ARCHITECTURE.md', 'repo-wide-tests/adr-supersession.test.ts'],
+        ['docs/04_DESIGN.md', 'repo-wide-tests/adr-supersession.test.ts'],
+        ['docs/design/spur-team-mode-design.md', 'repo-wide-tests/adr-supersession.test.ts'],
+    ];
+    for (const [path, check] of rows) {
+        test(`${path} selects ${check}`, () => {
+            const scope = lightScope([path], realExists, undefined, realBuilder.scopeTestMap);
+            expect(scope.tests).toContain(check);
+        });
+    }
+
+    test('an unowned path selects no repo-wide inventory check (R5)', () => {
+        const scope = lightScope(['docs/notes/2026-12-29-note.md'], realExists, undefined, realBuilder.scopeTestMap);
+        expect(scope.tests).toEqual([]);
+    });
+
+    const CHECK_SOURCE = `import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, test } from 'bun:test';
+const root = join(import.meta.dir, '..');
+test('every script candidate has an ownership entry', () => {
+    const listed = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard', '--', 'scripts'], {
+        cwd: root,
+        encoding: 'utf-8',
+    });
+    const candidates = listed.split('\\n').filter(Boolean);
+    const entries = (JSON.parse(readFileSync(join(root, 'ownership.json'), 'utf-8')) as { entries: string[] }).entries;
+    expect(candidates.filter((path) => !entries.includes(path))).toEqual([]);
+    expect(entries.filter((entry) => !candidates.includes(entry))).toEqual([]);
+});
+`;
+    const TRIPWIRE = 'cd checks && bun test script-ownership.test.ts';
+
+    function inventoryFixture(): { dir: string; builder: BuilderConfig; base: () => string } {
+        const dir = mkdtempSync(join(tmpdir(), 'spur-1743-inventory-'));
+        sh('git init -q -b main', dir);
+        sh('git config user.email fixture@spur.dev', dir);
+        sh('git config user.name fixture', dir);
+        writeFileSync(join(dir, '.gitignore'), '.spur/\n');
+        writeFileSync(join(dir, 'package.json'), '{"name":"fixture","private":true}\n');
+        mkdirSync(join(dir, 'scripts', 'commands'), { recursive: true });
+        mkdirSync(join(dir, 'checks'), { recursive: true });
+        mkdirSync(join(dir, 'docs', 'reports'), { recursive: true });
+        writeFileSync(join(dir, 'scripts', 'commands', 'known.ts'), 'export const known = 1;\n');
+        writeFileSync(join(dir, 'ownership.json'), JSON.stringify({ entries: ['scripts/commands/known.ts'] }));
+        writeFileSync(join(dir, 'checks', 'script-ownership.test.ts'), CHECK_SOURCE);
+        sh('git add . && git commit -m "base"', dir);
+        const builder = BuilderConfigSchema.parse({
+            preset: 'none',
+            scopeTestMap: [{ when: '^scripts/.*$', tests: ['checks/script-ownership.test.ts'] }],
+            actions: {
+                'lint-changed': 'exit 0',
+                'rules-pre': 'exit 0',
+                'rules-post': 'exit 0',
+                'typecheck-changed': 'exit 0',
+                'test-changed': 'cd {workspace} && bun test {paths}',
+            },
+        });
+        return { dir, builder, base: () => execSync('git rev-parse HEAD', { cwd: dir }).toString().trim() };
+    }
+
+    test('drift fails the task gate and the tripwire, repair passes both, a real violation fails both (R4)', () => {
+        const { dir, builder, base } = inventoryFixture();
+        try {
+            // Drift: an uncommitted new script with no ownership entry.
+            const driftBase = base();
+            writeFileSync(join(dir, 'scripts', 'commands', 'new.ts'), 'export const fresh = 1;\n');
+            recordBase(dir, '1743d', driftBase);
+            const drift = silenceStdout(() => runLightGate({ wbs: '1743d' }, { cwd: dir, builder }));
+            expect(drift.status).toBe('FAIL');
+            expect(drift.checks.map((c) => c.id)).toContain('test:checks');
+            expect(readFileSync(join(dir, drift.logFile), 'utf8')).toContain('scripts/commands/new.ts');
+            expect(runShellCommand(TRIPWIRE, dir).code).not.toBe(0);
+
+            // Repair: record the new script in the ownership report.
+            writeFileSync(
+                join(dir, 'ownership.json'),
+                JSON.stringify({ entries: ['scripts/commands/known.ts', 'scripts/commands/new.ts'] }),
+            );
+            recordBase(dir, '1743r', driftBase);
+            const repaired = silenceStdout(() => runLightGate({ wbs: '1743r' }, { cwd: dir, builder }));
+            expect(repaired.status).toBe('PASS');
+            expect(runShellCommand(TRIPWIRE, dir).code).toBe(0);
+
+            // A real violation: a committed script with no entry still fails both.
+            sh('git add -A && git commit -m "repair"', dir);
+            const cleanBase = base();
+            writeFileSync(join(dir, 'scripts', 'commands', 'rogue.ts'), 'export const rogue = 1;\n');
+            sh('git add -A && git commit -m "rogue"', dir);
+            recordBase(dir, '1743v', cleanBase);
+            const violation = silenceStdout(() => runLightGate({ wbs: '1743v' }, { cwd: dir, builder }));
+            expect(violation.status).toBe('FAIL');
+            expect(readFileSync(join(dir, violation.logFile), 'utf8')).toContain('scripts/commands/rogue.ts');
+            expect(runShellCommand(TRIPWIRE, dir).code).not.toBe(0);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+});

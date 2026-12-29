@@ -665,6 +665,109 @@ describe('gtdStrategy.select (0838 R3/R4)', () => {
     });
 });
 
+describe('gtdStrategy.select lane admission with an unknown footprint (1746)', () => {
+    const writer = {
+        instanceId: 'writer',
+        executor: 'writer',
+        enabled: true,
+        writeCapable: true,
+        capabilityState: 'available' as const,
+    };
+    const writers = () => [writer, { ...writer, instanceId: 'writer2' }];
+    const laneContext = (
+        filesOf: (wbs: string) => string[],
+        inUse: Array<{ wbs: string; files: string[] }>,
+        maxWriters = 2,
+    ) => ({ maxWriters, filesOf, inUse });
+
+    test('AC1/R1: a candidate with no usable declaration does not join an in-flight lane', () => {
+        const result = gtdStrategy.select(
+            pureCtx({
+                candidates: [task('0801', { tags: [FLEET_AUTO_TAG] })],
+                idleInstances: writers(),
+                lanes: laneContext(() => [], [{ wbs: '0800', files: ['src/a.ts'] }]),
+            }),
+        );
+        expect(result.decisions).toEqual([]);
+        expect(result.holds).toEqual([
+            { wbs: '0801', reason: 'file-overlap', detail: '0801 has no usable file declaration' },
+        ]);
+    });
+
+    test('R2: a declared candidate does not join a lane whose declaration is missing', () => {
+        const result = gtdStrategy.select(
+            pureCtx({
+                candidates: [task('0801', { tags: [FLEET_AUTO_TAG] })],
+                idleInstances: writers(),
+                lanes: laneContext(() => ['src/b.ts'], [{ wbs: '0800', files: [] }]),
+            }),
+        );
+        expect(result.decisions).toEqual([]);
+        expect(result.holds).toEqual([
+            { wbs: '0801', reason: 'file-overlap', detail: '0800 has no usable file declaration' },
+        ]);
+    });
+
+    test('AC2/R2: a candidate with no usable declaration runs alone', () => {
+        const result = gtdStrategy.select(
+            pureCtx({
+                candidates: [task('0801', { tags: [FLEET_AUTO_TAG] })],
+                idleInstances: writers(),
+                lanes: laneContext(() => [], []),
+            }),
+        );
+        expect(result.decisions.map((decision) => decision.taskId)).toEqual(['0801']);
+        expect(result.holds).toEqual([]);
+    });
+
+    test('AC4/R3: tasks that declare the same file to create do not run together', () => {
+        const result = gtdStrategy.select(
+            pureCtx({
+                candidates: [task('0801', { tags: [FLEET_AUTO_TAG] }), task('0802', { tags: [FLEET_AUTO_TAG] })],
+                idleInstances: writers(),
+                lanes: laneContext(
+                    (wbs) => (wbs === '0801' ? ['src/a.ts', 'src/new.ts'] : ['src/b.ts', 'src/new.ts']),
+                    [],
+                ),
+            }),
+        );
+        expect(result.decisions.map((decision) => decision.taskId)).toEqual(['0801']);
+        expect(result.holds).toEqual([{ wbs: '0802', reason: 'file-overlap', detail: '0801 src/new.ts' }]);
+    });
+
+    test('the writer cap is checked before the unknown-footprint clash', () => {
+        const result = gtdStrategy.select(
+            pureCtx({
+                candidates: [task('0801', { tags: [FLEET_AUTO_TAG] })],
+                idleInstances: writers(),
+                lanes: laneContext(() => [], [{ wbs: '0800', files: ['src/a.ts'] }], 1),
+            }),
+        );
+        expect(result.decisions).toEqual([]);
+        expect(result.holds).toEqual([{ wbs: '0801', reason: 'writer-cap', detail: '1/1' }]);
+    });
+
+    test('AC6/R5: single-writer mode still holds undeclared work by dispatch-in-flight', () => {
+        const candidate = task('0801', { tags: [FLEET_AUTO_TAG] });
+        const context = pureCtx({
+            candidates: [candidate],
+            idleInstances: writers(),
+            dispatchAttempts: new Map([['0800', { attempt: 1 }]]),
+        });
+        const held = gtdStrategy.select(context);
+        expect(held.decisions).toEqual([]);
+        expect(held.holds).toEqual([
+            {
+                wbs: '0801',
+                reason: 'dispatch-in-flight',
+                detail: 'waiting on in-flight dispatch 0800 (attempt 1)',
+            },
+        ]);
+        // With nothing in flight, single-writer mode dispatches an undeclared task unchanged.
+        expect(gtdStrategy.select({ ...context, dispatchAttempts: new Map() }).decisions).toHaveLength(1);
+    });
+});
+
 // ---------------------------------------------------------------------------
 // StrategyRuntime — persistence, resume, and wiring (R1, R6)
 // ---------------------------------------------------------------------------

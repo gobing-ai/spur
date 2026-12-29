@@ -4,9 +4,9 @@
 # produces learning/metrics/doc artifacts only (feature state belongs to feature-lifecycle).
 #
 # Shape: start -> task-resolve -> doc-sync -> learnings-validate -> learnings-append ->
-#        doc-tripwire (1037: repo-wide tripwire over the still-uncommitted wrap diff; repair also
-#        enters it; the task-resolve fast path does not) -> metrics-record ->
-#        branch-cleanup (conditional: merge=true) -> done.
+#        doc-tripwire (1037/1744: bounded soft gate over the still-uncommitted wrap diff; its log
+#        is run evidence naming failing checks; repair enters it; fast path skips it) -> metrics-record
+#        -> branch-cleanup (conditional: merge=true) -> done.
 #
 # task-resolve validates with ONE typed gate (`command.gate` on `spur task wrapup resolve`, 1249 R2):
 # 0 = PASS, 1 = FAIL (malformed input, an unresolved or non-completed task, an empty __runId), anything
@@ -28,7 +28,7 @@
 "$schema": "@gobing-ai/spur/schemas/state-machine-workflow.schema.json"
 kind: state-machine
 name: wrapup-pipeline
-version: "12"
+version: "13"
 description: "Post-execution wrap-up: doc-sync (doc drift + learning capture), metrics, branch-cleanup"
 iterationBound: 10
 initialState: start
@@ -45,7 +45,7 @@ vars:
   stepTimeoutMs: "1800000"
   # Runs `$spurBin self exec test-repo-wide` only when that action is bound, so other projects
   # no-op loudly (1229). TRUSTED CONFIG ONLY — executed via `sh -c`; never interpolate untrusted
-  # input. An empty string disables the check (the hop still writes PASS).
+  # input. An empty string disables the check (the gate still writes PASS).
   docTripwireCmd: 'if $spurBin self exec --list --json 2>/dev/null | jq -e ''.[] | select(.name == "test-repo-wide" and .source != "unbound")'' >/dev/null 2>&1; then $spurBin self exec test-repo-wide; else echo "wrapup: doc tripwire skipped — the test-repo-wide action is unbound; declare builder.actions.test-repo-wide to enable it" >&2; fi'
   __hitlAnswer: ""
   branchCleanupStatus: ""
@@ -160,14 +160,15 @@ states:
             mkdir -p .spur/run; if [ "$(cat .spur/run/$__runId-wrapup-learnings.status 2>/dev/null)" = invalid-learnings-shape ]; then printf 'invalid-learnings-shape: narration-only learnings capture — append skipped, repair recorded (0986)\n' > ".spur/run/$__runId-wrapup-repair.status"; else printf 'contract-violation: doc-sync learnings capture missed its declared contract — repair skipped re-dispatch (ADR-118 pilot)\n' > ".spur/run/$__runId-wrapup-repair.status"; fi
 
   - id: doc-tripwire
-    description: "Run the trusted repo-wide tripwire over the still-uncommitted wrap diff and record PASS or FAIL to a run-scoped status file (1037; always exits 0)."
+    description: "Run the trusted repo-wide tripwire as a bounded soft gate, log its output, and record the failing checks (1037; 1744)."
     onEnter:
+      - kind: command.gate
+        options: {id: doc-tripwire, executable: "sh", args: ["-c", "${vars.docTripwireCmd}"], resultFile: ".spur/run/${vars.__runId}-wrapup-doc-tripwire.status", logFile: ".spur/run/${vars.__runId}-wrapup-doc-tripwire.log", softFail: true, timeoutMs: 120000}
       - kind: shell
         options:
           command: >-
-            sh -c "$docTripwireCmd" &&
-            printf 'PASS\n' > ".spur/run/$__runId-wrapup-doc-tripwire.status" ||
-            printf 'FAIL\n' > ".spur/run/$__runId-wrapup-doc-tripwire.status"
+            mkdir -p .spur/run; awk '/^[[:space:]]*\(fail\)[[:space:]]/{sub(/^[[:space:]]*\(fail\)[[:space:]]+/,""); sub(/[[:space:]]+\[[0-9.]+m?s\]$/,""); print}' .spur/run/$__runId-wrapup-doc-tripwire.log 2>/dev/null > .spur/run/$__runId-wrapup-doc-tripwire-failures.txt; awk '{print "doc-tripwire failing check: " $0}' .spur/run/$__runId-wrapup-doc-tripwire-failures.txt
+      - {kind: run.artifact, options: {path: ".spur/run/${vars.__runId}-wrapup-doc-tripwire.log", artifactKind: wrapup-doc-tripwire-log}}
 
   - id: metrics-record
     description: "Append one deterministic JSONL metrics row per captured task; a missing row is recorded as failure, never silently omitted as success (0770 + 0783)."
@@ -237,7 +238,7 @@ transitions:
   - {from: learnings-validate, to: failed, terminalReason: failed-check, guard: {kind: always}}
   - {from: learnings-append, to: doc-tripwire, guard: {kind: always}}
   - {from: repair, to: doc-tripwire, guard: {kind: always}}
-  - {from: doc-tripwire, to: failed, terminalReason: failed-check, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-wrapup-doc-tripwire.status 2>/dev/null)" = FAIL'}}}
+  - {from: doc-tripwire, to: failed, terminalReason: failed-check, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-wrapup-doc-tripwire.status 2>/dev/null)" != PASS'}}}
   - {from: doc-tripwire, to: metrics-record, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-wrapup-doc-tripwire.status 2>/dev/null)" = PASS'}}}
   - {from: metrics-record, to: failed, terminalReason: failed-check, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-wrapup-metrics.status 2>/dev/null)" = FAIL'}}}
   - {from: metrics-record, to: branch-cleanup, guard: {kind: shell, options: {command: 'test "$(cat .spur/run/$__runId-wrapup-metrics.status 2>/dev/null)" = PASS && test "$merge" = true'}}}

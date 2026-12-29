@@ -26,6 +26,8 @@ import { getEnvVar, getEnvVars } from '@gobing-ai/spur-config';
 import { loadWorkflowDefFromText } from '@gobing-ai/ts-dual-workflow-engine';
 import type { AgentService } from '../../src/services/agent-service';
 import type { RuleService } from '../../src/services/rule-service';
+import { CommandGateActionRunner } from '../../src/workflow/actions/command-gate';
+import { RunArtifactActionRunner } from '../../src/workflow/actions/run-artifact';
 
 const REPO_ROOT = join(import.meta.dir, '../../../../');
 const WORKFLOWS_DIR = join(REPO_ROOT, 'config', 'workflows');
@@ -52,7 +54,7 @@ function wrapupShim(cwd: string, stub: string): string {
 interface ShellAction {
     kind: string;
     onError?: string;
-    options?: { command?: string };
+    options?: Record<string, unknown>;
 }
 
 interface StateDef {
@@ -127,8 +129,10 @@ describe('wrapup-pipeline truthfulness (task 0770, feature R8; task 0783, R1-R5)
         // re-run, with two named fail edges. v9 declares those fail edges before the
         // contract-violation edge, so a compound miss fails the step. v10 (1224) routes the
         // doc tripwire through the SDLC action map. v11 (1229) makes the unbound skip print a
-        // stderr note instead of passing silently.)
-        expect(def.version).toBe('12');
+        // stderr note instead of passing silently. v12 (1608) turned task-resolve and
+        // metrics-record into typed command.gates; v13 (1744) does the same for doc-tripwire,
+        // logging its output and recording the failing check names.)
+        expect(def.version).toBe('13');
     });
 
     test('1249: wrap-up is bounded and has no feature state or variable', () => {
@@ -139,20 +143,21 @@ describe('wrapup-pipeline truthfulness (task 0770, feature R8; task 0783, R1-R5)
     });
 
     test('0770 definitions are all explicitly versioned (identity tag, not absence)', () => {
-        // Exact per-definition pins: a silent version bump fails here. wrapup-pipeline is '9'
-        // since the doc-sync scope/supersession edges moved ahead of contract-violation
-        // ('10' since 1224 moved the doc-tripwire probe onto the action list, '9' since 1147's
-        // doc-sync edges, '7' since 1037 added the
-        // doc-tripwire hop, '6' since 0986 added the learnings shape gate, '5' since 0944 added
-        // the drift probe + mode projection and moved the route-reason writer behind the
-        // wrapup-steps locator; '4' since 0871's repair edge). feature-lifecycle is '3' since
-        // 1179 added the ADR-136 `deprecated` state and its deprecate/un-deprecate edges ('2'
-        // since 1147 cleared the inherited nested-run marker at its one nested invocation).
-        // (feature-dev was pinned '3' until task 0866 retired the definition.)
+        // Exact per-definition pins: a silent version bump fails here. wrapup-pipeline is '13'
+        // since 1744 made the doc-tripwire a typed command.gate that logs its output and
+        // records failing check names ('12' since 1608's typed task-resolve/metrics gates,
+        // '10' since 1224 moved the doc-tripwire probe onto the action list, '9' since 1147's
+        // doc-sync edges, '7' since 1037 added the doc-tripwire hop, '6' since 0986 added the
+        // learnings shape gate, '5' since 0944 added the drift probe + mode projection and
+        // moved the route-reason writer behind the wrapup-steps locator; '4' since 0871's
+        // repair edge). feature-lifecycle is '3' since 1179 added the ADR-136 `deprecated` state
+        // and its deprecate/un-deprecate edges ('2' since 1147 cleared the inherited nested-run
+        // marker at its one nested invocation). (feature-dev was pinned '3' until task 0866
+        // retired the definition.)
         const expectedVersions: Record<string, string> = {
             'task-lifecycle': '1',
             'feature-lifecycle': '3',
-            'wrapup-pipeline': '12',
+            'wrapup-pipeline': '13',
         };
         for (const [name, version] of Object.entries(expectedVersions)) {
             expect(loadDef(name).version).toBe(version);
@@ -926,24 +931,113 @@ describe('wrapup-pipeline truthfulness (task 0770, feature R8; task 0783, R1-R5)
     });
 
     describe('1037: repo-wide doc tripwire between the doc-sync exits and metrics-record', () => {
-        test('doc-tripwire runs docTripwireCmd via sh -c and records PASS/FAIL to a run-scoped status file', () => {
-            const cmd = String(shellOf(def, 'doc-tripwire', 0).options?.command ?? '');
-            expect(cmd).toContain('sh -c "$docTripwireCmd"');
-            expect(cmd).toContain('wrapup-doc-tripwire.status');
-            expect(cmd).toContain("printf 'PASS\\n'");
-            expect(cmd).toContain("printf 'FAIL\\n'");
-            // Status truth lives in the file (0783 R4): the action exits 0 on both branches.
+        const tripwireActions = def.states.find((s) => s.id === 'doc-tripwire')?.onEnter ?? [];
+        const gateOptions = (tripwireActions.find((a) => a.kind === 'command.gate')?.options ?? {}) as Record<
+            string,
+            unknown
+        >;
+        const artifactOptions = (tripwireActions.find((a) => a.kind === 'run.artifact')?.options ?? {}) as Record<
+            string,
+            unknown
+        >;
+        const extractCommand = String(tripwireActions.find((a) => a.kind === 'shell')?.options?.command ?? '');
+        const renderVars = (value: unknown, vars: Record<string, string>): string =>
+            String(value ?? '').replace(/\$\{vars\.(\w+)\}/g, (_match, key: string) => vars[key] ?? '');
+        const BOUND_ACTIONS = '[{"name":"test-repo-wide","reserved":false,"source":"config"}]';
+        const UNBOUND_ACTIONS = '[{"name":"test-repo-wide","reserved":false,"source":"unbound"}]';
+        const runTripwireGate = async (
+            dir: string,
+            extraVars: Record<string, string> = {},
+            timeoutMs?: number,
+        ): Promise<{ status: string; raw: Record<string, unknown> }> => {
+            const vars: Record<string, string> = {
+                __runId: 'trip',
+                docTripwireCmd: def.vars?.docTripwireCmd ?? '',
+                spurBin: join(dir, 'fake-spur'),
+                FAKE_ACTIONS: BOUND_ACTIONS,
+                ...extraVars,
+            };
+            const result = await new CommandGateActionRunner().execute(
+                {
+                    id: 'doc-tripwire',
+                    executable: renderVars(gateOptions.executable, vars),
+                    args: (gateOptions.args as string[]).map((arg) => renderVars(arg, vars)),
+                    resultFile: renderVars(gateOptions.resultFile, vars),
+                    logFile: renderVars(gateOptions.logFile, vars),
+                    softFail: gateOptions.softFail === true,
+                    timeoutMs: timeoutMs ?? gateOptions.timeoutMs,
+                },
+                { runId: 'trip', stateOrNodeId: 'doc-tripwire', workdir: dir, vars, env: {} },
+            );
+            expect(result.ok, result.error).toBe(true);
+            const data = (result.data ?? {}) as Record<string, unknown>;
+            const status = String(data.status ?? '');
+            expect(readFileSync(join(dir, '.spur/run/trip-wrapup-doc-tripwire.status'), 'utf8')).toBe(`${status}\n`);
+            return { status, raw: data };
+        };
+        const runTripwireExtract = (dir: string): string => {
+            const r = spawnSync('sh', ['-c', extractCommand], {
+                cwd: dir,
+                encoding: 'utf8',
+                env: { ...getEnvVars(), __runId: 'trip' },
+            });
+            expect(r.status).toBe(0);
+            return r.stdout;
+        };
+
+        test('1744: doc-tripwire is a bounded soft command.gate with a run-scoped log and artifact registration', () => {
+            expect(tripwireActions.map((a) => a.kind)).toEqual(['command.gate', 'shell', 'run.artifact']);
+            expect(gateOptions.id).toBe('doc-tripwire');
+            expect(gateOptions.executable).toBe('sh');
+            expect(gateOptions.args).toEqual(['-c', `\${vars.docTripwireCmd}`]);
+            expect(gateOptions.resultFile).toBe(`.spur/run/\${vars.__runId}-wrapup-doc-tripwire.status`);
+            expect(gateOptions.logFile).toBe(`.spur/run/\${vars.__runId}-wrapup-doc-tripwire.log`);
+            expect(gateOptions.softFail).toBe(true);
+            expect(Number(gateOptions.timeoutMs)).toBeGreaterThan(0);
+            expect(extractCommand).toContain('\\(fail\\)');
+            expect(extractCommand).toContain('wrapup-doc-tripwire.log');
+            expect(extractCommand).toContain('wrapup-doc-tripwire-failures.txt');
+            expect(extractCommand).toContain('doc-tripwire failing check:');
+            expect(artifactOptions.path).toBe(`.spur/run/\${vars.__runId}-wrapup-doc-tripwire.log`);
+            expect(artifactOptions.artifactKind).toBe('wrapup-doc-tripwire-log');
         });
 
-        test('the FAIL edge is declared first and only a recorded PASS reaches metrics-record', () => {
+        test('1744 R3: the failure edge matches everything except PASS; only PASS reaches metrics-record', () => {
             const edges = def.transitions.filter((t: TransitionDef) => t.from === 'doc-tripwire');
             expect(edges.map((e: TransitionDef) => e.to)).toEqual(['failed', 'metrics-record']);
             expect(edges[0]?.terminalReason).toBe('failed-check');
-            expect(String(edges[0]?.guard?.options?.command ?? '')).toContain('= FAIL');
-            expect(String(edges[1]?.guard?.options?.command ?? '')).toContain('= PASS');
-            // A missing status satisfies neither guard (0783 status-file pattern).
-            expect(String(edges[0]?.guard?.options?.command ?? '')).toContain('2>/dev/null');
-            expect(String(edges[1]?.guard?.options?.command ?? '')).toContain('2>/dev/null');
+            const failGuard = String(edges[0]?.guard?.options?.command ?? '');
+            const passGuard = String(edges[1]?.guard?.options?.command ?? '');
+            expect(failGuard).toContain('!= PASS');
+            expect(failGuard).not.toContain('= FAIL');
+            expect(passGuard).toContain('= PASS');
+            expect(failGuard).toContain('2>/dev/null');
+            expect(passGuard).toContain('2>/dev/null');
+            // Exit 1 = FAIL, crash/timeout = BLOCKED, missing status = fail closed; all route failed.
+            const cwd = mkdtempSync(join(tmpdir(), 'wrapup-1744-guards-'));
+            try {
+                mkdirSync(join(cwd, '.spur/run'), { recursive: true });
+                const guard = (command: string): boolean =>
+                    spawnSync('sh', ['-c', command], {
+                        cwd,
+                        encoding: 'utf8',
+                        env: { ...getEnvVars(), __runId: 'trip' },
+                    }).status === 0;
+                for (const [token, failed, passed] of [
+                    ['FAIL', true, false],
+                    ['BLOCKED', true, false],
+                    ['PASS', false, true],
+                    [null, true, false],
+                ] as const) {
+                    const statusPath = join(cwd, '.spur/run/trip-wrapup-doc-tripwire.status');
+                    if (token === null) rmSync(statusPath, { force: true });
+                    else writeFileSync(statusPath, `${token}\n`);
+                    expect(guard(failGuard), `failed guard for ${String(token)}`).toBe(failed);
+                    expect(guard(passGuard), `pass guard for ${String(token)}`).toBe(passed);
+                }
+            } finally {
+                cleanup(cwd);
+            }
         });
 
         test('learnings-append and repair both enter doc-tripwire; the no-doc-sync fast path does not', () => {
@@ -991,27 +1085,91 @@ describe('wrapup-pipeline truthfulness (task 0770, feature R8; task 0783, R1-R5)
             }
         });
 
-        test('behavior: no script is a PASS no-op, a failing script records FAIL, empty cmd still PASS (AC1/AC4, R2)', () => {
-            const onEnter = String(shellOf(def, 'doc-tripwire', 0).options?.command ?? '');
-            const runHop = (dir: string, extraEnv: Record<string, string> = {}): string => {
-                const r = spawnSync('sh', ['-c', onEnter], {
-                    cwd: dir,
-                    encoding: 'utf8',
-                    env: {
-                        ...getEnvVars(),
-                        __runId: 'trip',
-                        docTripwireCmd: def.vars?.docTripwireCmd ?? '',
-                        spurBin: join(dir, 'fake-spur'),
-                        FAKE_ACTIONS: BOUND_ACTIONS,
-                        ...extraEnv,
+        test('1744 R1/R2: a red repo-wide check records its failing name in the log artifact and run evidence', async () => {
+            const cwd = mkdtempSync(join(tmpdir(), 'wrapup-1744-red-'));
+            try {
+                mkdirSync(join(cwd, '.spur/run'), { recursive: true });
+                mkdirSync(join(cwd, 'repo-wide-tests'), { recursive: true });
+                writeFileSync(
+                    join(cwd, 'package.json'),
+                    '{"name":"tripped","scripts":{"test-repo-wide":"bun test repo-wide-tests/red.test.ts"}}',
+                );
+                writeFileSync(
+                    join(cwd, 'repo-wide-tests/red.test.ts'),
+                    'import { test, expect } from "bun:test";\n\ntest("red repo-wide check", () => { expect(1).toBe(2); });\n',
+                );
+                writeFileSync(
+                    join(cwd, 'fake-spur'),
+                    '#!/bin/sh\n[ "$1" = self ] && [ "$2" = exec ] || exit 1\nshift 2\n' +
+                        'if [ "$1" = --list ]; then printf \'%s\\n\' "$FAKE_ACTIONS"; exit 0; fi\n' +
+                        'if [ "$1" = test-repo-wide ]; then exec bun run test-repo-wide; fi\nexit 2\n',
+                );
+                chmodSync(join(cwd, 'fake-spur'), 0o755);
+
+                const { status } = await runTripwireGate(cwd);
+                expect(status).toBe('FAIL');
+                const log = readFileSync(join(cwd, '.spur/run/trip-wrapup-doc-tripwire.log'), 'utf8');
+                expect(log).toContain('(fail) red repo-wide check');
+                expect(runTripwireExtract(cwd)).toContain('doc-tripwire failing check: red repo-wide check');
+                expect(readFileSync(join(cwd, '.spur/run/trip-wrapup-doc-tripwire-failures.txt'), 'utf8').trim()).toBe(
+                    'red repo-wide check',
+                );
+                // R1: the gate's run-scoped log is registered as run evidence (durable copy).
+                const vars: Record<string, string> = { __runId: 'trip' };
+                const registered = await new RunArtifactActionRunner().execute(
+                    {
+                        path: renderVars(artifactOptions.path, vars),
+                        artifactKind: artifactOptions.artifactKind,
                     },
-                });
-                // The action always exits 0 — status truth lives in the file (0783 R4).
-                expect(r.status).toBe(0);
-                return readFileSync(join(dir, '.spur/run/trip-wrapup-doc-tripwire.status'), 'utf8');
+                    { runId: 'trip', stateOrNodeId: 'doc-tripwire', workdir: cwd, vars, env: {} },
+                );
+                expect(registered.ok, registered.error).toBe(true);
+                const durable = String((registered.data as { path?: unknown } | undefined)?.path ?? '');
+                expect(durable).toContain(join('.spur', 'memory', 'runs', 'trip', 'artifacts'));
+                expect(readFileSync(durable, 'utf8')).toContain('(fail) red repo-wide check');
+            } finally {
+                cleanup(cwd);
+            }
+        }, 60_000);
+
+        test('1744 R3: unbound and empty command PASS; crash and timeout record BLOCKED', async () => {
+            const cwd = mkdtempSync(join(tmpdir(), 'wrapup-1744-edge-'));
+            try {
+                mkdirSync(join(cwd, '.spur/run'), { recursive: true });
+                writeFileSync(
+                    join(cwd, 'fake-spur'),
+                    '#!/bin/sh\n[ "$1" = self ] && [ "$2" = exec ] || exit 1\nshift 2\n' +
+                        'if [ "$1" = --list ]; then printf \'%s\\n\' "$FAKE_ACTIONS"; exit 0; fi\n' +
+                        'if [ "$1" = test-repo-wide ]; then exec bun run test-repo-wide; fi\nexit 2\n',
+                );
+                chmodSync(join(cwd, 'fake-spur'), 0o755);
+                writeFileSync(join(cwd, 'package.json'), '{"name":"plain","scripts":{}}');
+                // Unbound action: the probe skips; the gate PASSes and extracts no failing check.
+                expect((await runTripwireGate(cwd, { FAKE_ACTIONS: UNBOUND_ACTIONS })).status).toBe('PASS');
+                expect(runTripwireExtract(cwd)).toBe('');
+                // Empty trusted command: `sh -c ''` exits 0, PASS.
+                expect((await runTripwireGate(cwd, { docTripwireCmd: '' })).status).toBe('PASS');
+                // Crash: any non-1 non-zero exit code is BLOCKED.
+                expect((await runTripwireGate(cwd, { docTripwireCmd: 'kill -TERM $$' })).status).toBe('BLOCKED');
+                expect(runTripwireExtract(cwd)).toBe('');
+                // Timeout: BLOCKED with timedOut, bounded well below the sleep.
+                const startedAt = Date.now();
+                const timeout = await runTripwireGate(cwd, { docTripwireCmd: 'sleep 5' }, 200);
+                expect(Date.now() - startedAt).toBeLessThan(4000);
+                expect(timeout.status).toBe('BLOCKED');
+                expect(timeout.raw.timedOut).toBe(true);
+                expect(runTripwireExtract(cwd)).toBe('');
+            } finally {
+                cleanup(cwd);
+            }
+        }, 30_000);
+
+        test('behavior: the real ADR tripwire is a bounded gate — clean docs PASS, a rewritten decision FAILs, empty cmd still PASS', async () => {
+            const runHop = async (dir: string, extraVars: Record<string, string> = {}): Promise<string> => {
+                const result = await runTripwireGate(dir, extraVars);
+                runTripwireExtract(dir);
+                return `${result.status}\n`;
             };
-            const BOUND_ACTIONS = '[{"name":"test-repo-wide","reserved":false,"source":"config"}]';
-            const UNBOUND_ACTIONS = '[{"name":"test-repo-wide","reserved":false,"source":"unbound"}]';
             const cwd = mkdtempSync(join(tmpdir(), 'wrapup-1037-tripwire-'));
             try {
                 // The action map is the probe surface (1224 R6): a stub `spur` reports the
@@ -1026,7 +1184,7 @@ describe('wrapup-pipeline truthfulness (task 0770, feature R8; task 0783, R1-R5)
                 // AC4: a project whose action resolves unbound is a PASS no-op.
                 mkdirSync(join(cwd, '.spur/run'), { recursive: true });
                 writeFileSync(join(cwd, 'package.json'), '{"name":"plain","scripts":{}}');
-                expect(runHop(cwd, { FAKE_ACTIONS: UNBOUND_ACTIONS })).toBe('PASS\n');
+                expect(await runHop(cwd, { FAKE_ACTIONS: UNBOUND_ACTIONS })).toBe('PASS\n');
                 // Exercise the real ADR tripwire against a clean snapshot, then a historical decision edit.
                 mkdirSync(join(cwd, 'docs'));
                 mkdirSync(join(cwd, 'docs/design'));
@@ -1065,16 +1223,16 @@ describe('wrapup-pipeline truthfulness (task 0770, feature R8; task 0783, R1-R5)
                     join(cwd, 'package.json'),
                     '{"name":"tripped","scripts":{"test-repo-wide":"bun test repo-wide-tests"}}',
                 );
-                expect(runHop(cwd)).toBe('PASS\n');
+                expect(await runHop(cwd)).toBe('PASS\n');
                 const edited = adr.replace(
                     '**Decision:** Use `agent.team.<teamId>`',
                     '**Decision:** Use a rewritten owner',
                 );
                 expect(edited).not.toBe(adr);
                 writeFileSync(join(cwd, 'docs/00_ADR.md'), edited);
-                expect(runHop(cwd)).toBe('FAIL\n');
+                expect(await runHop(cwd)).toBe('FAIL\n');
                 // R2: an empty docTripwireCmd disables the check while still writing PASS.
-                expect(runHop(cwd, { docTripwireCmd: '' })).toBe('PASS\n');
+                expect(await runHop(cwd, { docTripwireCmd: '' })).toBe('PASS\n');
             } finally {
                 cleanup(cwd);
             }

@@ -214,40 +214,68 @@ export interface ForegroundBatchResult {
 
 /**
  * Drive a frozen sequential/bounded batch over the foreground tick/observe contract (G81 1514).
- * Filters candidates strictly to `context.orderedTaskIds`, respects dependency order and
- * run-local `maxWriters` (cap=1 for sequential), and supports fleet-less `executor: 'host'`.
+ * Filters candidates strictly to `context.orderedTaskIds`, dispatches only tasks whose in-batch
+ * prerequisites finished `done` (skipping those whose prerequisite failed or was skipped, and the
+ * rest when none can become ready), fills each round up to `maxWriters` (cap=1 for sequential),
+ * and supports fleet-less `executor: 'host'`.
  */
 export async function runForegroundBatch(
     context: ForegroundBatchContext,
     deps: ForegroundBatchDeps,
 ): Promise<ForegroundBatchResult> {
     const allowed = new Set(context.orderedTaskIds);
+    const pending = [...allowed];
     const outcomes: ForegroundBatchOutcome[] = [];
+    const doneSet = new Set<string>();
     const failedSet = new Set<string>();
+    const skippedSet = new Set<string>();
     const cap = Math.max(1, context.maxWriters);
     const rows = (await deps.listTasks()).filter((row) => allowed.has(row.wbs));
     const byWbs = new Map(rows.map((row) => [row.wbs, row]));
+    // Prerequisites outside the frozen batch are batch preparation's concern, not this loop's.
+    const batchDeps = (wbs: string): string[] => (byWbs.get(wbs)?.dependencies ?? []).filter((dep) => allowed.has(dep));
 
-    for (let i = 0; i < context.orderedTaskIds.length; i += cap) {
+    while (pending.length > 0) {
         if (deps.signal?.aborted === true) {
             return { batchId: context.batchId, end: 'aborted', outcomes };
         }
         if (deps.healthy !== undefined && !(await deps.healthy())) {
             return { batchId: context.batchId, end: 'fence-lost', outcomes };
         }
-        const wave = context.orderedTaskIds.slice(i, i + cap);
-        const waveOutcomes = await Promise.all(
-            wave.map(async (wbs): Promise<ForegroundBatchOutcome> => {
-                const row = byWbs.get(wbs);
-                const failedDep = (row?.dependencies ?? []).find((dep) => failedSet.has(dep));
-                if (failedDep !== undefined) {
-                    return { wbs, status: 'skipped', reason: `dependency ${failedDep} failed` };
-                }
-                return deps.dispatchTask(wbs);
-            }),
-        );
-        for (const outcome of waveOutcomes) {
+        // Unmet prerequisites propagate through the batch until every reachable dependent is skipped.
+        let changed = true;
+        while (changed) {
+            changed = false;
+            for (const wbs of [...pending]) {
+                const unmet = batchDeps(wbs).find((dep) => failedSet.has(dep) || skippedSet.has(dep));
+                if (unmet === undefined) continue;
+                pending.splice(pending.indexOf(wbs), 1);
+                outcomes.push({
+                    wbs,
+                    status: 'skipped',
+                    reason: `dependency ${unmet} ${failedSet.has(unmet) ? 'failed' : 'skipped'}`,
+                });
+                skippedSet.add(wbs);
+                changed = true;
+            }
+        }
+        const ready = pending.filter((wbs) => batchDeps(wbs).every((dep) => doneSet.has(dep)));
+        if (ready.length === 0) {
+            // Nothing can become ready (e.g. a dependency cycle): skip the rest, naming an unmet prerequisite.
+            for (const wbs of pending) {
+                const unmet = batchDeps(wbs).find((dep) => !doneSet.has(dep));
+                if (unmet === undefined) continue;
+                outcomes.push({ wbs, status: 'skipped', reason: `dependency ${unmet} not done` });
+            }
+            return { batchId: context.batchId, end: 'completed', outcomes };
+        }
+        const group = ready.slice(0, cap);
+        for (const wbs of group) pending.splice(pending.indexOf(wbs), 1);
+        const groupOutcomes = await Promise.all(group.map((wbs) => deps.dispatchTask(wbs)));
+        for (const outcome of groupOutcomes) {
             outcomes.push(outcome);
+            if (outcome.status === 'done') doneSet.add(outcome.wbs);
+            if (outcome.status === 'skipped') skippedSet.add(outcome.wbs);
             if (outcome.status === 'failed') {
                 failedSet.add(outcome.wbs);
                 if (deps.keepGoing !== true) {

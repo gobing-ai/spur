@@ -44,6 +44,12 @@ everything here assumes a task runs through `task-pipeline.yaml` unchanged.
 **Foreground batch loop (`runForegroundBatch` / `runForegroundTicks`).** Sequential `dev-run --all`
 runs on the shared foreground loop (`packages/app/src/services/fleet-foreground-loop.ts`) with a
 run-local writer cap of 1 (`maxWriters: 1`) and `executor: 'host'` (no declared fleet required).
+Each round skips pending tasks whose in-batch prerequisite failed or was skipped (naming it, until
+nothing changes), dispatches the first ready tasks in the given order up to the writer cap
+together, and when no remaining task can become ready (e.g. a dependency cycle) skips the rest
+with their unmet prerequisite and ends the batch. Prerequisites outside the batch are ignored;
+a cap of 1 with satisfied dependencies keeps the order and outcomes unchanged, and halt, pause,
+abort and lost-fence outcomes stay as they were.
 HITL surfacing, per-task verdict inspection, and continue/halt decisions stay in the host session
 between runs.
 
