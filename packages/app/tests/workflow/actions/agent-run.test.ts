@@ -25,6 +25,7 @@ import {
     AgentRunActionRunner,
     extractCompletedRequirementsHeuristic,
     extractTaskScopeAllowlist,
+    quotaWakeIsCurrent,
 } from '../../../src/workflow/actions/agent-run';
 import type { WorkflowObservabilityBus, WorkflowObservabilityEventMap } from '../../../src/workflow/observability';
 import { type SteeringCommand, WorkflowSteeringController } from '../../../src/workflow/steering';
@@ -3864,6 +3865,57 @@ describe('1739 repair-tier climb', () => {
         expect(explicit.rerollCalls).toHaveLength(0);
     });
 
+    test('a repair reports the climbed floor and hands an unresolvable climb to auto', async () => {
+        const climbed = setup({ gateCount: '1', reviewCount: '1' });
+        const climbedResult = await new AgentRunActionRunner(climbed.svc).execute(
+            { role: 'coder', input: 'fix', routeStage: 'repair' },
+            climbed.ctx,
+        );
+        expect(climbed.dispatched[0]).toMatchObject({ autoPin: 'true', repairs: '2', coderTier: 'standard' });
+        expect(climbedResult.data).toMatchObject({ routedFloor: 'capable-2', tierUsed: 'capable-2' });
+
+        // Nothing resolves at the climbed tier: do not quietly keep the pin that failed twice.
+        const stuck = setup({ gateCount: '1', reviewCount: '1', reroll: { ok: false, message: 'none usable' } });
+        await new AgentRunActionRunner(stuck.svc).execute(
+            { role: 'coder', agent: 'auto', input: 'fix', routeStage: 'repair' },
+            stuck.ctx,
+        );
+        expect(stuck.dispatched[0]).toMatchObject({ agent: 'auto', repairs: '2', coderTier: 'standard' });
+        expect(stuck.dispatched[0]?.pinResolved).toBeUndefined();
+    });
+
+    test('a disabled automatic pin re-resolves with its stage request, and falls back to auto', async () => {
+        const run = async (reroll?: Record<string, unknown>) => {
+            const env = setup({ ...(reroll !== undefined ? { reroll } : {}) });
+            (env.svc as unknown as Record<string, unknown>).executorAvailability = async (name: string) =>
+                name === 'claude-a' ? { disabled: true, owner: 'quota' } : { disabled: false };
+            const ctx = makeCtx({
+                runId: 'run-1739',
+                workdir: env.workdir,
+                vars: { ...env.ctx.vars, taskPriority: 'P1', taskComplexity: 'complex' },
+            });
+            const result = await new AgentRunActionRunner(env.svc).execute(
+                { role: 'coder', agent: 'auto', input: 'work', routeStage: 'implement' },
+                ctx,
+            );
+            return { ...env, result };
+        };
+        const replaced = await run();
+        expect(replaced.rerollCalls[0]).toMatchObject({
+            role: 'coder',
+            routeStage: 'implement',
+            taskPriority: 'P1',
+            taskComplexity: 'complex',
+        });
+        expect(JSON.parse(String(replaced.result.setVars?.['__executor.coder'])).auto).toBe(true);
+        expect(replaced.dispatched[0]?.autoPin).toBe('true');
+
+        const stuck = await run({ ok: false, message: 'none usable' });
+        expect(stuck.result.ok).toBe(true);
+        expect(stuck.dispatched[0]).toMatchObject({ agent: 'auto', routeStage: 'implement' });
+        expect(stuck.result.setVars?.['__executor.coder']).toBeUndefined();
+    });
+
     test('malformed counters fail closed and a disabled policy behaves as today', async () => {
         const bad = setup({ gateCount: 'oops', reviewCount: '0' });
         const badResult = await new AgentRunActionRunner(bad.svc).execute(
@@ -3915,6 +3967,20 @@ describe('1740 quota wait pause', () => {
         expect(record.until).toBe(until);
         expect(record.stage).toBe('repair');
         expect(record.state).toBe('remediate');
+
+        // The queued wake answers this wait only: not an older one, and nothing after a re-dispatch.
+        const wake = { ...record, runId: 'run-1740', reason: '', workdir };
+        expect(await quotaWakeIsCurrent(wake, '/nowhere')).toBe(true);
+        expect(await quotaWakeIsCurrent({ ...wake, until: new Date(0).toISOString() }, '/nowhere')).toBe(false);
+        expect(await quotaWakeIsCurrent({ ...wake, state: 'implement' }, '/nowhere')).toBe(false);
+        const resumed = {
+            runTraced: async () => ({ exitCode: 0, stdout: '', invocation: invocation({ agent: 'pi' }) }),
+        } as unknown as AgentService;
+        await new AgentRunActionRunner(resumed).execute(
+            { role: 'coder', input: 'fix', routeStage: 'repair' },
+            makeCtx({ runId: 'run-1740', stateOrNodeId: 'remediate', workdir, vars: {} }),
+        );
+        expect(await quotaWakeIsCurrent(wake, '/nowhere')).toBe(false);
     });
 });
 
@@ -3951,6 +4017,31 @@ describe('1741 routed stage evidence', () => {
             vendor: 'anthropic',
             account: 'acct-1',
             routeReason: 'routing-policy',
+        });
+    });
+
+    test('feature-scope design and the same-vendor reason reach the row', async () => {
+        const policy = AgentConfigSchema.parse({ routing: {} }).routing as RoutingPolicy;
+        const svc = {
+            routingPolicy: async () => policy,
+            runTraced: async () => ({
+                exitCode: 0,
+                stdout: '',
+                invocation: invocation({
+                    agent: 'claude',
+                    routeReason: 'quota-climb',
+                    vendorFallbackReason: 'no other vendor',
+                }),
+            }),
+        } as unknown as AgentService;
+        const result = await new AgentRunActionRunner(svc).execute(
+            { role: 'planner', input: 'design', routeStage: 'design', routeScope: 'feature' },
+            makeCtx(),
+        );
+        expect(result.data).toMatchObject({
+            routedFloor: policy.design.feature,
+            routeReason: 'quota-climb',
+            vendorFallbackReason: 'no other vendor',
         });
     });
 

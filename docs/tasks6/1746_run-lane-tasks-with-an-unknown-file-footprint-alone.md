@@ -4,7 +4,7 @@ name: Run lane tasks with an unknown file footprint alone
 status: done
 template: feature-impl
 created_at: 2026-12-28T22:16:55.050Z
-updated_at: "2026-12-29T08:27:07.370Z"
+updated_at: "2026-12-29T19:55:50.776Z"
 feature_id: G763
 priority: P2
 tags:
@@ -104,20 +104,20 @@ Plan step 5: focused suites ran green; `bun run spur-check` was left to the pipe
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/strategy-runtime.ts:369, packages/app/tests/services/strategy-runtime.test.ts:683, packages/app/tests/services/fleet-lanes-e2e.test.ts:498 |
-| R2 | MET | packages/app/src/services/strategy-runtime.ts:369, packages/app/tests/services/strategy-runtime.test.ts:697, packages/app/tests/services/fleet-lanes-e2e.test.ts:537 |
-| R3 | MET | packages/app/src/services/strategy-runtime.ts:1219, packages/app/tests/services/strategy-runtime.test.ts:723, packages/app/tests/services/fleet-lanes-e2e.test.ts:522 |
-| R4 | MET | packages/app/src/services/strategy-runtime.ts:377, docs/design/fleet-orchestration-lanes.md:91, packages/app/tests/services/fleet-lanes-e2e.test.ts:502 |
-| R5 | MET | packages/app/src/services/strategy-runtime.ts:380, packages/app/tests/services/fleet-lanes-e2e.test.ts:514, packages/app/tests/services/strategy-runtime.test.ts:750 |
+| R1 | MET | packages/app/src/services/strategy-runtime.ts:366 |
+| R2 | MET | packages/app/src/services/strategy-runtime.ts:1259 |
+| R3 | MET | packages/app/src/services/strategy-runtime.ts:1219 |
+| R4 | MET | packages/app/src/services/strategy-runtime.ts:377 |
+| R5 | MET | packages/app/src/services/strategy-runtime.ts:382 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/fleet-lanes-e2e.test.ts tests/services/quality-gate-affected-scope.test.ts tests/services/strategy-runtime-feature-production.test.ts tests/services/strategy-runtime.test.ts tests/workflow/composition-baseline.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/task-pipeline-proof-chain.test.ts tests/workflow/wrapup-pipeline-e2e.test.ts tests/workflow/wrapup-pipeline.test.ts (PASS) |
-| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/fleet-lanes-e2e.test.ts tests/services/quality-gate-affected-scope.test.ts tests/services/strategy-runtime-feature-production.test.ts tests/services/strategy-runtime.test.ts tests/workflow/composition-baseline.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/task-pipeline-proof-chain.test.ts tests/workflow/wrapup-pipeline-e2e.test.ts tests/workflow/wrapup-pipeline.test.ts (PASS) |
-| AC3 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/fleet-lanes-e2e.test.ts tests/services/quality-gate-affected-scope.test.ts tests/services/strategy-runtime-feature-production.test.ts tests/services/strategy-runtime.test.ts tests/workflow/composition-baseline.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/task-pipeline-proof-chain.test.ts tests/workflow/wrapup-pipeline-e2e.test.ts tests/workflow/wrapup-pipeline.test.ts (PASS) |
-| AC4 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/fleet-lanes-e2e.test.ts tests/services/quality-gate-affected-scope.test.ts tests/services/strategy-runtime-feature-production.test.ts tests/services/strategy-runtime.test.ts tests/workflow/composition-baseline.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/task-pipeline-proof-chain.test.ts tests/workflow/wrapup-pipeline-e2e.test.ts tests/workflow/wrapup-pipeline.test.ts (PASS) |
-| AC5 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/fleet-lanes-e2e.test.ts tests/services/quality-gate-affected-scope.test.ts tests/services/strategy-runtime-feature-production.test.ts tests/services/strategy-runtime.test.ts tests/workflow/composition-baseline.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/task-pipeline-proof-chain.test.ts tests/workflow/wrapup-pipeline-e2e.test.ts tests/workflow/wrapup-pipeline.test.ts (PASS) |
-| AC6 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/fleet-lanes-e2e.test.ts tests/services/quality-gate-affected-scope.test.ts tests/services/strategy-runtime-feature-production.test.ts tests/services/strategy-runtime.test.ts tests/workflow/composition-baseline.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/task-pipeline-proof-chain.test.ts tests/workflow/wrapup-pipeline-e2e.test.ts tests/workflow/wrapup-pipeline.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC5 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC6 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -111,6 +111,12 @@ describe('executorVendor / preferOtherVendorExecutors (1738)', () => {
         );
     });
 
+    test('the model family decides the vendor, not the CLI that runs it', () => {
+        expect(executorVendor(executor({ name: 'a', agent: 'claude', model: 'openai/gpt-5.6' }))).toBe('openai');
+        expect(executorVendor(executor({ name: 'codex-glm', agent: 'codex', model: 'zai/glm-5.3' }))).toBe('unknown');
+        expect(executorVendor(executor({ name: 'a', agent: 'claude', model: 'opus' }))).toBe('anthropic');
+    });
+
     test('ranking prefers known different vendors stably and never counts unknown as different', () => {
         const same = executor({ name: 'claude-a', agent: 'claude' });
         const unknown = executor({ name: 'mystery', agent: 'mystery-cli', model: 'zai/glm-5.3' });

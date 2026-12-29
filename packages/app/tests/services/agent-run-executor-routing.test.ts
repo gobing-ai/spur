@@ -7,7 +7,7 @@ import { afterEach, describe, expect, mock, test } from 'bun:test';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AgentConfigSchema, type RoutingPolicy } from '@gobing-ai/spur-config';
+import { AgentConfigSchema, type AgentExecutorConfig, type RoutingPolicy } from '@gobing-ai/spur-config';
 import { AgentExecutorUpdateDao, createMigratedDb, SystemEventDao } from '@gobing-ai/spur-domain';
 import { NodeProcessExecutor, type ProcessOptions, type ProcessResult } from '@gobing-ai/ts-runtime';
 import { type AgentRunDeps, AgentService } from '../../src/index';
@@ -52,7 +52,11 @@ function policy(overrides: Partial<RoutingPolicy['quota']> = {}): RoutingPolicy 
     return { ...DEFAULT_ROUTING, quota: { ...DEFAULT_ROUTING.quota, ...overrides } };
 }
 
-async function setup(routing: RoutingPolicy) {
+async function setup(
+    routing: RoutingPolicy,
+    codex: Partial<AgentExecutorConfig> = {},
+    pi: Partial<AgentExecutorConfig> = {},
+) {
     const db = await createMigratedDb({ url: ':memory:' });
     const cwd = mkdtempSync(join(tmpdir(), 'spur-quota-routing-'));
     const output = { write: () => {}, error: () => {} };
@@ -61,11 +65,12 @@ async function setup(routing: RoutingPolicy) {
         env: {},
         getDb: async () => db,
         output,
+        roles: new Map([['coder', { tier: 'standard', stages: ['implement'] }]]),
         agentConfig: {
             routing,
             executors: [
-                { name: 'codex-n', agent: 'codex', model: 'gpt-test', tier: 'capable-1', disabled: false },
-                { name: 'pi-c', agent: 'pi', model: 'gemini-test', tier: 'capable-2', disabled: false },
+                { name: 'codex-n', agent: 'codex', model: 'gpt-test', tier: 'capable-1', disabled: false, ...codex },
+                { name: 'pi-c', agent: 'pi', model: 'gemini-test', tier: 'capable-2', disabled: false, ...pi },
             ],
         },
     });
@@ -134,5 +139,113 @@ describe('AgentRunExecutor quota decision (1740)', () => {
         expect(result.exitCode).toBe(2);
         expect(result.message ?? '').toContain('climb cap reached');
         expect(await new SystemEventDao(db).countQuotaClimbs('batch-quota-routing-1')).toBe(0);
+    });
+
+    // Floor-tier executors already marked out of quota before the run starts.
+    const outOfQuota = (resets_at?: string) => ({
+        disabled: {
+            owner: 'quota' as const,
+            since: '2026-12-29T00:00:00.000Z',
+            reason: 'test',
+            ...(resets_at !== undefined ? { resets_at } : {}),
+        },
+    });
+    const routed = { role: 'coder', routeStage: 'implement' };
+    const soon = () => new Date(Date.now() + 10 * 60_000).toISOString();
+
+    test('a floor tier already out of quota is a recorded climb, once per stage', async () => {
+        const { db, service, flags } = await setup(policy(), outOfQuota());
+        delete flags.stage;
+        stubSpawn((options) => ok(options, 'done'));
+        const first = await service.runTraced('work', { ...flags, ...routed }, quotaDeps());
+        expect(first.exitCode).toBe(0);
+        const dao = new SystemEventDao(db);
+        expect((await dao.listQuotaClimbs('batch-quota-routing-1'))[0]).toMatchObject({
+            stage: 'implement',
+            fromExecutor: 'codex-n',
+            fromTier: 'capable-1',
+            toTier: 'capable-2',
+        });
+        // The same run resuming on its climbed pin neither pays nor asks again.
+        await service.runTraced(
+            'work',
+            { ...flags, ...routed, agent: 'pi-c', pinResolved: 'true', autoPin: 'true' },
+            quotaDeps(),
+        );
+        expect(await dao.countQuotaClimbs('batch-quota-routing-1')).toBe(1);
+    });
+
+    test('a floor tier already out of quota obeys the cap and the near reset before any dispatch', async () => {
+        let spawned = 0;
+        stubSpawn((options) => {
+            spawned += 1;
+            return ok(options, 'done');
+        });
+        const capped = await setup(policy({ max_climbs: 0 }), outOfQuota());
+        delete capped.flags.stage;
+        const asked = await capped.service.runTraced('work', { ...capped.flags, ...routed }, quotaDeps());
+        expect(asked.message ?? '').toContain('climb cap reached');
+        const until = soon();
+        const near = await setup(policy(), outOfQuota(until));
+        delete near.flags.stage;
+        const waited = await near.service.runTraced(
+            'work',
+            { ...near.flags, ...routed, taskPriority: 'P3' },
+            quotaDeps(),
+        );
+        expect(waited.quotaWait?.until).toBe(until);
+        expect(spawned).toBe(0);
+    });
+
+    test('an operator pin above the floor is never treated as a climb', async () => {
+        const { db, service, flags } = await setup(policy({ max_climbs: 0 }), outOfQuota());
+        delete flags.stage;
+        stubSpawn((options) => ok(options, 'done'));
+        const result = await service.runTraced(
+            'work',
+            { ...flags, ...routed, agent: 'pi-c', pinResolved: 'true' },
+            quotaDeps(),
+        );
+        expect(result.exitCode).toBe(0);
+        expect(await new SystemEventDao(db).countQuotaClimbs('batch-quota-routing-1')).toBe(0);
+    });
+
+    test('a floor tier with no configured executor is a gap: reported, not charged to the cap', async () => {
+        const { db, service, flags } = await setup(policy({ max_climbs: 0 }), { tier: 'capable-3' });
+        delete flags.stage;
+        stubSpawn((options) => ok(options, 'done'));
+        const result = await service.runTraced('work', { ...flags, ...routed }, quotaDeps());
+        expect(result.exitCode).toBe(0);
+        expect(result.invocation?.routeReason).toBe('no-executor-at-tier');
+        expect(await new SystemEventDao(db).countQuotaClimbs('batch-quota-routing-1')).toBe(0);
+    });
+
+    test('nothing above the exhausted tier waits for the earliest reset, else asks', async () => {
+        const until = soon();
+        const near = await setup(policy(), outOfQuota(until), { disabled: true });
+        delete near.flags.stage;
+        stubSpawn((options) => ok(options, 'done'));
+        const waited = await near.service.runTraced('work', { ...near.flags, ...routed }, quotaDeps());
+        expect(waited.quotaWait?.until).toBe(until);
+        // Same outcome when the exhaustion is only discovered by the dispatch itself.
+        const live = await setup(policy(), {}, { disabled: true });
+        delete live.flags.stage;
+        stubSpawn((options) => ({ ...ok(options), exitCode: 1, stderr: 'Error: rate limit exceeded (429)' }));
+        const asked = await live.service.runTraced('work', { ...live.flags, ...routed }, quotaDeps());
+        expect(asked.message ?? '').toContain('no higher tier available');
+    });
+
+    test('a quota climb is recorded against the routed stage', async () => {
+        const { db, service, flags } = await setup(policy());
+        let calls = 0;
+        stubSpawn((options) => {
+            calls += 1;
+            return calls === 1
+                ? { ...ok(options), exitCode: 1, stderr: 'Error: rate limit exceeded (429)' }
+                : ok(options, 'done');
+        });
+        await service.runTraced('work', { ...flags, routeStage: 'repair', repairs: '1' }, quotaDeps());
+        const climbs = await new SystemEventDao(db).listQuotaClimbs('batch-quota-routing-1');
+        expect(climbs.map((climb) => climb.stage)).toEqual(['repair']);
     });
 });

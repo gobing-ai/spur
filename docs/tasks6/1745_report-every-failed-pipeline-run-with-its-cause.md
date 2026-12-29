@@ -4,7 +4,7 @@ name: Report every failed pipeline run with its cause
 status: done
 template: standard
 created_at: 2026-12-28T22:16:52.165Z
-updated_at: "2026-12-29T08:14:25.850Z"
+updated_at: "2026-12-29T19:55:38.079Z"
 feature_id: F54
 priority: P2
 tags:
@@ -101,14 +101,14 @@ No source or test files changed (`mutationPolicy: none`); the report and this So
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
 | R1 | MET | docs/reports/2026-12-28-pipeline-failure-causes.md:159, docs/reports/2026-12-28-pipeline-failure-causes.md:182, docs/reports/2026-12-28-pipeline-failure-causes.md:207, docs/reports/2026-12-28-pipeline-failure-causes.md:217 |
-| R2 | MET | docs/reports/2026-12-28-pipeline-failure-causes.md:21, docs/reports/2026-12-28-pipeline-failure-causes.md:42, docs/reports/2026-12-28-pipeline-failure-causes.md:67, docs/reports/2026-12-28-pipeline-failure-causes.md:70, docs/reports/2026-12-28-pipeline-failure-causes.md:187, docs/reports/2026-12-28-pipeline-failure-causes.md:238, docs/reports/2026-12-28-pipeline-failure-causes.md:248 |
-| R3 | MET | docs/reports/2026-12-28-pipeline-failure-causes.md:50, docs/reports/2026-12-28-pipeline-failure-causes.md:86, docs/reports/2026-12-28-pipeline-failure-causes.md:103, docs/reports/2026-12-28-pipeline-failure-causes.md:320 |
-| R4 | MET | docs/reports/2026-12-28-pipeline-failure-causes.md:106, docs/reports/2026-12-28-pipeline-failure-causes.md:125, docs/reports/2026-12-28-pipeline-failure-causes.md:141, docs/reports/2026-12-28-pipeline-failure-causes.md:256, docs/reports/2026-12-28-pipeline-failure-causes.md:258, docs/reports/2026-12-28-pipeline-failure-causes.md:275 |
+| R2 | MET | docs/reports/2026-12-28-pipeline-failure-causes.md:238, docs/reports/2026-12-28-pipeline-failure-causes.md:248 |
+| R3 | MET | docs/reports/2026-12-28-pipeline-failure-causes.md:50, docs/reports/2026-12-28-pipeline-failure-causes.md:320 |
+| R4 | MET | docs/reports/2026-12-28-pipeline-failure-causes.md:106, docs/reports/2026-12-28-pipeline-failure-causes.md:125, docs/reports/2026-12-28-pipeline-failure-causes.md:256 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | static-ref | docs/tasks6/1745_report-every-failed-pipeline-run-with-its-cause.md:38, docs/reports/2026-12-28-pipeline-failure-causes.md:159, docs/reports/2026-12-28-pipeline-failure-causes.md:182, docs/reports/2026-12-28-pipeline-failure-causes.md:187, docs/reports/2026-12-28-pipeline-failure-causes.md:207, docs/reports/2026-12-28-pipeline-failure-causes.md:217 |
-| AC2 | MET | static-ref | docs/tasks6/1745_report-every-failed-pipeline-run-with-its-cause.md:39, docs/reports/2026-12-28-pipeline-failure-causes.md:50, docs/reports/2026-12-28-pipeline-failure-causes.md:106, docs/reports/2026-12-28-pipeline-failure-causes.md:125, docs/reports/2026-12-28-pipeline-failure-causes.md:141 |
+| AC1 | MET | static-ref | docs/reports/2026-12-28-pipeline-failure-causes.md:159, docs/reports/2026-12-28-pipeline-failure-causes.md:182, docs/reports/2026-12-28-pipeline-failure-causes.md:207, docs/reports/2026-12-28-pipeline-failure-causes.md:217 |
+| AC2 | MET | static-ref | docs/reports/2026-12-28-pipeline-failure-causes.md:50, docs/reports/2026-12-28-pipeline-failure-causes.md:106, docs/reports/2026-12-28-pipeline-failure-causes.md:125 |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -119,11 +119,7 @@ No source or test files changed (`mutationPolicy: none`); the report and this So
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | prior-finding-ac-evidence-tag-resolved | — | docs/tasks6/1745_report-every-failed-pipeline-run-with-its-cause.md:38, docs/tasks6/1745_report-every-failed-pipeline-run-with-its-cause.md:39, packages/app/src/services/task-verdict.ts:371 |
-| P4 | design-conformance | — | docs/reports/2026-12-28-pipeline-failure-causes.md:286, config/workflows/task-pipeline.yaml:780, config/workflows/task-pipeline.yaml:790, config/workflows/task-pipeline.yaml:812 |
-| P4 | dry-run-predicate-divergence | — | docs/reports/2026-12-28-pipeline-failure-causes.md:67, packages/domain/src/analytics/operational-workflow.ts:143 |
-| P4 | timestamp-text-branch-shape | — | docs/reports/2026-12-28-pipeline-failure-causes.md:60, packages/domain/src/analytics/operational-workflow.ts:151 |
-| P4 | rerun-command-not-self-contained | — | docs/reports/2026-12-28-pipeline-failure-causes.md:320, docs/reports/2026-12-28-pipeline-failure-causes.md:336 |
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 

@@ -4,7 +4,7 @@ name: Fail over on quota by provider account
 status: done
 template: feature-impl
 created_at: 2026-12-28T22:04:20.157Z
-updated_at: "2026-12-28T22:41:07.081Z"
+updated_at: "2026-12-29T19:53:39.254Z"
 feature_id: B22
 priority: P2
 tags:
@@ -116,15 +116,15 @@ probe: not-applicable (no public surface changed — config key and service beha
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/executor-tier.ts:79, packages/config/src/index.ts:417, apps/cli/schemas/spur-config.schema.json:317 |
-| R2 | MET | packages/app/src/services/agent-resolver.ts:464, packages/app/tests/services/agent-resolver.test.ts:221 |
-| R3 | MET | packages/app/src/services/agent-resolver.ts:440, packages/app/src/services/agent-resolver.ts:554, packages/app/tests/services/agent-resolver.test.ts:236 |
-| R4 | MET | packages/app/src/services/agent-resolver.ts:553, packages/app/src/services/agent-run-executor.ts:408 |
+| R1 | MET | packages/app/src/services/executor-tier.ts:81 |
+| R2 | MET | packages/app/src/services/agent-resolver.ts:506 |
+| R3 | MET | packages/app/src/services/agent-resolver.ts:482, packages/app/src/services/agent-resolver.ts:610 |
+| R4 | MET | packages/app/src/services/agent-resolver.ts:483 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/agent-resolver-d3.test.ts tests/services/agent-resolver.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/agent-usage-producer.test.ts tests/services/executor-tier.test.ts (PASS), cd packages/app && bun run typecheck (PASS) |
-| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/agent-resolver-d3.test.ts tests/services/agent-resolver.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/agent-usage-producer.test.ts tests/services/executor-tier.test.ts (PASS), cd packages/config && bun test --timeout 20000 --coverage --coverage-reporter=text tests/config-schemas.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -304,7 +304,7 @@ export class AgentResolver {
      * dispatch carries `routeStage`. An absent/disabled policy or no stage flag keeps the
      * legacy role tier unchanged (R4).
      */
-    private routedRoleTier(flags: Record<string, string | boolean>, roleTier: CapabilityTier): CapabilityTier {
+    routedRoleTier(flags: Record<string, string | boolean>, roleTier: CapabilityTier): CapabilityTier {
         const policy = this.ctx.agentConfig?.routing;
         const rawStage = stringFlag(flags, 'routeStage', '');
         if (!routingActive(policy) || rawStage === '' || !isRoutingStage(rawStage)) return roleTier;
@@ -908,7 +908,7 @@ export class AgentResolver {
         // 1738: verification routing — P0/P1 filters every writer out of the candidate
         // list, then `prefer_other_vendor` stably prefers a known other vendor. Ranking
         // never changes the tier floor and `unknown` never counts as another vendor.
-        let vendorFallback: string | undefined;
+        let verifyWriterVendors: Set<string> | undefined;
         const routingPolicy = this.ctx.agentConfig?.routing;
         if (flags !== undefined && routingActive(routingPolicy) && stringFlag(flags, 'routeStage', '') === 'verify') {
             const parseList = (raw: string): string[] => {
@@ -928,25 +928,7 @@ export class AgentResolver {
             if (routingPolicy.verify.prefer_other_vendor) {
                 eligible = preferOtherVendorExecutors(eligible, writerVendors).ordered;
             }
-            const first = eligible[0];
-            if (first !== undefined) {
-                const chosenVendor = executorVendor(first);
-                const alternativeAvailable = eligible.some(
-                    (executor) =>
-                        executor !== first &&
-                        executorVendor(executor) !== 'unknown' &&
-                        !writerVendors.has(executorVendor(executor)),
-                );
-                vendorFallback = vendorFallbackReason({
-                    preferOtherVendor: routingPolicy.verify.prefer_other_vendor,
-                    writerVendors: [...writerVendors],
-                    chosenVendor,
-                    alternativeAvailable,
-                });
-                if (vendorFallback !== undefined) {
-                    this.ctx.output.error(`Review vendor: ${vendorFallback}`);
-                }
-            }
+            verifyWriterVendors = writerVendors;
         }
         // 1255 R3/R5: capability-rejected candidates are named in the failure diagnostic —
         // executor and unmet axes only, never config or env values. The name list beside the
@@ -980,6 +962,19 @@ export class AgentResolver {
                 // the policy — the executor and tier above are already chosen, so
                 // this widens what a failure can do without moving where the run starts.
                 const stageRecord = this.stageForRole(role);
+                // Routed runs report the tier really used: quota climbs are measured from it.
+                const usedTier = routingActive(routingPolicy) ? getExecutorTier(executor) : roleTier;
+                // Preferred vendors are walked first, so any that remain unchosen were unavailable.
+                const vendorFallback =
+                    verifyWriterVendors !== undefined
+                        ? vendorFallbackReason({
+                              preferOtherVendor: routingPolicy?.verify.prefer_other_vendor ?? false,
+                              writerVendors: [...verifyWriterVendors],
+                              chosenVendor: executorVendor(executor),
+                              alternativeAvailable: false,
+                          })
+                        : undefined;
+                if (vendorFallback !== undefined) this.ctx.output.error(`Review vendor: ${vendorFallback}`);
                 return {
                     ok: true,
                     agent: canonical,
@@ -987,7 +982,7 @@ export class AgentResolver {
                     source,
                     role,
                     ...(origin !== undefined ? { roleOrigin: origin } : {}),
-                    tier: roleTier,
+                    tier: usedTier,
                     executor: executor.name,
                     ...(vendorFallback !== undefined ? { vendorFallbackReason: vendorFallback } : {}),
                     ...(stageRecord !== undefined
@@ -996,7 +991,7 @@ export class AgentResolver {
                                   stageId: stageRecord.id,
                                   policy: stageRecord.model_policy,
                                   executorName: executor.name,
-                                  executorTier: roleTier,
+                                  executorTier: usedTier,
                               },
                           }
                         : {}),

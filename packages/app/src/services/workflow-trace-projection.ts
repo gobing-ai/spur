@@ -146,6 +146,7 @@ const TRACE_RESULT_FIELDS = [
     'tierUsed',
     'vendor',
     'account',
+    'vendorFallbackReason',
 ] as const;
 
 const TRACE_INVOCATION_FIELDS = [

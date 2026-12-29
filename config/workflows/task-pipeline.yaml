@@ -350,7 +350,12 @@ states:
           - kind: agent.run
             options:
                 agent: ${vars.implementAgent}
-                input: /sp:dev-refine ${vars.wbs}
+                # A rejected design comes back here: the operator's reasons must reach the planner.
+                input: >-
+                  /sp:dev-refine ${vars.wbs} --description "If .spur/run/${vars.__runId}-design-feedback.md exists, the operator rejected the current Design: revise Design and Plan to address that feedback, even when both sections are already filled."
+                inputs:
+                    - path: .spur/run/${vars.__runId}-design-feedback.md
+                      kind: artifact
                 role: planner
                 routeStage: design
                 session: fresh
@@ -412,7 +417,7 @@ states:
                   mkdir -p .spur/run; $spurBin task planning-digest $wbs --json 2>/dev/null | jq -r .digest > ".spur/run/$wbs-design-digest.txt"
           - kind: hitl.confirm
             options:
-                prompt: "Approve the design for task ${vars.wbs}? Answer yes to approve, or no to send it back to design (record feedback in .spur/run/${vars.wbs}-design-feedback.md first)."
+                prompt: "Approve the design for task ${vars.wbs}? Answer yes to approve, or no to send it back to design (record feedback in .spur/run/${vars.__runId}-design-feedback.md first)."
                 decision:
                     mode: never
           # 1737 R3/R4: persist only an explicit yes whose re-read digest still matches the pre-pause one.
@@ -425,7 +430,7 @@ states:
             options:
                 command: >-
                   a="$__hitlAnswer"; [ -n "$a" ] || a=no; printf '%s\n' "$a" > ".spur/run/$wbs-design-answer.txt";
-                  if [ "$a" = no ]; then n=$(cat ".spur/run/$wbs-design-reject-count" 2>/dev/null || echo 0); echo $((n + 1)) > ".spur/run/$wbs-design-reject-count"; fi
+                  if [ "$a" = no ]; then n=$(cat ".spur/run/$__runId-design-reject-count" 2>/dev/null || echo 0); echo $((n + 1)) > ".spur/run/$__runId-design-reject-count"; fi
           # 1737: exit decision token — approved only for an explicit yes whose digest still matches
           # the pre-pause digest and the persisted record (fail closed to denied otherwise).
           - kind: shell
@@ -1180,7 +1185,7 @@ transitions:
       guard:
           kind: shell
           options:
-              command: 'test "$(cat ".spur/run/$wbs-design-answer.txt" 2>/dev/null)" = no && test "$(cat ".spur/run/$wbs-design-reject-count" 2>/dev/null || echo 0)" -le 1'
+              command: 'test "$(cat ".spur/run/$wbs-design-answer.txt" 2>/dev/null)" = no && test "$(cat ".spur/run/$__runId-design-reject-count" 2>/dev/null || echo 0)" -le 1'
     - from: design-approval
       to: failed
       terminalReason: retry-exhausted
@@ -1188,7 +1193,7 @@ transitions:
       guard:
           kind: shell
           options:
-              command: 'test "$(cat ".spur/run/$wbs-design-answer.txt" 2>/dev/null)" = no && test "$(cat ".spur/run/$wbs-design-reject-count" 2>/dev/null || echo 0)" -gt 1'
+              command: 'test "$(cat ".spur/run/$wbs-design-answer.txt" 2>/dev/null)" = no && test "$(cat ".spur/run/$__runId-design-reject-count" 2>/dev/null || echo 0)" -gt 1'
     - from: design-approval
       to: failed
       terminalReason: cancelled

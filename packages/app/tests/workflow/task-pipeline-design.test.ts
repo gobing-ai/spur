@@ -82,6 +82,17 @@ describe('task-pipeline design states (1737)', () => {
         expect(fromGate.some((e) => e.to === 'failed' && e.terminalReason === 'retry-exhausted')).toBe(true);
     });
 
+    test('operator feedback reaches the redone design, and rejections count per run', () => {
+        // biome-ignore lint/suspicious/noTemplateCurlyInString: literal workflow interpolation
+        const feedback = '.spur/run/${vars.__runId}-design-feedback.md';
+        const confirm = actionsOf('design-approval').find((a) => a.kind === 'hitl.confirm');
+        expect(String(confirm?.options?.prompt)).toContain(feedback);
+        expect(String(actionsOf('design').find((a) => a.kind === 'agent.run')?.options?.input)).toContain(feedback);
+        // A count kept per task would spend the next run's one redo before it starts.
+        expect(JSON.stringify(DEF)).not.toContain('$wbs-design-reject-count');
+        expect(JSON.stringify(edges('design-approval'))).toContain('$__runId-design-reject-count');
+    });
+
     test('lower priorities proceed without approval; the feature design is routed with feature scope', () => {
         const proceed = edges('design').find((e) => e.to === 'implement');
         expect(proceed?.guard?.options?.command).toContain('designApprove');

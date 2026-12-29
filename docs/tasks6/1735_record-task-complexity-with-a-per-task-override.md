@@ -4,7 +4,7 @@ name: Record task complexity with a per-task override
 status: done
 template: feature-impl
 created_at: 2026-12-28T22:04:20.160Z
-updated_at: "2026-12-28T22:51:59.619Z"
+updated_at: "2026-12-29T19:53:53.597Z"
 feature_id: B22
 priority: P2
 tags:
@@ -105,14 +105,14 @@ probe: not-applicable (no public CLI verb changed beyond the consented flag; fla
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/domain/src/planning/schema.ts:310, packages/domain/src/planning/schema.ts:446, packages/app/src/services/task-create-ops.ts:250 |
-| R2 | MET | apps/cli/src/commands/task/update.ts:119, apps/cli/src/commands/task/update.ts:203, packages/app/src/services/task-update-ops.ts:105 |
-| R3 | MET | apps/cli/src/commands/task/show.ts:83, packages/domain/src/planning/schema.ts:100 |
-| R4 | MET | plugins/sp/skills/spec-decomposition/references/decomposition.md:64, plugins/sp/skills/spur-dev/references/planning-workflow.md:226, plugins/sp/skills/spur-dev/references/dev-operations.md:339 |
+| R1 | MET | packages/domain/src/planning/schema.ts:91 |
+| R2 | MET | apps/cli/src/commands/task/update.ts:119 |
+| R3 | MET | apps/cli/src/commands/task/show.ts:85, packages/domain/src/planning/schema.ts:100 |
+| R4 | MET | plugins/sp/skills/spec-decomposition/references/decomposition.md:64 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/builder/show-branches.test.ts tests/commands/task/batch-create.test.ts tests/commands/task/show.test.ts tests/commands/task/update.test.ts (PASS), cd plugins/sp && bun test --timeout 20000 --coverage --coverage-reporter=text tests/skill-structure.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/agent-resolver-d3.test.ts tests/services/agent-resolver.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/agent-usage-producer.test.ts tests/services/executor-tier.test.ts tests/services/task-create-ops.test.ts tests/services/task-readiness.test.ts tests/services/task-update-ops.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

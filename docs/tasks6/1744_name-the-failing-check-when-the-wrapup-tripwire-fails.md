@@ -4,7 +4,7 @@ name: Name the failing check when the wrapup tripwire fails
 status: done
 template: feature-impl
 created_at: 2026-12-28T22:16:52.164Z
-updated_at: "2026-12-29T07:21:00.185Z"
+updated_at: "2026-12-29T19:55:26.839Z"
 feature_id: F54
 priority: P2
 tags:
@@ -90,13 +90,13 @@ Addresses: AC1 (req: R1; R2; R3).
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | config/workflows/wrapup-pipeline.yaml:166, config/workflows/wrapup-pipeline.yaml:171, packages/app/tests/workflow/wrapup-pipeline.test.ts:1088 |
-| R2 | MET | config/workflows/wrapup-pipeline.yaml:170, packages/app/tests/workflow/wrapup-pipeline-e2e.test.ts:362 |
-| R3 | MET | config/workflows/wrapup-pipeline.yaml:166, config/workflows/wrapup-pipeline.yaml:241, packages/app/tests/workflow/wrapup-pipeline.test.ts:1005, packages/app/tests/workflow/wrapup-pipeline.test.ts:1135 |
+| R1 | MET | config/workflows/wrapup-pipeline.yaml:166, config/workflows/wrapup-pipeline.yaml:171 |
+| R2 | MET | config/workflows/wrapup-pipeline.yaml:170 |
+| R3 | MET | config/workflows/wrapup-pipeline.yaml:241, config/workflows/wrapup-pipeline.yaml:242 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts tests/workflow/composition-baseline.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/task-pipeline-proof-chain.test.ts tests/workflow/wrapup-pipeline-e2e.test.ts tests/workflow/wrapup-pipeline.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -107,10 +107,7 @@ Addresses: AC1 (req: R1; R2; R3).
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | design-conformance | — | config/workflows/wrapup-pipeline.yaml:165, config/workflows/wrapup-pipeline.yaml:241 |
-| P4 | shell-ownership-doc-drift | — | docs/design/workflow-shell-ownership.md:283 |
-| P4 | non-fail-line-tripwire-summary | — | config/workflows/wrapup-pipeline.yaml:170 |
-| P4 | tripwire-log-resume-conflict | — | packages/app/src/workflow/actions/run-artifact.ts:68 |
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 

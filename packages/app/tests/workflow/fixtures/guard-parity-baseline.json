@@ -288,13 +288,13 @@
             "from": "design-approval",
             "to": "design",
             "kind": "shell",
-            "command": "test \"$(cat \".spur/run/$wbs-design-answer.txt\" 2>/dev/null)\" = no && test \"$(cat \".spur/run/$wbs-design-reject-count\" 2>/dev/null || echo 0)\" -le 1"
+            "command": "test \"$(cat \".spur/run/$wbs-design-answer.txt\" 2>/dev/null)\" = no && test \"$(cat \".spur/run/$__runId-design-reject-count\" 2>/dev/null || echo 0)\" -le 1"
         },
         {
             "from": "design-approval",
             "to": "failed",
             "kind": "shell",
-            "command": "test \"$(cat \".spur/run/$wbs-design-answer.txt\" 2>/dev/null)\" = no && test \"$(cat \".spur/run/$wbs-design-reject-count\" 2>/dev/null || echo 0)\" -gt 1"
+            "command": "test \"$(cat \".spur/run/$wbs-design-answer.txt\" 2>/dev/null)\" = no && test \"$(cat \".spur/run/$__runId-design-reject-count\" 2>/dev/null || echo 0)\" -gt 1"
         },
         {
             "from": "design-approval",

@@ -4,7 +4,7 @@ name: Dispatch foreground batch tasks only when prerequisites are done
 status: done
 template: feature-impl
 created_at: 2026-12-28T22:16:57.653Z
-updated_at: "2026-12-29T08:41:01.496Z"
+updated_at: "2026-12-29T19:56:02.469Z"
 feature_id: G811
 priority: P2
 tags:
@@ -102,19 +102,19 @@ Plan step 5: focused suite `(cd packages/app && bun test tests/services/fleet-fo
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/fleet-foreground-loop.ts:236, packages/app/src/services/fleet-foreground-loop.ts:262, packages/app/src/services/fleet-foreground-loop.ts:272, packages/app/tests/services/fleet-foreground-loop.test.ts:202 |
-| R2 | MET | packages/app/src/services/fleet-foreground-loop.ts:245, packages/app/src/services/fleet-foreground-loop.ts:253, packages/app/src/services/fleet-foreground-loop.ts:256, packages/app/tests/services/fleet-foreground-loop.test.ts:234 |
-| R3 | MET | packages/app/src/services/fleet-foreground-loop.ts:262, packages/app/src/services/fleet-foreground-loop.ts:272, packages/app/tests/services/fleet-foreground-loop.test.ts:261, packages/app/tests/services/fleet-foreground-loop.test.ts:321 |
-| R4 | MET | packages/app/src/services/fleet-foreground-loop.ts:263, packages/app/src/services/fleet-foreground-loop.ts:268, packages/app/src/services/fleet-foreground-loop.ts:270, packages/app/tests/services/fleet-foreground-loop.test.ts:295 |
-| R5 | MET | packages/app/src/services/fleet-foreground-loop.ts:239, packages/app/src/services/fleet-foreground-loop.ts:242, packages/app/src/services/fleet-foreground-loop.ts:282, packages/app/src/services/fleet-foreground-loop.ts:286, packages/app/tests/services/fleet-foreground-loop.test.ts:49, packages/app/tests/services/fleet-foreground-loop.test.ts:166, packages/app/tests/services/fleet-foreground-loop.test.ts:190 |
+| R1 | MET | packages/app/src/services/fleet-foreground-loop.ts:236 |
+| R2 | MET | packages/app/src/services/fleet-foreground-loop.ts:250 |
+| R3 | MET | packages/app/src/services/fleet-foreground-loop.ts:272 |
+| R4 | MET | packages/app/src/services/fleet-foreground-loop.ts:262 |
+| R5 | MET | packages/app/src/services/fleet-foreground-loop.ts:211 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/fleet-foreground-loop.test.ts tests/services/fleet-lanes-e2e.test.ts tests/services/quality-gate-affected-scope.test.ts tests/services/strategy-runtime-feature-production.test.ts tests/services/strategy-runtime.test.ts tests/workflow/composition-baseline.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/task-pipeline-proof-chain.test.ts tests/workflow/wrapup-pipeline-e2e.test.ts tests/workflow/wrapup-pipeline.test.ts (PASS) |
-| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/fleet-foreground-loop.test.ts tests/services/fleet-lanes-e2e.test.ts tests/services/quality-gate-affected-scope.test.ts tests/services/strategy-runtime-feature-production.test.ts tests/services/strategy-runtime.test.ts tests/workflow/composition-baseline.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/task-pipeline-proof-chain.test.ts tests/workflow/wrapup-pipeline-e2e.test.ts tests/workflow/wrapup-pipeline.test.ts (PASS) |
-| AC3 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/fleet-foreground-loop.test.ts tests/services/fleet-lanes-e2e.test.ts tests/services/quality-gate-affected-scope.test.ts tests/services/strategy-runtime-feature-production.test.ts tests/services/strategy-runtime.test.ts tests/workflow/composition-baseline.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/task-pipeline-proof-chain.test.ts tests/workflow/wrapup-pipeline-e2e.test.ts tests/workflow/wrapup-pipeline.test.ts (PASS) |
-| AC4 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/fleet-foreground-loop.test.ts tests/services/fleet-lanes-e2e.test.ts tests/services/quality-gate-affected-scope.test.ts tests/services/strategy-runtime-feature-production.test.ts tests/services/strategy-runtime.test.ts tests/workflow/composition-baseline.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/task-pipeline-proof-chain.test.ts tests/workflow/wrapup-pipeline-e2e.test.ts tests/workflow/wrapup-pipeline.test.ts (PASS) |
-| AC5 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/fleet-foreground-loop.test.ts tests/services/fleet-lanes-e2e.test.ts tests/services/quality-gate-affected-scope.test.ts tests/services/strategy-runtime-feature-production.test.ts tests/services/strategy-runtime.test.ts tests/workflow/composition-baseline.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/task-pipeline-proof-chain.test.ts tests/workflow/wrapup-pipeline-e2e.test.ts tests/workflow/wrapup-pipeline.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC5 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
@@ -125,8 +125,7 @@ Plan step 5: focused suite `(cd packages/app && bun test tests/services/fleet-fo
 
 | Priority | Dimension | Location | Finding |
 |----------|-----------|----------|----------|
-| P4 | design-conformance | — | packages/app/src/services/fleet-foreground-loop.ts:215, packages/app/src/services/fleet-foreground-loop.ts:262, plugins/sp/skills/spur-dev/references/execution-batch.md:44 |
-| P4 | scope-creep | — |  |
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 

@@ -216,6 +216,10 @@ export interface AgentRunInvocation {
     tier?: CapabilityTier;
     /** Executor entry name that won — role resolution or an executor pin. */
     executor?: string;
+    /** Why a routed dispatch left its stage's floor tier (`quota-climb`, `no-executor-at-tier`). */
+    routeReason?: string;
+    /** Why verification runs on a writer's own or an unknown vendor (1738 R5). */
+    vendorFallbackReason?: string;
     /** Shim executable (e.g. `claude`, `codex`). */
     command: string;
     /** Resolved argv (post slash-command translation). */

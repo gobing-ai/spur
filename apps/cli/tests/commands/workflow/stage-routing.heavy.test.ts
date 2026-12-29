@@ -31,6 +31,10 @@ interface CaseConfig {
     failAgent?: string;
     pendingResetMs?: number;
     quotaMaxClimbs?: number;
+    /** Replaces the default three executors. */
+    executors?: Array<{ name: string; agent: string; model: string; tier: string; account?: string }>;
+    approve?: string;
+    gateFails?: boolean;
 }
 
 interface Dispatch {
@@ -43,6 +47,7 @@ interface Dispatch {
     vendor?: string;
     account?: string;
     failover?: string;
+    vendorFallbackReason?: string;
 }
 
 interface CaseResult {
@@ -66,7 +71,8 @@ const name = opt('agent') ?? 'stub';
 const log = opt('log');
 if (log !== undefined) appendFileSync(log, JSON.stringify({ name, argv: passthrough }) + '\\n');
 if (passthrough.includes('--version')) { console.log('1.0.0'); process.exit(0); }
-if (opt('fail') === name) {
+const fail = opt('fail');
+if (fail !== undefined && fail !== '' && (fail === name || passthrough.includes(fail))) {
     process.stderr.write('rate limit exceeded: quota exhausted for this account\\n');
     process.exit(1);
 }
@@ -139,6 +145,14 @@ function fixtureConfig(config: CaseConfig): string {
         lines.push(config.routing);
     }
     lines.push('  executors:');
+    if (config.executors !== undefined) {
+        for (const { name, account, ...rest } of config.executors) {
+            lines.push(`    - name: ${name}`, ...Object.entries(rest).map(([key, value]) => `      ${key}: ${value}`));
+            if (account !== undefined) lines.push(`      account: ${account}`);
+            lines.push(`      ${CAPS}`);
+        }
+        return `${lines.join('\n')}\n`;
+    }
     lines.push(
         `    - name: claude-s`,
         '      agent: claude',
@@ -170,7 +184,7 @@ function routingBlock(config: CaseConfig): string | null {
     const lines = [
         '  routing:',
         '    enabled: true',
-        '    design: { feature: capable-3, task: capable-2, approve: [P0, P1] }',
+        `    design: { feature: capable-3, task: capable-2, approve: [${config.approve ?? 'P0, P1'}] }`,
         '    implement: { simple: standard, normal: capable-1, complex: capable-2 }',
         '    verify: { default: capable-2, P0: capable-3, P1: capable-3, prefer_other_vendor: true }',
         '    repair: { same_tier: 1, then: capable-2 }',
@@ -221,7 +235,13 @@ function runCase(config: CaseConfig): CaseResult {
     mkdirSync(join(proj, '.spur'), { recursive: true });
     mkdirSync(home, { recursive: true });
     writeStubBins(binDir, logPath, config.failAgent);
-    writeFileSync(join(proj, 'package.json'), '{"name":"fixture","type":"module"}\n');
+    // The light gate runs these two scripts; without them every case dies at the gate and never
+    // reaches verification.
+    const check = config.gateFails === true ? 'false' : 'true';
+    writeFileSync(
+        join(proj, 'package.json'),
+        `${JSON.stringify({ name: 'fixture', type: 'module', scripts: { 'test-pre-check': check, 'test-post-check': check } })}\n`,
+    );
     writeFileSync(join(proj, '.gitignore'), '.spur/spur.db*\n.spur/run/\n.spur/memory/\n.spur/workflow/\nsrc/\n');
     const routingText = routingBlock(config);
     writeFileSync(
@@ -304,6 +324,9 @@ function runCase(config: CaseConfig): CaseResult {
             ...(typeof result.vendor === 'string' ? { vendor: result.vendor } : {}),
             ...(typeof result.account === 'string' ? { account: result.account } : {}),
             ...(typeof result.failover === 'string' ? { failover: result.failover } : {}),
+            ...(typeof result.vendorFallbackReason === 'string'
+                ? { vendorFallbackReason: result.vendorFallbackReason }
+                : {}),
         });
     }
     const waitPath = join(proj, '.spur', 'run', `${runId}-quota-wait.json`);
@@ -477,6 +500,103 @@ test(
         cases.push(result);
         expect(result.status).toBe('failed');
         expect(result.climbs).toHaveLength(0);
+    },
+    HEAVY_TIMEOUT_MS,
+);
+
+const CODEX_N = { name: 'codex-n', agent: 'codex', model: 'gpt-test', tier: 'capable-1' };
+const PI_C = { name: 'pi-c', agent: 'pi', model: 'gemini-test', tier: 'capable-2' };
+const NORMAL_P2 = { routing: DEFAULT_ROUTING, priority: 'P2', complexity: 'normal' };
+
+test(
+    'quota on one account fails over to another account behind the same CLI',
+    () => {
+        const result = runCase({
+            ...NORMAL_P2,
+            id: 'same-cli-other-account',
+            failAgent: 'gpt-first',
+            executors: [
+                { ...CODEX_N, name: 'codex-a', model: 'gpt-first', account: 'first' },
+                { ...CODEX_N, name: 'codex-b', account: 'second' },
+                PI_C,
+            ],
+        });
+        cases.push(result);
+        const dispatch = implementDispatch(result);
+        expect(dispatch.failover).toBe('codex-a→codex-b');
+        expect(dispatch.account).toBe('second');
+        expect(result.climbs).toHaveLength(0);
+    },
+    HEAVY_TIMEOUT_MS,
+);
+
+test(
+    'quota on one account skips every CLI that spends it',
+    () => {
+        const result = runCase({
+            ...NORMAL_P2,
+            id: 'one-account-two-clis',
+            failAgent: 'codex',
+            executors: [
+                { ...CODEX_N, account: 'shared' },
+                { name: 'pi-n', agent: 'pi', model: 'gpt-test', tier: 'capable-1', account: 'shared' },
+                PI_C,
+            ],
+        });
+        cases.push(result);
+        expect(implementDispatch(result).failover).toBe('codex-n→pi-c');
+        expect(result.climbs[0]).toMatchObject({ toExecutor: 'pi-c', toTier: 'capable-2' });
+    },
+    HEAVY_TIMEOUT_MS,
+);
+
+test(
+    'P1 climbs at once even when the reset is near',
+    () => {
+        const result = runCase({
+            ...NORMAL_P2,
+            id: 'p1-climb',
+            priority: 'P1',
+            approve: 'P0',
+            failAgent: 'codex',
+            pendingResetMs: 10 * 60_000,
+        });
+        cases.push(result);
+        expect(implementDispatch(result).executor).toBe('pi-c');
+        expect(result.climbs[0]).toMatchObject({ stage: 'implement', toTier: 'capable-2' });
+        expect(result.quotaWait).toBeNull();
+    },
+    HEAVY_TIMEOUT_MS,
+);
+
+test(
+    'the second repair climbs a tier',
+    () => {
+        const result = runCase({ ...NORMAL_P2, id: 'second-repair', gateFails: true });
+        cases.push(result);
+        const repairs = result.dispatches.filter((d) => d.routeStage === 'repair');
+        expect(repairs.map((d) => [d.executor, d.routedFloor])).toEqual([
+            ['codex-n', 'capable-1'],
+            ['pi-c', 'capable-2'],
+        ]);
+    },
+    HEAVY_TIMEOUT_MS,
+);
+
+test(
+    'verification prefers another vendor and records why when it cannot',
+    () => {
+        const CODEX_C = { ...CODEX_N, name: 'codex-c', tier: 'capable-2' };
+        const verifyOf = (result: CaseResult) => result.dispatches.find((d) => d.routeStage === 'verify');
+        const other = runCase({ ...NORMAL_P2, id: 'verify-other-vendor', executors: [CODEX_N, CODEX_C, PI_C] });
+        cases.push(other);
+        expect(verifyOf(other)?.executor).toBe('pi-c');
+        expect(verifyOf(other)?.vendorFallbackReason).toBeUndefined();
+
+        const same = runCase({ ...NORMAL_P2, id: 'verify-same-vendor', executors: [CODEX_N, CODEX_C] });
+        cases.push(same);
+        expect(verifyOf(same)?.executor).toBe('codex-c');
+        expect(verifyOf(same)?.vendorFallbackReason).toBeTruthy();
     },
     HEAVY_TIMEOUT_MS,
 );

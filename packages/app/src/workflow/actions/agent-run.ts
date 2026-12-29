@@ -104,6 +104,27 @@ export interface QuotaWaitPayload {
     until: string;
     reason: string;
     stage: string;
+    /** Directory whose `.spur/run` holds the wait record (a worktree for lane runs). */
+    workdir?: string;
+}
+
+const quotaWaitRecordPath = (runId: string): string => `.spur/run/${runId}-quota-wait.json`;
+
+/**
+ * True while a run still waits on exactly this wake. The step drops its record when it
+ * dispatches again, so a wake that arrives after a manual continue (or for an older wait)
+ * must not answer whatever the run is paused on now.
+ */
+export async function quotaWakeIsCurrent(payload: QuotaWaitPayload, defaultWorkdir: string): Promise<boolean> {
+    const fs = createNodeFileSystem(payload.workdir ?? defaultWorkdir);
+    try {
+        const record = JSON.parse(
+            await fs.readFile(fs.resolve(quotaWaitRecordPath(payload.runId))),
+        ) as QuotaWaitPayload;
+        return record.state === payload.state && record.until === payload.until;
+    } catch {
+        return false;
+    }
 }
 
 /** Why a fleet row's usage is honestly unavailable rather than a fabricated figure. */
@@ -355,28 +376,33 @@ export class AgentRunActionRunner implements ActionRunner {
      * Fields that cannot be established are omitted (never fabricated).
      */
     private async routingSummary(
-        routeStage: string | undefined,
+        flags: Record<string, string | boolean>,
         pin: ExecutorPin | undefined,
         executorName: string,
-        context: ActionRunContext,
-        invocationTier?: string,
+        invocation: AgentRunInvocation | undefined,
     ): Promise<Record<string, string>> {
         const out: Record<string, string> = {};
-        const stage = routeStage ?? '';
+        const flag = (name: string): string => (typeof flags[name] === 'string' ? (flags[name] as string) : '');
+        const stage = flag('routeStage');
         const policy =
             typeof this.agentService.routingPolicy === 'function' ? await this.agentService.routingPolicy() : undefined;
         const active = routingActive(policy);
+        const invocationTier = typeof invocation?.tier === 'string' ? invocation.tier : undefined;
         if (stage !== '') out.routeStage = stage;
-        out.routeReason = active && stage !== '' ? 'routing-policy' : 'legacy';
+        out.routeReason = active && stage !== '' ? (invocation?.routeReason ?? 'routing-policy') : 'legacy';
+        if (invocation?.vendorFallbackReason !== undefined) out.vendorFallbackReason = invocation.vendorFallbackReason;
         if (active && policy !== undefined && stage !== '' && isRoutingStage(stage)) {
-            const priority = typeof context.vars.taskPriority === 'string' ? context.vars.taskPriority.trim() : '';
-            const complexity =
-                typeof context.vars.taskComplexity === 'string' ? context.vars.taskComplexity.trim() : '';
             out.routedFloor = resolveStageTier(policy, {
                 stage,
-                ...(stage === 'design' ? { scope: 'task' as const } : {}),
-                ...(priority !== '' ? { priority } : {}),
-                ...(complexity !== '' ? { complexity: complexity as StageRequest['complexity'] } : {}),
+                ...(stage === 'design'
+                    ? { scope: flag('routeScope') === 'feature' ? ('feature' as const) : ('task' as const) }
+                    : {}),
+                ...(flag('taskPriority') !== '' ? { priority: flag('taskPriority') } : {}),
+                ...(flag('taskComplexity') !== ''
+                    ? { complexity: flag('taskComplexity') as StageRequest['complexity'] }
+                    : {}),
+                ...(flag('repairs') !== '' ? { repairs: Number(flag('repairs')) } : {}),
+                ...(flag('coderTier') !== '' ? { coderTier: flag('coderTier') as CapabilityTier } : {}),
             });
         }
         if (
@@ -1274,6 +1300,57 @@ export class AgentRunActionRunner implements ActionRunner {
         // fails as an executor failure (ADR-118 reserves its third
         // contract-violation outcome for declared post-conditions) instead of
         // hunting executors.
+        // Routed dispatches re-resolve and dispatch with the same stage request: a repair's coder
+        // tier is the pin it started from, before any mid-run replacement.
+        const automaticPin = pin?.auto === true;
+        const compareExecutorWith = asOptionalString(options.compareExecutorWith) ?? 'implement';
+        const startingTier = typeof pin?.tier === 'string' ? pin.tier : undefined;
+        let repairs = 0;
+        const routeFlags = (): Record<string, string> => {
+            const text = (name: string): string => {
+                const value = context.vars[name];
+                return typeof value === 'string' ? value.trim() : '';
+            };
+            const out: Record<string, string> = {};
+            const stage = invocation.routeStage ?? '';
+            if (stage !== '') {
+                out.routeStage = stage;
+                if (invocation.routeScope !== undefined && invocation.routeScope !== '') {
+                    out.routeScope = invocation.routeScope;
+                }
+                if (text('taskComplexity') !== '') out.taskComplexity = text('taskComplexity');
+                // 1740: the batch id scopes the quota climb cap (its own run when unset).
+                out.batchId = text('batchId') !== '' ? text('batchId') : context.runId;
+                if (stage === 'repair') {
+                    out.repairs = String(repairs);
+                    if (startingTier !== undefined) out.coderTier = startingTier;
+                }
+            }
+            // 1738: verification routes with every actual coder's executor and vendor so the
+            // resolver can prefer another vendor and filter writers before ranking.
+            const verifies = role === 'reviewer' || stage === 'verify';
+            if (verifies) {
+                const coders = coderIdentitiesFromVars(context.vars, `__agentRouting_${compareExecutorWith}`);
+                out.writerExecutors = JSON.stringify(coders.map((coder) => coder.agent));
+                out.writerVendors = JSON.stringify([
+                    ...new Set(
+                        coders
+                            .map((coder) => coder.vendor)
+                            .filter((vendor): vendor is string => typeof vendor === 'string' && vendor.length > 0),
+                    ),
+                ]);
+            }
+            if ((stage !== '' || verifies) && text('taskPriority') !== '') out.taskPriority = text('taskPriority');
+            return out;
+        };
+        // With routing on, an automatic pin nothing can replace goes back to `auto`: the executor
+        // then waits for a quota reset or asks, instead of this step failing or hiding it.
+        let pinDropped = false;
+        const canDropPin = async (): Promise<boolean> =>
+            automaticPin &&
+            (invocation.routeStage ?? '') !== '' &&
+            typeof this.agentService?.routingPolicy === 'function' &&
+            routingActive(await this.agentService.routingPolicy());
         let pinReresolved: ExecutorAvailability | undefined;
         let disabledPinName: string | undefined;
         if (pin !== undefined && roleValid && typeof this.agentService?.executorAvailability === 'function') {
@@ -1300,13 +1377,17 @@ export class AgentRunActionRunner implements ActionRunner {
                 const rerolled =
                     typeof this.agentService.resolveRoleFresh === 'function'
                         ? await this.agentService.resolveRoleFresh({
+                              ...routeFlags(),
                               role,
                               ...(rerollCapabilityFlag !== undefined
                                   ? { requiresCapabilities: rerollCapabilityFlag }
                                   : {}),
                           })
                         : undefined;
-                if (rerolled === undefined || !rerolled.ok) {
+                if (rerolled?.ok !== true && (await canDropPin())) {
+                    pin = undefined;
+                    pinDropped = true;
+                } else if (rerolled === undefined || !rerolled.ok) {
                     const reason = rerolled !== undefined ? rerolled.message : 'no agent service for re-resolution';
                     return {
                         ok: false,
@@ -1314,16 +1395,18 @@ export class AgentRunActionRunner implements ActionRunner {
                             `agent.run: pinned executor '${pin.name}' for role '${role}' was disabled mid-run ` +
                             `(${availabilityNote}) and role re-resolution failed: ${reason}`,
                     };
+                } else {
+                    const rerolledCapabilities = getAgentSessionCapability(rerolled.agent);
+                    pin = {
+                        name: rerolled.executor ?? rerolled.agent,
+                        agent: rerolled.agent,
+                        ...(rerolled.model !== undefined ? { model: rerolled.model } : {}),
+                        ...(rerolled.tier !== undefined ? { tier: rerolled.tier } : {}),
+                        ...(rerolledCapabilities !== undefined ? { capabilities: rerolledCapabilities } : {}),
+                        ...(automaticPin ? { auto: true } : {}),
+                    };
+                    pinReresolved = availability;
                 }
-                const rerolledCapabilities = getAgentSessionCapability(rerolled.agent);
-                pin = {
-                    name: rerolled.executor ?? rerolled.agent,
-                    agent: rerolled.agent,
-                    ...(rerolled.model !== undefined ? { model: rerolled.model } : {}),
-                    ...(rerolled.tier !== undefined ? { tier: rerolled.tier } : {}),
-                    ...(rerolledCapabilities !== undefined ? { capabilities: rerolledCapabilities } : {}),
-                };
-                pinReresolved = availability;
             }
         }
         // B7 R3 (0894): policy defaults by role — coder stages carry implement
@@ -1367,6 +1450,7 @@ export class AgentRunActionRunner implements ActionRunner {
                     counters.push({ name, value: Number(raw) });
                 }
                 const repairNumber = counters.reduce((total, entry) => total + entry.value, 0);
+                repairs = repairNumber;
                 const currentTier = typeof pin.tier === 'string' ? (pin.tier as CapabilityTier) : undefined;
                 if (currentTier !== undefined && repairNumber >= 1 && TIER_RANK[currentTier] !== undefined) {
                     const floor = resolveStageTier(policy, {
@@ -1376,13 +1460,9 @@ export class AgentRunActionRunner implements ActionRunner {
                     });
                     if (TIER_RANK[floor] > TIER_RANK[currentTier]) {
                         const rerolled = await this.agentService.resolveRoleFresh({
+                            ...routeFlags(),
                             role: role as string,
-                            routeStage: 'repair',
-                            repairs: String(repairNumber),
                             coderTier: currentTier,
-                            ...(typeof context.vars.taskPriority === 'string' && context.vars.taskPriority.trim() !== ''
-                                ? { taskPriority: context.vars.taskPriority.trim() }
-                                : {}),
                         });
                         if (rerolled?.ok) {
                             const rerolledCapabilities = getAgentSessionCapability(rerolled.agent);
@@ -1410,6 +1490,9 @@ export class AgentRunActionRunner implements ActionRunner {
                             } catch {
                                 // Recording is best-effort; the climb itself already holds.
                             }
+                        } else {
+                            pin = undefined;
+                            pinDropped = true;
                         }
                     }
                 }
@@ -1437,12 +1520,12 @@ export class AgentRunActionRunner implements ActionRunner {
             options.freshSession === true ||
             sessionPolicy === 'fresh' ||
             pinReresolved !== undefined ||
+            pinDropped ||
             repairClimb !== undefined;
         // 0710 R4/R5: declarative risk-policy inputs. `priority` comes from the
         // task frontmatter via a pipeline var; `compareExecutorWith` names the
         // node whose routing evidence the distinctness check compares against.
         const priority = asOptionalString(options.priority);
-        const compareExecutorWith = asOptionalString(options.compareExecutorWith) ?? 'implement';
 
         const agentLabel = dispatchAgent ?? '<default>';
         // B8 R1: the runner's capability record drives every resume/session-dir
@@ -1614,37 +1697,13 @@ export class AgentRunActionRunner implements ActionRunner {
         // its per-stage resolution skips the usability probe.
         if (pin !== undefined) flags.pinResolved = 'true';
         flags.role = validatedRole;
-        if (invocation.routeStage !== undefined && invocation.routeStage !== '') {
-            flags.routeStage = invocation.routeStage;
-            if (invocation.routeScope !== undefined && invocation.routeScope !== '') {
-                flags.routeScope = invocation.routeScope;
-            }
-            const taskPriority = typeof context.vars.taskPriority === 'string' ? context.vars.taskPriority.trim() : '';
-            const taskComplexity =
-                typeof context.vars.taskComplexity === 'string' ? context.vars.taskComplexity.trim() : '';
-            if (taskPriority !== '') flags.taskPriority = taskPriority;
-            if (taskComplexity !== '') flags.taskComplexity = taskComplexity;
-            // 1740: the batch id scopes the quota climb cap (its own run when unset).
-            flags.batchId =
-                typeof context.vars.batchId === 'string' && context.vars.batchId !== ''
-                    ? context.vars.batchId
-                    : context.runId;
-        }
-        // 1738: verification routes with every actual coder's executor and vendor so the
-        // resolver can prefer another vendor and filter writers before ranking.
-        if (validatedRole === 'reviewer' || invocation.routeStage === 'verify') {
-            const coders = coderIdentitiesFromVars(context.vars, `__agentRouting_${compareExecutorWith}`);
-            flags.writerExecutors = JSON.stringify(coders.map((coder) => coder.agent));
-            flags.writerVendors = JSON.stringify([
-                ...new Set(
-                    coders
-                        .map((coder) => coder.vendor)
-                        .filter((vendor): vendor is string => typeof vendor === 'string' && vendor.length > 0),
-                ),
-            ]);
-            const taskPriority = typeof context.vars.taskPriority === 'string' ? context.vars.taskPriority.trim() : '';
-            if (taskPriority !== '' && flags.taskPriority === undefined) flags.taskPriority = taskPriority;
-        }
+        Object.assign(flags, routeFlags());
+        // 1740: dispatching again ends any earlier wait, so its queued wake finds no record.
+        const recordFs = createNodeFileSystem(cwd);
+        const waitRecordPath = recordFs.resolve(quotaWaitRecordPath(context.runId));
+        if (await recordFs.exists(waitRecordPath)) await recordFs.deleteFile(waitRecordPath);
+        // 1740: an automatic pick stays subject to the quota rules; an operator pin does not.
+        if (automaticPin) flags.autoPin = 'true';
         if (model !== undefined) flags.model = model;
         flags.mode = mode as string;
         if (cwd !== '') flags.cwd = cwd as string;
@@ -1931,7 +1990,7 @@ export class AgentRunActionRunner implements ActionRunner {
                 };
                 await waitFs.ensureDir(waitFs.resolve('.spur', 'run'));
                 await waitFs.writeFile(
-                    waitFs.resolve('.spur', 'run', `${context.runId}-quota-wait.json`),
+                    waitFs.resolve(quotaWaitRecordPath(context.runId)),
                     `${JSON.stringify(waitRecord)}\n`,
                 );
                 if (this.getDb !== undefined) {
@@ -1939,7 +1998,7 @@ export class AgentRunActionRunner implements ActionRunner {
                     const delay = Math.max(0, new Date(wait.until).getTime() - Date.now());
                     await queue.enqueue(
                         QUOTA_WAIT_JOB,
-                        { ...waitRecord, until: wait.until } satisfies QuotaWaitPayload,
+                        { ...waitRecord, workdir: waitFs.resolve('.') } satisfies QuotaWaitPayload,
                         {
                             delay,
                         },
@@ -2361,16 +2420,7 @@ export class AgentRunActionRunner implements ActionRunner {
             const actualExecutor = invocation?.executor ?? dispatchAgent;
             resultData.executor = actualExecutor;
             // 1741 R1: routed stage, floor, tier used, vendor, account and reason ride the row.
-            Object.assign(
-                resultData,
-                await this.routingSummary(
-                    typeof flags.routeStage === 'string' ? flags.routeStage : undefined,
-                    pin,
-                    actualExecutor ?? '',
-                    context,
-                    typeof invocation?.tier === 'string' ? invocation.tier : undefined,
-                ),
-            );
+            Object.assign(resultData, await this.routingSummary(flags, pin, actualExecutor ?? '', invocation));
             const tracedSessionId = resumedDispatch ? storedSessionId : discoveredSessionId;
             if (tracedSessionId !== undefined) resultData.sessionId = tracedSessionId;
             if (pinReresolved !== undefined) {

@@ -4,7 +4,7 @@ name: Report routed stage evidence and prove the policy end to end
 status: done
 template: feature-impl
 created_at: 2026-12-28T22:04:20.162Z
-updated_at: "2026-12-29T04:11:05.378Z"
+updated_at: "2026-12-29T19:55:02.539Z"
 feature_id: B22
 priority: P2
 tags:
@@ -107,14 +107,14 @@ probe: not-applicable (no public CLI verb/flag added — trace output gains addi
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/workflow/actions/agent-run.ts:357, packages/app/src/workflow/actions/agent-run.ts:2362, packages/app/src/services/workflow-trace-projection.ts:143, packages/app/src/services/agent-service.ts:465 |
-| R2 | MET | packages/app/src/services/workflow-inspect-ops.ts:560, packages/app/src/services/workflow-inspect-ops.ts:470 |
-| R3 | MET | packages/app/src/services/workflow-inspect-ops.ts:482, packages/app/src/services/workflow-inspect-ops.ts:487, packages/domain/src/dao/system-event-dao.ts:415, packages/app/src/services/workflow-service.ts:323 |
-| R4 | MET | apps/cli/tests/commands/workflow/stage-routing.heavy.test.ts:341, docs/design/stage-model-routing.md:145 |
+| R1 | MET | packages/app/src/workflow/actions/agent-run.ts:395, packages/app/src/services/workflow-trace-projection.ts:145 |
+| R2 | MET | packages/app/src/services/workflow-inspect-ops.ts:560 |
+| R3 | MET | packages/app/src/services/workflow-inspect-ops.ts:482, packages/app/src/services/workflow-inspect-ops.ts:485 |
+| R4 | MET | apps/cli/tests/commands/workflow/stage-routing.heavy.test.ts:1 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability/agent-run-log.test.ts tests/services/agent-quota-updates.test.ts tests/services/agent-resolver-d3.test.ts tests/services/agent-resolver.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/agent-run-flags.test.ts tests/services/agent-run-preflight.test.ts tests/services/agent-service.test.ts tests/services/agent-usage-producer.test.ts tests/services/event-names.test.ts tests/services/executor-tier.test.ts tests/services/review-independence.test.ts tests/services/stage-routing.test.ts tests/services/task-create-ops.test.ts tests/services/task-readiness.test.ts tests/services/task-update-ops.test.ts tests/services/workflow-inspect-ops.test.ts tests/services/workflow-service.test.ts tests/services/workflow-trace-projection.test.ts tests/workflow/actions/agent-run-admission.test.ts tests/workflow/actions/agent-run-completion.test.ts tests/workflow/actions/agent-run-receipt.test.ts tests/workflow/actions/agent-run.test.ts tests/workflow/actions/doctor-probe.test.ts tests/workflow/agent-run-fleet.test.ts tests/workflow/composition-baseline.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/task-pipeline-design.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS), cd apps/cli && bun test --timeout 20000 --coverage --coverage-reporter=text tests/commands/builder/show-branches.test.ts tests/commands/task/batch-create.test.ts tests/commands/task/show.test.ts tests/commands/task/update.test.ts tests/commands/task/verdict.test.ts (PASS), cd packages/domain && bun test --timeout 20000 --coverage --coverage-reporter=text tests/dao/agent-executor-update-dao.test.ts tests/dao/system-event-dao.test.ts tests/planning/schema.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

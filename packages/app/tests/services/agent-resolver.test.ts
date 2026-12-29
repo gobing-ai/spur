@@ -448,4 +448,41 @@ describe('AgentResolver verification vendor preference (1738)', () => {
         expect(resolved.ok && resolved.executor).toBe('mystery-v');
         expect(resolved.ok && resolved.vendorFallbackReason).toContain('unknown vendor');
     });
+    test('records why the same vendor reviews when the other vendor is unusable', async () => {
+        const claudeOnly = {
+            runOne: mock(async (agent: string) => ({ agent, installed: true, usable: agent.startsWith('claude') })),
+        } as unknown as DoctorRunner;
+        const resolved = await resolver().resolveAgent(
+            {
+                agent: 'auto',
+                role: 'reviewer',
+                routeStage: 'verify',
+                taskPriority: 'P2',
+                writerExecutors: '["claude-v"]',
+                writerVendors: '["anthropic"]',
+            },
+            claudeOnly,
+        );
+        expect(resolved.ok && resolved.executor).toBe('claude-v');
+        expect(resolved.ok && resolved.vendorFallbackReason).toContain("'anthropic'");
+    });
+    test('a routed role reports the executor tier it really runs at, not the floor', async () => {
+        const service = new AgentResolver({
+            cwd: process.cwd(),
+            env: {},
+            output: { write: () => {}, error: () => {} },
+            roles: new Map([['coder', { tier: 'standard', stages: ['implement'] }]]),
+            agentConfig: {
+                routing: verifyPolicy,
+                executors: [
+                    { name: 'cheap', agent: 'pi', model: 'zai/glm-5.3', tier: 'standard', disabled: true },
+                    { name: 'strong', agent: 'codex', tier: 'capable-2', disabled: false },
+                ],
+            },
+        });
+        const resolved = await service.resolveAgent({ agent: 'auto', role: 'coder' }, usableDoctor());
+        expect(resolved.ok && resolved.executor).toBe('strong');
+        expect(resolved.ok && resolved.tier).toBe('capable-2');
+        expect(resolved.ok && resolved.stage?.executorTier).toBe('capable-2');
+    });
 });

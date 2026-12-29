@@ -841,7 +841,7 @@ export {
     WorkflowActionTraceWriter,
     withActionTrace,
 } from './workflow/action-trace';
-export { QUOTA_WAIT_JOB, type QuotaWaitPayload } from './workflow/actions/agent-run';
+export { QUOTA_WAIT_JOB, type QuotaWaitPayload, quotaWakeIsCurrent } from './workflow/actions/agent-run';
 export { childProcessEnv } from './workflow/actions/child-env';
 export { createShellOutputRedactor } from './workflow/actions/shell';
 export { registerSpurBuiltins } from './workflow/builtins';

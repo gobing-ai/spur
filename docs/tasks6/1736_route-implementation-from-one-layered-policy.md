@@ -4,7 +4,7 @@ name: Route implementation from one layered policy
 status: done
 template: feature-impl
 created_at: 2026-12-28T22:04:20.161Z
-updated_at: "2026-12-28T23:06:13.826Z"
+updated_at: "2026-12-29T19:54:03.364Z"
 feature_id: B22
 priority: P2
 tags:
@@ -119,20 +119,20 @@ Gate remediation (same run): `packages/app/src/services/agent-run-executor.ts:10
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/config/src/index.ts:497, packages/config/src/index.ts:1055, packages/config/tests/loader-layers.test.ts:424 |
-| R2 | MET | packages/config/src/index.ts:455, packages/config/tests/loader-layers.test.ts:482 |
-| R3 | MET | packages/app/src/services/stage-routing.ts:37, packages/app/src/services/stage-routing.ts:60, packages/app/tests/services/agent-resolver.test.ts:355 |
-| R4 | MET | packages/app/src/services/agent-resolver.ts:304, packages/app/tests/services/agent-resolver.test.ts:341 |
-| R5 | MET | packages/app/src/workflow/actions/doctor-probe.ts:253, config/workflows/task-pipeline.yaml:299, packages/app/tests/workflow/actions/doctor-probe.test.ts:327 |
-| R6 | MET | packages/config/tests/executor-update.test.ts:675 |
+| R1 | MET | packages/config/src/index.ts:507 |
+| R2 | MET | packages/config/src/index.ts:501 |
+| R3 | MET | packages/app/src/services/stage-routing.ts:60, packages/app/src/services/stage-routing.ts:37 |
+| R4 | MET | packages/app/src/services/stage-routing.ts:32 |
+| R5 | MET | config/workflows/task-pipeline.yaml:318, packages/app/src/workflow/actions/doctor-probe.ts:303 |
+| R6 | MET | packages/config/src/executor-update.ts:300 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/config && bun test --timeout 20000 --coverage --coverage-reporter=text tests/config-schemas.test.ts tests/executor-update.test.ts tests/loader-layers.test.ts (PASS), cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability/agent-run-log.test.ts tests/services/agent-resolver-d3.test.ts tests/services/agent-resolver.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/agent-run-flags.test.ts tests/services/agent-run-preflight.test.ts tests/services/agent-service.test.ts tests/services/agent-usage-producer.test.ts tests/services/executor-tier.test.ts tests/services/stage-routing.test.ts tests/services/task-create-ops.test.ts tests/services/task-readiness.test.ts tests/services/task-update-ops.test.ts tests/workflow/actions/agent-run-admission.test.ts tests/workflow/actions/agent-run-completion.test.ts tests/workflow/actions/agent-run-receipt.test.ts tests/workflow/actions/agent-run.test.ts tests/workflow/actions/doctor-probe.test.ts tests/workflow/agent-run-fleet.test.ts tests/workflow/composition-baseline.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
-| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability/agent-run-log.test.ts tests/services/agent-resolver-d3.test.ts tests/services/agent-resolver.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/agent-run-flags.test.ts tests/services/agent-run-preflight.test.ts tests/services/agent-service.test.ts tests/services/agent-usage-producer.test.ts tests/services/executor-tier.test.ts tests/services/stage-routing.test.ts tests/services/task-create-ops.test.ts tests/services/task-readiness.test.ts tests/services/task-update-ops.test.ts tests/workflow/actions/agent-run-admission.test.ts tests/workflow/actions/agent-run-completion.test.ts tests/workflow/actions/agent-run-receipt.test.ts tests/workflow/actions/agent-run.test.ts tests/workflow/actions/doctor-probe.test.ts tests/workflow/agent-run-fleet.test.ts tests/workflow/composition-baseline.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
-| AC3 | MET | command | cd packages/config && bun test --timeout 20000 --coverage --coverage-reporter=text tests/config-schemas.test.ts tests/executor-update.test.ts tests/loader-layers.test.ts (PASS) |
-| AC4 | MET | command | cd packages/config && bun test --timeout 20000 --coverage --coverage-reporter=text tests/config-schemas.test.ts tests/executor-update.test.ts tests/loader-layers.test.ts (PASS) |
-| AC5 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/observability/agent-run-log.test.ts tests/services/agent-resolver-d3.test.ts tests/services/agent-resolver.test.ts tests/services/agent-run-executor-d3.test.ts tests/services/agent-run-executor.test.ts tests/services/agent-run-flags.test.ts tests/services/agent-run-preflight.test.ts tests/services/agent-service.test.ts tests/services/agent-usage-producer.test.ts tests/services/executor-tier.test.ts tests/services/stage-routing.test.ts tests/services/task-create-ops.test.ts tests/services/task-readiness.test.ts tests/services/task-update-ops.test.ts tests/workflow/actions/agent-run-admission.test.ts tests/workflow/actions/agent-run-completion.test.ts tests/workflow/actions/agent-run-receipt.test.ts tests/workflow/actions/agent-run.test.ts tests/workflow/actions/doctor-probe.test.ts tests/workflow/agent-run-fleet.test.ts tests/workflow/composition-baseline.test.ts tests/workflow/pipeline-action-budget.test.ts tests/workflow/task-pipeline-proof-chain.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC5 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

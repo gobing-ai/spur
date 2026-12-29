@@ -4,7 +4,7 @@ name: Select owning inventory checks in the task gate
 status: done
 template: feature-impl
 created_at: 2026-12-28T22:16:52.162Z
-updated_at: "2026-12-29T06:15:23.532Z"
+updated_at: "2026-12-29T19:55:14.944Z"
 feature_id: F54
 priority: P2
 tags:
@@ -107,19 +107,19 @@ probe: not-applicable (no public CLI verb or flag changed; config map and repo-w
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | .spur/config.yaml:214, .spur/config.yaml:219, packages/app/tests/services/quality-gate-affected-scope.test.ts:804 |
-| R2 | MET | packages/app/tests/services/quality-gate-affected-scope.test.ts:887 |
-| R3 | MET | repo-wide-tests/a93-script-ownership.test.ts:102, repo-wide-tests/a93-script-ownership.test.ts:92 |
+| R1 | MET | .spur/config.yaml:219, .spur/config.yaml:222, .spur/config.yaml:225, .spur/config.yaml:228 |
+| R2 | MET | packages/app/tests/services/quality-gate-affected-scope.test.ts:804 |
+| R3 | MET | repo-wide-tests/a93-script-ownership.test.ts:102 |
 | R4 | MET | packages/app/tests/services/quality-gate-affected-scope.test.ts:887 |
 | R5 | MET | packages/app/tests/services/quality-gate-affected-scope.test.ts:804 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts (PASS) |
-| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts (PASS) |
-| AC3 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts (PASS) |
-| AC4 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts (PASS) |
-| AC5 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/quality-gate-affected-scope.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC4 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC5 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -37,6 +37,8 @@ import {
     prepareBoardModules,
     previousCronTime,
     QUOTA_WAIT_JOB,
+    type QuotaWaitPayload,
+    quotaWakeIsCurrent,
     resolveAgentRoles,
     resolveHistoryRefreshTimeoutMs,
     resolveKillGraceMs,
@@ -1489,6 +1491,10 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                             const payload = job.payload as { runId?: unknown; state?: unknown; until?: unknown };
                             if (typeof payload.runId !== 'string' || typeof payload.state !== 'string') {
                                 appRt.logger.warn(`${QUOTA_WAIT_JOB}: malformed payload ignored`);
+                                return;
+                            }
+                            if (!(await quotaWakeIsCurrent(job.payload as QuotaWaitPayload, ctx.cwd))) {
+                                appRt.logger.info(`${QUOTA_WAIT_JOB}: ${payload.runId} no longer waits; wake ignored`);
                                 return;
                             }
                             const rawInvocation = options.spurInvocation ?? '';

@@ -95,8 +95,8 @@ export function executorVendor(executor: AgentExecutorConfig): string {
     const model = executor.model ?? '';
     const slash = model.indexOf('/');
     const bare = (slash >= 0 ? model.slice(slash + 1) : model).toLowerCase();
-    const corpus = `${bare} ${executor.agent} ${executor.name}`.toLowerCase();
-    if (/\bclaude\b|claude/.test(corpus)) return 'anthropic';
+    const corpus = bare !== '' ? bare : `${executor.agent} ${executor.name}`.toLowerCase();
+    if (/claude|opus|sonnet|haiku/.test(corpus)) return 'anthropic';
     if (/gpt|codex|\bo[134]\b/.test(corpus)) return 'openai';
     if (/gemini/.test(corpus)) return 'google';
     return 'unknown';
