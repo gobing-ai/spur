@@ -9,13 +9,17 @@
 
 Anything remained in current task? if any, you should get all of them done and all PASS and shippable before we commit all the changes in next step
 
-Anything remained in these tasks for feature H86? if any, you should get all of them done and all PASS and shippable before we commit all the changes in next step
+Anything remained in these tasks for feature H? if any, you should get all of them done and all PASS and shippable before we commit all the changes in next step
 
 ====================================
 You should figure out proper and safe ways to merge the following worktrees/branches back to the main branch if needed, then get rid of them if the mergings are done successfully or they are already landed on the main branch:
 
 ```
+════════ Worktrees ════════
+/Users/robin/xprojects/spur-new-worktrees/routing-surface  [sp/routing-surface-align]
 
+════════ Local branches ════════
++ sp/routing-surface-align c541c3bb03 (/Users/robin/xprojects/spur-new-worktrees/routing-surface) docs(tasks): file B22 stage model routing and three backlog features
 ```
 
 ===================================
