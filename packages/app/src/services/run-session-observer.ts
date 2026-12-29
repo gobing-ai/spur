@@ -97,8 +97,8 @@ function claudeProjectDir(cwd: string): string {
  * Watermark at start: resolve the agent's session root and capture a
  * timestamp — no directory walk, so observation cannot slow the invocation
  * (R5). Resolve at exit: walk the root for files written at/after the
- * watermark. Exactly one candidate is an exact `observed` mapping; zero or
- * many (or a concurrent same-root overlap, R3) degrade to an `unresolved`
+ * watermark. Candidates that all name one session are an exact `observed`
+ * mapping (agy writes several files per session); zero or many sessions (or a concurrent same-root overlap, R3) degrade to an `unresolved`
  * row — never an exact row with a guessed session. A supplied `sessionId`
  * (R2) skips observation entirely and records an exact `supplied` mapping.
  * Resolution failure never throws (R5): the run outcome is already decided;
@@ -198,12 +198,15 @@ export class RunSessionObserver {
                     await this.writeUnresolved(wm.source);
                     return;
                 }
-                if (candidates.length > 1) {
+                const sessionIds = new Set(
+                    await Promise.all(candidates.map((file) => this.sessionIdFor(wm.source, file))),
+                );
+                if (sessionIds.size > 1) {
                     this.logAmbiguity(wm, candidates.length);
                     await this.writeUnresolved(wm.source);
                     return;
                 }
-                const sessionId = await this.sessionIdFor(wm.source, candidates[0] as string);
+                const [sessionId] = sessionIds;
                 if (sessionId === undefined) {
                     this.warn(`run-session resolve for ${wm.source}: candidate has no canonical session id`);
                     await this.writeUnresolved(wm.source);
@@ -246,6 +249,8 @@ export class RunSessionObserver {
             if (wm.projectDirs !== undefined && !wm.projectDirs.has(relative(wm.root, full).split(sep, 1)[0] ?? '')) {
                 continue;
             }
+            // agy's root also holds app state and step output; only brain transcripts name a session.
+            if (wm.source === 'agy' && !(rel.split(sep).includes('brain') && rel.endsWith('.jsonl'))) continue;
             const st = await fs.stat(full);
             if (st === null || !st.isFile()) continue;
             if (st.mtimeMs > newest) newest = st.mtimeMs;

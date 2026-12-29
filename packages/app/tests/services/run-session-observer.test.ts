@@ -488,6 +488,54 @@ describe('RunSessionObserver (feature E6 / task 0557)', () => {
         }
     });
 
+    /** Files one agy run writes: transcripts, their chunks, step output and app state. */
+    async function writeAgyRun(home: string, session: string): Promise<void> {
+        const app = join(home, '.gemini', 'antigravity-cli');
+        const generated = join(app, 'brain', session, '.system_generated');
+        const line = '{"type":"USER_INPUT","content":"hello"}\n';
+        await writeSessionFile(join(generated, 'logs', 'transcript.jsonl'), line);
+        await writeSessionFile(join(generated, 'logs', 'transcript_full.jsonl'), line);
+        await writeSessionFile(join(generated, 'logs', 'chunks', 'transcript', '00000001.jsonl'), 'torn"}\n');
+        await writeSessionFile(join(generated, 'steps', '8', 'output.txt'), 'output');
+        await writeSessionFile(join(app, 'history.jsonl'), '{"display":"hello"}\n');
+        await writeSessionFile(join(app, 'last_check.timestamp'), '');
+    }
+
+    test('agy — every file of one session collapses to one exact mapping', async () => {
+        const fx = await makeFixture();
+        try {
+            const obs = fx.observer('run-agy-files');
+            await obs.watermark('antigravity-cli');
+            await writeAgyRun(fx.home, '11111111-1111-4111-8111-111111111111');
+            await obs.resolve();
+
+            const rows = await new RunSessionDao(await fx.getDb()).getByRunId('run-agy-files');
+            expect(rows[0]?.session_id, `warnings: ${fx.warnings.join(' | ')}`).toBe(
+                '11111111-1111-4111-8111-111111111111',
+            );
+            expect(rows[0]?.exactness).toBe('exact');
+        } finally {
+            rmSync(fx.home, { recursive: true, force: true });
+        }
+    });
+
+    test('agy — two sessions written during the run stay unresolved', async () => {
+        const fx = await makeFixture();
+        try {
+            const obs = fx.observer('run-agy-two');
+            await obs.watermark('antigravity-cli');
+            await writeAgyRun(fx.home, '11111111-1111-4111-8111-111111111111');
+            await writeAgyRun(fx.home, '22222222-2222-4222-8222-222222222222');
+            await obs.resolve();
+
+            const rows = await new RunSessionDao(await fx.getDb()).getByRunId('run-agy-two');
+            expect(rows[0]?.session_id).toBeNull();
+            expect(rows[0]?.exactness).toBe('unresolved');
+        } finally {
+            rmSync(fx.home, { recursive: true, force: true });
+        }
+    });
+
     test('R4 — agy transcript without explicit or UUID path identity stays unresolved', async () => {
         const fx = await makeFixture();
         try {
