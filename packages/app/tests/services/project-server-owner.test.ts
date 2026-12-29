@@ -32,6 +32,16 @@ test('atomic lifetime ownership refuses a concurrent startup and allows the next
     next.release();
 });
 
+test('recovers a claim held by a recycled PID whose process start identity differs', () => {
+    const root = project();
+    const directory = join(root, '.spur', 'server-owner.lock');
+    mkdirSync(directory, { recursive: true });
+    // process.pid is alive, but this claim records a different process start time.
+    writeFileSync(join(directory, markerFor(process.pid)), 'Thu Jan  1 00:00:00 1970');
+    const recovered = acquireProjectServerOwner(root, { handoffTimeoutMs: 0 });
+    recovered.release();
+});
+
 test('recovers a dead PID claim but fails closed for an incomplete claim', () => {
     const root = project();
     const directory = join(root, '.spur', 'server-owner.lock');

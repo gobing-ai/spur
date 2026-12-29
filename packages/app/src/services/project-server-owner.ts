@@ -1,6 +1,17 @@
-import { existsSync, mkdirSync, readdirSync, realpathSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import {
+    existsSync,
+    mkdirSync,
+    readdirSync,
+    readFileSync,
+    realpathSync,
+    rmdirSync,
+    unlinkSync,
+    writeFileSync,
+} from 'node:fs';
 import { join } from 'node:path';
 import { isProcessAlive } from '@gobing-ai/spur-domain';
+import { NodeSyncProcessExecutor } from '@gobing-ai/ts-runtime';
+import { parseProcessIdentity } from './process-identity';
 
 /** Exclusive project runtime claim; live owners never expire. */
 export interface ProjectServerOwner {
@@ -22,6 +33,26 @@ export interface ProjectServerOwnerOptions {
 const HANDOFF_TIMEOUT_MS = 5_000;
 const HANDOFF_POLL_MS = 50;
 
+/** Process start time recorded in the claim: a recycled PID has a different start time. */
+function processStartIdentity(pid: number): string | undefined {
+    const probe = new NodeSyncProcessExecutor().runSync({
+        command: 'ps',
+        args: ['-o', 'ppid=,lstart=,comm=', '-p', String(pid)],
+        rejectOnError: false,
+    });
+    if (probe.exitCode !== 0) return undefined;
+    return parseProcessIdentity(probe.stdout, pid)?.startedAt;
+}
+
+/** Whether the live PID still belongs to the process incarnation that wrote the claim. */
+function claimOwnerStillLive(pid: number, recordedIdentity: string): boolean {
+    if (!isProcessAlive(pid)) return false;
+    // Legacy markers (empty content) carry no start identity; fail closed on a live PID.
+    if (recordedIdentity === '') return true;
+    const currentIdentity = processStartIdentity(pid);
+    return currentIdentity === undefined || currentIdentity === recordedIdentity;
+}
+
 /** Blocking sleep — the claim is taken before any runtime work is scheduled. */
 function sleepSync(ms: number): void {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
@@ -37,10 +68,16 @@ function sleepSync(ms: number): void {
  *
  * @returns true once the claim was released or its owner died, false when the deadline passed.
  */
-function awaitClaimHandoff(directory: string, pid: number, deadline: number, pollMs: number): boolean {
+function awaitClaimHandoff(
+    directory: string,
+    pid: number,
+    recordedIdentity: string,
+    deadline: number,
+    pollMs: number,
+): boolean {
     for (;;) {
         if (!existsSync(directory)) return true;
-        if (!isProcessAlive(pid)) return true;
+        if (!claimOwnerStillLive(pid, recordedIdentity)) return true;
         if (Date.now() >= deadline) return false;
         sleepSync(pollMs);
     }
@@ -59,7 +96,7 @@ export function acquireProjectServerOwner(
     for (let attempt = 0; attempt < 2; attempt++) {
         try {
             mkdirSync(directory);
-            writeFileSync(join(directory, marker), '', { flag: 'wx' });
+            writeFileSync(join(directory, marker), processStartIdentity(process.pid) ?? '', { flag: 'wx' });
             let released = false;
             return {
                 release() {
@@ -83,9 +120,13 @@ export function acquireProjectServerOwner(
         const pid = owner?.match(/^(\d+)-[a-f0-9-]+$/)?.[1];
         // Incomplete/unknown claims fail closed; never erase a just-created claim.
         if (!pid || !owner) throw new Error(`Project server ownership claim is incomplete at ${directory}`);
+        const recordedIdentity = readFileSync(join(directory, owner), 'utf8').trim();
         // A stopping owner is alive until its drain finishes, so wait for the handoff it is
         // about to make instead of reporting an owner that serves nothing any more.
-        if (isProcessAlive(Number(pid)) && !awaitClaimHandoff(directory, Number(pid), deadline, pollMs))
+        if (
+            claimOwnerStillLive(Number(pid), recordedIdentity) &&
+            !awaitClaimHandoff(directory, Number(pid), recordedIdentity, deadline, pollMs)
+        )
             throw new Error(`Project already has a server owner (pid ${pid}). Close it before starting another one.`);
         try {
             unlinkSync(join(directory, owner));
