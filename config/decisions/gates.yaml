@@ -11,6 +11,9 @@
 # `decision.mode: evidence` on their `hitl.confirm` gates and still pause for
 # the operator whenever `profile !== 'auto'` or `hitlDecisionMaker` is off.
 #
+# Not served here: the task pipeline's `design-approval` gate (`agent.routing`).
+# It has no `decision` binding on purpose, so only the operator can answer it.
+#
 # Resolution: this file ships in the shared layer (the installed package's
 # config/decisions/). A project can override it per basename through
 # .spur/decisions/ or decisions.paths (first layer wins, ADR-113 style).

@@ -51,9 +51,9 @@ one thing and yields, so the **pipeline (not the agent) owns the loop**.
 | Stage | Operation | Defined in |
 | ------- | ----------- | ------------ |
 | `implement` | `/sp:dev-run --mode implement <wbs>` — write the code that satisfies the task; author `## Solution`. May pause through `escalate` (operator question). | [dev-operations.md §4 run](dev-operations.md) → `sp:code-implementation` |
-| `gate` | **Typed quality gate** (not `/sp:dev-unit`): `spur task gate <wbs> run\|recheck` over `${vars.qualityGateCmd}` (default `spur self exec check`) under the host-wide lock, with tree-hash receipt reuse. The first visit runs `run`; every visit after a remediation runs `recheck`. Also resolves the review lane (`task-triage`) and classifies a red gate (`task-failure-class`). | `spur task gate` ([tasks reference](../../spur-cli/references/tasks/verbs.md)) |
-| `remediate` | `/sp:dev-fixall "${vars.qualityGateCmd}" --gate-log … --findings …` — the bounded repair hop for a red gate **or** a fixable non-PASS review; re-enters `gate`. One shared counter (`qualityGateMaxFixAttempts`, default 2) bounds both lanes. `/sp:dev-unit` stays coverage gap-fill (router C3/C5 / standalone). | [dev-operations.md §10 fixall](dev-operations.md) |
-| `review` | `/sp:dev-review --tasks <wbs> --auto --focus <functional\|all>` — SECUA + requirement/AC traceability; `spur task verdict --from-answer` certifies the answer, `review-failure-class` classifies a non-PASS, then the approval decision point answers. | [dev-operations.md §2 review](dev-operations.md) |
+| `gate` | **Typed quality gate** (not `/sp:dev-unit`): `spur task gate <wbs> run\|recheck` over `${vars.qualityGateCmd}` (default `spur self exec check`) under the host-wide lock, with tree-hash receipt reuse. The first visit runs `run`; every visit after a remediation runs `recheck`. Also derives the review lane from the diffstat and classifies a red gate (`task-failure-class`). | `spur task gate` ([tasks reference](../../spur-cli/references/tasks/verbs.md)) |
+| `remediate` | `/sp:dev-fixall "${vars.qualityGateCmd}" --gate-log … --findings …` — the bounded repair hop for a red gate **or** a fixable non-PASS review; re-enters `gate`. Each lane has its own cap per run: `qualityGateMaxFixAttempts` and `reviewGateMaxFixAttempts` (default 2 each). `/sp:dev-unit` stays coverage gap-fill (router C3/C5 / standalone). | [dev-operations.md §10 fixall](dev-operations.md) |
+| `review` | `/sp:dev-review --tasks <wbs> --auto --focus <functional\|all>` — SECUA + requirement/AC traceability; `spur task verdict --from-answer` certifies the answer. A PASS goes to the approval decision point; a non-PASS goes to `remediate`. | [dev-operations.md §2 review](dev-operations.md) |
 | `done` | Deterministic close: `spur task record` writes `## Testing` from the verdict, then `spur task update <wbs> done --no-lifecycle` runs the completion check. | [dev-operations.md §3 verify](dev-operations.md) (standalone re-certification) |
 
 Interactive omit/`inline` executes these model stages in the host session through the engine loop:
@@ -198,13 +198,13 @@ The pipeline (`kind: state-machine`) runs the work loop:
 precheck → [design → design-approval when agent.routing is enabled] → implement[⇄ escalate] → gate[⇄ remediate] → review → done | failed
 ```
 
-Two branches reach the bounded `remediate` hop, and each is routed by a recorded decision row, not
+Two branches reach the bounded `remediate` hop, and each is routed by recorded state, not
 by this session's judgment:
 
 - a red `gate` → `task-failure-class` (`fix` → `remediate`, `stop` → `failed`);
-- a review that did not certify PASS → `review-failure-class` (`fix` → `remediate`, `stop` →
-  `failed`), bounded by the SAME `qualityGateMaxFixAttempts` counter. The repair re-enters
-  `gate` (recheck) → `review` on the remediated tree.
+- a review that did not certify PASS → `remediate`, with no decision row, until this run's review
+  repairs reach `reviewGateMaxFixAttempts` → `failed`. The repair re-enters `gate` (recheck) →
+  `review` on the remediated tree.
 
 Every decision point, its fallback and its consumer are listed in
 [decision-points.md](decision-points.md); read the rows it names instead of re-judging them.
@@ -398,6 +398,8 @@ decision, not two. **≥ 6 requirements or ≥ 9 Plan items → a `reviewer`-rol
 task.** A `cheap`/`standard`-tier model handed a task that big does not fail fast: it consumes the
 entire `implementTimeoutMs` and exits 3 with a partial tree (run `ca130182` — 7 reqs / 9 plan
 items / 12+ files → 30 minutes, 6 of 12 files, no tests, no docs, no `## Solution`).
+With `agent.routing` enabled, express this as the task's `complexity` instead of pinning an executor: a
+task this big is at least `normal`, never `simple`.
 
 The precheck size gate (`spur task check <wbs> --precheck`) is count-only: it fails above 10
 requirements or 16 Plan items and never consults the executor's capability tier. The limits are

@@ -55,8 +55,8 @@ export function registerDecisionCommand(program: Command, context: CliContext): 
                 'Inspect and serve decision-catalog decisions across the three config',
                 'layers (project .spur/decisions, registered paths, bundled shared):',
                 '  spur decision list --layer shared --json',
-                '  spur decision show task-triage --json',
-                '  spur decision run task-triage --param wbs=1093 --evidence diff.json',
+                '  spur decision show task-failure-class --json',
+                '  spur decision run task-failure-class --param wbs=1093 --evidence gate.log',
                 '  spur decision status --json',
             ].join('\n'),
         );

@@ -17,6 +17,10 @@ agent/human-facing view plus the plugin-owned command→role mapping. `DEFAULT_A
 executor, a model, or a vendor — it declares only what tier a role's work needs, and the
 operator's config decides which executor serves that tier.
 
+These tiers are defaults. When the operator enables `agent.routing`, it sets the minimum tier of the
+design, implement, verify and repair stages in dispatched runs, by complexity and priority. The table does
+not change, and stages outside the policy keep their role's tier.
+
 The vocabulary is four roles, one per tier:
 
 | Role | Tier | Stage floor source |

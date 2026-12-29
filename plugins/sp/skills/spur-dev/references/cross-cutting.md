@@ -208,6 +208,12 @@ resolved in this order; first match wins:
 
 `--agent auto` tier-resolves an executor (stage `model_policy` → `agent.default` → tier priority)
 **before** merging, so it enters the chain at step 1 already resolved to a concrete name.
+
+**Stage routing (`agent.routing`).** When this policy is enabled, pass `auto` through literally for
+task, verify and idea pipelines; do not resolve it first, because a concrete name counts as a pin. The
+minimum tier of each design, implement, verify and repair stage is then the first match of: explicit
+executor pin, `agent.routing`, `agent.roles` tier, stage-registry seed. The policy applies only to
+dispatched runs. Work done by the host session (`--agent` omitted or `inline`) keeps the session's model.
 On a headless workflow surface, explicit `--agent inline` substitutes tier resolution with a warning
 (0687 R3) instead of rejecting — it resolves exactly like an omitted flag. Interactive pipeline wrappers
 consume both inline resolutions identically (0508 eligibility as generalized by 0687 R2) before this
@@ -237,11 +243,17 @@ Every executor can exhaust its provider quota — **including `omp`/Claude**, wh
 5-hour rolling limits. No executor is exempt from hard limits, so "pick a safe executor to pin" is
 not durable guidance: pinning one converts a recoverable failure into a rarer, unhandled one. The
 pipeline survives exhaustion automatically — a dispatch that fails with a 429/quota body is
-classified as `resource-exhaustion` and escalates to the stage's next eligible tier, **even when the
-run started from a pinned executor**. The pin chooses where a run *starts*; it does not disable
+classified as `resource-exhaustion`. It moves first to an executor on another provider account at the same
+tier, then to the stage's next eligible tier, **even when the run started from a pinned executor**. The pin chooses where a run *starts*; it does not disable
 recovery (0482 R1). To confirm recovery is wired, watch the run log for
 `Escalating: <executor> (tier <t>) failed with resource-exhaustion; retrying on <executor>` — that
 line, not quota state, is the signal that the fallback ladder fired.
+
+With `agent.routing` enabled, its `quota` block limits the climb. P0/P1 coding climbs at once; other coding
+waits for a reset within `max_wait_minutes`, else climbs. `max_climbs` caps climbs per batch. Design and
+verification never drop to a lower tier. A wait for a near reset **pauses** the run and names its `spur workflow continue` command: resume that run,
+do not relaunch it or pin another executor to get around the wait. When the climb cap is used and no reset
+is near, the step **fails** with `quota exhausted: …`: the operator waits or changes the policy.
 
 Do not read provider auth or quota from `spur agent doctor`. The doctor resolves provider keys from
 `${PROVIDER}_API_KEY` env vars and cannot see an agent-owned credential store (e.g. omp's models

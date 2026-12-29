@@ -164,7 +164,9 @@ without an actionable recommendation (missing eval recommendation, FAIL design c
 **Batch policy** (`dev-run --all`): `--auto` implies `--keep-going` — an unattended batch never stops
 for a human. With `--agent auto` the driver also pins ONE executor for the batch — `Executor pin:
 <name>`, read from the first run's implement `result.executor` — and only a `failed-agent` ending
-re-resolves it, exactly once (1318 R1–R3).
+re-resolves it, exactly once (1318 R1–R3). When `agent.routing` is enabled nothing is pinned: every
+task runs with literal `auto`, so each stage follows the policy
+([execution-batch.md § 3.2](execution-batch.md)). `--auto` never answers a task's design approval.
 
 ### `--keep-going` — batch failure policy: skip dependents, continue independents
 

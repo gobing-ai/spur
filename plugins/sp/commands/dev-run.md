@@ -75,7 +75,9 @@ lifecycle.
 
 **`--agent auto` pins one executor per batch.** With `--agent auto`, the first run's implement
 `result.executor` is pinned for every later task in the frozen set; only a `failed-agent` ending
-re-resolves it, exactly once (task 1318 R2/R3).
+re-resolves it, exactly once (task 1318 R2/R3). When `agent.routing` is enabled nothing is pinned: each
+task runs with literal `auto` and each stage follows the policy. P0/P1 tasks can then pause for your
+design approval even under `--auto`; the batch reports them `paused` and continues independent tasks.
 
 **Three orthogonal axes.** `--keep-going` is the batch failure policy (halt, or skip a failed task's
 in-batch dependents and continue independents; `--auto` implies `--keep-going`). `--continue` resumes an

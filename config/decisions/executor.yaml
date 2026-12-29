@@ -12,7 +12,8 @@
 version: 1
 
 defaults:
-    # Higher than the catalog floor: a false `resource-exhaustion` costs a failover attempt, and a
+    # Higher than the catalog floor: a false `resource-exhaustion` costs a failover attempt (with
+    # `agent.routing` on, possibly a capped climb to a costlier tier or a quota pause), and a
     # false `task-defect` equals today's behaviour — so the uncertainty must resolve downward.
     minConfidence: 0.85
 

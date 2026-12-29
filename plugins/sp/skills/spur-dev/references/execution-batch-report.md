@@ -25,7 +25,9 @@ Under `--auto` the report's mode field reads `Mode: --auto (keep-going)`, and `-
 an unattended batch never stops for a human (1318 R1). For an `--agent auto` or
 `--agent <name>` batch, print the header `Executor pin: <name> (from <wbs>|--agent)` and fill the
 per-task `Executor` column with the pinned executor, or `A → B (failed-agent)` for a run that was
-re-dispatched once on a new executor (1318 R2–R4). Leave that line and column out for host-inline
+re-dispatched once on a new executor (1318 R2–R4). When `agent.routing` is enabled there is no batch pin:
+print `Executor pin: none (agent.routing)` and list each task's stage executors (`implement: A · review: B`)
+from its trace. Leave that line and column out for host-inline
 runs, which have no executor to pin.
 
 ```

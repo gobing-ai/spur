@@ -3,8 +3,9 @@
 # Rescue-only adoption (design §4): the deterministic parses in
 # config/workflows/idea-pipeline.yaml stay FIRST — the awk derivation over
 # `## Recommendation` and the needs_design JSON read. These entries serve only
-# the output those parses cannot classify: recommendation `unknown`, or a
-# missing/corrupt needs_design JSON. Fallbacks reproduce today's routing
+# the output those parses cannot classify: recommendation `unknown`.
+# `needs-design` has no workflow caller since task 1723; a missing/corrupt
+# needs_design JSON now goes straight to `design`. Fallbacks reproduce today's routing
 # (`unknown` keeps the idea-eval pause; `design` keeps the system-design pass),
 # so no default can auto-create a feature.
 #

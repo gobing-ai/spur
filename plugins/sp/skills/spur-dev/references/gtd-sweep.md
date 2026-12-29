@@ -8,7 +8,8 @@ never a second pipeline FSM.
 
 Keep the invoking planning session as controller. Follow the role table in
 [roles.md](../../../references/roles.md): planning, refinement, reconciliation, and independent
-verification stay in the planner/reviewer tier; implementation and repairs run on the standard tier
+verification stay in the planner/reviewer tier; implementation and repairs run on the standard tier,
+or on the tiers `agent.routing` sets when it is enabled
 (either through the project's managed GTD fleet or direct `/sp:dev-run`). Never invent tier literals
 or bypass lifecycle guards.
 

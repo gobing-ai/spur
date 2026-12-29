@@ -91,7 +91,7 @@ and the deepening direction. Full definitions and examples in
 | **advisory** | advisory | Deepening opportunity: the code works and is testable, but would be cleaner with a deeper module. Always non-blocking. |
 
 **Under the pipeline** (`/sp:dev-review` in a task run), `blocker` and `major` block review
-certification (a non-PASS review goes to the `review-failure-class` decision). `minor` and `advisory` are recorded but do not block. **Standalone** reviews
+certification (a non-PASS review goes to the bounded `remediate` hop). `minor` and `advisory` are recorded but do not block. **Standalone** reviews
 are advisory-only — the operator decides what to act on.
 
 ---

@@ -4,9 +4,10 @@ Keep the invoking planning session as controller. Default to the planner tier in
 operator’s lower-cost or mission-critical tier selection when supplied. Honor that
 selection for planning, refinement and independent verification. Inline means the current
 session. To switch tiers, dispatch through `spur agent run --agent <configured-executor>`
-with a concrete enabled profile from the effective Spur executor config. Use the first available
-standard profile in configured order for implementation and repairs. If none is available,
-record the missing tier and pause before increasing cost. When the idea ran on a named
+with a concrete enabled profile from the effective Spur executor config. When `agent.routing` is
+enabled, dispatch implementation with `--agent auto` and let the policy choose tiers, repairs and quota
+climbs. Otherwise use the first available standard profile in configured order for implementation and
+repairs; if none is available, record the missing tier and pause before increasing cost. When the idea ran on a named
 executor, pin verification to that resolved capable executor too. For Spur CLI dispatch,
 pass the canonical Claude-style command as one literal argument. The runner resolves the
 receiver and translates at launch, including after escalation. For native host invocation
@@ -125,7 +126,7 @@ enrolling a GTD task. Record actual results, not an intended launch:
   If the scoped planning commit cannot be isolated or ownership is ambiguous, stop with the precise
   blocker. Keep unrelated changes intact.
 - Apply managed GTD admission and select one owner. For direct execution verify the configured
-  standard executor is enabled and supports filesystem writes and subprocess execution. Record the
+  coding executor (standard tier, or the tiers in `agent.routing.implement` when enabled) is enabled and supports filesystem writes and subprocess execution. Record the
   executor identity, checkout, branch, base SHA, frontier and admission evidence before dispatch.
 - Recheck ownership and checkout/base identity after a retry, before any new writer. Gate contention
   is an environmental wait: use the existing quality gate lock and recorded holder; do not repair
@@ -175,7 +176,8 @@ executor per task, meaningful timings, receipt paths, repairs, retained worktree
   `agent.fleet.strategy` and `agent.fleet.maxWriters`. Require `gtd` and a positive
   writer cap. The registry's resolved roster omits these declaration fields.
 - Use the same row's `fleet.members` and effective executor configuration to
-  confirm each eligible writer resolves to the standard tier. For an assigned task,
+  confirm each eligible writer resolves to the coding tier: standard, or with `agent.routing`
+  enabled the `implement` tier for the task's complexity. For an assigned task,
   check the exact enabled member by instance ID. Otherwise check enabled members
   with the coder role or no role. Require at least one candidate and require each
-  candidate to be write-capable and resolve to the standard tier.
+  candidate to be write-capable and resolve to that tier.

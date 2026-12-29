@@ -202,7 +202,7 @@ guard:
 ```
 
 A missing file, malformed JSON or any non-`PASS` verdict leaves the status FAIL, which the
-`review-failure-class` decision routes to `remediate` (`fix`) or `failed` (`stop`). The pipeline
+pipeline routes to `remediate`, or to `failed` once the review repair cap is reached. The pipeline
 cannot certify completion without an explicit PASS artifact.
 
 ## Lifecycle

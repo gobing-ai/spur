@@ -225,7 +225,8 @@ For each dependency edge to a task **outside** the frozen set, resolve its curre
 
 Do not hand-run the sort — compute it. Write the remaining in-set, non-blocked tasks to a temp file
 as a JSON array of `{wbs, dependencies, files?}` (`dependencies` from `spur task show <wbs> --json`
-frontmatter; `files` = repo paths the task's Design/Plan names, omit when it names none) and run:
+frontmatter; `files` = repo paths the task's Design/Plan names; omit when it names none, and then do not run
+that task in parallel: with no files there is no overlap to detect) and run:
 
 ```bash
 spur task batch-plan order --tasks <tasks.json> [--concurrency <n>]
@@ -372,6 +373,7 @@ for wbs in plan:                                       # default sequential mode
              spur workflow run task-pipeline.yaml --vars <vars> --async --json
              follow trace until terminal    # spur workflow trace "$RUN" --follow --timeout 600000
                                             # (timeout → one checkpoint, exit 1; run continues — never cancel/relaunch)
+    if run paused for design approval or quota: apply § 3.2a
     if run paused (escalate HITL ask (0933) or standard-profile approve):
         surface the paused prompt (escalate: .spur/run/<wbs>-question.md via workflow.hitl.ask)
         operator answers: spur workflow continue --answer-text <answer> "$RUN" (escalate) | continue "$RUN" (approve)
@@ -439,7 +441,17 @@ The host session remains the orchestrator for interactive sequential omit/inline
 owns explicit-executor and parallel paths; there the flag pins the per-task step executor, not the
 orchestrator.
 
-**Executor pin (1318 R2/R3).** `--agent auto` is resolved **once per batch**, not once per task:
+**Stage routing replaces the pin.** When `agent.routing` is enabled in the effective config
+(`.spur/config.yaml` over `~/.config/spur/config.yaml`), pass the literal `"agent":"auto"` and
+`"implementAgent":"auto"` to **every** task and pin nothing. An explicit executor outranks the policy, so
+a batch pin would make the first task's coder also design and verify every later task. A `failed-agent`
+task is still re-dispatched exactly once with `--agent auto`. The report header reads
+`Executor pin: none (agent.routing)` and each row lists the executors its stages used. An explicit
+`--agent <name>` still pins every stage.
+Also set the same `"batchId":"<batch id>"` on every task run, re-dispatches included: `quota.max_climbs`
+counts climbs per `batchId`, and without it each run gets its own allowance.
+
+**Executor pin (1318 R2/R3).** With `agent.routing` absent or disabled, `--agent auto` is resolved **once per batch**, not once per task:
 after the first task run, read the resolved implement executor from that run's implement `agent.run`
 trace event — `spur workflow trace <run> --json` → `.events[] | select(.node=="implement" and
 .actionKind=="agent.run") | .result.executor` — and dispatch every later task with
@@ -450,6 +462,21 @@ different resolved executor then becomes the pin for the remaining tasks, and a 
 `failed-agent` records the task `failed` under the failure policy with the pin kept. No other terminal reason
 is ever retried on a new executor. `--agent inline` (host driver) has no executor
 to pin, so R2/R3 do not apply.
+
+### 3.2a Design-approval and quota pauses (`agent.routing` only)
+
+Report either pause as `paused` with its reason and the printed `spur workflow continue` command. It is
+not a failure: never relaunch the task, switch its executor, or answer a design approval yourself.
+
+| Pause | Attended | Under `--auto` |
+| --- | --- | --- |
+| Design approval | Show the task's Design and Plan, ask, then resume the same run | No code exists yet: leave in-batch dependents `not-attempted` and continue independent tasks |
+| Quota wait | Show the reset time; resume the same run after it | The tree may hold unfinished edits: in a shared tree stop starting tasks; with one worktree per task continue independent tasks |
+
+A step that fails with `quota exhausted: …` has no climb left and no near reset. Do not spend the
+`failed-agent` re-dispatch on it: report the message and stop starting tasks until the operator decides.
+
+A batch that ends with a paused task is not `clean` and does not land.
 
 ### 3.3 Terminal-state inspection
 
@@ -695,7 +722,7 @@ Parallel fan-out and any subagent dispatch obey the four disciplines owned by
 
 - **File-handoffs** — pass the artifact as a file path, never bulk context in the dispatch prompt.
 - **Durable progress ledger** — per-task status + result location recorded in a file/the batch report so a resumed or compacted run knows what already ran.
-- **Per-role model selection** — the cheapest model that fits each role (`--agent` pins the executor; the discipline picks the model per role).
+- **Per-role model selection** — the cheapest model that fits each role (`--agent` pins the executor; an enabled `agent.routing` picks the tier per workflow stage; otherwise the discipline picks the model per role).
 - **Never pre-judge the reviewer** — verify/review subagents receive artifact + contract only; no pre-rated severity, no "do not flag X".
 
 ## Batch continuation (`--continue`) — identity binding + checkpoint reconciliation (task 0919)

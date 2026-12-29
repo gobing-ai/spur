@@ -96,7 +96,10 @@ run. Resume with `spur workflow continue --answer-text <answer>` — the guard a
 `.spur/run/<wbs>-escalation.md` and re-enters implement (transcript via `--escalation-file`).
 `maxEscalations` (default 2) bounds the loop; exhausted or empty answer → `failed`. Implement only.
 
-**Decision points.** Lane, failure class, review failure class and approval are recorded
+`agent.routing` adds `design → design-approval` to dispatched runs:
+[cross-cutting.md](references/cross-cutting.md).
+
+**Decision points.** Gate failure class and approval are recorded
 `spur decision` answers with deterministic fallbacks, read by the next guard. Report the row; never
 re-judge it: **[references/decision-points.md](references/decision-points.md)**.
 

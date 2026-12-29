@@ -72,8 +72,8 @@ Only when invoked under the pipeline do blocker/major findings block a gate.
 Invoked by `task-pipeline.yaml`'s `review` step. The pipeline hands you the task WBS and the
 `--focus` dimensions. You run the review, write findings to the task's `## Review` section, and
 return a PASS/PARTIAL/FAIL verdict. `spur task verdict` certifies the answer; a PASS then reaches the
-approval decision point before `done`, and a non-PASS feeds the `review-failure-class` decision
-(`fix` → `remediate`, `stop` → `failed`). `blocker`/`major` findings block certification;
+approval decision point before `done`, and a non-PASS goes to `remediate`, or to
+`failed` once the review repair cap is reached. `blocker`/`major` findings block certification;
 `minor`/`advisory` are recorded but do not block.
 
 ### Multi-target coordination (task 1023)
@@ -187,8 +187,8 @@ change), `test` (a regression test), or `prose` only when no check can express i
 structural answer ships the structure, not a note: an instruction is the symptom. `dev-wrap` turns
 repeated `rule`/`lint` classes into rule candidates; nothing parses the cell otherwise.
 
-**Pipeline cost of an open finding (1122).** A non-PASS review routes through the
-`review-failure-class` decision to `remediate` instead of `done`. Open P1-P3 findings block `done`;
+**Pipeline cost of an open finding (1122).** A non-PASS review routes to
+`remediate` instead of `done`. Open P1-P3 findings block `done`;
 fixing one invalidates the certified digest and re-runs gate → review on a fresh digest. Only P4 rows
 and `DEFER`-ed P3 rows are wrap residuals — disposition the finding in its cell now, while you hold
 the context, instead of leaving the cost to be rediscovered after a full cycle.
@@ -225,8 +225,8 @@ shallower.
 
 The **Verdict line is machine-read** by the task pipeline (session finding after 1088): `review →
 done` requires a line matching `Verdict: PASS` (plain or bold), and ANYTHING ELSE —
-FAIL, PARTIAL, a missing line, a line split across two lines — routes the run through the
-`review-failure-class` decision into the bounded `remediate` hop. Keep it on one line, in that shape, in every
+FAIL, PARTIAL, a missing line, a line split across two lines — routes the run
+into the bounded `remediate` hop. Keep it on one line, in that shape, in every
 review answer; never restate it as prose only.
 
 **The certification answer.** No `Confidence:` line exists on any carrier — name evidence gaps in

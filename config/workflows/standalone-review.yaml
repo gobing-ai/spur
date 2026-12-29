@@ -48,6 +48,7 @@ states:
         options:
           agent: ${vars.agent}
           role: reviewer
+          routeStage: verify
           session: fresh
           freshSession: true
           input: >-

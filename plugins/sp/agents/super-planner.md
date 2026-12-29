@@ -90,7 +90,7 @@ You own the spaces **between** task runs:
   timeout prints one checkpoint and exits 1; the run continues, never cancelled or relaunched) plus
   `.spur/run/<wbs>-verdict.json`, accepted only when the trace's `.run.runId` equals the dispatched
   run and the verdict's mtime ≥ the trace's `.run.startedAt` — otherwise `stale-evidence` (Step 3.3).
-  A `failed` run's cause is its decision row (`failure-class` / `review-failure-class` = `stop`, or
+  A `failed` run's cause is its recorded state (`task-failure-class` = `stop`, a repair cap reached, or
   approval `DENIED`); report it per [reporting a run](../skills/spur-dev/references/decision-points.md#reporting-a-run)
   and do not re-judge it before recovery.
 - **One-shot recovery (optional)** - on non-PASS / stuck status, consult next-router **once** for that
@@ -272,7 +272,7 @@ Report using the batch-report template from execution-batch.md §5:
 ```
 
 Per-task outcome vocabulary: `done` | `failed` | `blocked` | `skipped` | `paused` (0933: parked on
-an operator question — escalate hop — or an approval gate; non-terminal, never `done`) |
+an operator question — escalate hop — an approval gate, a design approval or a quota wait; non-terminal, never `done`) |
 `not-attempted`, plus the parallel-only `integration-conflict`
 ([execution-batch.md § Parallel isolation](../skills/spur-dev/references/execution-batch.md#parallel-isolation---schedule-parallel)).
 Batch verdict: `clean` (all attempted tasks `done`) | `halted` (a failure stopped the batch) |

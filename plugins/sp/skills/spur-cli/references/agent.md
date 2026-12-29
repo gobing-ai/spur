@@ -260,7 +260,8 @@ to executors via `agent.executors[].agent` (with the `antigravity-cli` → `anti
 model's `<provider>/` prefix, and records
 `owner: quota` availability observations that the standard drain applies — the single availability
 write path. A provider is exhausted when any `primary|secondary|tertiary` window reports
-`usedPercent >= 100`; the window name and `resetsAt` go into the observation reason. Per-provider
+`usedPercent >= 100`; the window name and `resetsAt` go into the observation reason, and the reset time is stored
+as `resets_at` on the disabled executor, where the `agent.routing` quota rules read it. Per-provider
 `{ "error": … }` entries are skipped (listed, never treated as recovery); healthy entries still
 apply. Providers whose windows are all null carry no signal (`no-usage`): they are reported and
 excluded from availability decisions — an absent signal neither disables nor recovers, and an
