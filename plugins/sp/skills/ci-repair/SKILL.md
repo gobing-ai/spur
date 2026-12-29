@@ -43,3 +43,24 @@ Write one strict JSON object to the work item's `expectFile` (`.spur/run/<runId>
 ```
 
 Classification is `code`, `workflow`, `environment`, `transient` or `external`. Existing regular tracked files only; use repository-relative paths. No live file writes, additions, deletions, renames, tests weakened or hidden shell commands. Empty edits for transient/external. Never fabricate a local gate PASS, commit SHA, pushed result or remote green. The host verifies and reports those outcomes.
+
+## Host receipt
+
+A repair that edits Markdown (`*.md`) is not scanned for bypass words (`--no-verify` etc.) — a doc may state them as policy prose; executable and workflow files stay guarded.
+
+After writing the expectFile, write the host work-item receipt the workflow resumes on: `.spur/run/<runId>/receipts/<state>.json`:
+
+```json
+{
+  "runId": "<runId>",
+  "state": "<paused state>",
+  "executor": "host",
+  "outcome": "done",
+  "startedAt": "<ISO instant>",
+  "finishedAt": "<ISO instant>",
+  "files": [".spur/run/<runId>-fixgha-candidate.json"],
+  "reason": "<one line>"
+}
+```
+
+The host resumes the paused run with `--answer-text <receipt-path>`, which reads this receipt; passing the candidate file there is refused as malformed. `outcome` must be `done` to resume, and every `files` entry and declared expectFile must exist.

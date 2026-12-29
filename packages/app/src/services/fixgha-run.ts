@@ -639,8 +639,12 @@ export class FixghaRun {
                 ),
                 'proposed content contains a configured secret',
             );
+            // Markdown docs state these words as policy prose (README: "no `--no-verify`"); only files that execute are guarded.
             requireProof(
-                !/continue-on-error:\s*true|if:\s*false|--no-verify|--force-push|\.skip\s*\(/i.test(edit.afterContent),
+                /\.mdx?$/i.test(path) ||
+                    !/continue-on-error:\s*true|if:\s*false|--no-verify|--force-push|\.skip\s*\(/i.test(
+                        edit.afterContent,
+                    ),
                 'unsafe repair content',
             );
         }

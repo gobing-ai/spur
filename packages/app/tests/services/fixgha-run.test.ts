@@ -29,6 +29,7 @@ function fixture(noPush = false) {
     git(cwd, 'config', 'user.email', 'fixture@example.invalid');
     writeFileSync(join(cwd, '.gitignore'), '.spur/\n');
     writeFileSync(join(cwd, 'app.ts'), 'export const value = 1;\n');
+    writeFileSync(join(cwd, 'README.md'), 'Commits: no `--no-verify`, no force-push.\n');
     git(cwd, 'add', '.');
     git(cwd, 'commit', '-qm', 'fixture');
     git(cwd, 'remote', 'add', 'origin', remote);
@@ -127,6 +128,31 @@ describe('D69 persisted fixgha real Git and offline gh', () => {
         expect(git(f.cwd, 'rev-parse', 'HEAD')).not.toBe(f.head);
         expect(git(f.remote, 'rev-parse', 'refs/heads/main')).toBe(f.head);
         expect(f.calls().some((args: string[]) => args[1] === 'rerun')).toBe(false);
+    });
+    test('markdown doc mentioning --no-verify is an allowed repair', async () => {
+        const f = fixture(true);
+        expect(await f.op('discover')).toBe('diagnose');
+        f.candidate({
+            classification: 'code',
+            reason: 'document the rule',
+            edits: [
+                { path: 'README.md', afterContent: 'Commits: no `--no-verify`, no force-push, no --force-push.\n' },
+            ],
+        });
+        expect(await f.op('repair')).toBe('gate');
+        expect(readFileSync(join(f.cwd, 'README.md'), 'utf8')).toContain('no force-push');
+    });
+    test('executable content still rejects the bypass flag', async () => {
+        const f = fixture(true);
+        expect(await f.op('discover')).toBe('diagnose');
+        f.candidate({
+            classification: 'code',
+            reason: 'bypass hook',
+            edits: [{ path: 'app.ts', afterContent: 'export const value = 2; // --no-verify\n' }],
+        });
+        expect(await f.op('repair')).toBe('report');
+        expect(await f.op('report')).toBe('blocked');
+        expect(readFileSync(join(f.cwd, 'app.ts'), 'utf8')).toBe('export const value = 1;\n');
     });
     test('no-push forbids transient rerun', async () => {
         const f = fixture(true);
