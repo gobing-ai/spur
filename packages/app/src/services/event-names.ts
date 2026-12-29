@@ -410,6 +410,12 @@ const BASE_CATALOG = [
         package: 'spur',
         subsystem: 'agent-runner',
     }),
+    // 1740 (feature B22): one durable row per quota climb, written before dispatch and
+    // counted by batch for the climb cap.
+    baseEvent('agent.quota.climb', 'agent', 'agent', 'metadata-only', 'default', {
+        package: 'spur',
+        subsystem: 'agent-runner',
+    }),
     baseEvent('agent.started', 'agent', 'agent'),
     baseEvent('agent.stopped', 'agent', 'agent'),
     baseEvent('agent.message.sent', 'agent', 'agent'),
@@ -975,6 +981,28 @@ export const SYSTEM_EVENT_PRESENTERS: Record<SystemEventName, SystemEventPresent
         outcome: {
             support: 'derived',
             derive: ({ data }) => s(data, 'toTier') ?? s(data, 'trigger'),
+        },
+    },
+    'agent.quota.climb': {
+        description: 'A quota exhaustion climbed to a higher tier; counted by batch for the climb cap.',
+        fields: f(
+            ['batchId', 'Batch'],
+            ['wbs', 'Task'],
+            ['stage', 'Stage'],
+            ['fromTier', 'From tier'],
+            ['toTier', 'To tier'],
+            ['fromExecutor', 'From executor'],
+            ['toExecutor', 'To executor'],
+            ['reason', 'Reason'],
+        ),
+        summary: ({ data }) => {
+            const from = s(data, 'fromTier');
+            const to = s(data, 'toTier');
+            return from !== undefined && to !== undefined ? `[quota] climb ${from} -> ${to}` : '[quota] climb';
+        },
+        outcome: {
+            support: 'derived',
+            derive: ({ data }) => s(data, 'reason') ?? s(data, 'toTier'),
         },
     },
     'agent.invoke.exhausted': {

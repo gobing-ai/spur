@@ -58,6 +58,8 @@ export interface ExecutorDisabledUpdate {
     since: string;
     /** Cause label, e.g. `agent.quota.exhausted <executor>`. */
     reason: string;
+    /** 1740: optional UTC reset time the quota window recovers at; omitted = unknown. */
+    resets_at?: string;
 }
 
 const DEFAULT_LOCK_RETRY = { delayMs: 50, maxAttempts: 40 } as const;
@@ -291,7 +293,12 @@ async function applyExecutorAvailabilityAtPath(
             'disabled',
             typeof disabled === 'boolean'
                 ? disabled
-                : { owner: disabled.owner, since: disabled.since, reason: disabled.reason },
+                : {
+                      owner: disabled.owner,
+                      since: disabled.since,
+                      reason: disabled.reason,
+                      ...(disabled.resets_at !== undefined ? { resets_at: disabled.resets_at } : {}),
+                  },
         );
         return undefined;
     });
@@ -312,6 +319,12 @@ function assertDisabledArgument(disabled: boolean | ExecutorDisabledUpdate): voi
     if (typeof disabled.reason !== 'string' || disabled.reason.length === 0) {
         throw new ExecutorUpdateError('INVALID_CONFIG', 'disabled.reason must be a non-empty string');
     }
+    if (
+        disabled.resets_at !== undefined &&
+        (typeof disabled.resets_at !== 'string' || !isRfc3339Timestamp(disabled.resets_at))
+    ) {
+        throw new ExecutorUpdateError('INVALID_CONFIG', 'disabled.resets_at must be an RFC 3339 timestamp string');
+    }
 }
 
 /** Byte-stable no-op test (B6 0890 R2): scalar equality for booleans, field equality for objects. */
@@ -323,7 +336,8 @@ function disabledMatches(current: unknown, desired: boolean | ExecutorDisabledUp
     return (
         current.get('owner') === desired.owner &&
         current.get('since') === desired.since &&
-        current.get('reason') === desired.reason
+        current.get('reason') === desired.reason &&
+        current.get('resets_at') === desired.resets_at
     );
 }
 

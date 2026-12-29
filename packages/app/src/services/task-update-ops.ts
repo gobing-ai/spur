@@ -5,6 +5,7 @@ import {
     parseChecklist,
     stripAcFence,
     TASK_CANONICAL_SECTIONS,
+    TASK_COMPLEXITIES,
     type TaskSection,
     UNIVERSAL_SECTIONS,
 } from '@gobing-ai/spur-domain';
@@ -87,6 +88,7 @@ export class TaskUpdateOps {
             ac_numbering: true,
             ac_altitude: true,
             estimate_hours: true,
+            complexity: true,
         };
         if (!Object.hasOwn(allowed, key)) {
             throw new Error(`Field "${key}" is not settable via update; allowed: ${Object.keys(allowed).join(', ')}.`);
@@ -97,6 +99,12 @@ export class TaskUpdateOps {
             fmValue = Number(value);
             if (value.trim() === '' || !Number.isFinite(fmValue) || fmValue <= 0) {
                 throw new Error(`estimate_hours must be a positive number, got "${value}".`);
+            }
+        }
+        // 1735: complexity is a closed enum — reject before the write, naming accepted values.
+        if (key === 'complexity') {
+            if (!(TASK_COMPLEXITIES as readonly string[]).includes(value)) {
+                throw new Error(`complexity must be one of ${TASK_COMPLEXITIES.join(', ')}, got "${value}".`);
             }
         }
         const filePath = await this.files.resolveTaskFile(wbs);

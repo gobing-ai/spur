@@ -54,6 +54,11 @@
                 "items": { "type": "string" },
                 "description": "Free-form filtering tags."
             },
+            "complexity": {
+                "type": "string",
+                "enum": ["simple", "normal", "complex"],
+                "description": "Task difficulty for stage routing (1735) — persisted to frontmatter; absent reads as normal."
+            },
             "template": {
                 "type": "string",
                 "enum": ["standard", "feature-impl", "issue", "review", "meta", "brainstorm"],

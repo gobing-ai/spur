@@ -87,6 +87,25 @@ export const PRIORITIES = ['P0', 'P1', 'P2', 'P3'] as const;
 /** Type alias for the canonical priority vocabulary. */
 export type Priority = (typeof PRIORITIES)[number];
 
+/** Task difficulty scale (1735): routing input; importance stays priority's job. */
+export const TASK_COMPLEXITIES = ['simple', 'normal', 'complex'] as const;
+
+/** Type alias for the canonical task-complexity vocabulary. */
+export type TaskComplexity = (typeof TASK_COMPLEXITIES)[number];
+
+/** Default complexity when a task declares none — readers report it as defaulted. */
+export const DEFAULT_TASK_COMPLEXITY: TaskComplexity = 'normal';
+
+/** Effective complexity for a task frontmatter: the explicit value or the shared `normal` default. */
+export function effectiveTaskComplexity(complexity: TaskComplexity | undefined): {
+    complexity: TaskComplexity;
+    complexityDefaulted: boolean;
+} {
+    return complexity === undefined
+        ? { complexity: DEFAULT_TASK_COMPLEXITY, complexityDefaulted: true }
+        : { complexity, complexityDefaulted: false };
+}
+
 /** Orchestration profile enum (DD-02: `profile` is the single key). */
 export const PROFILES = [
     'simple',
@@ -287,6 +306,8 @@ export const taskFrontmatterSchema = z.object({
     feature_id: featureId,
     parent_wbs: wbsString,
     priority: z.enum(PRIORITIES as unknown as [Priority, ...Priority[]]).optional(),
+    /** 1735: optional task difficulty for stage routing; absent reads as `normal` (defaulted). */
+    complexity: z.enum(TASK_COMPLEXITIES as unknown as [TaskComplexity, ...TaskComplexity[]]).optional(),
     tags: z.array(z.string()).optional(),
     dependencies: z.array(z.string()).optional(),
     /**
@@ -419,6 +440,8 @@ export const taskBatchItemSchema = z
         feature_id: featureId,
         parent_wbs: wbsString,
         priority: z.enum(PRIORITIES).optional(),
+        /** 1735: task difficulty for stage routing; optional, absent reads as `normal`. */
+        complexity: z.enum(TASK_COMPLEXITIES).optional(),
         tags: z.array(z.string()).optional(),
         template: z.enum(TASK_VARIANTS).optional(),
         /** Size estimate in hours — persisted to frontmatter; the inline driver's dispatch floor reads it. */

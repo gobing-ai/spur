@@ -416,6 +416,48 @@ describe('spur task CLI', () => {
         const content = await Bun.file(join(cwd, 'docs', 'tasks', `${wbs}_bad-estimate.md`)).text();
         expect(content).not.toContain('estimate_hours');
     });
+    test('update --complexity round-trips every value and show separates defaulted from explicit normal (1735)', async () => {
+        const cOut = createCapturedOutput();
+        await main(['task', 'create', '--skip-ready', 'Complexity round trip'], { cwd, output: cOut });
+        const wbs = createdWbs(cOut);
+        const showJson = async (): Promise<{
+            complexity: string;
+            complexityDefaulted: boolean;
+            frontmatter: Record<string, unknown>;
+        }> => {
+            const out = createCapturedOutput();
+            await main(['task', 'show', wbs, '--json'], { cwd, output: out });
+            return JSON.parse(lastMessage(out));
+        };
+        const missing = await showJson();
+        expect(missing.complexity).toBe('normal');
+        expect(missing.complexityDefaulted).toBe(true);
+        expect(missing.frontmatter.complexity).toBeUndefined();
+        for (const value of ['simple', 'normal', 'complex']) {
+            const out = createCapturedOutput();
+            const exitCode = await main(['task', 'update', wbs, '--complexity', value], { cwd, output: out });
+            expect(exitCode).toBe(0);
+            const shown = await showJson();
+            expect(shown.complexity).toBe(value);
+            expect(shown.complexityDefaulted).toBe(false);
+            expect(shown.frontmatter.complexity).toBe(value);
+        }
+    });
+    test('update --complexity rejects other values naming the accepted ones, with no partial write (1735)', async () => {
+        const cOut = createCapturedOutput();
+        await main(['task', 'create', '--skip-ready', 'Bad complexity'], { cwd, output: cOut });
+        const wbs = createdWbs(cOut);
+        const file = join(cwd, 'docs', 'tasks', `${wbs}_bad-complexity.md`);
+        const before = await Bun.file(file).text();
+        const output = createCapturedOutput();
+        const exitCode = await main(['task', 'update', wbs, '--priority', 'P0', '--complexity', 'hard'], {
+            cwd,
+            output,
+        });
+        expect(exitCode).toBe(2);
+        expect(output.errors.join('\n')).toContain('simple, normal, complex');
+        expect(await Bun.file(file).text()).toBe(before);
+    });
     test('update --ac-altitude sets ac_altitude frontmatter and the field persists (0600 R-fix)', async () => {
         const cOut = createCapturedOutput();
         await main(['task', 'create', '--skip-ready', 'Altitude update'], { cwd, output: cOut });

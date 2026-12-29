@@ -28,6 +28,8 @@ export interface AgentExecutorUpdateRow {
     layer: string | null;
     /** Classified no-op cause (B6 0890), e.g. `operator-owned`. NULL = applied normally; never carries failures. */
     skipped_reason: string | null;
+    /** 1740: optional UTC reset time the quota window recovers at; NULL = unknown. */
+    resets_at: string | null;
     /** Observation last confirmed applied to the project YAML; null while pending. */
     applied_observation_id: string | null;
     applied_at: string | null;
@@ -52,6 +54,8 @@ export interface RecordAgentExecutorUpdateInput {
     owner?: string | null;
     /** Config layer the update applies to (B6 0890); defaults to `project` when omitted. */
     layer?: string | null;
+    /** 1740: optional UTC reset time carried by a quota exhaustion; omitted/null = unknown. */
+    resets_at?: string | null;
 }
 
 /** Outcome of a conditional latest-observation upsert. */
@@ -102,9 +106,9 @@ export class AgentExecutorUpdateDao {
         await this.db.run(
             `INSERT INTO agent_executor_updates (
                  project_id, executor_name, observation_id, observed_at, agent, model, disabled,
-                 owner, layer, skipped_reason,
+                 owner, layer, skipped_reason, resets_at,
                  applied_observation_id, applied_at, attempts, retry_after, last_error
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, NULL, NULL, 0, NULL, NULL)
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, NULL, ?10, NULL, NULL, 0, NULL, NULL)
              ON CONFLICT (project_id, executor_name) DO UPDATE SET
                  observation_id = excluded.observation_id,
                  observed_at = excluded.observed_at,
@@ -114,6 +118,7 @@ export class AgentExecutorUpdateDao {
                  owner = excluded.owner,
                  layer = excluded.layer,
                  skipped_reason = NULL,
+                 resets_at = excluded.resets_at,
                  applied_observation_id = NULL,
                  applied_at = NULL,
                  attempts = 0,
@@ -136,6 +141,7 @@ export class AgentExecutorUpdateDao {
             disabled,
             input.owner ?? 'quota',
             input.layer ?? 'project',
+            input.resets_at ?? null,
         );
         // The guard may have rejected the write under concurrency; re-read so
         // the returned outcome reflects the retained row, never the stale read.
@@ -278,6 +284,17 @@ export class AgentExecutorUpdateDao {
         return row ?? undefined;
     }
 
+    /** 1740: the most recent known quota reset time for an executor (any project row), or null. */
+    async latestResetFor(executorName: string): Promise<string | null> {
+        const row = await this.db.queryFirst<{ resets_at: string | null }>(
+            `SELECT resets_at FROM agent_executor_updates
+             WHERE executor_name = ?1 AND resets_at IS NOT NULL
+             ORDER BY observed_at DESC, observation_id DESC LIMIT 1`,
+            executorName,
+        );
+        return row?.resets_at ?? null;
+    }
+
     /** Delete every row (test teardown only). */
     async deleteAll(): Promise<void> {
         await this.db.run('DELETE FROM agent_executor_updates');
@@ -286,7 +303,7 @@ export class AgentExecutorUpdateDao {
 
 /** Column list every projection returns, in row order. */
 const AGENT_EXECUTOR_UPDATE_COLUMNS =
-    'project_id, executor_name, observation_id, observed_at, agent, model, disabled, owner, layer, skipped_reason, applied_observation_id, applied_at, attempts, retry_after, last_error';
+    'project_id, executor_name, observation_id, observed_at, agent, model, disabled, owner, layer, skipped_reason, resets_at, applied_observation_id, applied_at, attempts, retry_after, last_error';
 
 /**
  * Deterministic observation order: `(observed_at, observation_id)` lexical —

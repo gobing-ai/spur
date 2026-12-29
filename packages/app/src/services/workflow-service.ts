@@ -290,6 +290,9 @@ export type TimelineEvent =
            * run→session mapping (task 0559). Undefined when cost hasn't been computed or
            * isn't available. `exact` and `estimated` figures are never summed (R2). */
           cost?: ActionCostAttribution;
+          /** 1741 R2: `measured` when the run→session mapping yielded figures (zero included),
+           * `unmeasured` when no session matched — never shown as zero. */
+          usageStatus?: 'measured' | 'unmeasured';
       };
 
 /** Bounded decision provenance projected onto a HITL action trace event (0911 R6). */
@@ -316,6 +319,10 @@ export interface TimelineActionDecision {
     outputArtifact?: string;
     /** External jobs this run submitted and has not settled (D93 R3); absent when it had none. */
     externalJobs?: WorkflowExternalJobView[];
+    /** 1741 R3: repairs this run consumed (gate-lane + review-lane counters); 0 when none. */
+    repairs?: number;
+    /** 1741 R3: quota climbs recorded for this run's batch, oldest first. */
+    climbs?: Array<Record<string, string | undefined>>;
 }
 
 /** Runtime dependencies injected into WorkflowAppService. */

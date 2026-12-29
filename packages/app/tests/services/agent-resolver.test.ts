@@ -1,8 +1,9 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import { AgentConfigSchema, type RoutingPolicy } from '@gobing-ai/spur-config';
 import type { DoctorRunner } from '@gobing-ai/ts-ai-runner';
 import { _resetAgentServiceShimsForTest, AgentResolver } from '../../src/services/agent-resolver';
 import type { AgentRoleDefinition, AgentServiceContext } from '../../src/services/agent-service';
-import type { AgentExecutorConfig } from '../../src/services/executor-tier';
+import { type AgentExecutorConfig, executorAccount } from '../../src/services/executor-tier';
 
 // AgentResolver is the `--agent` / role / stage resolution funnel AgentService owns. These tests
 // pin its own state: the scoped fresh-roster override and the process-global bare-binary
@@ -198,5 +199,253 @@ describe('AgentResolver explicit selectors', () => {
             expect(result.message).toContain("Executor 'off-coder'");
             expect(result.message).toContain('disabled');
         }
+    });
+});
+
+// ---- 1734: quota failover by provider account ----
+
+describe('AgentResolver quota failover by account (1734)', () => {
+    const ex = (name: string, agent: string, extra: Partial<AgentExecutorConfig> = {}): AgentExecutorConfig => ({
+        name,
+        agent,
+        tier: 'standard',
+        disabled: false,
+        ...extra,
+    });
+    const exhaustionFrom = (from: string) => ({
+        agent: from,
+        stage: 'review',
+        signal: 'resource-exhaustion',
+        'from-executor': from,
+    });
+
+    test('two pi executors on different provider accounts fail over at the same tier (R2)', async () => {
+        const resolver = resolverWithExecutors([
+            ex('pi-zai', 'pi', { model: 'zai/glm-5.3' }),
+            ex('pi-openai', 'pi', { model: 'openai/gpt-5.6' }),
+        ]);
+        const resolved = await resolver.resolveAgent(
+            exhaustionFrom('pi-zai'),
+            usableDoctor(),
+            new Set(['pi-zai']),
+            new Set(['pi-zai']),
+        );
+        expect(resolved.ok).toBe(true);
+        if (resolved.ok) expect(resolved.executor).toBe('pi-openai');
+    });
+
+    test('one shared account excludes the other CLI on it too (R3)', async () => {
+        const resolver = resolverWithExecutors([
+            ex('omp-shared', 'omp', { account: 'acct-1' }),
+            ex('codex-shared', 'codex', { account: 'acct-1' }),
+            ex('pi-other', 'pi'),
+        ]);
+        const resolved = await resolver.resolveAgent(
+            exhaustionFrom('omp-shared'),
+            usableDoctor(),
+            new Set(['omp-shared']),
+            new Set(['omp-shared']),
+        );
+        expect(resolved.ok).toBe(true);
+        if (resolved.ok) expect(resolved.executor).toBe('pi-other');
+    });
+
+    test('a timeout-attempted executor does not poison its account (actual sequence, timeout then quota)', async () => {
+        const resolver = resolverWithExecutors([
+            ex('timeout-codex', 'codex', { model: 'openai/gpt-5' }),
+            ex('pi-zai', 'pi', { model: 'zai/glm-5.3' }),
+            ex('pi-openai', 'pi', { model: 'openai/gpt-6' }),
+        ]);
+        // timeout-codex was attempted earlier (excluded by name) but never hit quota.
+        const timeoutHop = await resolver.resolveAgent(
+            { agent: 'timeout-codex', stage: 'review', signal: 'timeout', 'from-executor': 'timeout-codex' },
+            usableDoctor(),
+            new Set(['timeout-codex']),
+        );
+        expect(timeoutHop.ok && timeoutHop.executor).toBe('pi-zai');
+        const quotaHop = await resolver.resolveAgent(
+            exhaustionFrom('pi-zai'),
+            usableDoctor(),
+            new Set(['timeout-codex', 'pi-zai']),
+            new Set(['pi-zai']),
+        );
+        expect(quotaHop.ok && quotaHop.executor).toBe('pi-openai');
+    });
+
+    test('same tier is tried across accounts first, then the ladder climbs (R2 ladder)', async () => {
+        const resolver = resolverWithExecutors([
+            ex('pi-zai', 'pi', { model: 'zai/glm-5.3' }),
+            ex('pi-openai', 'pi', { model: 'openai/gpt-5.6' }),
+            ex('codex-cloud', 'codex', { tier: 'capable-1' }),
+        ]);
+        const sideways = await resolver.resolveAgent(
+            exhaustionFrom('pi-zai'),
+            usableDoctor(),
+            new Set(['pi-zai']),
+            new Set(['pi-zai']),
+        );
+        expect(sideways.ok && sideways.executor).toBe('pi-openai');
+        const climbed = await resolver.resolveAgent(
+            exhaustionFrom('pi-openai'),
+            usableDoctor(),
+            new Set(['pi-zai', 'pi-openai']),
+            new Set(['pi-zai', 'pi-openai']),
+        );
+        expect(climbed.ok && climbed.executor).toBe('codex-cloud');
+        expect(climbed.ok && climbed.stage?.executorTier).toBe('capable-1');
+    });
+
+    test('an alias agent and a bare model derive distinct accounts', async () => {
+        const resolver = resolverWithExecutors([
+            ex('agy-gemini', 'antigravity-cli'),
+            ex('pi-bare', 'pi', { model: 'gpt-5.6' }),
+        ]);
+        const resolved = await resolver.resolveAgent(
+            exhaustionFrom('agy-gemini'),
+            usableDoctor(),
+            new Set(['agy-gemini']),
+            new Set(['agy-gemini']),
+        );
+        expect(resolved.ok && resolved.executor).toBe('pi-bare');
+    });
+});
+
+// ---- 1736: agent.routing stage-tier policy ----
+
+const defaultRouting: RoutingPolicy = AgentConfigSchema.parse({ routing: {} }).routing as RoutingPolicy;
+
+function resolverWithRouting(executors: AgentExecutorConfig[], routing?: RoutingPolicy): AgentResolver {
+    return new AgentResolver({
+        cwd: process.cwd(),
+        env: {},
+        output: { write: () => {}, error: () => {} },
+        roles: ROLES,
+        agentConfig: { executors, ...(routing !== undefined ? { routing } : {}) },
+    });
+}
+
+describe('AgentResolver stage routing policy (1736)', () => {
+    const ladderRoster = (): AgentExecutorConfig[] => [
+        { name: 'pi-standard', agent: 'pi', tier: 'standard', disabled: false },
+        { name: 'pi-capable-1', agent: 'pi', tier: 'capable-1', disabled: false },
+        { name: 'pi-capable-2', agent: 'pi', tier: 'capable-2', disabled: false },
+    ];
+
+    test('implementation tier follows task complexity through the routed floor (R5, AC5)', async () => {
+        const resolver = resolverWithRouting(ladderRoster(), defaultRouting);
+        const sequence: Array<string | undefined> = [];
+        for (const taskComplexity of ['simple', 'normal', 'complex']) {
+            const resolved = await resolver.resolveAgent(
+                { agent: 'auto', role: 'coder', routeStage: 'implement', taskComplexity },
+                usableDoctor(),
+            );
+            expect(resolved.ok).toBe(true);
+            sequence.push(resolved.ok ? resolved.executor : undefined);
+        }
+        expect(sequence).toEqual(['pi-standard', 'pi-capable-1', 'pi-capable-2']);
+    });
+
+    test('absent policy and enabled:false elect the same executor and tier as before (R4, AC2)', async () => {
+        const disabled = { ...defaultRouting, enabled: false };
+        const flags = { agent: 'auto', role: 'coder', routeStage: 'implement', taskComplexity: 'complex' };
+        const absent = await resolverWithRouting(ladderRoster()).resolveAgent(flags, usableDoctor());
+        const off = await resolverWithRouting(ladderRoster(), disabled).resolveAgent(flags, usableDoctor());
+        expect(absent.ok && absent.executor).toBe('pi-standard');
+        expect(absent.ok && absent.tier).toBe('standard');
+        expect(off.ok && off.executor).toBe(absent.ok && absent.executor);
+        expect(off.ok && off.tier).toBe(absent.ok && absent.tier);
+    });
+
+    test('an explicit executor pin wins over the routing policy (R3 precedence)', async () => {
+        const resolver = resolverWithRouting(ladderRoster(), defaultRouting);
+        const resolved = await resolver.resolveAgent(
+            { agent: 'pi-capable-2', role: 'coder', routeStage: 'implement', taskComplexity: 'simple' },
+            usableDoctor(),
+        );
+        expect(resolved.ok && resolved.executor).toBe('pi-capable-2');
+    });
+
+    test('a policy ladder climbs from the failed tier upward (EXECUTOR_CAPABILITY_TIERS)', async () => {
+        const resolver = resolverWithRouting(ladderRoster(), defaultRouting);
+        const resolved = await resolver.resolveAgent(
+            { agent: 'pi-standard', stage: 'review', signal: 'timeout', 'from-executor': 'pi-standard' },
+            usableDoctor(),
+            new Set(['pi-standard']),
+        );
+        expect(resolved.ok && resolved.executor).toBe('pi-capable-1');
+    });
+});
+
+describe('executorAccount (1734 R1)', () => {
+    const base = { name: 'x', agent: 'pi', tier: 'standard' as const, disabled: false as const };
+
+    test('explicit account wins, trimmed', () => {
+        expect(executorAccount({ ...base, account: '  acct-x  ', model: 'zai/glm' })).toBe('acct-x');
+    });
+
+    test('else the model provider prefix, lowercased before the first slash', () => {
+        expect(executorAccount({ ...base, model: 'ZAI/glm-5.3' })).toBe('zai');
+        expect(executorAccount({ ...base, model: '/glm' })).toBe('pi');
+        expect(executorAccount({ ...base, model: 'gpt-5.6' })).toBe('pi');
+    });
+
+    test('else the agent usage-provider slug, alias resolved', () => {
+        expect(executorAccount({ ...base, agent: 'antigravity-cli' })).toBe('antigravity');
+        expect(executorAccount({ ...base, agent: 'codex' })).toBe('codex');
+    });
+});
+
+describe('AgentResolver verification vendor preference (1738)', () => {
+    const verifyPolicy: RoutingPolicy = {
+        ...defaultRouting,
+        verify: { default: 'standard', P0: 'standard', P1: 'standard', prefer_other_vendor: true },
+    };
+    function resolver(): AgentResolver {
+        return new AgentResolver({
+            cwd: process.cwd(),
+            env: {},
+            output: { write: () => {}, error: () => {} },
+            roles: new Map([
+                ['coder', { tier: 'standard', stages: ['implement'] }],
+                ['reviewer', { tier: 'standard', stages: ['review'] }],
+            ]),
+            agentConfig: {
+                routing: verifyPolicy,
+                executors: [
+                    { name: 'claude-v', agent: 'claude', tier: 'standard', disabled: false },
+                    { name: 'codex-v', agent: 'codex', tier: 'standard', disabled: false },
+                    { name: 'mystery-v', agent: 'pi', model: 'zai/glm-5.3', tier: 'standard', disabled: false },
+                ],
+            },
+        });
+    }
+    test('prefers an eligible different vendor stably and keeps order otherwise', async () => {
+        const resolved = await resolver().resolveAgent(
+            {
+                agent: 'auto',
+                role: 'reviewer',
+                routeStage: 'verify',
+                taskPriority: 'P2',
+                writerExecutors: '["claude-v"]',
+                writerVendors: '["anthropic"]',
+            },
+            usableDoctor(),
+        );
+        expect(resolved.ok && resolved.executor).toBe('codex-v');
+    });
+    test('P0 filters every writer out, then falls back to an unknown vendor with a reason', async () => {
+        const resolved = await resolver().resolveAgent(
+            {
+                agent: 'auto',
+                role: 'reviewer',
+                routeStage: 'verify',
+                taskPriority: 'P0',
+                writerExecutors: '["claude-v","codex-v"]',
+                writerVendors: '["anthropic","openai"]',
+            },
+            usableDoctor(),
+        );
+        expect(resolved.ok && resolved.executor).toBe('mystery-v');
+        expect(resolved.ok && resolved.vendorFallbackReason).toContain('unknown vendor');
     });
 });

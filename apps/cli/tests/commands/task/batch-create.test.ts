@@ -7,7 +7,7 @@
  */
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { rmSync } from 'node:fs';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { FINDING_CODES, TaskCandidateInvalidError, TaskService, WbsCollisionError } from '@gobing-ai/spur-app';
 import { main } from '../../../src/index';
@@ -65,6 +65,42 @@ describe('spur task CLI', () => {
         },
     ];
 
+    test('batch-create persists complexity on batch items and rejects invalid values atomically (1735)', async () => {
+        const batchFile = join(cwd, 'batch-complexity.json');
+        await Bun.write(
+            batchFile,
+            JSON.stringify([
+                { name: 'Complex item one', complexity: 'complex' },
+                { name: 'Complex item two', complexity: 'simple' },
+                { name: 'Complex item default' },
+            ]),
+        );
+        const out = createCapturedOutput();
+        expect(await main(['task', 'batch-create', '--skip-ready', '--file', batchFile], { cwd, output: out })).toBe(0);
+        const dir = join(cwd, 'docs', 'tasks');
+        const files = await readdir(dir);
+        const one = files.find((f) => f.includes('_complex-item-one.md'));
+        const two = files.find((f) => f.includes('_complex-item-two.md'));
+        const def = files.find((f) => f.includes('_complex-item-default.md'));
+        expect(one).toBeDefined();
+        expect(two).toBeDefined();
+        expect(def).toBeDefined();
+        const text = (name: string) => Bun.file(join(dir, name)).text();
+        expect(await text(one as string)).toMatch(/^complexity: complex$/m);
+        expect(await text(two as string)).toMatch(/^complexity: simple$/m);
+        expect(await text(def as string)).not.toContain('complexity:');
+
+        const badFile = join(cwd, 'batch-bad-complexity.json');
+        await Bun.write(badFile, JSON.stringify([{ name: 'Valid item' }, { name: 'Bad item', complexity: 'hard' }]));
+        const before = (await readdir(dir)).sort();
+        const badOut = createCapturedOutput();
+        const exitCode = await main(['task', 'batch-create', '--skip-ready', '--file', badFile], {
+            cwd,
+            output: badOut,
+        });
+        expect(exitCode).not.toBe(0);
+        expect((await readdir(dir)).sort()).toEqual(before);
+    });
     test('batch-create creates tasks from a valid JSON file and exits 0', async () => {
         const batchFile = join(cwd, 'batch.json');
         await Bun.write(batchFile, JSON.stringify([{ name: 'Batch task 1' }, { name: 'Batch task 2' }]));

@@ -8,6 +8,8 @@ export interface AgentRoutingIdentity {
     agent: string;
     /** Declared model override, when the step set one. */
     model?: string;
+    /** 1738: review vendor inferred or declared for the executor (`unknown` when unidentifiable). */
+    vendor?: string;
 }
 
 /**
@@ -55,6 +57,7 @@ export function parseAgentRoutingIdentity(value: unknown): AgentRoutingIdentity 
     return {
         agent: record.agent,
         ...(typeof record.model === 'string' && record.model.length > 0 ? { model: record.model } : {}),
+        ...(typeof record.vendor === 'string' && record.vendor.length > 0 ? { vendor: record.vendor } : {}),
     };
 }
 
@@ -105,4 +108,76 @@ export function checkExecutorIndependence(input: {
         };
     }
     return { ok: true };
+}
+
+/**
+ * 1738 verifier independence: P0/P1 requires an executor that wrote none of the
+ * run's code (every coder identity, repairs included) and fails closed when the
+ * actual identity is missing; lower priorities pass. The vendor preference is
+ * ordering, never a relaxation of this rule.
+ */
+export function checkVerifierIndependence(input: {
+    priority: string;
+    requireDistinct: boolean;
+    /** Actual coder identities recorded across the run's attempts, repairs included. */
+    coders: readonly AgentRoutingIdentity[];
+    /** Reviewer/verifier routing about to dispatch. */
+    current: AgentRoutingIdentity | undefined;
+    /** Workflow var name the coder identities were read from, for remediation messages. */
+    codersVar?: string;
+}): ExecutorIndependenceVerdict {
+    if (!input.requireDistinct) return { ok: true };
+    if (input.coders.length === 0) {
+        return {
+            ok: false,
+            reason:
+                `agent.run: distinct-executor policy (priority ${input.priority}) requires review/verify to resolve ` +
+                'an executor different from every coder in the run, but no coder identity was recorded ' +
+                `(missing or malformed ${input.codersVar ?? '__coderIdentities'} var); ` +
+                're-run the implement stage so coder identities are persisted',
+        };
+    }
+    if (input.current === undefined || input.current.agent.length === 0) {
+        return {
+            ok: false,
+            reason:
+                `agent.run: distinct-executor policy (priority ${input.priority}) could not resolve the reviewer/verifier ` +
+                'executor routing (fail closed, 0710 R5); verify the executor registry and the reviewer role configuration',
+        };
+    }
+    const conflict = input.coders.find((coder) => coder.agent === input.current?.agent);
+    if (conflict !== undefined) {
+        const priorNote =
+            input.coders.length === 1
+                ? `implementation ('${conflict.agent}')`
+                : `every coder in the run (including '${conflict.agent}')`;
+        return {
+            ok: false,
+            reason:
+                `agent.run: distinct-executor policy (priority ${input.priority}) requires review/verify to resolve a ` +
+                `different executor than ${priorNote}, but routing resolved the same executor; ` +
+                'configure a distinct reviewer/verifier executor (roles.reviewer tier override or an explicit agent pin) (0710 R4)',
+        };
+    }
+    return { ok: true };
+}
+
+/**
+ * 1738 R5: why a reviewer fell back to a writer's vendor — returned for the run
+ * record when no known different vendor was available. `unknown` never counts as
+ * different and is named as unknown.
+ */
+export function vendorFallbackReason(input: {
+    preferOtherVendor: boolean;
+    writerVendors: readonly string[];
+    chosenVendor: string | undefined;
+    alternativeAvailable: boolean;
+}): string | undefined {
+    if (!input.preferOtherVendor) return undefined;
+    if (input.chosenVendor === undefined || input.chosenVendor === 'unknown') {
+        return `review uses an unknown vendor (writers: ${input.writerVendors.join(', ') || 'none'}); vendor could not be established`;
+    }
+    if (input.alternativeAvailable) return undefined;
+    if (!input.writerVendors.includes(input.chosenVendor)) return undefined;
+    return `review uses vendor '${input.chosenVendor}' — no eligible executor with another known vendor was available (writers: ${input.writerVendors.join(', ')})`;
 }

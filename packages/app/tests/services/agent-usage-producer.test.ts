@@ -349,7 +349,13 @@ describe('runAgentUsageProducer', () => {
 // unmapped, so they could never be disabled on quota. The alias is explicit and
 // one-way — an unrelated `*-cli` agent must NOT be re-pointed by a suffix rule.
 describe('mapProvidersToExecutors', () => {
-    const executor = (name: string, agent: string, model?: string) => ({ name, agent, model, disabled: false });
+    const executor = (name: string, agent: string, model?: string, account?: string) => ({
+        name,
+        agent,
+        model,
+        account,
+        disabled: false,
+    });
 
     test('maps an executor whose harness agent name differs from the provider slug', () => {
         const mapping = mapProvidersToExecutors(
@@ -372,6 +378,12 @@ describe('mapProvidersToExecutors', () => {
         expect(mapping.get('minimax')).toEqual(['minimax']);
         expect(mapping.get('claude')).toBeUndefined();
         expect([...mapping.values()].flat()).not.toContain('not-antigravity');
+    });
+
+    test('a custom account keeps every provider match (1734 — telemetry stays separate from account identity)', () => {
+        const mapping = mapProvidersToExecutors(['pi', 'zai'], [executor('pi-shared', 'pi', 'zai/glm-5.3', 'acct-1')]);
+        expect(mapping.get('pi')).toEqual(['pi-shared']);
+        expect(mapping.get('zai')).toEqual(['pi-shared']);
     });
 });
 

@@ -356,6 +356,9 @@ states:
           agent: ${vars.planningAgent}
           input: 'Read the authoritative idea at .spur/run/${vars.__runId}-idea-input.md, brainstorm, feature AC and .spur/run/${vars.__runId}-idea-design-review.md. Run sp:sys-architecture for ${vars.featureId}; produce ADR, architecture and design satellites (docs/design/<slug>.md) per constitution. Plan a repeatable integrated acceptance proof for applicable ACs (real browser or actual service entry point), with evidence and safe fixture. Follow planning-workflow.md Design review artifact: first pass fill `## Proposed design` and leave `## Operator feedback` empty; retry reconcile feedback under `## Reconciliation`, revise design/ADR, and persist invalidated AC revisions via `$spurBin feature update "$featureId" --section "Acceptance Criteria" --from-file <file>`. Never write corpus directly.'
           role: planner
+          # 1737 R2: route the feature-level system design at the design.feature tier.
+          routeStage: design
+          routeScope: feature
           session: fresh
           expectFile: .spur/run/${vars.__runId}-idea-design-review.md
           timeoutMs: ${vars.stepTimeoutMs}

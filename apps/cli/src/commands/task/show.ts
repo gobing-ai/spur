@@ -1,5 +1,5 @@
 import type { Command } from '@commander-js/extra-typings';
-import { taskStatusIcon } from '@gobing-ai/spur-domain';
+import { effectiveTaskComplexity, type TaskComplexity, taskStatusIcon } from '@gobing-ai/spur-domain';
 import type { CliContext } from '../../context';
 import { toEnvelopeJson, writeJsonError } from '../../output';
 import { SHARED_OPTIONS } from '../shared-options';
@@ -80,7 +80,23 @@ export function registerTaskShowCommand(task: Command, context: CliContext): voi
                           : await svc.show(wbs);
                 if (options.json) {
                     const { frontmatter, ...rest } = result;
-                    context.output.write(toEnvelopeJson({ ...rest, frontmatter }, { enveloped: options.jsonEnvelope }));
+                    // 1735: full show output exposes the effective complexity beside the raw
+                    // frontmatter; a missing value reads as `normal` and is flagged defaulted.
+                    const complexity =
+                        'sections' in rest
+                            ? {}
+                            : (() => {
+                                  const effective = effectiveTaskComplexity(
+                                      frontmatter?.complexity as TaskComplexity | undefined,
+                                  );
+                                  return {
+                                      complexity: effective.complexity,
+                                      complexityDefaulted: effective.complexityDefaulted,
+                                  };
+                              })();
+                    context.output.write(
+                        toEnvelopeJson({ ...rest, ...complexity, frontmatter }, { enveloped: options.jsonEnvelope }),
+                    );
                 } else if ('sections' in result) {
                     // Filtered/summary human output (1325): header + per-section lines;
                     // filtered mode prints the byte-exact section content verbatim.

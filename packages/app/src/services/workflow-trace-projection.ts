@@ -139,6 +139,13 @@ const TRACE_RESULT_FIELDS = [
     'pinReresolvedFrom',
     'pinReresolvedOwner',
     'pinReresolvedReason',
+    // 1741 R1: routed stage evidence carried on the action row.
+    'routeStage',
+    'routeReason',
+    'routedFloor',
+    'tierUsed',
+    'vendor',
+    'account',
 ] as const;
 
 const TRACE_INVOCATION_FIELDS = [

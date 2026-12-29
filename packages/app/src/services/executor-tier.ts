@@ -27,6 +27,10 @@ export interface AgentExecutorConfig {
     name: string;
     agent: string;
     model?: string;
+    /** 1734: opaque quota-account override; trimmed, blank rejected at config load. */
+    account?: string;
+    /** 1738: review-vendor override (e.g. anthropic, openai, google); inferred when absent. */
+    vendor?: string;
     tier?: CapabilityTier;
     /** 111: routing kill-switch; validated/merged at the config boundary. */
     disabled: ExecutorDisabledValue;
@@ -36,6 +40,85 @@ export interface AgentExecutorConfig {
      * types. Absent means every axis is `unknown`, exactly as the pre-spawn guard resolves it.
      */
     executionCapabilities?: ExecutionCapabilities;
+}
+
+/**
+ * Harness agent names that differ from the codexbar provider slug they draw on
+ * (2026-10-16). The executor's `agent` names the spawnable CLI —
+ * `antigravity-cli` — while codexbar reports that plan as `antigravity`, so
+ * without the alias such an executor maps to no provider and never receives a
+ * quota observation. Explicit and one-way on purpose: a heuristic such as
+ * stripping a `-cli` suffix would silently re-point unrelated agents.
+ */
+const PROVIDER_ALIASES: Record<string, string> = {
+    'antigravity-cli': 'antigravity',
+};
+
+/** Resolve a configured `agent` name to the codexbar provider slug it reports under. */
+export function agentProviderSlug(agent: string | undefined): string {
+    const lower = (agent ?? '').toLowerCase();
+    return PROVIDER_ALIASES[lower] ?? lower;
+}
+
+/**
+ * The provider slug a `<provider>/<model>` override names (1734). A bare model
+ * or an empty prefix before the slash has none, so callers fall back to the agent.
+ */
+export function modelProviderPrefix(model: string | undefined): string | undefined {
+    if (typeof model !== 'string') return undefined;
+    const slash = model.indexOf('/');
+    if (slash <= 0) return undefined;
+    const prefix = model.slice(0, slash).trim().toLowerCase();
+    if (prefix.length === 0) return undefined;
+    return PROVIDER_ALIASES[prefix] ?? prefix;
+}
+
+/**
+ * Account identity for quota exclusion (1734): explicit `account`, else the
+ * model's provider prefix, else the agent's usage-provider slug. Provider
+ * telemetry stays separate ({@link agentProviderSlug} + {@link modelProviderPrefix}).
+ */
+export function executorAccount(executor: AgentExecutorConfig): string {
+    const explicit = executor.account?.trim() ?? '';
+    if (explicit.length > 0) return explicit;
+    return modelProviderPrefix(executor.model) ?? agentProviderSlug(executor.agent);
+}
+
+/**
+ * Review vendor identity (1738): the explicit `vendor`, else the model family —
+ * Claude → anthropic, GPT/Codex → openai, Gemini → google after stripping any
+ * `<provider>/` prefix — else `unknown`. `unknown` never counts as another vendor.
+ */
+export function executorVendor(executor: AgentExecutorConfig): string {
+    const explicit = executor.vendor?.trim().toLowerCase() ?? '';
+    if (explicit.length > 0) return explicit;
+    const model = executor.model ?? '';
+    const slash = model.indexOf('/');
+    const bare = (slash >= 0 ? model.slice(slash + 1) : model).toLowerCase();
+    const corpus = `${bare} ${executor.agent} ${executor.name}`.toLowerCase();
+    if (/\bclaude\b|claude/.test(corpus)) return 'anthropic';
+    if (/gpt|codex|\bo[134]\b/.test(corpus)) return 'openai';
+    if (/gemini/.test(corpus)) return 'google';
+    return 'unknown';
+}
+
+/**
+ * Stable vendor-preference ordering (1738 R4/R5): eligible executors whose known
+ * vendor differs from every writer vendor come first; same-vendor and `unknown`
+ * keep their relative order after them. `unknown` never counts as different.
+ */
+export function preferOtherVendorExecutors(
+    executors: readonly AgentExecutorConfig[],
+    writerVendors: ReadonlySet<string>,
+): { ordered: AgentExecutorConfig[]; preferred: boolean } {
+    const preferred: AgentExecutorConfig[] = [];
+    const rest: AgentExecutorConfig[] = [];
+    for (const executor of executors) {
+        const vendor = executorVendor(executor);
+        if (vendor !== 'unknown' && !writerVendors.has(vendor)) preferred.push(executor);
+        else rest.push(executor);
+    }
+    return { ordered: [...preferred, ...rest], preferred: preferred.length > 0 };
 }
 
 /**

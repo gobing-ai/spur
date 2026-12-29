@@ -8,6 +8,7 @@ import {
     type ProcessExecutor,
 } from '@gobing-ai/ts-runtime';
 import type { AgentService } from '../../services/agent-service';
+import { routingActive } from '../../services/stage-routing';
 import type { FleetDispatchDeps } from '../fleet-dispatch';
 import { bounded, type WorkflowActionOutputEvent, type WorkflowObservabilityBus } from '../observability';
 import { splitLaunchCommand } from '../split-launch-command';
@@ -132,6 +133,29 @@ export class DoctorProbeActionRunner implements ActionRunner {
 
         await this.fileSystem.ensureDir(allowedDir);
 
+        // 1737: carry whether `agent.routing` is active and whether this task's priority
+        // needs design approval, so the task pipeline branches without shell-parsing config.
+        const policy =
+            typeof this.agentService?.routingPolicy === 'function'
+                ? await this.agentService.routingPolicy()
+                : undefined;
+        const active = routingActive(policy);
+        const priority =
+            typeof context.vars?.taskPriority === 'string' ? context.vars.taskPriority.trim().toUpperCase() : '';
+        const routingVars: Record<string, string> = active
+            ? {
+                  routingActive: 'true',
+                  designApprove:
+                      priority !== '' && (policy.design.approve as readonly string[]).includes(priority)
+                          ? 'true'
+                          : 'false',
+              }
+            : { routingActive: 'false', designApprove: 'false' };
+        const mergedVars = (extra: Record<string, string>): Record<string, string> => ({
+            ...routingVars,
+            ...extra,
+        });
+
         // D66 1250 R1: the executor decides readiness, so no subprocess probe runs when the
         // run already knows its executor. A host run's executor is this session; a fleet run's
         // readiness is the wired fleet dispatch. Both write one status file with a named
@@ -153,6 +177,7 @@ export class DoctorProbeActionRunner implements ActionRunner {
             return {
                 ok: true,
                 data: { status: wired ? 'PASS' : 'FAIL', resultFile: normalized, output: [reason] },
+                setVars: mergedVars({}),
             };
         }
 
@@ -165,6 +190,8 @@ export class DoctorProbeActionRunner implements ActionRunner {
                 normalized,
                 stringOption(options, 'resolvedAgentVar', ''),
                 emit,
+                context.vars ?? {},
+                routingVars,
             );
         }
 
@@ -225,7 +252,9 @@ export class DoctorProbeActionRunner implements ActionRunner {
         return {
             ok: true,
             data: { status, resultFile: normalized, output: lines },
-            setVars: resolvedAgentVar !== '' && electedAgent !== '' ? { [resolvedAgentVar]: electedAgent } : undefined,
+            setVars: mergedVars(
+                resolvedAgentVar !== '' && electedAgent !== '' ? { [resolvedAgentVar]: electedAgent } : {},
+            ),
         };
     }
 
@@ -242,17 +271,38 @@ export class DoctorProbeActionRunner implements ActionRunner {
         resultFile: string,
         resolvedAgentVar: string,
         emit: (chunk: string) => void,
+        vars: Record<string, unknown> = {},
+        routingVars: Record<string, string> = {},
     ): Promise<ActionResult> {
         const lines: string[] = [];
         let failed = false;
         const setVars: Record<string, string> = {};
         let firstElected = '';
+        // 1736: a role pins at its routing stage tier when `agent.routing` is active.
+        const ROLE_STAGE: Record<string, 'design' | 'implement' | 'verify'> = {
+            coder: 'implement',
+            reviewer: 'verify',
+            planner: 'design',
+        };
         for (const [roleName, selectorRaw] of Object.entries(roles)) {
             const role = roleName.trim();
             if (role === '') continue;
             const selector = typeof selectorRaw === 'string' ? selectorRaw.trim() : '';
             const resolveFlags: Record<string, string | boolean> = { role };
             if (selector !== '' && selector !== 'auto' && selector !== 'inline') resolveFlags.agent = selector;
+            // 1736 R5: carry the stage input and the task's priority/complexity so the
+            // resolver elects the pin at the routed tier (precheck read them before this).
+            const routingStage = ROLE_STAGE[role];
+            // 1738: with routing active the reviewer is elected at its first dispatch (once
+            // the run's coders are known), so precheck must not pin it here.
+            if (routingStage === 'verify' && routingVars.routingActive === 'true') continue;
+            if (routingStage !== undefined) {
+                resolveFlags.routeStage = routingStage;
+                const priority = typeof vars.taskPriority === 'string' ? vars.taskPriority.trim() : '';
+                const complexity = typeof vars.taskComplexity === 'string' ? vars.taskComplexity.trim() : '';
+                if (priority !== '') resolveFlags.taskPriority = priority;
+                if (complexity !== '') resolveFlags.taskComplexity = complexity;
+            }
             const resolved = await this.agentService?.resolve(resolveFlags);
             if (resolved === undefined || !resolved.ok) {
                 const reason = resolved !== undefined ? resolved.message : 'no agent service for pin resolution';
@@ -270,6 +320,9 @@ export class DoctorProbeActionRunner implements ActionRunner {
                 ...(resolved.model !== undefined ? { model: resolved.model } : {}),
                 ...(resolved.tier !== undefined ? { tier: resolved.tier } : {}),
                 ...(capabilities !== undefined ? { capabilities } : {}),
+                // 1739: an automatic pin may be replaced upward by the repair-tier climb; an
+                // explicit operator pin is never replaced.
+                ...(selector === '' || selector === 'auto' || selector === 'inline' ? { auto: true } : {}),
             };
             setVars[`__executor.${role}`] = JSON.stringify(pin);
             if (firstElected === '') firstElected = executor;
@@ -285,6 +338,7 @@ export class DoctorProbeActionRunner implements ActionRunner {
             ok: true,
             data: { status, resultFile, output: lines },
             setVars: {
+                ...routingVars,
                 ...setVars,
                 ...(resolvedAgentVar !== '' && firstElected !== '' ? { [resolvedAgentVar]: firstElected } : {}),
             },

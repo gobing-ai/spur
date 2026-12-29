@@ -5,6 +5,7 @@ import {
     isTierEligible,
     type ObjectiveEscalationSignal,
     type StageRecord,
+    type TaskComplexity,
     TIER_RANK,
 } from '@gobing-ai/spur-domain';
 import {
@@ -33,9 +34,14 @@ import {
 import {
     type AgentExecutorConfig,
     cheapestEligibleExecutors,
+    executorAccount,
     executorDisabled,
+    executorVendor,
     getExecutorTier,
+    preferOtherVendorExecutors,
 } from './executor-tier';
+import { requiresDistinctExecutor, vendorFallbackReason } from './review-independence';
+import { chooseStageTier, isRoutingStage, nextTierAbove, routingActive, type StageRequest } from './stage-routing';
 
 /** `--agent` values already warned as bare binary names (warn once per process — 0536 R3). */
 const warnedBareBinary = new Set<string>();
@@ -125,17 +131,18 @@ export class AgentResolver {
         flags: Record<string, string | boolean>,
         doctorRunner: DoctorRunner,
         exclude?: ReadonlySet<string>,
+        quotaExhausted?: ReadonlySet<string>,
     ): Promise<AgentResolveResult> {
         // 0687 R1: `inline` is the default selector; omission and explicit
         // `inline` resolve identically.
         const raw = stringFlag(flags, 'agent', 'inline');
-        if (raw === 'auto') return this.resolveAgentAuto(flags, doctorRunner, exclude);
+        if (raw === 'auto') return this.resolveAgentAuto(flags, doctorRunner, exclude, quotaExhausted);
         // 0687 R3: the retired G5 headless rejection — an `inline` request that
         // reaches AgentService IS on a dispatch surface (a host-session inline
         // never gets here), so resolve through the tier chain and warn once
         // naming the substitution; never fail the dispatch over the selector.
         if (raw === 'inline') {
-            const res = await this.resolveAgentAuto(flags, doctorRunner, exclude);
+            const res = await this.resolveAgentAuto(flags, doctorRunner, exclude, quotaExhausted);
             if (res.ok) {
                 const target =
                     res.role !== undefined
@@ -154,7 +161,7 @@ export class AgentResolver {
         // 0452; prompt-regex phase removed 0536 R4). The pin chooses where a run
         // starts; it must not disable the escalation ladder (0482 R1) — see
         // resolvePinned.
-        return this.resolvePinned(raw, flags, doctorRunner, exclude);
+        return this.resolvePinned(raw, flags, doctorRunner, exclude, quotaExhausted);
     }
 
     /**
@@ -175,11 +182,18 @@ export class AgentResolver {
         flags: Record<string, string | boolean>,
         doctorRunner: DoctorRunner,
         exclude?: ReadonlySet<string>,
+        quotaExhausted?: ReadonlySet<string>,
     ): Promise<AgentResolveResult> {
         if (stringFlag(flags, 'signal', '') !== '') {
             const stageRecord = this.resolveCanonicalStage(flags);
             if (stageRecord !== undefined) {
-                const stageRes = await this.resolveStageModelPolicy(stageRecord, flags, doctorRunner, exclude);
+                const stageRes = await this.resolveStageModelPolicy(
+                    stageRecord,
+                    flags,
+                    doctorRunner,
+                    exclude,
+                    quotaExhausted,
+                );
                 if (stageRes !== undefined) return stageRes;
             }
         }
@@ -285,10 +299,44 @@ export class AgentResolver {
      * (`default-by-phase` removed in task 0452; prompt-regex phase removed in 0536 R4 —
      * stage model_policy is the only adaptive path, gated on the explicit flag.)
      */
+    /**
+     * 1736: the tier floor a role stage routes to when `agent.routing` is active and the
+     * dispatch carries `routeStage`. An absent/disabled policy or no stage flag keeps the
+     * legacy role tier unchanged (R4).
+     */
+    private routedRoleTier(flags: Record<string, string | boolean>, roleTier: CapabilityTier): CapabilityTier {
+        const policy = this.ctx.agentConfig?.routing;
+        const rawStage = stringFlag(flags, 'routeStage', '');
+        if (!routingActive(policy) || rawStage === '' || !isRoutingStage(rawStage)) return roleTier;
+        const priorityRaw = stringFlag(flags, 'taskPriority', '');
+        const complexityRaw = stringFlag(flags, 'taskComplexity', '');
+        const request: StageRequest = {
+            stage: rawStage,
+            ...(rawStage === 'design'
+                ? {
+                      scope:
+                          stringFlag(flags, 'routeScope', '') === 'feature' ? ('feature' as const) : ('task' as const),
+                  }
+                : {}),
+            ...(rawStage === 'repair'
+                ? {
+                      repairs: Number(stringFlag(flags, 'repairs', '0')) || 0,
+                      ...(stringFlag(flags, 'coderTier', '') !== ''
+                          ? { coderTier: stringFlag(flags, 'coderTier', '') as CapabilityTier }
+                          : {}),
+                  }
+                : {}),
+            ...(complexityRaw !== '' ? { complexity: complexityRaw as TaskComplexity } : {}),
+            ...(priorityRaw !== '' ? { priority: priorityRaw } : {}),
+        };
+        return chooseStageTier({ policy, request, roleTier }) ?? roleTier;
+    }
+
     private async resolveAgentAuto(
         flags: Record<string, string | boolean>,
         doctorRunner: DoctorRunner,
         exclude?: ReadonlySet<string>,
+        quotaExhausted?: ReadonlySet<string>,
     ): Promise<AgentResolveResult> {
         const config = this.ctx.agentConfig;
 
@@ -301,7 +349,13 @@ export class AgentResolver {
         if (stringFlag(flags, 'signal', '') !== '') {
             const hopStage = this.resolveCanonicalStage(flags);
             if (hopStage !== undefined) {
-                const hopRes = await this.resolveStageModelPolicy(hopStage, flags, doctorRunner, exclude);
+                const hopRes = await this.resolveStageModelPolicy(
+                    hopStage,
+                    flags,
+                    doctorRunner,
+                    exclude,
+                    quotaExhausted,
+                );
                 if (hopRes !== undefined) return hopRes;
             }
         }
@@ -323,11 +377,13 @@ export class AgentResolver {
             }
             return this.resolveRole(
                 declaredRole,
-                roleTier,
+                this.routedRoleTier(flags, roleTier),
                 doctorRunner,
                 'declared',
                 'role',
                 this.stageCapabilityRequirements(flags),
+                undefined,
+                flags,
             );
         }
 
@@ -337,7 +393,13 @@ export class AgentResolver {
         // dispatches still carry stage context — `resolveRole` attaches it.
         const stageRecord = stringFlag(flags, 'stage', '') !== '' ? this.resolveCanonicalStage(flags) : undefined;
         if (stageRecord !== undefined) {
-            const stageRes = await this.resolveStageModelPolicy(stageRecord, flags, doctorRunner, exclude);
+            const stageRes = await this.resolveStageModelPolicy(
+                stageRecord,
+                flags,
+                doctorRunner,
+                exclude,
+                quotaExhausted,
+            );
             if (stageRes !== undefined) {
                 return stageRes;
             }
@@ -358,11 +420,13 @@ export class AgentResolver {
             } else {
                 return this.resolveRole(
                     inherited,
-                    inheritedTier,
+                    this.routedRoleTier(flags, inheritedTier),
                     doctorRunner,
                     'inherited',
                     'role',
                     this.stageCapabilityRequirements(flags),
+                    undefined,
+                    flags,
                 );
             }
         }
@@ -394,6 +458,7 @@ export class AgentResolver {
         flags: Record<string, string | boolean>,
         doctorRunner: DoctorRunner,
         exclude?: ReadonlySet<string>,
+        quotaExhausted?: ReadonlySet<string>,
     ): Promise<AgentResolveResult | undefined> {
         const executors = this.effectiveExecutors();
         if (!executors || executors.length === 0) {
@@ -409,36 +474,36 @@ export class AgentResolver {
         const signal = signalRaw.length > 0 ? (signalRaw as ObjectiveEscalationSignal) : undefined;
         const fromExecutor = stringFlag(flags, 'from-executor', '') || undefined;
 
+        // 1734: the account set a resource-exhaustion signal invalidates — the failed
+        // executor's account plus every executor this run actually lost to quota.
+        // Attempted-but-not-quota executors (a timeout, say) stay excluded by name
+        // only, so one dead account no longer removes another account reached
+        // through the same CLI.
+        const exhaustedAccounts = new Set<string>();
+        if (signal === 'resource-exhaustion') {
+            for (const executor of executors) {
+                if (executor.name === fromExecutor || (quotaExhausted?.has(executor.name) ?? false)) {
+                    exhaustedAccounts.add(executorAccount(executor));
+                }
+            }
+        }
         // R4 — sideways availability failover. A `resource-exhaustion` signal means
-        // *this account/binary is dead right now* (a 5-hour usage limit), so the
-        // answer is an availability failover onto a same-tier executor on a DIFFERENT
-        // agent binary, not a quality escalation up-tier (which would land on another
-        // executor sharing the same dead binary — 9 of 13 executors share `omp`).
-        // Try same-tier, different-binary, not-yet-attempted executors in array order
-        // first; only when none is usable fall through to the fallback-tier path.
+        // *this account is dead right now* (a 5-hour usage limit), so the answer is
+        // an availability failover onto a same-tier executor on a DIFFERENT account,
+        // not a quality escalation up-tier (which would land on another executor
+        // sharing the same dead account). Try same-tier, other-account,
+        // not-yet-attempted executors in array order first; only when none is usable
+        // fall through to the fallback-tier path.
         if (signal === 'resource-exhaustion' && fromExecutor !== undefined) {
             const failed = executors.find((e) => e.name === fromExecutor);
             if (failed !== undefined) {
                 const failedTier = getExecutorTier(failed);
-                const failedCanonical = resolveAgentName(failed.agent);
-                // An exhaustion signal invalidates the underlying binary/account,
-                // not only one executor alias. Derive every exhausted binary from
-                // the run-scoped attempted set so the ladder never bounces back to
-                // another model entry backed by the same dead account.
-                const exhaustedAgents = new Set(
-                    executors
-                        .filter((executor) => executor.name === fromExecutor || (exclude?.has(executor.name) ?? false))
-                        .map((executor) => resolveAgentName(executor.agent))
-                        .filter((agent): agent is AgentName => agent !== undefined),
-                );
                 let sideways: AgentExecutorConfig[] = executors.filter((e) => {
-                    const canonical = resolveAgentName(e.agent);
                     return (
                         !executorDisabled(e) &&
                         e.name !== fromExecutor &&
                         getExecutorTier(e) === failedTier &&
-                        canonical !== failedCanonical &&
-                        (canonical === undefined || !exhaustedAgents.has(canonical)) &&
+                        !exhaustedAccounts.has(executorAccount(e)) &&
                         !(exclude?.has(e.name) ?? false)
                     );
                 });
@@ -465,7 +530,7 @@ export class AgentResolver {
                     const usable = await this.checkUsable(canonical, doctorRunner);
                     if (usable.ok) {
                         this.ctx.output.error(
-                            `Failover: ${fromExecutor} (tier ${failedTier}) exhausted; using same-tier ${executor.name} on a different binary`,
+                            `Failover: ${fromExecutor} (tier ${failedTier}) exhausted; using same-tier ${executor.name} on a different account`,
                         );
                         return {
                             ok: true,
@@ -492,13 +557,27 @@ export class AgentResolver {
         if (signal !== undefined) {
             const currentExec = executors.find((e) => e.name === fromExecutor);
             const currentTier = currentExec ? getExecutorTier(currentExec) : undefined;
-            const fallback = getNextFallback(policy, signal, currentTier);
-            if (fallback) {
-                targetTier = fallback.tier;
-                if (fromExecutor) {
-                    this.ctx.output.error(
-                        `Stage escalation: stage=${stageRecord.id} signal=${signal} from=${fromExecutor} to tier=${targetTier}`,
-                    );
+            // 1736: with routing active the ladder is the executor tier ladder from the
+            // failed tier upward (EXECUTOR_CAPABILITY_TIERS), not the registry seed fallback.
+            if (routingActive(this.ctx.agentConfig?.routing) && currentExec !== undefined) {
+                const climbed = nextTierAbove(currentTier);
+                if (climbed !== undefined) {
+                    targetTier = climbed;
+                    if (fromExecutor) {
+                        this.ctx.output.error(
+                            `Stage escalation: stage=${stageRecord.id} signal=${signal} from=${fromExecutor} to tier=${targetTier}`,
+                        );
+                    }
+                }
+            } else {
+                const fallback = getNextFallback(policy, signal, currentTier);
+                if (fallback) {
+                    targetTier = fallback.tier;
+                    if (fromExecutor) {
+                        this.ctx.output.error(
+                            `Stage escalation: stage=${stageRecord.id} signal=${signal} from=${fromExecutor} to tier=${targetTier}`,
+                        );
+                    }
                 }
             }
         }
@@ -525,23 +604,10 @@ export class AgentResolver {
         // re-select an executor already attempted this run — exclusion empties the
         // list, resolveStageModelPolicy returns undefined, and the caller reports
         // "chain exhausted" instead of re-dispatching the same dead executor).
-        const exhaustedAgents =
-            signal === 'resource-exhaustion'
-                ? new Set(
-                      executors
-                          .filter((executor) => exclude?.has(executor.name) ?? false)
-                          .map((executor) => resolveAgentName(executor.agent))
-                          .filter((agent): agent is AgentName => agent !== undefined),
-                  )
-                : undefined;
         // 0982 R2: the shared funnel owns the disable filter and the ascending tier order;
-        // the resource-exhaustion exclusions (excluded names, exhausted agents) stay local.
+        // the resource-exhaustion account exclusions stay local.
         const eligible = cheapestEligibleExecutors(executors, targetTier).filter((e) => {
-            const canonical = resolveAgentName(e.agent);
-            return (
-                !(exclude?.has(e.name) ?? false) &&
-                (canonical === undefined || !(exhaustedAgents?.has(canonical) ?? false))
-            );
+            return !(exclude?.has(e.name) ?? false) && !exhaustedAccounts.has(executorAccount(e));
         });
         if (eligible.length === 0) {
             return undefined;
@@ -827,6 +893,8 @@ export class AgentResolver {
         requires?: Partial<RequiresCapabilities>,
         // 1724 R1: executors doctor already proved unusable; the binary check below cannot see it.
         unusableExecutors?: ReadonlySet<string>,
+        /** 1738: dispatch flags — verify stage routing reads writer identities/vendors here. */
+        flags?: Record<string, string | boolean>,
     ): Promise<AgentResolveResult> {
         const executors = this.effectiveExecutors();
         if (executors === undefined || executors.length === 0) {
@@ -836,7 +904,50 @@ export class AgentResolver {
                 message: `No executors configured to serve role '${role}' (tier ${roleTier}) — define executors under agent.executors`,
             };
         }
-        const eligible = cheapestEligibleExecutors(executors, roleTier);
+        let eligible = cheapestEligibleExecutors(executors, roleTier);
+        // 1738: verification routing — P0/P1 filters every writer out of the candidate
+        // list, then `prefer_other_vendor` stably prefers a known other vendor. Ranking
+        // never changes the tier floor and `unknown` never counts as another vendor.
+        let vendorFallback: string | undefined;
+        const routingPolicy = this.ctx.agentConfig?.routing;
+        if (flags !== undefined && routingActive(routingPolicy) && stringFlag(flags, 'routeStage', '') === 'verify') {
+            const parseList = (raw: string): string[] => {
+                if (raw === '') return [];
+                try {
+                    const parsed: unknown = JSON.parse(raw);
+                    return Array.isArray(parsed) ? parsed.filter((v): v is string => typeof v === 'string') : [];
+                } catch {
+                    return [];
+                }
+            };
+            const writerExecutors = new Set(parseList(stringFlag(flags, 'writerExecutors', '')));
+            const writerVendors = new Set(parseList(stringFlag(flags, 'writerVendors', '')));
+            if (requiresDistinctExecutor(stringFlag(flags, 'taskPriority', ''))) {
+                eligible = eligible.filter((executor) => !writerExecutors.has(executor.name));
+            }
+            if (routingPolicy.verify.prefer_other_vendor) {
+                eligible = preferOtherVendorExecutors(eligible, writerVendors).ordered;
+            }
+            const first = eligible[0];
+            if (first !== undefined) {
+                const chosenVendor = executorVendor(first);
+                const alternativeAvailable = eligible.some(
+                    (executor) =>
+                        executor !== first &&
+                        executorVendor(executor) !== 'unknown' &&
+                        !writerVendors.has(executorVendor(executor)),
+                );
+                vendorFallback = vendorFallbackReason({
+                    preferOtherVendor: routingPolicy.verify.prefer_other_vendor,
+                    writerVendors: [...writerVendors],
+                    chosenVendor,
+                    alternativeAvailable,
+                });
+                if (vendorFallback !== undefined) {
+                    this.ctx.output.error(`Review vendor: ${vendorFallback}`);
+                }
+            }
+        }
         // 1255 R3/R5: capability-rejected candidates are named in the failure diagnostic —
         // executor and unmet axes only, never config or env values. The name list beside the
         // formatted entries lets the failure message split usability rejections from
@@ -878,6 +989,7 @@ export class AgentResolver {
                     ...(origin !== undefined ? { roleOrigin: origin } : {}),
                     tier: roleTier,
                     executor: executor.name,
+                    ...(vendorFallback !== undefined ? { vendorFallbackReason: vendorFallback } : {}),
                     ...(stageRecord !== undefined
                         ? {
                               stage: {

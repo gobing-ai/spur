@@ -154,6 +154,11 @@ describe('1305 admission matrix across existing executors', () => {
     for (const surface of surfaces) {
         for (const row of [
             { name: 'invalid session', options: { session: 'unsafe' }, error: "session must be 'reuse' or 'fresh'" },
+            {
+                name: 'invalid routeStage',
+                options: { routeStage: 'ship' },
+                error: 'routeStage must be one of design, implement, verify, repair',
+            },
             { name: 'unknown role', options: { role: 'operator' }, error: 'Layer-1 role' },
             { name: 'missing role', options: { role: null }, error: 'Layer-1 role' },
             { name: 'missing input', options: { input: null }, error: 'input is required' },

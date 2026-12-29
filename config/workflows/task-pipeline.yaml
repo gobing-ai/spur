@@ -207,6 +207,15 @@ vars:
     # entry. P0/P1 make the review distinct-executor policy apply; unknown/empty priority
     # means fresh-context-only (executor reuse allowed).
     taskPriority: ""
+    # 1740: batch id scoping the quota climb cap (empty = this run is its own batch).
+    batchId: ""
+    # 1736: task complexity read at precheck so the routed coder pin follows it
+    # (tiny/standard/complex → `agent.routing.implement`). Empty means `normal`.
+    taskComplexity: ""
+    # 1737: `agent.routing` active + whether this task's priority needs design approval,
+    # both set by the precheck doctor.probe.
+    routingActive: ""
+    designApprove: ""
     # Diff-scope guard on the implement hop (R1, task 0487). When the target task
     # body backticks at least one path, non-corpus changes outside those paths
     # fail the step by name. New files beside a declared file are allowed. Empty
@@ -288,6 +297,26 @@ states:
             options:
               command: >-
                 id=$__runId; [ -n "$id" ] || id=pipeline-$wbs; awk -v key="$id $wbs " 'index($0,key)==1 {found=1} END {exit !found}' .spur/memory/task-pipeline-routes.log 2>/dev/null || printf '%s %s %s\n' "$id" "$wbs" "$(cat ".spur/run/$id-route-reason.txt")" >> .spur/memory/task-pipeline-routes.log
+          # 1736: read the task's priority and complexity before the coder pin is resolved
+          # — `agent.routing` (when present) routes the pin from them.
+          - kind: shell
+            options:
+              command: >-
+                $spurBin task show $wbs --json 2>/dev/null | jq -r '(.priority // .frontmatter.priority // "P2")' > ".spur/run/$wbs-precheck-priority.txt" 2>/dev/null || true
+          - kind: file.read.into-var
+            options:
+              path: .spur/run/${vars.wbs}-precheck-priority.txt
+              var: taskPriority
+              missing: empty
+          - kind: shell
+            options:
+              command: >-
+                $spurBin task show $wbs --json 2>/dev/null | jq -r '(.complexity // "normal")' > ".spur/run/$wbs-precheck-complexity.txt" 2>/dev/null || true
+          - kind: file.read.into-var
+            options:
+              path: .spur/run/${vars.wbs}-precheck-complexity.txt
+              var: taskComplexity
+              missing: empty
           - kind: doctor.probe
             options:
                 resultFile: ".spur/run/${vars.__runId}-precheck-roles.status"
@@ -295,6 +324,91 @@ states:
                 roles:
                     coder: "${vars.implementAgent}"
                     reviewer: "${vars.agent}"
+
+    - id: design
+      display:
+          phase: implement
+          phaseTitle: Implement
+          title: Design task
+      description: >-
+          1737 (policy enabled): the task Design is missing or placeholder. The planner runs at the
+          task design tier to write Design, Plan and `complexity`, the plan is validated with
+          `spur task check --precheck`, then complexity is re-read and the coder re-pinned at its
+          routed tier before coding.
+      onEnter:
+          - kind: agent.run
+            options:
+                agent: ${vars.implementAgent}
+                input: /sp:dev-refine ${vars.wbs}
+                role: planner
+                routeStage: design
+                session: fresh
+                ownedSections: [Design, Plan]
+                requiresCapabilities:
+                    fsWrite: available
+                    processSpawn: available
+                timeoutMs: ${vars.stepTimeoutMs}
+          # 1737 R5: full validation after planning — a design failing `spur task check` never reaches coding.
+          - kind: shell
+            options:
+                command: $spurBin task check $wbs --precheck
+          # 1737: re-read priority and the complexity the design just recorded.
+          - kind: shell
+            options:
+                command: >-
+                  $spurBin task show $wbs --json 2>/dev/null | jq -r '(.priority // .frontmatter.priority // "P2")' > ".spur/run/$wbs-precheck-priority.txt" 2>/dev/null || true;
+                  $spurBin task show $wbs --json 2>/dev/null | jq -r '(.complexity // "normal")' > ".spur/run/$wbs-precheck-complexity.txt" 2>/dev/null || true
+          - kind: file.read.into-var
+            options:
+                path: .spur/run/${vars.wbs}-precheck-priority.txt
+                var: taskPriority
+                missing: empty
+          - kind: file.read.into-var
+            options:
+                path: .spur/run/${vars.wbs}-precheck-complexity.txt
+                var: taskComplexity
+                missing: empty
+          # 1737: re-pin the coder at the complexity-routed implement tier.
+          - kind: doctor.probe
+            options:
+                resultFile: ".spur/run/${vars.__runId}-design-coder-pin.status"
+                spurBin: "${vars.spurBin}"
+                roles:
+                    coder: "${vars.implementAgent}"
+
+    - id: design-approval
+      display:
+          phase: implement
+          phaseTitle: Implement
+          title: Approve the task design
+      description: >-
+          1737: operator gate for priorities in `agent.routing.design.approve`. It has no evidence
+          or model binding (`decision.mode: never`), so `profile=auto`, evidence and model answers
+          cannot pass it. An explicit `yes` whose re-read planning digest still matches the
+          pre-pause digest is persisted atomically; `no` invalidates any record and returns to
+          `design` once; a second rejection ends the run failed.
+      onEnter:
+          # digest captured BEFORE the pause — resume compares against it.
+          - kind: shell
+            options:
+                command: >-
+                  mkdir -p .spur/run; $spurBin task planning-digest $wbs --json 2>/dev/null | jq -r .digest > ".spur/run/$wbs-design-digest.txt"
+          - kind: hitl.confirm
+            options:
+                prompt: "Approve the design for task ${vars.wbs}? Answer yes to approve, or no to send it back to design (record feedback in .spur/run/${vars.wbs}-design-feedback.md first)."
+                decision:
+                    mode: never
+          # 1737 R3/R4: persist only an explicit yes whose re-read digest still matches the pre-pause one.
+          - kind: shell
+            options:
+                command: >-
+                  a="$__hitlAnswer"; d=$($spurBin task planning-digest $wbs --json 2>/dev/null | jq -r .digest); before=$(cat ".spur/run/$wbs-design-digest.txt" 2>/dev/null);
+                  if [ "$a" = yes ] && [ -n "$d" ] && [ "$d" = "$before" ]; then printf '{"wbs":"%s","digest":"%s"}\n' "$wbs" "$d" > ".spur/run/$wbs-design-approval.json.tmp" && mv ".spur/run/$wbs-design-approval.json.tmp" ".spur/run/$wbs-design-approval.json"; else rm -f ".spur/run/$wbs-design-approval.json"; fi
+          - kind: shell
+            options:
+                command: >-
+                  a="$__hitlAnswer"; [ -n "$a" ] || a=no; printf '%s\n' "$a" > ".spur/run/$wbs-design-answer.txt";
+                  if [ "$a" = no ]; then n=$(cat ".spur/run/$wbs-design-reject-count" 2>/dev/null || echo 0); echo $((n + 1)) > ".spur/run/$wbs-design-reject-count"; fi
 
     - id: implement
       display:
@@ -335,6 +449,8 @@ states:
                 # entry command.
                 # Declared Layer-1 role (0538 R2/0710 R7): routing reason; no executor pin — role routing feeds the distinctness gate.
                 role: coder
+                # 1736: implementation is the first routed stage; the policy decides the floor.
+                routeStage: implement
                 # B7 R3/R6 (0894): coder stages reuse the role session — the remediation hop
                 # resumes the implement session instead of re-reading the task cold.
                 session: reuse
@@ -665,6 +781,8 @@ states:
                 # the full-context escape hatch.
                 # Declared Layer-1 role (0538 R2/0710 R7): routing reason; no executor pin — role routing feeds the distinctness gate.
                 role: coder
+                # 1739: remediation carries the repair stage; the policy decides whether a climb is owed.
+                routeStage: repair
                 # B7 R3/R6 (0894): coder stages reuse the role session — the fix hop
                 # continues the implement session it is repairing.
                 session: reuse
@@ -764,6 +882,8 @@ states:
                       kind: artifact
                 # Declared Layer-1 role (0538 R2/0710 R7): routing reason; no executor pin — role routing feeds the distinctness gate.
                 role: reviewer
+                # 1738: verification routes at the policy's priority tier and prefers another vendor.
+                routeStage: verify
                 # B7 R3/R6 (0894): declared fresh policy (reviewer default) — the action
                 # result records this as declared, not defaulted. `freshSession: true` is
                 # kept as the action-level hard guarantee (0710 R2 structural assertion).
@@ -966,6 +1086,89 @@ states:
                   for i in "$(jq -r '.invocationId // empty' ".spur/run/$__runId-verification-evidence.decision" 2>/dev/null)" "$__decisionInvocationId"; do [ -n "$i" ] && $spurBin decision outcome "$i" failed --source task-completion >/dev/null 2>&1; done; true
 
 transitions:
+    # ── 1737 (policy enabled): design → design-approval → implement; no policy keeps the legacy
+    # precheck → implement guard below. First matching edge wins. ──
+    - from: precheck
+      to: design
+      description: Policy enabled and the task Design is missing or placeholder — plan at the design tier first.
+      guard:
+          kind: shell
+          options:
+              command: |-
+                  test "$routingActive" = true || exit 1;
+                  $spurBin task check $wbs --as todo --json 2>/dev/null | jq -e '.[0].findings // [] | map(select(.severity == "error" and .section == "Design")) | length > 0' >/dev/null
+    - from: precheck
+      to: design-approval
+      description: Policy enabled, Design complete, priority in design.approve and no matching approval — ask the operator.
+      guard:
+          kind: shell
+          options:
+              command: |-
+                  test "$routingActive" = true || exit 1;
+                  test "$designApprove" = true || exit 1;
+                  $spurBin task check $wbs --as todo --json 2>/dev/null | jq -e '.[0].findings // [] | map(select(.severity == "error" and .section == "Design")) | length == 0' >/dev/null || exit 1;
+                  d=$($spurBin task planning-digest $wbs --json 2>/dev/null | jq -r .digest);
+                  [ -n "$d" ] || exit 0;
+                  jq -e --arg w "$wbs" --arg d "$d" '.wbs == $w and .digest == $d' ".spur/run/$wbs-design-approval.json" >/dev/null 2>&1 && exit 1;
+                  exit 0
+    - from: design
+      to: design-approval
+      description: Design passes validation and this priority needs approval with no matching record.
+      guard:
+          kind: shell
+          options:
+              command: |-
+                  test "$designApprove" = true || exit 1;
+                  d=$($spurBin task planning-digest $wbs --json 2>/dev/null | jq -r .digest);
+                  [ -n "$d" ] || exit 1;
+                  jq -e --arg w "$wbs" --arg d "$d" '.wbs == $w and .digest == $d' ".spur/run/$wbs-design-approval.json" >/dev/null 2>&1 && exit 1;
+                  exit 0
+    - from: design
+      to: implement
+      description: Design passes validation and either no approval is required or the current digest is approved.
+      guard:
+          kind: shell
+          options:
+              command: |-
+                  if [ "$designApprove" != true ]; then exit 0; fi;
+                  d=$($spurBin task planning-digest $wbs --json 2>/dev/null | jq -r .digest);
+                  [ -n "$d" ] && jq -e --arg w "$wbs" --arg d "$d" '.wbs == $w and .digest == $d' ".spur/run/$wbs-design-approval.json" >/dev/null 2>&1
+    - from: design-approval
+      to: implement
+      description: Explicit yes with the digest still matching, and the full task check is green immediately before coding.
+      guard:
+          kind: shell
+          options:
+              command: |-
+                  a=$(cat ".spur/run/$wbs-design-answer.txt" 2>/dev/null);
+                  [ "$a" = yes ] || exit 1;
+                  d=$($spurBin task planning-digest $wbs --json 2>/dev/null | jq -r .digest);
+                  b=$(cat ".spur/run/$wbs-design-digest.txt" 2>/dev/null);
+                  [ -n "$d" ] && [ "$d" = "$b" ] || exit 1;
+                  jq -e --arg w "$wbs" --arg d "$d" '.wbs == $w and .digest == $d' ".spur/run/$wbs-design-approval.json" >/dev/null 2>&1 || exit 1;
+                  $spurBin task check $wbs --precheck
+    - from: design-approval
+      to: design
+      description: Rejection — invalidated record, one revise bounded like the idea pipeline's design gate.
+      guard:
+          kind: shell
+          options:
+              command: 'test "$(cat ".spur/run/$wbs-design-answer.txt" 2>/dev/null)" = no && test "$(cat ".spur/run/$wbs-design-reject-count" 2>/dev/null || echo 0)" -le 1'
+    - from: design-approval
+      to: failed
+      terminalReason: retry-exhausted
+      description: Rejection after the single revise bound.
+      guard:
+          kind: shell
+          options:
+              command: 'test "$(cat ".spur/run/$wbs-design-answer.txt" 2>/dev/null)" = no && test "$(cat ".spur/run/$wbs-design-reject-count" 2>/dev/null || echo 0)" -gt 1'
+    - from: design-approval
+      to: failed
+      terminalReason: cancelled
+      description: Cancel, an unanswered or an unconfirmed answer fails closed (no approval is inferred).
+      guard:
+          kind: always
+
     # ── precheck: task check --precheck (size + evidence + four-layer, 1002 R4) → implement; ──
     # else → failed. The flag folds the two deleted precheck scripts into one fail-closed
     # guard: any size/evidence/structural error exits 1 and the fallback edge terminates.

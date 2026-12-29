@@ -671,3 +671,100 @@ describe('setExecutorAvailability global writes (0891 R2/R3, subprocess fake HOM
         }
     });
 });
+
+describe('setExecutorAvailability never touches agent.routing (1736 R6)', () => {
+    test('a quota disable and its recovery leave the routing policy unchanged', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'spur-routing-avail-'));
+        try {
+            mkdirSync(join(root, '.spur'), { recursive: true });
+            const path = join(root, '.spur', 'config.yaml');
+            writeFileSync(
+                path,
+                [
+                    'agent:',
+                    '  routing:',
+                    '    implement: { normal: capable-2 }',
+                    '    quota: { max_climbs: 7 }',
+                    '  executors:',
+                    '    - name: alpha',
+                    '      agent: omp',
+                ].join('\n') + '\n',
+            );
+            const before = await loadSpurConfig(root);
+            expect(before.agent?.routing?.implement.normal).toBe('capable-2');
+            expect(before.agent?.routing?.quota.max_climbs).toBe(7);
+
+            expect(
+                await setExecutorAvailability({
+                    layer: 'project',
+                    projectRoot: root,
+                    executor: 'alpha',
+                    disabled: {
+                        owner: 'quota',
+                        since: '2026-12-28T00:00:00.000Z',
+                        reason: 'agent.quota.exhausted alpha',
+                    },
+                }),
+            ).toEqual({ status: 'updated' });
+            const disabled = await loadSpurConfig(root);
+            expect(disabled.agent?.routing).toEqual(before.agent?.routing);
+            expect(readFileSync(path, 'utf8')).toContain('routing:');
+
+            expect(
+                await setExecutorAvailability({
+                    layer: 'project',
+                    projectRoot: root,
+                    executor: 'alpha',
+                    disabled: false,
+                }),
+            ).toEqual({ status: 'updated' });
+            const recovered = await loadSpurConfig(root);
+            expect(recovered.agent?.routing).toEqual(before.agent?.routing);
+            expect(recovered.agent?.executors?.find((e) => e.name === 'alpha')?.disabled).toBe(false);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+});
+
+describe('1740 resets_at on quota disables', () => {
+    test('a quota disable writes resets_at and a recovery clears it', async () => {
+        const path = writeProject(PROJECT_YAML);
+        await setExecutorAvailability({
+            layer: 'project',
+            projectRoot: root,
+            executor: 'alpha',
+            disabled: {
+                owner: 'quota',
+                since: '2026-12-28T12:00:00.000Z',
+                reason: 'agent.quota.exhausted alpha',
+                resets_at: '2026-12-28T12:30:00.000Z',
+            },
+        });
+        const during = await loadSpurConfig(root);
+        expect(during.agent?.executors?.find((e) => e.name === 'alpha')?.disabled).toEqual({
+            owner: 'quota',
+            since: '2026-12-28T12:00:00.000Z',
+            reason: 'agent.quota.exhausted alpha',
+            resets_at: '2026-12-28T12:30:00.000Z',
+        });
+        expect(readFileSync(path, 'utf8')).toContain('resets_at:');
+        await setExecutorAvailability({ layer: 'project', projectRoot: root, executor: 'alpha', disabled: false });
+        const after = await loadSpurConfig(root);
+        expect(after.agent?.executors?.find((e) => e.name === 'alpha')?.disabled).toBe(false);
+
+        await expect(
+            setExecutorAvailability({
+                layer: 'project',
+                projectRoot: root,
+                executor: 'alpha',
+                disabled: {
+                    owner: 'quota',
+                    since: '2026-12-28T12:00:00.000Z',
+                    reason: 'x',
+                    resets_at: 'not-a-timestamp',
+                },
+            }),
+        ).rejects.toThrow(/resets_at must be an RFC 3339/);
+    });
+});

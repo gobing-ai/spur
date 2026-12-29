@@ -7,6 +7,7 @@ import {
     attributeActionCost,
     PhaseRunDao,
     RunDao,
+    SystemEventDao,
     TransitionRunDao,
 } from '@gobing-ai/spur-domain';
 import type { DecisionType } from '@gobing-ai/ts-ai-decision';
@@ -466,6 +467,7 @@ export class WorkflowInspectOps {
                         : {}),
                     label: label,
                     cost: costByActionId.get(a.id),
+                    ...(a.kind === 'agent.run' ? { usageStatus: usageStatusOf(costByActionId.get(a.id)) } : {}),
                 } as TimelineEvent);
             }
         }
@@ -475,11 +477,26 @@ export class WorkflowInspectOps {
         // D93 R3: the run's recorded external jobs ride along so `trace` can render what a run is
         // waiting on without a second read.
         const externalJobs = projectExternalJobs(JSON.parse(row.metadata_json || '{}') as unknown, Date.now());
+        // 1741 R3: the run's repair count (gate-lane + review-lane counters) and the batch's
+        // recorded quota climbs, both read-only and best-effort.
+        const repairs = await runRepairCount(this.ctx.cwd, runId);
+        const metadata = JSON.parse(row.metadata_json || '{}') as Record<string, unknown>;
+        const batchId = typeof metadata.batchId === 'string' && metadata.batchId !== '' ? metadata.batchId : runId;
+        let climbs: Array<Record<string, string | undefined>> = [];
+        try {
+            climbs = (await new SystemEventDao(db).listQuotaClimbs(batchId)) as Array<
+                Record<string, string | undefined>
+            >;
+        } catch {
+            climbs = [];
+        }
         return {
             run,
             events,
             ...(externalJobs.length > 0 ? { externalJobs } : {}),
             ...(outputArtifact !== undefined ? { outputArtifact } : {}),
+            repairs,
+            ...(climbs.length > 0 ? { climbs } : {}),
         };
     }
 
@@ -537,4 +554,26 @@ export class WorkflowInspectOps {
             };
         }
     }
+}
+
+/** 1741 R2: `measured` when the run→session mapping produced figures (zero included), else `unmeasured`. */
+function usageStatusOf(cost: ActionCostAttribution | undefined): 'measured' | 'unmeasured' {
+    if (cost === undefined) return 'unmeasured';
+    return cost.exact === null && cost.estimated === null ? 'unmeasured' : 'measured';
+}
+
+/** 1741 R3: the run's repair count — the gate-lane and review-lane counters summed, absent = 0. */
+async function runRepairCount(cwd: string, runId: string): Promise<number> {
+    if (!/^[A-Za-z0-9_.-]+$/.test(runId)) return 0;
+    const fs = createNodeFileSystem();
+    let total = 0;
+    for (const lane of ['gate-fix-attempt', 'review-fix-attempt']) {
+        try {
+            const text = (await fs.readFile(fs.resolve(cwd, '.spur', 'run', `${runId}-${lane}`))).trim();
+            if (/^\d+$/.test(text)) total += Number(text);
+        } catch {
+            // Absent lane counter counts as zero.
+        }
+    }
+    return total;
 }

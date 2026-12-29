@@ -5,7 +5,7 @@
  *
  * One invocation: capture provider usage → classify with the fixed exhaustion
  * rule → map providers to configured executors (`agent.executors[].agent`,
- * through the {@link PROVIDER_ALIASES} bridge, or the model's `<provider>/`
+ * through the {@link agentProviderSlug} bridge, or the model's `<provider>/`
  * prefix) → record `owner: quota` observations
  * into `agent_executor_updates` (the task-0799/0890 delivery table) → drain
  * them through {@link drainPendingAgentQuotaUpdates} — the single availability
@@ -47,7 +47,7 @@ import {
     drainPendingAgentQuotaUpdates,
 } from './agent-quota-updates';
 import { type UsageSource, UsageSourceError } from './agent-usage-source';
-import { executorDisabled } from './executor-tier';
+import { agentProviderSlug, executorDisabled, modelProviderPrefix } from './executor-tier';
 
 /** One codexbar rate window (P1-verified shape; floats allowed). */
 const codexbarWindowSchema = z.object({
@@ -122,29 +122,12 @@ export function classifyProviderUsage(usage: NonNullable<CodexbarEntry['usage']>
 }
 
 /**
- * Harness agent names that differ from the codexbar provider slug they draw on
- * (2026-10-16). The executor's `agent` names the spawnable CLI —
- * `antigravity-cli` — while codexbar reports that plan as `antigravity`, so
- * without the alias such an executor maps to no provider and never receives a
- * quota observation. Explicit and one-way on purpose: a heuristic such as
- * stripping a `-cli` suffix would silently re-point unrelated agents.
- */
-const PROVIDER_ALIASES: Record<string, string> = {
-    'antigravity-cli': 'antigravity',
-};
-
-/** Resolve a configured `agent` name to the codexbar provider slug it reports under. */
-function agentProviderSlug(agent: string | undefined): string {
-    const lower = (agent ?? '').toLowerCase();
-    return PROVIDER_ALIASES[lower] ?? lower;
-}
-
-/**
  * Map provider slugs to executor names (0892 R1): an executor serves a
  * provider when its `agent` field resolves to the provider (case-insensitive,
- * through {@link PROVIDER_ALIASES}) or its `model` is prefixed `<provider>/`.
+ * through {@link agentProviderSlug}) or its `model` is prefixed `<provider>/`.
  * Deterministic and conservative — providers with no match are listed as
- * unmapped, never guessed.
+ * unmapped, never guessed. Provider telemetry stays separate from the quota
+ * account identity (`executorAccount`, 1734).
  */
 export function mapProvidersToExecutors(
     providers: readonly string[],
@@ -154,11 +137,10 @@ export function mapProvidersToExecutors(
     for (const provider of providers) {
         const lower = provider.toLowerCase();
         const names = executors
-            .filter(
-                (e) =>
-                    agentProviderSlug(e.agent) === lower ||
-                    (typeof e.model === 'string' && e.model.split('/')[0]?.toLowerCase() === lower),
-            )
+            .filter((e) => {
+                const prefix = modelProviderPrefix(e.model);
+                return agentProviderSlug(e.agent) === lower || (prefix !== undefined && prefix === lower);
+            })
             .map((e) => e.name);
         if (names.length > 0) mapping.set(provider, names);
     }
@@ -432,6 +414,11 @@ export async function runAgentUsageProducer(
             const change: AgentUsageChange = { ...common, action: 'pending' };
             changes.push(change);
             db = db ?? (await context.getDb());
+            // 1740 R1: carry the exhausted window's reset time through the pending row (normalized
+            // to UTC ms); recovery clears it, an unknown or unparsable reset stays null.
+            const rawReset = targetExhausted ? classification.exhaustedWindow?.resetsAt : undefined;
+            const resetsAt =
+                rawReset !== undefined && rawReset !== '' ? (normalizeQuotaTimestamp(rawReset) ?? null) : null;
             undetermined.push({
                 change,
                 executorName,
@@ -444,6 +431,7 @@ export async function runAgentUsageProducer(
                     disabled: targetExhausted,
                     provider: driver,
                     observedAt: normalizeQuotaTimestamp(updatedAtByProvider.get(driver) ?? '') ?? capturedAt,
+                    resetsAt,
                 }),
             });
         }
@@ -500,6 +488,7 @@ async function recordUsageObservation(
         disabled: boolean;
         provider: string;
         observedAt: string;
+        resetsAt?: string | null;
     },
 ): Promise<RecordedObservation> {
     const dao = new AgentExecutorUpdateDao(db);
@@ -514,6 +503,7 @@ async function recordUsageObservation(
         disabled: row.disabled,
         owner: 'quota',
         layer: 'project',
+        resets_at: row.resetsAt ?? null,
     });
     // The upsert is conditional (latest-observation guard): anything not 'recorded'
     // means this usage observation did not become pending — surface it, never throw.

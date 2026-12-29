@@ -22,6 +22,7 @@ import {
     transitionTaskOperation,
 } from '@gobing-ai/spur-app';
 import { AGENT_ID_REGEX, getEnvVars } from '@gobing-ai/spur-config';
+import { TASK_COMPLEXITIES } from '@gobing-ai/spur-domain';
 import { EventBus } from '@gobing-ai/ts-infra';
 import { attachAgentQuotaPersistence } from '../../agent-quota-persistence';
 import { EMBEDDED_SPUR_SCHEMAS } from '../../config/embedded-schemas';
@@ -115,6 +116,10 @@ export function registerTaskUpdateCommand(task: Command, context: CliContext): v
             'Set the estimate_hours frontmatter field (positive number) — decomposition size estimate; the inline pipeline driver dispatches no subagent at/below its floor',
         )
         .option(
+            '--complexity <value>',
+            'Set the complexity frontmatter field — task difficulty for stage routing. Accepted: simple | normal | complex (absent reads as normal, reported as defaulted)',
+        )
+        .option(
             '--no-lifecycle',
             'Suppress lifecycle workflow run creation (use during pipeline runs to avoid orphaned lifecycle runs)',
         )
@@ -183,6 +188,21 @@ export function registerTaskUpdateCommand(task: Command, context: CliContext): v
                 // `--append` only means something with a section target (task 1057).
                 if (options.append === true && options.section === undefined) {
                     writeJsonError(context.output, options, '--append requires --section', 'VALIDATION_FAILED');
+                    context.setExitCode(2);
+                    return;
+                }
+                // 1735: validate the complexity enum before any write so a bad value leaves
+                // the task file untouched even when other field flags are supplied.
+                if (
+                    options.complexity !== undefined &&
+                    !(TASK_COMPLEXITIES as readonly string[]).includes(options.complexity)
+                ) {
+                    writeJsonError(
+                        context.output,
+                        options,
+                        `--complexity must be one of ${TASK_COMPLEXITIES.join(', ')}, got '${options.complexity}'`,
+                        'VALIDATION_FAILED',
+                    );
                     context.setExitCode(2);
                     return;
                 }
@@ -269,7 +289,8 @@ export function registerTaskUpdateCommand(task: Command, context: CliContext): v
                     options.priority !== undefined ||
                     options.acNumbering !== undefined ||
                     options.acAltitude !== undefined ||
-                    options.estimateHours !== undefined
+                    options.estimateHours !== undefined ||
+                    options.complexity !== undefined
                 ) {
                     // Every supplied field flag is applied; each write re-validates the task.
                     const candidates: [string, string | undefined][] = [
@@ -278,6 +299,7 @@ export function registerTaskUpdateCommand(task: Command, context: CliContext): v
                         ['ac_numbering', options.acNumbering],
                         ['ac_altitude', options.acAltitude],
                         ['estimate_hours', options.estimateHours],
+                        ['complexity', options.complexity],
                     ];
                     const fields = candidates.filter((f): f is [string, string] => f[1] !== undefined);
                     if (fields.length > 0 && !(await writable())) return;
@@ -481,7 +503,7 @@ export function registerTaskUpdateCommand(task: Command, context: CliContext): v
                     }
                 } else {
                     context.output.error(
-                        'Either <status>, --section/--from-file, or a field flag (--feature/--priority/--ac-numbering/--ac-altitude/--estimate-hours/--add-tag/--remove-tag) is required',
+                        'Either <status>, --section/--from-file, or a field flag (--feature/--priority/--ac-numbering/--ac-altitude/--estimate-hours/--complexity/--add-tag/--remove-tag) is required',
                     );
                     context.setExitCode(2);
                 }

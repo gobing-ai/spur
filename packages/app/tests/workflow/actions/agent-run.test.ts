@@ -12,6 +12,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { AgentConfigSchema, type RoutingPolicy } from '@gobing-ai/spur-config';
 import type { ActionRunContext } from '@gobing-ai/ts-dual-workflow-engine';
 import { EventBus } from '@gobing-ai/ts-infra';
 import type {
@@ -3725,5 +3726,242 @@ describe('AgentRunActionRunner pin invalidation + trace columns (0895)', () => {
         expect(capturedFlags['run-id']).toBe('wf-run-1527');
         expect(capturedFlags.step).toBe('doc-sync');
         expect(capturedFlags['parent-run-id']).toBe('wf-run-1527');
+    });
+});
+
+describe('1739 repair-tier climb', () => {
+    const defaultPolicy = AgentConfigSchema.parse({ routing: {} }).routing as RoutingPolicy;
+
+    function setup(input: {
+        policy?: RoutingPolicy;
+        gateCount?: string;
+        reviewCount?: string;
+        pin?: Record<string, unknown>;
+        reroll?: Record<string, unknown>;
+    }) {
+        const workdir = mkdtempSync(join(tmpdir(), 'repair-tier-'));
+        mkdirSync(join(workdir, '.spur', 'run'), { recursive: true });
+        if (input.gateCount !== undefined) {
+            writeFileSync(join(workdir, '.spur', 'run', 'run-1739-gate-fix-attempt'), `${input.gateCount}\n`);
+        }
+        if (input.reviewCount !== undefined) {
+            writeFileSync(join(workdir, '.spur', 'run', 'run-1739-review-fix-attempt'), `${input.reviewCount}\n`);
+        }
+        const rerollCalls: Array<Record<string, string | boolean>> = [];
+        const dispatched: Array<Record<string, string | boolean>> = [];
+        const svc = {
+            routingPolicy: async () => input.policy ?? defaultPolicy,
+            resolveRoleFresh: async (flags: Record<string, string | boolean>) => {
+                rerollCalls.push(flags);
+                return {
+                    ok: true,
+                    agent: 'pi',
+                    source: 'role',
+                    role: 'coder',
+                    executor: 'claude-b',
+                    tier: 'capable-2',
+                    ...(input.reroll ?? {}),
+                };
+            },
+            runTraced: async (_input: string | undefined, flags: Record<string, string | boolean>) => {
+                dispatched.push(flags);
+                return {
+                    exitCode: 0,
+                    stdout: '',
+                    invocation: invocation({
+                        agent: 'claude',
+                        executor: 'claude-b',
+                        model: 'claude-opus',
+                        cwd: workdir,
+                    }),
+                };
+            },
+        } as unknown as AgentService;
+        const ctx = makeCtx({
+            runId: 'run-1739',
+            workdir,
+            vars: {
+                '__executor.coder': JSON.stringify(
+                    input.pin ?? { name: 'claude-a', agent: 'claude', tier: 'standard', auto: true },
+                ),
+            },
+        });
+        return { svc, ctx, rerollCalls, dispatched, workdir };
+    }
+
+    test('first repair keeps the coder tier, second repair climbs to repair.then and starts fresh', async () => {
+        const first = setup({ gateCount: '1', reviewCount: '0' });
+        const firstResult = await new AgentRunActionRunner(first.svc).execute(
+            { role: 'coder', input: 'fix', routeStage: 'repair', session: 'reuse' },
+            first.ctx,
+        );
+        expect(firstResult.ok).toBe(true);
+        expect(first.rerollCalls).toHaveLength(0);
+        expect(firstResult.setVars?.['__repairTier']).toBeUndefined();
+
+        const second = setup({ gateCount: '1', reviewCount: '1' });
+        const secondResult = await new AgentRunActionRunner(second.svc).execute(
+            { role: 'coder', input: 'fix', routeStage: 'repair', session: 'reuse' },
+            second.ctx,
+        );
+        expect(secondResult.ok).toBe(true);
+        expect(second.rerollCalls).toHaveLength(1);
+        expect(second.rerollCalls[0]).toMatchObject({
+            role: 'coder',
+            routeStage: 'repair',
+            repairs: '2',
+            coderTier: 'standard',
+        });
+        const newPin = JSON.parse(String(secondResult.setVars?.['__executor.coder']));
+        expect(newPin.name).toBe('claude-b');
+        expect(newPin.tier).toBe('capable-2');
+        expect(JSON.parse(String(secondResult.setVars?.['__repairTier']))).toMatchObject({
+            repairNumber: 2,
+            from: 'standard',
+            tier: 'capable-2',
+            reason: 'repair-tier',
+        });
+        expect((secondResult.data as Record<string, unknown>).session).toBe('fresh');
+        // Gate log and findings still ride the repair input.
+        expect(readFileSync(join(second.workdir, '.spur', 'run', 'run-1739-repair-tier.json'), 'utf8')).toContain(
+            '"reason":"repair-tier"',
+        );
+    });
+
+    test('same_tier 0 climbs immediately; an already stronger coder never climbs; explicit pins never climb', async () => {
+        const zero: RoutingPolicy = {
+            ...defaultPolicy,
+            repair: { ...defaultPolicy.repair, same_tier: 0 },
+        };
+        const immediate = setup({ policy: zero, gateCount: '1', reviewCount: '0' });
+        const immediateResult = await new AgentRunActionRunner(immediate.svc).execute(
+            { role: 'coder', input: 'fix', routeStage: 'repair' },
+            immediate.ctx,
+        );
+        expect(immediateResult.ok).toBe(true);
+        expect(immediate.rerollCalls).toHaveLength(1);
+
+        const stronger = setup({
+            gateCount: '1',
+            reviewCount: '1',
+            pin: { name: 'claude-strong', agent: 'claude', tier: 'capable-2', auto: true },
+        });
+        await new AgentRunActionRunner(stronger.svc).execute(
+            { role: 'coder', input: 'fix', routeStage: 'repair' },
+            stronger.ctx,
+        );
+        expect(stronger.rerollCalls).toHaveLength(0);
+
+        const explicit = setup({
+            gateCount: '1',
+            reviewCount: '1',
+            pin: { name: 'claude-a', agent: 'claude', tier: 'standard' },
+        });
+        await new AgentRunActionRunner(explicit.svc).execute(
+            { role: 'coder', input: 'fix', routeStage: 'repair' },
+            explicit.ctx,
+        );
+        expect(explicit.rerollCalls).toHaveLength(0);
+    });
+
+    test('malformed counters fail closed and a disabled policy behaves as today', async () => {
+        const bad = setup({ gateCount: 'oops', reviewCount: '0' });
+        const badResult = await new AgentRunActionRunner(bad.svc).execute(
+            { role: 'coder', input: 'fix', routeStage: 'repair' },
+            bad.ctx,
+        );
+        expect(badResult.ok).toBe(false);
+        expect(String(badResult.error)).toContain('malformed');
+
+        const off = setup({
+            policy: { ...defaultPolicy, enabled: false },
+            gateCount: '1',
+            reviewCount: '1',
+        });
+        const offResult = await new AgentRunActionRunner(off.svc).execute(
+            { role: 'coder', input: 'fix', routeStage: 'repair' },
+            off.ctx,
+        );
+        expect(offResult.ok).toBe(true);
+        expect(off.rerollCalls).toHaveLength(0);
+    });
+});
+
+describe('1740 quota wait pause', () => {
+    test('a confirmed quota wait records the wait and pauses the step with the resume command', async () => {
+        const workdir = mkdtempSync(join(tmpdir(), 'quota-wait-'));
+        const until = new Date(Date.now() + 30 * 60_000).toISOString();
+        const svc = {
+            runTraced: async () => ({
+                exitCode: 2,
+                stdout: '',
+                message: 'quota exhausted',
+                quotaWait: { until, reason: 'waiting for a near quota reset', stage: 'repair' },
+            }),
+        } as unknown as AgentService;
+        const runner = new AgentRunActionRunner(svc);
+        const result = await runner.execute(
+            { role: 'coder', input: 'fix', routeStage: 'repair' },
+            makeCtx({ runId: 'run-1740', stateOrNodeId: 'remediate', workdir, vars: {} }),
+        );
+        expect(result.ok).toBe(true);
+        expect(result.pause).toBe(true);
+        expect(result.data).toMatchObject({ resumeCommand: 'spur workflow continue run-1740' });
+        const record = JSON.parse(readFileSync(join(workdir, '.spur', 'run', 'run-1740-quota-wait.json'), 'utf8')) as {
+            until: string;
+            stage: string;
+            state: string;
+        };
+        expect(record.until).toBe(until);
+        expect(record.stage).toBe('repair');
+        expect(record.state).toBe('remediate');
+    });
+});
+
+describe('1741 routed stage evidence', () => {
+    test('a routed dispatch records stage, floor, tier used, vendor, account and reason', async () => {
+        const policy = AgentConfigSchema.parse({ routing: {} }).routing as RoutingPolicy;
+        const svc = {
+            routingPolicy: async () => policy,
+            executorVendorOf: async () => 'anthropic',
+            executorAccountOf: async () => 'acct-1',
+            runTraced: async () => ({
+                exitCode: 0,
+                stdout: '',
+                invocation: invocation({ agent: 'claude', executor: 'claude-b' }),
+            }),
+        } as unknown as AgentService;
+        const pinned = { name: 'claude-b', agent: 'claude', tier: 'capable-2', auto: true };
+        const ctx = makeCtx({
+            vars: {
+                '__executor.coder': JSON.stringify(pinned),
+                taskComplexity: 'complex',
+                taskPriority: 'P2',
+            },
+        });
+        const result = await new AgentRunActionRunner(svc).execute(
+            { role: 'coder', input: 'work', routeStage: 'implement' },
+            ctx,
+        );
+        expect(result.ok).toBe(true);
+        expect(result.data).toMatchObject({
+            routeStage: 'implement',
+            routedFloor: 'capable-2',
+            tierUsed: 'capable-2',
+            vendor: 'anthropic',
+            account: 'acct-1',
+            routeReason: 'routing-policy',
+        });
+    });
+
+    test('a dispatch without routing reports the legacy reason and fabricates no floor', async () => {
+        const svc = {
+            runTraced: async () => ({ exitCode: 0, stdout: '', invocation: invocation({ agent: 'claude' }) }),
+        } as unknown as AgentService;
+        const result = await new AgentRunActionRunner(svc).execute({ role: 'coder', input: 'work' }, makeCtx());
+        expect(result.ok).toBe(true);
+        expect(result.data).toMatchObject({ routeReason: 'legacy' });
+        expect((result.data as Record<string, unknown>).routedFloor).toBeUndefined();
+        expect((result.data as Record<string, unknown>).vendor).toBeUndefined();
     });
 });

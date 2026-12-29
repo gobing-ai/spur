@@ -314,6 +314,16 @@
                                 "minLength": 1,
                                 "description": "Opaque model override passed straight to the agent (e.g. zai//glm-5.2). Applied only when the user passes no explicit --model."
                             },
+                            "account": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "Optional quota-account override (1734): executors sharing an account fail over together on resource exhaustion. Trimmed; blank rejected. Absent = the model's provider prefix, else the agent's usage-provider slug."
+                            },
+                            "vendor": {
+                                "type": "string",
+                                "minLength": 1,
+                                "description": "Optional review-vendor override (1738): comparison baseline for review independence. Trimmed; blank rejected. Absent = inferred from the model family (Claude→anthropic, GPT/Codex→openai, Gemini→google), else unknown."
+                            },
                             "tier": {
                                 "type": "string",
                                 "enum": ["cheap", "standard", "capable-1", "capable-2", "capable-3"],
@@ -341,6 +351,11 @@
                                             "reason": {
                                                 "type": "string",
                                                 "minLength": 1
+                                            },
+                                            "resets_at": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "description": "1740: optional UTC reset time (RFC 3339) the quota window recovers at; absent means unknown."
                                             }
                                         }
                                     }
@@ -611,6 +626,89 @@
                 },
                 "sessionAffinity": {
                     "type": "boolean"
+                },
+                "routing": {
+                    "type": "object",
+                    "description": "Stage-tier routing policy (feature B22, task 1736). Absent = current behaviour; {} = enabled with these defaults. Nested objects are closed: unknown keys fail at load naming the accepted keys. Lists replace on layer merge.",
+                    "properties": {
+                        "enabled": {
+                            "type": "boolean",
+                            "description": "A project can switch off an inherited policy."
+                        },
+                        "design": {
+                            "type": "object",
+                            "properties": {
+                                "feature": {
+                                    "type": "string",
+                                    "enum": ["cheap", "standard", "capable-1", "capable-2", "capable-3"]
+                                },
+                                "task": {
+                                    "type": "string",
+                                    "enum": ["cheap", "standard", "capable-1", "capable-2", "capable-3"]
+                                },
+                                "approve": {
+                                    "type": "array",
+                                    "items": { "type": "string", "enum": ["P0", "P1", "P2", "P3"] }
+                                }
+                            }
+                        },
+                        "implement": {
+                            "type": "object",
+                            "properties": {
+                                "simple": {
+                                    "type": "string",
+                                    "enum": ["cheap", "standard", "capable-1", "capable-2", "capable-3"]
+                                },
+                                "normal": {
+                                    "type": "string",
+                                    "enum": ["cheap", "standard", "capable-1", "capable-2", "capable-3"]
+                                },
+                                "complex": {
+                                    "type": "string",
+                                    "enum": ["cheap", "standard", "capable-1", "capable-2", "capable-3"]
+                                }
+                            }
+                        },
+                        "verify": {
+                            "type": "object",
+                            "properties": {
+                                "default": {
+                                    "type": "string",
+                                    "enum": ["cheap", "standard", "capable-1", "capable-2", "capable-3"]
+                                },
+                                "P0": {
+                                    "type": "string",
+                                    "enum": ["cheap", "standard", "capable-1", "capable-2", "capable-3"]
+                                },
+                                "P1": {
+                                    "type": "string",
+                                    "enum": ["cheap", "standard", "capable-1", "capable-2", "capable-3"]
+                                },
+                                "prefer_other_vendor": { "type": "boolean" }
+                            }
+                        },
+                        "repair": {
+                            "type": "object",
+                            "properties": {
+                                "same_tier": { "type": "integer", "minimum": 0 },
+                                "then": {
+                                    "type": "string",
+                                    "enum": ["cheap", "standard", "capable-1", "capable-2", "capable-3"]
+                                }
+                            }
+                        },
+                        "quota": {
+                            "type": "object",
+                            "properties": {
+                                "climb": {
+                                    "type": "array",
+                                    "items": { "type": "string", "enum": ["P0", "P1", "P2", "P3"] }
+                                },
+                                "max_wait_minutes": { "type": "integer", "minimum": 0 },
+                                "max_climbs": { "type": "integer", "minimum": 0 }
+                            }
+                        }
+                    }
                 }
             }
         },

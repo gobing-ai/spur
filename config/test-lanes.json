@@ -692,7 +692,7 @@
             },
             {
                 "path": "plugins/sp/tests/history-diagnostics-contract.test.ts",
-                "reason": "helper:plugins/sp/tests/helpers/cli-surface.ts#captureCliSurface"
+                "reason": "direct"
             },
             {
                 "path": "plugins/sp/tests/hooks/agent-lifecycle.test.ts",
@@ -852,6 +852,12 @@
             "lane": "serial",
             "shares": ["cli-spawn", "timing-sensitive"],
             "reason": "Real poll/status/resume children must complete within the unchanged 90 s chain deadline (apps/cli/tests/commands/workflow/job-await-daemon.heavy.test.ts:164-168). The 4x phase missed success at 91.6 s while the same case passed separately in 11.6 s; serialize host process contention while retaining the internal poll/manual-continue race."
+        },
+        {
+            "path": "apps/cli/tests/commands/workflow/stage-routing.heavy.test.ts",
+            "lane": "serial",
+            "shares": ["cli-spawn", "sqlite"],
+            "reason": "Nine real `workflow run task-pipeline.yaml` children in their own temp projects, homes and stub agent binaries on PATH (apps/cli/tests/commands/workflow/stage-routing.heavy.test.ts:331); each case writes a project sqlite db and the proof artifact — no port, no elapsed assertion, serial keeps the nine child runs from competing for cores."
         },
         {
             "path": "apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts",

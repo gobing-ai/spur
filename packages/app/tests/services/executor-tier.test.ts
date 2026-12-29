@@ -3,7 +3,9 @@ import {
     type AgentExecutorConfig,
     cheapestEligibleExecutors,
     executorDisabled,
+    executorVendor,
     getExecutorTier,
+    preferOtherVendorExecutors,
 } from '../../src/services/executor-tier';
 
 // Task 0965 (feature B21): direct coverage for the executor-tier policy leaf.
@@ -91,5 +93,33 @@ describe('cheapestEligibleExecutors (0543 R1 single funnel)', () => {
 
     test('empty roster → empty funnel', () => {
         expect(cheapestEligibleExecutors([], 'cheap')).toEqual([]);
+    });
+});
+
+describe('executorVendor / preferOtherVendorExecutors (1738)', () => {
+    test('explicit vendor wins; model family infers after stripping the provider prefix; else unknown', () => {
+        expect(executorVendor(executor({ name: 'a', agent: 'antigravity-cli', vendor: 'Anthropic' }))).toBe(
+            'anthropic',
+        );
+        expect(executorVendor(executor({ name: 'a', agent: 'antigravity-cli', model: 'zai/claude-sonnet-5' }))).toBe(
+            'anthropic',
+        );
+        expect(executorVendor(executor({ name: 'a', agent: 'codex', model: 'openai/gpt-5.6' }))).toBe('openai');
+        expect(executorVendor(executor({ name: 'a', agent: 'gemini', model: 'google/gemini-3' }))).toBe('google');
+        expect(executorVendor(executor({ name: 'mystery', agent: 'mystery-cli', model: 'zai/glm-5.3' }))).toBe(
+            'unknown',
+        );
+    });
+
+    test('ranking prefers known different vendors stably and never counts unknown as different', () => {
+        const same = executor({ name: 'claude-a', agent: 'claude' });
+        const unknown = executor({ name: 'mystery', agent: 'mystery-cli', model: 'zai/glm-5.3' });
+        const other = executor({ name: 'codex', agent: 'codex' });
+        const ranked = preferOtherVendorExecutors([same, unknown, other], new Set(['anthropic']));
+        expect(ranked.ordered.map((e) => e.name)).toEqual(['codex', 'claude-a', 'mystery']);
+        expect(ranked.preferred).toBe(true);
+        const none = preferOtherVendorExecutors([same, unknown], new Set(['anthropic']));
+        expect(none.ordered.map((e) => e.name)).toEqual(['claude-a', 'mystery']);
+        expect(none.preferred).toBe(false);
     });
 });

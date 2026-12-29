@@ -328,6 +328,20 @@ export function registerTaskVerdictCommand(task: Command, context: CliContext): 
         });
 
     // ── review-evidence (F97 R1) ──
+    task.command('planning-digest', { hidden: true })
+        .summary('Print the task planning digest that binds design approval (1737).')
+        .argument('<wbs>', 'Task WBS number')
+        .option(...SHARED_OPTIONS.folderTasks)
+        .option(...SHARED_OPTIONS.json)
+        .action(async (wbs, options) => {
+            const { computePlanningDigest } = await import('@gobing-ai/spur-app');
+            const svc = await makeService(context, options.folder);
+            const task = await svc.show(wbs);
+            const digest = computePlanningDigest(task.content);
+            if (options.json) context.output.write(`${JSON.stringify({ wbs, digest })}\n`);
+            else context.output.write(`${digest}\n`);
+        });
+
     task.command('review-evidence', { hidden: true })
         .summary('Capture the attempt-bound review evidence manifest the typed reviewer cites.')
         .argument('<wbs>', 'Task WBS number')

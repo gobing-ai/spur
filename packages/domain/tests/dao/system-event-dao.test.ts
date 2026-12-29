@@ -1948,3 +1948,127 @@ describe('SystemEventDao.decisionSummary (task 1096)', () => {
         adapter.close();
     });
 });
+
+describe('1740 quota climb ledger', () => {
+    const climb = (runId: string, stage: string, attempt: number, batchId: string) => ({
+        id: createId('sev'),
+        runId,
+        batchId,
+        wbs: '1740',
+        stage,
+        attempt,
+        fromExecutor: 'claude-a',
+        fromTier: 'capable-1',
+        toExecutor: 'codex-b',
+        toTier: 'capable-2',
+        reason: 'quota climb',
+    });
+
+    test('records one row per attempt, deduplicates replays and counts by batch', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        try {
+            await applyCliMigrations(adapter);
+            const dao = new SystemEventDao(adapter);
+            expect(await dao.recordQuotaClimb(climb('run-1', 'implement', 0, 'batch-A'))).toBe(true);
+            expect(await dao.recordQuotaClimb(climb('run-1', 'implement', 0, 'batch-A'))).toBe(false);
+            expect(await dao.recordQuotaClimb(climb('run-1', 'repair', 1, 'batch-A'))).toBe(true);
+            expect(await dao.recordQuotaClimb(climb('run-2', 'implement', 0, 'batch-B'))).toBe(true);
+            expect(await dao.countQuotaClimbs('batch-A')).toBe(2);
+            expect(await dao.countQuotaClimbs('batch-B')).toBe(1);
+            expect(await dao.countQuotaClimbs('batch-unknown')).toBe(0);
+        } finally {
+            adapter.close();
+        }
+    });
+
+    test('the resets_at column survives the migration and round-trips on a pending row', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        try {
+            await applyCliMigrations(adapter);
+            const { AgentExecutorUpdateDao } = await import('../../src/index');
+            const dao = new AgentExecutorUpdateDao(adapter);
+            await dao.recordObservation({
+                project_id: 'proj',
+                executor_name: 'alpha',
+                observation_id: 'obs-1',
+                observed_at: '2026-12-28T12:00:00.000Z',
+                agent: 'pi',
+                model: null,
+                disabled: true,
+                owner: 'quota',
+                layer: 'project',
+                resets_at: '2026-12-28T12:30:00.000Z',
+            });
+            const row = await dao.getUpdate('proj', 'alpha');
+            expect(row?.resets_at).toBe('2026-12-28T12:30:00.000Z');
+            await dao.recordObservation({
+                project_id: 'proj',
+                executor_name: 'alpha',
+                observation_id: 'obs-2',
+                observed_at: '2026-12-28T13:00:00.000Z',
+                agent: 'pi',
+                model: null,
+                disabled: false,
+                owner: 'quota',
+                layer: 'project',
+            });
+            expect((await dao.getUpdate('proj', 'alpha'))?.resets_at).toBeNull();
+        } finally {
+            adapter.close();
+        }
+    });
+});
+
+describe('1741 quota climb listing for the trace', () => {
+    test("lists a batch's climbs oldest first and skips malformed rows", async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        try {
+            await applyCliMigrations(adapter);
+            const dao = new SystemEventDao(adapter);
+            await dao.insert({
+                id: createId('sev'),
+                event_name: 'agent.quota.climb',
+                occurred_at: '2026-12-29T01:00:00.000Z',
+                payload_json: JSON.stringify({
+                    batchId: 'batch-A',
+                    runId: 'r1',
+                    wbs: '1740',
+                    stage: 'implement',
+                    fromTier: 'standard',
+                    toTier: 'capable-1',
+                    fromExecutor: 'a',
+                    toExecutor: 'b',
+                    reason: 'quota climb',
+                }),
+            });
+            await dao.insert({
+                id: createId('sev'),
+                event_name: 'agent.quota.climb',
+                occurred_at: '2026-12-29T02:00:00.000Z',
+                payload_json: '{not json',
+            });
+            await dao.insert({
+                id: createId('sev'),
+                event_name: 'agent.quota.climb',
+                occurred_at: '2026-12-29T03:00:00.000Z',
+                payload_json: JSON.stringify({ batchId: 'batch-B', runId: 'r2', stage: 'repair' }),
+            });
+            const climbs = await dao.listQuotaClimbs('batch-A');
+            expect(climbs).toEqual([
+                {
+                    runId: 'r1',
+                    wbs: '1740',
+                    stage: 'implement',
+                    fromTier: 'standard',
+                    toTier: 'capable-1',
+                    fromExecutor: 'a',
+                    toExecutor: 'b',
+                    reason: 'quota climb',
+                },
+            ]);
+            expect(await dao.listQuotaClimbs('batch-B')).toEqual([{ runId: 'r2', stage: 'repair' }]);
+        } finally {
+            adapter.close();
+        }
+    });
+});

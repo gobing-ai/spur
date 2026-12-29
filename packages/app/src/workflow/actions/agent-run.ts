@@ -3,7 +3,14 @@ import { dirname, isAbsolute, join, relative } from 'node:path';
 import type { ExecutorAvailability } from '@gobing-ai/spur-config';
 import { AGENT_ROLE_NAMES, getEnvVars } from '@gobing-ai/spur-config';
 import { resolveImplementScopeAllowlist } from '@gobing-ai/spur-config/loader';
-import { ActionRunDao, atomicWriteAsync, type DbAdapter } from '@gobing-ai/spur-domain';
+import {
+    ActionRunDao,
+    atomicWriteAsync,
+    type CapabilityTier,
+    createJobQueue,
+    type DbAdapter,
+    TIER_RANK,
+} from '@gobing-ai/spur-domain';
 import { getAgentSessionCapability, resolveAgentName } from '@gobing-ai/ts-ai-runner';
 import type { ActionResult, ActionRunContext, ActionRunner } from '@gobing-ai/ts-dual-workflow-engine';
 import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
@@ -35,11 +42,20 @@ import {
 import { classifyDispatch, permissionFailureEvidence } from '../../services/failure-classification';
 import { parsePorcelainV1 } from '../../services/git-context';
 import {
+    type AgentRoutingIdentity,
     checkExecutorIndependence,
+    checkVerifierIndependence,
     parseAgentRoutingIdentity,
     requiresDistinctExecutor,
 } from '../../services/review-independence';
 import { ensureDurablePlaneIgnored, runArtifactsDir, runSessionsDir } from '../../services/run-storage';
+import {
+    isRoutingStage,
+    ROUTING_STAGES,
+    resolveStageTier,
+    routingActive,
+    type StageRequest,
+} from '../../services/stage-routing';
 import { assertTaskDispatchUnclaimed } from '../../services/task-claim-service';
 import { TaskLocator } from '../../services/task-locator';
 import { dispatchToFleet, type FleetDispatchDeps, fleetUnavailableOutcome } from '../fleet-dispatch';
@@ -77,6 +93,18 @@ const PARTIAL_ARTIFACT_TAIL_CHARS = 4000;
 export const AGENT_RUN_PROGRESS_INTERVAL_MS = 30_000;
 
 const KIND = 'agent.run';
+
+/** 1740: queue kind for one delayed quota wake (run + paused stage). */
+export const QUOTA_WAIT_JOB = 'workflow.quota.wait';
+
+/** Payload of a quota wake: which paused run to resume, and when it was due. */
+export interface QuotaWaitPayload {
+    runId: string;
+    state: string;
+    until: string;
+    reason: string;
+    stage: string;
+}
 
 /** Why a fleet row's usage is honestly unavailable rather than a fabricated figure. */
 const FLEET_USAGE_NOTE = 'fleet members report no token usage';
@@ -123,6 +151,10 @@ interface NormalizedAgentInvocation {
     skill: string | null;
     inputs: WorkItem['inputs'];
     ownedSections: string[];
+    /** 1736: the routing stage this dispatch belongs to (`design|implement|verify|repair`). */
+    routeStage: string | undefined;
+    /** 1737: design scope (`feature|task`); default `task`. */
+    routeScope: string | undefined;
     surface: ExecutorDispatchSurface;
     flags: Record<string, string | boolean>;
 }
@@ -144,7 +176,11 @@ export interface AgentRunAgentConfig {
 export type WorkflowAgentService = Pick<
     AgentService,
     'runTraced' | 'executorAvailability' | 'resolveRoleFresh' | 'resolve'
->;
+> & {
+    executorVendorOf?: AgentService['executorVendorOf'];
+    executorAccountOf?: AgentService['executorAccountOf'];
+    routingPolicy?: AgentService['routingPolicy'];
+};
 
 /** Run-scoped executor pin written by precheck/start (B7 R1 / task 0894). */
 export interface ExecutorPin {
@@ -156,6 +192,8 @@ export interface ExecutorPin {
     model?: string;
     /** Capability tier of the resolved executor (tier id or tier name — display metadata). */
     tier?: number | string;
+    /** 1739: true when the pin was elected automatically (elicit-routing); never for an explicit pin. */
+    auto?: boolean;
     /** Runner session-capability record (B8) — Spur reads whichever fields exist. */
     capabilities?: SessionCapabilityRecord;
 }
@@ -309,6 +347,60 @@ export class AgentRunActionRunner implements ActionRunner {
         private readonly getDb?: () => Promise<DbAdapter>,
     ) {
         this.agentService = agentService;
+    }
+
+    /**
+     * 1741 R1: the bounded routing evidence a trace shows for one routed `agent.run` —
+     * stage, routed floor, tier used, vendor, account and the reason it was elected.
+     * Fields that cannot be established are omitted (never fabricated).
+     */
+    private async routingSummary(
+        routeStage: string | undefined,
+        pin: ExecutorPin | undefined,
+        executorName: string,
+        context: ActionRunContext,
+        invocationTier?: string,
+    ): Promise<Record<string, string>> {
+        const out: Record<string, string> = {};
+        const stage = routeStage ?? '';
+        const policy =
+            typeof this.agentService.routingPolicy === 'function' ? await this.agentService.routingPolicy() : undefined;
+        const active = routingActive(policy);
+        if (stage !== '') out.routeStage = stage;
+        out.routeReason = active && stage !== '' ? 'routing-policy' : 'legacy';
+        if (active && policy !== undefined && stage !== '' && isRoutingStage(stage)) {
+            const priority = typeof context.vars.taskPriority === 'string' ? context.vars.taskPriority.trim() : '';
+            const complexity =
+                typeof context.vars.taskComplexity === 'string' ? context.vars.taskComplexity.trim() : '';
+            out.routedFloor = resolveStageTier(policy, {
+                stage,
+                ...(stage === 'design' ? { scope: 'task' as const } : {}),
+                ...(priority !== '' ? { priority } : {}),
+                ...(complexity !== '' ? { complexity: complexity as StageRequest['complexity'] } : {}),
+            });
+        }
+        if (
+            pin !== undefined &&
+            pin.name === executorName &&
+            (typeof pin.tier === 'string' || typeof pin.tier === 'number')
+        ) {
+            out.tierUsed = String(pin.tier);
+        } else if (invocationTier !== undefined) {
+            out.tierUsed = invocationTier;
+        }
+        if (executorName !== '') {
+            const vendor =
+                typeof this.agentService.executorVendorOf === 'function'
+                    ? await this.agentService.executorVendorOf(executorName)
+                    : undefined;
+            if (vendor !== undefined) out.vendor = vendor;
+            const account =
+                typeof this.agentService.executorAccountOf === 'function'
+                    ? await this.agentService.executorAccountOf(executorName)
+                    : undefined;
+            if (account !== undefined) out.account = account;
+        }
+        return out;
     }
 
     /**
@@ -1159,6 +1251,13 @@ export class AgentRunActionRunner implements ActionRunner {
         // earlier at the definition gate.
         const sessionError = validateDeclaredSessionOption(sessionOption);
         if (sessionError !== undefined) return { ok: false, error: sessionError };
+        // 1736: the optional routing stage input fails closed on an unknown stage,
+        // naming the accepted ones. The policy itself decides whether it is used.
+        const routeStageError = validateDeclaredRouteStage(invocation.routeStage);
+        if (routeStageError !== undefined) return { ok: false, error: routeStageError };
+        // 1737: optional design scope — only `feature` | `task` are accepted.
+        const routeScopeError = validateDeclaredRouteScope(invocation.routeScope);
+        if (routeScopeError !== undefined) return { ok: false, error: routeScopeError };
         // B7 R4 (0894): the declaration source rides the action result — a reviewer
         // stage that opted into reuse explicitly is distinguishable from a default.
         const sessionDeclared = sessionOption !== undefined;
@@ -1231,6 +1330,91 @@ export class AgentRunActionRunner implements ActionRunner {
         // context forward; reviewer/planner/scribe dispatch fresh so a review
         // never inherits the implementer's context (design §4, operator-confirmed).
         const sessionPolicy = sessionOption ?? (role === 'coder' ? 'reuse' : 'fresh');
+        // 1739: repair-tier quality climb. With `agent.routing` active and an automatic pin,
+        // later repairs take max(coder tier, repair.then); a floor above the pin re-resolves
+        // upward, persists the replacement pin and starts a fresh session with the current
+        // gate log and findings (already carried by the repair stage's input).
+        let repairClimb: { from: string; tier: string; repairNumber: number } | undefined;
+        let repairPersistedPin = false;
+        if (
+            invocation.routeStage === 'repair' &&
+            pin !== undefined &&
+            pin.auto === true &&
+            roleValid &&
+            typeof this.agentService?.routingPolicy === 'function' &&
+            typeof this.agentService?.resolveRoleFresh === 'function'
+        ) {
+            const policy = await this.agentService.routingPolicy();
+            if (routingActive(policy)) {
+                const counters: Array<{ name: string; value: number }> = [];
+                for (const name of ['gate-fix-attempt', 'review-fix-attempt']) {
+                    const file = `.spur/run/${context.runId}-${name}`;
+                    let raw = '';
+                    try {
+                        raw = (
+                            await createNodeFileSystem(cwd).readFile(createNodeFileSystem(cwd).resolve(file))
+                        ).trim();
+                    } catch {
+                        raw = '';
+                    }
+                    if (raw === '') {
+                        counters.push({ name, value: 0 });
+                        continue;
+                    }
+                    if (!/^\d+$/.test(raw)) {
+                        return { ok: false, error: `agent.run: repair counter ${name} is malformed ('${raw}')` };
+                    }
+                    counters.push({ name, value: Number(raw) });
+                }
+                const repairNumber = counters.reduce((total, entry) => total + entry.value, 0);
+                const currentTier = typeof pin.tier === 'string' ? (pin.tier as CapabilityTier) : undefined;
+                if (currentTier !== undefined && repairNumber >= 1 && TIER_RANK[currentTier] !== undefined) {
+                    const floor = resolveStageTier(policy, {
+                        stage: 'repair',
+                        coderTier: currentTier,
+                        repairs: repairNumber,
+                    });
+                    if (TIER_RANK[floor] > TIER_RANK[currentTier]) {
+                        const rerolled = await this.agentService.resolveRoleFresh({
+                            role: role as string,
+                            routeStage: 'repair',
+                            repairs: String(repairNumber),
+                            coderTier: currentTier,
+                            ...(typeof context.vars.taskPriority === 'string' && context.vars.taskPriority.trim() !== ''
+                                ? { taskPriority: context.vars.taskPriority.trim() }
+                                : {}),
+                        });
+                        if (rerolled !== undefined && rerolled.ok) {
+                            const rerolledCapabilities = getAgentSessionCapability(rerolled.agent);
+                            pin = {
+                                name: rerolled.executor ?? rerolled.agent,
+                                agent: rerolled.agent,
+                                ...(rerolled.model !== undefined ? { model: rerolled.model } : {}),
+                                ...(rerolled.tier !== undefined ? { tier: rerolled.tier } : {}),
+                                ...(rerolledCapabilities !== undefined ? { capabilities: rerolledCapabilities } : {}),
+                                auto: true,
+                            };
+                            repairClimb = {
+                                from: currentTier,
+                                tier: rerolled.tier ?? floor,
+                                repairNumber,
+                            };
+                            repairPersistedPin = true;
+                            const repairFs = createNodeFileSystem(cwd);
+                            try {
+                                await repairFs.ensureDir(repairFs.resolve('.spur', 'run'));
+                                await repairFs.writeFile(
+                                    repairFs.resolve('.spur', 'run', `${context.runId}-repair-tier.json`),
+                                    `${JSON.stringify({ repairNumber, from: currentTier, tier: rerolled.tier ?? floor, reason: 'repair-tier' })}\n`,
+                                );
+                            } catch {
+                                // Recording is best-effort; the climb itself already holds.
+                            }
+                        }
+                    }
+                }
+            }
+        }
         // R1 (0451): config is injected at composition root, not read from a fake cast.
         // Affinity config via this.agentConfig below.
         let dispatchAgent = pin !== undefined ? pin.name : agent;
@@ -1249,7 +1433,11 @@ export class AgentRunActionRunner implements ActionRunner {
         // publishes affinity vars back. Review/verify stages declare it (or the
         // role default applies — 0894 R3) so they certify a state with no
         // implementation-session contamination.
-        const freshSession = options.freshSession === true || sessionPolicy === 'fresh' || pinReresolved !== undefined;
+        const freshSession =
+            options.freshSession === true ||
+            sessionPolicy === 'fresh' ||
+            pinReresolved !== undefined ||
+            repairClimb !== undefined;
         // 0710 R4/R5: declarative risk-policy inputs. `priority` comes from the
         // task frontmatter via a pipeline var; `compareExecutorWith` names the
         // node whose routing evidence the distinctness check compares against.
@@ -1426,6 +1614,37 @@ export class AgentRunActionRunner implements ActionRunner {
         // its per-stage resolution skips the usability probe.
         if (pin !== undefined) flags.pinResolved = 'true';
         flags.role = validatedRole;
+        if (invocation.routeStage !== undefined && invocation.routeStage !== '') {
+            flags.routeStage = invocation.routeStage;
+            if (invocation.routeScope !== undefined && invocation.routeScope !== '') {
+                flags.routeScope = invocation.routeScope;
+            }
+            const taskPriority = typeof context.vars.taskPriority === 'string' ? context.vars.taskPriority.trim() : '';
+            const taskComplexity =
+                typeof context.vars.taskComplexity === 'string' ? context.vars.taskComplexity.trim() : '';
+            if (taskPriority !== '') flags.taskPriority = taskPriority;
+            if (taskComplexity !== '') flags.taskComplexity = taskComplexity;
+            // 1740: the batch id scopes the quota climb cap (its own run when unset).
+            flags.batchId =
+                typeof context.vars.batchId === 'string' && context.vars.batchId !== ''
+                    ? context.vars.batchId
+                    : context.runId;
+        }
+        // 1738: verification routes with every actual coder's executor and vendor so the
+        // resolver can prefer another vendor and filter writers before ranking.
+        if (validatedRole === 'reviewer' || invocation.routeStage === 'verify') {
+            const coders = coderIdentitiesFromVars(context.vars, `__agentRouting_${compareExecutorWith}`);
+            flags.writerExecutors = JSON.stringify(coders.map((coder) => coder.agent));
+            flags.writerVendors = JSON.stringify([
+                ...new Set(
+                    coders
+                        .map((coder) => coder.vendor)
+                        .filter((vendor): vendor is string => typeof vendor === 'string' && vendor.length > 0),
+                ),
+            ]);
+            const taskPriority = typeof context.vars.taskPriority === 'string' ? context.vars.taskPriority.trim() : '';
+            if (taskPriority !== '' && flags.taskPriority === undefined) flags.taskPriority = taskPriority;
+        }
         if (model !== undefined) flags.model = model;
         flags.mode = mode as string;
         if (cwd !== '') flags.cwd = cwd as string;
@@ -1434,6 +1653,8 @@ export class AgentRunActionRunner implements ActionRunner {
         // E73 (1527 R1): pass `step` and `parent-run-id` so coordination_runs keys
         // per step (`<runId>:<state>`) with the workflow run as parent.
         flags['run-id'] = context.runId;
+        // 1740: the task id rides the dispatch flags so a quota climb row names its task.
+        if (typeof context.vars.wbs === 'string' && context.vars.wbs !== '') flags.task = context.vars.wbs;
         if (context.stateOrNodeId !== '') {
             flags.step = context.stateOrNodeId;
             flags['parent-run-id'] = context.runId;
@@ -1510,12 +1731,10 @@ export class AgentRunActionRunner implements ActionRunner {
         // spawned. The policy is therefore evaluated in the executor's per-attempt
         // `beforeDispatch` hook, where the identity is the one about to run.
         const requireDistinct = requiresDistinctExecutor(priority);
-        const priorRoutingIdentity = requireDistinct
-            ? parseAgentRoutingIdentity(context.vars[`__agentRouting_${compareExecutorWith}`])
-            : undefined;
+        const coderIdentities = coderIdentitiesFromVars(context.vars, `__agentRouting_${compareExecutorWith}`);
         // Missing routing evidence is unrecoverable for every attempt, so it still fails before the
-        // dispatch chain starts (the same policy call, so the diagnostic stays identical).
-        if (requireDistinct && priorRoutingIdentity === undefined) {
+        // dispatch chain starts (the same legacy policy call keeps its diagnostic).
+        if (requireDistinct && coderIdentities.length === 0) {
             const verdict = checkExecutorIndependence({
                 priority: priority as string,
                 requireDistinct,
@@ -1527,13 +1746,15 @@ export class AgentRunActionRunner implements ActionRunner {
         }
         const independenceHook = async (attempt: DispatchAttemptIdentity): Promise<void> => {
             if (!requireDistinct) return;
-            const verdict = checkExecutorIndependence({
+            // 1738: every actual coder identity (retries and repairs included) is checked, not
+            // only the last implement routing record.
+            const verdict = checkVerifierIndependence({
                 priority: priority as string,
                 requireDistinct,
-                prior: priorRoutingIdentity,
+                coders: coderIdentities,
                 // The attempt's profile identity; a bare-binary dispatch has no profile name.
                 current: { agent: attempt.executor ?? attempt.agent },
-                priorVar: `__agentRouting_${compareExecutorWith}`,
+                codersVar: `__coderIdentities`,
             });
             if (!verdict.ok) throw new Error(verdict.reason);
         };
@@ -1694,6 +1915,45 @@ export class AgentRunActionRunner implements ActionRunner {
             const { exitCode, stdout: answer } = traced;
             const ok = exitCode === 0;
             const invocation = traced.invocation;
+
+            // 1740 R6: a confirmed quota exhaustion that must wait pauses this step. The wait
+            // record and its delayed wake are persisted before the pause returns; re-entry on
+            // `workflow continue` re-dispatches the same stage against refreshed availability.
+            if (traced.quotaWait !== undefined) {
+                const wait = traced.quotaWait;
+                const waitFs = createNodeFileSystem(cwd);
+                const waitRecord = {
+                    runId: context.runId,
+                    state: context.stateOrNodeId,
+                    until: wait.until,
+                    reason: wait.reason,
+                    stage: wait.stage,
+                };
+                await waitFs.ensureDir(waitFs.resolve('.spur', 'run'));
+                await waitFs.writeFile(
+                    waitFs.resolve('.spur', 'run', `${context.runId}-quota-wait.json`),
+                    `${JSON.stringify(waitRecord)}\n`,
+                );
+                if (this.getDb !== undefined) {
+                    const queue = await createJobQueue<QuotaWaitPayload>(await this.getDb());
+                    const delay = Math.max(0, new Date(wait.until).getTime() - Date.now());
+                    await queue.enqueue(
+                        QUOTA_WAIT_JOB,
+                        { ...waitRecord, until: wait.until } satisfies QuotaWaitPayload,
+                        {
+                            delay,
+                        },
+                    );
+                }
+                return {
+                    ok: true,
+                    pause: true,
+                    data: {
+                        quotaWait: waitRecord,
+                        resumeCommand: `spur workflow continue ${context.runId}`,
+                    },
+                };
+            }
 
             // 0707 R3/R5/R6: normalized usage + hard-budget evaluation at the
             // post-dispatch safe boundary. Wall-clock (timeoutMs) stays the only
@@ -2098,7 +2358,19 @@ export class AgentRunActionRunner implements ActionRunner {
             // B7 R6/R7 (0895): trace columns — the dispatched executor, the session
             // the stage is associated with (accepted resume id, else the discovered
             // id), and the pin re-resolution outcome with its owner/reason.
-            resultData.executor = dispatchAgent;
+            const actualExecutor = invocation?.executor ?? dispatchAgent;
+            resultData.executor = actualExecutor;
+            // 1741 R1: routed stage, floor, tier used, vendor, account and reason ride the row.
+            Object.assign(
+                resultData,
+                await this.routingSummary(
+                    typeof flags.routeStage === 'string' ? flags.routeStage : undefined,
+                    pin,
+                    actualExecutor ?? '',
+                    context,
+                    typeof invocation?.tier === 'string' ? invocation.tier : undefined,
+                ),
+            );
             const tracedSessionId = resumedDispatch ? storedSessionId : discoveredSessionId;
             if (tracedSessionId !== undefined) resultData.sessionId = tracedSessionId;
             if (pinReresolved !== undefined) {
@@ -2107,6 +2379,12 @@ export class AgentRunActionRunner implements ActionRunner {
                 if (pinReresolved.owner !== undefined) resultData.pinReresolvedOwner = pinReresolved.owner;
                 if (pinReresolved.reason !== undefined) resultData.pinReresolvedReason = pinReresolved.reason;
             }
+            // 1738: the actual executor's review vendor (explicit or inferred); undefined when
+            // the roster cannot name it.
+            const actualExecutorVendor =
+                typeof this.agentService?.executorVendorOf === 'function'
+                    ? await this.agentService.executorVendorOf(invocation?.executor ?? resolvedAgent)
+                    : undefined;
             // B7 R6 (0895): the re-resolve writeback — fresh pin, the
             // once-per-run marker, and the ABANDONED session slot of the
             // previous executor (a later reuse stage must not pair the
@@ -2122,7 +2400,21 @@ export class AgentRunActionRunner implements ActionRunner {
                           [sessionDirVar]: '',
                           [sessionIdVar]: '',
                       }
-                    : undefined;
+                    : repairPersistedPin && roleValid
+                      ? {
+                            [`__executor.${role}`]: JSON.stringify(pin),
+                            ...(repairClimb !== undefined
+                                ? {
+                                      __repairTier: JSON.stringify({
+                                          repairNumber: repairClimb.repairNumber,
+                                          from: repairClimb.from,
+                                          tier: repairClimb.tier,
+                                          reason: 'repair-tier',
+                                      }),
+                                  }
+                                : {}),
+                        }
+                      : undefined;
             return {
                 ok,
                 data: resultData,
@@ -2159,15 +2451,28 @@ export class AgentRunActionRunner implements ActionRunner {
                           // shared by the success and failure outcomes.
                           ...(reresolvedVars ?? {}),
                           // 0710 R3: bounded routing evidence for later independence checks.
-                          // 1260 R3: the FINAL successful invocation names the executor profile and
-                          // model that actually ran; `resolvedAgent` alone loses the profile and the
-                          // replaced attempt's model.
-                          [`__agentRouting_${context.stateOrNodeId}`]: JSON.stringify({
-                              agent: invocation?.executor ?? resolvedAgent,
-                              ...((invocation?.model ?? model) !== undefined
-                                  ? { model: invocation?.model ?? model }
-                                  : {}),
-                          }),
+                          // 1738: include the vendor and accumulate every coder identity of the run
+                          // (actual attempts across retries, repairs and resume).
+                          ...(() => {
+                              const actualVendor = actualExecutorVendor;
+                              const identity: AgentRoutingIdentity = {
+                                  agent: invocation?.executor ?? resolvedAgent,
+                                  ...((invocation?.model ?? model) !== undefined
+                                      ? { model: invocation?.model ?? model }
+                                      : {}),
+                                  ...(actualVendor !== undefined ? { vendor: actualVendor } : {}),
+                              };
+                              return {
+                                  [`__agentRouting_${context.stateOrNodeId}`]: JSON.stringify(identity),
+                                  ...(validatedRole === 'coder'
+                                      ? {
+                                            __coderIdentities: JSON.stringify(
+                                                mergeCoderIdentity(context.vars.__coderIdentities, identity),
+                                            ),
+                                        }
+                                      : {}),
+                              };
+                          })(),
                           ...(steeringNote !== undefined ? { __steeringNote: steeringNote } : {}),
                       }
                     : (reresolvedVars ?? undefined),
@@ -2176,6 +2481,44 @@ export class AgentRunActionRunner implements ActionRunner {
             if (diffBaseline !== undefined) await deleteSnapshotIndex(diffBaseline);
         }
     }
+}
+
+/** 1738: parse a persisted array of identity objects (or JSON strings) — malformed entries drop. */
+function parseIdentityList(raw: unknown): AgentRoutingIdentity[] {
+    if (typeof raw !== 'string' || raw === '') return [];
+    try {
+        const parsed: unknown = JSON.parse(raw);
+        if (!Array.isArray(parsed)) return [];
+        const out: AgentRoutingIdentity[] = [];
+        for (const entry of parsed) {
+            const id =
+                typeof entry === 'string'
+                    ? parseAgentRoutingIdentity(entry)
+                    : parseAgentRoutingIdentity(JSON.stringify(entry));
+            if (id !== undefined) out.push(id);
+        }
+        return out;
+    } catch {
+        return [];
+    }
+}
+
+/** 1738: every actual coder identity of the run; falls back to the legacy single implement record. */
+function coderIdentitiesFromVars(
+    vars: Record<string, unknown> | undefined,
+    fallbackVar: string,
+): AgentRoutingIdentity[] {
+    const list = parseIdentityList(vars?.__coderIdentities);
+    if (list.length > 0) return list;
+    const legacy = parseAgentRoutingIdentity(vars?.[fallbackVar]);
+    return legacy === undefined ? [] : [legacy];
+}
+
+/** 1738: append an actual coder identity once (deduped by executor name) across retries and resume. */
+function mergeCoderIdentity(existingRaw: unknown, identity: AgentRoutingIdentity): AgentRoutingIdentity[] {
+    const list = parseIdentityList(existingRaw);
+    if (!list.some((coder) => coder.agent === identity.agent)) list.push(identity);
+    return list;
 }
 
 async function discoverSessionId(sessionDir: string): Promise<string | undefined> {
@@ -2293,6 +2636,8 @@ function normalizeAgentInvocation(
         skill: asOptionalString(options.skill) ?? null,
         inputs: declaredInputs(options.inputs),
         ownedSections: declaredStrings(options.ownedSections),
+        routeStage: asOptionalString(options.routeStage),
+        routeScope: asOptionalString(options.routeScope),
         surface,
         flags: { ...flags },
     };
@@ -2302,6 +2647,22 @@ function normalizeAgentInvocation(
 function validateDeclaredSessionOption(sessionOption: string | undefined): string | undefined {
     if (sessionOption !== undefined && sessionOption !== 'reuse' && sessionOption !== 'fresh') {
         return `agent.run: session must be 'reuse' or 'fresh' (got '${sessionOption}')`;
+    }
+    return undefined;
+}
+
+/** 1736: validate the optional `routeStage` stage input against the closed stage vocabulary. */
+function validateDeclaredRouteStage(routeStage: string | undefined): string | undefined {
+    if (routeStage !== undefined && routeStage !== '' && !(ROUTING_STAGES as readonly string[]).includes(routeStage)) {
+        return `agent.run: routeStage must be one of ${ROUTING_STAGES.join(', ')} (got '${routeStage}')`;
+    }
+    return undefined;
+}
+
+/** 1737: validate the optional `routeScope` design scope input. */
+function validateDeclaredRouteScope(routeScope: string | undefined): string | undefined {
+    if (routeScope !== undefined && routeScope !== '' && routeScope !== 'feature' && routeScope !== 'task') {
+        return `agent.run: routeScope must be 'feature' or 'task' (got '${routeScope}')`;
     }
     return undefined;
 }

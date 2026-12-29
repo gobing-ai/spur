@@ -196,9 +196,11 @@ function runTypedGate(
 }
 
 describe('task-pipeline evidence chain — graph and pause invariants', () => {
-    test('the graph is the six working states plus the two terminals', () => {
+    test('the graph is the policy-gated design states plus the six working states and the two terminals', () => {
         expect(DEF.states.map((s) => s.id)).toEqual([
             'precheck',
+            'design',
+            'design-approval',
             'implement',
             'escalate',
             'gate',

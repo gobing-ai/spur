@@ -1,5 +1,10 @@
 import { isatty } from 'node:tty';
-import { type ExecutorAvailability, normalizeExecutorAvailability, type SpurConfig } from '@gobing-ai/spur-config';
+import {
+    type ExecutorAvailability,
+    normalizeExecutorAvailability,
+    type RoutingPolicy,
+    type SpurConfig,
+} from '@gobing-ai/spur-config';
 import {
     type CapabilityTier,
     type CoordinationRun,
@@ -21,7 +26,7 @@ import { parseArtifactRefs } from './agent-invocation-sanitize';
 import { AgentResolver } from './agent-resolver';
 import { booleanFlag, jsonEnvelopeFlag, stringFlag } from './agent-run-flags';
 import { type NormalizedAgentUsage, normalizeAgentUsage } from './agent-usage';
-import type { AgentExecutorConfig } from './executor-tier';
+import { type AgentExecutorConfig, executorAccount, executorVendor } from './executor-tier';
 import type { RunSessionObserver } from './run-session-observer';
 
 export { _resetAgentServiceShimsForTest } from './agent-resolver';
@@ -90,6 +95,8 @@ export interface AgentConfig {
     executors?: AgentExecutorConfig[];
     roles?: Record<string, { tier?: CapabilityTier; stages?: string[] }>;
     sessionAffinity?: boolean;
+    /** 1736: stage-tier routing policy (`agent.routing`); absent keeps legacy routing. */
+    routing?: RoutingPolicy;
 }
 
 /** How an `auto` resolution chose its agent — carried for diagnostics/tests. */
@@ -124,6 +131,8 @@ export type AgentResolveResult =
           stage?: StageEscalationContext;
           /** Role selector that produced this resolution (source `role`, 0536 R1). */
           role?: string;
+          /** 1738: why review fell back to a writer's or unknown vendor (R5). */
+          vendorFallbackReason?: string;
           /** Whether the role was declared by the caller or inherited via SPUR_ROLE (0551). */
           roleOrigin?: 'declared' | 'inherited';
           /** Tier the role's row declares in the Layer-1 role table (config-layer table per ADR-078, `DEFAULT_AGENT_ROLES` fallback; source `role`). */
@@ -285,6 +294,8 @@ export interface AgentRunTracedResult {
      * and skips, timeout-exhausted skips, escalations. Absent when none occurred.
      */
     ladder?: AgentLadderDecision[];
+    /** 1740: a confirmed quota exhaustion that must wait for a reset before the climb. */
+    quotaWait?: { until: string; reason: string; stage: string };
 }
 
 /** Output sink injected into AgentService. */
@@ -428,6 +439,34 @@ export class AgentService {
         // Public resolve() has no prompt → no stage (0536 R4: prompt text never
         // derives a stage): auto resolution falls through default → priority.
         return this.resolver.resolveAgent(flags, doctorRunner);
+    }
+
+    /**
+     * 1737: the effective `agent.routing` policy — fresh config when a loader is
+     * wired, else the construction-time block. Undefined means legacy routing (R4).
+     */
+    async routingPolicy(): Promise<RoutingPolicy | undefined> {
+        const fresh = this.ctx.reloadAgentConfig !== undefined ? await this.ctx.reloadAgentConfig() : null;
+        return fresh?.agent?.routing ?? this.ctx.agentConfig?.routing;
+    }
+
+    /**
+     * 1738: the review vendor of a named executor from the effective roster (fresh
+     * config when a loader is wired, else the construction-time block).
+     */
+    async executorVendorOf(executorName: string): Promise<string | undefined> {
+        const fresh = this.ctx.reloadAgentConfig !== undefined ? await this.ctx.reloadAgentConfig() : null;
+        const executors = fresh?.agent?.executors ?? this.ctx.agentConfig?.executors;
+        const entry = executors?.find((e) => e.name === executorName);
+        return entry === undefined ? undefined : executorVendor(entry);
+    }
+
+    /** 1741: the quota account of a named executor from the effective roster. */
+    async executorAccountOf(executorName: string): Promise<string | undefined> {
+        const fresh = this.ctx.reloadAgentConfig !== undefined ? await this.ctx.reloadAgentConfig() : null;
+        const executors = fresh?.agent?.executors ?? this.ctx.agentConfig?.executors;
+        const entry = executors?.find((e) => e.name === executorName);
+        return entry === undefined ? undefined : executorAccount(entry);
     }
 
     /**
@@ -653,7 +692,12 @@ export class AgentService {
             execution: execution ?? this.defaultExecutionOptions(flags),
         });
         if (!outcome.ok) {
-            return { exitCode: outcome.exitCode, stdout: '', message: outcome.message };
+            return {
+                exitCode: outcome.exitCode,
+                stdout: '',
+                message: outcome.message,
+                ...(outcome.quotaWait !== undefined ? { quotaWait: outcome.quotaWait } : {}),
+            };
         }
         const result = outcome.result;
         const exitCode = result.exitCode === 0 ? 0 : 3;

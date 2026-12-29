@@ -41,9 +41,10 @@ describe('Workflow composition digest', () => {
         const facts = extractResolvedWorkflowFacts(await loadDef('task-pipeline.yaml'));
         // D65 1239: `cancelled` folded into `failed` (operator denial → terminalReason
         // cancelled), and the model-bearing stages are implement, remediate and review —
-        // verify's certification moved into review.
+        // verify's certification moved into review. 1737 adds the policy-gated `design`
+        // planner stage (design-approval's gate is operator-only, not model-bearing).
         expect(facts.terminalStates).toEqual(['done', 'failed']);
-        expect(facts.modelQueries).toEqual(['implement', 'remediate', 'review']);
+        expect(facts.modelQueries).toEqual(['design', 'implement', 'remediate', 'review']);
         expect(facts.actions['implement:onEnter:0']?.kind).toBe('shell');
         expect(facts.actions['implement:onEnter:1']?.kind).toBe('agent.run');
     });

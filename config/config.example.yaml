@@ -143,10 +143,23 @@ agent:
   #     agent: codex
   #     model: gpt-5.6
   #     tier: capable-3
+  #     # account: openai-main   # optional quota-account override (1734): executors sharing an account fail over together on resource exhaustion; blank rejected. Absent = model provider prefix, else the agent's usage-provider slug.
+  #     # vendor: openai   # optional review-vendor override (1738): review prefers an executor whose vendor differs from the writers; inferred from the model family when absent; blank rejected.
   #   - name: retired-profile
   #     agent: omp
   #     model: example-model
   #     disabled: true
+
+  # Stage-tier routing policy (feature B22, task 1736). Absent = current behaviour;
+  # {} = enabled with the defaults shown. Nested objects are closed: an unknown key
+  # fails the load naming the accepted keys; lists replace on layer merge.
+  # routing:
+  #   enabled: true
+  #   design:    { feature: capable-3, task: capable-2, approve: [P0, P1] }
+  #   implement: { simple: standard, normal: capable-1, complex: capable-2 }
+  #   verify:    { default: capable-2, P0: capable-3, P1: capable-3, prefer_other_vendor: true }
+  #   repair:    { same_tier: 1, then: capable-2 }
+  #   quota:     { climb: [P0, P1], max_wait_minutes: 60, max_climbs: 3 }
 
   # `default-by-phase` was REMOVED in 0452 and is NOT read — a leftover block is
   # silently stripped at config load. Route by executor `tier` + stage-registry

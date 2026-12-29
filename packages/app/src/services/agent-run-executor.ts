@@ -7,6 +7,8 @@ import {
     type CoordinationRunReceipt,
     type ExecutorLatencyStats,
     type OccupantRef,
+    SystemEventDao,
+    TIER_RANK,
 } from '@gobing-ai/spur-domain';
 import {
     AgentDetector,
@@ -58,6 +60,23 @@ import {
 import { bridgeEventBus, withInvokeRouting } from './event-bridge';
 import { executorUnavailabilityEvidence, permissionFailureEvidence } from './failure-classification';
 import { RunSessionObserver, type RunSessionOverlapRegistry } from './run-session-observer';
+import { decideQuota, routingActive, type StageRequest } from './stage-routing';
+
+/** 1740: a confirmed quota exhaustion that must wait for a reset. */
+export interface QuotaWait {
+    until: string;
+    reason: string;
+    stage: string;
+}
+
+/** Executor stage ids → routing stages (1740). Unknown ids fall back to `implement`. */
+function routingStageOf(stageId: string): StageRequest['stage'] {
+    if (stageId === 'design' || stageId === 'plan') return 'design';
+    if (stageId === 'repair' || stageId === 'remediate') return 'repair';
+    if (stageId === 'verify' || stageId === 'review' || stageId === 'dev-review') return 'verify';
+    return 'implement';
+}
+
 import { resolveRunRecordDir } from './run-storage';
 
 /**
@@ -262,7 +281,7 @@ export class AgentRunExecutor {
               ladder?: AgentLadderDecision[];
               coordination?: { occupant: OccupantRef };
           }
-        | { ok: false; exitCode: number; message: string }
+        | { ok: false; exitCode: number; message: string; quotaWait?: QuotaWait }
     > {
         const silent = options.silent;
         const nonInteractive = options.nonInteractive === true;
@@ -403,6 +422,12 @@ export class AgentRunExecutor {
         // run's correlation id, so only executors this run actually drove are
         // captured; the durable application is the separate consumer's job.
         const runQuotaExhaustedExecutors = new Set<string>();
+        // 1734: only executors the run actually lost to quota — the resolver derives the
+        // exhausted account set from this, never from ordinary attempted names.
+        const quotaFailedExecutors = new Set<string>();
+        // 1740: a confirmed quota exhaustion that must wait for a reset pauses the run
+        // instead of climbing; the caller turns this into a workflow wait.
+        let quotaWait: QuotaWait | undefined;
         // Capability gate input (0706 R4): parsed+validated once here BEFORE registering
         // any listeners or DB rows; invalid shapes fail closed (exit 2) with zero leaked handles.
         const capabilityFlag = parseRequiresCapabilitiesFlag(flags);
@@ -468,7 +493,10 @@ export class AgentRunExecutor {
                 | undefined;
             if (candidate?.correlation?.runId !== lifecycle.identity.runId) return;
             const executor = candidate.attribution?.executor ?? currentExecutor;
-            if (typeof executor === 'string' && executor.length > 0) runQuotaExhaustedExecutors.add(executor);
+            if (typeof executor === 'string' && executor.length > 0) {
+                runQuotaExhaustedExecutors.add(executor);
+                quotaFailedExecutors.add(executor);
+            }
         };
         const quotaEventBridge = this.ctx.events;
         if (quotaEventBridge !== undefined) quotaEventBridge.on('agent.quota.exhausted', onQuotaExhausted);
@@ -628,7 +656,12 @@ export class AgentRunExecutor {
                 const skippedExecutor = currentStage.executorName;
                 runFlags.signal = 'resource-exhaustion';
                 runFlags['from-executor'] = skippedExecutor;
-                const rerun = await this.resolver.resolveAgent(runFlags, doctorRunner, excludedExecutors());
+                const rerun = await this.resolver.resolveAgent(
+                    runFlags,
+                    doctorRunner,
+                    excludedExecutors(),
+                    quotaFailedExecutors,
+                );
                 if (!rerun.ok || rerun.stage === undefined || breaker.executors.has(rerun.stage.executorName)) {
                     const message =
                         `executor circuit breaker: every remaining executor for stage '${skippedExecutor}' is ` +
@@ -685,7 +718,12 @@ export class AgentRunExecutor {
                     const exhaustedExecutor = currentStage.executorName;
                     runFlags.signal = 'timeout';
                     runFlags['from-executor'] = exhaustedExecutor;
-                    const rerun = await this.resolver.resolveAgent(runFlags, doctorRunner, excludedExecutors());
+                    const rerun = await this.resolver.resolveAgent(
+                        runFlags,
+                        doctorRunner,
+                        excludedExecutors(),
+                        quotaFailedExecutors,
+                    );
                     if (
                         rerun.ok &&
                         rerun.stage !== undefined &&
@@ -990,6 +1028,7 @@ export class AgentRunExecutor {
                 // classifier misses the provider's phrasing — the ladder escalates
                 // and the run-scoped attempted set excludes the exhausted executor.
                 const quotaConfirmed = currentExecutor !== undefined && runQuotaExhaustedExecutors.has(currentExecutor);
+                if (quotaConfirmed && currentStage !== undefined) quotaFailedExecutors.add(currentStage.executorName);
                 // 1323 R1: a dispatch that failed IMMEDIATELY with executor unavailability
                 // (dispatch-level exit 2 / no usage) trips the run-scoped breaker — the executor
                 // is excluded for the rest of THIS run before another dispatch is attempted
@@ -1031,6 +1070,12 @@ export class AgentRunExecutor {
                 if (escalationSignal === undefined || currentStage === undefined) {
                     break;
                 }
+                // 1734 residual (found by 1736's wider suite): a classified quota failure is
+                // an actual quota failure too — mark its account before re-resolving, so an
+                // alias on the same dead account is never re-dispatched.
+                if (escalationSignal === 'resource-exhaustion') {
+                    quotaFailedExecutors.add(currentStage.executorName);
+                }
                 const matchingFallbacks = currentStage.policy.fallback.filter(
                     (fallback) => fallback.trigger === escalationSignal,
                 );
@@ -1060,7 +1105,12 @@ export class AgentRunExecutor {
                 // mirroring the pre-loop breaker-skip seam above.
                 runFlags.signal = escalationSignal;
                 runFlags['from-executor'] = currentStage.executorName;
-                const nextResolved = await this.resolver.resolveAgent(runFlags, doctorRunner, excludedExecutors());
+                const nextResolved = await this.resolver.resolveAgent(
+                    runFlags,
+                    doctorRunner,
+                    excludedExecutors(),
+                    quotaFailedExecutors,
+                );
                 if (
                     !nextResolved.ok ||
                     nextResolved.stage === undefined ||
@@ -1099,6 +1149,28 @@ export class AgentRunExecutor {
                         });
                     }
                     break;
+                }
+
+                // 1740 §3.6: a quota climb passes through decideQuota — the batch cap counts
+                // durable climb rows; a wait pauses, an ask fails naming the recovery command.
+                if (escalationSignal === 'resource-exhaustion') {
+                    const quota = await this.decideQuotaClimb({
+                        flags,
+                        runId: lifecycle.identity.runId,
+                        stageId: currentStage.stageId,
+                        attempt,
+                        fromExecutor: currentStage.executorName,
+                        fromTier: currentStage.executorTier,
+                        toExecutor: nextResolved.stage.executorName,
+                        toTier: nextResolved.stage.executorTier,
+                    });
+                    if (quota.kind === 'wait') {
+                        quotaWait = quota.wait;
+                        break;
+                    }
+                    if (quota.kind === 'ask') {
+                        return { ok: false, exitCode: 2, message: quota.message };
+                    }
                 }
 
                 // Escalating (R3) — report which executor failed and why. 1326 R8: the line is
@@ -1187,6 +1259,17 @@ export class AgentRunExecutor {
             }
         }
 
+        // 1740: a wait pauses the caller instead of dispatching a climb.
+        if (quotaWait !== undefined) {
+            await sessionObserver?.resolve();
+            return {
+                ok: false,
+                exitCode: 2,
+                message: `quota exhausted at ${quotaWait.stage}: ${quotaWait.reason} (until ${quotaWait.until})`,
+                quotaWait,
+            };
+        }
+
         // Impossible-state guard: the loop always dispatches at least once.
         if (result === undefined || invocation === undefined) {
             lifecycle.finish({
@@ -1225,6 +1308,117 @@ export class AgentRunExecutor {
             ...(ladderDecisions.length > 0 ? { ladder: ladderDecisions } : {}),
             ...(occupantRef !== undefined ? { coordination: { occupant: occupantRef } } : {}),
         };
+    }
+
+    /**
+     * 1740 §3.6: decide a confirmed quota climb. A same-tier failover is never a climb and
+     * passes through. With `agent.routing` active the policy's decision table rules:
+     * climb (after a durable, deduplicated climb row), wait for a near reset, or ask.
+     */
+    private async decideQuotaClimb(input: {
+        flags: Record<string, string | boolean>;
+        runId: string;
+        stageId: string;
+        attempt: number;
+        fromExecutor: string;
+        fromTier: string;
+        toExecutor: string;
+        toTier: string;
+    }): Promise<{ kind: 'climb' } | { kind: 'wait'; wait: QuotaWait } | { kind: 'ask'; message: string }> {
+        const fresh = this.ctx.reloadAgentConfig !== undefined ? await this.ctx.reloadAgentConfig() : null;
+        const policy = fresh?.agent?.routing ?? this.ctx.agentConfig?.routing;
+        if (!routingActive(policy)) return { kind: 'climb' };
+        const fromRank = TIER_RANK[input.fromTier as keyof typeof TIER_RANK];
+        const toRank = TIER_RANK[input.toTier as keyof typeof TIER_RANK];
+        if (fromRank === undefined || toRank === undefined || toRank <= fromRank) return { kind: 'climb' };
+        const stage = routingStageOf(input.stageId);
+        const priority = stringFlag(input.flags, 'taskPriority', '') || undefined;
+        const complexityRaw = stringFlag(input.flags, 'taskComplexity', '');
+        const request: StageRequest = {
+            stage,
+            ...(priority !== undefined ? { priority } : {}),
+            ...(stage === 'implement' && complexityRaw !== ''
+                ? { complexity: complexityRaw as StageRequest['complexity'] }
+                : {}),
+        };
+        const batchId = stringFlag(input.flags, 'batchId', '') || input.runId;
+        let db: Awaited<ReturnType<NonNullable<AgentServiceContext['getDb']>>> | undefined;
+        try {
+            db = this.ctx.getDb !== undefined ? await this.ctx.getDb() : undefined;
+        } catch {
+            db = undefined;
+        }
+        // Fail closed: an unrecordable climb is never dispatched (the cap would be blind).
+        if (db === undefined) {
+            return {
+                kind: 'ask',
+                message: 'quota climb could not be recorded (no project database); wait for the reset',
+            };
+        }
+        const dao = new SystemEventDao(db);
+        let climbsUsed = 0;
+        try {
+            climbsUsed = await dao.countQuotaClimbs(batchId);
+        } catch {
+            return { kind: 'ask', message: 'quota climb count could not be read; failing closed' };
+        }
+        const executors = fresh?.agent?.executors ?? this.ctx.agentConfig?.executors;
+        const failedEntry = executors?.find((entry) => entry.name === input.fromExecutor);
+        // 1740: a reset time is known from the executor's disabled object or, more commonly,
+        // from the latest pending/recorded quota observation for that executor.
+        let resetsAt =
+            failedEntry?.disabled !== undefined && typeof failedEntry.disabled === 'object'
+                ? failedEntry.disabled.resets_at
+                : undefined;
+        if (resetsAt === undefined) {
+            try {
+                const { AgentExecutorUpdateDao } = await import('@gobing-ai/spur-domain');
+                const latest = await new AgentExecutorUpdateDao(db).latestResetFor(input.fromExecutor);
+                if (latest !== null && latest !== undefined) resetsAt = latest;
+            } catch {
+                // Unknown reset stays unknown — the decision table treats it as far.
+            }
+        }
+        const decision = decideQuota(policy, {
+            request,
+            higherTierAvailable: true,
+            ...(resetsAt !== undefined ? { resetsAt } : {}),
+            climbsUsed,
+            now: new Date(),
+        });
+        if (decision.action === 'wait' && decision.until !== undefined) {
+            return {
+                kind: 'wait',
+                wait: { until: decision.until, reason: decision.reason, stage },
+            };
+        }
+        if (decision.action === 'ask') {
+            return { kind: 'ask', message: `quota exhausted: ${decision.reason}` };
+        }
+        try {
+            await dao.recordQuotaClimb({
+                id: `qclimb-${globalThis.crypto.randomUUID()}`,
+                runId: input.runId,
+                batchId,
+                wbs: stringFlag(input.flags, 'task', ''),
+                stage,
+                attempt: input.attempt,
+                fromExecutor: input.fromExecutor,
+                fromTier: input.fromTier,
+                toExecutor: input.toExecutor,
+                toTier: input.toTier,
+                reason: decision.reason,
+            });
+        } catch (error) {
+            return {
+                kind: 'ask',
+                message: `quota climb could not be recorded (${error instanceof Error ? error.message : String(error)}); failing closed`,
+            };
+        }
+        this.ctx.output.error(
+            `Quota climb: ${input.fromExecutor} (${input.fromTier}) → ${input.toExecutor} (${input.toTier}) reason=${decision.reason}`,
+        );
+        return { kind: 'climb' };
     }
 
     /**

@@ -36,6 +36,7 @@ import {
     ProjectRegistry,
     prepareBoardModules,
     previousCronTime,
+    QUOTA_WAIT_JOB,
     resolveAgentRoles,
     resolveHistoryRefreshTimeoutMs,
     resolveKillGraceMs,
@@ -1478,6 +1479,37 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                                 },
                                 { runId: payload.runId, key: payload.key, pollIndex: payload.pollIndex },
                             );
+                        });
+                        // 1740 (feature B22): one delayed quota wake per paused agent.run wait.
+                        // It resumes the same run only while that run is still paused on the
+                        // recorded wait (an elapsed `until` compared to the wait record, so a
+                        // stale wake after a manual continue is a harmless no-op).
+                        registry.register(QUOTA_WAIT_JOB, async (job) => {
+                            await emitQueueJobStarted(ctx, job);
+                            const payload = job.payload as { runId?: unknown; state?: unknown; until?: unknown };
+                            if (typeof payload.runId !== 'string' || typeof payload.state !== 'string') {
+                                appRt.logger.warn(`${QUOTA_WAIT_JOB}: malformed payload ignored`);
+                                return;
+                            }
+                            const rawInvocation = options.spurInvocation ?? '';
+                            const invocation =
+                                typeof rawInvocation === 'string'
+                                    ? splitLaunchCommand(rawInvocation, 'quota wait resume')
+                                    : { command: rawInvocation[0] ?? '', leadingArgs: rawInvocation.slice(1) };
+                            if ('error' in invocation) {
+                                appRt.logger.warn(`${QUOTA_WAIT_JOB}: ${invocation.error}`);
+                                return;
+                            }
+                            const child = await childExecutor.run({
+                                command: invocation.command,
+                                args: [...invocation.leadingArgs, 'workflow', 'continue', payload.runId, '--async'],
+                                cwd: ctx.cwd,
+                            });
+                            if (child.exitCode !== 0) {
+                                appRt.logger.warn(
+                                    `${QUOTA_WAIT_JOB}: resume for ${payload.runId} exited ${String(child.exitCode)}: ${(child.stderr.trim() || child.stdout.trim()).slice(0, 2_000)}`,
+                                );
+                            }
                         });
                         registry.register(SCHEDULER_CUSTOM_JOB, async (job) => {
                             await emitQueueJobStarted(ctx, job);

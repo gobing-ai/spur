@@ -5,6 +5,7 @@ import {
     normalizeAcFence,
     serializeTaskFrontmatter,
     type TaskBatchItem,
+    type TaskComplexity,
     type TaskSection,
     taskBatchSchema,
 } from '@gobing-ai/spur-domain';
@@ -167,6 +168,8 @@ export class TaskCreateOps {
         acceptanceCriteria?: string;
         priority?: string;
         tags?: string[];
+        /** 1735: optional task difficulty for stage routing; persisted as `complexity`. */
+        complexity?: TaskComplexity;
         estimateHours?: number;
     }): Promise<TaskCandidateShape> {
         // A feature link defaults the variant to `feature-impl`; otherwise `standard`.
@@ -244,6 +247,7 @@ export class TaskCreateOps {
             ...(input.parentWbs !== undefined ? { parent_wbs: input.parentWbs } : {}),
             ...(input.priority !== undefined ? { priority: input.priority } : {}),
             ...(input.tags !== undefined && input.tags.length > 0 ? { tags: input.tags } : {}),
+            ...(input.complexity !== undefined ? { complexity: input.complexity } : {}),
             ...(input.estimateHours !== undefined ? { estimate_hours: input.estimateHours } : {}),
         });
 
@@ -461,6 +465,7 @@ export class TaskCreateOps {
                 acceptanceCriteria: item.acceptance_criteria,
                 priority: item.priority,
                 tags: item.tags,
+                complexity: item.complexity,
                 estimateHours: item.estimate_hours,
             });
             try {

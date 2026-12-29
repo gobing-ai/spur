@@ -2046,6 +2046,12 @@ export const CLI_MIGRATIONS: CliMigration[] = [
         sql: 'ALTER TABLE inbox_messages ADD COLUMN caller_id TEXT;',
         addColumnIfMissing: { table: 'inbox_messages', column: 'caller_id' },
     },
+    {
+        // 1740 (feature B22): optional quota reset time on the pending-update row.
+        id: '0072_spur_cli_agent_executor_updates_resets_at',
+        sql: 'ALTER TABLE agent_executor_updates ADD COLUMN resets_at TEXT;',
+        addColumnIfMissing: { table: 'agent_executor_updates', column: 'resets_at' },
+    },
 ];
 
 /** Migration precondition table: a migration executes only when all declared prerequisites hold. */

@@ -344,6 +344,127 @@ export class SystemEventDao {
     }
 
     /**
+     * 1740: record one durable quota climb before its dispatch. Awaiting the insert is the
+     * contract — a climb that cannot be recorded must not be dispatched (fail closed).
+     * Deduplicated by (runId, stage, attempt): a replay of the same dispatch attempt returns
+     * `false` without writing a second row.
+     */
+    async recordQuotaClimb(input: {
+        id: string;
+        runId: string;
+        batchId: string;
+        wbs: string;
+        stage: string;
+        attempt: number;
+        fromExecutor: string;
+        fromTier: string;
+        toExecutor: string;
+        toTier: string;
+        reason: string;
+        occurredAt?: string;
+    }): Promise<boolean> {
+        const existing = await this.db.queryFirst<{ n: number }>(
+            `SELECT COUNT(*) AS n FROM system_events
+             WHERE event_name = 'agent.quota.climb'
+               AND run_id = ?1
+               AND json_valid(payload_json)
+               AND json_extract(payload_json, '$.stage') = ?2
+               AND json_extract(payload_json, '$.attempt') = ?3`,
+            input.runId,
+            input.stage,
+            input.attempt,
+        );
+        if ((existing?.n ?? 0) > 0) return false;
+        const payload = JSON.stringify({
+            batchId: input.batchId,
+            wbs: input.wbs,
+            stage: input.stage,
+            attempt: input.attempt,
+            runId: input.runId,
+            fromExecutor: input.fromExecutor,
+            fromTier: input.fromTier,
+            toExecutor: input.toExecutor,
+            toTier: input.toTier,
+            reason: input.reason,
+        });
+        await this.insert({
+            id: input.id,
+            event_name: 'agent.quota.climb',
+            occurred_at: input.occurredAt ?? new Date().toISOString(),
+            payload_json: payload,
+            run_id: input.runId,
+            entity_kind: 'task',
+            entity_id: input.wbs,
+        });
+        return true;
+    }
+
+    /** 1740: how many quota climbs this batch has already consumed (the cap is per batch). */
+    async countQuotaClimbs(batchId: string): Promise<number> {
+        const row = await this.db.queryFirst<{ n: number }>(
+            `SELECT COUNT(*) AS n FROM system_events
+             WHERE event_name = 'agent.quota.climb'
+               AND json_valid(payload_json)
+               AND json_extract(payload_json, '$.batchId') = ?1`,
+            batchId,
+        );
+        return row?.n ?? 0;
+    }
+
+    /** 1741: the batch's recorded quota climbs, oldest first, for the run trace. */
+    async listQuotaClimbs(batchId: string): Promise<
+        Array<{
+            runId?: string;
+            wbs?: string;
+            stage?: string;
+            fromTier?: string;
+            toTier?: string;
+            fromExecutor?: string;
+            toExecutor?: string;
+            reason?: string;
+        }>
+    > {
+        const rows = await this.db.queryAll<{ payload_json: string | null }>(
+            `SELECT payload_json FROM system_events
+             WHERE event_name = 'agent.quota.climb'
+               AND json_valid(payload_json)
+               AND json_extract(payload_json, '$.batchId') = ?1
+             ORDER BY occurred_at ASC, id ASC`,
+            batchId,
+        );
+        const out: Array<{
+            runId?: string;
+            wbs?: string;
+            stage?: string;
+            fromTier?: string;
+            toTier?: string;
+            fromExecutor?: string;
+            toExecutor?: string;
+            reason?: string;
+        }> = [];
+        for (const row of rows) {
+            try {
+                const parsed = JSON.parse(row.payload_json ?? '') as Record<string, unknown>;
+                const pick = (key: string): string | undefined =>
+                    typeof parsed[key] === 'string' ? (parsed[key] as string) : undefined;
+                out.push({
+                    ...(pick('runId') !== undefined ? { runId: pick('runId') } : {}),
+                    ...(pick('wbs') !== undefined ? { wbs: pick('wbs') } : {}),
+                    ...(pick('stage') !== undefined ? { stage: pick('stage') } : {}),
+                    ...(pick('fromTier') !== undefined ? { fromTier: pick('fromTier') } : {}),
+                    ...(pick('toTier') !== undefined ? { toTier: pick('toTier') } : {}),
+                    ...(pick('fromExecutor') !== undefined ? { fromExecutor: pick('fromExecutor') } : {}),
+                    ...(pick('toExecutor') !== undefined ? { toExecutor: pick('toExecutor') } : {}),
+                    ...(pick('reason') !== undefined ? { reason: pick('reason') } : {}),
+                });
+            } catch {
+                // Malformed ledger row: skipped, never fatal for the trace.
+            }
+        }
+        return out;
+    }
+
+    /**
      * Delete the oldest rows beyond each prefix's retention quota (R2).
      * Scoping is per-prefix: one prefix's overflow can never evict another
      * prefix's rows. When `prefix` is supplied, only that prefix's quota is

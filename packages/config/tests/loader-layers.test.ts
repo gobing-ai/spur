@@ -419,6 +419,83 @@ describe('disabled flag layering (0796)', () => {
     });
 });
 
+// ---- agent.routing layered policy (1736 R1–R3) ----
+
+describe('agent.routing layered policy (1736)', () => {
+    const parse = (globalRaw: Record<string, unknown>, projectRaw: Record<string, unknown> = {}) => {
+        const merged = mergeSpurConfigLayers(globalRaw, projectRaw);
+        return parseMergedWithProvenance(merged, globalRaw, projectRaw, {});
+    };
+
+    test('absent block stays undefined; {} enables it with the §4 defaults', () => {
+        expect(parse({}).agent?.routing).toBeUndefined();
+        const routing = parse({ agent: { routing: {} } }).agent?.routing;
+        expect(routing?.enabled).toBe(true);
+        expect(routing?.design).toEqual({ feature: 'capable-3', task: 'capable-2', approve: ['P0', 'P1'] });
+        expect(routing?.implement).toEqual({ simple: 'standard', normal: 'capable-1', complex: 'capable-2' });
+        expect(routing?.verify).toEqual({
+            default: 'capable-2',
+            P0: 'capable-3',
+            P1: 'capable-3',
+            prefer_other_vendor: true,
+        });
+        expect(routing?.repair.same_tier).toBe(1);
+        expect(routing?.repair.then).toBe('capable-2');
+        expect(routing?.quota).toEqual({ climb: ['P0', 'P1'], max_wait_minutes: 60, max_climbs: 3 });
+    });
+
+    test('project overrides per key; partial nested maps keep sibling defaults; lists replace including []', () => {
+        const config = parse(
+            {
+                agent: {
+                    routing: {
+                        design: { approve: ['P0'] },
+                        implement: { simple: 'cheap', complex: 'capable-3' },
+                        quota: { climb: ['P0', 'P1'] },
+                    },
+                },
+            },
+            {
+                agent: {
+                    routing: {
+                        enabled: false,
+                        implement: { normal: 'capable-2' },
+                        quota: { climb: [], max_climbs: 5 },
+                    },
+                },
+            },
+        );
+        const routing = config.agent?.routing;
+        expect(routing?.enabled).toBe(false);
+        expect(routing?.design).toEqual({ feature: 'capable-3', task: 'capable-2', approve: ['P0'] });
+        expect(routing?.implement).toEqual({ simple: 'cheap', normal: 'capable-2', complex: 'capable-3' });
+        expect(routing?.verify).toEqual({
+            default: 'capable-2',
+            P0: 'capable-3',
+            P1: 'capable-3',
+            prefer_other_vendor: true,
+        });
+        expect(routing?.repair.same_tier).toBe(1);
+        expect(routing?.repair.then).toBe('capable-2');
+        expect(routing?.quota).toEqual({ climb: [], max_wait_minutes: 60, max_climbs: 5 });
+    });
+
+    test('rejects unknown keys and values naming the key and its accepted values', () => {
+        expect(() => parse({ agent: { routing: { designs: {} } } })).toThrow(
+            /Unknown routing key "designs" — accepted: enabled, design, implement, verify, repair, quota/,
+        );
+        expect(() => parse({ agent: { routing: { implement: { hard: 'standard' } } } })).toThrow(
+            /Unknown implement complexity "hard" — accepted: simple, normal, complex/,
+        );
+        expect(() => parse({ agent: { routing: { verify: { P3: 'cheap' } } } })).toThrow(
+            /Unknown verify key "P3" — accepted: default, P0, P1, prefer_other_vendor/,
+        );
+        expect(() => parse({ agent: { routing: { implement: { simple: 'mega' } } } })).toThrow(/capable-3/);
+        expect(() => parse({ agent: { routing: { quota: { max_climbs: -1 } } } })).toThrow();
+        expect(() => parse({ agent: { routing: { repair: { same_tier: 1.5 } } } })).toThrow();
+    });
+});
+
 // ---- G94 R1/R2: retired server auth settings fail at load ----
 
 describe('retired server auth keys (G94 R1)', () => {

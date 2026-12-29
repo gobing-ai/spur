@@ -223,6 +223,8 @@ states:
         options:
           agent: ${vars.agent}
           role: reviewer
+          # 1738: verification routes at the policy's priority tier and prefers another vendor.
+          routeStage: verify
           session: fresh
           freshSession: true
           priority: ${vars.taskPriority}

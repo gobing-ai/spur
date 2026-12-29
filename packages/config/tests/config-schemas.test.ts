@@ -193,6 +193,26 @@ describe('AgentExecutorConfigSchema disabled (0796)', () => {
     });
 });
 
+describe('AgentExecutorConfigSchema account (1734 R1)', () => {
+    test('trimmed explicit account parses; omitted stays undefined', () => {
+        expect(AgentExecutorConfigSchema.parse({ name: 'a', agent: 'x', account: '  acc-1  ' }).account).toBe('acc-1');
+        expect(AgentExecutorConfigSchema.parse({ name: 'a', agent: 'x' }).account).toBeUndefined();
+    });
+
+    test('blank overrides are rejected', () => {
+        for (const bad of ['', ' ', '   ', '\t']) {
+            expect(AgentExecutorConfigSchema.safeParse({ name: 'a', agent: 'x', account: bad }).success).toBe(false);
+        }
+    });
+
+    test('vendor is trimmed and blank rejected (1738)', () => {
+        expect(AgentExecutorConfigSchema.parse({ name: 'a', agent: 'x', vendor: '  openai ' }).vendor).toBe('openai');
+        for (const bad of ['', '  ']) {
+            expect(AgentExecutorConfigSchema.safeParse({ name: 'a', agent: 'x', vendor: bad }).success).toBe(false);
+        }
+    });
+});
+
 describe('AgentFleetSchema (0858 R1/R8)', () => {
     test('G76 1341: maxWriters must be a positive integer; absent keeps lane mode off', () => {
         expect(AgentFleetSchema.parse({}).maxWriters).toBeUndefined();

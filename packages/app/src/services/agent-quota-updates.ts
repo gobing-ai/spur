@@ -160,6 +160,8 @@ export async function recordAgentQuotaEvent(
         disabled: desiredDisabled,
         owner: 'quota',
         layer: 'project',
+        // 1740: runner quota events carry no reset time — theirs is unknown.
+        resets_at: null,
     });
 }
 
@@ -330,6 +332,9 @@ export async function drainPendingAgentQuotaUpdates(
                               owner: rowOwner,
                               since: row.observed_at,
                               reason: `${eventName} ${row.executor_name}`,
+                              ...(row.resets_at !== null && row.resets_at !== undefined
+                                  ? { resets_at: row.resets_at }
+                                  : {}),
                           }
                         : false;
                 // 0891 review fix: always enter through the global entry point — the

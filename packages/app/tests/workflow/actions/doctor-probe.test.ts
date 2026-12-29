@@ -1,7 +1,11 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, mock, test } from 'bun:test';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { AgentConfigSchema } from '@gobing-ai/spur-config';
+import type { DoctorRunner } from '@gobing-ai/ts-ai-runner';
 import { createNodeFileSystem, type ProcessExecutor, type ProcessResult } from '@gobing-ai/ts-runtime';
+import { AgentResolver } from '../../../src/services/agent-resolver';
+import type { AgentService } from '../../../src/services/agent-service';
 import { DoctorProbeActionRunner } from '../../../src/workflow/actions/doctor-probe';
 import type { FleetDispatchDeps } from '../../../src/workflow/fleet-dispatch';
 
@@ -129,7 +133,11 @@ describe('DoctorProbeActionRunner', () => {
             expect(res.ok).toBe(true);
             expect(calls).toHaveLength(1);
             expect(calls[0]?.args).toEqual(['agent', 'doctor', 'planner', '--json']);
-            expect(res.setVars).toEqual({ planningAgent: 'claude' });
+            expect(res.setVars).toEqual({
+                routingActive: 'false',
+                designApprove: 'false',
+                planningAgent: 'claude',
+            });
         }
     });
 
@@ -317,5 +325,73 @@ describe('DoctorProbeActionRunner', () => {
         expect(res.ok).toBe(true);
         expect((res.data as { status: string }).status).toBe('PASS');
         expect((res.data as { output: string[] }).output.join('\n')).toContain('usable=true');
+    });
+});
+
+describe('DoctorProbeActionRunner role pins under agent.routing (1736 R5)', () => {
+    function routingResolver(workdir: string): AgentResolver {
+        const routing = AgentConfigSchema.parse({ routing: {} }).routing;
+        const resolver = new AgentResolver({
+            cwd: workdir,
+            env: {},
+            output: { write: () => {}, error: () => {} },
+            roles: new Map([
+                ['coder', { tier: 'standard', stages: ['implement'] }],
+                ['reviewer', { tier: 'standard', stages: ['review'] }],
+            ]),
+            agentConfig: {
+                routing,
+                executors: [
+                    { name: 'pi-standard', agent: 'pi', tier: 'standard', disabled: false },
+                    { name: 'pi-capable-2', agent: 'pi', tier: 'capable-2', disabled: false },
+                    { name: 'pi-capable-3', agent: 'pi', tier: 'capable-3', disabled: false },
+                ],
+            },
+        });
+        return resolver;
+    }
+
+    test('coder pins at the complexity-routed tier and reviewer at the priority-routed tier', async () => {
+        const workdir = join(tmpdir(), `doctor-${crypto.randomUUID()}`);
+        const fs = createNodeFileSystem(workdir);
+        const resolver = routingResolver(workdir);
+        const agentService = {
+            resolve: async (flags: Record<string, string | boolean>) => {
+                const doctor = {
+                    runOne: mock(async (agent: string) => ({
+                        agent,
+                        installed: true,
+                        version: '1',
+                        authenticated: 'authenticated',
+                        usable: true,
+                        tier: 1,
+                        channels: [],
+                        error: null,
+                    })),
+                } as unknown as DoctorRunner;
+                return resolver.resolveAgent(flags, doctor);
+            },
+        } as unknown as AgentService;
+        const { executor } = stubExecutor(() => ({ stdout: okRow('pi') }));
+        const runner = new DoctorProbeActionRunner(executor, fs, undefined, agentService);
+        const res = await runner.execute(
+            {
+                resultFile: '.spur/run/precheck-roles.status',
+                spurBin: 'spur',
+                agent: 'auto',
+                roles: { coder: 'auto', reviewer: 'auto' },
+            },
+            {
+                runId: 'r1',
+                stateOrNodeId: 'precheck',
+                workdir,
+                vars: { taskPriority: 'P1', taskComplexity: 'complex' },
+                env: {},
+            },
+        );
+        expect(res.ok).toBe(true);
+        const setVars = ((res as { setVars?: Record<string, string> }).setVars ?? {}) as Record<string, string>;
+        expect(JSON.parse(setVars['__executor.coder'] as string).name).toBe('pi-capable-2');
+        expect(JSON.parse(setVars['__executor.reviewer'] as string).name).toBe('pi-capable-3');
     });
 });

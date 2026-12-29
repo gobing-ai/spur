@@ -73,7 +73,11 @@ const IDEA_ACTION_BUDGET = 48;
 // 60 at task 1721: the precheck hook records the task-start working-tree baseline
 // (`<wbs>-base.tree`) as its own shell action so the existing base.sha shell stays under the
 // ADR-115 command cap. Named in the commit; raising the ratchet here IS the change record.
-const TASK_ACTION_BUDGET = 60;
+// 75 at task 1737: `design` (planner dispatch, validation, priority/complexity re-read pair,
+// coder re-pin: 7 actions) and `design-approval` (digest capture, operator gate, atomic record
+// persist, answer/counter shell: 4 actions) join the task pipeline behind the policy gate.
+// Named in the commit; raising the ratchet here IS the change record.
+const TASK_ACTION_BUDGET = 75;
 
 const WORKFLOWS_DIR = join(import.meta.dir, '../../../../config', 'workflows');
 

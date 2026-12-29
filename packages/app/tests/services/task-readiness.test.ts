@@ -529,3 +529,11 @@ test('1271 — a legacy feature linkage participates in the planning digest', ()
         computePlanningDigest(raw('A1').replace('feature-id:', 'feature_id:')),
     );
 });
+
+test('1735 — the complexity metadata is excluded from the planning digest', () => {
+    const raw = (extra: string) => `---\nname: task\nstatus: todo\n${extra}---\n\n### Background\n\nSame body\n`;
+    const base = computePlanningDigest(raw(''));
+    expect(computePlanningDigest(raw('complexity: complex\n'))).toBe(base);
+    expect(computePlanningDigest(raw('complexity: simple\n'))).toBe(base);
+    expect(computePlanningDigest(raw('complexity: normal\n'))).toBe(base);
+});

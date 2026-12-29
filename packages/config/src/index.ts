@@ -382,6 +382,8 @@ export const executorDisabledObjectSchema = z.object({
     since: z.string().refine(isRfc3339Timestamp, { message: 'since must be an RFC 3339 timestamp' }),
     /** Cause label, e.g. `agent.quota.exhausted <executor>`. */
     reason: z.string().min(1),
+    /** 1740: optional UTC reset time the quota window recovers at; absent = unknown. */
+    resets_at: z.string().refine(isRfc3339Timestamp, { message: 'resets_at must be an RFC 3339 timestamp' }).optional(),
 });
 
 /** Stored `disabled` value: bare boolean (operator-owned when `true`) or ownership object. */
@@ -413,10 +415,116 @@ export const AgentExecutorConfigSchema = z.object({
     name: z.string().min(1),
     agent: z.string().min(1),
     model: z.string().min(1).optional(),
+    // 1734: optional quota-account override; blank or whitespace-only rejected.
+    account: z.string().trim().min(1).optional(),
+    // 1738: optional review-vendor override; blank or whitespace-only rejected.
+    vendor: z.string().trim().min(1).optional(),
     tier: executorCapabilityTierSchema.optional(),
     executionCapabilities: ExecutionCapabilitiesSchema.optional(),
     disabled: z.union([z.boolean(), executorDisabledObjectSchema]).default(false),
 });
+
+/**
+ * `agent.routing` — the operator-owned stage-tier policy (feature B22, task 1736).
+ * Absent means current behaviour; a present block is enabled unless `enabled: false`.
+ * Nested objects are closed: an unknown key fails the load naming the key and the
+ * keys it accepts. Lists replace on layer merge (project wins, `[]` included).
+ */
+const ROUTING_TIER = z.enum(EXECUTOR_CAPABILITY_TIERS);
+/** Design §4 names the repair escalation key `then`; computed here so the lint rule for thenable literals does not fire on a data key. */
+const REPAIR_ESCALATION_KEY = 'then' as const;
+const ROUTING_PRIORITIES = ['P0', 'P1', 'P2', 'P3'] as const;
+const routingNonNegativeInt = z.number().int().min(0);
+
+function rucUnknownKeys(
+    value: Record<string, unknown>,
+    accepted: readonly string[],
+    ctx: z.RefinementCtx,
+    what: string,
+): void {
+    for (const key of Object.keys(value)) {
+        if (!accepted.includes(key)) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: [key],
+                message: `Unknown ${what} "${key}" — accepted: ${accepted.join(', ')}`,
+            });
+        }
+    }
+}
+
+const routingDesignSchema = z
+    .object({
+        feature: ROUTING_TIER.default('capable-3'),
+        task: ROUTING_TIER.default('capable-2'),
+        approve: z.array(z.enum(ROUTING_PRIORITIES)).default(['P0', 'P1']),
+    })
+    .catchall(z.unknown())
+    .superRefine((value, ctx) => rucUnknownKeys(value, ['feature', 'task', 'approve'], ctx, 'design key'));
+
+const routingImplementSchema = z
+    .object({
+        simple: ROUTING_TIER.default('standard'),
+        normal: ROUTING_TIER.default('capable-1'),
+        complex: ROUTING_TIER.default('capable-2'),
+    })
+    .catchall(z.unknown())
+    .superRefine((value, ctx) => rucUnknownKeys(value, ['simple', 'normal', 'complex'], ctx, 'implement complexity'));
+
+const routingVerifySchema = z
+    .object({
+        default: ROUTING_TIER.default('capable-2'),
+        P0: ROUTING_TIER.default('capable-3'),
+        P1: ROUTING_TIER.default('capable-3'),
+        prefer_other_vendor: z.boolean().default(true),
+    })
+    .catchall(z.unknown())
+    .superRefine((value, ctx) =>
+        rucUnknownKeys(value, ['default', 'P0', 'P1', 'prefer_other_vendor'], ctx, 'verify key'),
+    );
+
+const routingRepairSchema = z
+    .object({
+        same_tier: routingNonNegativeInt.default(1),
+        [REPAIR_ESCALATION_KEY]: ROUTING_TIER.default('capable-2'),
+    })
+    .catchall(z.unknown())
+    .superRefine((value, ctx) => rucUnknownKeys(value, ['same_tier', 'then'], ctx, 'repair key'));
+
+const routingQuotaSchema = z
+    .object({
+        climb: z.array(z.enum(ROUTING_PRIORITIES)).default(['P0', 'P1']),
+        max_wait_minutes: routingNonNegativeInt.default(60),
+        max_climbs: routingNonNegativeInt.default(3),
+    })
+    .catchall(z.unknown())
+    .superRefine((value, ctx) => rucUnknownKeys(value, ['climb', 'max_wait_minutes', 'max_climbs'], ctx, 'quota key'));
+
+/**
+ * `agent.routing` policy block (task 1736): closed nested objects with the §4 defaults.
+ * Absent = legacy routing; `{}` = enabled with these defaults.
+ */
+export const RoutingPolicySchema = z
+    .object({
+        enabled: z.boolean().default(true),
+        design: routingDesignSchema.default({ feature: 'capable-3', task: 'capable-2', approve: ['P0', 'P1'] }),
+        implement: routingImplementSchema.default({ simple: 'standard', normal: 'capable-1', complex: 'capable-2' }),
+        verify: routingVerifySchema.default({
+            default: 'capable-2',
+            P0: 'capable-3',
+            P1: 'capable-3',
+            prefer_other_vendor: true,
+        }),
+        repair: routingRepairSchema.default({ same_tier: 1, [REPAIR_ESCALATION_KEY]: 'capable-2' }),
+        quota: routingQuotaSchema.default({ climb: ['P0', 'P1'], max_wait_minutes: 60, max_climbs: 3 }),
+    })
+    .catchall(z.unknown())
+    .superRefine((value, ctx) =>
+        rucUnknownKeys(value, ['enabled', 'design', 'implement', 'verify', 'repair', 'quota'], ctx, 'routing key'),
+    );
+
+/** Inferred shape of the `agent.routing` policy block (task 1736). */
+export type RoutingPolicy = z.infer<typeof RoutingPolicySchema>;
 
 /**
  * Thrown by {@link resolveExecutor} when the referenced executor profile is
@@ -441,6 +549,8 @@ export interface ExecutorAvailability {
     owner: z.infer<typeof executorAvailabilityOwnerSchema> | undefined;
     since: string | undefined;
     reason: string | undefined;
+    /** 1740: optional UTC reset time carried on a quota disable; undefined = unknown. */
+    resetsAt?: string | undefined;
 }
 
 /**
@@ -454,14 +564,14 @@ export function normalizeExecutorAvailability(raw: ExecutorDisabledValue | undef
     // parse) means enabled with no owner — the raw shape predates the 0890 object
     // form, and absence must not crash the object fallthrough below.
     if (raw === undefined || raw === null) {
-        return { disabled: false, owner: undefined, since: undefined, reason: undefined };
+        return { disabled: false, owner: undefined, since: undefined, reason: undefined, resetsAt: undefined };
     }
     if (typeof raw === 'boolean') {
         return raw
-            ? { disabled: true, owner: 'operator', since: undefined, reason: undefined }
-            : { disabled: false, owner: undefined, since: undefined, reason: undefined };
+            ? { disabled: true, owner: 'operator', since: undefined, reason: undefined, resetsAt: undefined }
+            : { disabled: false, owner: undefined, since: undefined, reason: undefined, resetsAt: undefined };
     }
-    return { disabled: true, owner: raw.owner, since: raw.since, reason: raw.reason };
+    return { disabled: true, owner: raw.owner, since: raw.since, reason: raw.reason, resetsAt: raw.resets_at };
 }
 
 /**
@@ -953,6 +1063,8 @@ export const AgentConfigSchema = z
         output: AgentOutputConfigSchema.optional(),
         sessionAffinity: z.boolean().optional(),
         fleet: AgentFleetSchema.optional(),
+        // Task 1736 (feature B22): optional stage-tier policy; absent keeps today's routing.
+        routing: RoutingPolicySchema.optional(),
     })
     .superRefine((value, ctx) => {
         // agent.roles key closure (0572): the vocabulary is closed (0536) — an

@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import {
     checkExecutorIndependence,
+    checkVerifierIndependence,
     parseAgentRoutingIdentity,
     requiresDistinctExecutor,
+    vendorFallbackReason,
 } from '../../src/services/review-independence';
 
 describe('requiresDistinctExecutor (0710 R4)', () => {
@@ -92,5 +94,87 @@ describe('checkExecutorIndependence (0710 R5)', () => {
             current: { agent: 'pi' },
         });
         expect(verdict).toEqual({ ok: true });
+    });
+});
+
+describe('1738 verifier independence and vendor preference', () => {
+    test('P0/P1 fails when the reviewer matches any coder identity, repairs included', () => {
+        const verdict = checkVerifierIndependence({
+            priority: 'P0',
+            requireDistinct: true,
+            coders: [
+                { agent: 'claude', vendor: 'anthropic' },
+                { agent: 'codex', vendor: 'openai' },
+            ],
+            current: { agent: 'codex', vendor: 'openai' },
+        });
+        expect(verdict.ok).toBe(false);
+        if (!verdict.ok) expect(verdict.reason).toContain("'codex'");
+    });
+
+    test('P1 fails closed on missing coder identity, P2/P3 pass', () => {
+        const missing = checkVerifierIndependence({
+            priority: 'P1',
+            requireDistinct: true,
+            coders: [],
+            current: { agent: 'pi' },
+        });
+        expect(missing.ok).toBe(false);
+        const low = checkVerifierIndependence({
+            priority: 'P2',
+            requireDistinct: false,
+            coders: [],
+            current: { agent: 'claude' },
+        });
+        expect(low).toEqual({ ok: true });
+    });
+
+    test('a distinct verifier passes and vendor identity is parsed/preserved', () => {
+        expect(parseAgentRoutingIdentity('{"agent":"pi","vendor":"antigravity"}')).toEqual({
+            agent: 'pi',
+            vendor: 'antigravity',
+        });
+        const verdict = checkVerifierIndependence({
+            priority: 'P1',
+            requireDistinct: true,
+            coders: [{ agent: 'claude', vendor: 'anthropic' }],
+            current: { agent: 'pi', vendor: 'unknown' },
+        });
+        expect(verdict).toEqual({ ok: true });
+    });
+
+    test('same-vendor and unknown fallbacks carry a reason; another vendor does not', () => {
+        expect(
+            vendorFallbackReason({
+                preferOtherVendor: false,
+                writerVendors: ['anthropic'],
+                chosenVendor: 'anthropic',
+                alternativeAvailable: false,
+            }),
+        ).toBeUndefined();
+        expect(
+            vendorFallbackReason({
+                preferOtherVendor: true,
+                writerVendors: ['anthropic'],
+                chosenVendor: 'anthropic',
+                alternativeAvailable: false,
+            }),
+        ).toContain("vendor 'anthropic'");
+        expect(
+            vendorFallbackReason({
+                preferOtherVendor: true,
+                writerVendors: ['anthropic'],
+                chosenVendor: 'unknown',
+                alternativeAvailable: false,
+            }),
+        ).toContain('unknown vendor');
+        expect(
+            vendorFallbackReason({
+                preferOtherVendor: true,
+                writerVendors: ['anthropic'],
+                chosenVendor: 'openai',
+                alternativeAvailable: true,
+            }),
+        ).toBeUndefined();
     });
 });
