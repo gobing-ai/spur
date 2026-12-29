@@ -323,15 +323,18 @@ The query takes `:win_from` (inclusive) and `:win_to` (exclusive) UTC ISO bounds
 bounds below to query another window:
 
 ```bash
+# Extract the SQL block from this report, run from the repo root.
+awk '/^```sql$/{p=1;next} /^```$/{p=0} p' docs/reports/2026-12-28-pipeline-failure-causes.md > /tmp/query.sql
+
 sqlite3 -header -column "file:/Users/robin/xprojects/spur-new/.spur/spur.db?mode=ro" \
   -cmd ".parameter set :win_from '2026-12-01T00:00:00Z'" \
-  -cmd ".parameter set :win_to '2026-12-23T00:00:00Z'" < query.sql
+  -cmd ".parameter set :win_to '2026-12-23T00:00:00Z'" < /tmp/query.sql
 
 # Later window:
 sqlite3 -header -column "file:/Users/robin/xprojects/spur-new/.spur/spur.db?mode=ro" \
   -cmd ".parameter set :win_from '2026-12-23T00:00:00Z'" \
-  -cmd ".parameter set :win_to '2026-12-29T00:00:00Z'" < query.sql
+  -cmd ".parameter set :win_to '2026-12-29T00:00:00Z'" < /tmp/query.sql
 ```
 
-`query.sql` is the SQL block under [Read-only query](#read-only-query). Each run is read-only; no
+`/tmp/query.sql` is the SQL block under [Read-only query](#read-only-query). Each run is read-only; no
 `runs` row is updated.
