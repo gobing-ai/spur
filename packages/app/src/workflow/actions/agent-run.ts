@@ -1384,7 +1384,7 @@ export class AgentRunActionRunner implements ActionRunner {
                                 ? { taskPriority: context.vars.taskPriority.trim() }
                                 : {}),
                         });
-                        if (rerolled !== undefined && rerolled.ok) {
+                        if (rerolled?.ok) {
                             const rerolledCapabilities = getAgentSessionCapability(rerolled.agent);
                             pin = {
                                 name: rerolled.executor ?? rerolled.agent,

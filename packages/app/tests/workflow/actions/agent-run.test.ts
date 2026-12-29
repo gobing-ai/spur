@@ -3797,7 +3797,7 @@ describe('1739 repair-tier climb', () => {
         );
         expect(firstResult.ok).toBe(true);
         expect(first.rerollCalls).toHaveLength(0);
-        expect(firstResult.setVars?.['__repairTier']).toBeUndefined();
+        expect(firstResult.setVars?.__repairTier).toBeUndefined();
 
         const second = setup({ gateCount: '1', reviewCount: '1' });
         const secondResult = await new AgentRunActionRunner(second.svc).execute(
@@ -3815,7 +3815,7 @@ describe('1739 repair-tier climb', () => {
         const newPin = JSON.parse(String(secondResult.setVars?.['__executor.coder']));
         expect(newPin.name).toBe('claude-b');
         expect(newPin.tier).toBe('capable-2');
-        expect(JSON.parse(String(secondResult.setVars?.['__repairTier']))).toMatchObject({
+        expect(JSON.parse(String(secondResult.setVars?.__repairTier))).toMatchObject({
             repairNumber: 2,
             from: 'standard',
             tier: 'capable-2',

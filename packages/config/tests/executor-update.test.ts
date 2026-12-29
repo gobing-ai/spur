@@ -680,15 +680,14 @@ describe('setExecutorAvailability never touches agent.routing (1736 R6)', () => 
             const path = join(root, '.spur', 'config.yaml');
             writeFileSync(
                 path,
-                [
-                    'agent:',
-                    '  routing:',
-                    '    implement: { normal: capable-2 }',
-                    '    quota: { max_climbs: 7 }',
-                    '  executors:',
-                    '    - name: alpha',
-                    '      agent: omp',
-                ].join('\n') + '\n',
+                `agent:
+  routing:
+    implement: { normal: capable-2 }
+    quota: { max_climbs: 7 }
+  executors:
+    - name: alpha
+      agent: omp
+`,
             );
             const before = await loadSpurConfig(root);
             expect(before.agent?.routing?.implement.normal).toBe('capable-2');
