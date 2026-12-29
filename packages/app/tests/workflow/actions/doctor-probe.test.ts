@@ -351,11 +351,12 @@ describe('DoctorProbeActionRunner role pins under agent.routing (1736 R5)', () =
         return resolver;
     }
 
-    test('coder pins at the complexity-routed tier and reviewer at the priority-routed tier', async () => {
+    test('coder pins at the complexity-routed tier; reviewer is left for its first dispatch (1738)', async () => {
         const workdir = join(tmpdir(), `doctor-${crypto.randomUUID()}`);
         const fs = createNodeFileSystem(workdir);
         const resolver = routingResolver(workdir);
         const agentService = {
+            routingPolicy: async () => AgentConfigSchema.parse({ routing: {} }).routing,
             resolve: async (flags: Record<string, string | boolean>) => {
                 const doctor = {
                     runOne: mock(async (agent: string) => ({
@@ -392,6 +393,8 @@ describe('DoctorProbeActionRunner role pins under agent.routing (1736 R5)', () =
         expect(res.ok).toBe(true);
         const setVars = ((res as { setVars?: Record<string, string> }).setVars ?? {}) as Record<string, string>;
         expect(JSON.parse(setVars['__executor.coder'] as string).name).toBe('pi-capable-2');
-        expect(JSON.parse(setVars['__executor.reviewer'] as string).name).toBe('pi-capable-3');
+        // 1738: with routing active the reviewer is elected at its first dispatch, once the
+        // run's actual coders are known — precheck must not pin it.
+        expect(setVars['__executor.reviewer']).toBeUndefined();
     });
 });
