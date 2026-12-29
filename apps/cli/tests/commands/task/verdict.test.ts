@@ -650,3 +650,22 @@ describe('standalone verification CLI proof boundary', () => {
         expect(artifact.acceptanceCriteria).toEqual([expect.objectContaining({ id: 'AC1', status: 'UNMET' })]);
     });
 });
+
+describe('spur task planning-digest (1741)', () => {
+    test('prints the planning digest as JSON and as plain text', async () => {
+        const created = createCapturedOutput();
+        await main(['task', 'create', '--skip-ready', 'Digest task'], { cwd, output: created });
+        const wbs = createdWbs(created);
+
+        const jsonOut = createCapturedOutput();
+        const code = await main(['task', 'planning-digest', wbs, '--json'], { cwd, output: jsonOut });
+        expect(code).toBe(0);
+        const parsed = JSON.parse(lastMessage(jsonOut)) as { wbs: string; digest: string };
+        expect(parsed.wbs).toBe(wbs);
+        expect(parsed.digest).toMatch(/^[0-9a-f]{64}$/);
+
+        const textOut = createCapturedOutput();
+        expect(await main(['task', 'planning-digest', wbs], { cwd, output: textOut })).toBe(0);
+        expect(lastMessage(textOut).trim()).toBe(parsed.digest);
+    });
+});

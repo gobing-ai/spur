@@ -146,3 +146,36 @@ describe('AgentExecutorUpdateDao', () => {
         adapter.close();
     });
 });
+
+describe('latestResetFor (1740)', () => {
+    test('returns the newest known resets_at for the executor and null when unknown', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        try {
+            await applyCliMigrations(adapter);
+            const dao = new AgentExecutorUpdateDao(adapter);
+            await dao.recordObservation(
+                disableInput({
+                    observation_id: 'obs-old',
+                    observed_at: '2026-12-29T01:00:00.000Z',
+                    resets_at: '2026-12-29T05:00:00.000Z',
+                }),
+            );
+            await dao.recordObservation(
+                disableInput({ observation_id: 'obs-new', observed_at: '2026-12-29T02:00:00.000Z' }),
+            );
+            // The newer observation carries no reset time, so the reset is unknown again.
+            expect(await dao.latestResetFor('codex')).toBeNull();
+            await dao.recordObservation(
+                disableInput({
+                    observation_id: 'obs-newest',
+                    observed_at: '2026-12-29T03:00:00.000Z',
+                    resets_at: '2026-12-29T06:00:00.000Z',
+                }),
+            );
+            expect(await dao.latestResetFor('codex')).toBe('2026-12-29T06:00:00.000Z');
+            expect(await dao.latestResetFor('nobody')).toBeNull();
+        } finally {
+            adapter.close();
+        }
+    });
+});
