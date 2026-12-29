@@ -6,7 +6,7 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-12-29T20:11:15.712Z"
-updated_at: "2026-12-29T21:54:20.314Z"
+updated_at: "2026-12-29T22:18:54.903Z"
 ---
 
 # G95: Managed fleet assignments and scoped bot communication
@@ -19,7 +19,7 @@ Operators can delegate a project-linked or independent assignment to a managed m
 
 **In scope**
 
-- Publish the shared contracts first. Use fixtures for bot-workspace H and Superskill J until live pilots are approved. Neither downstream release blocks the core contracts.
+- Publish the shared contracts first. Use fixtures for bot-workspace C3 and Superskill G6 until live pilots are approved. Neither downstream release blocks the core contracts.
 
 - Reuse G92 bound workers, G82 A2A threads and G84 operation checks. Preserve legacy `sp_*` clients. Cover all ten `bot_*` tools, operator visibility, generic membership, attempts and authorization. Coordinate with BW-OPS-001 through BW-OPS-007 on provider fixtures and SS-MCP-004 on discovery.
 - Design and evidence in `docs/plans/2026-12-29-universal-agent-fleet.md`.
