@@ -33,12 +33,13 @@ const HAS_TYPECHECK = (workspace: string): boolean => workspace === 'packages/ap
 /**
  * The plan captured from `planLightChecks` BEFORE task 1224 touched the planner, rendered with
  * `JSON.stringify(plans, null, 2)`. This is the R8 artifact, not a reconstruction: the bun preset
- * must keep producing these exact bytes.
+ * must keep producing these exact bytes. One deliberate change since: `--no-errors-on-unmatched`,
+ * because Biome fails a scope that holds only files it ignores.
  */
 const PRE_CHANGE_PLAN_JSON = `[
   {
     "id": "format-lint:changed",
-    "cmd": "bunx biome check packages/app/src/services/quality-gate.ts apps/cli/src/commands/task/gate.ts"
+    "cmd": "bunx biome check --no-errors-on-unmatched packages/app/src/services/quality-gate.ts apps/cli/src/commands/task/gate.ts"
   },
   {
     "id": "rules:pre",
@@ -80,8 +81,15 @@ describe('light-tier action resolution (1224 R1/R2/R8)', () => {
             () => false,
         );
         expect(mixed.find((plan) => plan.id === 'format-lint:changed')?.cmd).toBe(
-            'bunx biome check packages/app/src/a.ts',
+            'bunx biome check --no-errors-on-unmatched packages/app/src/a.ts',
         );
+    });
+
+    test('a scope holding only Biome-ignored files passes format-lint:changed', () => {
+        const [lint] = planLightChecks({ files: ['.spur/config.yaml'], workspaces: [], tests: [] }, () => false);
+        expect(lint?.id).toBe('format-lint:changed');
+        const run = runShellCommand(lint?.cmd ?? 'false', join(import.meta.dir, '../../../..'));
+        expect(run.code).toBe(0);
     });
 
     test('R2 — a declared typecheck owns its scope, so package.json no longer gates it', () => {

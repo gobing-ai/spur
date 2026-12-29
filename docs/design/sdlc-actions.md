@@ -99,7 +99,7 @@ names that only `spur self exec` runs.
 | `check` | task-local gate | task-pipeline `qualityGateCmd` | `bun run spur-check` |
 | `check-full` | verbose task-local gate | — | `bun run spur-check:full` |
 | `check-feature` | repo-wide gate, once per feature (ADR-119) | feature-verification | `bun run spur-check-feature` |
-| `lint-changed` | lint the changed files `{files}` | light tier | `bunx biome check {files}` |
+| `lint-changed` | lint the changed files `{files}` | light tier | `bunx biome check --no-errors-on-unmatched {files}` |
 | `typecheck-changed` | typecheck one workspace `{workspace}` | light tier | `cd {workspace} && bun run typecheck` (only when the workspace `package.json` declares it) |
 | `test-changed` | run related tests `{paths}` in `{workspace}` | light tier (and the `test-heavy:<ws>` heavy check) | `cd {workspace} && bun test --coverage --coverage-reporter=text {paths}` (the table only feeds the light tier's advisory changed-file coverage report, task 1721 — a shortfall never fails the gate) |
 

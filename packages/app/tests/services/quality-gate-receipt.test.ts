@@ -288,7 +288,7 @@ describe('planLightChecks', () => {
         ]);
         expect(plans[0]).toEqual({
             id: 'format-lint:changed',
-            cmd: 'bunx biome check apps/cli/src/a.ts packages/domain/src/b.ts',
+            cmd: 'bunx biome check --no-errors-on-unmatched apps/cli/src/a.ts packages/domain/src/b.ts',
         });
         expect(plans[1]).toEqual({ id: 'rules:pre', cmd: 'bun run test-pre-check' });
         expect(plans[2]).toEqual({ id: 'typecheck:packages/domain', cmd: 'cd packages/domain && bun run typecheck' });
