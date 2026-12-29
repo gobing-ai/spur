@@ -46,7 +46,7 @@ Classification is `code`, `workflow`, `environment`, `transient` or `external`. 
 
 ## Host receipt
 
-A repair that edits Markdown (`*.md`) is not scanned for bypass words (`--no-verify` etc.) — a doc may state them as policy prose; executable and workflow files stay guarded.
+A repair that edits Markdown (`*.md`) is not scanned for bypass words (`--no-verify` etc.) — a doc may state them as policy prose. Executable and workflow files stay guarded, and so does Markdown under `plugins/sp/`, which agents run as instructions.
 
 After writing the expectFile, write the host work-item receipt the workflow resumes on: `.spur/run/<runId>/receipts/<state>.json`:
 

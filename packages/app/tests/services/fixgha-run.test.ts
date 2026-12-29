@@ -30,6 +30,8 @@ function fixture(noPush = false) {
     writeFileSync(join(cwd, '.gitignore'), '.spur/\n');
     writeFileSync(join(cwd, 'app.ts'), 'export const value = 1;\n');
     writeFileSync(join(cwd, 'README.md'), 'Commits: no `--no-verify`, no force-push.\n');
+    mkdirSync(join(cwd, 'plugins/sp/commands'), { recursive: true });
+    writeFileSync(join(cwd, 'plugins/sp/commands/demo.md'), 'Run the gate.\n');
     git(cwd, 'add', '.');
     git(cwd, 'commit', '-qm', 'fixture');
     git(cwd, 'remote', 'add', 'origin', remote);
@@ -141,6 +143,18 @@ describe('D69 persisted fixgha real Git and offline gh', () => {
         });
         expect(await f.op('repair')).toBe('gate');
         expect(readFileSync(join(f.cwd, 'README.md'), 'utf8')).toContain('no force-push');
+    });
+    test('plugins/sp markdown is agent instructions and still rejects the bypass flag', async () => {
+        const f = fixture(true);
+        expect(await f.op('discover')).toBe('diagnose');
+        f.candidate({
+            classification: 'code',
+            reason: 'bypass hook in a command',
+            edits: [{ path: 'plugins/sp/commands/demo.md', afterContent: 'Commit with --no-verify.\n' }],
+        });
+        expect(await f.op('repair')).toBe('report');
+        expect(await f.op('report')).toBe('blocked');
+        expect(readFileSync(join(f.cwd, 'plugins/sp/commands/demo.md'), 'utf8')).toBe('Run the gate.\n');
     });
     test('executable content still rejects the bypass flag', async () => {
         const f = fixture(true);
