@@ -2,7 +2,7 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.106.0
+version: 1.107.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
 updated_at: 2026-12-29
@@ -1685,3 +1685,9 @@ environment; hand-written registry entries and project configuration are never r
 Contracts: [unified auth and pairing](design/unified-auth-and-pairing.md),
 [server contracts](design/server-contracts.md), [embedded MCP server](design/embedded-mcp-server.md),
 [project gateway](design/project-gateway.md).
+
+## Managed fleet assignments and scoped bot communication (accepted design — ADR-167, not yet built)
+
+A scoped request resolves a project-qualified deployment before the inbox records its assignment. Coordination runs retain attempts, deadlines and provider references. The operator can inspect child evidence independently of corpus verification. A trusted coordinator owns the lease while providers work.
+
+See [Managed fleet assignments and scoped bot communication](design/universal-agent-fleet.md).

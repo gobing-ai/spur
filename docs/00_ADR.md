@@ -2,9 +2,9 @@
 doc: 00_ADR
 owns: WHY — lasting architectural choices, context and tradeoffs
 authority: authoritative
-version: 1.89.0
+version: 1.90.0
 owner: Robin Min
-updated_at: 2026-12-28
+updated_at: 2026-12-29
 read_before: any structural change; before diverging from a decision
 edit_rules: 99 §6.1
 sync: [T1, T2]
@@ -3375,3 +3375,13 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
 - **Consequence:** Runs may change executor, and lose a warm session, when a stage needs a higher tier.
   The policy stays opt-in until a real-task trial is accepted.
 - **Detail:** [stage model routing](design/stage-model-routing.md).
+
+## ADR-167: Use one inbox for managed assignments and agent conversations
+
+**Status:** Accepted (design) · **Date:** 2026-12-29
+
+**Decision.** Spur owns membership, claims, assignment history and artifact access. External coordinators bind their provider attempts to the existing A2A request. A WBS link remains optional.
+
+**Why.** Separate queues would allow two workers to own one request. Sharing the ledger requires caller checks on every protocol and careful recovery after an ambiguous submission.
+
+**Detail:** [Managed fleet assignments and scoped bot communication](design/universal-agent-fleet.md).

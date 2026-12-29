@@ -2,10 +2,10 @@
 doc: 02_ROADMAP
 owns: WHEN — phases, current vs deferred, sequencing
 authority: derived
-version: 1.13.0
+version: 1.14.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
-updated_at: 2026-11-14
+updated_at: 2026-12-29
 read_before: placing work in a phase
 edit_rules: 99 §6.3
 sync: [T5, T6]
@@ -80,6 +80,7 @@ the generated Kanban file. Current contracts: [server/web design](design/server-
 Make agent runs locally captured, inspectable and addressable.
 
 - [x] Agent execution, occupant identity, pinned waits and snapshot-then-follow coordination.
+- [ ] G95 — Establish membership and scoped assignment contracts before provider recovery, ranking and operator views.
 - [~] Run inspection through workflow/rule traces; full events/gates/artifact depth remains.
 - [ ] Complete the run model and verify redaction at every persistence boundary.
 

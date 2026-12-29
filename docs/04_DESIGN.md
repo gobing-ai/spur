@@ -2,10 +2,10 @@
 doc: 04_DESIGN
 owns: SURFACE — index of non-UI CLI, API, config, schema and boundary contracts
 authority: derived
-version: 1.127.0
+version: 1.128.0
 derived_from: [03_ARCHITECTURE, codebase]
 owner: Robin Min
-updated_at: 2026-12-28
+updated_at: 2026-12-29
 read_before: changing a command, flag, env var, or schema
 edit_rules: 99 §6.5
 sync: [T3, T9]
@@ -25,6 +25,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 
 | Area | Reference |
 | --- | --- |
+| Managed fleet assignments and scoped communication (G95, planned) | [Managed fleet assignments and scoped bot communication](design/universal-agent-fleet.md) |
 | CLI grammar, initialization, agents, teams and rules | [cli-contracts](design/cli-contracts.md) |
 | dsh (DeepSeek Harness) wrapped-agent shim and Spur wiring (B81) | [dsh-agent-integration](design/dsh-agent-integration.md) |
 | Implemented `self install`/`status` and staged builder tooling absorption (A93) | [concrete-spur-self](design/concrete-spur-self.md) |

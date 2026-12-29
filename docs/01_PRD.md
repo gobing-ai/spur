@@ -2,9 +2,9 @@
 doc: 01_PRD
 owns: WHAT — product vision, users, scope (in / out / deferred)
 authority: authoritative-on-scope
-version: 1.16.0
+version: 1.17.0
 owner: Robin Min
-updated_at: 2026-12-25
+updated_at: 2026-12-29
 read_before: adding a command or feature
 edit_rules: 99 §6.2
 sync: [T1, T4, T6]
@@ -96,6 +96,7 @@ SQLite lock cause. Delivery depends on compatible released upstream capabilities
 | Inter-agent durable tasks                                  | `spur agent run` / A2A task APIs                  | `A2aTaskService` + private inbox/coordination ledger |
 | Team coordination                                          | `spur task update --assignee`, `spur agent status\|start\|stop` | `AgentCoordinationService` + `SupervisorService` (`spur self serve`) |
 | Inter-agent control plane (task identity, coordination artifacts, outcome wait) | `spur agent` / MCP and A2A task APIs (no new noun) | ADR-057, ADR-160; G4, G82 |
+| Managed assignments (G95, planned) | Reconcile deployments, delegate scoped work, resume external attempts and inspect evidence | ADR-167 |
 | Project-scoped fleet composition                              | Spur Board Projects (Conversation / Agents / Processes); `agent.fleet` in the project config | `FleetService` (`spur self serve`); ADR-116 as amended by G65 |
 | Constraint rule evaluation / discovery / validation        | `spur rule run\|list\|validate`                    | `ts-rule-engine`                           |
 | Rule / workflow run history                                | `spur rule trace` / `spur workflow trace`          | engine persistence via ts-db               |
