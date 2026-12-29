@@ -148,6 +148,7 @@ resolve to a spec under `.spur/agents/` — otherwise exit `2` naming the unknow
 | `--ac-numbering <mode>` | Set the `ac_numbering` frontmatter field (task-local) — opts the task into the Requirements↔AC coverage check |
 | `--ac-altitude <mode>` | Set the `ac_altitude` frontmatter field: `graduating` (default; DD-09 feature-AC subset rule enforced) or `task-local` (skip it — task scenarios are intentionally not feature ship criteria) |
 | `--estimate-hours <n>` | Set the `estimate_hours` frontmatter field (positive number) — decomposition size estimate; the inline pipeline driver dispatches no subagent at/below its 1-hour floor |
+| `--complexity <value>` | Set the `complexity` frontmatter field — task difficulty for stage routing. Accepted: `simple` \| `normal` \| `complex`; absent reads as `normal`, reported as defaulted |
 | `--no-lifecycle` | Suppress lifecycle workflow run creation (used by `task-pipeline.yaml` to avoid orphaned lifecycle runs) |
 | `--assignee <spec-id>` | Set the `assignee` frontmatter field to an agent spec id (validated against the id format and `.spur/agents/`) |
 | `--add-tag <tag>` | Add a tag to the `tags` list (repeatable; idempotent). `fleet:auto` authorizes GTD fleet dispatch |

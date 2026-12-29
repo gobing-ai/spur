@@ -336,7 +336,9 @@ check receipt (`receipt.runId === runId`), otherwise `n/a (<reason>)`. Any value
   1. Run `spur task check <wbs> --as todo --json`. Any error means the task is not ready. Fix it,
      or report `failed`.
   2. Fill metadata that is still unset: `spur task update <wbs> --priority <P0–P3>` and
-     `--estimate-hours <n>` (both `--json`). Never overwrite a value the operator set. The one
+     `--estimate-hours <n>` (both `--json`). When the task's Design is complete, also set its
+     difficulty with `spur task update <wbs> --complexity <simple|normal|complex>` and keep the
+     one-line reason in Design. Never overwrite a value the operator set. The one
      exception is a triage that dropped issues: re-estimate the remaining scope and record
      old → new in the correction block. The CLI cannot rename a task. When a drop leaves the title
      naming removed scope, record that in the correction block as well.

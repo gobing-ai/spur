@@ -61,6 +61,16 @@ primary consumer is the host session's dispatch floor
 executes its stages in the host rather than paying a subagent dispatch. An estimate left unwritten
 forgoes that gate — the task dispatches like any large one.
 
+### Record the difficulty: `complexity`
+
+Once a task's `### Design` is authored, record its difficulty as the batch item's `complexity`
+field (`simple` = mechanical and well-specified; `normal` = the default; `complex` = cross-module,
+or carrying concurrency, migration or security risk) and state the one-line reason in `### Design`.
+`spur task batch-create` persists it to the frontmatter, and it can be changed later with
+`spur task update <wbs> --complexity <simple|normal|complex>`. Absent means `normal`, reported as
+defaulted. Stage routing (feature B22) reads it; priority still measures importance, not
+difficulty.
+
 ### Worked example: H8's own first decomposition
 
 Feature H8 ("sp command surface coherence") decomposed into five tasks, each 3–8h — fully inside

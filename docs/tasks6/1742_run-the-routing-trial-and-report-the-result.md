@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Run the routing trial and report the result
-status: todo
+status: wip
 template: standard
 created_at: 2026-12-28T22:04:20.163Z
-updated_at: "2026-12-28T22:26:33.682Z"
+updated_at: "2026-12-29T04:13:46.260Z"
 feature_id: B22
 priority: P2
 tags:
@@ -49,6 +49,10 @@ The report must list the run IDs so that every figure can be reproduced.
 
 <!-- Open questions and their resolutions. Delete if none. -->
 
+#### Q&A entry — 2026-12-29T04:13:45.935Z
+
+- Approved 2026-12-29: the 6-task cohort (1722, 1743, 1744, 1745, 1746, 1747), the shipped default `agent.routing` policy snapshot, without-replacement baseline matching and the frozen measurement rules in `.spur/run/1742-question.md`. Execution with `--agent auto` is deferred to a separate scheduled session; no shipped default changes until the operator accepts the report. Transcript: `.spur/run/1742-escalation.md`.
+
 ### Design
 
 Approach: use existing history analytics and the trace evidence; write `docs/reports/<date>-stage-routing-trial.md`.
@@ -65,10 +69,10 @@ Recheck 1741 trace fields and proof matrix. Freeze the approved cohort, policy s
 
 ### Plan
 
-1. Propose the task list, baseline and policy values, then ask the operator.
-2. Run the approved tasks and keep their run IDs.
-3. In the dated report include per-run trace references, model totals, cohort denominators, exclusions and calculations. Recompute both groups from the listed IDs and check the decision rule before requesting acceptance. Stop at ten routed tasks and disclose any shortfall below six.
-4. Ask the operator to accept, adjust or stop, and record the answer.
+- [x] Propose the task list, baseline and policy values, then ask the operator. (Approved 2026-12-29; recorded in `.spur/run/1742-escalation.md`.)
+- [ ] Run the approved tasks and keep their run IDs. (Deferred to a separate scheduled session — real quota, hours of wall clock.)
+- [ ] In the dated report include per-run trace references, model totals, cohort denominators, exclusions and calculations. Recompute both groups from the listed IDs and check the decision rule before requesting acceptance. Stop at ten routed tasks and disclose any shortfall below six.
+- [ ] Ask the operator to accept, adjust or stop, and record the answer.
 
 ### Solution
 
@@ -87,3 +91,6 @@ Recheck 1741 trace fields and proof matrix. Freeze the approved cohort, policy s
 <!-- Links to design docs, ADRs, related tasks/features. -->
 
 ### History
+
+- 2026-12-29T04:12:29.330Z todo → wip (system)
+

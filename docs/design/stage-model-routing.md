@@ -1,9 +1,9 @@
 ---
 kind: design
 title: "Stage-based model routing policy"
-status: proposed
+status: implemented
 created_at: 2026-12-28
-updated_at: 2026-12-28
+updated_at: 2026-12-29
 related: [B22, B2, B6, D65]
 tags: [contract, B22, agent, config]
 ---
@@ -60,7 +60,8 @@ agent.routing + {stage, scope, complexity, priority, repairs}
 Precedence, first match wins: explicit executor pin; `agent.routing`; `agent.roles` tier; stage-registry
 seed. With the policy active, the resolver derives the stage's ladder from the routed floor (that tier,
 then each higher tier), so the seeds in `packages/domain/src/stage-registry/schema.ts` no longer decide
-it. Without the policy the seeds are used exactly as today.
+it. Without the policy the seeds are used exactly as today. *(Policy schema, precedence, the resolver
+floor and the implement stage: implemented in 1736.)*
 
 ### 3.2 Pins under the policy
 
@@ -82,22 +83,28 @@ Two states go between `precheck` and `implement`, active only when the policy is
   design, or a pruned run directory, asks again.
 
 Feature designs keep the approval gate in `idea-pipeline.yaml`, whose `system-design` stage dispatches
-at `design.feature`. An explicit `--auto` on that command keeps its current meaning.
+at `design.feature`. An explicit `--auto` on that command keeps its current meaning. *(Task-pipeline
+`design` / `design-approval` states and the `system-design` feature-scope routing: implemented in
+1737; the hidden `spur task planning-digest` plumbing op binds the gate's approval record.)*
 
 ### 3.4 Repair
 
 The repair number is the sum of the gate-lane and review-lane counters. The first `repair.same_tier`
 repairs keep the coder's tier; later ones use the higher of that tier and `repair.then`. The existing
-attempt caps are unchanged.
+attempt caps are unchanged. *(Implemented in 1739: the remediate stage passes `routeStage: repair`;
+a floor above an automatic pin re-resolves upward, persists the pin and starts a fresh session; the
+climb records `reason: repair-tier` in `.spur/run/<runId>-repair-tier.json` and the `__repairTier` var.)*
 
 ### 3.5 Accounts, vendors and verification
 
 - **Account** decides quota exclusion. It is the executor's `account` when set; otherwise the model's
   provider prefix, or the agent's usage-provider slug when there is no prefix. This reuses the mapping in
-  `packages/app/src/services/agent-usage-producer.ts`.
+  `packages/app/src/services/agent-usage-producer.ts`. *(Implemented in 1734.)*
 - **Vendor** decides review independence. It is the executor's `vendor` when set; otherwise it comes from
   the model family. Claude served through Antigravity is therefore vendor `anthropic` on account
   `antigravity`. An unrecognised family is `unknown` and never counts as another vendor.
+  *(Implemented in 1738: `executorVendor`, `preferOtherVendorExecutors`, `checkVerifierIndependence`,
+  late reviewer election and per-run coder identities.)*
 
 Verification prefers an eligible executor whose vendor differs from every vendor that wrote code in the
 run, repairs included. If none is available it uses the same vendor and records why. P0/P1 still needs a
@@ -124,11 +131,23 @@ resolves the stage again and never assumes the quota came back.
 A tier with no configured executor is a configuration gap, not a climb: resolution moves up as today,
 records `no-executor-at-tier`, and does not use the cap.
 
+*(Implemented in 1740: `decideQuota`/`nearQuotaReset` in `stage-routing.ts`, optional `resets_at`
+through the usage producer, the pending-update row and the config `disabled` object, a durable
+`agent.quota.climb` ledger row per climb counted by `batchId` for the cap, and a delayed
+`workflow.quota.wait` wake that resumes a paused run. The run var `batchId` scopes the cap; unset
+means the run is its own batch.)*
+
 ### 3.7 Measurement
 
 Each `agent.run` trace row gains the routed stage, floor, tier used, vendor, account and reason. Tokens
 come from the existing run-to-session mapping and show `unmeasured` when no session matches. The run
 shows its repair count. The trial report is a document built from these records, not a new command.
+*(Implemented in 1741: `agent.run` records `routeStage`/`routedFloor`/`tierUsed`/`vendor`/`account`/
+`routeReason`; `spur workflow trace --json` adds `usageStatus` (`measured`|`unmeasured`) per
+`agent.run`, the run's `repairs` count and the batch's `climbs`. The integrated CLI proof is
+`apps/cli/tests/commands/workflow/stage-routing.heavy.test.ts`, writing
+`.spur/run/b22-routing-proof.json` for the 1742 trial. Tasks 1734–1741 are implemented; the policy
+stays opt-in until the trial is accepted.)*
 
 ## 4. Contract and compatibility
 
@@ -159,8 +178,8 @@ decideQuota(policy: RoutingPolicy, input: {
 
 | Surface | Change |
 | --- | --- |
-| Config | Optional `agent.routing`; optional `account` and `vendor` per executor. Maps merge global then project; lists replace. Unknown keys and values fail at load with the key and accepted values |
-| Task | Optional frontmatter and batch field `complexity`; new flag `spur task update --complexity`. Missing means `normal`, reported as defaulted |
+| Config | Optional `agent.routing`; optional `account` and `vendor` per executor. Maps merge global then project; lists replace. Unknown keys and values fail at load with the key and accepted values *(routing block: implemented in 1736; `account`: 1734)* |
+| Task | Optional frontmatter and batch field `complexity`; new flag `spur task update --complexity`. Missing means `normal`, reported as defaulted *(implemented in 1735; ADR-051 consent recorded 2026-12-28 in the task 1735 escalation transcript)* |
 | Availability | Optional `resets_at` in the `disabled` object and in the pending-update row (next migration). Runner quota events carry no reset time, so theirs is unknown |
 | Events | `agent.invoke.escalated` gains optional `wbs`, `stage`, `batchId` and `reason` |
 | Workflow | `agent.run` option `routeStage`; run var `batchId`, set by batch runs. Without it, the run is its own batch |

@@ -23,7 +23,7 @@ does what*, this skill.
 Start from the WBS, not the corpus layout:
 
 ```bash
-spur task show <wbs> --json  # {wbs, name, status, frontmatter, content, filePath}; priority etc. under .frontmatter
+spur task show <wbs> --json  # {wbs, name, status, frontmatter, content, filePath}; priority etc. under .frontmatter; full show also returns effective complexity + complexityDefaulted
 spur task get  <wbs> --json  # alias of `show` — same output, no separate code path
 spur task path <wbs> --json  # absolute path only
 ```
@@ -95,6 +95,7 @@ content up front — not to accumulate more into one oversized task.
 | `list` | `sp_task_list` (MCP) — CLI fallback: `spur task list --json` | `--feature` `--folder` `--json` `--json-envelope` `--parent` `--phase` `--status` |
 | `migrate` | *Plumbing (hidden).* — | `--dry-run` `--folder` `--json` `--json-envelope` |
 | `path` | — | `--folder` `--json` `--json-envelope` |
+| `planning-digest` | *Plumbing (hidden).* — | `--folder` `--json` |
 | `preflight` | `sp_task_preflight` (MCP) — CLI fallback: `spur task preflight [wbs] --json` | `--classify-feature` `--dep-status` `--deps` `--filtered-count` `--folder` `--force` `--json` `--next` `--operation` `--present-sections` `--recovery` `--required-sections` `--status` |
 | `record` | — | `--attempt-token` `--folder` `--json` `--json-envelope` `--no-lifecycle` `--solution-from-diff` `--transition` `--verdict-file` |
 | `refresh` | — | `--folder` `--json` `--json-envelope` |
@@ -107,7 +108,7 @@ content up front — not to accumulate more into one oversized task.
 | `sections` | `sp_task_sections` (MCP) — CLI fallback: `spur task sections <wbs> <op> [name] --json` | `--folder` `--json` `--json-envelope` |
 | `show` | `sp_task_show` (MCP) — CLI fallback: `spur task show <wbs> --json` | `--folder` `--json` `--json-envelope` `--section` `--sections` `--summary` |
 | `status` | Read-only task corpus readiness across configured folders (read-only; never creates or migrates the project database). | `--json` `--json-envelope` |
-| `update` | `sp_task_update`, `sp_task_transition` (MCP) — CLI fallback: `spur task update <wbs> [status] --json` | `--ac-altitude` `--ac-numbering` `--add-tag` `--append` `--assignee` `--attempt-token` `--estimate-hours` `--feature` `--folder` `--force-done` `--from-file` `--json` `--json-envelope` `--no-lifecycle` `--no-reopen` `--priority` `--provenance-bypass` `--reason` `--remove-tag` `--section` `--verdict-dir` |
+| `update` | `sp_task_update`, `sp_task_transition` (MCP) — CLI fallback: `spur task update <wbs> [status] --json` | `--ac-altitude` `--ac-numbering` `--add-tag` `--append` `--assignee` `--attempt-token` `--complexity` `--estimate-hours` `--feature` `--folder` `--force-done` `--from-file` `--json` `--json-envelope` `--no-lifecycle` `--no-reopen` `--priority` `--provenance-bypass` `--reason` `--remove-tag` `--section` `--verdict-dir` |
 | `verdict` | — | `--fallback-answer` `--folder` `--from-answer` `--json` `--json-envelope` `--standalone` |
 | `verifyall-aggregate` | *Plumbing (hidden).* Reads a JSON array of per-task outcomes ({wbs,outcome}) and emits the batch verdict with NOT-STARTED tasks excluded from the rollup. Replaces agent-discretion rollup prose (dev-operations.md §3a) with deterministic code (task 0341). | `--from-file` `--json` `--json-envelope` |
 | `wrapup` | *Plumbing (hidden).* Deterministic wrapup-pipeline steps; each writes its .spur/run/<runId>-* artifact. Exit 1 = validation failure or mis-invocation (empty run id), 2 = unknown op. resolve validate + dedupe the task list and resolve each task route-reason write the route reason from the capture, mode and drift probe metrics append one .spur/memory/wrapup-metrics.jsonl row per task doc-sync-snapshot record the working listing at doc-sync entry doc-sync-scope fail on doc-sync writes outside docs/** (minus the corpus) doc-supersession re-run the supersession pin after doc-sync drift-probe classify doc-ownership drift and project mode=fast when clean Flags override the workflow env names: __runId, tasks, mode, spurBin. | `--mode` `--run-id` `--spur-bin` `--tasks` |

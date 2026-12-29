@@ -195,7 +195,7 @@ pipeline (bug-742).
 The pipeline (`kind: state-machine`) runs the work loop:
 
 ```
-precheck → implement[⇄ escalate] → gate[⇄ remediate] → review → done | failed
+precheck → [design → design-approval when agent.routing is enabled] → implement[⇄ escalate] → gate[⇄ remediate] → review → done | failed
 ```
 
 Two branches reach the bounded `remediate` hop, and each is routed by a recorded decision row, not

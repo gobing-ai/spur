@@ -82,7 +82,8 @@ Scores are family-uniform **by construction** — the defect from §2.1 means pr
 | 22 | `agent.invoke.start` | `agent-service.ts:709` (bridge) + `event-bridge.ts:43` | ~ | ~ | P | ~ | ~ | ~ |
 | 23 | `agent.invoke.exit` | `agent-service.ts:709` (bridge) + `event-bridge.ts:43` | ~ | ~ | P | ~ | ~ | P |
 | 24 | `agent.invoke.escalated` | `agent-service.ts:1060` | ~ | P | P | ~ | P | P |
-| 25 | `agent.invoke.exhausted` | `agent-service.ts:1032` | ~ | P | P | ~ | P | P |
+| 25 | `agent.invoke.exhausted` | `agent-run-executor.ts` | ~ | P | P | ~ | P | P |
+| 25a | `agent.quota.climb` | `agent-run-executor.ts` (durable ledger row, 1740) | ~ | P | P | ~ | P | P |
 | 26 | `agent.started` | `context.ts:460` → ts-ai-runner | ~ | ~ | P | ~ | – | ~ |
 | 27 | `agent.stopped` | `context.ts:460` → ts-ai-runner | ~ | ~ | P | ~ | – | ~ |
 | 28 | `agent.message.sent` | `context.ts:460` → ts-ai-runner | ~ | ~ | P | ~ | – | ~ |
@@ -316,6 +317,7 @@ The following matrix fixes summary behavior, retained facts, and outcome support
 | `agent.invoke.exit` | agent/operation/label, routing, `exitCode`, `signal`, `durationMs` | `[agent] {agent} · {operation} exited` | `exitCode` / `signal` |
 | `agent.invoke.escalated` | from/to executor+tier, `trigger` | `[agent] {fromExecutor} -> {toExecutor}` | `toTier` / `trigger` |
 | `agent.invoke.exhausted` | `stage`, attempted tiers/executors, `attempts` | `[agent] {stage} escalation exhausted` | `attempts` |
+| `agent.quota.climb` | batch, wbs, stage, from/to tier+executor, `reason` | `[quota] climb {fromTier} -> {toTier}` | `reason` / `toTier` |
 | `agent.started` | `agentId`, `agentType`, `pid` | `[agent] {agentId} started` | — |
 | `agent.stopped` | `agentId`, `exitCode` | `[agent] {agentId} stopped` | `exitCode` |
 | `agent.message.sent` | `agentId`, `ok` | `[agent] message -> {agentId}` | `ok` |

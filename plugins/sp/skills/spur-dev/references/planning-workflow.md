@@ -223,6 +223,11 @@ only). Refine is the **fallback** that fills blank Design before implement.
 A task's in-file `### Design` is code-level and narrow. The feature satellite is cross-cutting. Both
 are part of the same planning "design package" controlled by `--skip-design`.
 
+When a task's `### Design` is authored, also set the item's `complexity` (`simple` = mechanical and
+well-specified; `normal` = the default; `complex` = cross-module, or carrying concurrency, migration
+or security risk) and state the one-line reason in Design. Refine fills it when it completes a blank
+Design; absent means `normal`, reported as defaulted.
+
 **The seam heuristic (default / `--auto` decision).** A design doc is warranted when the feature
 introduces an **ADR-worthy** change — anything that shifts a boundary another engineer must reason
 about:

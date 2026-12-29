@@ -98,6 +98,7 @@ spur task update 0010 --feature F7 --priority P0                # (c) scalar fie
 | `--ac-numbering <mode>` | Opt the task into the requirements↔AC coverage check |
 | `--ac-altitude <mode>` | `graduating` (default) or `task-local` (skip the feature-AC subset rule) |
 | `--estimate-hours <n>` | Set the `estimate_hours` frontmatter field (positive number; decomposition size estimate) |
+| `--complexity <value>` | Set the `complexity` frontmatter field (`simple` \| `normal` \| `complex`; absent reads as `normal`, defaulted) |
 | `--assignee <spec-id>` | Set the `assignee` frontmatter field to an agent spec id |
 | `--add-tag <tag>` | Add a tag to the `tags` list (repeatable; idempotent). `fleet:auto` authorizes GTD fleet dispatch |
 | `--remove-tag <tag>` | Remove a tag from the `tags` list (repeatable; absent tags are a no-op) |

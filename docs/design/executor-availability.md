@@ -249,6 +249,18 @@ declare the name. Recovery is evidence-driven only: the `agent.quota.recovered` 
 there is no timer and no synthetic recovery, per feature Scope. A disable affects only its
 named profile, not all profiles on the same account. Manual YAML false remains normal recovery.
 
+**Shipped delta (1734):** run-scoped quota failover differs from that durable write. On
+`resource-exhaustion` the exclusion follows the executor's account — `account`, else the model's
+provider prefix, else the agent's usage-provider slug (`executorAccount` in
+`packages/app/src/services/executor-tier.ts`) — so executors on one dead account are skipped
+together whatever CLI they use, while executors on another account reached through the same CLI
+stay eligible at the same tier first. Provider telemetry (`mapProvidersToExecutors`) keeps its
+existing agent-slug OR model-prefix match and ignores `account`.
+
+**Shipped delta (1740):** the quota `disabled` object and the pending-update row carry an optional
+`resets_at` (RFC 3339, normalized UTC) from the usage producer's exhausted window; recovery clears
+it and an unknown reset stays absent. Migration `0072` adds the column.
+
 ## 7. Verification and implementation order
 
 B5's 16 stable scenarios define completion. Add focused regression cases in config schema/layer
