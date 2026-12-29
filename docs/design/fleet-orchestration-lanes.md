@@ -3,7 +3,7 @@ kind: design
 title: Fleet orchestration lanes — worktree-isolated writers and a gated merge queue
 status: accepted
 created_at: 2026-11-15
-updated_at: 2026-12-26
+updated_at: 2026-12-29
 related:
   - docs/00_ADR.md#adr-149-the-fleet-runtime-is-the-one-orchestration-kernel-write-dispatch-is-worktree-isolated-and-lands-through-a-gated-queue
   - docs/features/G76_parallel-fleet-orchestration-worktree-lanes-and-a-gated-merge-queue.md
@@ -145,7 +145,7 @@ Reconciliation compares claim rows, dispatch attempts and `git worktree list --p
   - Writes happen in a lane, not in the project tree.
   - A landing step is added.
 - Lane mode is on only when `agent.fleet.maxWriters` is present. An absent key keeps today's in-tree path unchanged; `maxWriters: 1` means one lane (task 1341 refinement, 2026-11-15).
-- `/sp:dev-run --all --schedule sequential` is unchanged.
+- `/sp:dev-run --all --schedule sequential` does not use lanes.
 - The parallel-mode skill references are retired only after parity is proved (G76 R7).
 
 ## 5. Tradeoffs and open questions

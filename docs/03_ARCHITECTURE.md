@@ -2,10 +2,10 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.105.1
+version: 1.106.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
-updated_at: 2026-12-26
+updated_at: 2026-12-29
 read_before: cross-module, seam, or schema work
 edit_rules: 99 §6.4
 sync: [T1]
@@ -1444,8 +1444,8 @@ Mechanisms, the catalogue reconciliation table and the measured-promotion gate:
 ## 29. Parallel Batch Execution — built (ADR-127; tasks 0931–0933)
 
 A batch (`/sp:dev-run --all`) is a driver loop over per-task `task-pipeline.yaml` runs, not a second
-workflow definition. Sequential mode is unchanged; `--schedule parallel` makes the task the isolation
-unit:
+workflow definition. Sequential mode still runs one task at a time in the invoking tree;
+`--schedule parallel` makes the task the isolation unit:
 
 - **One tree per task.** Each concurrent task runs in a create-mode worktree cut from the base-ref
   tip with its own batch marker; at most `--concurrency` (default 2) pipelines are in flight, and a

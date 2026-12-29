@@ -3,7 +3,7 @@ kind: design
 title: Downstream-usable tooling absorption
 status: implemented
 created_at: 2026-11-19
-updated_at: 2026-12-17
+updated_at: 2026-12-29
 related: [A94, A93, A92, docs/00_ADR.md, docs/design/concrete-spur-self.md, docs/design/sdlc-actions.md, docs/design/harness-surface-governance.md]
 tags: [contract, A94, cli, builder, rule, workflow, agent]
 ---
@@ -49,7 +49,7 @@ Companions (`*.test.ts`, `*.heavy.test.ts`) follow their subject. "Move" means t
 | `scripts/spur-dev.ts` | shrink | — | Dispatches only retained entries; a retired name exits 2 naming its replacement |
 | `scripts/install.sh` | retain | — | First-binary bootstrap (A93) |
 
-The repository test (`repo-wide-tests/a93-script-ownership.test.ts`, extended for A94) regenerates the file list from git and fails on any file without a disposition, any moved file still present, or any retained file without a reason.
+The repository test (`repo-wide-tests/a93-script-ownership.test.ts`, extended for A94) regenerates the file list from git including untracked, non-ignored files and fails on any script without a disposition, any moved file still present, or any retained file without a reason.
 
 ## 3. Package-build bootstrap
 

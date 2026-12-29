@@ -3,7 +3,7 @@ kind: design
 title: "Workflow shell ownership surface (feature D6, task 0608; amended by 0625)"
 status: accepted
 created_at: 2026-08-20
-updated_at: 2026-09-30
+updated_at: 2026-12-29
 related: [D6, A3, "0604", "0608", "0613", "0614", "0704", "0723"]
 tags: [system, D6, A3, workflow]
 ---
@@ -12,7 +12,7 @@ tags: [system, D6, A3, workflow]
 
 **Area:** who owns each compound shell program in the shipped pipelines, decided under ADR-051.
 **Status:** accepted — decision record plus one landed owner (the `doctor.probe` built-in); current
-through the task-0625 wrap-up gate addition.
+through the 1744 wrap-up tripwire gate.
 **Authority:** derived; ADR-050 (corpus gate), ADR-051 (public-surface consent gate), ADR-076 (pipeline2 retirement),
 `workflow-composition-contract.md` (deterministic action ownership).
 
@@ -74,6 +74,12 @@ from 6 to **10** rows: `doc-tripwire` (1037) plus the states that shipped withou
 `feature-verify:onEnter:0`, D63 task 0915), the stale `task-resolve:onEnter:2` route-reason index
 corrected to `:4` (0944), and the phantom `doc-sync:onEnter:1` row replaced by the
 `learnings-append:onEnter:0` program it always described (0986 moved the append out of `doc-sync`).
+
+**2026-12-29 delta (1744):** `doc-tripwire:onEnter:0` is now a bounded soft `command.gate` that
+still runs trusted `docTripwireCmd` through `sh -c`; its run-scoped log is registered as
+`wrapup-doc-tripwire-log` evidence, and any non-PASS status routes the wrap-up to `failed`. The
+table gains `doc-tripwire:onEnter:1` — the awk extraction of failing check names — making **11**
+rows.
 
 ## Bulk exceptions
 
@@ -264,7 +270,7 @@ write order without a subprocess pipe-buffer cap before appending each attempt t
 | `check:onEnter:0` | POLICY | `qualityGateCmd` soft probe (same exception as task-pipeline `test`) |
 | `fix:onEnter:0` | GLUE | fix-attempt counter increment |
 
-### wrapup-pipeline.yaml (10 compound)
+### wrapup-pipeline.yaml (11 compound)
 
 0824 moved the run-local JSON handling, the status probes and the bounded feature sync out of the
 workflow: the `wrapup-steps.ts resolve|metrics|feature-transition` extension (option d) owns them,
@@ -280,7 +286,8 @@ YAML-comment reason directly above the action.
 | `learnings-validate:onEnter:0` | GLUE | structural shape gate over the capture (0986): a date + a four-digit task WBS + at least one markdown bullet → PASS, otherwise `invalid-learnings-shape`; an empty or missing capture keeps the soft skip |
 | `learnings-append:onEnter:0` | GLUE | append learnings if present (7 lines; moved out of `doc-sync` by 0986, itself re-keyed from `learning-capture:onEnter:1` after task 0607 renamed the state) |
 | `repair:onEnter:0` | GLUE | writes the run-scoped repair text for a missed doc-sync contract or a narration-only capture (ADR-118 pilot 0871; extended by 0986); no re-dispatch |
-| `doc-tripwire:onEnter:0` | EXT + POLICY | trusted `docTripwireCmd` through `sh -c` (option e, 1037): probes `package.json` for the `test-repo-wide` script and runs `bun run test-repo-wide` only when declared (no-op elsewhere); its FAIL is blocking (`failed-check`), unlike `featureGateCmd` |
+| `doc-tripwire:onEnter:0` | BUILTIN + POLICY | bounded soft `command.gate` (1744, 120 s timeout) runs trusted `docTripwireCmd` through `sh -c` (option e, 1037): probes `package.json` for the `test-repo-wide` script and runs `bun run test-repo-wide` only when declared (no-op elsewhere); any non-PASS status is blocking (`failed-check`), unlike `featureGateCmd`; its log is registered as `wrapup-doc-tripwire-log` run evidence |
+| `doc-tripwire:onEnter:1` | GLUE | awk extraction of failing `(fail)` check names from the gate's run-scoped log into `.spur/run/<runId>-wrapup-doc-tripwire-failures.txt` and stdout (1744) |
 | `metrics-record:onEnter:0` | EXT | wrapper for `wrapup-steps.ts metrics` (option d): per-task metrics loop (`task show` + verdict) → wrapup-metrics.jsonl |
 | `feature-transition:onEnter:0` | EXT + POLICY | wrapper for `wrapup-steps.ts feature-transition`: bounded sync (`feature-sync-bounded.ts` → `feature sync` fallback); after an applied sync, trusted `featureGateCmd` runs through `sh -c` (option e) and reports PASS/FAIL softly |
 | `feature-verify:onEnter:0` | POLICY | trusted `featureGateCmd` through `sh -c` (option e, D63 task 0915): re-runs the feature gate after doc-sync and the feature transition mutate the corpus; a FAIL fails the wrap-up loudly |
