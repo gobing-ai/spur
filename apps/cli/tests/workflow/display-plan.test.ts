@@ -99,6 +99,8 @@ describe('todo projection carries the phased plan (1104 AC2)', () => {
         // The flat declared-step projection is unchanged by the annotation (additive R4).
         expect(steps.map((s) => s.id)).toEqual([
             'precheck',
+            'design',
+            'design-approval',
             'implement',
             'escalate',
             'gate',

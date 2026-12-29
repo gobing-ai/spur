@@ -1,150 +1,4 @@
 {
-    "task-pipeline": [
-        {
-            "from": "precheck",
-            "to": "implement",
-            "kind": "shell",
-            "command": "$spurBin task check $wbs --fix --json > \".spur/run/$wbs-auto-repairs.json\" 2>/dev/null ; $spurBin task check $wbs --precheck"
-        },
-        {
-            "from": "precheck",
-            "to": "failed",
-            "kind": "always",
-            "command": null
-        },
-        {
-            "from": "implement",
-            "to": "failed",
-            "kind": "shell",
-            "command": "n=\"$(cat .spur/run/$wbs-escalation-count 2>/dev/null || echo 0)\"; test \"$n\" -ge \"$maxEscalations\" -a -s .spur/run/$wbs-question.md"
-        },
-        {
-            "from": "implement",
-            "to": "escalate",
-            "kind": "shell",
-            "command": "test -s .spur/run/$wbs-question.md"
-        },
-        {
-            "from": "implement",
-            "to": "gate",
-            "kind": "always",
-            "command": null
-        },
-        {
-            "from": "escalate",
-            "to": "review",
-            "kind": "shell",
-            "command": "test -n \"$__hitlInput\" -a \"$__escalateReturn\" = review"
-        },
-        {
-            "from": "escalate",
-            "to": "remediate",
-            "kind": "shell",
-            "command": "test -n \"$__hitlInput\" -a \"$__escalateReturn\" = remediate"
-        },
-        {
-            "from": "escalate",
-            "to": "implement",
-            "kind": "shell",
-            "command": "test -n \"$__hitlInput\""
-        },
-        {
-            "from": "escalate",
-            "to": "failed",
-            "kind": "shell",
-            "command": "test -z \"$__hitlInput\""
-        },
-        {
-            "from": "gate",
-            "to": "review",
-            "kind": "shell",
-            "command": "test \"$(cat \".spur/run/$__runId-gate.status\" 2>/dev/null)\" = PASS && test \"$(cat \".spur/run/$wbs-test-gate.status\" 2>/dev/null)\" = PASS"
-        },
-        {
-            "from": "gate",
-            "to": "review",
-            "kind": "shell",
-            "command": "test \"$deferQualityGate\" = \"true\" && test \"$(cat \".spur/run/$__runId-gate.status\" 2>/dev/null)\" = PASS && test \"$(cat \".spur/run/$wbs-test-gate.status\" 2>/dev/null)\" = DEFERRED"
-        },
-        {
-            "from": "gate",
-            "to": "failed",
-            "kind": "shell",
-            "command": "test \"$(cat \".spur/run/$__runId-gate.status\" 2>/dev/null)\" = BLOCKED"
-        },
-        {
-            "from": "gate",
-            "to": "failed",
-            "kind": "shell",
-            "command": "jq -e '.value == \"stop\"' \".spur/run/$wbs-task-failure-class.decision\" >/dev/null 2>&1"
-        },
-        {
-            "from": "gate",
-            "to": "failed",
-            "kind": "shell",
-            "command": "fix_attempts=\"$(cat .spur/run/$__runId-gate-fix-attempt 2>/dev/null || echo 0)\"; test \"$fix_attempts\" -ge \"$qualityGateMaxFixAttempts\""
-        },
-        {
-            "from": "gate",
-            "to": "remediate",
-            "kind": "shell",
-            "command": "jq -e '.value == \"fix\"' \".spur/run/$wbs-task-failure-class.decision\" >/dev/null 2>&1"
-        },
-        {
-            "from": "gate",
-            "to": "failed",
-            "kind": "always",
-            "command": null
-        },
-        {
-            "from": "remediate",
-            "to": "escalate",
-            "kind": "shell",
-            "command": "test -s .spur/run/$wbs-question.md"
-        },
-        {
-            "from": "remediate",
-            "to": "gate",
-            "kind": "always",
-            "command": null
-        },
-        {
-            "from": "review",
-            "to": "escalate",
-            "kind": "shell",
-            "command": "test -s .spur/run/$wbs-question.md"
-        },
-        {
-            "from": "review",
-            "to": "done",
-            "kind": "shell",
-            "command": "test \"$(cat \".spur/run/$wbs-review.status\" 2>/dev/null)\" = PASS && test \"$(cat \".spur/run/$wbs-approval.status\" 2>/dev/null)\" = APPROVED"
-        },
-        {
-            "from": "review",
-            "to": "failed",
-            "kind": "shell",
-            "command": "test \"$(cat \".spur/run/$wbs-approval.status\" 2>/dev/null)\" = DENIED"
-        },
-        {
-            "from": "review",
-            "to": "failed",
-            "kind": "shell",
-            "command": "fix_attempts=\"$(cat .spur/run/$__runId-review-fix-attempt 2>/dev/null || echo 0)\"; test \"$fix_attempts\" -ge \"$reviewGateMaxFixAttempts\""
-        },
-        {
-            "from": "review",
-            "to": "remediate",
-            "kind": "shell",
-            "command": "test -f \".spur/run/$wbs-review.status\" &&\ntest \"$(cat \".spur/run/$wbs-review.status\" 2>/dev/null)\" != PASS"
-        },
-        {
-            "from": "review",
-            "to": "failed",
-            "kind": "always",
-            "command": null
-        }
-    ],
     "idea-pipeline": [
         {
             "from": "start",
@@ -383,6 +237,200 @@
         {
             "from": "handoff-finalize",
             "to": "handoff",
+            "kind": "always",
+            "command": null
+        }
+    ],
+    "task-pipeline": [
+        {
+            "from": "precheck",
+            "to": "design",
+            "kind": "shell",
+            "command": "[ \"$routingActive\" = true ] && [ \"$(cat \".spur/run/$__runId-design-missing.txt\" 2>/dev/null)\" = true ]"
+        },
+        {
+            "from": "precheck",
+            "to": "design-approval",
+            "kind": "shell",
+            "command": "[ \"$routingActive\" = true ] && [ \"$designApprove\" = true ] && [ \"$(cat \".spur/run/$__runId-design-missing.txt\" 2>/dev/null)\" = false ] && ! jq -e --arg w \"$wbs\" --arg d \"$(cat \".spur/run/$__runId-design-digest.txt\" 2>/dev/null)\" '.wbs == $w and .digest == $d' \".spur/run/$wbs-design-approval.json\" >/dev/null 2>&1"
+        },
+        {
+            "from": "precheck",
+            "to": "implement",
+            "kind": "shell",
+            "command": "$spurBin task check $wbs --fix --json > \".spur/run/$wbs-auto-repairs.json\" 2>/dev/null ; $spurBin task check $wbs --precheck"
+        },
+        {
+            "from": "precheck",
+            "to": "failed",
+            "kind": "always",
+            "command": null
+        },
+        {
+            "from": "design",
+            "to": "design-approval",
+            "kind": "shell",
+            "command": "[ \"$designApprove\" = true ] && ! jq -e --arg w \"$wbs\" --arg d \"$(cat \".spur/run/$__runId-design-digest.txt\" 2>/dev/null)\" '.wbs == $w and .digest == $d' \".spur/run/$wbs-design-approval.json\" >/dev/null 2>&1"
+        },
+        {
+            "from": "design",
+            "to": "implement",
+            "kind": "shell",
+            "command": "[ \"$designApprove\" != true ] || jq -e --arg w \"$wbs\" --arg d \"$(cat \".spur/run/$__runId-design-digest.txt\" 2>/dev/null)\" '.wbs == $w and .digest == $d' \".spur/run/$wbs-design-approval.json\" >/dev/null 2>&1"
+        },
+        {
+            "from": "design-approval",
+            "to": "implement",
+            "kind": "shell",
+            "command": "[ \"$(cat \".spur/run/$__runId-design-decision.txt\" 2>/dev/null)\" = approved ] && $spurBin task check $wbs --precheck"
+        },
+        {
+            "from": "design-approval",
+            "to": "design",
+            "kind": "shell",
+            "command": "test \"$(cat \".spur/run/$wbs-design-answer.txt\" 2>/dev/null)\" = no && test \"$(cat \".spur/run/$wbs-design-reject-count\" 2>/dev/null || echo 0)\" -le 1"
+        },
+        {
+            "from": "design-approval",
+            "to": "failed",
+            "kind": "shell",
+            "command": "test \"$(cat \".spur/run/$wbs-design-answer.txt\" 2>/dev/null)\" = no && test \"$(cat \".spur/run/$wbs-design-reject-count\" 2>/dev/null || echo 0)\" -gt 1"
+        },
+        {
+            "from": "design-approval",
+            "to": "failed",
+            "kind": "always",
+            "command": null
+        },
+        {
+            "from": "implement",
+            "to": "failed",
+            "kind": "shell",
+            "command": "n=\"$(cat .spur/run/$wbs-escalation-count 2>/dev/null || echo 0)\"; test \"$n\" -ge \"$maxEscalations\" -a -s .spur/run/$wbs-question.md"
+        },
+        {
+            "from": "implement",
+            "to": "escalate",
+            "kind": "shell",
+            "command": "test -s .spur/run/$wbs-question.md"
+        },
+        {
+            "from": "implement",
+            "to": "gate",
+            "kind": "always",
+            "command": null
+        },
+        {
+            "from": "escalate",
+            "to": "review",
+            "kind": "shell",
+            "command": "test -n \"$__hitlInput\" -a \"$__escalateReturn\" = review"
+        },
+        {
+            "from": "escalate",
+            "to": "remediate",
+            "kind": "shell",
+            "command": "test -n \"$__hitlInput\" -a \"$__escalateReturn\" = remediate"
+        },
+        {
+            "from": "escalate",
+            "to": "implement",
+            "kind": "shell",
+            "command": "test -n \"$__hitlInput\""
+        },
+        {
+            "from": "escalate",
+            "to": "failed",
+            "kind": "shell",
+            "command": "test -z \"$__hitlInput\""
+        },
+        {
+            "from": "gate",
+            "to": "review",
+            "kind": "shell",
+            "command": "test \"$(cat \".spur/run/$__runId-gate.status\" 2>/dev/null)\" = PASS && test \"$(cat \".spur/run/$wbs-test-gate.status\" 2>/dev/null)\" = PASS"
+        },
+        {
+            "from": "gate",
+            "to": "review",
+            "kind": "shell",
+            "command": "test \"$deferQualityGate\" = \"true\" && test \"$(cat \".spur/run/$__runId-gate.status\" 2>/dev/null)\" = PASS && test \"$(cat \".spur/run/$wbs-test-gate.status\" 2>/dev/null)\" = DEFERRED"
+        },
+        {
+            "from": "gate",
+            "to": "failed",
+            "kind": "shell",
+            "command": "test \"$(cat \".spur/run/$__runId-gate.status\" 2>/dev/null)\" = BLOCKED"
+        },
+        {
+            "from": "gate",
+            "to": "failed",
+            "kind": "shell",
+            "command": "jq -e '.value == \"stop\"' \".spur/run/$wbs-task-failure-class.decision\" >/dev/null 2>&1"
+        },
+        {
+            "from": "gate",
+            "to": "failed",
+            "kind": "shell",
+            "command": "fix_attempts=\"$(cat .spur/run/$__runId-gate-fix-attempt 2>/dev/null || echo 0)\"; test \"$fix_attempts\" -ge \"$qualityGateMaxFixAttempts\""
+        },
+        {
+            "from": "gate",
+            "to": "remediate",
+            "kind": "shell",
+            "command": "jq -e '.value == \"fix\"' \".spur/run/$wbs-task-failure-class.decision\" >/dev/null 2>&1"
+        },
+        {
+            "from": "gate",
+            "to": "failed",
+            "kind": "always",
+            "command": null
+        },
+        {
+            "from": "remediate",
+            "to": "escalate",
+            "kind": "shell",
+            "command": "test -s .spur/run/$wbs-question.md"
+        },
+        {
+            "from": "remediate",
+            "to": "gate",
+            "kind": "always",
+            "command": null
+        },
+        {
+            "from": "review",
+            "to": "escalate",
+            "kind": "shell",
+            "command": "test -s .spur/run/$wbs-question.md"
+        },
+        {
+            "from": "review",
+            "to": "done",
+            "kind": "shell",
+            "command": "test \"$(cat \".spur/run/$wbs-review.status\" 2>/dev/null)\" = PASS && test \"$(cat \".spur/run/$wbs-approval.status\" 2>/dev/null)\" = APPROVED"
+        },
+        {
+            "from": "review",
+            "to": "failed",
+            "kind": "shell",
+            "command": "test \"$(cat \".spur/run/$wbs-approval.status\" 2>/dev/null)\" = DENIED"
+        },
+        {
+            "from": "review",
+            "to": "failed",
+            "kind": "shell",
+            "command": "fix_attempts=\"$(cat .spur/run/$__runId-review-fix-attempt 2>/dev/null || echo 0)\"; test \"$fix_attempts\" -ge \"$reviewGateMaxFixAttempts\""
+        },
+        {
+            "from": "review",
+            "to": "remediate",
+            "kind": "shell",
+            "command": "test -f \".spur/run/$wbs-review.status\" && test \"$(cat \".spur/run/$wbs-review.status\" 2>/dev/null)\" != PASS"
+        },
+        {
+            "from": "review",
+            "to": "failed",
             "kind": "always",
             "command": null
         }

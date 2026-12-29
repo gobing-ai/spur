@@ -293,10 +293,13 @@ export class DoctorProbeActionRunner implements ActionRunner {
             // 1736 R5: carry the stage input and the task's priority/complexity so the
             // resolver elects the pin at the routed tier (precheck read them before this).
             const routingStage = ROLE_STAGE[role];
+            const routingOn = routingVars.routingActive === 'true';
             // 1738: with routing active the reviewer is elected at its first dispatch (once
             // the run's coders are known), so precheck must not pin it here.
-            if (routingStage === 'verify' && routingVars.routingActive === 'true') continue;
-            if (routingStage !== undefined) {
+            if (routingStage === 'verify' && routingOn) continue;
+            // Without an active policy the route flags are never added: legacy pin resolution
+            // stays byte-identical to the pre-policy behaviour.
+            if (routingOn && routingStage !== undefined) {
                 resolveFlags.routeStage = routingStage;
                 const priority = typeof vars.taskPriority === 'string' ? vars.taskPriority.trim() : '';
                 const complexity = typeof vars.taskComplexity === 'string' ? vars.taskComplexity.trim() : '';

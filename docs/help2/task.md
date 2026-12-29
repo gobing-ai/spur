@@ -25,6 +25,7 @@ status transitions, frontmatter fields, and section edits — never mutate a tas
 | `heartbeat <wbs>` | Renew the exact current owner+attempt of a claim |
 | `release <wbs>` | Release a claim without demoting the task |
 | `verdict <wbs>` | Derive a PASS/PARTIAL/FAIL verdict from verify answer text |
+| `planning-digest <wbs>` | Print the task planning digest that binds design approval |
 | `check [wbs]` | Validate a task file through the four-layer check |
 | `resolve <file-path>` | Resolve a file path to its owning task WBS |
 | `path <wbs>` | Resolve a WBS to its task file path |
@@ -244,6 +245,7 @@ Claimed writes may pass `--attempt-token <token>` (1656 R4) when a live claim is
 ```bash
 spur task record <wbs> [--verdict-file <path>] [--solution-from-diff] [--transition <status>] [--json]
 spur task verdict <wbs> [--from-answer <path>] [--fallback-answer <path>] [--json]
+spur task planning-digest <wbs> [--folder <path>] [--json]
 ```
 
 | Flag | Description |

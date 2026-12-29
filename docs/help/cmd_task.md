@@ -26,6 +26,7 @@
 | `record <wbs>` | Write Testing/Review from verify verdict; optional Solution backfill + status move |
 | `verdict <wbs>` | Derive PASS/PARTIAL/FAIL/UNKNOWN gate verdict from a verify answer file |
 | `review-evidence <wbs>` | Capture the attempt-bound review evidence manifest |
+| `planning-digest <wbs>` | Print the task planning digest that binds design approval |
 | `verifyall-aggregate` | Aggregate per-task verify outcomes into a deterministic batch verdict |
 | `check [wbs]` | Validate a task file (or all tasks) through the four-layer check |
 | `resolve <file-path>` | Map a file path to its owning task WBS |
@@ -408,6 +409,25 @@ A JSON answer (`.spur/run/<runId>-review-cert.json`) takes the typed path instea
 must cite `evidenceRefs` resolving to entries in that attempt's
 `.spur/run/<runId>-review-evidence.json`, so a claim without captured proof records a non-PASS
 review attempt.
+
+## spur task planning-digest
+
+```
+spur task planning-digest [options] <wbs>
+```
+
+| Argument | Description |
+|---|---|
+| `wbs` | Task WBS number |
+
+| Flag | Description |
+|---|---|
+| `--folder <path>` | Custom tasks folder |
+| `--json` | Output machine-readable JSON |
+
+Print the task's planning digest (`computePlanningDigest` over the task file): the identity an
+approved design record (`.spur/run/<wbs>-design-approval.json`) is bound to, so a changed design
+asks for approval again. Internal plumbing for the task pipeline's design-approval gate.
 
 ## spur task review-evidence
 

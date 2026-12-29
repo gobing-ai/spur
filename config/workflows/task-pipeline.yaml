@@ -324,12 +324,23 @@ states:
                 roles:
                     coder: "${vars.implementAgent}"
                     reviewer: "${vars.agent}"
+          # 1737: routing decision inputs — Design completeness and the current planning digest —
+          # written as run files so every routed exit guard is one predicate over them (ADR-115).
+          - kind: shell
+            options:
+              command: >-
+                $spurBin task check $wbs --as todo --json 2>/dev/null | jq -r '.[0].findings // [] | map(select(.severity == "error" and .section == "Design")) | length > 0' > ".spur/run/$__runId-design-missing.txt"
+          - kind: shell
+            options:
+              command: >-
+                $spurBin task planning-digest $wbs --json 2>/dev/null | jq -r .digest > ".spur/run/$__runId-design-digest.txt"
 
     - id: design
       display:
           phase: implement
           phaseTitle: Implement
           title: Design task
+          show: on-entry
       description: >-
           1737 (policy enabled): the task Design is missing or placeholder. The planner runs at the
           task design tier to write Design, Plan and `complexity`, the plan is validated with
@@ -375,12 +386,18 @@ states:
                 spurBin: "${vars.spurBin}"
                 roles:
                     coder: "${vars.implementAgent}"
+          # 1737: refresh the digest the design exit guards compare against the approval record.
+          - kind: shell
+            options:
+              command: >-
+                $spurBin task planning-digest $wbs --json 2>/dev/null | jq -r .digest > ".spur/run/$__runId-design-digest.txt"
 
     - id: design-approval
       display:
           phase: implement
           phaseTitle: Implement
           title: Approve the task design
+          show: on-entry
       description: >-
           1737: operator gate for priorities in `agent.routing.design.approve`. It has no evidence
           or model binding (`decision.mode: never`), so `profile=auto`, evidence and model answers
@@ -409,6 +426,12 @@ states:
                 command: >-
                   a="$__hitlAnswer"; [ -n "$a" ] || a=no; printf '%s\n' "$a" > ".spur/run/$wbs-design-answer.txt";
                   if [ "$a" = no ]; then n=$(cat ".spur/run/$wbs-design-reject-count" 2>/dev/null || echo 0); echo $((n + 1)) > ".spur/run/$wbs-design-reject-count"; fi
+          # 1737: exit decision token — approved only for an explicit yes whose digest still matches
+          # the pre-pause digest and the persisted record (fail closed to denied otherwise).
+          - kind: shell
+            options:
+                command: >-
+                  [ "$(cat ".spur/run/$wbs-design-answer.txt" 2>/dev/null)" = yes ] && jq -e --arg w "$wbs" --arg d "$(cat ".spur/run/$wbs-design-digest.txt" 2>/dev/null)" '.wbs == $w and .digest == $d' ".spur/run/$wbs-design-approval.json" >/dev/null 2>&1 && echo approved > ".spur/run/$__runId-design-decision.txt" || echo denied > ".spur/run/$__runId-design-decision.txt"
 
     - id: implement
       display:
@@ -1086,8 +1109,10 @@ states:
                   for i in "$(jq -r '.invocationId // empty' ".spur/run/$__runId-verification-evidence.decision" 2>/dev/null)" "$__decisionInvocationId"; do [ -n "$i" ] && $spurBin decision outcome "$i" failed --source task-completion >/dev/null 2>&1; done; true
 
 transitions:
-    # ── 1737 (policy enabled): design → design-approval → implement; no policy keeps the legacy
-    # precheck → implement guard below. First matching edge wins. ──
+    # ── 1737 (policy enabled): precheck → design → design-approval → implement. precheck writes
+    # the routing decision files (`$__runId-design-missing.txt`, `$__runId-design-digest.txt`);
+    # every routed exit guard is one predicate over those files (ADR-115). With no policy the
+    # precheck → implement guard below is the legacy path. First matching edge wins. ──
     - from: precheck
       to: design
       description: Policy enabled and the task Design is missing or placeholder — plan at the design tier first.
@@ -1095,8 +1120,7 @@ transitions:
           kind: shell
           options:
               command: |-
-                  test "$routingActive" = true || exit 1;
-                  $spurBin task check $wbs --as todo --json 2>/dev/null | jq -e '.[0].findings // [] | map(select(.severity == "error" and .section == "Design")) | length > 0' >/dev/null
+                  [ "$routingActive" = true ] && [ "$(cat ".spur/run/$__runId-design-missing.txt" 2>/dev/null)" = true ]
     - from: precheck
       to: design-approval
       description: Policy enabled, Design complete, priority in design.approve and no matching approval — ask the operator.
@@ -1104,13 +1128,28 @@ transitions:
           kind: shell
           options:
               command: |-
-                  test "$routingActive" = true || exit 1;
-                  test "$designApprove" = true || exit 1;
-                  $spurBin task check $wbs --as todo --json 2>/dev/null | jq -e '.[0].findings // [] | map(select(.severity == "error" and .section == "Design")) | length == 0' >/dev/null || exit 1;
-                  d=$($spurBin task planning-digest $wbs --json 2>/dev/null | jq -r .digest);
-                  [ -n "$d" ] || exit 0;
-                  jq -e --arg w "$wbs" --arg d "$d" '.wbs == $w and .digest == $d' ".spur/run/$wbs-design-approval.json" >/dev/null 2>&1 && exit 1;
-                  exit 0
+                  [ "$routingActive" = true ] && [ "$designApprove" = true ] && [ "$(cat ".spur/run/$__runId-design-missing.txt" 2>/dev/null)" = false ] && ! jq -e --arg w "$wbs" --arg d "$(cat ".spur/run/$__runId-design-digest.txt" 2>/dev/null)" '.wbs == $w and .digest == $d' ".spur/run/$wbs-design-approval.json" >/dev/null 2>&1
+    # ── precheck: task check --precheck (size + evidence + four-layer, 1002 R4) → implement; ──
+    # else → failed. The flag folds the two deleted precheck scripts into one fail-closed
+    # guard: any size/evidence/structural error exits 1 and the fallback edge terminates.
+    - from: precheck
+      to: implement
+      description: Deterministic size, evidence, and task checks are green — begin implementation.
+      guard:
+          kind: shell
+          options:
+              # 1132 R4 (auto-fix-first): repair mechanically first, then judge fail-closed. The
+              # `--fix` output is captured to a run artifact so the batch report can carry the
+              # task-level repairs under `autoRepairs` (feature-level repairs come from the
+              # `feature check --fix` preflight); only `--precheck` decides this transition.
+              command: '$spurBin task check $wbs --fix --json > ".spur/run/$wbs-auto-repairs.json" 2>/dev/null ; $spurBin task check $wbs --precheck'
+    - from: precheck
+      to: failed
+      terminalReason: failed-check
+      description: Size and/or task check failed — stop before implement.
+      guard:
+          kind: always
+
     - from: design
       to: design-approval
       description: Design passes validation and this priority needs approval with no matching record.
@@ -1118,11 +1157,7 @@ transitions:
           kind: shell
           options:
               command: |-
-                  test "$designApprove" = true || exit 1;
-                  d=$($spurBin task planning-digest $wbs --json 2>/dev/null | jq -r .digest);
-                  [ -n "$d" ] || exit 1;
-                  jq -e --arg w "$wbs" --arg d "$d" '.wbs == $w and .digest == $d' ".spur/run/$wbs-design-approval.json" >/dev/null 2>&1 && exit 1;
-                  exit 0
+                  [ "$designApprove" = true ] && ! jq -e --arg w "$wbs" --arg d "$(cat ".spur/run/$__runId-design-digest.txt" 2>/dev/null)" '.wbs == $w and .digest == $d' ".spur/run/$wbs-design-approval.json" >/dev/null 2>&1
     - from: design
       to: implement
       description: Design passes validation and either no approval is required or the current digest is approved.
@@ -1130,9 +1165,7 @@ transitions:
           kind: shell
           options:
               command: |-
-                  if [ "$designApprove" != true ]; then exit 0; fi;
-                  d=$($spurBin task planning-digest $wbs --json 2>/dev/null | jq -r .digest);
-                  [ -n "$d" ] && jq -e --arg w "$wbs" --arg d "$d" '.wbs == $w and .digest == $d' ".spur/run/$wbs-design-approval.json" >/dev/null 2>&1
+                  [ "$designApprove" != true ] || jq -e --arg w "$wbs" --arg d "$(cat ".spur/run/$__runId-design-digest.txt" 2>/dev/null)" '.wbs == $w and .digest == $d' ".spur/run/$wbs-design-approval.json" >/dev/null 2>&1
     - from: design-approval
       to: implement
       description: Explicit yes with the digest still matching, and the full task check is green immediately before coding.
@@ -1140,13 +1173,7 @@ transitions:
           kind: shell
           options:
               command: |-
-                  a=$(cat ".spur/run/$wbs-design-answer.txt" 2>/dev/null);
-                  [ "$a" = yes ] || exit 1;
-                  d=$($spurBin task planning-digest $wbs --json 2>/dev/null | jq -r .digest);
-                  b=$(cat ".spur/run/$wbs-design-digest.txt" 2>/dev/null);
-                  [ -n "$d" ] && [ "$d" = "$b" ] || exit 1;
-                  jq -e --arg w "$wbs" --arg d "$d" '.wbs == $w and .digest == $d' ".spur/run/$wbs-design-approval.json" >/dev/null 2>&1 || exit 1;
-                  $spurBin task check $wbs --precheck
+                  [ "$(cat ".spur/run/$__runId-design-decision.txt" 2>/dev/null)" = approved ] && $spurBin task check $wbs --precheck
     - from: design-approval
       to: design
       description: Rejection — invalidated record, one revise bounded like the idea pipeline's design gate.
@@ -1166,27 +1193,6 @@ transitions:
       to: failed
       terminalReason: cancelled
       description: Cancel, an unanswered or an unconfirmed answer fails closed (no approval is inferred).
-      guard:
-          kind: always
-
-    # ── precheck: task check --precheck (size + evidence + four-layer, 1002 R4) → implement; ──
-    # else → failed. The flag folds the two deleted precheck scripts into one fail-closed
-    # guard: any size/evidence/structural error exits 1 and the fallback edge terminates.
-    - from: precheck
-      to: implement
-      description: Deterministic size, evidence, and task checks are green — begin implementation.
-      guard:
-          kind: shell
-          options:
-              # 1132 R4 (auto-fix-first): repair mechanically first, then judge fail-closed. The
-              # `--fix` output is captured to a run artifact so the batch report can carry the
-              # task-level repairs under `autoRepairs` (feature-level repairs come from the
-              # `feature check --fix` preflight); only `--precheck` decides this transition.
-              command: '$spurBin task check $wbs --fix --json > ".spur/run/$wbs-auto-repairs.json" 2>/dev/null ; $spurBin task check $wbs --precheck'
-    - from: precheck
-      to: failed
-      terminalReason: failed-check
-      description: Size and/or task check failed — stop before implement.
       guard:
           kind: always
 

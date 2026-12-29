@@ -75,7 +75,7 @@ describe('task-pipeline design states (1737)', () => {
         const fromGate = edges('design-approval');
         const implementEdge = fromGate.find((e) => e.to === 'implement');
         expect(implementEdge?.guard?.options?.command).toContain('task check $wbs --precheck');
-        expect(implementEdge?.guard?.options?.command).toContain('design-digest');
+        expect(implementEdge?.guard?.options?.command).toContain('design-decision');
         expect(fromGate.some((e) => e.to === 'design' && (e.guard?.options?.command ?? '').includes('= no'))).toBe(
             true,
         );

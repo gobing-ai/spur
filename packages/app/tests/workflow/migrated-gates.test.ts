@@ -76,7 +76,10 @@ describe('migrated operator gates (1241 R2)', () => {
         // gate deliberately declare decision: {mode: never} so no profile binding can auto-answer
         // or auto-authorize a refactoring apply. Every other shipped workflow keeps the 1241 R2
         // invariant; the exception itself is asserted below (unpaused gates, mode never).
-        const EXPLICIT_NEVER = new Set(['refactor-pipeline.yaml']);
+        // B22 1737: task-pipeline's `design-approval` is the same deliberate operator-only taste
+        // gate for `agent.routing.design.approve` priorities (design §3.3): no profile binding,
+        // evidence or model answer may approve a design, so it declares decision: {mode: never}.
+        const EXPLICIT_NEVER = new Set(['refactor-pipeline.yaml', 'task-pipeline.yaml']);
         const offenders: string[] = [];
         for (const file of readdirSync(WORKFLOWS_DIR).filter((entry) => entry.endsWith('.yaml'))) {
             if (EXPLICIT_NEVER.has(file)) continue;
@@ -88,6 +91,19 @@ describe('migrated operator gates (1241 R2)', () => {
         expect(offenders).toEqual([]);
         const refactorSites = gateSites(await load('refactor-pipeline.yaml'));
         expect(refactorSites.map((site) => site.stateId)).toEqual(['confirm-scope', 'confirm-batch', 'approve']);
+        const taskDesignSites = gateSites(await load('task-pipeline.yaml')).filter(
+            (site) => site.stateId === 'design-approval',
+        );
+        expect(taskDesignSites.map((site) => site.stateId)).toEqual(['design-approval']);
+        for (const site of taskDesignSites) {
+            const parsed = parseDecisionConfig(site.options, '__hitlAnswer', 'confirm');
+            expect({
+                state: site.stateId,
+                ok: parsed.ok,
+                mode: parsed.ok ? parsed.config.mode : null,
+                paused: site.paused,
+            }).toEqual({ state: site.stateId, ok: true, mode: 'never', paused: false });
+        }
         for (const site of refactorSites) {
             const parsed = parseDecisionConfig(site.options, '__hitlAnswer', 'confirm');
             expect({
