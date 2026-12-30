@@ -214,6 +214,8 @@ function fleetFor(ctx: ServerContext): FleetService {
     return new FleetService({
         fs: ctx.fs,
         ...(reload === undefined ? {} : { reloadAgentConfig: reload }),
+        ...(typeof ctx.getDb === 'function' ? { openDb: ctx.getDb.bind(ctx) } : {}),
+        ...(typeof ctx.capacityObservations === 'function' ? { capacityObservations: ctx.capacityObservations } : {}),
     });
 }
 
