@@ -2,6 +2,114 @@
 
 ## [Unreleased]
 
+## [0.4.89] - 2026-12-30
+
+### Added
+
+- keep batches running without voluntary stops: ask every open question once before the first task, persist the report so a killed session can resume, and order batch plans by longest estimated chain, then priority, then WBS with sequential and parallel hours (9d2a2aefe8)
+  <!-- src: packages/app/src/workflow/plan-projection.ts:394, packages/app/src/workflow/plan-projection.ts:363, plugins/sp/skills/spur-dev/references/execution-batch.md:26, plugins/sp/skills/spur-dev/references/execution-batch.md:334 · confidence: HIGH -->
+- show the spec's configured `executor` in `agent status` rows (`unset` when none) and in its JSON spec row when set (e6d29d320c)
+  <!-- src: apps/cli/src/commands/agent/status.ts:54, apps/cli/src/commands/agent/status.ts:83, docs/design/cli-contracts.md:702 · confidence: HIGH -->
+- add the operator view of managed assignments and fleet UI filters, with the fleet assignments route and shared DTOs (f7c46605d0)
+  <!-- src: apps/server/src/modules/health/assignments.ts:19, apps/server/src/modules/health/index.ts:470, apps/web/src/modules/projects/ManagedAssignments.tsx:64, packages/contracts/src/fleet.ts:203 · confidence: HIGH -->
+- rank eligible managed deployments deterministically from fresh capacity observations (2a4c3bbc2e)
+  <!-- src: packages/app/src/services/fleet-service.ts:592, packages/app/src/services/fleet-service.ts:1306 · confidence: HIGH -->
+- add bounded task-bound artifact publication and retrieval on the scoped bot surface (3ac1626cf0)
+  <!-- src: packages/app/src/services/artifact-exchange.ts:112, apps/server/src/modules/mcp/tools-bot.ts:47 · confidence: HIGH -->
+- make remote submission recovery durable and suspend attempts that wait on a provider (7bb57e4912)
+  <!-- src: packages/app/src/services/worker-pull-service.ts:371, packages/app/src/services/worker-pull-service.ts:472 · confidence: HIGH -->
+- project inbox assignments onto threads, enforce sender and delegation restrictions, and expose scoped bot messaging and task operations over MCP (fdfd7b28a1)
+  <!-- src: packages/app/src/services/managed-access.ts:6, packages/app/src/services/a2a-task-service.ts:118, apps/server/src/modules/mcp/tools-bot.ts:41 · confidence: HIGH -->
+- reconcile source-owned managed fleet deployments from the project config (8390b6b30c)
+  <!-- src: packages/config/src/managed-fleet.ts:375, packages/app/src/services/fleet-service.ts:1186 · confidence: HIGH -->
+- fail over across provider accounts and wait on exhausted tiers (669cbdfd4a)
+  <!-- src: packages/app/src/services/agent-run-executor.ts:74, packages/app/src/services/agent-resolver.ts:490 · confidence: HIGH -->
+- add stage-based model routing: a pure stage-tier policy, per-task complexity inputs, routed design, implement, verify and repair stages, review independence and quota failover plumbing (cf1efa9000)
+  <!-- src: packages/app/src/services/stage-routing.ts:37, packages/app/src/services/executor-tier.ts:81, config/workflows/task-pipeline.yaml:213 · confidence: HIGH -->
+- land tasks 1743-1747: select owning inventory checks in the task gate, name the failing check when the wrapup tripwire fails, report failed pipeline runs with their cause, run lane tasks with an unknown file footprint alone, and dispatch foreground batch tasks only after their prerequisites finish done (606a4988e3)
+  <!-- src: config/workflows/wrapup-pipeline.yaml:163, packages/app/src/services/fleet-foreground-loop.ts:217, packages/app/src/services/strategy-runtime.ts:133, packages/app/src/services/strategy-runtime.ts:138 · confidence: HIGH -->
+
+### Fixed
+
+- report the evaluator's last stderr lines when a baseline evaluation fails, without passing them into later candidate rounds (6586015a66)
+  <!-- src: packages/app/src/workflow/actions/measured-improvement.ts:957, packages/app/src/workflow/actions/measured-improvement.ts:958 · confidence: HIGH -->
+- close managed fleet visibility and pagination gaps across the bot tools, the assignments route and the fleet service (811438e1be)
+  <!-- src: apps/server/src/modules/mcp/tools-bot.ts:389, apps/server/src/modules/mcp/tools-bot.ts:462, apps/server/src/modules/health/index.ts:470 · confidence: HIGH -->
+- map provider usage to executors by explicit account instead of guessing an unmapped provider (c29012ea66)
+  <!-- src: packages/app/src/services/agent-usage-producer.ts:128, packages/app/src/services/agent-usage-producer.ts:147 · confidence: HIGH -->
+- name the changed files when feature verification refuses (91eb335b1b)
+  <!-- src: packages/app/src/workflow/feature-verification-run.ts:910 · confidence: HIGH -->
+- make the managed assignments panel resilient to unshaped responses (8f204b8614)
+  <!-- src: apps/web/src/modules/projects/ManagedAssignments.tsx:13 · confidence: HIGH -->
+- keep forced color out of captured gate and workflow output (f0b33f6114)
+  <!-- src: packages/app/src/services/quality-gate.ts:1480, packages/app/src/workflow/actions/child-env.ts:27 · confidence: HIGH -->
+- serialize tasks with undeclared files against every task in batch plans (0e9726ef8c)
+  <!-- src: packages/app/src/workflow/plan-projection.ts:491, packages/app/src/workflow/plan-projection.ts:457 · confidence: HIGH -->
+- treat an agy multi-file run sharing one session as an exact mapping (f8fd0039f3)
+  <!-- src: packages/app/src/services/run-session-observer.ts:100, packages/app/src/services/run-session-observer.ts:182 · confidence: HIGH -->
+- pass `--no-errors-on-unmatched` to changed-file lint (04997d57d4)
+  <!-- src: packages/app/src/services/sdlc-actions.ts:38 · confidence: HIGH -->
+- keep quota updates from rewriting the whole config file (83c7fd2152)
+  <!-- src: packages/config/src/executor-update.ts:101, packages/app/src/services/agent-quota-updates.ts:104 · confidence: HIGH -->
+- reclaim stale server-owner locks from recycled pids (8abe5d6c8b)
+  <!-- src: packages/app/src/services/project-server-owner.ts:36, packages/app/src/services/project-server-owner.ts:106 · confidence: HIGH -->
+- keep `plugins/sp` Markdown repairs under the bypass guard (d6b14d1d9f)
+  <!-- src: packages/app/src/services/fixgha-run.ts:643 · confidence: HIGH -->
+- allow Markdown repairs that mention bypass flags (292b3b1f63)
+  <!-- src: packages/app/src/services/fixgha-run.ts:642 · confidence: HIGH -->
+- make the design gate pass the integrated check, with the pipeline's design decision files and budgets (af31b1eb24)
+  <!-- src: config/workflows/task-pipeline.yaml:327, packages/app/src/workflow/actions/doctor-probe.ts:299 · confidence: HIGH -->
+
+### Changed
+
+- count time spent waiting for a background task as work in session review, and name a long watch in the stage assessment (8950523816)
+  <!-- src: docs/design/session-review.md:72, plugins/sp/skills/session-review/SKILL.md:122 · confidence: HIGH -->
+- serialize the host inventory build in the runtime distribution test under the board build lock (dc943371ad)
+  <!-- src: apps/web/tests/modules/runtime-distribution.test.ts:61 · confidence: HIGH -->
+- run static gate checks before the test suite in the builder actions so a late failure does not waste a verification cycle (069726a1f8)
+  <!-- src: .spur/config.yaml:278, .spur/config.yaml:288 · confidence: HIGH -->
+- mark G95 done after all linked tasks and the L4 gate pass (3d277c71ca)
+- regenerate the mcp-tools reference region for the scoped bot tools (b67aa718d8)
+  <!-- src: plugins/sp/skills/spur-cli/references/mcp-tools.md:61, plugins/sp/skills/spur-cli/references/mcp-tools.md:62 · confidence: HIGH -->
+- move G95 to verifying and apply biome formatting fixes in the artifact exchange and DAO tests (7592543f6f)
+- cover recovery evidence, the assignments view and bot handler branches with tests (20851ae9ac)
+  <!-- src: apps/server/tests/modules/health/assignments.test.ts:75, apps/server/tests/modules/mcp/tools-bot.test.ts:4, packages/app/tests/services/worker-pull-service.test.ts:225 · confidence: HIGH -->
+- keep the imported-member missingSince fixture inside the retention window (da95d86846)
+  <!-- src: packages/app/tests/services/a2a-member-address.test.ts:257 · confidence: HIGH -->
+- update the project memo (2125131d45)
+- close feature B92 with verified evidence (a4ba51e2d7)
+- use the opencode flash executor while the commandcode quota is exhausted (8785ae697c)
+  <!-- src: .spur/config.yaml:374, .spur/config.yaml:375 · confidence: HIGH -->
+- close feature B22 and move the stage-routing trial to B23 (44d8795a26)
+- close task 1722 with verified second-window evidence (809159b34f)
+- pin the clock in the missing-peer address test (589478127d)
+  <!-- src: packages/app/tests/services/a2a-member-address.test.ts:266 · confidence: HIGH -->
+- update the `@gobing-ai/ts-*` packages to 0.9.14 (81105f54eb)
+  <!-- src: package.json:32 · confidence: HIGH -->
+- record the second-window MCP versus CLI usage measurement in the report (b731e46a61)
+  <!-- src: docs/reports/mcp-cli-usage.md:3 · confidence: HIGH -->
+- update the G95 pilot fixture references to C3 and G6 (140104e417)
+  <!-- src: docs/features/G95_managed-fleet-assignments-and-scoped-bot-communication.md:22 · confidence: HIGH -->
+- merge origin/main into main (ff0c544ab9)
+- refine the G95 fleet tasks with concrete criteria and plans (a75df785b2)
+- update the working prompts and bot questions memo (276805b224)
+- plan the G95 managed fleet and close F54, G763 and G811 (9640d308c6)
+- add the universal agent fleet ideation design (6772c476ab)
+- probe the bound `test-repo-wide` action in the doc-tripwire note and extract the report SQL block before running it (046a4c04ea)
+  <!-- src: docs/design/workflow-shell-ownership.md:289, docs/reports/2026-12-28-pipeline-failure-causes.md:326 · confidence: HIGH -->
+- update the working prompts memo (5f7ecb037d)
+- align the batch, tier and decision guidance with `agent.routing`: drop the task-triage and review-failure-class decision rows and name the review lane and design approval as non-decision routes (717ab0445c)
+  <!-- src: plugins/sp/skills/spur-dev/references/decision-points.md:34, plugins/sp/skills/spur-dev/references/decision-points.md:85 · confidence: HIGH -->
+- write the dev-run --all 1743-1747 close-out updates (07bfc4e5e4)
+- cover the quota decision, latest reset lookup and planning-digest verb with tests (9048c5e6ac)
+  <!-- src: packages/app/tests/services/agent-run-executor-routing.test.ts:88, apps/cli/tests/commands/task/verdict.test.ts:655 · confidence: HIGH -->
+- align the doctor-probe routing pin expectation with 1738: the reviewer is elected at first dispatch (6abc3c6bc4)
+  <!-- src: packages/app/tests/workflow/actions/doctor-probe.test.ts:354, packages/app/tests/workflow/actions/doctor-probe.test.ts:396 · confidence: HIGH -->
+- clear biome lint findings from the routing changes (6d6a8dabe1)
+- record the stage routing design, task evidence and help: `--complexity` on task update, effective complexity on task show and the planning-digest verb (7a41d21396)
+  <!-- src: docs/design/executor-availability.md:252, docs/help/cmd_task.md:152, plugins/sp/skills/spur-cli/references/tasks.md:26 · confidence: HIGH -->
+- file the B22 stage model routing feature, its tasks and three backlog features (c541c3bb03)
+
 ## [0.4.88] - 2026-12-28
 
 ### Fixed
