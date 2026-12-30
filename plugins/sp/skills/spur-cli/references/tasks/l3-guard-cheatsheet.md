@@ -41,10 +41,10 @@ The body needs at least one real citation with a filename or repository-relative
 ```markdown
 | Change | Evidence |
 | --- | --- |
-| Preserve activity during roster failure | `apps/web/src/modules/teams/SupervisorTab.tsx:218` |
+| Preserve activity during roster failure | `apps/web/src/modules/projects/FleetRoster.tsx:218` |
 ```
 
-- Correct: `SupervisorTab.tsx:218`, `apps/web/src/modules/teams/SupervisorTab.tsx:218`.
+- Correct: `FleetRoster.tsx:218`, `apps/web/src/modules/projects/FleetRoster.tsx:218`.
 - Wrong: `:218`, `line 218`, or a filename with no line.
 - Re-read after formatting so the anchor is current.
 

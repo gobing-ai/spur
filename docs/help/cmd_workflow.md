@@ -2,7 +2,7 @@
 
 > Validate and execute workflow YAML files. Declare multi-step pipelines as state machines
 > (kind: `state-machine`) or transition-flows — `task-pipeline.yaml` runs the standard single-task
-> pipeline, `feature-dev.yaml` runs a whole feature, `idea-pipeline.yaml` and `wrapup-pipeline.yaml`
+> pipeline, `idea-pipeline.yaml` and `wrapup-pipeline.yaml`
 > own ideation and post-execution phases. Backed by `@gobing-ai/ts-dual-workflow-engine`
 > via `WorkflowAppService` (embedded-schema injection for validate/run parity — ADR-style task 0431).
 
@@ -66,8 +66,8 @@ into `.spur/workflows/` (no hot reload — restart the process after config or Y
 ### Example
 
 ```bash
-spur workflow validate .spur/workflows/basic.yaml --json
-# → { "ok": true, "valid": true, "workflow": { "kind": "state-machine", "name": "basic", ... } }
+spur workflow validate task-pipeline.yaml --json
+# → { "ok": true, "valid": true, "workflow": { "kind": "state-machine", "name": "task-pipeline", ... } }
 ```
 
 ## spur workflow show
@@ -191,13 +191,12 @@ precedence: explicit `--vars '{"agent":…}'` → pinned workflow var → `agent
 ### Examples
 
 ```bash
-spur workflow run .spur/workflows/basic.yaml
-spur workflow run .spur/workflows/task-pipeline.yaml --vars '{"wbs":"0089"}'
-spur workflow run .spur/workflows/basic.yaml --dry-run --json
-spur workflow run .spur/workflows/task-pipeline.yaml --async          # detached worker
-spur workflow run .spur/workflows/task-pipeline.yaml --async --json    # machine-readable run id
-spur workflow run .spur/workflows/basic.yaml --quiet
-spur workflow run .spur/workflows/basic.yaml --verbose --trace-file
+spur workflow run task-pipeline.yaml --vars '{"wbs":"0089"}'
+spur workflow run task-pipeline.yaml --vars '{"wbs":"0089"}' --dry-run --json
+spur workflow run task-pipeline.yaml --vars '{"wbs":"0089"}' --async          # detached worker
+spur workflow run task-pipeline.yaml --vars '{"wbs":"0089"}' --async --json    # machine-readable run id
+spur workflow run task-pipeline.yaml --vars '{"wbs":"0089"}' --quiet
+spur workflow run task-pipeline.yaml --vars '{"wbs":"0089"}' --verbose --trace-file
 ```
 
 > **`--vars` takes a JSON object** — there is no `--var key=value` form. Correct:
@@ -319,19 +318,19 @@ List available workflow YAML files across project (`.spur/workflows/`) and globa
     { "id": "global", "path": "~/.config/spur/.spur/workflows" }
   ],
   "entries": [
-    { "name": "basic", "kind": "state-machine", "valid": true, "path": "basic.yaml", "source": "project" }
+    { "name": "my-flow", "kind": "state-machine", "valid": true, "path": "my-flow.yaml", "source": "project" }
   ],
   "totalFiles": 8
 }
 ```
 
-### Bundled workflows (project `.spur/workflows/` after `spur self init`)
+### Bundled workflows
+
+Main ones; `spur workflow list` shows them all. They resolve by name from the shared layer.
 
 | Workflow | Purpose |
 |---|---|
-| `basic.yaml` | Canonical implement → soft-check → fixall → done loop |
-| `task-pipeline.yaml` | Task execution pipeline (precheck → … → verify → record → done) |
-| `feature-dev.yaml` | Feature umbrella pipeline |
+| `task-pipeline.yaml` | Task execution pipeline (precheck → implement → gate ⇄ remediate → review → done) |
 | `idea-pipeline.yaml` | Front-half planning: idea → feature + AC + task batch (`/sp:dev-idea`, `/sp:dev-plan`) |
 | `wrapup-pipeline.yaml` | Post-execution wrap-up |
 

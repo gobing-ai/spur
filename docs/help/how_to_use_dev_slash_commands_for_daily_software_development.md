@@ -158,12 +158,11 @@ criteria, then **many** tasks derived from it.
 /sp:dev-brainstorm "Users can reset their password via email" --feature --next
 
 # 2. Drive the WHOLE feature to done — every task, looped automatically.
-#    feature-dev.yaml enumerates the feature's tasks (spur task list --feature) and runs
-#    each through the task-pipeline, then strict-checks the feature before certifying done.
-spur workflow run config/workflows/feature-dev.yaml --vars '{"featureId":"B3"}'
+#    The batch driver runs each task through task-pipeline.yaml in dependency order.
+/sp:dev-run --all --feature B3
 ```
 
-Prefer to drive tasks one at a time instead of the feature workflow? After step 1, run each
+Prefer to drive tasks one at a time instead of the whole feature? After step 1, run each
 task's chain by hand: `/sp:dev-refine 0042 --auto --next` (fills the spec, then
 auto-chains implement → verify → done).
 
@@ -289,7 +288,7 @@ finished, and an empty done subset skips the wrap with a reason.
 When you trust the loop, hand the whole task to the pipeline instead of chaining by hand:
 
 ```bash
-# Full pipeline: precheck → implement → test → review → approve(HITL) → verify → record → done
+# Full pipeline: precheck → implement → gate ⇄ remediate → review (approval) → done
 /sp:dev-run 0042
 ```
 
@@ -301,18 +300,15 @@ human gate:
 spur workflow run config/workflows/task-pipeline.yaml --vars '{"wbs":"0042","profile":"auto"}'
 ```
 
-Four bundled workflows cover the altitudes (the two 0167 workflows are in italics):
+Three bundled workflows cover the main phases:
 
 | Workflow                 | Drives                 | Shape                                                                                                                           |
 | ------------------------ | ---------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
-| `task-pipeline.yaml`     | one task               | precheck → implement → test → review → approve → verify → record → done                                                         |
-| `feature-dev.yaml`       | a whole feature        | brainstorm → plan → execute-tasks (loops every task through `task-pipeline`) → feature-verify → done                            |
-| _`idea-pipeline.yaml`_   | unified front-half     | discovery → feature-create → ac-generate → feature-check → system-design → design-approval → decompose → batch-create → handoff |
-| _`wrapup-pipeline.yaml`_ | post-execution wrap-up | task-resolve → doc-sync → learning-capture → metrics-record → (feature-transition) → (branch-cleanup) → done                    |
+| `task-pipeline.yaml`     | one task               | precheck → implement → gate ⇄ remediate → review → done                                                         |
+| _`idea-pipeline.yaml`_   | unified front-half     | discovery → idea-eval → feature-create → ac-generate → system-design → design-approval → decompose → batch-create-run → ready-prepare → handoff |
+| _`wrapup-pipeline.yaml`_ | post-execution wrap-up | task-resolve → doc-sync → learnings-validate → learnings-append → doc-tripwire → metrics-record → (branch-cleanup) → done |
 
-`feature-dev.yaml` is the one to run when you want a feature taken from idea to verified
-completion unattended: `spur workflow run config/workflows/feature-dev.yaml --vars
-'{"featureId":"B3"}'`.
+To take a whole feature to completion, use `/sp:dev-run --all --feature B3`.
 
 > **Enriched pipeline output (tasks 0310/0311).** After a pipeline run, `spur workflow trace <run-id>`
 > shows per-step token cost and cache-hit ratio for each `agent.run` action — joined from imported

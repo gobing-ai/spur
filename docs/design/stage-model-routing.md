@@ -3,7 +3,7 @@ kind: design
 title: "Stage-based model routing policy"
 status: implemented
 created_at: 2026-12-28
-updated_at: 2026-12-29
+updated_at: 2026-12-30
 related: [B22, B2, B6, D65]
 tags: [contract, B22, agent, config]
 ---
@@ -12,8 +12,9 @@ tags: [contract, B22, agent, config]
 
 ## 1. Issue and scope
 
-Everything here is **proposed**; none of it is implemented. [ADR-166](../00_ADR.md) records the
-cross-cutting choice and feature B22 owns the acceptance criteria.
+Implemented by feature B22 (tasks 1734–1741) and opt-in: without an `agent.routing` block nothing is
+routed. [ADR-166](../00_ADR.md) records the cross-cutting choice, B22 owns the acceptance criteria, and
+the trial that decides the default is feature B23.
 
 Strong models should design and verify, cheaper models should implement, and one editable policy should
 say so. Today the tier comes from the role alone, so every task gets the same coder tier whatever its

@@ -1,8 +1,8 @@
 # spur self init
 
 > Scaffold a local Spur project. Writes `.spur/config.yaml` and, unless `--minimal`, scaffolds
-> `.spur/rules/` (with the `recommended-pre-check` + `recommended-post-check` presets) and
-> `.spur/workflows/basic.yaml` from the bundled config assets. Always creates `.spur/agents/`
+> `.spur/rules/` (with the `recommended-pre-check` + `recommended-post-check` presets) from the
+> bundled config assets. Bundled workflows resolve from the shared layer and are not copied. Always creates `.spur/agents/`
 > (with a `.gitkeep`) for hand-authored agent specs, regardless of `--minimal`. On first run it
 > seeds `~/.config/spur/` from the bundled package-root `config/` assets so `spur rule run` resolves
 > a real ruleset from any project.
@@ -51,7 +51,6 @@ Under `.spur/`:
 | `config.yaml` | Project config (single surface, ADR-017 — supersedes the legacy `config.json`) |
 | `agents/.gitkeep` | Team-mode agent specs dir — created regardless of `--minimal` |
 | `rules/` | Constraint rule presets (project layer, populated from bundled assets) |
-| `workflows/basic.yaml` | Canonical implement/check/fix loop — entry point for `spur workflow run` |
 | `spur.db` | SQLite database for run history, traces, planning events (WAL mode) |
 | `logs/spur.log` | Bootstrap logger output (path from `bootstrap.logging.filePath`) |
 

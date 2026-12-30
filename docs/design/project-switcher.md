@@ -2,7 +2,7 @@
 kind: design
 title: "Project switcher — system design (feature K1)"
 created_at: 2026-07-29
-updated_at: 2026-12-11
+updated_at: 2026-12-30
 related: [K1, K46]
 tags: [system, K1, web, server]
 doc: design/project-switcher
@@ -314,9 +314,7 @@ Optional later: `POST /api/projects/stop` (CLI covers stop for v1).
 - A member whose highest-seq accepted lifecycle row is `blocked` (`spur agent report`, 1080) is
   unavailable: selection skips it with the `member-blocked` hold reason while its siblings stay
   eligible. The fleet snapshot carries `lifecycle`, which the Board renders as `needs human`.
-- Guest occupants (1081, ADR-121 A2) live outside the declaration: role/executor resolution counts
-  declared members only, a guest is refused as a stage target, and its `guest:<id>` write claim is
-  held only by its own heartbeat (released by `spur agent leave` or the shared lease TTL).
+- Guest occupants (1081, ADR-121 A2) were retired in G81 (task 1512); the fleet holds declared members only.
 
 ### Request envelope (0841)
 

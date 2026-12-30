@@ -19,7 +19,6 @@
 | `dogfood-gate` / `dogfood-validate-report` | Dogfood-testing gates: pipeline-driving refusal and report validation |
 | `dogfood-run` | Deterministic halves of `dogfood-pipeline` (hidden transport: plan, bounded attempts, drift, certify, guarded publish) |
 | `trace <runId>` | Run lineage (workflow → agent runs), optionally followed to completion |
-| `wait [specId]` | Identity-pinned wait for an occupant run to reach a lifecycle state, or (`--inbox`) for a guest's queued work |
 | `loop` | Supervisor-internal self-draining loop for an agent spec (hidden from `--help`) |
 | `start <spec-id>` | Start a supervised agent process (requires `spur self serve`) |
 | `stop <spec-id>` | Stop a supervised agent process (requires `spur self serve`) |
@@ -359,7 +358,7 @@ single logical command; every action writes its route token under
 
 ## Agent spec sources
 
-An agent spec is the addressable identity behind `--spec`, `wait`, `start`/`stop`, and
+An agent spec is the addressable identity behind `--spec`, `start`/`stop`, and
 `message --to`. `spur agent status` merges two sources:
 
 1. Hand-authored `.spur/agents/*.yaml` files.

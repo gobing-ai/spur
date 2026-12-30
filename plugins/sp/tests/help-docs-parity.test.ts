@@ -47,6 +47,8 @@ const HIDDEN_NOUNS = new Set(
 );
 /** Help plumbing flags exempt from R2 documentation coverage. */
 const FLAG_EXEMPT = new Set(['--help', '-h', '--json-envelope']);
+/** Removed verbs the pages still name on purpose, to say what replaced them. */
+const REMOVED_VERBS = new Set(['builder:pr', 'history:anatomy', 'workflow:inline']);
 /** Hidden verbs and their registered flags from the command-surface snapshot (task 1516 R3). */
 const hiddenSnapshot = new Map<string, string[]>(
     captureCommandSurface()
@@ -135,7 +137,8 @@ function parseInvocation(tokens: string[], file: string, line: number): Invocati
         } else {
             verb = nounToken; // bare alias `spur self init` ≡ `spur self init`
         }
-    } else if (rest[i] && VERB_TOKEN.test(rest[i] ?? '') && surface.get(noun)?.has(rest[i] ?? '')) {
+    } else if (VERB_TOKEN.test(rest[i] ?? '') && surface.get(noun)?.size) {
+        // Record any verb-shaped token, live or not: R1 reports the unknown ones.
         verb = rest[i];
         i += 1;
     }
@@ -199,7 +202,7 @@ function scanInvocations(): Invocation[] {
                     push(body.replace(/`[^`\n]+`/g, ' '), `${rel}:${startLine + idx}`, startLine + idx);
                 });
             }
-            const prose = source.replace(fenced, '');
+            const prose = source.replace(fenced, (block) => block.replace(/[^\n]/g, '')); // keep line numbers;
             prose.split('\n').forEach((lineText, idx) => {
                 pushSpans(lineText, `${rel}:${idx + 1}`, idx + 1);
             });
@@ -314,6 +317,7 @@ describe('help-docs parity', () => {
                 documentedNotOnCli.push(`${inv.file}: unknown noun \`spur ${inv.noun}\``);
                 continue;
             }
+            if (REMOVED_VERBS.has(`${inv.noun}:${inv.verb}`)) continue;
             const hiddenFlags = inv.verb ? hiddenSnapshot.get(`${inv.noun}:${inv.verb}`) : undefined;
             if (inv.verb && !surface.get(inv.noun)?.has(inv.verb) && hiddenFlags === undefined) {
                 documentedNotOnCli.push(`${inv.file}: unknown verb \`spur ${inv.noun} ${inv.verb}\``);

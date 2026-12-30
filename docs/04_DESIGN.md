@@ -2,10 +2,10 @@
 doc: 04_DESIGN
 owns: SURFACE — index of non-UI CLI, API, config, schema and boundary contracts
 authority: derived
-version: 1.128.0
+version: 1.128.1
 derived_from: [03_ARCHITECTURE, codebase]
 owner: Robin Min
-updated_at: 2026-12-29
+updated_at: 2026-12-30
 read_before: changing a command, flag, env var, or schema
 edit_rules: 99 §6.5
 sync: [T3, T9]
@@ -65,8 +65,9 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | rd3 Migration — System Design | [rd3-migration-design.md](design/rd3-migration-design.md) |
 | Server-Side Adjustment — Design | [server-side-adjustment-design.md](design/server-side-adjustment-design.md) |
 | Server-Side Adjustment — Finalized Feature List | [server-side-adjustment-feature-finalized.md](design/server-side-adjustment-feature-finalized.md) |
-| Laned root test suite — subprocess lane + full-parallel in-process lane, merged-LCOV threshold gate (feature H161) | [laned-root-test-suite.md](design/laned-root-test-suite.md) |
+| Root test lanes — subprocess classifier manifest and drift guard; two-lane root run rejected (feature H161) | [laned-root-test-suite.md](design/laned-root-test-suite.md) |
 | Heavy-suite lanes — run-scoped shared Board build + concurrent-safe and serial heavy phases (feature H162) | [heavy-suite-lanes.md](design/heavy-suite-lanes.md) |
+| Formal invariants, counterexample ledger and historical bug property mapping | [formal-invariants.md](design/formal-invariants.md) |
 | Workflow run observability | [workflow-observability.md](design/workflow-observability.md) |
 | Workflow composition contract | [workflow-composition-contract.md](design/workflow-composition-contract.md) |
 | Workflow execution foundation — one interpreter, executor-agnostic `agent.run` dispatch, work item + receipt, builtins, decision gates, leases (feature D65) | [workflow-execution-foundation.md](design/workflow-execution-foundation.md) |

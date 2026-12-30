@@ -3,7 +3,7 @@ kind: design
 title: "Workflow shell ownership surface (feature D6, task 0608; amended by 0625)"
 status: accepted
 created_at: 2026-08-20
-updated_at: 2026-12-29
+updated_at: 2026-12-30
 related: [D6, A3, "0604", "0608", "0613", "0614", "0704", "0723"]
 tags: [system, D6, A3, workflow]
 ---
@@ -193,6 +193,8 @@ consumes the recorded run-scoped PASS/FAIL instead of re-running `spur feature c
 
 ### docs-pipeline.yaml
 
+**Retired.** Task 0866 deleted this definition on 2026-09-16. The rows below are a dated inventory.
+
 Docs-only certification is **measured** since task 0704: the pipeline dispatches read-only
 `/sp:dev-verify ${wbs} --auto --fix none --focus all` with an answer file, derives the one
 standard verdict via `spur task verdict`, and brackets the verifier with a proof-input digest
@@ -264,6 +266,8 @@ write order without a subprocess pipe-buffer cap before appending each attempt t
 
 ### basic.yaml (3 compound)
 
+**Retired.** Task 0866 deleted this definition on 2026-09-16. The rows below are a dated inventory.
+
 | Program | Disposition | Reason |
 | --- | --- | --- |
 | `implement:onEnter:1` | GLUE | reset fix-attempt counter |
@@ -271,6 +275,9 @@ write order without a subprocess pipe-buffer cap before appending each attempt t
 | `fix:onEnter:0` | GLUE | fix-attempt counter increment |
 
 ### wrapup-pipeline.yaml (11 compound)
+
+**Superseded in part.** Task 1249 removed the `feature-transition` and `feature-verify` states on
+2026-10-18: wrap-up no longer writes feature status. Their two rows below are a dated inventory.
 
 0824 moved the run-local JSON handling, the status probes and the bounded feature sync out of the
 workflow: the `wrapup-steps.ts resolve|metrics|feature-transition` extension (option d) owns them,
@@ -293,6 +300,8 @@ YAML-comment reason directly above the action.
 | `feature-verify:onEnter:0` | POLICY | trusted `featureGateCmd` through `sh -c` (option e, D63 task 0915): re-runs the feature gate after doc-sync and the feature transition mutate the corpus; a FAIL fails the wrap-up loudly |
 
 ### feature-dev.yaml (4 compound)
+
+**Retired.** Task 0866 deleted this definition on 2026-09-16. The rows below are a dated inventory.
 
 0825 moved the 12-command identity/roster precheck into the `feature-dev-precheck.ts` extension
 (option d) behind a fail-closed shell wrapper, condensed the one-shot `feature check` verifier in

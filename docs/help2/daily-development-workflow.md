@@ -63,13 +63,13 @@ execution failure.
 ### Or: let a workflow drive
 
 Workflows declare multi-step pipelines as YAML. The task pipeline runs precheck → implement →
-test → review → approve → verify → record for one task:
+gate ⇄ remediate → review → done for one task:
 
 ```bash
 spur workflow list
-spur workflow validate .spur/workflows/basic.yaml
-spur workflow run .spur/workflows/task-pipeline.yaml --vars '{"wbs":"0010"}'
-spur workflow run .spur/workflows/task-pipeline.yaml --vars '{"wbs":"0010"}' --async
+spur workflow validate task-pipeline.yaml
+spur workflow run task-pipeline.yaml --vars '{"wbs":"0010"}'
+spur workflow run task-pipeline.yaml --vars '{"wbs":"0010"}' --async
 spur workflow trace <run-id> --follow        # watch an async run to completion
 ```
 

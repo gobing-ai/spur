@@ -2,9 +2,9 @@
 doc: 00_ADR
 owns: WHY — lasting architectural choices, context and tradeoffs
 authority: authoritative
-version: 1.90.0
+version: 1.90.1
 owner: Robin Min
-updated_at: 2026-12-29
+updated_at: 2026-12-30
 read_before: any structural change; before diverging from a decision
 edit_rules: 99 §6.1
 sync: [T1, T2]
@@ -3359,7 +3359,7 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
 
 ## ADR-166: One Operator-Owned Policy Routes Models by Stage
 
-- **Status:** Proposed · **Date:** 2026-12-28 · **Feature:** B22
+- **Status:** Accepted 2026-12-28 (operator design approval) · **Date:** 2026-12-28 · **Feature:** B22
 - **Decision:** An optional `agent.routing` block in the layered config decides each stage's minimum
   capability tier from stage, scope, task complexity, priority and repair number. The existing resolver
   elects the executor. Precedence is explicit pin, routing policy, role tier, stage seed. Policy is

@@ -230,14 +230,13 @@ reads live corpus facts and rejects readiness overrides; exit 0 indicates dispat
 ## spur task wrapup
 
 ```bash
-spur task wrapup <op> [--run-id <id>] [--tasks <json>] [--mode <mode>] [--feature <id>]
-spur task wrapup feature-transition [--feature-gate-cmd <cmd>] [--spur-bin <cmd>]
+spur task wrapup <op> [--run-id <id>] [--tasks <json>] [--mode <mode>] [--spur-bin <cmd>]
 ```
 
 The `wrapup-pipeline` workflow's deterministic steps (`resolve`, `route-reason`, `metrics`,
-`feature-transition`, `doc-sync-snapshot`, `doc-sync-scope`, `doc-supersession`,
+`doc-sync-snapshot`, `doc-sync-scope`, `doc-supersession`,
 `drift-probe`). Each writes its `.spur/run/<runId>-*` artifact and exits 0 once it ran — the
-verdict lives in the status file. Flags default to the workflow env names.
+verdict lives in the status file. A mis-invocation exits 1 and an unknown op exits 2. Flags default to the workflow env names.
 
 ## spur task record / verdict
 

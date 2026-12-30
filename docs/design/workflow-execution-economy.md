@@ -3,7 +3,7 @@ kind: design
 title: "Workflow execution economy"
 status: accepted
 created_at: 2026-09-16
-updated_at: 2026-10-13
+updated_at: 2026-12-30
 related: [D62, "0867", "0868", "0872", "0873", "0876", "0877", "1185"]
 tags: [system, D62, workflow]
 ---
@@ -12,9 +12,9 @@ tags: [system, D62, workflow]
 
 **Area:** where workflow machine time goes, what the trace must record for that to be knowable,
 how an expensive stage fails cheaply, and at what scope a validation gate belongs.
-**Status:** feature D62 in flight (2026-09-16): ADR-117/118/119 accepted; §2 trace parity, §3
+**Status:** feature D62 done: ADR-117/118/119 accepted; §2 trace parity, §3
 contract-violation routing, and §4 gate scope shipped (tasks 0870–0872, pilot on `wrapup-pipeline`);
-the §5 promotion gate awaits the real-run evidence accruing under tasks 0873/0876. Decisions: ADR-117
+the §5 promotion gate is operational (tasks 0873/0876). Decisions: ADR-117
 (trace parity), ADR-118 (contract
 violation as a stage outcome), ADR-119 (check scope matches change scope), ADR-076 amendment
 (measured promotion gate).
@@ -76,11 +76,10 @@ That a documented reading of the trace produced a wrong retirement list is the a
 
 ### 2.4 Inline run identity, closure and installed execution
 
-`spur workflow inline` (formerly `plugins/sp/scripts/inline-run-setup.ts`, absorbed 2026-10-15) creates-or-attaches
-the authoritative run row. Its `--action` and `--close` modes (0868/0879) record action outcomes and terminal
-closure through the shared application writer. Action observation failure is best-effort;
-identity setup and terminal bookkeeping fail nonzero. The previous absence of closure described
-below is historical, not the current runtime contract.
+Current contract: `spur workflow run` with `executor=host` creates the run row, and the engine records
+action outcomes and terminal closure (ADR-140). The separate inline driver and its
+`spur workflow inline` transport (0868/0879) were retired by task 1242. The missing closure described
+below is historical.
 
 In the 2026-09-16 baseline, missing closure corrupted the catalogue statistics. Of `task-lifecycle`'s 496 `failed`
 rows, **470 carry a `staleReason` from `spur workflow clean`**, as do 87 of `feature-lifecycle`'s 106

@@ -33,7 +33,7 @@ spur workflow validate <file> [--no-schema] [--json]
 Schema plus semantic validation. Use it as the gate after editing any workflow YAML:
 
 ```bash
-spur workflow validate .spur/workflows/basic.yaml --json
+spur workflow validate task-pipeline.yaml --json
 ```
 
 ## spur workflow eval
@@ -124,9 +124,9 @@ spur workflow run [--trace-file] [--no-log] [--no-summary] [--steer] [--json]
 | `--steer` | Accept in-process steering commands on stdin at action boundaries |
 
 ```bash
-spur workflow run .spur/workflows/task-pipeline.yaml --vars '{"wbs":"0010"}'
-spur workflow run .spur/workflows/basic.yaml --dry-run --json
-spur workflow run .spur/workflows/task-pipeline.yaml --vars '{"wbs":"0010"}' --async
+spur workflow run task-pipeline.yaml --vars '{"wbs":"0010"}'
+spur workflow run task-pipeline.yaml --vars '{"wbs":"0010"}' --dry-run --json
+spur workflow run task-pipeline.yaml --vars '{"wbs":"0010"}' --async
 ```
 
 > **Three gotchas, learned the hard way:**

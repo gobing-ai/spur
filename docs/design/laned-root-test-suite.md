@@ -1,14 +1,14 @@
 ---
 kind: design
-title: Laned root test suite — subprocess lane plus full-parallel in-process lane
+title: Root test lanes — subprocess classifier manifest and drift guard
 status: implemented
 created_at: 2026-11-26
-updated_at: 2026-12-23
+updated_at: 2026-12-30
 related: [feature H161, feature H16, task 1203, commit c8d5ca0f2]
 tags: [testing, coverage, performance]
 ---
 
-# Laned root test suite
+# Root test lanes
 
 ## 1. Issue and scope
 
@@ -16,8 +16,9 @@ The root `bun run test` suite (13,523 tests / 923 files) takes 519 s at `--paral
 (`.spur/run/test-lanes-baseline.json`) and is the largest share of every `spur-check`,
 `spur-check-feature` and `spur feature verify` pass (~13 min).
 The cap to two workers (commit c8d5ca0f2) came from subprocess-spawning tests timing out under
-CPU-count fan-out. Feature H161 (under H16) splits the suite into two lanes inside the existing launcher. Out of
-scope: `test:heavy` (feature H162) and the feature-verification receipt policy.
+CPU-count fan-out. Feature H161 (under H16) classifies the subprocess-spawning files in a committed manifest
+and guards it against drift. Running the root suite as two lanes was built, measured and rejected (§5), so the
+root suite still runs as one bun child. Out of scope: `test:heavy` (feature H162) and the feature-verification receipt policy.
 
 ## 2. Context and constraints
 
@@ -74,13 +75,12 @@ scope: `test:heavy` (feature H162) and the feature-verification receipt policy.
 
 ## 4. Contract and compatibility
 
-- `package.json` `test` stays the single call site; its `--parallel` flag becomes the subprocess-lane
-  bound, and the in-process width defaults to the core count (env override `SPUR_TEST_INPROC_PARALLEL`).
-- Exit code: nonzero if either lane fails or the merged threshold gate fails. Watchdog applies per lane.
-- Targeted `bun test` runs and the heavy/repo-wide configs (`--config=bunfig.heavy.toml`, no coverage)
-  are untouched: laning activates only when the forwarded args include the root path set.
-- Receipts: `.spur/run/test-lanes-timing.json` records per-lane wall time; the before/after receipt
-  for R5/R6 is stored as task evidence.
+- `package.json` `test` stays the single call site and runs one bun child; its `--parallel` value is owned
+  by H16, not by this manifest.
+- `config/test-lanes.json` is generated. Change it with `bun scripts/spur-dev.ts test-lanes`, never by hand;
+  `--check` exits 1 on drift and writes nothing.
+- The manifest does not change how the root suite is scheduled. Only the heavy suite runs in lanes
+  ([heavy-suite-lanes](heavy-suite-lanes.md)).
 
 ## 5. Tradeoffs and open questions
 

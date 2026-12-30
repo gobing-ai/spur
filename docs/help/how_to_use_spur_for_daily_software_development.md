@@ -37,7 +37,7 @@ Spur owns no model-reaching path other than `spur agent run` (delegated to the i
 
 ### Prerequisites
 
-- **Bun ≥ 1.4.3** on PATH (Spur runs as `.ts` under Bun; no compiled binary needed for dev).
+- **Bun ≥ 1.4.4** on PATH (Spur runs as `.ts` under Bun; no compiled binary needed for dev).
 - At least one supported coding agent installed and authenticated (run `spur agent doctor` to verify).
 - Optional: [zg](https://www.npmjs.com/package/@zvec/zvec-grep) for semantic search — `bun add -g @zvec/zvec-grep`, then `zg index --embedding local/potion-code-16m-v2` per project. `zg install` (zg-owned) wires agent integrations; Spur only points here. Exact search works without it.
 
@@ -107,7 +107,6 @@ What `init` creates under `.spur/`:
 | `config.yaml` | Project config (single surface, ADR-017 — supersedes the legacy `config.json`) |
 | `agents/.gitkeep` | Team-mode agent specs dir (created regardless of `--minimal`) |
 | `rules/` | Constraint rule presets (project layer) |
-| `workflows/basic.yaml` | Canonical implement/check/fix loop |
 | `spur.db` | SQLite database for run history, traces, planning events (WAL mode) |
 | `logs/spur.log` | Bootstrap logger output |
 
@@ -149,7 +148,6 @@ spur agent     status [--json] [--server <url>]
 spur agent     usage [--dry-run] [--source <source>] [--json]
 spur agent     doctor [agent] [--json] [--probe-health] [--force-refresh]
 spur agent     run <prompt> [--agent <name>] [--spec <id>] [--continue] [--model <name>] [--mode <mode>] [--cwd <path>] [--json] [--drain]
-spur agent     wait [specId] [--role <name>] [--run <runId>] [--until <state>] [--timeout <ms>] [--json]
 spur agent     start <spec-id> [--server <url>] [--json]
 spur agent     stop <spec-id> [--server <url>] [--json]
 
@@ -467,21 +465,21 @@ idea / wrapup phases (task 0167).
 spur workflow list
 
 # Validate a workflow definition
-spur workflow validate config/workflows/basic.yaml
-spur workflow validate config/workflows/basic.yaml --json
-spur workflow validate config/workflows/basic.yaml --no-schema  # skip schema check
+spur workflow validate task-pipeline.yaml
+spur workflow validate task-pipeline.yaml --json
+spur workflow validate task-pipeline.yaml --no-schema  # skip schema check
 
 # Run a workflow
-spur workflow run config/workflows/basic.yaml
+spur workflow run task-pipeline.yaml --vars '{"wbs":"0089"}'
 
 # Run with per-run variables (JSON object — there is no --var key=value form)
-spur workflow run config/workflows/task-pipeline.yaml --vars '{"wbs":"0089"}'
+spur workflow run task-pipeline.yaml --vars '{"wbs":"0089"}'
 
 # Dry-run: validate and walk transitions without executing actions
-spur workflow run config/workflows/basic.yaml --dry-run
+spur workflow run task-pipeline.yaml --vars '{"wbs":"0089"}' --dry-run
 
 # Run async: detached worker, monitor via trace
-spur workflow run config/workflows/task-pipeline.yaml --async --json
+spur workflow run task-pipeline.yaml --vars '{"wbs":"0089"}' --async --json
 # → { "runId": "...", "status": "started", "workflowName": "..." }
 # Monitor: spur workflow trace <run-id>
 # Per-step cost from imported history: spur workflow trace <run-id> renders token
@@ -513,14 +511,11 @@ spur workflow trace --since 2026-06-01 --last 50
 
 | Workflow | Purpose | Phase |
 | --- | --- | --- |
-| `basic.yaml` | Canonical implement → check → fix → done loop | Example |
 | `task-lifecycle.yaml` | Task status transitions (backlog → todo → wip → testing → done) | Entity FSM |
 | `feature-lifecycle.yaml` | Feature status transitions (backlog → active → verifying → done) | Entity FSM |
-| `task-pipeline.yaml` | Task execution pipeline (precheck → implement → test → review → approve → verify → record → done) | Execution |
-| `docs-pipeline.yaml` | Docs-only execution pipeline (draft → docs-review → record → done) — keeps doc deliverables out of the code gate | Execution (docs) |
-| `feature-dev.yaml` | Feature umbrella (brainstorm → plan → execute-tasks → feature-verify → done) | Umbrella execution |
+| `task-pipeline.yaml` | Task execution pipeline (precheck → implement → gate ⇄ remediate → review → done; adds design and design-approval when `agent.routing` is on) | Execution |
 | `idea-pipeline.yaml` | Planning + ideation: idea or known slug → feature + AC + task batch (discovery → … → handoff). Absorbed the retired planning-pipeline in D5-K (ADR-072). | Planning / ideation |
-| `wrapup-pipeline.yaml` | Post-execution wrap-up (task-resolve → doc-sync → learning-capture → metrics-record → feature-transition → branch-cleanup → done) | Wrap-up (new 0167) |
+| `wrapup-pipeline.yaml` | Post-execution wrap-up (task-resolve → doc-sync → learnings-validate → learnings-append → doc-tripwire → metrics-record → branch-cleanup → done) | Wrap-up (new 0167) |
 
 **Workflow action kinds** (run by the engine at state entry): `note`, `shell`, `agent.run`,
 `hitl.confirm`, `event.emit`, `file.exists`, `file.read`, `http.request`.
@@ -615,7 +610,7 @@ spur task update 0089 --section Solution --from-file ./solution.md
 spur task update 0089 wip                                            # FSM transition
 
 # 3. Run the single-task pipeline (executes the work; auto-skips the HITL gate)
-spur workflow run config/workflows/task-pipeline.yaml --vars '{"wbs":"0089","profile":"auto"}'
+spur workflow run task-pipeline.yaml --vars '{"wbs":"0089","profile":"auto"}'
 
 # 4. Verify the verdict
 cat .spur/run/0089-verdict.json   # { "verdict": "PASS" }
@@ -625,7 +620,7 @@ spur task record 0089 --verdict-file .spur/run/0089-verdict.json --solution-from
 spur task update 0089 done          # guarded by `spur task check --as done`
 
 # 6. Wrap up: learnings, metrics, doc-sync, optional feature transition + branch cleanup
-spur workflow run .spur/workflows/wrapup-pipeline.yaml \
+spur workflow run wrapup-pipeline.yaml \
   --vars '{"tasks":"[\"0089\"]","profile":"auto"}'
 
 # 7. Refresh the board
@@ -633,20 +628,15 @@ spur feature refresh --all
 spur task refresh
 ```
 
-**Alternative — drive a whole feature in one call.** `feature-dev.yaml` enumerates the
-feature's tasks and runs each through `task-pipeline.yaml` automatically, then strict-checks
-the feature before certifying `done`:
-
-```bash
-spur workflow run config/workflows/feature-dev.yaml --vars '{"featureId":"F71"}'
-```
+**Alternative — drive a whole feature in one call.** `/sp:dev-run --all --feature F71` runs the
+feature's tasks through `task-pipeline.yaml` in dependency order.
 
 **Async long runs.** The full single-task pipeline can take many minutes (each `agent.run`
 stage can take the full `stepTimeoutMs`, default 10 min). For CI / unattended execution, run
 detached and poll the trace:
 
 ```bash
-RUN=$(spur workflow run config/workflows/task-pipeline.yaml \
+RUN=$(spur workflow run task-pipeline.yaml \
   --vars '{"wbs":"0089","profile":"auto"}' --async --json | jq -r '.runId')
 spur workflow trace "$RUN"   # poll until status is terminal (done/failed)
 spur workflow cancel "$RUN"  # SIGTERM the worker + agent grandchild if needed
@@ -713,8 +703,8 @@ spur task list --status wip          # what's already in flight (CLI)
 # One command walks refine → implement → verify → done (stops only at real gates):
 /sp:dev-refine 0061 --auto --next
 
-# Or hand the task to the full pipeline (precheck → implement → test → review
-# → approve(HITL) → verify → record → done):
+# Or hand the task to the full pipeline (precheck → implement → gate ⇄ remediate
+# → review (approval) → done):
 /sp:dev-run 0061
 
 # A batch, in dependency-correct order, unattended:

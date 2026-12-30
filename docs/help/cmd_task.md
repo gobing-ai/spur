@@ -211,7 +211,7 @@ spur task list [options]
 | `--json` | Output machine-readable JSON |
 
 Filters combine with AND. The `--feature` filter is the enumeration primitive for
-feature-level execution loops (e.g. `feature-dev.yaml`'s `execute-tasks` state).
+feature-level execution loops (e.g. `/sp:dev-run --all --feature <id>`).
 
 ### JSON shape
 

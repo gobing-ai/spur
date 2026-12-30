@@ -11,7 +11,6 @@ model call in Spur (skills, workflow `agent.run` actions, team-mode runs) routes
 | `run <prompt>` | Execute a prompt or slash command via a coding agent |
 | `list` | List detected coding agents (agent specs are listed by `status`; `--specs` is a hidden alias) |
 | `report` | Report a fleet member lifecycle state (`working`/`idle`/`blocked`) from a host hook |
-| `join` / `leave` | Join or leave the fleet as a guest occupant (a live session that pulls its own work) |
 | `doctor-hosts` | Probe each installed host's wake channel and version |
 | `doctor [agent]` | Check agent readiness (opt-in `--hub-profile <path>` read-only hub probe) |
 | `caller-issue <callerId>` | Issue one machine-local caller credential (token shown once) |
@@ -20,7 +19,6 @@ model call in Spur (skills, workflow `agent.run` actions, team-mode runs) routes
 | `dogfood-gate` / `dogfood-validate-report` | Dogfood-testing gates (pipeline-driving refusal, report validation) |
 | `status` | Show agent specs with live process status and member session (requires `spur self serve`) |
 | `usage` | Run-once provider usage capture that refreshes quota-owned executor availability |
-| `wait [specId]` | Wait for a pinned occupant run to reach a lifecycle state (`--inbox <id>` waits for a guest's queued work instead) |
 | `start <spec-id>` | Start a supervised agent process (requires `spur self serve`) |
 | `stop <spec-id>` | Stop a supervised agent process (requires `spur self serve`) |
 
@@ -82,51 +80,12 @@ spur agent report [options]
 | --- | --- |
 | `--state <state>` | Lifecycle state: `working`, `idle`, or `blocked` (required) |
 | `--seq <ns>` | Monotonic report sequence in nanoseconds; not greater than the last accepted one → ignored (required) |
-| `--spec <id>` | Member spec id (defaults to `SPUR_SPEC_ID`) |
-| `--pin <epoch:generation>` | Required for a **bound member**: `<ownerEpoch>:<occupancyGeneration>` from the binding record; pinless/stale on a bound member exits 2, first match completes the handshake. Plain guests omit it |
 | `--json` | Output machine-readable JSON |
 
 An accepted report writes the `agent.lifecycle.changed` ledger row that is the member's current
 state: the dispatch strategy treats `blocked` as unavailable, and the Board shows `needs human`.
-Exit `2` when a required flag is missing or malformed, when no member id resolves, or when a
-bound member's report lacks/stales `--pin`. The `sp`
-plugin's host hooks call this in the background; outside a fleet they make no call.
-
-## spur agent join
-
-```bash
-spur agent join --role <name> [--id <id>] [--member <id>] [--session-id <sid>] [--pid <n>] [--executor <name>]
-```
-
-| Flag | Description |
-| --- | --- |
-| `--role <name>` | Layer-1 role the guest occupies (`scribe` \| `coder` \| `reviewer` \| `planner`) |
-| `--id <id>` | Guest id (defaults to `<role>-g<n>`); a collision with a declared member or a joined guest exits 2, except that the same host session rejoining its own live guest renews the lease |
-| `--session-id <sid>` | Host session id (defaults to `CLAUDE_CODE_SESSION_ID`) — the Stop hook matches on it |
-| `--pid <n>` | Agent process id to record (defaults to the matching agent ancestor) |
-| `--executor <name>` | Executor name to record (informational; a guest is never dispatched to) |
-| `--member <id>` | Bind a **declared member** instead of joining as a guest (G75 R3): fenced by occupancy generation + claim epoch; refuses an unknown/disabled member, a role mismatch, an unattested executor, a live occupant or a concurrent binder (exit 2 each) |
-| `--json` | Output machine-readable JSON |
-
-## spur agent leave
-
-```bash
-spur agent leave [id] [--session-id <sid>]
-```
-
-| Flag | Description |
-| --- | --- |
-| `[id]` | Guest id (defaults to the guest joined by this host session) |
-| `--session-id <sid>` | Host session id (defaults to `CLAUDE_CODE_SESSION_ID`) |
-| `--drain-timeout <ms>` | Bound member only: cap on the drain wait for an in-flight turn to settle before retiring (default 30s `ATTACHED_DRAIN_GRACE_MS`); an unsettled turn stays resumable — nothing is killed |
-| `--json` | Output machine-readable JSON |
-
-A guest is a session that **pulls** work: never supervised, never restarted, addressable by concrete
-id only. `join` writes an occupant row, claims a `guest:<id>` lease and records
-`.spur/run/guests/<id>.json`; `leave` (or lease expiry) releases the lease, marks the occupant
-exited, returns its claimed messages to `pending` and removes the record. A **bound** member
-drains first: assignment stops and the leave waits for the in-flight turn within `--drain-timeout`
-before retiring.
+The member id is always `SPUR_SPEC_ID`. Exit `2` when a required flag is missing or malformed, or
+when `SPUR_SPEC_ID` is not set. The `sp` plugin's host hooks call this in the background; outside a fleet they make no call.
 
 ## spur agent status
 
@@ -181,17 +140,6 @@ Print one execution record as a lineage: the run, the runs that dispatched it an
 dispatched, each with its status, the agent session ids recorded for it and its durable stream under
 `.spur/memory/runs/<runId>.md`. `--follow` polls until every run in the lineage is terminal and prints
 one checkpoint line before exiting 1 on timeout.
-
-## spur agent wait
-
-```bash
-spur agent wait [specId] [--role <name>] [--run <runId>] [--until <state>] [--timeout <ms>] [--json]
-```
-
-Block until a pinned occupant run reaches a lifecycle state. Address the occupant by spec id
-**or** `--role` (mutually exclusive); pin a specific run with `--run`, otherwise the spec's
-latest run is used. `--until` is repeatable (OR semantics) and `--timeout` bounds the wait in
-milliseconds.
 
 ## spur agent start / stop
 
