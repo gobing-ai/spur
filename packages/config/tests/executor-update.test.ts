@@ -148,6 +148,83 @@ describe('setExecutorAvailability project writes (0797)', () => {
         expect(statSync(`${path}.bak`).mode & 0o777).toBe(0o640);
     });
 
+    test('only the changed value moves: folded, long and flow-style lines elsewhere keep their bytes', async () => {
+        const long = `bun run ${'--flag value '.repeat(12)}--json`;
+        const before = [
+            'jobs:',
+            '  - command: >-',
+            `      ${long} &&`,
+            '      bun run second --json',
+            '  - env: -u A_VERY_LONG_ENVIRONMENT_NAME -u ANOTHER_VERY_LONG_ENVIRONMENT_NAME',
+            '      bun run wrapped-plain-scalar',
+            'agent:',
+            '  executors:',
+            '    - { name: flow, agent: pi, disabled: false }   # keep me',
+            '    - { name: bare, agent: pi }',
+            '    - name: block # name note',
+            '      agent: omp',
+            `    - { name: wide, agent: pi, model: ${'m'.repeat(90)} }`,
+            '',
+        ].join('\n');
+        const path = writeProject(before);
+        const flowValue =
+            '{ owner: quota, since: 2026-09-17T22:10:00.000Z, reason: agent.quota.exhausted x, resets_at: 2026-09-18T00:00:00.000Z }';
+        const disabled = {
+            owner: 'quota' as const,
+            since: '2026-09-17T22:10:00.000Z',
+            reason: 'agent.quota.exhausted x',
+            resets_at: '2026-09-18T00:00:00.000Z',
+        };
+        for (const executor of ['flow', 'bare', 'block']) {
+            await setExecutorAvailability({ layer: 'project', projectRoot: root, executor, disabled });
+        }
+        expect(readFileSync(path, 'utf8')).toBe(
+            before
+                .replace('disabled: false }', `disabled: ${flowValue} }`)
+                .replace('{ name: bare, agent: pi }', `{ name: bare, agent: pi, disabled: ${flowValue} }`)
+                .replace('      agent: omp\n', `      agent: omp\n      disabled: ${flowValue}\n`),
+        );
+        await setExecutorAvailability({ layer: 'project', projectRoot: root, executor: 'flow', disabled: false });
+        expect(readFileSync(path, 'utf8')).toContain('disabled: false }   # keep me');
+    });
+
+    test('a block-form or empty disabled value is replaced without touching its neighbours', async () => {
+        const path = writeProject(
+            [
+                'agent:',
+                '  executors:',
+                '    - name: a',
+                '      disabled:',
+                '        owner: quota',
+                '        since: 2026-09-17T22:10:00.000Z',
+                '        reason: r',
+                '      # about agent',
+                '      agent: omp',
+                '    - name: b',
+                '      disabled:',
+                '      agent: omp',
+                '',
+            ].join('\n'),
+        );
+        for (const executor of ['a', 'b']) {
+            await setExecutorAvailability({ layer: 'project', projectRoot: root, executor, disabled: false });
+        }
+        expect(readFileSync(path, 'utf8')).toBe(
+            [
+                'agent:',
+                '  executors:',
+                '    - name: a',
+                '      disabled: false',
+                '      # about agent',
+                '      agent: omp',
+                '    - name: b',
+                '      disabled: false',
+                '      agent: omp',
+                '',
+            ].join('\n'),
+        );
+    });
+
     test('R2: missing file is a structured no-op that creates nothing', async () => {
         const result = await setExecutorAvailability({
             layer: 'project',

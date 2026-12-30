@@ -58,7 +58,7 @@ agent:
 
 ### 3.2 Updater
 
-`setProjectExecutorDisabled` generalizes to `setExecutorAvailability({ layer: 'project' | 'global', executor, disabled: false | {owner, since, reason}, observation })`. Layer is chosen by where the executor is declared (project fragment wins when both exist). Global writes use the same backup + atomic-rename + conflict-detection path against `~/.config/spur/config.yaml`. Loader cache invalidation covers both layers. The B5 `agent_executor_updates` row gains `owner` and `layer`; the serial drain is unchanged.
+`setProjectExecutorDisabled` generalizes to `setExecutorAvailability({ layer: 'project' | 'global', executor, disabled: false | {owner, since, reason}, observation })`. Layer is chosen by where the executor is declared (project fragment wins when both exist). Global writes use the same backup + atomic-rename + conflict-detection path against `~/.config/spur/config.yaml`. The updater replaces only the target value in the file text, so every other byte is kept. A repeated exhaustion with the same owner, reason and reset time is acknowledged without a write until the stored `since` is half the 6 h disable TTL old. Loader cache invalidation covers both layers. The B5 `agent_executor_updates` row gains `owner` and `layer`; the serial drain is unchanged.
 
 ### 3.3 Recovery consumer
 

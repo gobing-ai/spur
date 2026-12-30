@@ -18,20 +18,14 @@
 
 import { normalizeExecutorAvailability, type SpurConfig } from '@gobing-ai/spur-config';
 import type { AgentQuotaUpdatesContext } from './agent-quota-updates';
-import { drainPendingAgentQuotaUpdates, recordAgentQuotaEvent } from './agent-quota-updates';
+import { drainPendingAgentQuotaUpdates, QUOTA_DISABLE_TTL_MS, recordAgentQuotaEvent } from './agent-quota-updates';
+
+export { QUOTA_DISABLE_TTL_MS };
 
 // Application sources may not statically import node:fs (runtime-boundaries rule);
 // the synchronous `process.getBuiltinModule` form is the standing workaround (see inline-run-attribution.ts).
 const { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } = process.getBuiltinModule('node:fs');
 const { join } = process.getBuiltinModule('node:path');
-
-/**
- * How long a quota/probe-owned disable survives without a fresh observation.
- * Matches the 6 h `agent usage` staleness threshold the doctor already reports: past it
- * the disable rests on evidence nobody has refreshed, so the refresh job treats the
- * observation as expired and returns the rung through the ownership-scoped recovery path.
- */
-export const QUOTA_DISABLE_TTL_MS = 6 * 60 * 60 * 1000;
 
 /** Durable last-run summary the refresh job writes and the doctor reads. */
 export interface ObservationRefreshStatus {

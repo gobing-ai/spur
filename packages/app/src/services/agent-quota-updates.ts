@@ -36,6 +36,14 @@ import { type ExecutorDisabledUpdate, setExecutorAvailability } from '@gobing-ai
 import { AgentExecutorUpdateDao, type AgentExecutorUpdateRow, type DbAdapter } from '@gobing-ai/spur-domain';
 import type { EventBus } from '@gobing-ai/ts-infra';
 
+/**
+ * How long a quota/probe-owned disable survives without a fresh observation.
+ * Matches the 6 h `agent usage` staleness threshold the doctor already reports: past it
+ * the disable rests on evidence nobody has refreshed, so the refresh job treats the
+ * observation as expired and returns the rung through the ownership-scoped recovery path.
+ */
+export const QUOTA_DISABLE_TTL_MS = 6 * 60 * 60 * 1000;
+
 /** Bus shape shared by agent-service, team/workflow services, CLI and the server. */
 export type AgentQuotaEventBus = EventBus<Record<string, (event: unknown) => void>>;
 
@@ -337,6 +345,15 @@ export async function drainPendingAgentQuotaUpdates(
                                   : {}),
                           }
                         : false;
+                // The producer re-observes a standing exhaustion every tick. Rewriting the tracked
+                // config for each one only moves `since`, so keep the stored confirmation until it is
+                // half-way to the refresh job's expiry.
+                if (typeof desired === 'object' && stillConfirmed(availability, desired)) {
+                    await dao.ackApplied(projectId, row.executor_name, row.observation_id, appliedAtNow(options));
+                    summary.applied += 1;
+                    lastError = undefined;
+                    break;
+                }
                 // 0891 review fix: always enter through the global entry point — the
                 // updater's declaring-layer selection routes to the file where the
                 // executor is actually declared (project fragment wins), so a global-only
@@ -364,6 +381,22 @@ export async function drainPendingAgentQuotaUpdates(
         }
     }
     return summary;
+}
+
+/** True when the stored disable already says what `desired` says and its `since` is recent enough to keep. */
+function stillConfirmed(
+    stored: ReturnType<typeof normalizeExecutorAvailability>,
+    desired: ExecutorDisabledUpdate,
+): boolean {
+    if (!stored.disabled || stored.since === undefined) return false;
+    const age = Date.parse(desired.since) - Date.parse(stored.since);
+    return (
+        stored.owner === desired.owner &&
+        stored.reason === desired.reason &&
+        stored.resetsAt === desired.resets_at &&
+        age >= 0 &&
+        age < QUOTA_DISABLE_TTL_MS / 2
+    );
 }
 
 /**

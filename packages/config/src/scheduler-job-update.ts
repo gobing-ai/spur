@@ -30,8 +30,7 @@ export async function setSchedulerJobEnabled(
             if (job === undefined) return 'missing-job';
             const current = job.get('enabled', true);
             if (isScalar(current) && current.value === enabled) return 'already-set';
-            job.set('enabled', enabled);
-            return undefined;
+            return { entry: job, key: 'enabled', value: enabled };
         });
         if (result.status === 'updated') return result;
         if (result.reason === 'already-set') return { status: 'unchanged', reason: 'already-set' };

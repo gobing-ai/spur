@@ -1,8 +1,8 @@
 /**
  * Task 0797 / ADR-111: safely flip one existing executor's `disabled` flag.
  * Narrower than config loading by design — the updater mutates ONLY the existing
- * `agent.executors[<name>]` entry via the yaml document model (comments, ordering,
- * unrelated values and file mode survive), never serializes merged config,
+ * `agent.executors[<name>]` entry by replacing that one value in the file text (all other
+ * bytes and file mode survive), never serializes merged config,
  * never creates paths or overrides. Since 0891 it spans both layers: a `global`
  * write targets the layer that actually declares the executor (project fragment
  * wins); project writes stay project-scoped.
@@ -10,7 +10,19 @@
 
 import { chmod, lstat, open, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { type Document, isAlias, isMap, isScalar, isSeq, parseDocument, type YAMLMap, type YAMLSeq } from 'yaml';
+import { isDeepStrictEqual } from 'node:util';
+import {
+    type Document,
+    isAlias,
+    isMap,
+    isNode,
+    isScalar,
+    isSeq,
+    parseDocument,
+    stringify,
+    type YAMLMap,
+    type YAMLSeq,
+} from 'yaml';
 import { invalidateSpurConfig, resolveConfigLayers } from './config-layers';
 import { isRfc3339Timestamp } from './rfc3339';
 
@@ -153,12 +165,19 @@ export async function declaresExecutor(configPath: string, executorName: string)
     return names.has(executorName);
 }
 
+/** The one value a config updater changes: `key` of the mapping `entry`. */
+export interface ConfigValueEdit {
+    entry: YAMLMap;
+    key: string;
+    value: unknown;
+}
+
 /**
- * Write core shared by every single-value config updater: edit the YAML document in place
- * (comments, ordering, unrelated values and file mode survive) under a per-path lock with
+ * Write core shared by every single-value config updater: replace one value in the file text
+ * (every other byte and the file mode survive) under a per-path lock with
  * external-edit conflict detection, backed up to `<path>.bak`, committed by atomic rename,
- * then cache-invalidated. `mutate` returns a no-op reason to leave the file untouched, or
- * undefined to commit; a missing file is the no-op `missing-file`.
+ * then cache-invalidated. `plan` returns a no-op reason to leave the file untouched, or
+ * the edit to commit; a missing file is the no-op `missing-file`.
  *
  * Errors: `INVALID_CONFIG` (malformed / ambiguous YAML, symlinked config, bad
  * arguments), `CONFIG_CONFLICT` (the file changed underneath the read-modify-write),
@@ -166,7 +185,7 @@ export async function declaresExecutor(configPath: string, executorName: string)
  */
 export async function updateConfigDocument<R extends string>(
     configPath: string,
-    mutate: (doc: Document) => R | undefined,
+    plan: (doc: Document) => R | ConfigValueEdit,
 ): Promise<{ status: 'updated' } | { status: 'unchanged'; reason: R | 'missing-file' }> {
     let original: Awaited<ReturnType<typeof stat>>;
     try {
@@ -193,15 +212,15 @@ export async function updateConfigDocument<R extends string>(
                 `config is not valid YAML: ${doc.errors[0]?.message ?? 'unknown parse error'}`,
             );
         }
-        const unchanged = mutate(doc);
-        if (unchanged !== undefined) return { status: 'unchanged', reason: unchanged };
+        const planned = plan(doc);
+        if (typeof planned === 'string') return { status: 'unchanged', reason: planned };
 
         // Validation lives at the document level (parse + entry shapes above): a
         // name-only project fragment is a legitimate update target (0797 R1), so a
         // full effective-config load must not gate the write. The write touches the
         // project document alone.
 
-        const serialized = String(doc);
+        const serialized = applyConfigEdit(content, doc, planned);
         const tmpPath = join(dirname(configPath), `.${basename(configPath)}.tmp-${process.pid}`);
         try {
             // External editors do not honor our lock — detect their changes before commit.
@@ -244,6 +263,39 @@ export async function updateConfigDocument<R extends string>(
 }
 
 /**
+ * Apply one edit to the file text. Re-serializing the document would re-wrap unrelated long lines,
+ * so only the edited value is spliced; the result must parse to exactly the edited document, else
+ * the document itself is serialized (correct, but reformatted).
+ */
+function applyConfigEdit(content: string, doc: Document, edit: ConfigValueEdit): string {
+    const spliced = spliceConfigValue(content, edit);
+    edit.entry.set(edit.key, edit.value);
+    if (spliced !== undefined) {
+        const reparsed = parseDocument(spliced);
+        if (reparsed.errors.length === 0 && isDeepStrictEqual(reparsed.toJS(), doc.toJS())) return spliced;
+    }
+    return doc.toString({ lineWidth: 0 });
+}
+
+/** Text of `content` with the value replaced, or added as the entry's last key; undefined when it cannot be placed. */
+function spliceConfigValue(content: string, { entry, key, value }: ConfigValueEdit): string | undefined {
+    const text = `${key}: ${stringify(value, { collectionStyle: 'flow', lineWidth: 0 }).trimEnd()}`;
+    const existing = entry.items.find((pair) => isScalar(pair.key) && pair.key.value === key);
+    const pair = existing ?? entry.items.at(-1);
+    const start = isNode(pair?.key) ? pair.key.range?.[0] : undefined;
+    const rangeEnd = isNode(pair?.value) ? pair.value.range?.[1] : undefined;
+    if (start === undefined || rangeEnd === undefined) return undefined;
+    // A block value's range runs through its line break; that break belongs to the next line.
+    const end = start + content.slice(start, rangeEnd).trimEnd().length;
+    if (existing !== undefined) return content.slice(0, start) + text + content.slice(end);
+    if (entry.flow) return `${content.slice(0, end)}, ${text}${content.slice(end)}`;
+    const indent = ' '.repeat(start - (content.lastIndexOf('\n', start - 1) + 1));
+    const newline = content.indexOf('\n', end);
+    const lineEnd = newline === -1 ? content.length : newline;
+    return `${content.slice(0, lineEnd)}\n${indent}${text}${content.slice(lineEnd)}`;
+}
+
+/**
  * Find the one entry called `entryName` in a named sequence. Aliases, merge keys and duplicate
  * names are refused (`INVALID_CONFIG`) rather than rewritten speculatively.
  */
@@ -283,14 +335,13 @@ async function applyExecutorAvailabilityAtPath(
     executorName: string,
     disabled: boolean | ExecutorDisabledUpdate,
 ): Promise<SetExecutorAvailabilityResult> {
-    return updateConfigDocument(configPath, (doc) => {
+    return updateConfigDocument<'missing-executors' | 'missing-executor' | 'already-set'>(configPath, (doc) => {
         const executors = doc.getIn(['agent', 'executors']);
         if (!isSeq(executors)) return 'missing-executors';
         const target = findNamedConfigEntry(executors, executorName, 'executor');
         if (target === undefined) return 'missing-executor';
         if (disabledMatches(target.get('disabled', true), disabled)) return 'already-set';
-        target.set(
-            'disabled',
+        const value =
             typeof disabled === 'boolean'
                 ? disabled
                 : {
@@ -298,9 +349,8 @@ async function applyExecutorAvailabilityAtPath(
                       since: disabled.since,
                       reason: disabled.reason,
                       ...(disabled.resets_at !== undefined ? { resets_at: disabled.resets_at } : {}),
-                  },
-        );
-        return undefined;
+                  };
+        return { entry: target, key: 'disabled', value };
     });
 }
 

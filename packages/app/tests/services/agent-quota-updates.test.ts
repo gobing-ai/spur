@@ -231,6 +231,21 @@ describe('drainPendingAgentQuotaUpdates (0799 R1/R2/R5)', () => {
         expect(await new AgentExecutorUpdateDao(db).pendingUpdates()).toHaveLength(0);
     });
 
+    test('a repeated exhaustion rewrites the config only once the stored confirmation is half-way to expiry', async () => {
+        const path = join(root, '.spur', 'config.yaml');
+        const observe = async (id: string, observedAt: string): Promise<string> => {
+            await recordAgentQuotaEvent(context(), exhaustion({ observationId: id, observedAt }), true);
+            expect((await drainPendingAgentQuotaUpdates(context())).applied).toBe(1);
+            expect(await new AgentExecutorUpdateDao(db).pendingUpdates()).toHaveLength(0);
+            return readFileSync(path, 'utf8');
+        };
+        const first = await observe('obs-1', '2026-02-01T10:00:00.000Z');
+        expect(await observe('obs-2', '2026-02-01T10:30:00.000Z')).toBe(first);
+        expect(await observe('obs-3', '2026-02-01T12:59:59.000Z')).toBe(first);
+        await observe('obs-4', '2026-02-01T13:00:00.000Z');
+        expect(await yamlRawDisabled('alpha')).toMatchObject({ since: '2026-02-01T13:00:00.000Z' });
+    });
+
     test('applies a recovery to disabled=false without a timer or polling producer', async () => {
         await setImmediate(async () => {});
         await recordAgentQuotaEvent(context(), exhaustion(), true);
