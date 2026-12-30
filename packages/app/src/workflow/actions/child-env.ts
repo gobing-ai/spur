@@ -12,7 +12,8 @@ const SHIM_INTERNAL_ENV = /^PROTO_(SHIM|INTERNAL)_/;
 
 /**
  * Build the environment for a spawned workflow child: the parent env with `vars` merged over it, and
- * proto's shim-internal markers blanked to `''` rather than removed.
+ * proto's shim-internal markers blanked to `''` rather than removed. Inherited forced color is turned
+ * off: child output is captured and parsed as plain text (`(fail) <name>` becomes `✗ <name>` in color).
  */
 export function childProcessEnv(vars?: Record<string, string>): Record<string, string> {
     const env: Record<string, string> = {};
@@ -22,5 +23,7 @@ export function childProcessEnv(vars?: Record<string, string>): Record<string, s
         // it as unset (proto fallback_loop guard passes on '').
         if (value !== undefined) env[key] = SHIM_INTERNAL_ENV.test(key) ? '' : value;
     }
+    // `0`, not deleted (see above); NO_COLOR alone does not override FORCE_COLOR in Bun.
+    if (env.FORCE_COLOR) env.FORCE_COLOR = '0';
     return env;
 }

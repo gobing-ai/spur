@@ -8,7 +8,7 @@ import { describe, expect, test } from 'bun:test';
 import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { type BuilderConfig, BuilderConfigSchema } from '@gobing-ai/spur-config';
+import { type BuilderConfig, BuilderConfigSchema, getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { planLightChecks, runLightGate, runShellCommand } from '../../src/services/quality-gate';
 
 /** Silence the gate's stdout tee (the log file carries the same lines). */
@@ -90,6 +90,17 @@ describe('light-tier action resolution (1224 R1/R2/R8)', () => {
         expect(lint?.id).toBe('format-lint:changed');
         const run = runShellCommand(lint?.cmd ?? 'false', join(import.meta.dir, '../../../..'));
         expect(run.code).toBe(0);
+    });
+
+    test('a gate command never inherits forced color from an interactive terminal', () => {
+        const saved = getEnvVar('FORCE_COLOR');
+        setEnvVar('FORCE_COLOR', '1');
+        try {
+            expect(runShellCommand('printf %s "$FORCE_COLOR"', undefined).output).toBe('0');
+        } finally {
+            if (saved === undefined) removeEnvVar('FORCE_COLOR');
+            else setEnvVar('FORCE_COLOR', saved);
+        }
     });
 
     test('R2 — a declared typecheck owns its scope, so package.json no longer gates it', () => {

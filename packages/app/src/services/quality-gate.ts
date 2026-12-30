@@ -1476,6 +1476,8 @@ export function runShellCommand(
             delete env[name];
         }
         env.SPUR_SKIP_GLOBAL_CONFIG = 'true';
+        // Gate logs are parsed as plain text; forced color rewrites Bun's `(fail)` marker to `✗`.
+        if (env.FORCE_COLOR) env.FORCE_COLOR = '0';
         Object.assign(env, extraEnv);
         const result = spawnSync('sh', ['-c', cmd], {
             cwd,

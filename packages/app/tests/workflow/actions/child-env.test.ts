@@ -69,6 +69,12 @@ describe('childProcessEnv', () => {
         expect(env.PROTO_SHIM_NAME).toBe('');
     });
 
+    test('turns inherited forced color off, because gate logs are parsed as plain text', () => {
+        withEnv({ FORCE_COLOR: '1' }, () => {
+            expect(childProcessEnv().FORCE_COLOR).toBe('0');
+        });
+    });
+
     test('an undefined var is dropped, never stringified into the child environment', () => {
         // Types say Record<string, string>, but this is the boundary where a stray undefined would
         // otherwise reach spawn() and arrive in the child as the literal text "undefined".
