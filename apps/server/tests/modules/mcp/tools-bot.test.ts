@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { decodeAttemptHandle, descriptors, encodeAttemptHandle } from '../../../src/modules/mcp/tools-bot';
 
 describe('G95 1751 bot tool surface descriptors and attempt handles', () => {
-    test('the eight scoped tools are declared with closed input schemas', () => {
+    test('the ten scoped tools are declared with closed input schemas', () => {
         expect(descriptors.map((tool) => tool.name)).toEqual([
             'bot_list',
             'bot_inbox_list',
@@ -12,6 +12,8 @@ describe('G95 1751 bot tool surface descriptors and attempt handles', () => {
             'bot_task_progress',
             'bot_task_complete',
             'bot_task_fail',
+            'bot_artifact_put',
+            'bot_artifact_get',
         ]);
         for (const tool of descriptors) {
             expect((tool.inputSchema as { additionalProperties?: unknown }).additionalProperties).toBe(false);

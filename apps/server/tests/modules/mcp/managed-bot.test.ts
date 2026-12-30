@@ -6,10 +6,17 @@
  * bot tools while legacy reads and `sp_worker_*` see the same ledger.
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { InboxService, issueCaller, MCP_BUILTIN_TOOL_NAMES } from '@gobing-ai/spur-app';
+import {
+    ArtifactExchangeService,
+    InboxService,
+    issueCaller,
+    MAX_ARTIFACT_BYTES,
+    MCP_BUILTIN_TOOL_NAMES,
+} from '@gobing-ai/spur-app';
 import { removeEnvVar, setEnvVar, spurConfigSchema } from '@gobing-ai/spur-config';
 import { createMigratedDb } from '@gobing-ai/spur-domain';
 import { EventBus } from '@gobing-ai/ts-infra';
@@ -35,6 +42,8 @@ const CONFIG = `agent:
           sourceOwner: botworkspace
           logicalBotId: chief
           capabilities: [review]
+      - id: sink
+        remote: pull
 `;
 
 interface Gateway {
@@ -43,6 +52,7 @@ interface Gateway {
     logs: string[];
     callersFile: string;
     close(): Promise<void>;
+    db: Awaited<ReturnType<typeof createMigratedDb>>;
 }
 
 let root: string;
@@ -92,7 +102,7 @@ async function makeGateway(): Promise<Gateway> {
     const app = new Hono();
     a2aModule.mount(app, ctx);
     mcpModule.mount(app, ctx);
-    return { app, inbox, logs, callersFile: join(root, 'callers.json'), close: async () => db.close() };
+    return { app, inbox, logs, callersFile: join(root, 'callers.json'), close: async () => db.close(), db };
 }
 
 async function rpc(
@@ -186,9 +196,13 @@ describe('G95 1751 — scoped bot surface over one shared ledger (R1, R2)', () =
             'bot_task_progress',
             'bot_task_complete',
             'bot_task_fail',
+            'bot_artifact_put',
+            'bot_artifact_get',
         ]) {
             expect(names).toContain(name);
         }
+        // The combined authorized catalog carries exactly the ten scoped bot tools.
+        expect(names.filter((name) => name.startsWith('bot_'))).toHaveLength(10);
         // The whole bot namespace is reserved against manifest/workflow collisions.
         for (const name of ['bot_list', 'bot_task_claim']) expect(MCP_BUILTIN_TOOL_NAMES).toContain(name);
 
@@ -441,5 +455,145 @@ describe('G95 1751 — scoped bot surface over one shared ledger (R1, R2)', () =
             worker,
         );
         expect(stale.error ?? stale.status !== 200).toBeTruthy();
+    });
+});
+
+describe('G95 1753 — bounded task-bound artifact exchange (R1)', () => {
+    const TOKEN_CALLER = () => issue({ callerId: 'operator-1', scopes: ['a2a:send', 'mcp:read', 'mcp:write'] });
+    const SINK_WORKER = () =>
+        issue({
+            callerId: 'sink-worker',
+            scopes: ['worker', 'mcp:read'],
+            boundMember: { project: root, member: 'proj-sink' },
+        });
+
+    function sha256Hex(content: string): string {
+        return createHash('sha256').update(Buffer.from(content, 'utf8')).digest('hex');
+    }
+
+    function artifactService(): ArtifactExchangeService {
+        return new ArtifactExchangeService({
+            getDb: async () => gateway.db,
+            projectRoot: root,
+            fs: createNodeFileSystem(root),
+        });
+    }
+
+    test('put/get round trip at the size bound; digest, size, expiry, revocation and cross-member reads fail', async () => {
+        const operator = TOKEN_CALLER();
+        const sink = SINK_WORKER();
+        const sent = await a2aSend(operator, 'req-art', 'hand me an artifact');
+        const taskId = sent.task.id;
+        const content = 'A'.repeat(MAX_ARTIFACT_BYTES);
+        const digest = sha256Hex(content);
+        const expiresAt = Date.now() + 60_000;
+        const putArgs = {
+            taskId,
+            recipient: 'proj-sink',
+            contentBase64: Buffer.from(content, 'utf8').toString('base64'),
+            size: String(MAX_ARTIFACT_BYTES),
+            digest,
+            mediaType: 'application/octet-stream',
+            expiresAt: String(expiresAt),
+            mutationId: 'art-mut-1',
+        };
+
+        // Oversized / malformed / digest-mismatch inputs are refused before storage.
+        await expect(
+            callTool('bot_artifact_put', { ...putArgs, size: String(MAX_ARTIFACT_BYTES + 1) }, operator),
+        ).rejects.toThrow(/oversized/);
+        await expect(
+            callTool('bot_artifact_put', { ...putArgs, contentBase64: 'not base64!!' }, operator),
+        ).rejects.toThrow(/invalid-input/);
+        await expect(callTool('bot_artifact_put', { ...putArgs, digest: 'f'.repeat(64) }, operator)).rejects.toThrow(
+            /digest-mismatch/,
+        );
+        await expect(callTool('bot_artifact_put', { ...putArgs, size: '7' }, operator)).rejects.toThrow(
+            /size-mismatch/,
+        );
+        // An inaccessible assignment cannot be used as the artifact target.
+        await expect(callTool('bot_artifact_put', { ...putArgs, taskId: 'msg_missing' }, operator)).rejects.toThrow(
+            /assignment not found/,
+        );
+
+        // Boundary-sized round trip succeeds; identical replay returns the same opaque reference.
+        const first = await callTool<{
+            artifact: { reference: string; digest: string; size: number };
+            replayed: boolean;
+        }>('bot_artifact_put', putArgs, operator);
+        expect(first.replayed).toBe(false);
+        expect(first.artifact.reference.startsWith('art_')).toBe(true);
+        expect(first.artifact.digest).toBe(digest);
+        expect(first.artifact.size).toBe(MAX_ARTIFACT_BYTES);
+        const replay = await callTool<{ artifact: { reference: string }; replayed: boolean }>(
+            'bot_artifact_put',
+            putArgs,
+            operator,
+        );
+        expect(replay).toEqual({ ...first, replayed: true });
+
+        // The task records its opaque reference (visible to creator and intended recipient only).
+        const viewed = await callTool<{ artifacts: Array<{ reference: string }> }>(
+            'bot_task_get',
+            { taskId },
+            operator,
+        );
+        expect(viewed.artifacts.map((entry) => entry.reference)).toEqual([first.artifact.reference]);
+
+        // The authorized recipient retrieves the intact bytes.
+        const fetched = await callTool<{
+            artifact: { reference: string; contentBase64: string; digest: string; size: number };
+        }>('bot_artifact_get', { reference: first.artifact.reference }, sink);
+        expect(fetched.artifact.reference).toBe(first.artifact.reference);
+        expect(fetched.artifact.digest).toBe(digest);
+        expect(Buffer.from(fetched.artifact.contentBase64, 'base64').toString('utf8')).toBe(content);
+
+        // A caller who is neither creator nor recipient is refused, and the reference is suppressed
+        // from their task read.
+        const stranger = issue({ callerId: 'operator-2', scopes: ['a2a:send', 'mcp:read', 'mcp:write'] });
+        await expect(callTool('bot_artifact_get', { reference: first.artifact.reference }, stranger)).rejects.toThrow(
+            /forbidden/,
+        );
+
+        // Tampered bytes fail integrity verification on read.
+        const storagePath = join(root, '.spur', 'artifacts', `${first.artifact.reference}.bin`);
+        writeFileSync(storagePath, Buffer.from('tampered', 'utf8').toString('base64'), 'utf8');
+        await expect(callTool('bot_artifact_get', { reference: first.artifact.reference }, sink)).rejects.toThrow(
+            /tampered/,
+        );
+        // Restore the exact bytes.
+        writeFileSync(storagePath, Buffer.from(content, 'utf8').toString('base64'), 'utf8');
+        expect(
+            (
+                await callTool<{ artifact: { digest: string } }>(
+                    'bot_artifact_get',
+                    { reference: first.artifact.reference },
+                    sink,
+                )
+            ).artifact.digest,
+        ).toBe(digest);
+
+        // Revocation by the creator ends access immediately.
+        await artifactService().revoke(first.artifact.reference, 'operator-1');
+        await expect(callTool('bot_artifact_get', { reference: first.artifact.reference }, sink)).rejects.toThrow(
+            /revoked/,
+        );
+        const afterRevoke = await callTool<{ artifacts: unknown[] }>('bot_task_get', { taskId }, operator);
+        expect(afterRevoke.artifacts).toHaveLength(0);
+
+        // A short-lived reference expires and its read is refused.
+        const shortLived = await callTool<{ artifact: { reference: string } }>(
+            'bot_artifact_put',
+            {
+                ...putArgs,
+                expiresAt: String(Date.now() + 40),
+                mutationId: 'art-mut-2',
+            },
+            operator,
+        );
+        await Bun.sleep(80);
+        await expect(callTool('bot_artifact_get', { reference: shortLived.artifact.reference }, sink)).rejects.toThrow(
+            /expired/,
+        );
     });
 });

@@ -167,6 +167,13 @@ export {
     resetLocalApiDeprecationLedgerForTests,
 } from './services/api-auth';
 export {
+    ArtifactExchangeError,
+    type ArtifactExchangeErrorCode,
+    ArtifactExchangeService,
+    type ArtifactMetadata,
+    MAX_ARTIFACT_BYTES,
+} from './services/artifact-exchange';
+export {
     declaredBoardModules,
     isInsideRoot,
     type PreparedBoardModules,

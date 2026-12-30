@@ -14,6 +14,8 @@ import { createHash } from 'node:crypto';
 import {
     type A2aMember,
     A2aTaskService,
+    ArtifactExchangeError,
+    ArtifactExchangeService,
     authorizeManagedAccess,
     createWorkerPullService,
     FleetService,
@@ -34,13 +36,15 @@ import { optionalString, READ_TOOL, requiredString, stringArray, type ToolHandle
 /** The scoped tool names. The dispatcher reserves `bot` and every `bot_*` name against collisions. */
 export const BOT_TOOL_NAMES: readonly string[] = [
     'bot_list',
-    'bot_agent_send',
     'bot_inbox_list',
     'bot_task_get',
+    'bot_agent_send',
     'bot_task_claim',
     'bot_task_progress',
     'bot_task_complete',
     'bot_task_fail',
+    'bot_artifact_put',
+    'bot_artifact_get',
 ];
 
 const PAGE_SIZE = 50;
@@ -166,6 +170,39 @@ export const descriptors: McpToolDescriptor[] = [
             additionalProperties: false,
         },
     },
+    {
+        name: 'bot_artifact_put',
+        annotations: WRITE_TOOL,
+        description:
+            'Publish one bounded base64 artifact bound to an assignment; validates size, media type, digest and expiry before storing an opaque reference.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                taskId: { type: 'string', description: 'Assignment / request id this artifact belongs to' },
+                recipient: { type: 'string', description: 'Intended recipient member instance id or local id' },
+                contentBase64: { type: 'string', description: 'Strict base64 content, up to 256 KiB decoded' },
+                size: { type: 'string', description: 'Declared decoded byte count' },
+                digest: { type: 'string', description: 'Lowercase hex SHA-256 of the decoded content' },
+                mediaType: { type: 'string', description: 'Media type (type/subtype)' },
+                expiresAt: { type: 'string', description: 'Finite future expiry (epoch milliseconds)' },
+                mutationId: { type: 'string', description: 'Stable client mutation id (idempotent replay)' },
+            },
+            required: ['taskId', 'contentBase64', 'size', 'digest', 'mediaType', 'expiresAt', 'mutationId'],
+            additionalProperties: false,
+        },
+    },
+    {
+        name: 'bot_artifact_get',
+        annotations: READ_TOOL,
+        description:
+            'Retrieve one bounded artifact by opaque reference after re-checking access, expiry, revocation, size and digest.',
+        inputSchema: {
+            type: 'object',
+            properties: { reference: { type: 'string', description: 'Opaque artifact reference' } },
+            required: ['reference'],
+            additionalProperties: false,
+        },
+    },
 ];
 
 // ─── shared helpers ─────────────────────────────────────────────────────
@@ -195,6 +232,14 @@ function workerService(ctx: ServerContext) {
                 return false;
             }
         },
+    });
+}
+
+function artifactService(ctx: ServerContext): ArtifactExchangeService {
+    return new ArtifactExchangeService({
+        getDb: () => ctx.getDb(),
+        projectRoot: normalizeProjectPath(ctx.cwd),
+        fs: ctx.fs,
     });
 }
 
@@ -515,7 +560,12 @@ export const dispatch: Record<string, ToolHandler> = {
         );
         const projectPath = normalizeProjectPath(ctx.cwd);
         const claim = await new WorkerPullClaimDao(await ctx.getDb()).getByTask(projectPath, taskId);
+        const artifacts = await artifactService(ctx).listForTask(taskId, {
+            callerId: caller.callerId,
+            ...(caller.boundMember === undefined ? {} : { boundMember: (await boundWorker(ctx, caller)).instanceId }),
+        });
         return {
+            artifacts,
             assignment: {
                 id: message.id,
                 requester: message.verifiedCallerId ?? message.fromId,
@@ -754,5 +804,97 @@ export const dispatch: Record<string, ToolHandler> = {
                 }
             },
         );
+    },
+    bot_artifact_put: async (ctx, args, principal) => {
+        const caller = scopedPrincipal(principal);
+        const taskId = requiredString(args, 'taskId');
+        const contentBase64 = requiredString(args, 'contentBase64');
+        const digest = requiredString(args, 'digest');
+        const mediaType = requiredString(args, 'mediaType');
+        const mutationId = requiredString(args, 'mutationId');
+        const sizeRaw = requiredString(args, 'size');
+        const expiresRaw = requiredString(args, 'expiresAt');
+        const size = Number.parseInt(sizeRaw, 10);
+        const expiresAt = Number.parseInt(expiresRaw, 10);
+        if (!Number.isFinite(size) || !/^\d+$/.test(sizeRaw)) {
+            throw new InvalidArgumentsError('size must be a non-negative integer string');
+        }
+        if (!/^\d+$/.test(expiresRaw) || !Number.isFinite(expiresAt)) {
+            throw new InvalidArgumentsError('expiresAt must be an epoch-millisecond string');
+        }
+        const recipientArg = optionalString(args, 'recipient');
+        const inbox = ctx.inbox();
+        const message = await inbox.get(taskId);
+        if (message === null || !(await visibleMessage(ctx, caller, message))) {
+            throw new InvalidArgumentsError('assignment not found');
+        }
+        const fleet = fleetFor(ctx);
+        const members = await fleet.memberAddresses(ctx.cwd);
+        let recipient: { instanceId: string } | undefined;
+        if (recipientArg !== undefined) {
+            recipient = members.find((member) => member.instanceId === recipientArg || member.localId === recipientArg);
+            if (recipient === undefined) throw new InvalidArgumentsError('recipient not found');
+        }
+        // Managed members enforce the policy's artifact write right before storage.
+        const destination = members.find((member) => member.instanceId === message.toId);
+        if (destination?.policyRef !== undefined) {
+            const decision = authorizeManagedAccess({
+                principal: caller.callerId,
+                claimedSender: caller.callerId,
+                destination: message.toId,
+                intent: 'request',
+                artifact: 'write',
+                policyRef: destination.policyRef,
+                policy: await fleet.managedPolicy(destination.policyRef),
+            });
+            if (!decision.allowed) throw new InvalidArgumentsError(decision.message);
+        }
+        return mutationReceipt(
+            ctx,
+            caller,
+            {
+                mutationId,
+                operation: 'bot_artifact_put',
+                payload: { taskId, recipient: recipientArg ?? null, size, digest, mediaType, expiresAt },
+            },
+            async () => {
+                try {
+                    const stored = await artifactService(ctx).put({
+                        taskId,
+                        creator: caller.callerId,
+                        ...(recipient === undefined ? {} : { recipient: recipient.instanceId }),
+                        contentBase64,
+                        declaredSize: size,
+                        digest,
+                        mediaType,
+                        expiresAt,
+                    });
+                    return { artifact: stored };
+                } catch (error) {
+                    if (error instanceof ArtifactExchangeError) {
+                        throw new InvalidArgumentsError(`${error.code}: ${error.message}`);
+                    }
+                    throw error;
+                }
+            },
+        );
+    },
+
+    bot_artifact_get: async (ctx, args, principal) => {
+        const caller = scopedPrincipal(principal);
+        const reference = requiredString(args, 'reference');
+        const bound = caller.boundMember === undefined ? undefined : await boundWorker(ctx, caller);
+        try {
+            const artifact = await artifactService(ctx).get(reference, {
+                callerId: caller.callerId,
+                ...(bound === undefined ? {} : { boundMember: bound.instanceId }),
+            });
+            return { artifact };
+        } catch (error) {
+            if (error instanceof ArtifactExchangeError) {
+                throw new InvalidArgumentsError(`${error.code}: ${error.message}`);
+            }
+            throw error;
+        }
     },
 };

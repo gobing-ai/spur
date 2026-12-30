@@ -9,6 +9,7 @@ export {
 } from './agent-executor-update-dao';
 export { ArtifactDao, type ArtifactRecord, type CreateArtifactInput } from './artifact-dao';
 export { createId } from './base';
+export { BotArtifactDao, type BotArtifactRow } from './bot-artifact-dao';
 export { BotMutationDao, type BotMutationRow } from './bot-mutation-dao';
 export {
     type CoordinationArtifactRef,
