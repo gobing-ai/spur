@@ -263,6 +263,7 @@ describe('1710: imported peer member → local gateway card URL', () => {
                 instanceId: 'alpha-coder',
                 gatewayPort: 3000,
                 env,
+                now: Date.parse('2026-12-24T00:00:00.000Z'),
                 fetchImpl: gatewayAnswering,
             });
             expect(resolved).toEqual({ error: expect.stringContaining('beta-peer') });
