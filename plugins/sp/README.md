@@ -85,7 +85,8 @@ Two different problems, two different tools:
 - **The harness compacts your context mid-task.** That's normal. Keep the _planning_ half in one
   unbroken context window, because HITL gates and decomposition state don't survive a context reset;
   _execution_ is designed to survive it — pick a fresh session, reload task state via the CLI, and
-  resume. Prefer a fresh context per task execution over carrying a long history forward.
+  resume. Prefer a fresh context per single-task run. A `--all` batch never stops to get one: it
+  compacts and continues.
 - **You're blocked and need to hand off** — to another session, another agent, or a human. That's
   what the **handover generator** is for: it captures goal, progress, the blocker, rejected
   approaches, and next steps as a structured document, so whoever picks this up next doesn't have to

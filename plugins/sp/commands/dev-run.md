@@ -51,8 +51,25 @@ not-yet-run or reopened feature — are reported verbatim but do not abort (the 
 `NON_ABORTING_PREFLIGHT_CODES` behind `spur task preflight --classify-feature`); any other strict
 error aborts. Explicit WBS lists, status pseudo-lists, and `ready` selectors add no feature preflight.
 
+**Ask once, then run to the end.** Before the first task the driver sweeps the whole frozen set and
+asks every open question in one brief: findings, consent, design approvals, landing, quota and driver
+choice. During the run it takes the reversible default and records it, or parks the question and
+continues with independent tasks. Parked questions are asked together after the last runnable task.
+`--auto` keeps the brief; a headless run takes reversible defaults and parks the rest
+(`execution-batch.md` § 2.6a, § 3.2b).
+
+**No voluntary stops.** A batch ends only when no task can run. Context size, elapsed time and
+remaining work are never reasons to stop: the host compacts and continues from the persisted report,
+which is written before the first task and after every outcome.
+
+**Quota.** With `--agent auto`, stages run as subprocesses and Spur fails over when an executor
+exhausts its quota. With `--agent` omitted or `inline`, every stage uses the host session's provider, so its limit
+kills the batch and Spur cannot rescue it. Use `--agent auto` for a batch you will not watch. The driver
+session still needs quota of its own; if it dies, rerun with `--continue`.
+
 **`--schedule auto`.** Ordering is always dependency-correct: every schedule topo-sorts the frozen
-set with `spur task batch-plan order` (deterministic, never hand-sorted). `auto` additionally reads
+set with `spur task batch-plan order` (deterministic, never hand-sorted): the longest estimated chain
+first, then priority, then WBS. Its `hours` estimates sequential against parallel time. `auto` additionally reads
 that schedule's dependency waves (tasks declaring the same file are serialized) and decides once,
 before the first task: `parallel` when some wave holds ≥2 independent tasks and `--concurrency` ≥2;
 otherwise `sequential` in the host session. `--worktree` or explicit `--agent inline` pins

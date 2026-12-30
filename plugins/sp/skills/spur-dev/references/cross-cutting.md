@@ -384,20 +384,18 @@ one session accumulates, not to fight the window.
 
 **Guidance for multi-task chains:**
 
-1. **Prefer one `/sp:dev-run <wbs>` per session.** Each invocation starts a fresh context window,
-   so a chain of independent tasks naturally bounds compaction. This is the v1, lowest-blast-radius
-   change — split the chain by invoking each task separately.
-2. **If `--next` chaining must stay in-session**, accept at most one compaction per long session
-   and emit a **compact per-task handoff** — a short `local://`-style note carrying only the
-   next task's goal + the completed task's done-set (not its full transcript) — so the session does
-   not re-accumulate the finished task's context.
+1. **Never end a requested batch to save context.** Compaction is cheaper than an idle batch waiting
+   for the operator. The driver compacts and continues
+   ([execution-batch.md](execution-batch.md#driver-state-checklist-re-read-this-after-a-compaction)).
+2. **Keep task bodies out of the driver.** Dispatch eligible stages to native subagents, read metadata
+   only, and emit a **compact per-task handoff** — a short note carrying only the next task's goal +
+   the completed task's done-set (not its full transcript).
 3. **Do not re-run full verification for already-done tasks** in a chain (see
    [targeted-test-first](#targeted-test-first-verification-loop)). Re-running the full suite per
    task is the other dominant session-cost driver.
 
-**Target:** a three-task chain completes with **≤1 compaction** instead of 4. This is operator
-guidance in the reference, not a codified hook — auto-splitting `--next` is a possible follow-up
-but loses in-session continuity for later gates, so it is deliberately not done here.
+**Target:** a three-task chain completes with **≤1 compaction** instead of 4. It is a cost target,
+never a stop condition: a chain that compacts more often still runs to its end.
 
 ## Section-editing workflow
 

@@ -337,6 +337,10 @@ export interface ScheduleTask {
     wbs: string;
     dependencies?: string[];
     files?: string[];
+    /** Task `estimate_hours`; a missing one counts as 1 when ranking chains. */
+    estimateHours?: number;
+    /** Task `priority` (`P0`..`P3`); breaks ties between equally long chains. */
+    priority?: string;
 }
 
 /** A serialization edge added because two tasks declare the same file. */
@@ -348,25 +352,29 @@ export interface ScheduleOverlap {
 
 /** Deterministic batch schedule: execution-batch.md §2.4 order plus the parallel recommendation. */
 export interface BatchSchedule {
-    /** §2.4 Kahn order, lowest-WBS-first tie-break. Empty on a cycle. */
+    /** §2.4 Kahn order: longest remaining chain first, then priority, then WBS. Empty on a cycle. */
     order: string[];
     /** Dependency levels: every task in wave N depends only on tasks in earlier waves. */
     waves: string[][];
     /** Representative dependency cycle (first node repeated last), else null. */
     cycle: string[] | null;
     overlaps: ScheduleOverlap[];
+    /** Estimated batch hours one at a time and with `concurrency` slots; null unless every task has an estimate. */
+    hours: { sequential: number; parallel: number } | null;
     mode: 'sequential' | 'parallel';
     reason: string;
 }
 
 const byWbs = (a: string, b: string): number => a.localeCompare(b, 'en', { numeric: true });
 
+type ByTask = (a: string, b: string) => number;
+
 /** Kahn's algorithm over `preds` (task → tasks it waits for); returns the emitted prefix. */
-function kahnOrder(nodes: string[], preds: Map<string, Set<string>>): string[] {
+function kahnOrder(nodes: string[], preds: Map<string, Set<string>>, first: ByTask = byWbs): string[] {
     const indegree = new Map(nodes.map((n) => [n, preds.get(n)?.size ?? 0]));
     const succ = new Map<string, string[]>(nodes.map((n) => [n, []]));
     for (const [n, ps] of preds) for (const p of ps) succ.get(p)?.push(n);
-    const ready = nodes.filter((n) => indegree.get(n) === 0).sort(byWbs);
+    const ready = nodes.filter((n) => indegree.get(n) === 0).sort(first);
     const order: string[] = [];
     for (let n = ready.shift(); n !== undefined; n = ready.shift()) {
         order.push(n);
@@ -375,11 +383,45 @@ function kahnOrder(nodes: string[], preds: Map<string, Set<string>>): string[] {
             indegree.set(s, d);
             if (d === 0) {
                 ready.push(s);
-                ready.sort(byWbs);
+                ready.sort(first);
             }
         }
     }
     return order;
+}
+
+/** Critical-path comparator: longest estimated chain from the task to the batch end, then priority, then WBS. */
+function byCriticalPath(order: string[], preds: Map<string, Set<string>>, byId: Map<string, ScheduleTask>): ByTask {
+    const tail = new Map<string, number>();
+    const chain = (n: string): number => (byId.get(n)?.estimateHours ?? 1) + (tail.get(n) ?? 0);
+    for (const n of [...order].reverse()) {
+        for (const p of preds.get(n) ?? []) tail.set(p, Math.max(tail.get(p) ?? 0, chain(n)));
+    }
+    const priority = (n: string): string => byId.get(n)?.priority ?? 'P9';
+    return (a, b) => chain(b) - chain(a) || priority(a).localeCompare(priority(b)) || byWbs(a, b);
+}
+
+/** Hours until the last task ends when `slots` workers each take the first ready task in `order`. */
+function parallelHours(
+    order: string[],
+    preds: Map<string, Set<string>>,
+    byId: Map<string, ScheduleTask>,
+    slots: number,
+): number {
+    const end = new Map<string, number>();
+    const waiting = [...order];
+    let now = 0;
+    while (waiting.length > 0) {
+        const running = [...end.values()].filter((e) => e > now);
+        const next = waiting.findIndex((n) => [...(preds.get(n) ?? [])].every((p) => (end.get(p) ?? Infinity) <= now));
+        if (running.length < slots && next >= 0) {
+            const n = waiting.splice(next, 1)[0] as string;
+            end.set(n, now + (byId.get(n)?.estimateHours ?? 1));
+        } else {
+            now = Math.min(...running);
+        }
+    }
+    return Math.max(0, ...end.values());
 }
 
 /** DFS over the nodes Kahn could not emit; returns one cycle path such as `[a, b, a]`. */
@@ -414,7 +456,8 @@ function findCycle(remaining: Set<string>, preds: Map<string, Set<string>>): str
  * are ignored because Step 2.3 already resolved them by status. Declared file overlap adds a
  * serialization edge (sp:parallel-execution row 3); a task that declares no files has an unknown
  * footprint, so it serializes against every task (recorded as an overlap with empty `files`). Recommends `parallel` only when some wave
- * holds ≥2 tasks and `concurrency` ≥2 — a chain gains nothing from worktree fan-out.
+ * holds ≥2 tasks and `concurrency` ≥2 — a chain gains nothing from worktree fan-out. Among ready tasks
+ * the longest remaining chain goes first, which shortens a parallel batch; it cannot shorten a sequential one.
  */
 export function scheduleBatch(tasks: ScheduleTask[], opts: { concurrency?: number } = {}): BatchSchedule {
     const byId = new Map<string, ScheduleTask>();
@@ -422,19 +465,21 @@ export function scheduleBatch(tasks: ScheduleTask[], opts: { concurrency?: numbe
     const nodes = [...byId.keys()].sort(byWbs);
     const preds = new Map(nodes.map((n) => [n, new Set((byId.get(n)?.dependencies ?? []).filter((d) => byId.has(d)))]));
 
-    const depOrder = kahnOrder(nodes, preds);
-    if (depOrder.length < nodes.length) {
-        const cycle = findCycle(new Set(nodes.filter((n) => !depOrder.includes(n))), preds);
+    const emitted = kahnOrder(nodes, preds);
+    if (emitted.length < nodes.length) {
+        const cycle = findCycle(new Set(nodes.filter((n) => !emitted.includes(n))), preds);
         return {
             order: [],
             waves: [],
             cycle,
             overlaps: [],
+            hours: null,
             mode: 'sequential',
             reason: `dependency cycle ${cycle.join(' → ')}`,
         };
     }
 
+    const depOrder = kahnOrder(nodes, preds, byCriticalPath(emitted, preds, byId));
     // Overlap edges always point forward in the dependency-only order, so they cannot close a cycle.
     const files = new Map(nodes.map((n) => [n, new Set((byId.get(n)?.files ?? []).map(normalizeTaskPath))]));
     const overlaps: ScheduleOverlap[] = [];
@@ -450,7 +495,7 @@ export function scheduleBatch(tasks: ScheduleTask[], opts: { concurrency?: numbe
         }
     }
 
-    const order = kahnOrder(nodes, preds);
+    const order = kahnOrder(nodes, preds, byCriticalPath(depOrder, preds, byId));
     const level = new Map<string, number>();
     for (const n of order) {
         let l = 0;
@@ -470,7 +515,14 @@ export function scheduleBatch(tasks: ScheduleTask[], opts: { concurrency?: numbe
     else if (concurrency < 2) reason = 'concurrency is 1';
     else if (widest < 2) reason = 'every wave holds one task (dependency, file-overlap or undeclared-files chain)';
     const mode = nodes.length >= 2 && concurrency >= 2 && widest >= 2 ? 'parallel' : 'sequential';
-    return { order, waves, cycle: null, overlaps, mode, reason };
+    const estimates = nodes.map((n) => byId.get(n)?.estimateHours);
+    const hours = estimates.every((e) => e !== undefined)
+        ? {
+              sequential: estimates.reduce((sum, e) => sum + e, 0),
+              parallel: parallelHours(order, preds, byId, concurrency),
+          }
+        : null;
+    return { order, waves, cycle: null, overlaps, hours, mode, reason };
 }
 
 function normalizeTaskPath(path: string): string {

@@ -12,7 +12,8 @@ Read at Step 5 and once at batch end (task 1128 R1).
 
 ## Step 5 — Batch report (R5.2)
 
-When the batch finishes — clean (all `done`), halted (default failure policy), parked (`paused`:
+The report file exists from § 2.5 onward (`**Verdict:** running`) and is rewritten after every task, so a
+killed session can resume. When the batch finishes — clean (all `done`), halted (default failure policy), parked (`paused`:
 one or more tasks sit on an operator question (escalate, 0933) or an approval gate), or aborted
 (cycle / unknown selector) — emit a structured report. The report is the orchestrator's sole
 output; it does not mutate the corpus (the pipeline's `done` state already recorded per-task
@@ -37,7 +38,9 @@ runs, which have no executor to pin.
 **Plan:** <n> tasks (ordered: <wbs-list>) · <m> blocked · <p> not-attempted
 **Mode:** stop-the-batch | --keep-going | --auto (keep-going)
 **Executor pin:** <name> (from <wbs>|--agent)   ← `--agent auto`/`--agent <name>` runs only
-**Verdict:** clean | halted | aborted
+**Verdict:** running | clean | halted | aborted
+**Resume:** `/sp:dev-run --all <original flags> --continue`   ← while running, paused or halted
+**Operator answers:** <question → answer, tasks covered> · **Assumptions:** <wbs: choice>   ← omit when none
 **Landing:** <pending | landed | pr-open | blocked | not-applicable> · <base, tip, proof or blocker>
 
 | WBS | Status | Executor | Reason |

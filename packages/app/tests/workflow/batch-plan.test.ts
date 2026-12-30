@@ -73,10 +73,14 @@ describe('runBatchPlan', () => {
             {
                 exitCode: 1,
                 stdout: '',
-                stderr: 'batch-plan: --tasks file must be a JSON array of {wbs, dependencies?, files?}\n',
+                stderr: 'batch-plan: --tasks file must be a JSON array of {wbs, dependencies?, files?, estimateHours?, priority?}\n',
             },
         );
         expect((await runBatchPlan({ mode: 'order', tasks: 'bad' }, files({ bad: [null] }))).exitCode).toBe(1);
+        for (const extra of [{ estimateHours: 0 }, { estimateHours: '3' }, { priority: 'high' }]) {
+            const bad = files({ bad: [{ wbs: '1', ...extra }] });
+            expect((await runBatchPlan({ mode: 'order', tasks: 'bad' }, bad)).exitCode).toBe(1);
+        }
         expect(
             (await runBatchPlan({ mode: 'order', tasks: 'bad' }, files({ bad: [{ wbs: '1', dependencies: 'x' }] })))
                 .exitCode,

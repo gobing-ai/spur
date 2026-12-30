@@ -9,8 +9,8 @@
  *   waves --tasks <file>  JSON array of {wbs, name} → `{ waves: [...] }` (24-task waves: A Prepare
  *                         batch + A1..A4 + B..Y task rows + Z Batch report).
  *   order --tasks <file> [--concurrency <n>]
- *                         JSON array of {wbs, dependencies?, files?} → the scheduleBatch result
- *                         `{ order, waves, cycle, overlaps, mode, reason }`. A cycle is data, not an error.
+ *                         JSON array of {wbs, dependencies?, files?, estimateHours?, priority?} → the
+ *                         scheduleBatch result `{ order, waves, cycle, overlaps, hours, mode, reason }`. A cycle is data, not an error.
  *   task-children --letter <A-Z> --plan <file>
  *                         a `workflow show --format todo --json` payload (or a bare plan array) →
  *                         the task's phase digits as a JSON array.
@@ -72,7 +72,9 @@ function isScheduleTask(value: unknown): value is ScheduleTask {
     return (
         typeof t.wbs === 'string' &&
         (t.dependencies === undefined || isStringArray(t.dependencies)) &&
-        (t.files === undefined || isStringArray(t.files))
+        (t.files === undefined || isStringArray(t.files)) &&
+        (t.estimateHours === undefined || (Number.isFinite(t.estimateHours) && t.estimateHours > 0)) &&
+        (t.priority === undefined || /^P[0-3]$/.test(t.priority))
     );
 }
 
@@ -116,7 +118,9 @@ export async function runBatchPlan(req: BatchPlanRequest, read: ReadInputFile): 
         const input = await readInput(req.tasks, read);
         if (!input.ok) return input.out;
         if (!Array.isArray(input.value) || !input.value.every(isScheduleTask)) {
-            return invalid('--tasks file must be a JSON array of {wbs, dependencies?, files?}');
+            return invalid(
+                '--tasks file must be a JSON array of {wbs, dependencies?, files?, estimateHours?, priority?}',
+            );
         }
         return { exitCode: 0, stdout: `${JSON.stringify(scheduleBatch(input.value, { concurrency }))}\n`, stderr: '' };
     }

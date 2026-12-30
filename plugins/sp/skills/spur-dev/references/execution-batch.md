@@ -23,9 +23,11 @@ see_also:
   `--worktree` the invoking controller owns [Step 7 — Landing](execution-batch-report.md#step-7--landing).
 - **Never re-derive the plan** — the frozen plan is the persisted report; a new selector match is
   `not-admitted`, not a plan change.
-- **Fresh session per segment** — when host context nears its limit, stop after a task terminal and
-  resume in a new session with `--continue`; the persisted report and markers carry the state. A
-  near-full context slows every later turn and degrades judgment.
+- **Never stop early** — a batch ends only when no task can run. Context size, elapsed time, token
+  spend, remaining estimate and "a clean task boundary" are not reasons to stop, summarize or ask
+  whether to continue. Let the platform compact, re-read this checklist and the persisted report,
+  then start the next task. `--continue` recovers a session that was killed; it is not a way to
+  split work.
 
 > **MCP tools:** before the first `spur` corpus command below, apply the
 > [MCP-first rule](cross-cutting.md#mcp-first-tool-preference-b92-task-1394).
@@ -224,22 +226,24 @@ For each dependency edge to a task **outside** the frozen set, resolve its curre
 ### 2.4 Topological sort
 
 Do not hand-run the sort — compute it. Write the remaining in-set, non-blocked tasks to a temp file
-as a JSON array of `{wbs, dependencies, files?}` (`dependencies` from `spur task show <wbs> --json`
-frontmatter; `files` = repo paths the task's Design/Plan names; omit when it names none, and the
+as a JSON array of `{wbs, dependencies, files?, estimateHours?, priority?}` (`dependencies`,
+`estimateHours` from `estimate_hours`, and `priority` from `spur task show <wbs> --json` frontmatter;
+`files` = repo paths the task's Design/Plan names; omit when it names none, and the
 scheduler then gives that task a wave of its own) and run:
 
 ```bash
 spur task batch-plan order --tasks <tasks.json> [--concurrency <n>]
-# → {"order":[…],"waves":[[…],…],"cycle":null|[…],"overlaps":[…],"mode":"sequential|parallel","reason":"…"}
+# → {"order":[…],"waves":[[…],…],"cycle":null|[…],"overlaps":[…],"mode":"sequential|parallel","reason":"…","hours":{"sequential":n,"parallel":n}|null}
 ```
 
 `order` is the execution plan; a non-null `cycle` is the abort below. `waves`, `overlaps`, `mode`
 and `reason` feed `--schedule auto` (§ 2.4a) and the batch report. The verb implements Kahn's
 algorithm (ADR-130 glue over `scheduleBatch` in `packages/app/src/workflow/plan-projection.ts`):
 
-1. Seed the queue with zero-indegree nodes, **sorted WBS-ascending** (deterministic tie-break).
-2. Repeatedly dequeue the lowest-WBS zero-indegree node, emit it, decrement its successors'
-   indegree, and enqueue any newly-zero nodes — preserving WBS-ascending order on each enqueue.
+1. Seed the queue with zero-indegree nodes, sorted by **critical path**: the longest estimated
+   chain of remaining work first, then priority (P0 first), then WBS (deterministic tie-break).
+2. Repeatedly dequeue the first node, emit it, decrement its successors' indegree, and enqueue any
+   newly-zero nodes in the same order.
 3. If Kahn exhausts the queue with nodes still unsorted, a **cycle** exists.
 
 **Cycle handling (R2.3):** a cycle aborts the **entire batch** before any task runs. Reconstruct a
@@ -253,6 +257,11 @@ dependency order (`overlaps[]` records each), so overlap never creates a cycle a
 overlapping tasks in the same wave (`sp:parallel-execution` row 3). A task that declares no files
 may touch anything, so it gets an edge to every other task, recorded with empty `files`. It only matters under parallel
 execution; sequential order stays a valid topological order either way.
+
+**Finish time.** `hours` compares the estimated total for one worker with `--concurrency` slots; it
+is `null` on a cycle or when any task lacks an estimate. Order alone never shortens a sequential
+batch: it only puts blocking and important work first. Only parallel lanes, and declared `files`
+that let tasks share a wave, bring the finish forward.
 
 ### 2.4a `--schedule auto` resolution
 
@@ -288,8 +297,15 @@ before any task work, naming both `--worktree` and `--schedule parallel`; it is 
 
 ### 2.5 Result
 
-The ordered execution plan: a WBS-ascending-topological list of tasks to run, plus a `blocked` list
+The ordered execution plan: the critical-path topological list of tasks to run, plus a `blocked` list
 (with unmet-dep reasons) and (on cycle) an `aborted` flag with the cycle path.
+
+**Persist it now, not at the end.** Before the first task, write the Step 5 report with every task
+`not-attempted`, `**Verdict:** running` and the exact resume command
+(`/sp:dev-run --all <original flags> --continue`). Path in the invoking tree:
+`.spur/run/worktree-<marker-id>-batch-report.md` under `--worktree`, else
+`.spur/run/<RUN_ID>-batch-report.md`. Rewrite it after every task outcome or pause. A provider
+failure can kill the host session at any moment, and `--continue` can only rebind what is on disk.
 
 ### 2.6 Preflight — TABLE A STOP rows (task 0279 / next-router consumer)
 
@@ -314,6 +330,29 @@ spur task preflight <wbs> --status <status> --deps <comma-deps> --dep-status <wb
 remain SSOT in `next-router/references/routing-table.md`. Step 2.3 already pre-blocks many unmet
 out-of-set deps; 2.6 is belt-and-braces for status STOP rows and a uniform report shape
 (`dev-next:`-style reasons). Parallel mode: preflight each WBS before fan-out.
+
+### 2.6a Operator brief — ask everything once, before the first task
+
+The operator should be able to leave after this step. Sweep the whole frozen set, then ask every
+open question in **one** message: the recommended option first, with the effect of each choice.
+Ask nothing when the sweep finds nothing. `--auto` does not skip the brief. A headless run has nobody
+to ask: take the recommended reversible defaults and park the rest (§ 3.2b).
+
+| Sweep | Ask only when |
+| --- | --- |
+| `spur task check <wbs> --fix`, then `--precheck`, for every task | a semantic finding needs an operator decision; repair the rest now |
+| Blocked tasks (§ 2.3) | dropping them or adding their prerequisite changes the delivered scope |
+| Requirements, Design and Q&A of every task | a task needs consent (public surface, dependency, schema, spend, publish, destructive step) or leaves a scope choice open |
+| P0/P1 designs, only when `agent.routing` is enabled | the Design is already written: show it and record the answer with `spur task planning-digest <wbs> --json` |
+| Git tree and landing target | the base is dirty, or the target is unclear |
+| Quota: `spur agent usage --dry-run --json` | an executor in use is near its limit; report a provider that errored as unknown |
+| Profile without `--auto` | offer to pre-approve the per-task approve gates, otherwise each one pauses |
+| Driver: `--agent` omitted or `inline` with 2 or more tasks | offer `--agent auto`. Inline stages use this session's provider, so its quota limit kills the batch and Spur cannot fail over |
+| `hours` (§ 2.4) | parallel saves real time but `--worktree` or `--agent inline` forbids it; name the flags to drop |
+
+Metadata-only reading (§ 3.4) is suspended for this sweep only; a native subagent may read the
+bodies and return just the questions. An answer covers exactly the action and tasks it named. Record
+the answers in the persisted report so a compacted or resumed driver reuses them and never asks twice.
 
 ### 2.7 Visible batch plan (1105 R3)
 
@@ -353,6 +392,7 @@ per-task letter is ever hand-assigned.
 ```
 plan = resolve(--tasks) → freeze → order(deps)        # may abort (cycle) or pre-block (unmet dep)
 report = []
+persist the report (§ 2.5); operator brief (§ 2.6a)    # the last planned question until the closing one
 publish visible plan §2.7: A/Z rows now; one letter per task after this freeze (task batch-plan waves)
 RUN_ID = WT-3 marker id under --worktree, else "batch-$(date -u +%Y%m%dT%H%M%SZ)"   # fixed ONCE here; the close-out reuses it
 spur workflow commit-guard-start --run "$RUN_ID"       # 1129 R1: fingerprint before the first task writes; the close-out commit stages through it
@@ -362,7 +402,7 @@ for wbs in plan:                                       # default sequential mode
     task check <wbs> --fix; task check <wbs> --precheck   # 1132 R4/R5 — repair first, then judge
     if precheck fails on semantic findings:
         if --auto: one /sp:dev-refine --all --auto pass; still failing → report += skipped(wbs, findings); continue
-        else:      HALT (unchanged non-auto behavior)
+        else:      HALT (unchanged non-auto behavior; § 2.6a has normally caught this already)
     preflight = spur task preflight <wbs>              # Step 2.6 — TABLE A STOP
     if preflight.action == skip:
         report += preflight-skip(wbs, preflight); continue
@@ -376,13 +416,14 @@ for wbs in plan:                                       # default sequential mode
                                             # (timeout → one checkpoint, exit 1; run continues — never cancel/relaunch)
     if run paused for design approval or quota: apply § 3.2a
     if run paused (escalate HITL ask (0933) or standard-profile approve):
-        surface the paused prompt (escalate: .spur/run/<wbs>-question.md via workflow.hitl.ask)
+        answered in the brief, or settled by § 3.2b: resume now; otherwise park it (§ 3.2b) and continue
+        surface the parked prompt in the closing question (escalate: .spur/run/<wbs>-question.md via workflow.hitl.ask)
         operator answers: spur workflow continue --answer-text <answer> "$RUN" (escalate) | continue "$RUN" (approve)
         resume the SAME run (never relaunch); maxEscalations (default 2) bounds the ask loop
     inspect terminal state + .spur/run/<wbs>-verdict.json
                                            # accept only if trace .run.runId == $RUN AND verdict mtime ≥ .run.startedAt
                                            # (else outcome = stale-evidence, non-done; failure policy applies)
-    report += outcome(wbs)
+    report += outcome(wbs); rewrite the persisted report
     if terminal == failed OR stuck status:
         recovery = recoveryHint(status, wbs)           # Step 3.3b — at most once
         report += recovery-hint(wbs, recovery)
@@ -390,6 +431,7 @@ for wbs in plan:                                       # default sequential mode
     if terminal == failed:
         if --keep-going: mark wbs + in-batch dependents as failed/skipped; continue
         else:            HALT; remaining → not-attempted; break    # stop-the-batch default (R3.1)
+ask all parked questions together (§ 3.2b), resume those runs, then run dependents they unblocked
 emit batch report (per-task outcome + preflight skips + recovery hints + autoRepairs + batch verdict)
 ```
 
@@ -468,16 +510,32 @@ to pin, so R2/R3 do not apply.
 
 Report either pause as `paused` with its reason and the printed `spur workflow continue` command. It is
 not a failure: never relaunch the task, switch its executor, or answer a design approval yourself.
+Relaying the operator's own answer from the brief is allowed only while the digest it covered is unchanged.
 
 | Pause | Attended | Under `--auto` |
 | --- | --- | --- |
-| Design approval | Show the task's Design and Plan, ask, then resume the same run | No code exists yet: leave in-batch dependents `not-attempted` and continue independent tasks |
+| Design approval | Approved in the brief and `spur task planning-digest` is unchanged: resume with that answer. Otherwise park it with its Design and Plan (§ 3.2b) | Same. No code exists yet: leave in-batch dependents `not-attempted` and continue independent tasks |
 | Quota wait | Show the reset time; resume the same run after it | The tree may hold unfinished edits: in a shared tree stop starting tasks; with one worktree per task continue independent tasks |
 
 A step that fails with `quota exhausted: …` has no climb left and no near reset. Do not spend the
 `failed-agent` re-dispatch on it: report the message and stop starting tasks until the operator decides.
 
 A batch that ends with a paused task is not `clean` and does not land.
+
+### 3.2b Questions during the run — decide or park, never interrupt
+
+1. **Decide** when the choice is reversible, inside the task's scope and needs no consent: take the
+   recommended option and record the assumption in the report. Under `--auto` this also answers an
+   implement escalation whose question carries such a recommendation; prefix the answer
+   `batch default (--auto):` so the transcript never shows it as the operator's.
+2. **Park** everything else: scope changes, irreversible actions, consent, design approvals. Mark the
+   task `paused`, keep its run, leave its in-batch dependents `not-attempted` and start the next
+   independent task.
+3. **Shared tree:** continue past a parked task only when `git status` and the diff match the state
+   before that task started. Never stash or discard its edits to get there. If edits remain, no
+   other task may write in that tree, so ask now.
+4. **Close:** when no task can run, ask all parked questions in one message, resume each same run
+   with its answer, then run the dependents that became ready. Do this before the wrap and landing.
 
 ### 3.3 Terminal-state inspection
 
@@ -525,7 +583,7 @@ spur task preflight <wbs> --status <status> --recovery
 | Budget | **≤ 1** recovery consult per WBS per batch — never loop until done |
 | Default | Print the exact child command in the batch report |
 | `--auto` batch | May dispatch the child **once** when cardinality is 1 and the hop is a single lifecycle command |
-| Multi-candidate | HITL stop — do not silent-pick (batch `--auto` does not break ties) |
+| Multi-candidate | Park for the closing question (§ 3.2b) — do not silent-pick (batch `--auto` does not break ties) |
 | Forbidden | Replacing the whole batch with repeated `/sp:dev-next` (deep-merge) |
 
 Helper: `recoveryHint(status, wbs)` behind `spur task preflight --recovery`. Tables remain SSOT
@@ -680,7 +738,7 @@ Before launching a full `spur-check:full`:
 | R1.1–R1.4 (selector grammar) | Step 1 — selector resolution table |
 | R1.5 (umbrella-parent exclusion) | Step 1 — "Umbrella-parent exclusion" paragraph |
 | R2.1 (freeze at kickoff) | Step 2.1 |
-| R2.2 (topological order) | Step 2.4 (Kahn, WBS-ascending tie-break) |
+| R2.2 (topological order) | Step 2.4 (Kahn, critical-path tie-break) |
 | R2.3 (cycle aborts) | Step 2.4 cycle handling |
 | R2.4 (unmet out-of-set dep blocks subtree) | Step 2.3 + Step 4.2 |
 | R2.5 (satisfied out-of-set dep allowed) | Step 2.3 |

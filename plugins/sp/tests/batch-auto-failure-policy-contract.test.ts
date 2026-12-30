@@ -59,3 +59,30 @@ describe('task 1318 — auto batch failure policy and the executor pin', () => {
         expect(report).toContain('Mode: --auto (keep-going)');
     });
 });
+
+describe('batch runs to the end without a babysitter', () => {
+    const executionBatch = readFileSync(EXECUTION_BATCH, 'utf8');
+    const crossCutting = readFileSync(join(REFERENCES, 'cross-cutting.md'), 'utf8');
+    const devRun = readFileSync(DEV_RUNALL, 'utf8');
+
+    test('no surface tells the driver to end a batch to save context', () => {
+        expect(executionBatch).not.toContain('Fresh session per segment');
+        expect(crossCutting).not.toContain('Prefer one `/sp:dev-run <wbs>` per session');
+        expect(executionBatch).toContain('a batch ends only when no task can run');
+        expect(devRun).toContain('A batch ends only when no task can run');
+    });
+
+    test('the report is persisted and the operator brief asked before the driver loop', () => {
+        const at = (needle: string) => {
+            const index = executionBatch.indexOf(needle);
+            expect(index, needle).toBeGreaterThan(-1);
+            return index;
+        };
+        expect(at('**Persist it now, not at the end.**')).toBeLessThan(at('### 2.6a Operator brief'));
+        expect(at('### 2.6a Operator brief')).toBeLessThan(at('## Step 3 — The driver loop'));
+        expect(at('persist the report (§ 2.5); operator brief (§ 2.6a)')).toBeLessThan(at('for wbs in plan:'));
+        expect(at('ask all parked questions together (§ 3.2b)')).toBeLessThan(
+            at('emit batch report (per-task outcome'),
+        );
+    });
+});

@@ -393,6 +393,43 @@ describe('scheduleBatch (dev-runall --mode auto)', () => {
         expect(s.order).toEqual(['0009', '0001']);
         expect(s.overlaps).toEqual([{ before: '0009', after: '0001', files: ['x.ts'] }]);
     });
+
+    test('starts the longest remaining chain first, so two slots finish sooner', () => {
+        // WBS order starts 0001+0002 and ends at 9h; starting the 0003 → 0004 chain first ends at 8h.
+        const s = scheduleBatch([
+            { wbs: '0001', files: ['a.ts'], estimateHours: 1 },
+            { wbs: '0002', files: ['b.ts'], estimateHours: 1 },
+            { wbs: '0003', files: ['c.ts'], estimateHours: 4 },
+            { wbs: '0004', files: ['d.ts'], estimateHours: 4, dependencies: ['0003'] },
+        ]);
+        expect(s.order).toEqual(['0003', '0004', '0001', '0002']);
+        expect(s.hours).toEqual({ sequential: 10, parallel: 8 });
+    });
+
+    test('equal chains fall back to priority, then WBS', () => {
+        const s = scheduleBatch([
+            { wbs: '0001', files: ['a.ts'], priority: 'P2' },
+            { wbs: '0002', files: ['b.ts'], priority: 'P0' },
+            { wbs: '0003', files: ['c.ts'] },
+        ]);
+        expect(s.order).toEqual(['0002', '0001', '0003']);
+    });
+
+    test('a missing estimate leaves the duration unknown instead of guessing it', () => {
+        const s = scheduleBatch([
+            { wbs: '0001', files: ['a.ts'], estimateHours: 3 },
+            { wbs: '0002', files: ['b.ts'] },
+        ]);
+        expect(s.hours).toBeNull();
+    });
+
+    test('parallel hours respect the slot count and serialization edges', () => {
+        const three = ['0001', '0002', '0003'].map((wbs) => ({ wbs, files: [`${wbs}.ts`], estimateHours: 2 }));
+        expect(scheduleBatch(three, { concurrency: 2 }).hours).toEqual({ sequential: 6, parallel: 4 });
+        expect(scheduleBatch(three, { concurrency: 3 }).hours).toEqual({ sequential: 6, parallel: 2 });
+        const shared = three.map((t) => ({ ...t, files: ['x.ts'] }));
+        expect(scheduleBatch(shared, { concurrency: 3 }).hours).toEqual({ sequential: 6, parallel: 6 });
+    });
 });
 
 describe('taskPhaseChildren (1104 R5)', () => {

@@ -282,12 +282,14 @@ spur task batch-plan [options] <mode>
 
 | Flag | Description |
 |---|---|
-| `--tasks <file>` | Tasks JSON file: `{wbs, name}[]` for `waves`, `{wbs, dependencies?, files?}[]` for `order` |
+| `--tasks <file>` | Tasks JSON file: `{wbs, name}[]` for `waves`, `{wbs, dependencies?, files?, estimateHours?, priority?}[]` for `order` |
 | `--concurrency <n>` | Parallel slots for `order` (positive integer, default 2) |
 
 The batch driver's letters-first visible plan (script-absorption PR-5; replaces the plugin script
 `batch-plan`). JSON on stdout: `waves` → `{ waves }` (A Prepare batch, B…Y one row per task, Z Batch
-report), `order` → `{ order, waves, cycle, overlaps, mode, reason }` (a cycle is data, not an error).
+report), `order` → `{ order, waves, cycle, overlaps, mode, reason, hours }` (a cycle is data, not an error).
+Ties break by longest estimated remaining chain, then priority, then WBS. `hours` is
+`{ sequential, parallel }`, or `null` on a cycle or when any task lacks `estimateHours`.
 Files resolve against the project directory. Exit `0` success, `1` unreadable/invalid input, `2`
 usage error. The former `task-children` mode was removed in task 1290 (any mode other than `waves` or
 `order` is a usage error); use `spur task batch-plan-children`.

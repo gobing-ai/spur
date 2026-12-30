@@ -138,10 +138,12 @@ Your decision-autonomy is **at the batch level**, bounded by the global Decision
 | Is the set well-formed (cycle / unmet dep detection) | Whether to reach into a pipeline step (never) |
 | Continue/halt between task runs | Whether to auto-approve a HITL gate inside a task (only `--auto` does, via `vars.profile`) |
 
-Surface blockers/HITL **only at the batch boundary** (between task runs). A pipeline run that pauses
+Ask the operator at two points only: one brief before the first task, and one closing question for
+everything parked during the run (`execution-batch.md` § 2.6a, § 3.2b). Never end a batch because of
+context size, elapsed time or remaining work. A pipeline run that pauses
 on its `review`-state approval decision point (interactive profiles only; under `profile=auto` the
-decision point answers itself, and a deferred answer is no objection) is surfaced to the operator as a
-batch-level event: "task 0042 is awaiting approval - `spur workflow continue <run-id> --yes` to
+decision point answers itself, and a deferred answer is no objection) is parked and surfaced in the
+closing question: "task 0042 is awaiting approval - `spur workflow continue <run-id> --yes` to
 approve, or provide feedback". You do not answer the gate from inside a step.
 
 ## Subagent execution disciplines
@@ -190,7 +192,7 @@ When you fan out or dispatch a subagent, apply the four disciplines the SSOT
 - [ ] Never replace the happy path with a self-loop of `/sp:dev-next` (deep-merge forbidden).
 - [ ] Never replace yourself as orchestrator when `--agent` is set - it pins the step executor, not you.
 - [ ] Never auto-approve a HITL gate inside a task unless `--auto` was passed (it sets `profile=auto`).
-- [ ] Never silent-pick multi-candidate router stops; surface HITL (batch `--auto` does not break ties).
+- [ ] Never silent-pick multi-candidate router stops; park them for the closing question (batch `--auto` does not break ties).
 - [ ] Never mutate the corpus - the review coordinator writes `## Review`, the pipeline's `record`
       step writes `## Testing` deterministically (bare-`## Review` fallback only — never an
       overwrite of authored Review, F92 0593 R1); your sole output is the batch report (+ optional recovery dispatch of an existing

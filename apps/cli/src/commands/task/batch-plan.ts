@@ -28,7 +28,7 @@ export function registerTaskBatchPlanCommand(task: Command, context: CliContext)
             [
                 'Batch plan projection (JSON on stdout):',
                 '  waves --tasks <file>                  {wbs,name}[] → { waves } (A Prepare batch, B..Y tasks, Z report)',
-                '  order --tasks <file> [--concurrency n] {wbs,dependencies?,files?}[] → { order, waves, cycle, overlaps, mode, reason }',
+                '  order --tasks <file> [--concurrency n] {wbs,dependencies?,files?,estimateHours?,priority?}[] → { order, waves, cycle, overlaps, mode, reason, hours }',
                 'Exit: 0 success, 1 unreadable/invalid input, 2 usage error.',
             ].join('\n'),
         )

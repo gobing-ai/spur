@@ -198,7 +198,8 @@ spur task batch-plan order --tasks <file> [--concurrency <n>]
 
 The batch driver's visible plan, as JSON on stdout: `waves` lays out the letters-first rows
 (A prepare, one row per task, Z report), `order` sorts by dependencies into parallel waves
-(a cycle is reported as data).
+(a cycle is reported as data), longest estimated chain first. When every task has an
+`estimateHours`, `hours` compares sequential with parallel time.
 
 ## spur task batch-plan-children
 

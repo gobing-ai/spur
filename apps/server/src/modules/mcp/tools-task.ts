@@ -155,7 +155,7 @@ export const descriptors: McpToolDescriptor[] = [
         name: 'sp_task_batch_plan',
         annotations: READ_TOOL,
         description:
-            'Project a batch plan from an INLINE JSON task list: mode=waves ({wbs, name}[]) or mode=order ({wbs, dependencies?, files?}[]). `tasks` is JSON text, never a file path.',
+            'Project a batch plan from an INLINE JSON task list: mode=waves ({wbs, name}[]) or mode=order ({wbs, dependencies?, files?, estimateHours?, priority?}[]). `tasks` is JSON text, never a file path.',
         inputSchema: {
             type: 'object',
             properties: {

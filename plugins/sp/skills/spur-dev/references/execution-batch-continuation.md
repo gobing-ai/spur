@@ -13,11 +13,12 @@ whatever a fresh selector resolution or a newer unrelated checkpoint would sugge
 
 ### BC-1 — Re-bind the original frozen identity (R1; AC1/AC5)
 
-Resume identity comes from persisted batch artifacts, in priority order:
+Resume identity comes from persisted batch artifacts. The marker binds the tree; the report binds the
+membership and wins over re-resolving the marker's selector:
 
 1. **WT-3 marker** (worktree batches): the marker's `command` + `selector` and worktree
    name/branch re-derive the original launch (the WT-6 fallback already resolves this way).
-2. **Persisted batch report** (`.spur/run/worktree-<marker-id>-batch-report.md`, or the
+2. **Persisted batch report**, written before the first task (`execution-batch.md` § 2.5) (`.spur/run/worktree-<marker-id>-batch-report.md`, or the
    invoking-tree Step 5 report of a non-worktree batch): its `Plan:` row IS the frozen ordered
    membership — the resumed loop iterates exactly those WBS rows.
 
