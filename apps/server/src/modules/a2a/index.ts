@@ -110,6 +110,25 @@ function claimEligibleOver(ctx: ServerContext): (instanceId: string) => Promise<
     return async (instanceId) => (await seams.memberClaimEligible?.(ctx.cwd, instanceId)) ?? true;
 }
 
+/** G95 1752: true when the member is source-owned (has a managed policyRef). */
+function managedMemberOver(ctx: ServerContext): (instanceId: string) => Promise<boolean> {
+    const injected = (ctx as unknown as { fleetService?: () => FleetSeams }).fleetService;
+    const seams: FleetSeams =
+        typeof injected === 'function'
+            ? injected.call(ctx)
+            : new FleetService({
+                  fs: ctx.fs,
+                  ...(ctx.reloadAgentConfig === undefined
+                      ? {}
+                      : { reloadAgentConfig: ctx.reloadAgentConfig.bind(ctx) }),
+                  openDb: ctx.getDb.bind(ctx),
+              });
+    return async (instanceId) => {
+        const members = await seams.memberAddresses(ctx.cwd);
+        return members.find((member) => member.instanceId === instanceId)?.policyRef !== undefined;
+    };
+}
+
 function fleetOver(ctx: ServerContext, fallback: FleetSeams): FleetSeams {
     const injected = (ctx as unknown as { fleetService?: () => FleetSeams }).fleetService;
     if (typeof injected === 'function') return injected.call(ctx);
@@ -782,6 +801,7 @@ export const a2aModule: ServerModule = {
                 // G95 1748: a draining source-owned member accepts no new claim (rechecked under the member lock).
                 claimEligible: claimEligibleOver(ctx),
                 authorize: managedWorkerAuthorize(ctx),
+                isManaged: managedMemberOver(ctx),
             });
 
         app.post('/a2a/members/:member/worker/claim', async (c) => {

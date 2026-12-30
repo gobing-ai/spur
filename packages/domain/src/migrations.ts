@@ -2081,6 +2081,17 @@ export const CLI_MIGRATIONS: CliMigration[] = [
             PRIMARY KEY (project_path, mutation_id)
         );`,
     },
+    {
+        // G95 1752: durable recovery evidence on a worker pull attempt — committed dispatch intent
+        // before external I/O, provider binding (provider/external/follow-up ids), the suspended
+        // wait record and quarantined late evidence.
+        id: '0076_spur_cli_worker_pull_recovery',
+        sql: `ALTER TABLE worker_pull_claims ADD COLUMN dispatch_intent_json TEXT;
+ALTER TABLE worker_pull_claims ADD COLUMN provider_binding_json TEXT;
+ALTER TABLE worker_pull_claims ADD COLUMN waiting_json TEXT;
+ALTER TABLE worker_pull_claims ADD COLUMN quarantine_json TEXT;`,
+        addColumnIfMissing: { table: 'worker_pull_claims', column: 'dispatch_intent_json' },
+    },
 ];
 
 /** Migration precondition table: a migration executes only when all declared prerequisites hold. */

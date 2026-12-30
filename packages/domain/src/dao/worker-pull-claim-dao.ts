@@ -25,6 +25,14 @@ export interface WorkerPullClaimRow {
     expiresAt: number;
     createdAt: number;
     updatedAt: number;
+    /** G95 1752: committed dispatch intent (before external I/O); optional so fixtures stay valid. */
+    dispatchIntentJson?: string | null;
+    /** G95 1752: provider binding — provider id, external ids, follow-up ids, deadline, observations. */
+    providerBindingJson?: string | null;
+    /** G95 1752: suspended provider wait record (question, responder, deadline, resume ref, consumed). */
+    waitingJson?: string | null;
+    /** G95 1752: late evidence from an expired attempt — quarantined without settling or resending. */
+    quarantineJson?: string | null;
 }
 
 interface RawWorkerPullClaimRow {
@@ -41,6 +49,10 @@ interface RawWorkerPullClaimRow {
     expires_at: number;
     created_at: number;
     updated_at: number;
+    dispatch_intent_json?: string | null;
+    provider_binding_json?: string | null;
+    waiting_json?: string | null;
+    quarantine_json?: string | null;
 }
 
 function toRow(raw: RawWorkerPullClaimRow): WorkerPullClaimRow {
@@ -58,6 +70,10 @@ function toRow(raw: RawWorkerPullClaimRow): WorkerPullClaimRow {
         expiresAt: raw.expires_at,
         createdAt: raw.created_at,
         updatedAt: raw.updated_at,
+        dispatchIntentJson: raw.dispatch_intent_json ?? null,
+        providerBindingJson: raw.provider_binding_json ?? null,
+        waitingJson: raw.waiting_json ?? null,
+        quarantineJson: raw.quarantine_json ?? null,
     };
 }
 
@@ -99,8 +115,9 @@ export class WorkerPullClaimDao {
         await this.adapter.run(
             `INSERT INTO worker_pull_claims (
                 project_path, task_id, member_id, owner_caller_id, attempt_token, attempts, state, outcome,
-                artifacts_json, message_json, expires_at, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                artifacts_json, message_json, expires_at, created_at, updated_at,
+                dispatch_intent_json, provider_binding_json, waiting_json, quarantine_json
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(project_path, task_id) DO UPDATE SET
                 member_id = excluded.member_id,
                 owner_caller_id = excluded.owner_caller_id,
@@ -111,7 +128,11 @@ export class WorkerPullClaimDao {
                 artifacts_json = excluded.artifacts_json,
                 message_json = excluded.message_json,
                 expires_at = excluded.expires_at,
-                updated_at = excluded.updated_at`,
+                updated_at = excluded.updated_at,
+                dispatch_intent_json = excluded.dispatch_intent_json,
+                provider_binding_json = excluded.provider_binding_json,
+                waiting_json = excluded.waiting_json,
+                quarantine_json = excluded.quarantine_json`,
             row.projectPath,
             row.taskId,
             row.memberId,
@@ -125,6 +146,10 @@ export class WorkerPullClaimDao {
             row.expiresAt,
             row.createdAt,
             row.updatedAt,
+            row.dispatchIntentJson ?? null,
+            row.providerBindingJson ?? null,
+            row.waitingJson ?? null,
+            row.quarantineJson ?? null,
         );
     }
 }

@@ -186,6 +186,15 @@ function workerService(ctx: ServerContext) {
         inbox: ctx.inbox(),
         claimEligible: (instanceId) => fleet.memberClaimEligible(ctx.cwd, instanceId),
         authorize: managedWorkerAuthorize(ctx),
+        // G95 1752: managed cancellation needs explicit provider confirmation.
+        isManaged: async (instanceId) => {
+            try {
+                const members = await fleet.memberAddresses(ctx.cwd);
+                return members.find((member) => member.instanceId === instanceId)?.policyRef !== undefined;
+            } catch {
+                return false;
+            }
+        },
     });
 }
 

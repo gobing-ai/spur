@@ -61,6 +61,8 @@ export interface WorkerPullServiceDeps {
     lockDir?: string;
     /** G95 1748: fresh dispatch eligibility (drain fence), rechecked under the member lock before a claim. */
     claimEligible?: (instanceId: string) => Promise<boolean>;
+    /** G95 1752: true when the member is source-owned (managed); managed cancellation needs provider confirmation. */
+    isManaged?: (instanceId: string) => Promise<boolean>;
     /** G95 1750: managed worker-lane authorization; null/absent = unmanaged (allowed). */
     authorize?: (input: {
         memberId: string;
@@ -72,6 +74,16 @@ export interface WorkerPullServiceDeps {
 const DEFAULT_TTL_MS = 120_000;
 const LOCK_STALE_MS = 30_000;
 const LOCK_WAIT_MS = 5_000;
+
+function isString(value: unknown): value is string {
+    return typeof value === 'string';
+}
+
+function isFollowUp(value: unknown): value is { externalId: string; followUpOf: string } {
+    if (value === null || typeof value !== 'object') return false;
+    const entry = value as { externalId?: unknown; followUpOf?: unknown };
+    return typeof entry.externalId === 'string' && typeof entry.followUpOf === 'string';
+}
 
 function sameToken(a: string, b: string): boolean {
     const left = Buffer.from(a);
@@ -119,6 +131,8 @@ export class WorkerPullService {
 
     /** Expire one claim: finalize outcome-unknown in the inbox (no requeue, no resend). */
     private async expire(row: WorkerPullClaimRow): Promise<WorkerPullClaimRow> {
+        // G95 1752: a suspended provider WAIT is distinct from lease expiry — never expire it here.
+        if (row.waitingJson != null) return row;
         const now = this.now();
         await this.deps.inbox.settle(
             [{ id: row.taskId, attempts: row.attempts }],
@@ -134,7 +148,7 @@ export class WorkerPullService {
         const now = this.now();
         const live: WorkerPullClaimRow[] = [];
         for (const row of active) {
-            if (row.expiresAt <= now) await this.expire(row);
+            if (row.expiresAt <= now && row.waitingJson == null) await this.expire(row);
             else live.push(row);
         }
         return live;
@@ -319,20 +333,303 @@ export class WorkerPullService {
                 throw new WorkerPullError('stale-claim', 'worker cancellation requested — acknowledge stopped work');
             }
             const claim: InboxClaim = { id: fresh.taskId, attempts: fresh.attempts };
+            // G95 1752: a generic failure must not CONFIRM a managed cancellation — only an explicit
+            // provider confirmation does (confirmCancel). Legacy unmanaged settlements keep their path.
+            const managed = this.deps.isManaged === undefined ? false : await this.deps.isManaged(fresh.memberId);
             const canceled = fresh.outcome === 'cancel-requested';
+            const confirmsCancel = canceled && !managed;
+            const pendingCancel = canceled && managed;
             await this.deps.inbox.settle(
                 [claim],
                 input.outcome === 'completed' ? 'accepted' : 'not-started',
-                input.outcome === 'completed' ? undefined : canceled ? 'worker canceled' : 'worker reported failed',
+                input.outcome === 'completed'
+                    ? undefined
+                    : confirmsCancel
+                      ? 'worker canceled'
+                      : pendingCancel
+                        ? 'worker reported failed; cancellation pending provider confirmation'
+                        : 'worker reported failed',
                 {
                     projectPath: this.deps.projectPath,
                     state: input.outcome,
-                    outcome: canceled ? 'canceled' : input.outcome,
+                    outcome: confirmsCancel ? 'canceled' : input.outcome,
                     artifactsJson,
                 },
             );
+            if (pendingCancel) {
+                // Keep the pending cancellation visible on the terminal row until provider evidence.
+                await dao.put({ ...fresh, state: input.outcome, outcome: 'cancel-requested', updatedAt: now });
+            }
             return { taskId: fresh.taskId, outcome: input.outcome, duplicate: false };
         });
+    }
+
+    // ── G95 1752: durable recovery evidence and suspended remote attempts ─────────────
+
+    private parseJsonObject(raw: string | null | undefined): Record<string, unknown> {
+        if (raw === null || raw === undefined) return {};
+        try {
+            const parsed: unknown = JSON.parse(raw);
+            return parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)
+                ? (parsed as Record<string, unknown>)
+                : {};
+        } catch {
+            return {};
+        }
+    }
+
+    /** Load one claim row and assert owner/member/token binding; throws typed refusals. */
+    private async boundRow(input: {
+        taskId: string;
+        attemptToken: string;
+        ownerCallerId?: string;
+        memberId?: string;
+    }): Promise<WorkerPullClaimRow> {
+        const dao = await this.dao();
+        const row = await dao.getByTask(this.deps.projectPath, input.taskId);
+        if (row === undefined)
+            throw new WorkerPullError('unknown-claim', `worker claim ${input.taskId} does not exist`);
+        this.assertBinding(row, input.ownerCallerId, input.memberId);
+        if (!sameToken(row.attemptToken, input.attemptToken)) {
+            throw new WorkerPullError('stale-claim', `worker claim ${input.taskId} attempt token is stale`);
+        }
+        return row;
+    }
+
+    /**
+     * Commit the dispatch INTENT before any external call. Idempotent for the same caller/attempt;
+     * once a provider binding exists the intent is fixed and later calls return the stored row.
+     */
+    async recordIntent(input: {
+        taskId: string;
+        attemptToken: string;
+        intent: Record<string, unknown>;
+        ownerCallerId?: string;
+        memberId?: string;
+    }): Promise<{ intent: Record<string, unknown>; alreadyBound: boolean }> {
+        const row = await this.boundRow(input);
+        return this.withMemberLock(row.memberId, async () => {
+            const dao = await this.dao();
+            const fresh = await this.boundRow(input);
+            const existing = this.parseJsonObject(fresh.dispatchIntentJson);
+            if (fresh.dispatchIntentJson != null) {
+                return { intent: existing, alreadyBound: fresh.providerBindingJson != null };
+            }
+            const now = this.now();
+            const intent = { ...input.intent, recordedAt: now };
+            await dao.put({ ...fresh, dispatchIntentJson: JSON.stringify(intent), updatedAt: now });
+            return { intent, alreadyBound: false };
+        });
+    }
+
+    /**
+     * Append a provider binding (provider id, external id, deadline, observation) before the
+     * response is acknowledged. Follow-up ids are appended to the same attempt's id list.
+     */
+    async bindProvider(input: {
+        taskId: string;
+        attemptToken: string;
+        providerId?: string;
+        externalId: string;
+        deadline?: number;
+        observedAt?: number;
+        followUpOf?: string;
+        ownerCallerId?: string;
+        memberId?: string;
+    }): Promise<{ externalIds: string[]; followUps: Array<{ externalId: string; followUpOf: string }> }> {
+        const row = await this.boundRow(input);
+        return this.withMemberLock(row.memberId, async () => {
+            const dao = await this.dao();
+            const fresh = await this.boundRow(input);
+            const binding = this.parseJsonObject(fresh.providerBindingJson);
+            const ids = Array.isArray(binding.externalIds) ? (binding.externalIds as unknown[]).filter(isString) : [];
+            const followUps = Array.isArray(binding.followUps)
+                ? (binding.followUps as unknown[]).filter(isFollowUp)
+                : [];
+            if (!ids.includes(input.externalId)) ids.push(input.externalId);
+            if (input.followUpOf !== undefined) {
+                followUps.push({ externalId: input.externalId, followUpOf: input.followUpOf });
+            }
+            const now = this.now();
+            const next = {
+                ...binding,
+                ...(input.providerId === undefined ? {} : { providerId: input.providerId }),
+                externalIds: ids,
+                followUps,
+                ...(input.deadline === undefined ? {} : { deadline: input.deadline }),
+                observedAt: input.observedAt ?? now,
+            };
+            await dao.put({ ...fresh, providerBindingJson: JSON.stringify(next), updatedAt: now });
+            return { externalIds: ids, followUps };
+        });
+    }
+
+    /**
+     * Persist the suspended provider WAIT (reason, question, authorized responder, deadline, resume
+     * reference) BEFORE suspending provider execution. A waiting claim is never lease-expired.
+     */
+    async waitForInput(input: {
+        taskId: string;
+        attemptToken: string;
+        question: string;
+        responder: string;
+        deadline: number;
+        resumeRef: string;
+        ownerCallerId?: string;
+        memberId?: string;
+    }): Promise<{ waiting: Record<string, unknown> }> {
+        const row = await this.boundRow(input);
+        return this.withMemberLock(row.memberId, async () => {
+            const dao = await this.dao();
+            const fresh = await this.boundRow(input);
+            if (fresh.state !== 'active') {
+                throw new WorkerPullError(
+                    'stale-claim',
+                    `worker claim ${input.taskId} is ${fresh.state} — cannot wait`,
+                );
+            }
+            const now = this.now();
+            const waiting = {
+                question: input.question,
+                responder: input.responder,
+                deadline: input.deadline,
+                resumeRef: input.resumeRef,
+                requestedAt: now,
+                consumed: false,
+            };
+            await dao.put({ ...fresh, waitingJson: JSON.stringify(waiting), updatedAt: now });
+            return { waiting };
+        });
+    }
+
+    /**
+     * Resume a suspended attempt with an authorized answer: validates the responder, active lease
+     * and deadline, consumes the continuation ONCE and appends the follow-up external id to the
+     * same attempt (both ids correlated).
+     */
+    async resumeWithAnswer(input: {
+        taskId: string;
+        responder: string;
+        answer: string;
+        newExternalId: string;
+        deadline?: number;
+    }): Promise<{
+        taskId: string;
+        previousExternalId: string | null;
+        newExternalId: string;
+        externalIds: string[];
+    }> {
+        const dao = await this.dao();
+        const row = await dao.getByTask(this.deps.projectPath, input.taskId);
+        if (row === undefined)
+            throw new WorkerPullError('unknown-claim', `worker claim ${input.taskId} does not exist`);
+        return this.withMemberLock(row.memberId, async () => {
+            const fresh = await dao.getByTask(this.deps.projectPath, input.taskId);
+            if (fresh === undefined)
+                throw new WorkerPullError('unknown-claim', `worker claim ${input.taskId} does not exist`);
+            if (fresh.state !== 'active') {
+                throw new WorkerPullError(
+                    'stale-claim',
+                    `worker claim ${input.taskId} is ${fresh.state} — cannot resume`,
+                );
+            }
+            const waiting = this.parseJsonObject(fresh.waitingJson);
+            if (fresh.waitingJson == null || waiting.consumed === true) {
+                throw new WorkerPullError('stale-claim', 'the suspended wait was already consumed or never recorded');
+            }
+            if (waiting.responder !== input.responder) {
+                throw new WorkerPullError('binding-mismatch', 'responder is not authorized for this wait');
+            }
+            const now = this.now();
+            const deadline = typeof waiting.deadline === 'number' ? waiting.deadline : 0;
+            if (deadline > 0 && now > deadline) {
+                throw new WorkerPullError('stale-claim', 'the suspended wait deadline has passed');
+            }
+            const binding = this.parseJsonObject(fresh.providerBindingJson);
+            const ids = Array.isArray(binding.externalIds) ? (binding.externalIds as unknown[]).filter(isString) : [];
+            const previousExternalId = ids.at(-1) ?? null;
+            const followUps = Array.isArray(binding.followUps)
+                ? (binding.followUps as unknown[]).filter(isFollowUp)
+                : [];
+            if (!ids.includes(input.newExternalId)) ids.push(input.newExternalId);
+            followUps.push({
+                externalId: input.newExternalId,
+                followUpOf: previousExternalId ?? '',
+            });
+            const resumed = { ...waiting, consumed: true, consumedAt: now, resumedExternalId: input.newExternalId };
+            await dao.put({
+                ...fresh,
+                waitingJson: JSON.stringify(resumed),
+                providerBindingJson: JSON.stringify({
+                    ...binding,
+                    externalIds: ids,
+                    followUps,
+                    observedAt: now,
+                    ...(input.deadline === undefined ? {} : { deadline: input.deadline }),
+                }),
+                expiresAt: input.deadline ?? now + this.ttlMs,
+                updatedAt: now,
+            });
+            return { taskId: fresh.taskId, previousExternalId, newExternalId: input.newExternalId, externalIds: ids };
+        });
+    }
+
+    /**
+     * Quarantine late evidence for an attempt that already expired (outcome unknown): store it, do
+     * NOT settle and never resend.
+     */
+    async quarantineLateResult(input: {
+        taskId: string;
+        evidence: Record<string, unknown>;
+    }): Promise<{ quarantined: boolean; taskId: string }> {
+        const dao = await this.dao();
+        const row = await dao.getByTask(this.deps.projectPath, input.taskId);
+        if (row === undefined)
+            throw new WorkerPullError('unknown-claim', `worker claim ${input.taskId} does not exist`);
+        if (row.state === 'active' && row.outcome !== 'outcome-unknown') {
+            throw new WorkerPullError('binding-mismatch', 'a live attempt is not quarantined');
+        }
+        const now = this.now();
+        const existing = this.parseJsonObject(row.quarantineJson);
+        await dao.put({
+            ...row,
+            quarantineJson: JSON.stringify({ ...existing, evidence: input.evidence, quarantinedAt: now }),
+            updatedAt: now,
+        });
+        return { quarantined: true, taskId: row.taskId };
+    }
+
+    /**
+     * Confirm a pending cancellation with explicit provider evidence (`confirmCancel` is the only
+     * path that turns `cancel-requested` into `canceled` for a managed member).
+     */
+    async confirmCancel(input: {
+        taskId: string;
+        evidence: string;
+    }): Promise<{ taskId: string; outcome: 'canceled'; evidence: string; externalIds: string[] }> {
+        const dao = await this.dao();
+        const row = await dao.getByTask(this.deps.projectPath, input.taskId);
+        if (row === undefined)
+            throw new WorkerPullError('unknown-claim', `worker claim ${input.taskId} does not exist`);
+        if (row.outcome !== 'cancel-requested' && row.outcome !== 'canceled') {
+            throw new WorkerPullError('stale-claim', `worker claim ${input.taskId} has no pending cancellation`);
+        }
+        if (input.evidence.trim() === '')
+            throw new WorkerPullError('binding-mismatch', 'provider evidence is required');
+        const now = this.now();
+        const binding = this.parseJsonObject(row.providerBindingJson);
+        const ids = Array.isArray(binding.externalIds) ? (binding.externalIds as unknown[]).filter(isString) : [];
+        await dao.put({
+            ...row,
+            outcome: 'canceled',
+            providerBindingJson: JSON.stringify({
+                ...binding,
+                cancellation: { confirmedAt: now, evidence: input.evidence },
+                observedAt: now,
+            }),
+            updatedAt: now,
+        });
+        return { taskId: row.taskId, outcome: 'canceled', evidence: input.evidence, externalIds: ids };
     }
 
     private assertBinding(row: WorkerPullClaimRow, ownerCallerId?: string, memberId?: string): void {
@@ -366,7 +663,7 @@ export class WorkerPullService {
         const now = this.now();
         let expired = 0;
         for (const row of active) {
-            if (row.expiresAt > now) continue;
+            if (row.expiresAt > now || row.waitingJson != null) continue;
             await this.withMemberLock(row.memberId, async () => {
                 const fresh = await dao.getByTask(this.deps.projectPath, row.taskId);
                 if (fresh !== undefined && fresh.state === 'active' && fresh.expiresAt <= now) {

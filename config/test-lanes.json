@@ -1086,6 +1086,12 @@
             "lane": "serial",
             "shares": ["browser", "board-build", "cli-spawn"],
             "reason": "Builds the Board and launches Chromium against a real server child to exercise all six Settings tabs (apps/web/tests/settings-tabs.heavy.test.ts:20); serialize browser and build resource use."
+        },
+        {
+            "path": "apps/server/tests/modules/a2a/managed-recovery.heavy.test.ts",
+            "lane": "serial",
+            "shares": ["sqlite"],
+            "reason": "G95 1752 restart fixture: file-backed temp SQLite closed and reopened between hub instances behind the real A2A routes (apps/server/tests/modules/a2a/managed-recovery.heavy.test.ts); temp dir, no port, no spawn, no elapsed assertion."
         }
     ]
 }

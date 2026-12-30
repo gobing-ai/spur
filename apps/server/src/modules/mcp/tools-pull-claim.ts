@@ -1,4 +1,10 @@
-import { createWorkerPullService, GuardDeniedError, normalizeProjectPath, WorkerPullError } from '@gobing-ai/spur-app';
+import {
+    createWorkerPullService,
+    FleetService,
+    GuardDeniedError,
+    normalizeProjectPath,
+    WorkerPullError,
+} from '@gobing-ai/spur-app';
 import type { ServerContext } from '../../context';
 import { managedWorkerAuthorize } from '../managed-access';
 import {
@@ -123,12 +129,28 @@ export const descriptors: McpToolDescriptor[] = [
 ];
 
 function workerFor(ctx: Parameters<ToolHandler>[0]) {
+    const serverCtx = ctx as unknown as ServerContext;
+    const reload =
+        typeof serverCtx.reloadAgentConfig === 'function' ? serverCtx.reloadAgentConfig.bind(serverCtx) : undefined;
+    const fleet = new FleetService({
+        fs: serverCtx.fs,
+        ...(reload === undefined ? {} : { reloadAgentConfig: reload }),
+    });
     return createWorkerPullService({
         getDb: () => ctx.getDb(),
         projectPath: ctx.cwd,
         inbox: ctx.inbox(),
         // G95 1750: a managed worker lane action is authorized against the bound member's policy.
-        authorize: managedWorkerAuthorize(ctx as unknown as ServerContext),
+        authorize: managedWorkerAuthorize(serverCtx),
+        // G95 1752: managed cancellation needs explicit provider confirmation.
+        isManaged: async (instanceId) => {
+            try {
+                const members = await fleet.memberAddresses(serverCtx.cwd);
+                return members.find((member) => member.instanceId === instanceId)?.policyRef !== undefined;
+            } catch {
+                return false;
+            }
+        },
     });
 }
 

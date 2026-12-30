@@ -26,6 +26,10 @@ function row(overrides: Partial<WorkerPullClaimRow> = {}): WorkerPullClaimRow {
         expiresAt: 1_000,
         createdAt: 100,
         updatedAt: 100,
+        dispatchIntentJson: null,
+        providerBindingJson: null,
+        waitingJson: null,
+        quarantineJson: null,
         ...overrides,
     };
 }

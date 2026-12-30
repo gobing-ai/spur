@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Recover external submissions and suspended remote attempts
-status: todo
+status: done
 template: standard
 created_at: 2026-12-29T20:18:16.260Z
-updated_at: "2026-12-29T22:09:15.994Z"
+updated_at: "2026-12-30T04:17:31.328Z"
 feature_id: G95
 priority: P0
 complexity: complex
 
 dependencies: ["1749", "1750"]
 estimate_hours: 16
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1752. Recover external submissions and suspended remote attempts
@@ -26,20 +28,20 @@ SP-FLEET-005 · Feature G95 R8, R9. One active claim per member limits concurren
 
 ### Requirements
 
-- [ ] R1. Recover an uncertain external submission without a duplicate. When the coordinator restarts after a lost response and its lease expires, the operator sees an unknown outcome, no second dispatch and any late result is quarantined.
-- [ ] R2. Resume authorized input and track cancellation. When an authorized decision resumes it under a new ID and cancellation is requested, both IDs remain correlated and pending cancellation changes to cancelled only on confirmation.
+- [x] R1. Recover an uncertain external submission without a duplicate. When the coordinator restarts after a lost response and its lease expires, the operator sees an unknown outcome, no second dispatch and any late result is quarantined.
+- [x] R2. Resume authorized input and track cancellation. When an authorized decision resumes it under a new ID and cancellation is requested, both IDs remain correlated and pending cancellation changes to cancelled only on confirmation.
 
 Scope boundary. Keep one active pull lease and use a fake coordinator. No vendor adapter, live pilot or automatic retry of ambiguous work.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Recover an uncertain external submission without a duplicate (req: R1)
+- [x] AC1 — Recover an uncertain external submission without a duplicate (req: R1)
   Given a persisted submission intent with no confirmed provider ID
   When the coordinator restarts after a lost response and its lease expires
   Then the operator sees an unknown outcome, no second dispatch and any late result is quarantined
   Verify in apps/server/tests/modules/a2a/managed-recovery.heavy.test.ts (new restart fixture).
 
-- [ ] AC2 — Resume authorized input and track cancellation (req: R2)
+- [x] AC2 — Resume authorized input and track cancellation (req: R2)
   Given a remote execution waiting for approval with an external ID
   When an authorized decision resumes it under a new ID and cancellation is requested
   Then both IDs remain correlated and pending cancellation changes to cancelled only on confirmation
@@ -73,15 +75,49 @@ Follow docs/design/universal-agent-fleet.md §§4–6. At 276805b224 the separat
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+Change map (G95 1752 — durable remote recovery and suspended attempts):
+
+| Site | Change |
+| --- | --- |
+| packages/domain/src/dao/worker-pull-claim-dao.ts:52-53,73-76,120 | Claim row gains `dispatchIntentJson`, `providerBindingJson`, `waitingJson`, `quarantineJson` (optional for fixtures); put/select plumbing. |
+| packages/domain/src/migrations.ts:2088 + drizzle/0076 | Additive columns behind `addColumnIfMissing` for the four recovery-evidence fields. |
+| packages/app/src/services/worker-pull-service.ts:403 | `recordIntent` — commits dispatch intent BEFORE external I/O; idempotent, reports whether a provider binding already exists. |
+| packages/app/src/services/worker-pull-service.ts:429 | `bindProvider` — appends providerId / externalId / follow-up ids / deadline / observedAt to the owning attempt. |
+| packages/app/src/services/worker-pull-service.ts:471,135,666 | `waitForInput` persists the suspended wait (question, responder, deadline, resumeRef) before provider execution suspends; `expire`/reconcile/sweep never lease-expire a waiting claim. |
+| packages/app/src/services/worker-pull-service.ts:510 | `resumeWithAnswer` — validates responder + active lease + deadline, consumes the continuation ONCE, appends the follow-up id to the same attempt (both ids correlated) and renews the lease. |
+| packages/app/src/services/worker-pull-service.ts:581 | `quarantineLateResult` — a late provider result for an expired/unknown attempt is stored as quarantine evidence, never settled or resent; live attempts are refused. |
+| packages/app/src/services/worker-pull-service.ts:606,336-360 | `confirmCancel` — the only path turning `cancel-requested` into `canceled`, requiring non-empty provider evidence. For a managed member (`isManaged` seam) a generic `failed` completion settles the inbox but leaves cancellation pending; legacy unmanaged settlement unchanged. |
+| apps/server/src/modules/a2a/index.ts, apps/server/src/modules/mcp/tools-pull-claim.ts, apps/server/src/modules/mcp/tools-bot.ts | `isManaged` wired from the declaration's managed metadata (policyRef present). |
+| apps/server/tests/modules/a2a/managed-recovery.heavy.test.ts | Restart fixture (file SQLite reopened): R1 lost reply + restart + expiry → `outcome-unknown`, one dispatch, late result quarantined; R2 suspended wait survives restart, unauthorized/replayed decision refused, single-use resume correlates `ext-1`/`ext-2`, generic failure keeps cancellation pending, confirmation flips to `canceled`. |
+| packages/domain/tests/dao/worker-pull-claim-dao.test.ts, migrations.test.ts | Fixture row carries the nullable evidence fields; migration journal counts updated. |
+
+Verification: heavy restart fixture 2 pass (run under `bunfig.heavy.toml`); `packages/app` worker-pull-service 5 pass; `packages/domain` dao 420 pass; typecheck clean (domain, app, server).
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | packages/app/src/services/worker-pull-service.ts:403, packages/app/src/services/worker-pull-service.ts:581, packages/domain/src/migrations.ts:2088 |
+| R2 | MET | packages/app/src/services/worker-pull-service.ts:471, packages/app/src/services/worker-pull-service.ts:510, packages/app/src/services/worker-pull-service.ts:606 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/a2a/managed-recovery.heavy.test.ts (PASS) |
+| AC2 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/a2a/managed-recovery.heavy.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| P3 | packages/app/src/services/worker-pull-service.ts:135 | `expire` skips a waiting claim unconditionally; a wait whose own deadline passed is resumed-refused and stays active until the coordinator records a terminal outcome. | Add a waiting-deadline sweep in 1753/1754 when occupancy reads land. |
+| P4 | packages/app/src/services/worker-pull-service.ts:350 | For a managed member a generic failure settles the inbox but keeps the claim outcome `cancel-requested` until `confirmCancel` evidence arrives. | None — the pending state is the intended signal. |
+
+No blocker or major findings. Restart fixture under `test:heavy` passes; legacy unmanaged settlement unchanged.
 
 ### References
 
@@ -90,4 +126,7 @@ Follow docs/design/universal-agent-fleet.md §§4–6. At 276805b224 the separat
 ### History
 
 - 2026-12-29T21:54:20.314Z feature_id N → G95 (system)
+- 2026-12-30T04:13:03.549Z todo → wip (system)
+- 2026-12-30T04:17:30.241Z wip → testing (system)
+- 2026-12-30T04:17:31.322Z testing → done (system)
 
