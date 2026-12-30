@@ -168,3 +168,98 @@ describe('managed fleet plan/apply (G95 1748)', () => {
         expect(read()).toContain('# external edit');
     });
 });
+
+/**
+ * Failure list for the reconcile: a blank id, a caller with no or an old revision, a missing or
+ * broken project config, retiring someone else's member, a second drain of the same member, and an
+ * update that keeps fields the source owner dropped.
+ */
+describe('managed fleet refusals and in-place edits', () => {
+    const plan = (desired: ManagedFleetMemberDesired[], expectedRevision?: string) =>
+        planManagedFleet({ projectPath: project, sourceOwner: 'src', desired, expectedRevision });
+    const apply = (desired: ManagedFleetMemberDesired[], expectedRevision?: string) =>
+        applyManagedFleetTransaction({ projectPath: project, sourceOwner: 'src', desired, expectedRevision });
+    const retire = (id: string, expectedRevision: string) =>
+        retireManagedFleetMember({ projectPath: project, sourceOwner: 'src', id, expectedRevision });
+
+    test('blank ids and absent or stale revisions are rejected without a write', async () => {
+        const before = read();
+        await expect(plan([{ ...OPS, id: '  ' }])).rejects.toMatchObject({ code: 'INVALID_TRANSPORT' });
+        await expect(plan([OPS], 'old')).rejects.toMatchObject({ code: 'STALE_REVISION' });
+        await expect(apply([OPS])).rejects.toMatchObject({ code: 'STALE_REVISION' });
+        await expect(retire('ops', 'old')).rejects.toMatchObject({ code: 'STALE_REVISION' });
+        expect(read()).toBe(before);
+    });
+
+    test('a missing or malformed project config is CONFIG_MISSING, and is never created', async () => {
+        writeFileSync(configPath(), 'agent: [unclosed', 'utf8');
+        await expect(plan([OPS])).rejects.toMatchObject({ code: 'CONFIG_MISSING' });
+        rmSync(configPath());
+        await expect(plan([OPS])).rejects.toMatchObject({ code: 'CONFIG_MISSING' });
+        await expect(apply([OPS], 'any')).rejects.toMatchObject({ code: 'CONFIG_MISSING' });
+        await expect(retire('ops', 'any')).rejects.toMatchObject({ code: 'CONFIG_MISSING' });
+        expect(() => read()).toThrow();
+    });
+
+    test('only the owner can retire a member', async () => {
+        const applied = await apply([OPS], configRevision(read()));
+        await expect(
+            retireManagedFleetMember({
+                projectPath: project,
+                sourceOwner: 'someone-else',
+                id: 'ops',
+                expectedRevision: applied.revision,
+            }),
+        ).rejects.toMatchObject({ code: 'NOT_MANAGED' });
+        await expect(retire('absent', applied.revision)).rejects.toMatchObject({ code: 'NOT_MANAGED' });
+        expect(read()).toContain('id: ops');
+    });
+
+    test('an update drops fields the owner removed and leaves the neighbours alone', async () => {
+        const withModel = { ...CHIEFS[0], persona: 'planner', capabilities: ['plan'] } as ManagedFleetMemberDesired;
+        const first = await apply([withModel], configRevision(read()));
+        expect(read()).toContain('capabilities');
+        const second = await apply([CHIEFS[0] as ManagedFleetMemberDesired], first.revision);
+        expect(second.plan.entries).toEqual([{ id: 'chief-a', decision: 'update' }]);
+        expect(read()).not.toContain('capabilities');
+        expect(read()).not.toContain('persona');
+        expect(read()).toContain('# operator-owned reviewer');
+    });
+
+    test('a member that is already draining is not drained again', async () => {
+        const first = await apply([OPS], configRevision(read()));
+        const drained = await apply([], first.revision);
+        expect(drained.plan.entries).toEqual([{ id: 'ops', decision: 'drain' }]);
+        const again = await apply([], drained.revision);
+        expect(again.written).toBe(false);
+        expect(again.plan.entries).toEqual([{ id: 'ops', decision: 'unchanged' }]);
+    });
+
+    test('draining through an aliased managed block keeps the ownership metadata', async () => {
+        writeFileSync(
+            configPath(),
+            [
+                'owner: &owner',
+                '  sourceOwner: src',
+                '  logicalBotId: ops',
+                'agent:',
+                '  fleet:',
+                '    members:',
+                '      - id: ops',
+                '        remote: pull',
+                '        managed: *owner',
+                '',
+            ].join('\n'),
+        );
+        const drained = await apply([], configRevision(read()));
+        const retired = await retire('ops', drained.revision);
+        expect(retired.written).toBe(true);
+        expect(read()).not.toContain('id: ops');
+    });
+
+    test('a project without a members list gets one', async () => {
+        writeFileSync(configPath(), 'agent:\n  fleet:\n    enabled: true\n', 'utf8');
+        await apply([OPS], configRevision(read()));
+        expect(read()).toContain('id: ops');
+    });
+});

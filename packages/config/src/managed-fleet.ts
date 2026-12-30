@@ -344,7 +344,7 @@ function mutateDocument(
     if (!computed.plan.hasChanges) return;
     let members = doc.getIn(['agent', 'fleet', 'members']);
     if (!isSeq(members)) {
-        doc.setIn(['agent', 'fleet', 'members'], []);
+        doc.setIn(['agent', 'fleet', 'members'], doc.createNode([]));
         members = doc.getIn(['agent', 'fleet', 'members']) as YAMLSeq;
     }
     const seq = members as YAMLSeq;
