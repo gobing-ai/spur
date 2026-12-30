@@ -18,9 +18,10 @@ import {
     BOARD_UI_KIT_SPECIFIER,
     type BoardRuntimeManifest,
 } from '../../src/modules/runtime/manifest';
-import { buildBoardToTemp, removeBoardBuild, WEB_ROOT } from '../test-helpers/board-build';
+import { buildBoardToTemp, removeBoardBuild, WEB_ROOT, withBoardBuildLock } from '../test-helpers/board-build';
 
 let dist: string;
+let hostInventory: BoardRuntimeManifest['reservedModules'];
 
 /** Installed version of a package the workspace resolves (walks up from its entry). */
 async function installedVersion(name: string): Promise<string> {
@@ -56,6 +57,12 @@ async function chunkImports(asset: string): Promise<Set<string>> {
 
 beforeAll(async () => {
     dist = await buildBoardToTemp();
+    // Another build can temporarily inject its proof adapter into the shared module registry.
+    hostInventory = await withBoardBuildLock(() => {
+        const generated = Bun.spawnSync(['bun', 'scripts/host-inventory.ts'], { cwd: WEB_ROOT, stdout: 'pipe' });
+        expect(generated.exitCode).toBe(0);
+        return JSON.parse(generated.stdout.toString());
+    });
 }, 300_000);
 
 afterAll(async () => {
@@ -146,9 +153,7 @@ describe('board-runtime.json (R2)', () => {
 
     test('reserved identities are generated from the board’s own declarations', async () => {
         const runtime = await manifest();
-        const generated = Bun.spawnSync(['bun', 'scripts/host-inventory.ts'], { cwd: WEB_ROOT, stdout: 'pipe' });
-        expect(generated.exitCode).toBe(0);
-        expect(runtime.reservedModules).toEqual(JSON.parse(generated.stdout.toString()));
+        expect(runtime.reservedModules).toEqual(hostInventory);
 
         const ids = runtime.reservedModules.map((mod) => mod.id);
         for (const builtIn of ['tasks', 'designs', 'projects', 'settings']) expect(ids).toContain(builtIn);
