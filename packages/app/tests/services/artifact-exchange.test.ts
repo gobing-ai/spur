@@ -86,7 +86,7 @@ describe('G95 1753 ArtifactExchangeService', () => {
             expect(read.digest).toBe(sha(CONTENT));
             expect((await h.service.get(stored.reference, creator)).reference).toBe(stored.reference);
             await expect(h.service.get(stored.reference, outsider)).rejects.toMatchObject({ code: 'forbidden' });
-            await expect(h.service.get('art_' + '0'.repeat(32), creator)).rejects.toMatchObject({
+            await expect(h.service.get(`art_${'0'.repeat(32)}`, creator)).rejects.toMatchObject({
                 code: 'not-found',
             });
             await expect(h.service.get('not-a-reference', creator)).rejects.toMatchObject({

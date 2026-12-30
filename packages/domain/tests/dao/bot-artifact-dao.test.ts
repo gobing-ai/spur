@@ -3,7 +3,7 @@ import { BotArtifactDao, type BotArtifactRow } from '../../src/dao/bot-artifact-
 import { createMigratedDb } from '../../src/db';
 
 const row = (overrides: Partial<BotArtifactRow> = {}): BotArtifactRow => ({
-    reference: 'art_' + 'a'.repeat(32),
+    reference: `art_${'a'.repeat(32)}`,
     projectPath: '/p',
     taskId: 'msg_1',
     creator: 'operator-1',
@@ -25,7 +25,7 @@ describe('G95 1753 BotArtifactDao', () => {
             expect(await dao.get('/p', row().reference)).toBeUndefined();
             await dao.put(row());
             expect(await dao.get('/p', row().reference)).toEqual(row());
-            await dao.put(row({ reference: 'art_' + 'c'.repeat(32), taskId: 'msg_2' }));
+            await dao.put(row({ reference: `art_${'c'.repeat(32)}`, taskId: 'msg_2' }));
             expect((await dao.listByTask('/p', 'msg_1')).map((entry) => entry.reference)).toEqual([row().reference]);
             expect(await dao.listByTask('/p', 'msg_2')).toHaveLength(1);
             expect(await dao.get('/other', row().reference)).toBeUndefined();
@@ -33,7 +33,7 @@ describe('G95 1753 BotArtifactDao', () => {
             const revoked = await dao.get('/p', row().reference);
             expect(revoked?.revokedAt).toBe(1_500);
             expect(revoked?.size).toBe(4);
-            expect(await dao.revoke('/p', 'art_' + 'f'.repeat(32), 1_500)).toBe(false);
+            expect(await dao.revoke('/p', `art_${'f'.repeat(32)}`, 1_500)).toBe(false);
         } finally {
             await db.close?.();
         }

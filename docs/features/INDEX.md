@@ -212,7 +212,7 @@
         ├── [done] **G92**: Universal agent hub: authenticated outbound workers and task claims ([G92_universal-agent-hub-authenticated-outbound-workers-and-task-claims.md](./G92_universal-agent-hub-authenticated-outbound-workers-and-task-claims.md))
         ├── [done] **G93**: Unified Spur auth and machine pairing ([G93_unified-spur-auth-and-machine-pairing.md](./G93_unified-spur-auth-and-machine-pairing.md))
         ├── [done] **G94**: Retire legacy auth settings and require credentials for local API calls ([G94_retire-legacy-auth-settings-and-require-credentials-for-local-api-calls.md](./G94_retire-legacy-auth-settings-and-require-credentials-for-local-api-calls.md))
-        └── [active] **G95**: Managed fleet assignments and scoped bot communication ([G95_managed-fleet-assignments-and-scoped-bot-communication.md](./G95_managed-fleet-assignments-and-scoped-bot-communication.md))
+        └── [verifying] **G95**: Managed fleet assignments and scoped bot communication ([G95_managed-fleet-assignments-and-scoped-bot-communication.md](./G95_managed-fleet-assignments-and-scoped-bot-communication.md))
 [done] **H**: Agent integration ([H_agent-integration.md](./H_agent-integration.md))
     ├── [active] **H1**: spur-dev umbrella skill ([H1_spur-dev-skill.md](./H1_spur-dev-skill.md))
         ├── [done] **H11**: Semantic conflict finder: authority-aware indexed audit and confirmed remediation ([H11_semantic-conflict-finder-authority-aware-indexed-audit-and-confirmed-remediation.md](./H11_semantic-conflict-finder-authority-aware-indexed-audit-and-confirmed-remediation.md))
