@@ -38,20 +38,22 @@ async function readAssignments(
     query: URLSearchParams,
     signal?: AbortSignal,
 ): Promise<FleetAssignmentsResponse | 'forbidden' | null> {
-    const url = `${resolveApiUrl()}/project/fleet/assignments${query.toString() === '' ? '' : `?${query}`}`;
-    const res = await fetchWithTimeout(
-        new Request(url, { credentials: 'same-origin', ...(signal === undefined ? {} : { signal }) }),
-    );
-    if (res.status === 403) return 'forbidden';
-    if (!res.ok) return null;
-    const body = (await res.json()) as Partial<FleetAssignmentsResponse> | null;
-    if (body === null || typeof body !== 'object' || !Array.isArray(body.items)) return null;
-    return {
-        project: body.project ?? '',
-        items: body.items,
-        nextCursor: body.nextCursor ?? null,
-        counts: body.counts ?? {},
-    };
+    const items: FleetAssignmentDto[] = [];
+    while (true) {
+        const url = `${resolveApiUrl()}/project/fleet/assignments${query.toString() === '' ? '' : `?${query}`}`;
+        const res = await fetchWithTimeout(
+            new Request(url, { credentials: 'same-origin', ...(signal === undefined ? {} : { signal }) }),
+        );
+        if (res.status === 403) return 'forbidden';
+        if (!res.ok) return null;
+        const body = (await res.json()) as Partial<FleetAssignmentsResponse> | null;
+        if (body === null || typeof body !== 'object' || !Array.isArray(body.items)) return null;
+        items.push(...body.items);
+        if (!body.nextCursor)
+            return { project: body.project ?? '', items, nextCursor: null, counts: body.counts ?? {} };
+        if (body.nextCursor === query.get('cursor')) return null;
+        query.set('cursor', body.nextCursor);
+    }
 }
 
 /**
@@ -60,7 +62,6 @@ async function readAssignments(
  * filters and returns focus to the first control. Inaccessible rows are hidden server-side.
  */
 export function ManagedAssignments({ projectPath }: { projectPath: string | null | undefined }) {
-    void projectPath;
     const [parent, setParent] = useState('');
     const [provider, setProvider] = useState('');
     const [state, setState] = useState('');
@@ -70,7 +71,9 @@ export function ManagedAssignments({ projectPath }: { projectPath: string | null
 
     useEffect(() => {
         const controller = new AbortController();
+        setData(null);
         const query = new URLSearchParams();
+        if (projectPath) query.set('project', projectPath);
         if (parent !== '') query.set('parent', parent);
         if (provider !== '') query.set('provider', provider);
         if (state !== '') query.set('state', state);
@@ -90,7 +93,7 @@ export function ManagedAssignments({ projectPath }: { projectPath: string | null
             // An environment without a usable fetch seam leaves the panel empty, never throws.
         }
         return () => controller.abort();
-    }, [parent, provider, state]);
+    }, [parent, provider, state, projectPath]);
 
     const clearFilters = () => {
         setParent('');
@@ -224,10 +227,8 @@ export function ManagedAssignments({ projectPath }: { projectPath: string | null
 export function LinkedAssignments({ wbs }: { wbs: string | undefined }) {
     const [rows, setRows] = useState<FleetAssignmentDto[]>([]);
     useEffect(() => {
-        if (wbs === undefined) {
-            setRows([]);
-            return;
-        }
+        setRows([]);
+        if (wbs === undefined) return;
         const controller = new AbortController();
         try {
             void readAssignments(new URLSearchParams(), controller.signal)

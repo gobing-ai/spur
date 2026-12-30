@@ -37,7 +37,7 @@ export function managedAudit(ctx: ServerContext): (event: ManagedAccessAudit) =>
 
 /**
  * Worker-lane authorization (claim/settle): resolve the bound member's policyRef from the fleet
- * declaration and apply the same policy. Absent config/fs or an unmanaged member allows (legacy).
+ * declaration and apply the same policy. Only an unmanaged member follows the legacy path.
  */
 export function managedWorkerAuthorize(
     ctx: ServerContext,
@@ -48,14 +48,8 @@ export function managedWorkerAuthorize(
 }) => Promise<ManagedAccessDecision | null> {
     const fleet = fleetFor(ctx);
     return async (input) => {
-        if (ctx.fs === undefined || typeof ctx.logger === 'undefined') return null;
-        let policyRef: string | undefined;
-        try {
-            const members = await fleet.memberAddresses(ctx.cwd);
-            policyRef = members.find((member) => member.instanceId === input.memberId)?.policyRef;
-        } catch {
-            return null;
-        }
+        const members = await fleet.memberAddresses(ctx.cwd);
+        const policyRef = members.find((member) => member.instanceId === input.memberId)?.policyRef;
         if (policyRef === undefined) return null;
         const policy = await fleet.managedPolicy(policyRef);
         const decision = authorizeManagedAccess({
@@ -76,4 +70,21 @@ export function managedWorkerAuthorize(
         }
         return decision;
     };
+}
+
+/** Apply the destination's request policy before exposing roster entries or assignments. */
+export async function managedMemberVisible(
+    member: { instanceId: string; policyRef?: string },
+    actor: string,
+    resolve: (ref: string) => Promise<ManagedFleetPolicy | null>,
+): Promise<boolean> {
+    if (member.policyRef === undefined) return true;
+    return authorizeManagedAccess({
+        principal: actor,
+        claimedSender: actor,
+        destination: member.instanceId,
+        intent: 'request',
+        policyRef: member.policyRef,
+        policy: await resolve(member.policyRef),
+    }).allowed;
 }

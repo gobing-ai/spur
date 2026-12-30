@@ -8,6 +8,20 @@ import type { ServerContext } from '../../src/context';
 import { managedAudit, managedPolicyResolver, managedWorkerAuthorize } from '../../src/modules/managed-access';
 
 describe('G95 1750 server managed-access wiring', () => {
+    test('a failed roster read cannot authorize a worker as unmanaged', async () => {
+        const authorize = managedWorkerAuthorize({
+            fs: createNodeFileSystem(),
+            cwd: tmpdir(),
+            logger: {},
+            reloadAgentConfig: async () => {
+                throw new Error('roster unavailable');
+            },
+        } as unknown as ServerContext);
+        await expect(authorize({ memberId: 'coder', callerId: 'worker', intent: 'claim' })).rejects.toThrow(
+            'roster unavailable',
+        );
+    });
+
     test('resolves policyRef from the declaration, audits denials, and allows unmanaged members', async () => {
         const dir = mkdtempSync(join(tmpdir(), 'spur-managed-access-'));
         const logs: string[] = [];

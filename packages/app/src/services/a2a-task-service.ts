@@ -571,11 +571,14 @@ export class A2aTaskService {
             if (match[1] !== project) {
                 return `invalid WBS link "${message.wbs}" — the project qualifier must be "${project}"`;
             }
+            if (this.deps.opDone && (await this.deps.opDone.taskStatus(message.wbs.slice(-4))) === null) {
+                return 'invalid WBS link — task not found in this project';
+            }
         }
         if (message.parentAssignmentId !== undefined) {
             const inbox = new InboxService({ getDb: this.deps.getDb });
             const parent = await inbox.get(message.parentAssignmentId);
-            if (parent === null || parent.toId === undefined) {
+            if (parent === null || parent.kind !== 'request') {
                 return `invalid parent assignment "${message.parentAssignmentId}" — no such assignment in this project`;
             }
             const visible =
@@ -603,7 +606,8 @@ export class A2aTaskService {
                 }
                 seen.add(cursor);
                 const next = await inbox.get(cursor);
-                cursor = next === null ? null : next.parentAssignmentId;
+                if (next?.kind !== 'request') return 'invalid parent assignment — incomplete parent chain';
+                cursor = next.parentAssignmentId;
             }
             if (cursor !== null) {
                 return `invalid parent assignment "${message.parentAssignmentId}" — parent chain exceeds 64 hops`;
@@ -620,10 +624,9 @@ export class A2aTaskService {
      */
     async contextView(contextId: string): Promise<A2aContextView> {
         const inbox = new InboxService({ getDb: this.deps.getDb });
-        const { messages } = await inbox.timeline({ contextId });
         const assignments: A2aAssignment[] = [];
         const events: A2aConversationEvent[] = [];
-        for (const message of messages) {
+        for await (const message of inbox.timelineMessages({ contextId })) {
             const assignment = projectAssignment(message);
             if (assignment !== null) assignments.push(assignment);
             else events.push(projectConversationEvent(message));

@@ -37,12 +37,24 @@ import { REGISTERED_CANONICAL_STAGES, TIER_RANK } from '@gobing-ai/spur-domain';
 import type { Hono } from 'hono';
 import { version } from '../../../package.json';
 import type { ServerContext } from '../../context';
+import { managedMemberVisible } from '../managed-access';
 import { readSettingsConfigFiles } from '../settings';
 import type { ServerModule } from '../types';
 import { projectFleetAssignments } from './assignments';
 
 /** Server start timestamp for uptime calculation. */
 const startedAt = Date.now();
+
+function fleetPrincipal(authorization: string | undefined, cwd: string) {
+    const token = authorization?.startsWith('Bearer ') ? authorization.slice('Bearer '.length).trim() : '';
+    const principal = token === '' ? null : resolveCallerToken(token);
+    if (
+        principal?.projects &&
+        !principal.projects.some((entry) => normalizeProjectPath(entry) === normalizeProjectPath(cwd))
+    )
+        return false;
+    return principal;
+}
 
 /**
  * Health module — the reference ServerModule implementation.
@@ -117,18 +129,21 @@ export const healthModule: ServerModule = {
                     executors: [],
                 });
             }
+            const principal = fleetPrincipal(c.req.header('authorization'), ctx.cwd);
+            if (principal === false) return c.json({ error: 'forbidden', reason: 'project-out-of-scope' }, 403);
             const path = normalizeProjectPath(ctx.cwd);
             // The server's own migrated db IS the served project's db (one
             // instance serves one project) — the same adapter
             // project_claims/project_strategy read through.
             const openDb = () => ctx.getDb();
+            const snapshotConfig = ctx.reloadAgentConfig();
             const fleet = new FleetService({
                 fs: ctx.fs,
                 output: { write: (message) => ctx.logger.info(message), error: (message) => ctx.logger.warn(message) },
                 // 0799 R3 parity with the CLI's --fleet: resolve against a fresh
                 // merged config of THIS project; a load failure degrades to null.
                 // Loader lives at the composition root (ServerContext) by gate rule.
-                reloadAgentConfig: () => ctx.reloadAgentConfig(),
+                reloadAgentConfig: () => snapshotConfig,
                 openDb,
             });
             // Read-only runtime: only getStrategy is consumed here.
@@ -186,7 +201,7 @@ export const healthModule: ServerModule = {
             }> = [];
 
             try {
-                const config = await ctx.reloadAgentConfig();
+                const config = await snapshotConfig;
                 if (config?.agent) {
                     const rolesMap = resolveAgentRoles(config.agent);
                     const customRoles = config.agent.roles ?? {};
@@ -416,6 +431,22 @@ export const healthModule: ServerModule = {
                 strategy = null;
             }
 
+            const hidden = new Set<string>();
+            for (const member of members.length ? await fleet.memberAddresses(path) : []) {
+                if (
+                    !(await managedMemberVisible(member, principal?.callerId ?? 'operator', (ref) =>
+                        fleet.managedPolicy(ref),
+                    ))
+                )
+                    hidden.add(member.instanceId);
+            }
+            if (hidden.size > 0) {
+                members = members.filter((member) => !hidden.has(member.instanceId));
+                missing = [];
+                if (orchestrator.instanceId && hidden.has(orchestrator.instanceId))
+                    orchestrator = { state: 'unresolvable', reason: 'unavailable' };
+            }
+
             return c.json({
                 path,
                 enabled: fleetEnabled,
@@ -438,15 +469,8 @@ export const healthModule: ServerModule = {
         // Same ledger as the scoped bot tools; visibility precedes filtering, counts and paging.
         app.get('/api/project/fleet/assignments', async (c) => {
             if (!ctx) return c.json({ error: 'forbidden', reason: 'no-project-context' }, 403);
-            const authorization = c.req.header('authorization') ?? '';
-            const token = authorization.startsWith('Bearer ') ? authorization.slice('Bearer '.length).trim() : '';
-            const principal = token === '' ? null : resolveCallerToken(token);
-            if (principal !== null && principal.projects !== undefined) {
-                const project = normalizeProjectPath(ctx.cwd);
-                if (!principal.projects.some((entry) => normalizeProjectPath(entry) === project)) {
-                    return c.json({ error: 'forbidden', reason: 'project-out-of-scope' }, 403);
-                }
-            }
+            const principal = fleetPrincipal(c.req.header('authorization'), ctx.cwd);
+            if (principal === false) return c.json({ error: 'forbidden', reason: 'project-out-of-scope' }, 403);
             const query = Object.fromEntries(
                 ['project', 'type', 'parent', 'provider', 'member', 'state', 'cursor'].map((key) => [
                     key,

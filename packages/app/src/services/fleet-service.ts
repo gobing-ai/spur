@@ -1259,54 +1259,10 @@ export class FleetService {
             return decision.allowed;
         };
 
-        // Duplicate message id: reauthorize the recorded selection, then return it unchanged.
-        const existing = await this.recordedTargetDecision(normalized, ledgerKey);
-        if (existing !== null) {
-            const recorded = JSON.parse(existing.receiptJson) as ManagedTargetDecision;
-            const member = members.find((candidate) => candidate.instanceId === recorded.selected);
-            if (
-                recorded.selected !== null &&
-                member !== undefined &&
-                !(await policyAllows(member.instanceId, member.policyRef))
-            ) {
-                return {
-                    selected: null,
-                    reason: 'destination-denied',
-                    availableSlots: null,
-                    unknownReason: inferredUnknownReason(recorded),
-                    observationAt: recorded.observationAt,
-                    ageMs: recorded.ageMs,
-                    evaluatedAt: now,
-                    replayed: false,
-                    candidates: recorded.candidates,
-                };
-            }
-            return { ...recorded, replayed: true };
-        }
-
-        const group = members.filter((member) => member.logicalBotId === request.logicalTarget);
-        if (group.length === 0 && request.pinnedMember === undefined) {
-            return {
-                selected: null,
-                reason: 'not-a-target',
-                availableSlots: null,
-                observationAt: null,
-                ageMs: null,
-                evaluatedAt: now,
-                replayed: false,
-                candidates: [],
-            };
-        }
-        const isBusy = async (instanceId: string): Promise<boolean> => {
-            const db = await this.requireDb(normalized);
-            const active = await new WorkerPullClaimDao(db).listActiveByMember(normalized, instanceId);
-            return active.length > 0;
-        };
         const denial = (reason: string): ManagedTargetDecision => ({
             selected: null,
             reason,
             availableSlots: null,
-            ...(request.pinnedMember === undefined ? {} : {}),
             observationAt: null,
             ageMs: null,
             evaluatedAt: now,
@@ -1314,9 +1270,35 @@ export class FleetService {
             candidates: [],
         });
 
+        const group = members.filter((member) => member.logicalBotId === request.logicalTarget);
+        const existing = await this.recordedTargetDecision(normalized, ledgerKey);
+        if (existing !== null) {
+            if (existing.operation !== 'managed_target' || existing.actor !== request.callerId)
+                return denial('destination-denied');
+            const recorded = JSON.parse(existing.receiptJson) as ManagedTargetDecision;
+            if (request.pinnedMember !== undefined && request.pinnedMember !== recorded.selected)
+                return denial('destination-denied');
+            // A replay preserves the winner, but a policy change can hide any candidate.
+            const visible = new Set<string>();
+            for (const member of group) {
+                if (await policyAllows(member.instanceId, member.policyRef)) visible.add(member.instanceId);
+            }
+            if (!recorded.selected || !visible.has(recorded.selected)) return denial('destination-denied');
+            return {
+                ...recorded,
+                candidates: recorded.candidates.filter((candidate) => visible.has(candidate.member)),
+                replayed: true,
+            };
+        }
+        if (group.length === 0 && request.pinnedMember === undefined) return denial('not-a-target');
+        const isBusy = async (instanceId: string): Promise<boolean> => {
+            const db = await this.requireDb(normalized);
+            const active = await new WorkerPullClaimDao(db).listActiveByMember(normalized, instanceId);
+            return active.length > 0;
+        };
         // A pinned target never falls back to another member.
         if (request.pinnedMember !== undefined) {
-            const pinned = members.find((member) => member.instanceId === request.pinnedMember);
+            const pinned = group.find((member) => member.instanceId === request.pinnedMember);
             if (pinned === undefined) return denial('pinned-not-found');
             if (pinned.draining === true) return denial('pinned-draining');
             if (!(await policyAllows(pinned.instanceId, pinned.policyRef))) return denial('destination-denied');
@@ -1474,11 +1456,11 @@ export class FleetService {
     private async recordedTargetDecision(
         projectPath: string,
         ledgerKey: string,
-    ): Promise<{ receiptJson: string } | null> {
+    ): Promise<{ actor: string; operation: string; receiptJson: string } | null> {
         const db = await this.requireDb(projectPath).catch(() => null);
         if (db === null) return null;
         const row = await new BotMutationDao(db).get(projectPath, ledgerKey);
-        return row === undefined ? null : { receiptJson: row.receiptJson };
+        return row ?? null;
     }
 
     private async recordTargetDecision(
@@ -1594,9 +1576,4 @@ export class FleetService {
             );
         }
     }
-}
-
-/** G95 1754: carry the recorded unknown-capacity reason across a replayed/denied decision. */
-function inferredUnknownReason(decision: ManagedTargetDecision): ManagedTargetDecision['unknownReason'] {
-    return decision.unknownReason;
 }

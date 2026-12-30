@@ -10,10 +10,10 @@
  * storage paths.
  */
 
-import { authorizeManagedAccess, FleetService, normalizeProjectPath } from '@gobing-ai/spur-app';
-import type { ManagedFleetPolicy } from '@gobing-ai/spur-config';
+import { FleetService, normalizeProjectPath } from '@gobing-ai/spur-app';
 import { BotArtifactDao, WorkerPullClaimDao } from '@gobing-ai/spur-domain';
 import type { ServerContext } from '../../context';
+import { managedMemberVisible } from '../managed-access';
 
 /** One authorized assignment row (wire shape shared with packages/contracts fleet DTO). */
 export interface FleetAssignmentRow {
@@ -130,37 +130,16 @@ export async function projectFleetAssignments(input: {
         openDb: ctx.getDb.bind(ctx),
     });
     const members = await fleet.memberAddresses(project);
-    const memberById = new Map(members.map((member) => [member.instanceId, member]));
-    const policyByMember = new Map<string, ManagedFleetPolicy | null>();
+    const memberById = new Map<string, (typeof members)[number]>();
     for (const member of members) {
-        if (member.policyRef === undefined) continue;
-        policyByMember.set(member.instanceId, await fleet.managedPolicy(member.policyRef));
+        if (await managedMemberVisible(member, actor, (ref) => fleet.managedPolicy(ref)))
+            memberById.set(member.instanceId, member);
     }
-    /** Operator/caller visibility of one member: unmanaged members are visible; a managed member
-     * is visible only when its trusted policy grants this caller (missing policy = hidden). */
-    const memberVisible = (instanceId: string): boolean => {
-        const member = memberById.get(instanceId);
-        if (member === undefined) return false;
-        const policyRef = member.policyRef;
-        if (policyRef === undefined) return true;
-        const policy = policyByMember.get(instanceId);
-        if (policy === null || policy === undefined) return false;
-        const decision = authorizeManagedAccess({
-            principal: actor,
-            claimedSender: actor,
-            destination: instanceId,
-            intent: 'request',
-            policyRef,
-            policy,
-        });
-        return decision.allowed;
-    };
 
     const db = await ctx.getDb();
     const claims = new WorkerPullClaimDao(db);
     const artifacts = new BotArtifactDao(db);
     const observations = (await ctx.capacityObservations?.()) ?? [];
-    const { messages } = await ctx.inbox().timeline({});
     const visibleArtifactRows = async (taskId: string) => {
         const rows = await artifacts.listByTask(project, taskId);
         const out: FleetAssignmentRow['evidence'] = [];
@@ -178,9 +157,8 @@ export async function projectFleetAssignments(input: {
 
     // Visibility FIRST: a hidden member contributes no row, count or failure detail.
     const authorized: FleetAssignmentRow[] = [];
-    for (const message of messages) {
-        if (message.kind !== 'request') continue;
-        if (!memberVisible(message.toId)) continue;
+    for await (const message of ctx.inbox().timelineMessages({ kind: 'request' })) {
+        if (!memberById.has(message.toId)) continue;
         const claim = await claims.getByTask(project, message.id);
         const waiting = parseJson(claim?.waitingJson);
         const outcome = claim?.outcome ?? null;
@@ -213,7 +191,7 @@ export async function projectFleetAssignments(input: {
             usage,
             observationAgeMs: usage.ageMs,
             failureReason: message.error ?? null,
-            evidence: await visibleArtifactRows(message.id),
+            evidence: [],
             attempts:
                 claim === undefined ? [] : [{ attempt: claim.attempts, state: claim.state, outcome: claim.outcome }],
             createdAt: message.createdAt,
@@ -221,7 +199,7 @@ export async function projectFleetAssignments(input: {
     }
 
     // Direct-link filters must name an authorized entity; otherwise the link is refused.
-    if (query.member !== undefined && !memberVisible(query.member)) {
+    if (query.member !== undefined && !memberById.has(query.member)) {
         return { status: 403, body: { error: 'forbidden', reason: 'member-not-visible' } };
     }
     if (query.parent !== undefined && !authorized.some((row) => row.id === query.parent)) {
@@ -243,6 +221,7 @@ export async function projectFleetAssignments(input: {
     for (const row of filtered) counts[row.state] = (counts[row.state] ?? 0) + 1;
     const start = query.cursor === undefined ? 0 : Number.parseInt(query.cursor, 10) || 0;
     const page = filtered.slice(start, start + PAGE_SIZE);
+    for (const row of page) row.evidence = await visibleArtifactRows(row.id);
     const nextCursor = start + PAGE_SIZE < filtered.length ? String(start + PAGE_SIZE) : null;
     return {
         status: 200,

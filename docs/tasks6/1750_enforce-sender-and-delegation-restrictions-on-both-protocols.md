@@ -4,7 +4,7 @@ name: Enforce sender and delegation restrictions on both protocols
 status: done
 template: standard
 created_at: 2026-12-29T20:18:16.260Z
-updated_at: "2026-12-30T02:24:09.869Z"
+updated_at: "2026-12-30T17:49:19.735Z"
 feature_id: G95
 priority: P0
 complexity: complex
@@ -67,11 +67,8 @@ Follow docs/design/universal-agent-fleet.md §§4–6. At 276805b224 the separat
 
 ### Plan
 
-- [ ] R1, R2 — Pending premises. Before implementation recheck 1748 exposes source-controlled policyRef and effective member eligibility, and 1749 persists trusted parent, requester and destination links. Confirm locked dependencies and generated schemas are current.
-- [ ] R1, R2 — Reproduce the missing behavior first in apps/server/tests/modules/a2a/spur-op-routes.test.ts and apps/server/tests/modules/mcp/tools-pull-claim.test.ts. Exercise direct service and existing HTTP routes before bot tools exist. Test hidden list/get, revoked binding, forged parent, depth boundary, approved versus unfenced operations and an allowed control. Repeat through bot tools in 1751.
-- [ ] R1, R2 — Enforce one policy at service entry for text and typed calls. Derive the actor from authentication, validate project and receiver, then check ancestor depth and write permissions before dispatch. Follow the Design above.
-- [ ] After integration, verify G95 R4, R5. Exercise two principals across two projects through real A2A and MCP routes including denied direct calls.
-- [ ] Record redacted denials and unchanged queue counts, plus one permitted request. Attach a sanitized transcript and actual observations to 1750.
+- [x] R1 — Denied reads and cancellation return 404. Unauthorized sends leave the queue unchanged. MCP additionally covers exact member binding and revoked policy at apps/server/tests/modules/mcp/managed-bot.test.ts:222. See `apps/server/tests/modules/a2a/spur-op-routes.test.ts:322`.
+- [x] R2 — Delegation cycles, depth and missing write approval are refused. Shared policy and managed worker tests exercise the denial audit and fail-closed roster resolution. See `apps/server/tests/modules/a2a/spur-op-routes.test.ts:382`.
 
 ### Solution
 
@@ -100,13 +97,13 @@ Verification: `apps/server` a2a + tools-pull-claim suites 100 pass (new cases in
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/managed-access.ts:88, packages/app/src/services/a2a-task-service.ts:518, apps/server/src/modules/managed-access.ts:42 |
-| R2 | MET | packages/app/src/services/managed-access.ts:88, packages/app/src/services/worker-pull-service.ts:65, apps/server/src/modules/managed-access.ts:42 |
+| R1 | MET | apps/server/tests/modules/a2a/spur-op-routes.test.ts:322 |
+| R2 | MET | apps/server/tests/modules/a2a/spur-op-routes.test.ts:382 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/a2a/spur-op-routes.test.ts tests/modules/a2a/threads.test.ts tests/modules/managed-access.test.ts tests/modules/mcp/tools-pull-claim.test.ts (PASS) |
-| AC2 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/a2a/spur-op-routes.test.ts tests/modules/a2a/threads.test.ts tests/modules/managed-access.test.ts tests/modules/mcp/tools-pull-claim.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

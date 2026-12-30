@@ -485,6 +485,29 @@ describe('healthModule', () => {
         };
     }
 
+    test('fleet snapshot excludes hidden members from the roster and capacity', async () => {
+        const { ctx, close } = await fullCtx(':memory:');
+        try {
+            await writeFleetConfig(`    enabled: true
+    members:
+      - id: visible
+        remote: pull
+      - id: restricted
+        remote: pull
+        managed: { sourceOwner: src, logicalBotId: private, policyRef: unavailable }
+`);
+            const app = new Hono();
+            healthModule.mount(app, ctx);
+            const response = await app.request('/api/project/fleet');
+            expect(response.status).toBe(200);
+            const body = await response.json();
+            expect(body).toMatchObject({ members: [{ localId: 'visible' }], capacity: { total: 1, enabled: 1 } });
+            expect(JSON.stringify(body)).not.toContain('restricted');
+        } finally {
+            close();
+        }
+    });
+
     test('/api/project/fleet returns a full snapshot (members, binding, persisted strategy)', async () => {
         const { ctx, close } = await fullCtx(join(tempDir, '.spur', 'spur.db'));
         await writeFleetConfig(`    enabled: true\n    orchestrator: lead\n${LEAD_MEMBER}`);

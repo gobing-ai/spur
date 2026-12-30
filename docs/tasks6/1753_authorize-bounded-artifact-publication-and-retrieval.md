@@ -4,7 +4,7 @@ name: Authorize bounded artifact publication and retrieval
 status: done
 template: standard
 created_at: 2026-12-29T20:18:16.261Z
-updated_at: "2026-12-30T04:23:32.065Z"
+updated_at: "2026-12-30T17:55:36.474Z"
 feature_id: G95
 priority: P0
 complexity: complex
@@ -60,11 +60,7 @@ Follow docs/design/universal-agent-fleet.md §§4–6. At 276805b224 the separat
 
 ### Plan
 
-- [ ] R1 — Pending premises. Before implementation recheck 1751 reserves the bot namespace and reauthorizes mutations, and 1752 identifies live attempts and rejects stale ones. Confirm locked dependencies and generated schemas are current.
-- [ ] R1 — Reproduce the missing behavior first in apps/server/tests/modules/mcp/managed-bot.test.ts. Test a boundary-sized round trip, interrupted upload, digest mismatch, tampered bytes, expiry, revocation and wrong project/task/recipient. Assert no partial reference, no denied bytes and exactly ten bot tools in the combined authorized catalogs.
-- [ ] R1 — Expose bot_artifact_put and bot_artifact_get with opaque references. Verify owner, size and digest before publishing. Reauthorize retrieval and invalidate expired handles. Follow the Design above.
-- [ ] After integration, verify G95 R10. Run all ten tools against the project gateway with a temporary storage backend and two members.
-- [ ] Capture tool discovery and transfer digests, then prove corrupt, oversized, expired and cross-member reads fail. Attach a sanitized transcript and actual observations to 1753.
+- [x] R1 — The gateway transfers a 256 KiB artifact by opaque reference and rejects modified replay content, digest mismatch, oversized data, revoked access, expiration and unrelated readers. See `apps/server/tests/modules/mcp/managed-bot.test.ts:571`.
 
 ### Solution
 
@@ -90,11 +86,11 @@ Verification: server mcp suite 187 pass; domain dao 421 pass; app artifact-excha
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/artifact-exchange.ts:136, packages/app/src/services/artifact-exchange.ts:223, apps/server/src/modules/mcp/tools-bot.ts:808, apps/server/src/modules/mcp/tools-bot.ts:883 |
+| R1 | MET | apps/server/tests/modules/mcp/managed-bot.test.ts:571 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/mcp-module.test.ts tests/modules/mcp/managed-bot.test.ts tests/modules/mcp/tools-bot.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

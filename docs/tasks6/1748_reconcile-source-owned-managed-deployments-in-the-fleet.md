@@ -4,7 +4,7 @@ name: Reconcile source-owned managed deployments in the fleet
 status: done
 template: standard
 created_at: 2026-12-29T20:18:16.257Z
-updated_at: "2026-12-30T01:03:25.461Z"
+updated_at: "2026-12-30T17:49:18.377Z"
 feature_id: G95
 priority: P0
 complexity: complex
@@ -66,11 +66,8 @@ Follow docs/design/universal-agent-fleet.md §§4–6. At 276805b224 the separat
 
 ### Plan
 
-- [ ] R1, R2 — No prerequisite. Verify the project config writer and member lock against the checkout before editing. Confirm locked dependencies and generated schemas are current.
-- [ ] R1, R2 — Reproduce the missing behavior first in packages/app/tests/services/fleet-service.test.ts and apps/server/tests/modules/a2a/worker-routes.test.ts. Map config → memberAddresses → A2A admission → InboxDao and WorkerPullService. Race two applies and a pull claim, test conflicting ownership and reload both projects after drain and retirement.
-- [ ] R1, R2 — Extend the fleet declaration and FleetService with an owner and revision checked plan. Preserve stable IDs and disable new claims before retirement. Follow the Design above.
-- [ ] After integration, verify G95 R1, R2. Seed two project configs and inject an unrelated edit between preview and apply.
-- [ ] Compare both roster revisions, a second empty plan and active-claim history. Attach a sanitized transcript and actual observations to 1748.
+- [x] R1 — Reapplying a mixed declaration preserves unmanaged members and qualified identities without a second write. See `packages/app/tests/services/fleet-service.test.ts:1268`.
+- [x] R2 — Stale revisions fail before mutation. Drain preserves the active claim and the route test at apps/server/tests/modules/a2a/worker-routes.test.ts:305 confirms only new claims are refused. See `packages/app/tests/services/fleet-service.test.ts:1320`.
 
 ### Solution
 
@@ -102,13 +99,13 @@ Verification: `packages/config` executor-update.test.ts 31 pass; `packages/app` 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/config/src/managed-fleet.ts:295, packages/app/src/services/fleet-service.ts:1123 |
-| R2 | MET | packages/config/src/managed-fleet.ts:376, packages/config/src/managed-fleet.ts:421, packages/app/src/services/fleet-service.ts:1145, packages/app/src/services/worker-pull-service.ts:139 |
+| R1 | MET | packages/app/tests/services/fleet-service.test.ts:1268 |
+| R2 | MET | packages/app/tests/services/fleet-service.test.ts:1320 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/fleet-service.test.ts tests/services/worker-pull-service.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/a2a/worker-routes.test.ts (PASS) |
-| AC2 | MET | command | cd packages/app && bun test --timeout 20000 --coverage --coverage-reporter=text tests/services/fleet-service.test.ts tests/services/worker-pull-service.test.ts (PASS), cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/a2a/worker-routes.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

@@ -39,7 +39,7 @@ import {
     bootstrapMachineLocalToken,
     listenerAuthSettings,
 } from '../../middleware/bearer-guard';
-import { managedAudit, managedPolicyResolver, managedWorkerAuthorize } from '../managed-access';
+import { managedAudit, managedMemberVisible, managedPolicyResolver, managedWorkerAuthorize } from '../managed-access';
 import type { ServerModule } from '../types';
 import { a2aError, cardOrigin, dataPart, textParts } from './projection';
 
@@ -510,6 +510,15 @@ export const a2aModule: ServerModule = {
             // 1580 R4: a SpurOp data part carries the work; the text part is display only and
             // therefore optional beside it. Every other message keeps requiring text.
             const op = dataPart(message?.parts, SPUR_OP_MEDIA_TYPE);
+            const intent = message?.intent;
+            if (
+                intent !== undefined &&
+                intent !== 'request' &&
+                (op !== null ||
+                    (intent !== 'notification' && intent !== 'question' && intent !== 'answer' && intent !== 'chat'))
+            ) {
+                return c.json(a2aError(400, 'INVALID_ARGUMENT', 'Invalid intent for this message'), 400);
+            }
             if (messageId === '' || (text === '' && op === null)) {
                 return c.json(
                     a2aError(
@@ -678,6 +687,7 @@ export const a2aModule: ServerModule = {
                     {
                         messageId,
                         from: attributedFrom,
+                        ...(intent === undefined ? {} : { kind: intent }),
                         body: text,
                         ...(spurOp === null ? {} : { op: spurOp }),
                         ...(message?.taskId === undefined ? {} : { taskId: message.taskId as string }),
@@ -726,7 +736,15 @@ export const a2aModule: ServerModule = {
                 if (denied !== null) return denied;
                 const segment = c.req.param('member');
                 const member = await tasks.resolveMember(segment);
-                if (member === null) return notFoundMember(segment);
+                if (
+                    member === null ||
+                    !(await managedMemberVisible(
+                        member,
+                        guard.authenticate(c).principal?.callerId ?? '',
+                        managedPolicyResolver(ctx),
+                    ))
+                )
+                    return notFoundMember(segment);
                 noteMember(member.instanceId);
                 const id = c.req.param('id') ?? '';
                 const outcome = await tasks.get(member, id);
@@ -744,7 +762,15 @@ export const a2aModule: ServerModule = {
                 if (denied !== null) return denied;
                 const segment = c.req.param('member');
                 const member = await tasks.resolveMember(segment);
-                if (member === null) return notFoundMember(segment);
+                if (
+                    member === null ||
+                    !(await managedMemberVisible(
+                        member,
+                        guard.authenticate(c).principal?.callerId ?? '',
+                        managedPolicyResolver(ctx),
+                    ))
+                )
+                    return notFoundMember(segment);
                 noteMember(member.instanceId);
                 const target = c.req.param('target') ?? '';
                 if (!target.endsWith(CANCEL_SUFFIX)) return notFoundTask(target);

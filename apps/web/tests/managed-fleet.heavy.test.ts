@@ -127,6 +127,12 @@ test('G95 1755 operator view: keyboard filters, accessible facts and hidden memb
                 )
                 .run(id, to, status, id, contextId, requestKey, contextId, now - 1_000, now - 500, parent, wbs);
         }
+        for (let i = 0; i < 201; i++) {
+            store
+                .query(`INSERT INTO inbox_messages (id, from_id, to_id, body, kind, status, attempts, created_at, updated_at)
+                VALUES (?, 'operator', ?, 'queued work', 'request', 'delivered', 1, ?, ?)`)
+                .run(`queued-${i}`, CODER, now + i, now + i);
+        }
         const claims = [
             ['asg-parent', CODER, 'completed', 'completed', null],
             ['asg-child', CODER, 'failed', 'failed', null],
@@ -178,6 +184,7 @@ test('G95 1755 operator view: keyboard filters, accessible facts and hidden memb
         await wait(`Boolean(document.querySelector('[data-assignment-row]'))`, 'assignment rows');
         const wide = await facts();
         const joined = wide.join(' | ');
+        expect(wide).toHaveLength(204);
         expect(joined).toContain('asg-parent');
         expect(joined).toContain('state completed');
         expect(joined).toContain('wbs proj:1755');
@@ -192,8 +199,8 @@ test('G95 1755 operator view: keyboard filters, accessible facts and hidden memb
         // Hidden member: no row and no disclosure.
         expect(joined).not.toContain('asg-hidden');
         expect(joined).not.toContain(GHOST);
-        // Project metrics (`data-roster-grid`/roster cards) are untouched by operational rows.
-        expect(joined).not.toContain('state queued');
+        expect(wide.filter((row) => row.includes('state queued'))).toHaveLength(201);
+        expect(await evaluate("document.querySelectorAll('[data-roster-grid] [data-assignment-row]').length")).toBe(0);
 
         // Keyboard-only filtering: focus parent input, type the parent id, rows narrow.
         await evaluate(`document.querySelector('[data-filter-parent]').focus()`);
@@ -226,7 +233,7 @@ test('G95 1755 operator view: keyboard filters, accessible facts and hidden memb
                 select.dispatchEvent(new Event('change', { bubbles: true }));
             })()`);
         await wait(
-            `[...document.querySelectorAll('[data-assignment-row]')].every((row) => row.textContent.includes('deployment chief'))`,
+            `document.querySelectorAll('[data-assignment-row]').length === 204 && [...document.querySelectorAll('[data-assignment-row]')].every((row) => row.textContent.includes('deployment chief'))`,
             'deployment filter',
         );
         // State filter: failed rows only.
@@ -253,6 +260,11 @@ test('G95 1755 operator view: keyboard filters, accessible facts and hidden memb
         );
         expect(deepLink.status).toBe(403);
         expect(deepLink.body).not.toContain('asg-hidden');
+        const snapshot = await evaluate<{ members: unknown[]; capacity: { total: number } }>(
+            `fetch('/api/project/fleet', { credentials: 'same-origin' }).then(res => res.json())`,
+        );
+        expect(JSON.stringify(snapshot)).not.toContain(GHOST);
+        expect(snapshot.capacity.total).toBe(1);
         // Revoked evidence disappears on reload: revoke the artifact row and re-read.
         store
             .query(`UPDATE bot_artifacts SET revoked_at = ? WHERE reference = ?`)

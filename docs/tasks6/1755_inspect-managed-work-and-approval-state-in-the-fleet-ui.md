@@ -4,7 +4,7 @@ name: Inspect managed work and approval state in the fleet UI
 status: done
 template: standard
 created_at: 2026-12-29T20:18:16.261Z
-updated_at: "2026-12-30T05:14:30.081Z"
+updated_at: "2026-12-30T17:49:23.077Z"
 feature_id: G95
 priority: P1
 complexity: complex
@@ -60,11 +60,7 @@ Follow docs/design/universal-agent-fleet.md §§4–6. At 276805b224 the separat
 
 ### Plan
 
-- [ ] R1 — Pending premises. Before implementation recheck 1751 exposes scoped task reads, 1752 returns wait and cancellation detail, 1753 reauthorizes references and 1754 persists selection reasons and observation age. Confirm locked dependencies and generated schemas are current.
-- [ ] R1 — Reproduce the missing behavior first in apps/web/tests/managed-fleet.heavy.test.ts (new browser suite). Reuse the Chromium setup from apps/web/tests/a2a-sequence.heavy.test.ts with a real temporary server instead of its stub API. Exercise narrow and wide layouts, keyboard-only filtering, hidden deep links and revocation. Compare response bodies, accessible labels, status counts and WBS receipts.
-- [ ] R1 — Extend the existing operator views and authorized read models. Use project design tokens, visible focus and accessible status labels. Keep WBS metrics independent. Follow the Design above.
-- [ ] After integration, verify G95 R12. Launch the integrated server and UI with a scoped operator and a hidden project. In a real browser filter by parent, deployment and state using the keyboard.
-- [ ] Save browser trace and redacted responses showing the blocked child, failed attempt and evidence without exposing hidden work. Repeat the integrated MCP to A2A proof before certification. Attach a sanitized transcript and actual observations to 1755.
+- [x] R1 — Real Board and server fixture verifies keyboard filtering, focus return, narrow layout, approval and evidence visibility, deep-link refusal, revocation and scoped roster counts. The ordinary health route test independently covers the snapshot. Chromium returned 204 authorized assignments across five pages. A hidden member contributed no rows. See `apps/web/tests/managed-fleet.heavy.test.ts:47`.
 
 ### Solution
 
@@ -90,11 +86,11 @@ Verification: `apps/web` typecheck clean; browser heavy suite passes (`bun test 
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | apps/server/src/modules/health/assignments.ts:115, apps/server/src/modules/health/index.ts:439, apps/web/src/modules/projects/ManagedAssignments.tsx:55, apps/web/src/modules/task-kanban/TaskDetail.tsx:442 |
+| R1 | MET | apps/web/tests/managed-fleet.heavy.test.ts:47 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/managed-fleet.heavy.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

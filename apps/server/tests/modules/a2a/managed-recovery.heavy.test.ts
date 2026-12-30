@@ -175,6 +175,36 @@ describe('G95 1752 — remote recovery across restart (R1, R2)', () => {
         expect(await afterRestart.worker.claim(INSTANCE, 'coordinator')).toBeNull();
     });
 
+    for (const resume of [false, true]) {
+        test(`R2: sweep uses the ${resume ? 'resumed lease' : 'wait deadline'} after restart`, async () => {
+            const { task } = await a2aSend('expiry', 'approval');
+            const { worker } = openHubRequired();
+            const lease = await worker.claim(INSTANCE, 'coordinator');
+            if (!lease) throw new Error('expected a lease');
+            await worker.waitForInput({
+                taskId: task.id,
+                attemptToken: lease.attemptToken,
+                question: 'Allow?',
+                responder: 'approver',
+                deadline: now + 120_000,
+                resumeRef: 'approval://expiry',
+            });
+            if (resume) {
+                await worker.resumeWithAnswer({
+                    taskId: task.id,
+                    responder: 'approver',
+                    answer: 'yes',
+                    newExternalId: 'next',
+                });
+            }
+            const restarted = await restartHub();
+            now += resume ? 60_000 : 120_000;
+            expect(await restarted.worker.sweep()).toBe(1);
+            expect((await claimRow(task.id))?.outcome).toBe('outcome-unknown');
+            expect(await restarted.worker.sweep()).toBe(0);
+        });
+    }
+
     test('R2: authorized resume under a new id, single-use continuation and confirmed cancellation', async () => {
         const sent = await a2aSend('m-r2', 'remote execution waiting for approval');
         const taskId = sent.task.id;

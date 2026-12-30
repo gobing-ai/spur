@@ -581,6 +581,16 @@ export class InboxService {
         };
     }
 
+    /** Stream the complete timeline for projections with their own visibility and paging rules. */
+    async *timelineMessages(filter: InboxTimelineFilter): AsyncGenerator<InboxMessage> {
+        let cursor: string | null = null;
+        do {
+            const page = await this.timeline(filter, cursor === null ? undefined : { cursor });
+            yield* page.messages;
+            cursor = page.nextCursor;
+        } while (cursor !== null);
+    }
+
     /**
      * Project-scoped traffic, oldest first, keyset-paged (A821 R2).
      *

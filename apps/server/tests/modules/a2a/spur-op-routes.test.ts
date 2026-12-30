@@ -334,6 +334,12 @@ describe('G95 1750 — managed sender, destination and delegation policy (R1, R2
             });
             expect(ok.status).toBe(200);
             expect((await h.inbox.list(MEMBER, 'in')).messages).toHaveLength(1);
+            const { task } = (await ok.json()) as { task: { id: string } };
+            const url = `http://localhost/a2a/members/${MEMBER}/tasks/${task.id}`;
+            expect((await h.app.request(url, { headers: { Authorization: `Bearer ${allowed}` } })).status).toBe(200);
+            const headers = { Authorization: `Bearer ${stranger}` };
+            expect((await h.app.request(url, { headers })).status).toBe(404);
+            expect((await h.app.request(`${url}:cancel`, { method: 'POST', headers })).status).toBe(404);
 
             // A caller outside the policy creates no assignment and records an audit row.
             const strangerRes = await postAs(h.app, MEMBER, stranger, {

@@ -4,7 +4,7 @@ name: Project inbox assignments onto threads and optional project work
 status: done
 template: standard
 created_at: 2026-12-29T20:18:16.259Z
-updated_at: "2026-12-30T02:13:52.113Z"
+updated_at: "2026-12-30T17:49:18.944Z"
 feature_id: G95
 priority: P0
 complexity: complex
@@ -60,11 +60,7 @@ Follow docs/design/universal-agent-fleet.md §§4–6. At 276805b224 the separat
 
 ### Plan
 
-- [ ] R1 — Pending premises. Before implementation recheck 1748 preserves the resolved instanceId after a roster reload. Confirm locked dependencies and generated schemas are current.
-- [ ] R1 — Reproduce the missing behavior first in apps/server/tests/modules/a2a/threads.test.ts. Reopen the database after concurrent replay. Check request and run counts, notification in context, invalid links and an unlinked request. Compare WBS status, receipts and verification before and after.
-- [ ] R1 — Reuse the accepted A2A message ID and coordination run. Store optional parent and project references separately from WBS completion. Follow the Design above.
-- [ ] After integration, verify G95 R3. Send three requests and a notification through the project A2A endpoint, then reload the thread.
-- [ ] Compare assignment counts, context IDs and the unchanged parent verdict before and after reload. Attach a sanitized transcript and actual observations to 1749.
+- [x] R1 — Three requests and one notification retain one context. The supplemental SQLite restart check settles three claims and reopens SQLite. Each completed task retains evidence and the linked todo file and verdict state remain unchanged. A2A gateway checks at apps/server/tests/modules/mcp/managed-bot.test.ts:189 verify notification intent, refusal of non-request parents and refusal of missing project tasks. See `apps/server/tests/modules/a2a/threads.test.ts:213`.
 
 ### Solution
 
@@ -91,11 +87,11 @@ Verification: `packages/domain` 419 dao tests pass (migrations 74 pass); `packag
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/a2a-task-service.ts:128, packages/app/src/services/a2a-task-service.ts:163, packages/app/src/services/a2a-task-service.ts:531, packages/app/src/services/inbox-service.ts:95, packages/domain/src/migrations.ts:2058 |
+| R1 | MET | apps/server/tests/modules/a2a/threads.test.ts:213 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/a2a/threads.test.ts tests/modules/a2a/worker-routes.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

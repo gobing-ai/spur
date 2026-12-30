@@ -4,7 +4,7 @@ name: Recover external submissions and suspended remote attempts
 status: done
 template: standard
 created_at: 2026-12-29T20:18:16.260Z
-updated_at: "2026-12-30T04:17:31.328Z"
+updated_at: "2026-12-30T17:49:21.089Z"
 feature_id: G95
 priority: P0
 complexity: complex
@@ -67,11 +67,8 @@ Follow docs/design/universal-agent-fleet.md §§4–6. At 276805b224 the separat
 
 ### Plan
 
-- [ ] R1, R2 — Pending premises. Before implementation recheck 1749 exposes stable request and run correlation and 1750 authenticates the bound coordinator and authorized responder. Confirm locked dependencies and generated schemas are current.
-- [ ] R1, R2 — Reproduce the missing behavior first in apps/server/tests/modules/a2a/managed-recovery.heavy.test.ts (new restart fixture). Restart a real hub against the same DB before submit, after a lost reply and after ID binding. Count external calls, replay duplicate decisions, deny unauthorized answers, race cancellation with completion and check expired-token quarantine.
-- [ ] R1, R2 — Persist intent before external I/O and append external references to the owning attempt. Keep provider waiting distinct from lease expiry. Require evidence to resume, retry or confirm cancellation. Follow the Design above.
-- [ ] After integration, verify G95 R8, R9. Drop the reply from a fake external service, restart the actual hub before and after binding and deliver a late result.
-- [ ] Count submissions and inspect persisted waiting, approval, cancellation and unknown outcomes after restart. Attach a sanitized transcript and actual observations to 1752.
+- [x] R1 — The restart fixture observes one dispatch, an unknown outcome after expiry and quarantined late evidence. See `apps/server/tests/modules/a2a/managed-recovery.heavy.test.ts:121`.
+- [x] R2 — A single authorized continuation preserves both IDs. Cancellation requires confirmation. The two deadline tests at line 179 cover pending and consumed waits after restart. See `apps/server/tests/modules/a2a/managed-recovery.heavy.test.ts:208`.
 
 ### Solution
 
@@ -101,13 +98,13 @@ Verification: heavy restart fixture 2 pass (run under `bunfig.heavy.toml`); `pac
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/worker-pull-service.ts:403, packages/app/src/services/worker-pull-service.ts:581, packages/domain/src/migrations.ts:2088 |
-| R2 | MET | packages/app/src/services/worker-pull-service.ts:471, packages/app/src/services/worker-pull-service.ts:510, packages/app/src/services/worker-pull-service.ts:606 |
+| R1 | MET | apps/server/tests/modules/a2a/managed-recovery.heavy.test.ts:121 |
+| R2 | MET | apps/server/tests/modules/a2a/managed-recovery.heavy.test.ts:208 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/a2a/managed-recovery.heavy.test.ts (PASS) |
-| AC2 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/a2a/managed-recovery.heavy.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

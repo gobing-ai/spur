@@ -24,7 +24,8 @@ import {
 } from '@gobing-ai/spur-app';
 import { BotMutationDao, WorkerPullClaimDao } from '@gobing-ai/spur-domain';
 import type { ServerContext } from '../../context';
-import { managedAudit, managedPolicyResolver, managedWorkerAuthorize } from '../managed-access';
+import { buildOpDoneDeps } from '../a2a';
+import { managedAudit, managedMemberVisible, managedPolicyResolver, managedWorkerAuthorize } from '../managed-access';
 import {
     forbiddenScopeError,
     InvalidArgumentsError,
@@ -249,7 +250,9 @@ function artifactService(ctx: ServerContext): ArtifactExchangeService {
 
 function taskService(ctx: ServerContext): A2aTaskService {
     const fleet = fleetFor(ctx);
+    const opDone = buildOpDoneDeps(ctx);
     return new A2aTaskService({
+        ...(opDone === undefined ? {} : { opDone }),
         getDb: () => ctx.getDb(),
         fs: ctx.fs,
         runDir: ctx.runDir,
@@ -388,26 +391,22 @@ async function visibleMessage(
     ctx: ServerContext,
     principal: McpRequestPrincipal,
     message: { fromId: string; verifiedCallerId?: string; toId: string },
+    roster?: Awaited<ReturnType<FleetService['memberAddresses']>>,
 ): Promise<boolean> {
-    if (message.verifiedCallerId === principal.callerId || message.fromId === principal.callerId) return true;
+    const fleet = fleetFor(ctx);
+    const member = (roster ?? (await fleet.memberAddresses(ctx.cwd))).find(
+        (entry) => entry.instanceId === message.toId,
+    );
+    if (!member) return false;
+    if (member.policyRef !== undefined) {
+        return managedMemberVisible(member, principal.callerId, (ref) => fleet.managedPolicy(ref));
+    }
+    if ((message.verifiedCallerId ?? message.fromId) === principal.callerId) return true;
     const bound = principal.boundMember;
-    if (
+    return (
         bound !== undefined &&
         normalizeProjectPath(bound.project) === normalizeProjectPath(ctx.cwd) &&
-        (message.toId === bound.member || message.toId.endsWith(`-${bound.member}`))
-    ) {
-        return true;
-    }
-    // A policy caller explicitly listed for the destination may read its work.
-    const policyRef = (await fleetFor(ctx).memberAddresses(ctx.cwd)).find(
-        (member) => member.instanceId === message.toId,
-    )?.policyRef;
-    if (policyRef === undefined) return false;
-    const policy = await fleetFor(ctx).managedPolicy(policyRef);
-    return (
-        policy !== null &&
-        policy !== undefined &&
-        (policy.callers.includes('*') || policy.callers.includes(principal.callerId))
+        (bound.member === member.instanceId || bound.member === member.localId)
     );
 }
 
@@ -421,6 +420,7 @@ async function mutationReceipt(
     principal: McpRequestPrincipal,
     input: { mutationId: string; operation: string; payload: unknown },
     run: () => Promise<Record<string, unknown>>,
+    validateReplay?: () => void,
 ): Promise<Record<string, unknown>> {
     const db = await ctx.getDb();
     const dao = new BotMutationDao(db);
@@ -433,6 +433,7 @@ async function mutationReceipt(
             existing.operation === input.operation &&
             existing.digest === digest
         ) {
+            validateReplay?.();
             return { ...(JSON.parse(existing.receiptJson) as Record<string, unknown>), replayed: true };
         }
         throw new InvalidArgumentsError('mutation-id-conflict: this mutation id names a different caller or payload');
@@ -472,35 +473,23 @@ export const dispatch: Record<string, ToolHandler> = {
     bot_list: async (ctx, args, principal) => {
         const caller = scopedPrincipal(principal);
         const capability = optionalString(args, 'capability');
-        const members = (await fleetFor(ctx).memberAddresses(ctx.cwd)).filter((member) => member.enabled);
+        const fleet = fleetFor(ctx);
+        const members = await fleet.memberAddresses(ctx.cwd);
         const byBot = new Map<string, Record<string, unknown>>();
         for (const member of members) {
+            if (!member.enabled || (capability !== undefined && !member.capabilities?.includes(capability))) continue;
+            if (!(await managedMemberVisible(member, caller.callerId, (ref) => fleet.managedPolicy(ref)))) continue;
             const key = member.logicalBotId ?? member.localId ?? member.instanceId;
             const entry = byBot.get(key) ?? { logicalBotId: key, eligibleMembers: [] as unknown[], unknownUsage: true };
             (entry.eligibleMembers as unknown[]).push({
                 member: member.instanceId,
                 memberLocalId: member.localId,
-                draining: false,
+                draining: member.draining === true,
                 ...(member.capabilities === undefined ? {} : { capabilities: member.capabilities }),
             });
             byBot.set(key, entry);
         }
-        for (const member of members.filter((candidate) => candidate.draining === true)) {
-            const key = member.logicalBotId ?? member.localId ?? member.instanceId;
-            const entry = byBot.get(key) ?? { logicalBotId: key, eligibleMembers: [] as unknown[], unknownUsage: true };
-            (entry.eligibleMembers as unknown[]).push({
-                member: member.instanceId,
-                ...(member.capabilities === undefined ? {} : { capabilities: member.capabilities }),
-                draining: true,
-            });
-            byBot.set(key, entry);
-        }
-        const filtered = [...byBot.values()].filter((bot) => {
-            if (capability === undefined) return true;
-            const eligible = bot.eligibleMembers as Array<{ capabilities?: readonly string[] }>;
-            return eligible.some((member) => member.capabilities?.includes(capability) === true);
-        });
-        const page = paginate(filtered, optionalString(args, 'cursor'));
+        const page = paginate([...byBot.values()], optionalString(args, 'cursor'));
         return {
             bots: page.items.map((bot) => ({
                 ...bot,
@@ -516,13 +505,22 @@ export const dispatch: Record<string, ToolHandler> = {
         const contextId = optionalString(args, 'contextId');
         const state = optionalString(args, 'state');
         const inbox = ctx.inbox();
-        const { messages } = await inbox.timeline({
+        const cursor = optionalString(args, 'cursor');
+        let skip = decodePage(cursor);
+        const roster = await fleetFor(ctx).memberAddresses(ctx.cwd);
+        const messages = inbox.timelineMessages({
             ...(contextId === undefined ? {} : { contextId }),
             ...(state === undefined ? {} : { status: state as never }),
         });
         const visible = [];
-        for (const message of messages) {
-            if (!(await visibleMessage(ctx, caller, message))) continue;
+        for await (const message of messages) {
+            if (!(await visibleMessage(ctx, caller, message, roster))) continue;
+            if (skip > 0) {
+                skip--;
+                continue;
+            }
+            if (visible.length === PAGE_SIZE)
+                return { messages: visible, nextCursor: String(decodePage(cursor) + PAGE_SIZE) };
             visible.push({
                 id: message.id,
                 from: message.verifiedCallerId ?? message.fromId,
@@ -534,8 +532,7 @@ export const dispatch: Record<string, ToolHandler> = {
                 summary: message.body.length > 200 ? `${message.body.slice(0, 200)}…` : message.body,
             });
         }
-        const page = paginate(visible, optionalString(args, 'cursor'));
-        return { messages: page.items, nextCursor: page.nextCursor };
+        return { messages: visible, nextCursor: null };
     },
 
     bot_task_get: async (ctx, args, principal) => {
@@ -547,21 +544,10 @@ export const dispatch: Record<string, ToolHandler> = {
             // Disclosure-safe: an invisible or missing assignment reads the same.
             throw new InvalidArgumentsError('assignment not found');
         }
-        const fleet = fleetFor(ctx);
-        const destinations = await fleet.memberAddresses(ctx.cwd);
-        const member = destinations.find((entry) => entry.instanceId === message.toId);
-        if (member === undefined) throw new InvalidArgumentsError('assignment not found');
         const tasks = taskService(ctx);
-        const outcome = await tasks.get(
-            {
-                instanceId: member.instanceId,
-                ...(member.localId === undefined ? {} : { localId: member.localId }),
-                ...(member.executor === undefined ? {} : { executor: member.executor }),
-                ...(member.policyRef === undefined ? {} : { policyRef: member.policyRef }),
-                ...(member.pull === true ? { remote: 'pull' as const } : {}),
-            },
-            taskId,
-        );
+        const member = await tasks.resolveMember(message.toId);
+        if (member?.instanceId !== message.toId) throw new InvalidArgumentsError('assignment not found');
+        const outcome = await tasks.get(member, taskId);
         const projectPath = normalizeProjectPath(ctx.cwd);
         const claim = await new WorkerPullClaimDao(await ctx.getDb()).getByTask(projectPath, taskId);
         const artifacts = await artifactService(ctx).listForTask(taskId, {
@@ -899,6 +885,15 @@ export const dispatch: Record<string, ToolHandler> = {
                         throw new InvalidArgumentsError(`${error.code}: ${error.message}`);
                     }
                     throw error;
+                }
+            },
+            () => {
+                const bytes = Buffer.from(contentBase64, 'base64');
+                if (
+                    bytes.toString('base64') !== contentBase64 ||
+                    createHash('sha256').update(bytes).digest('hex') !== digest
+                ) {
+                    throw new InvalidArgumentsError('mutation-id-conflict: artifact content differs');
                 }
             },
         );

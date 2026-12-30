@@ -129,10 +129,14 @@ export class WorkerPullService {
         }
     }
 
+    private claimDeadline(row: WorkerPullClaimRow): number {
+        const wait = this.parseJsonObject(row.waitingJson);
+        return wait.consumed !== true && typeof wait.deadline === 'number' ? wait.deadline : row.expiresAt;
+    }
+
     /** Expire one claim: finalize outcome-unknown in the inbox (no requeue, no resend). */
     private async expire(row: WorkerPullClaimRow): Promise<WorkerPullClaimRow> {
-        // G95 1752: a suspended provider WAIT is distinct from lease expiry — never expire it here.
-        if (row.waitingJson != null) return row;
+        if (this.claimDeadline(row) > this.now()) return row;
         const now = this.now();
         await this.deps.inbox.settle(
             [{ id: row.taskId, attempts: row.attempts }],
@@ -148,7 +152,7 @@ export class WorkerPullService {
         const now = this.now();
         const live: WorkerPullClaimRow[] = [];
         for (const row of active) {
-            if (row.expiresAt <= now && row.waitingJson == null) await this.expire(row);
+            if (this.claimDeadline(row) <= now) await this.expire(row);
             else live.push(row);
         }
         return live;
@@ -542,8 +546,8 @@ export class WorkerPullService {
             }
             const now = this.now();
             const deadline = typeof waiting.deadline === 'number' ? waiting.deadline : 0;
-            if (deadline > 0 && now > deadline) {
-                throw new WorkerPullError('stale-claim', 'the suspended wait deadline has passed');
+            if (now >= deadline || fresh.outcome === 'cancel-requested') {
+                throw new WorkerPullError('stale-claim', 'the suspended wait has expired or was cancelled');
             }
             const binding = this.parseJsonObject(fresh.providerBindingJson);
             const ids = Array.isArray(binding.externalIds) ? (binding.externalIds as unknown[]).filter(isString) : [];
@@ -647,7 +651,7 @@ export class WorkerPullService {
             const dao = await this.dao();
             const row = await dao.getByTask(this.deps.projectPath, taskId);
             if (row === undefined || row.memberId !== memberId || row.state !== 'active') return false;
-            if (row.expiresAt <= this.now()) {
+            if (this.claimDeadline(row) <= this.now()) {
                 await this.expire(row);
                 return false;
             }
@@ -663,10 +667,10 @@ export class WorkerPullService {
         const now = this.now();
         let expired = 0;
         for (const row of active) {
-            if (row.expiresAt > now || row.waitingJson != null) continue;
+            if (this.claimDeadline(row) > now) continue;
             await this.withMemberLock(row.memberId, async () => {
                 const fresh = await dao.getByTask(this.deps.projectPath, row.taskId);
-                if (fresh !== undefined && fresh.state === 'active' && fresh.expiresAt <= now) {
+                if (fresh !== undefined && fresh.state === 'active' && this.claimDeadline(fresh) <= now) {
                     await this.expire(fresh);
                     expired++;
                 }

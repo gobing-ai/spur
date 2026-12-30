@@ -84,6 +84,12 @@ async function makeGateway(): Promise<Gateway> {
         env: { SPUR_A2A_TOKEN: LEGACY, SPUR_MCP_TOKEN: LEGACY },
         getDb: async () => db,
         inbox: () => inbox,
+        taskService: () => ({
+            show: async (wbs: string) => {
+                if (wbs !== '1749') throw new Error('missing task');
+                return { status: 'todo' };
+            },
+        }),
         reloadAgentConfig: async () =>
             spurConfigSchema.parse(yamlParse(readFileSync(join(root, '.spur', 'config.yaml'), 'utf8'))),
         eventBus: () => ({ emit: (name: string, payload: unknown) => bus.emit(name, payload) }),
@@ -138,11 +144,12 @@ async function a2aSend(
     token: string,
     messageId: string,
     text: string,
+    fields: Record<string, unknown> = {},
 ): Promise<{ task: { id: string; contextId: string } }> {
     const res = await gateway.app.request(`http://localhost/a2a/members/${MEMBER_ID}/message:send`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ message: { messageId, role: 'ROLE_USER', parts: [{ text }] } }),
+        body: JSON.stringify({ message: { ...fields, messageId, role: 'ROLE_USER', parts: [{ text }] } }),
     });
     return (await res.json()) as { task: { id: string; contextId: string } };
 }
@@ -179,6 +186,88 @@ const workerToken = (callerId = 'pull-worker') =>
     });
 
 describe('G95 1751 — scoped bot surface over one shared ledger (R1, R2)', () => {
+    test('A2A keeps notifications out of assignments and refuses non-request parents', async () => {
+        const token = operatorToken();
+        const note = await a2aSend(token, 'note', 'update', { intent: 'notification' });
+        expect((await gateway.inbox.get(note.task.id))?.kind).toBe('notification');
+        expect((await a2aSend(token, 'child', 'work', { parentAssignmentId: note.task.id })).task).toBeNull();
+    });
+
+    test('A2A accepts only existing project task links', async () => {
+        const token = operatorToken();
+        expect((await a2aSend(token, 'valid', 'work', { wbs: 'proj:1749' })).task.id).toBeTruthy();
+        expect((await a2aSend(token, 'missing', 'work', { wbs: 'proj:9999' })).task).toBeNull();
+    });
+
+    test('bot inbox cursor reaches requests beyond the first timeline page', async () => {
+        for (let i = 0; i < 201; i++)
+            await gateway.inbox.send({ from: 'operator-1', to: INSTANCE, kind: 'request', body: String(i) });
+        const token = operatorToken();
+        const ids = new Set<string>();
+        let cursor: string | null = null;
+        for (const size of [50, 50, 50, 50, 1]) {
+            const page: { messages: { id: string }[]; nextCursor: string | null } = await callTool(
+                'bot_inbox_list',
+                cursor === null ? {} : { cursor },
+                token,
+            );
+            expect(page.messages).toHaveLength(size);
+            for (const message of page.messages) ids.add(message.id);
+            cursor = page.nextCursor;
+        }
+        expect(ids.size).toBe(201);
+        expect(cursor).toBeNull();
+    });
+
+    test('a local binding cannot read a different deployment with the same suffix', async () => {
+        writeFileSync(join(root, '.spur', 'config.yaml'), `${CONFIG}      - id: other-coder\n        remote: pull\n`);
+        const sent = await a2aSend(operatorToken(), 'binding', 'private');
+        const other = issue({
+            callerId: 'other',
+            scopes: ['mcp:read'],
+            boundMember: { project: root, member: 'coder' },
+        });
+        const target = await gateway.inbox.send({
+            from: 'operator-1',
+            to: 'proj-other-coder',
+            body: 'private',
+            kind: 'request',
+        });
+        const response = await callTool<{ messages: { id: string }[] }>('bot_inbox_list', {}, other);
+        expect(response.messages.map((m) => m.id)).toEqual([sent.task.id]);
+        expect(response.messages.map((m) => m.id)).not.toContain(target.message.id);
+    });
+
+    test('policy changes apply to existing assignments before inbox and detail reads', async () => {
+        const operator = operatorToken();
+        const { task } = await a2aSend(operator, 'policy', 'managed request');
+        const update = (caller: string) =>
+            writeFileSync(
+                join(root, '.spur', 'config.yaml'),
+                CONFIG.replace('logicalBotId: chief', 'logicalBotId: chief\n          policyRef: chiefPolicy') +
+                    `    policies:
+      chiefPolicy: { callers: [${caller}], destinations: ['*'], intents: [request], maxDepth: 1 }
+`,
+            );
+        update('operator-1');
+        expect(await callTool('bot_task_get', { taskId: task.id }, operator)).toMatchObject({
+            assignment: { id: task.id },
+        });
+        update('someone-else');
+        await expect(callTool('bot_task_get', { taskId: task.id }, operator)).rejects.toThrow(/assignment not found/);
+        expect(await callTool('bot_inbox_list', {}, operator)).toMatchObject({ messages: [] });
+    });
+
+    test('discovery excludes deployments with an unresolved policy', async () => {
+        writeFileSync(
+            join(root, '.spur', 'config.yaml'),
+            CONFIG.replace('logicalBotId: chief', 'logicalBotId: chief\n          policyRef: missing'),
+        );
+        const { bots } = await callTool<{ bots: unknown[] }>('bot_list', {}, operatorToken());
+        expect(JSON.stringify(bots)).not.toContain(INSTANCE);
+        expect(JSON.stringify(bots)).toContain('proj-sink');
+    });
+
     test('R1: bot_* and A2A share one request, listing never claims, identical replay returns one receipt', async () => {
         const operator = operatorToken();
         const worker = workerToken();
@@ -525,6 +614,13 @@ describe('G95 1753 — bounded task-bound artifact exchange (R1)', () => {
         expect(first.artifact.reference.startsWith('art_')).toBe(true);
         expect(first.artifact.digest).toBe(digest);
         expect(first.artifact.size).toBe(MAX_ARTIFACT_BYTES);
+        await expect(
+            callTool(
+                'bot_artifact_put',
+                { ...putArgs, contentBase64: `AAAA${putArgs.contentBase64.slice(4)}` },
+                operator,
+            ),
+        ).rejects.toThrow(/mutation-id-conflict|digest-mismatch/);
         const replay = await callTool<{ artifact: { reference: string }; replayed: boolean }>(
             'bot_artifact_put',
             putArgs,

@@ -1628,6 +1628,22 @@ describe('G95 1754 — resolveManagedTarget ranking', () => {
             });
             expect(replay.selected).toBe(a);
             expect(replay.replayed).toBe(true);
+            const duplicate = { logicalTarget: 'chief', messageId: 'm-replay-1', callerId: 'caller-1' };
+            for (const request of [
+                { ...duplicate, callerId: 'caller-other' },
+                { ...duplicate, pinnedMember: b },
+                { ...duplicate, logicalTarget: 'unrelated', pinnedMember: b },
+            ]) {
+                const denied = await h.svc.resolveManagedTarget(h.project, request);
+                expect(denied).toMatchObject({ selected: null, candidates: [], observationAt: null });
+            }
+            await writeFile(
+                join(h.project, '.spur', 'config.yaml'),
+                CONFIG.replace("destinations: ['*']", `destinations: [${a}]`),
+            );
+            const restricted = await h.svc.resolveManagedTarget(h.project, duplicate);
+            expect(restricted.candidates.map((entry) => entry.member)).toEqual([a]);
+            await writeFile(join(h.project, '.spur', 'config.yaml'), CONFIG);
 
             // A busy pin is rejected (no fallback to an idle member).
             const now = Date.now();

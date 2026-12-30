@@ -4,7 +4,7 @@ name: Expose scoped bot messaging and task operations over MCP
 status: done
 template: standard
 created_at: 2026-12-29T20:18:16.260Z
-updated_at: "2026-12-30T04:06:59.813Z"
+updated_at: "2026-12-30T17:55:07.207Z"
 feature_id: G95
 priority: P0
 complexity: complex
@@ -67,11 +67,8 @@ Follow docs/design/universal-agent-fleet.md §§4–6. At 276805b224 the separat
 
 ### Plan
 
-- [ ] R1, R2 — Pending premises. Before implementation recheck 1749 returns the same assignment and context on replay and 1750 enforces principal, project, destination and worker rights for every route. Confirm locked dependencies and generated schemas are current.
-- [ ] R1, R2 — Reproduce the missing behavior first in apps/server/tests/modules/mcp/managed-bot.test.ts (new gateway integration suite). Use real tools/list and tools/call, including call before list, collision, concurrent hinted claims, stale handles and cross-caller replay. Read success and failure through A2A and exercise sp_worker_* on the same ledger.
-- [ ] R1, R2 — Bind bot_list, bot_agent_send, bot_inbox_list, bot_task_get, bot_task_claim, bot_task_progress, bot_task_complete and bot_task_fail to existing services. Reject namespace collisions and require verified caller propagation. Preserve existing sp_worker tools. Follow the Design above.
-- [ ] After integration, verify G95 R6, R7. Start the scoped MCP endpoint and a legacy A2A reader with one bound worker, then replay matching and conflicting requests.
-- [ ] Compare returned IDs, visibility, terminal receipts and legacy client reads. Verify the remaining two artifact tools in the artifact task. Attach a sanitized transcript and actual observations to 1751.
+- [x] R1 — Discovery, send, listing, hinted claim, progress, completion and replay agree with A2A on the same request. Listing does not claim it. Five MCP pages return 201 unique requests in groups of 50, 50, 50, 50 and 1. See `apps/server/tests/modules/mcp/managed-bot.test.ts:271`.
+- [x] R2 — Conflicting mutations cannot replace a failure. Legacy worker calls and A2A reads still observe the settled result. See `apps/server/tests/modules/mcp/managed-bot.test.ts:412`.
 
 ### Solution
 
@@ -100,13 +97,13 @@ Verification: domain dao 419 pass; app inbox+worker-pull+mcp-builtin 42 pass; se
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | apps/server/src/modules/mcp/tools-bot.ts:35, apps/server/src/modules/mcp/tools-bot.ts:361, packages/app/src/services/worker-pull-service.ts:148, packages/domain/src/dao/inbox-dao.ts:389 |
-| R2 | MET | packages/domain/src/migrations.ts:2072, apps/server/src/modules/mcp/tools-bot.ts:361, apps/server/src/modules/mcp/tools-bot.ts:275 |
+| R1 | MET | apps/server/tests/modules/mcp/managed-bot.test.ts:271 |
+| R2 | MET | apps/server/tests/modules/mcp/managed-bot.test.ts:412 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/a2a/spur-op-routes.test.ts tests/modules/a2a/threads.test.ts tests/modules/managed-access.test.ts tests/modules/mcp-module.test.ts tests/modules/mcp/managed-bot.test.ts tests/modules/mcp/tools-bot.test.ts tests/modules/mcp/tools-pull-claim.test.ts (PASS) |
-| AC2 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/modules/a2a/spur-op-routes.test.ts tests/modules/a2a/threads.test.ts tests/modules/managed-access.test.ts tests/modules/mcp-module.test.ts tests/modules/mcp/managed-bot.test.ts tests/modules/mcp/tools-bot.test.ts tests/modules/mcp/tools-pull-claim.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review

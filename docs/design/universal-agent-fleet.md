@@ -12,7 +12,7 @@ tags: [system, G95, agent]
 
 ## 1. Issue and scope
 
-Accepted design for [feature G95](../features/G95_managed-fleet-assignments-and-scoped-bot-communication.md) under ADR-167. Implementation is pending.
+Accepted design for [feature G95](../features/G95_managed-fleet-assignments-and-scoped-bot-communication.md) under ADR-167. Implemented by G95 tasks 1748–1755 (feature done, feature verification PASS).
 
 Operators can delegate a project-linked or independent assignment to a managed member, resume it safely and inspect correlated results through the same authorized A2A and MCP records.
 

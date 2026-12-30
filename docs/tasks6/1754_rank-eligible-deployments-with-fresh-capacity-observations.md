@@ -4,7 +4,7 @@ name: Rank eligible deployments with fresh capacity observations
 status: done
 template: standard
 created_at: 2026-12-29T20:18:16.261Z
-updated_at: "2026-12-30T04:35:38.445Z"
+updated_at: "2026-12-30T17:49:22.503Z"
 feature_id: G95
 priority: P1
 complexity: normal
@@ -60,11 +60,7 @@ Follow docs/design/universal-agent-fleet.md §§4–6. At 276805b224 the separat
 
 ### Plan
 
-- [ ] R1 — Pending premises. Before implementation recheck 1748 supplies logicalBotId and draining state, 1750 filters recipients and 1752 exposes current claim occupancy independently of provider progress. Confirm locked dependencies and generated schemas are current.
-- [ ] R1 — Reproduce the missing behavior first in apps/server/tests/modules/a2a/spur-op-targeting.test.ts. Control the observation clock and reverse roster order. Check equal capacity, expiry at the boundary, unknown-only fallback, hidden and busy pins, workspace preference and replay after capacity inversion.
-- [ ] R1 — Resolve a logical target after policy filtering. Record the chosen member and observation age. Keep pinned targets fixed and preserve the selection across duplicate sends. Follow the Design above.
-- [ ] After integration, verify G95 R11. Feed two equal candidates plus a busy pinned member, missing usage and stale telemetry through dispatch.
-- [ ] Compare routing decisions before and after replay and confirm unknown capacity is never reported as zero. Attach a sanitized transcript and actual observations to 1754.
+- [x] R1 — The selection survives capacity inversion, rechecks the actor and candidate visibility and rejects a changed or busy pin. The freshness boundary tests at line 1555 retain unknown capacity. See `packages/app/tests/services/fleet-service.test.ts:1608`.
 
 ### Solution
 
@@ -89,11 +85,11 @@ Verification: app fleet-service 52 pass; server a2a+mcp 284 pass; typecheck clea
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/fleet-service.ts:1237, packages/app/src/services/fleet-service.ts:1380, apps/server/src/modules/a2a/index.ts:523 |
+| R1 | MET | packages/app/tests/services/fleet-service.test.ts:1608 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
-| AC1 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context-launch-workflow.test.ts tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/a2a/spur-op-targeting.test.ts tests/modules/mcp/tools-bot.test.ts (PASS) |
+| AC1 | MET | command | ${spurBin:-spur} self exec check (PASS) |
 - Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
