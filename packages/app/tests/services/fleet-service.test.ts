@@ -1442,3 +1442,239 @@ describe('G95 1748 — managed fleet reconciliation (R1, R2)', () => {
         }
     });
 });
+
+// ---------------------------------------------------------------------------
+// G95 1754 — deterministic managed logical-target ranking (R1)
+// ---------------------------------------------------------------------------
+
+describe('G95 1754 — resolveManagedTarget ranking', () => {
+    const CONFIG = `agent:
+  fleet:
+    enabled: true
+    members:
+      - id: chief-a
+        remote: pull
+        managed: { sourceOwner: src, logicalBotId: chief, policyRef: p1 }
+      - id: chief-b
+        remote: pull
+        managed: { sourceOwner: src, logicalBotId: chief, policyRef: p1 }
+      - id: chief-c
+        remote: pull
+        managed: { sourceOwner: src, logicalBotId: chief, policyRef: p1 }
+    policies:
+      p1:
+        callers: [caller-1]
+        destinations: ['*']
+        intents: [request]
+        maxDepth: 1
+`;
+
+    async function harness(observations: Array<Record<string, unknown>>) {
+        const { project, slug, cleanup } = await makeProject();
+        await writeFile(join(project, '.spur', 'config.yaml'), CONFIG, 'utf8');
+        const db = await createMigratedDb({ url: ':memory:' });
+        const svc = new FleetService({
+            reloadAgentConfig: async () =>
+                spurConfigSchema.parse(yamlParse(await readFile(join(project, '.spur', 'config.yaml'), 'utf8'))),
+            fs: createNodeFileSystem(project),
+            registry: new ProjectRegistry(join(project, '.spur', 'registry.json')),
+            openDb: async () => db,
+            capacityObservations: async () => observations as never,
+        });
+        return {
+            project,
+            slug,
+            db,
+            svc,
+            setObservations: (next: Array<Record<string, unknown>>) => {
+                observations.length = 0;
+                observations.push(...next);
+            },
+            cleanup: async () => {
+                await db.close?.();
+                await cleanup();
+            },
+        };
+    }
+
+    const fresh = (member: string, slots: number, extra: Record<string, unknown> = {}) => ({
+        member,
+        observedAt: Date.now() - 1_000,
+        validUntil: Date.now() + 60_000,
+        availableSlots: slots,
+        ...extra,
+    });
+
+    test('equal fresh capacity breaks by instanceId regardless of roster order; workspace and slots rank', async () => {
+        const observations: Array<Record<string, unknown>> = [];
+        const h = await harness(observations);
+        try {
+            const a = `${h.slug}-chief-a`;
+            const b = `${h.slug}-chief-b`;
+            const c = `${h.slug}-chief-c`;
+            h.setObservations([
+                fresh(a, 2, { workspace: 'ws-1' }),
+                fresh(b, 2, { workspace: 'ws-2' }),
+                fresh(c, 2, { workspace: 'ws-1' }),
+            ]);
+            const decision = await h.svc.resolveManagedTarget(h.project, {
+                logicalTarget: 'chief',
+                messageId: 'm-rank-1',
+                callerId: 'caller-1',
+            });
+            // Ascending instanceId wins equal capacity and equal workspace preference.
+            expect(decision.selected).toBe(a);
+            expect(decision.reason).toBe('selected:fresh');
+            expect(decision.availableSlots).toBe(2);
+            expect(decision.replayed).toBe(false);
+
+            // Descending available slots outranks instanceId.
+            h.setObservations([fresh(a, 1), fresh(b, 3), fresh(c, 2)]);
+            const bySlots = await h.svc.resolveManagedTarget(h.project, {
+                logicalTarget: 'chief',
+                messageId: 'm-rank-2',
+                callerId: 'caller-1',
+            });
+            expect(bySlots.selected).toBe(b);
+
+            // Workspace match outranks instanceId when slots tie.
+            h.setObservations([fresh(a, 2, { workspace: 'ws-1' }), fresh(b, 2, { workspace: 'ws-2' })]);
+            const byWorkspace = await h.svc.resolveManagedTarget(h.project, {
+                logicalTarget: 'chief',
+                messageId: 'm-rank-3',
+                callerId: 'caller-1',
+                intendedWorkspace: 'ws-2',
+            });
+            expect(byWorkspace.selected).toBe(b);
+            expect(byWorkspace.candidates.find((entry) => entry.member === b)?.workspaceMatch).toBe(true);
+        } finally {
+            await h.cleanup();
+        }
+    });
+
+    test('fresh before unknown; stale/future boundary; unknown-only keeps usage unknown (never zero)', async () => {
+        const observations: Array<Record<string, unknown>> = [];
+        const h = await harness(observations);
+        try {
+            const a = `${h.slug}-chief-a`;
+            const b = `${h.slug}-chief-b`;
+            const c = `${h.slug}-chief-c`;
+            const now = Date.now();
+            // b stale (validUntil <= now), c future observedAt → both unknown; a fresh wins.
+            h.setObservations([
+                { member: a, observedAt: now - 1_000, validUntil: now + 60_000, availableSlots: 1 },
+                { member: b, observedAt: now - 10_000, validUntil: now - 1, availableSlots: 5 },
+                { member: c, observedAt: now + 60_000, validUntil: now + 120_000, availableSlots: 9 },
+            ]);
+            const freshFirst = await h.svc.resolveManagedTarget(h.project, {
+                logicalTarget: 'chief',
+                messageId: 'm-unk-1',
+                callerId: 'caller-1',
+            });
+            expect(freshFirst.selected).toBe(a);
+            expect(freshFirst.candidates.find((entry) => entry.member === b)).toMatchObject({
+                freshness: 'unknown',
+                unknownReason: 'stale',
+                availableSlots: null,
+            });
+            expect(freshFirst.candidates.find((entry) => entry.member === c)).toMatchObject({
+                freshness: 'unknown',
+                unknownReason: 'future',
+                availableSlots: null,
+            });
+
+            // Unknown-only fallback: selected, usage reported unknown with a reason and observation age.
+            h.setObservations([
+                { member: a, observedAt: now - 10_000, validUntil: now - 1, availableSlots: 4 },
+                { member: b, observedAt: now - 10_000, validUntil: now - 1, availableSlots: 7 },
+                { member: c, observedAt: now - 10_000, validUntil: now - 1, availableSlots: 1 },
+            ]);
+            const unknownOnly = await h.svc.resolveManagedTarget(h.project, {
+                logicalTarget: 'chief',
+                messageId: 'm-unk-2',
+                callerId: 'caller-1',
+            });
+            expect(unknownOnly.selected).toBe(a);
+            expect(unknownOnly.reason).toBe('selected:unknown-capacity:stale');
+            expect(unknownOnly.availableSlots).toBeNull();
+            expect(unknownOnly.unknownReason).toBe('stale');
+            expect(unknownOnly.observationAt).toBe(now - 10_000);
+            expect(unknownOnly.ageMs).toBeGreaterThanOrEqual(9_000);
+        } finally {
+            await h.cleanup();
+        }
+    });
+
+    test('pinned busy/denied member is rejected without fallback; replay after inversion keeps the recorded winner', async () => {
+        const observations: Array<Record<string, unknown>> = [];
+        const h = await harness(observations);
+        try {
+            const a = `${h.slug}-chief-a`;
+            const b = `${h.slug}-chief-b`;
+            h.setObservations([fresh(a, 3), fresh(b, 3)]);
+            const winner = await h.svc.resolveManagedTarget(h.project, {
+                logicalTarget: 'chief',
+                messageId: 'm-replay-1',
+                callerId: 'caller-1',
+            });
+            expect(winner.selected).toBe(a);
+
+            // Capacity inverts, but the duplicate message id returns the recorded decision unchanged.
+            h.setObservations([fresh(a, 0), fresh(b, 9)]);
+            const replay = await h.svc.resolveManagedTarget(h.project, {
+                logicalTarget: 'chief',
+                messageId: 'm-replay-1',
+                callerId: 'caller-1',
+            });
+            expect(replay.selected).toBe(a);
+            expect(replay.replayed).toBe(true);
+
+            // A busy pin is rejected (no fallback to an idle member).
+            const now = Date.now();
+            await new WorkerPullClaimDao(h.db).put({
+                projectPath: normalizeProjectPath(h.project),
+                taskId: 'task-busy',
+                memberId: b,
+                ownerCallerId: 'worker',
+                attemptToken: 't',
+                attempts: 1,
+                state: 'active',
+                outcome: null,
+                expiresAt: now + 60_000,
+                artifactsJson: null,
+                messageJson: '{}',
+                createdAt: now,
+                updatedAt: now,
+            });
+            const busyPin = await h.svc.resolveManagedTarget(h.project, {
+                logicalTarget: 'chief',
+                messageId: 'm-pin-1',
+                callerId: 'caller-1',
+                pinnedMember: b,
+            });
+            expect(busyPin.selected).toBeNull();
+            expect(busyPin.reason).toBe('pinned-busy');
+
+            // A denied caller gets a destination-denied pin, never a hidden candidate.
+            const denied = await h.svc.resolveManagedTarget(h.project, {
+                logicalTarget: 'chief',
+                messageId: 'm-pin-2',
+                callerId: 'caller-other',
+                pinnedMember: a,
+            });
+            expect(denied.selected).toBeNull();
+            expect(denied.reason).toBe('destination-denied');
+
+            // An actively claimed member is excluded from the group ranking too.
+            h.setObservations([fresh(a, 1), fresh(b, 9)]);
+            const afterBusy = await h.svc.resolveManagedTarget(h.project, {
+                logicalTarget: 'chief',
+                messageId: 'm-busy-group',
+                callerId: 'caller-1',
+            });
+            expect(afterBusy.selected).toBe(a);
+        } finally {
+            await h.cleanup();
+        }
+    });
+});

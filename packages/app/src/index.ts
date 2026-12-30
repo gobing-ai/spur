@@ -285,8 +285,12 @@ export {
 export type {
     CoordinationEventBus,
     FleetServiceContext,
+    ManagedCandidateRank,
+    ManagedCapacityObservation,
+    ManagedTargetDecision,
     OrchestratorBinding,
     ResolvedFleetMember,
+    ResolveManagedTargetRequest,
     TaskAssignedEventPayload,
 } from './services/fleet-service';
 export { FleetService, mergeAgentSpecs } from './services/fleet-service';

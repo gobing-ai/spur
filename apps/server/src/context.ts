@@ -256,6 +256,8 @@ export interface ServerContext {
      * degrades to null so callers treat config as unavailable, not fatal.
      */
     reloadAgentConfig(): Promise<SpurConfig | null>;
+    /** G95 1754: trusted capacity observations for managed logical-target ranking (tests inject). */
+    capacityObservations?: () => Promise<readonly import('@gobing-ai/spur-app').ManagedCapacityObservation[]>;
 
     /** Lazy, cached FeatureService (planning layer). */
     featureService(): FeatureService;

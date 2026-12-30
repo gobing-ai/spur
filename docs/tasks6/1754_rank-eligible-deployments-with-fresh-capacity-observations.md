@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Rank eligible deployments with fresh capacity observations
-status: todo
+status: done
 template: standard
 created_at: 2026-12-29T20:18:16.261Z
-updated_at: "2026-12-29T22:09:40.888Z"
+updated_at: "2026-12-30T04:35:38.445Z"
 feature_id: G95
 priority: P1
 complexity: normal
 
 dependencies: ["1748", "1750", "1752"]
 estimate_hours: 8
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1754. Rank eligible deployments with fresh capacity observations
@@ -26,13 +28,13 @@ SP-FLEET-007 · Feature G95 R11. The receiver already filters operation eligibil
 
 ### Requirements
 
-- [ ] R1. Select eligible deployments deterministically. When a caller requests a logical target and then pins a busy member, the eligible choice and reason are stable on replay, unknown usage stays unknown and the pinned target is never silently replaced.
+- [x] R1. Select eligible deployments deterministically. When a caller requests a logical target and then pins a busy member, the eligible choice and reason are stable on replay, unknown usage stays unknown and the pinned target is never silently replaced.
 
 Scope boundary. Only managed logical sends use ranking. No new capacity tool, automatic failover or expansion of worker concurrency.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Select eligible deployments deterministically (req: R1)
+- [x] AC1 — Select eligible deployments deterministically (req: R1)
   Given two deployments with fresh, stale or missing capacity observations
   When a caller requests a logical target and then pins a busy member
   Then the eligible choice and reason are stable on replay, unknown usage stays unknown and the pinned target is never silently replaced
@@ -66,15 +68,42 @@ Follow docs/design/universal-agent-fleet.md §§4–6. At 276805b224 the separat
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+Change map (G95 1754 — deterministic managed logical-target ranking):
+
+| Site | Change |
+| --- | --- |
+| packages/app/src/services/fleet-service.ts:201 | `ManagedCapacityObservation` (member, observedAt, validUntil, availableSlots, workspace), `ResolveManagedTargetRequest`, `ManagedCandidateRank`, `ManagedTargetDecision` types; FleetServiceContext gains a `capacityObservations` seam. |
+| packages/app/src/services/fleet-service.ts:1170 | `resolveManagedTarget` — duplicate `messageId` reauthorizes and returns the RECORDED decision (ledger `managed-target:<target>:<messageId>`) before ranking; new work intersects the caller's managed policy, enabled/draining state and current claim occupancy (active `worker_pull_claims`), excludes freshly exhausted members, ranks fresh before unknown → descending availableSlots → workspace match → ascending instanceId (code-unit); unknown usage reported as null + reason (`missing`/`stale`/`future`/`invalid`), never zero; a busy/denied/draining pin is rejected without fallback; no candidate → `unavailable`; unknown name → `not-a-target`. |
+| apps/server/src/modules/a2a/index.ts:492 | The A2A send route resolves a non-member segment as a managed logical target through the resolver (409 with the reason when unavailable/denied, 404 when the name is not a target); pinned/unknown behavior stays in the resolver. |
+| apps/server/src/modules/mcp/tools-bot.ts:690 | `bot_agent_send` targets a logical bot id through the same resolver with optional `member` pin and `workspace` preference, returns the routing decision, and never falls back from a denied/busy pin. |
+| packages/app/src/index.ts, apps/server/src/context.ts | Exported the resolver types; ServerContext carries the optional `capacityObservations` seam. |
+| tests | `packages/app/tests/services/fleet-service.test.ts` (equal capacity/reversed roster, slots/workspace ordering, fresh-vs-unknown, stale/future boundary, unknown-only fallback, replay after inversion, busy/denied pin, busy member exclusion) and `apps/server/tests/modules/a2a/spur-op-targeting.test.ts` (logical target over A2A picks deterministically, replay keeps winner, unavailable/denied 409, unknown name 404). |
+
+Verification: app fleet-service 52 pass; server a2a+mcp 284 pass; typecheck clean (app, server).
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | packages/app/src/services/fleet-service.ts:1237, packages/app/src/services/fleet-service.ts:1380, apps/server/src/modules/a2a/index.ts:523 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd apps/server && bun test --timeout 20000 --coverage --coverage-reporter=text tests/context-launch-workflow.test.ts tests/context.test.ts tests/middleware/context-injector.test.ts tests/modules/a2a/spur-op-targeting.test.ts tests/modules/mcp/tools-bot.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| P3 | packages/app/src/services/fleet-service.ts:1237 | The recorded-decision ledger key is `managed-target:<target>:<messageId>`; a denied pin returns `destination-denied` without recording, so a later allowed retry with the same message id ranks fresh. | Acceptable — denials never persist a selection. |
+| P4 | packages/app/src/services/fleet-service.ts:1380 | When no observations exist at all every candidate is unknown (`missing`), so the ranking is by instanceId — deterministic but capacity-blind until telemetry arrives. | None — unknown is reported honestly, never zero. |
+
+No blocker or major findings. Equal-capacity ordering, stale/future boundary, unknown-only fallback, replay after inversion and busy/denied pins all covered.
 
 ### References
 
@@ -83,4 +112,7 @@ Follow docs/design/universal-agent-fleet.md §§4–6. At 276805b224 the separat
 ### History
 
 - 2026-12-29T21:54:20.314Z feature_id N → G95 (system)
+- 2026-12-30T04:31:20.520Z todo → wip (system)
+- 2026-12-30T04:35:36.478Z wip → testing (system)
+- 2026-12-30T04:35:38.436Z testing → done (system)
 

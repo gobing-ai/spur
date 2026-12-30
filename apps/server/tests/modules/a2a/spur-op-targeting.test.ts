@@ -6,10 +6,11 @@
  * row must not reach an unfenced member over the wire.
  */
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { A2aHttpClient, A2aMemberTransport, registerSystemEventTap, type SpurOp } from '@gobing-ai/spur-app';
+import { getEnvVars, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { CoordinationRunDao, SystemEventDao } from '@gobing-ai/spur-domain';
 import { EventBus } from '@gobing-ai/ts-infra';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
@@ -401,5 +402,135 @@ describe('1581 — a code row never reaches an unfenced member over the wire (AC
         expect(refused.status).toBe(400);
         const accepted = await post('proj-gamma', 'm-target-peer-verify', op('verify'));
         expect(accepted.status).toBe(200);
+    });
+});
+
+describe('G95 1754 — managed logical target ranking over A2A (R1)', () => {
+    const CONFIG = `agent:
+  fleet:
+    enabled: true
+    members:
+      - id: chief-b
+        remote: pull
+        managed: { sourceOwner: src, logicalBotId: chief, policyRef: p1 }
+      - id: chief-a
+        remote: pull
+        managed: { sourceOwner: src, logicalBotId: chief, policyRef: p1 }
+    policies:
+      p1:
+        callers: [caller-1]
+        destinations: ['*']
+        intents: [request]
+        maxDepth: 0
+`;
+    let root: string;
+    let send: (member: string, callerId: string, messageId: string) => Promise<Response>;
+    let observations: Array<Record<string, unknown>>;
+    let close: () => Promise<void>;
+    let readMessage: (id: string) => Promise<{ toId: string } | null>;
+
+    beforeEach(async () => {
+        const base = realpathSync(mkdtempSync(join(tmpdir(), 'spur-op-targeting-1754-')));
+        root = join(base, 'proj');
+        mkdirSync(join(root, '.spur'), { recursive: true });
+        writeFileSync(join(root, '.spur', 'config.yaml'), CONFIG, 'utf8');
+        const { createMigratedDb } = await import('@gobing-ai/spur-domain');
+        const { InboxService, issueCaller } = await import('@gobing-ai/spur-app');
+        const { parse } = await import('yaml');
+        const { spurConfigSchema } = await import('@gobing-ai/spur-config');
+        const db = await createMigratedDb({ url: ':memory:' });
+        const inbox = new InboxService({ getDb: async () => db });
+        readMessage = (id) => inbox.get(id);
+        observations = [];
+        const callersFile = join(root, 'callers.json');
+        const previous = getEnvVars().SPUR_CALLERS_FILE;
+        if (previous === undefined) setEnvVar('SPUR_CALLERS_FILE', callersFile);
+        else setEnvVar('SPUR_CALLERS_FILE', callersFile);
+        const ctx = {
+            cwd: root,
+            fs: createNodeFileSystem(root),
+            runDir: join(root, '.spur', 'run'),
+            getDb: async () => db,
+            inbox: () => inbox,
+            reloadAgentConfig: async () =>
+                spurConfigSchema.parse(parse(readFileSync(join(root, '.spur', 'config.yaml'), 'utf8'))),
+            capacityObservations: async () => observations as never,
+            eventBus: () => ({ emit: () => {} }),
+            logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+            bootConfig: () => ({ auth: { tokenEnv: 'SPUR_A2A_TOKEN' }, a2a: { enabled: true } }),
+            env: { SPUR_A2A_TOKEN: TOKEN },
+        } as unknown as ServerContext;
+        const app = new Hono();
+        a2aModule.mount(app, ctx);
+        const token = issueCaller({
+            callerId: 'caller-1',
+            scopes: ['a2a:send'] as never,
+            registryPath: callersFile,
+        }).token;
+        send = async (member, callerId, messageId) => {
+            const callerToken =
+                callerId === 'caller-1'
+                    ? token
+                    : issueCaller({
+                          callerId,
+                          scopes: ['a2a:send'] as never,
+                          registryPath: callersFile,
+                      }).token;
+            return app.request(`http://localhost/a2a/members/${member}/message:send`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${callerToken}` },
+                body: JSON.stringify({
+                    message: { messageId, role: 'ROLE_USER', parts: [{ text: 'rank me' }] },
+                }),
+            });
+        };
+        close = async () => {
+            if (previous === undefined) removeEnvVar('SPUR_CALLERS_FILE');
+            else setEnvVar('SPUR_CALLERS_FILE', previous);
+            await db.close?.();
+            rmSync(base, { recursive: true, force: true });
+        };
+    });
+
+    afterEach(async () => {
+        await close();
+    });
+
+    test('a logical target picks the deterministic fresh member; replay after capacity inversion keeps the winner', async () => {
+        const now = Date.now();
+        observations.push(
+            { member: 'proj-chief-a', observedAt: now - 1_000, validUntil: now + 60_000, availableSlots: 2 },
+            { member: 'proj-chief-b', observedAt: now - 1_000, validUntil: now + 60_000, availableSlots: 2 },
+        );
+        const first = await send('chief', 'caller-1', 'm-logical-1');
+        expect(first.status).toBe(200);
+        const body = (await first.json()) as { task: { id: string } };
+        // Equal capacity breaks by ascending instanceId (proj-chief-a) even though chief-b is declared first.
+        expect((await readMessage(body.task.id))?.toId).toBe('proj-chief-a');
+        // Capacity inverts; the duplicate message id replays the recorded decision (same member/task).
+        observations.length = 0;
+        observations.push(
+            { member: 'proj-chief-a', observedAt: now - 1_000, validUntil: now + 60_000, availableSlots: 0 },
+            { member: 'proj-chief-b', observedAt: now - 1_000, validUntil: now + 60_000, availableSlots: 9 },
+        );
+        const replay = await send('chief', 'caller-1', 'm-logical-1');
+        expect(replay.status).toBe(200);
+        const replayBody = (await replay.json()) as { task: { id: string } };
+        expect(replayBody.task.id).toBe(body.task.id);
+        expect((await readMessage(replayBody.task.id))?.toId).toBe('proj-chief-a');
+    });
+
+    test('unavailable logical group refuses with 409; an unknown name stays 404', async () => {
+        const now = Date.now();
+        observations.push(
+            { member: 'proj-chief-a', observedAt: now - 1000, validUntil: now + 60_000, availableSlots: 0 },
+            { member: 'proj-chief-b', observedAt: now - 1000, validUntil: now + 60_000, availableSlots: 0 },
+        );
+        const unavailable = await send('chief', 'caller-1', 'm-none');
+        expect(unavailable.status).toBe(409);
+        const denied = await send('chief', 'caller-other', 'm-denied');
+        expect(denied.status).toBe(409);
+        const missing = await send('no-such-target', 'caller-1', 'm-missing');
+        expect(missing.status).toBe(404);
     });
 });

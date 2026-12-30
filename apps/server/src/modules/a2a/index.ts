@@ -92,6 +92,11 @@ interface FleetSeams {
     >;
     /** G95 1748: fresh claim eligibility for a member instance (drain fence). */
     memberClaimEligible?(projectPath: string, instanceId: string): Promise<boolean>;
+    /** G95 1754: deterministic managed logical-target resolution (capacity-ranked). */
+    resolveManagedTarget?(
+        projectPath: string,
+        request: import('@gobing-ai/spur-app').ResolveManagedTargetRequest,
+    ): Promise<import('@gobing-ai/spur-app').ManagedTargetDecision>;
 }
 
 /** G95 1748: fresh claim eligibility (drain fence) for the worker-pull claim path. */
@@ -108,6 +113,22 @@ function claimEligibleOver(ctx: ServerContext): (instanceId: string) => Promise<
                   openDb: ctx.getDb.bind(ctx),
               });
     return async (instanceId) => (await seams.memberClaimEligible?.(ctx.cwd, instanceId)) ?? true;
+}
+
+/** G95 1754: resolve a logical managed target through the fleet declaration seams. */
+async function resolveManagedTargetOver(
+    ctx: ServerContext,
+    request: import('@gobing-ai/spur-app').ResolveManagedTargetRequest,
+): Promise<import('@gobing-ai/spur-app').ManagedTargetDecision | null> {
+    const fallback = new FleetService({
+        fs: ctx.fs,
+        ...(ctx.reloadAgentConfig === undefined ? {} : { reloadAgentConfig: ctx.reloadAgentConfig.bind(ctx) }),
+        openDb: ctx.getDb.bind(ctx),
+        ...(ctx.capacityObservations === undefined ? {} : { capacityObservations: ctx.capacityObservations }),
+    });
+    const seams = fleetOver(ctx, fallback);
+    if (seams.resolveManagedTarget === undefined) return null;
+    return seams.resolveManagedTarget(ctx.cwd, request);
 }
 
 /** G95 1752: true when the member is source-owned (has a managed policyRef). */
@@ -481,7 +502,6 @@ export const a2aModule: ServerModule = {
             const attributedFrom = sender !== null && isScopedA2aPrincipal(sender) ? sender.callerId : 'a2a';
             const segment = c.req.param('member');
             let member = await tasks.resolveMember(segment);
-            if (segment !== undefined && member === null) return notFoundMember(segment);
             if (member !== null) noteMember(member.instanceId);
             const body = await readJson(c);
             const message = body?.message as Record<string, unknown> | undefined;
@@ -499,6 +519,37 @@ export const a2aModule: ServerModule = {
                     ),
                     400,
                 );
+            }
+            // G95 1754: a logical target (managed group id) resolves deterministically through the
+            // capacity-ranked resolver; an unavailable/denied/busy target refuses without a fallback.
+            if (member === null && segment !== undefined) {
+                const target = (() => {
+                    try {
+                        return decodeURIComponent(segment);
+                    } catch {
+                        return segment;
+                    }
+                })();
+                const decision = await resolveManagedTargetOver(ctx, {
+                    logicalTarget: target,
+                    messageId,
+                    callerId: attributedFrom,
+                });
+                if (decision === null || decision.reason === 'not-a-target') return notFoundMember(segment);
+                if (decision.selected === null) {
+                    return c.json(
+                        a2aError(
+                            409,
+                            'FAILED_PRECONDITION',
+                            `managed target "${target}" is unavailable (${decision.reason})`,
+                            { reason: decision.reason },
+                        ),
+                        409,
+                    );
+                }
+                member = await tasks.resolveMember(decision.selected);
+                if (member === null) return notFoundMember(segment);
+                noteMember(member.instanceId);
             }
             // 1580 R2/R4: validate at the boundary first, so a malformed op answers its own code
             // (`op.unregistered` / `op.invalid`) rather than a later guard's reason.

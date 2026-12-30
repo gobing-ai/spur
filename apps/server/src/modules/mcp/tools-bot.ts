@@ -105,6 +105,8 @@ export const descriptors: McpToolDescriptor[] = [
                 contextId: { type: 'string' },
                 parentAssignmentId: { type: 'string' },
                 wbs: { type: 'string', description: 'Project-qualified WBS link (<project>:<nnnn>)' },
+                member: { type: 'string', description: 'Pinned member for a logical target (never replaced)' },
+                workspace: { type: 'string', description: 'Preferred workspace for logical targeting' },
             },
             required: ['target', 'messageId', 'intent'],
             additionalProperties: false,
@@ -611,7 +613,26 @@ export const dispatch: Record<string, ToolHandler> = {
         if (body === '') throw new InvalidArgumentsError('text or artifactRefs is required');
         const fleet = fleetFor(ctx);
         const members = await fleet.memberAddresses(ctx.cwd);
-        const resolved = members.find((member) => member.instanceId === target || member.localId === target);
+        let resolved = members.find((member) => member.instanceId === target || member.localId === target);
+        let targetDecision: unknown;
+        if (resolved === undefined) {
+            // G95 1754: a logical bot id resolves deterministically through the capacity-ranked
+            // resolver; a pinned busy/denied member or an unavailable group is refused without fallback.
+            const pinned = optionalString(args, 'member');
+            const workspace = optionalString(args, 'workspace');
+            const decision = await fleet.resolveManagedTarget(ctx.cwd, {
+                logicalTarget: target,
+                messageId,
+                callerId: caller.callerId,
+                ...(pinned === undefined ? {} : { pinnedMember: pinned }),
+                ...(workspace === undefined ? {} : { intendedWorkspace: workspace }),
+            });
+            targetDecision = { ...decision, replayed: undefined };
+            if (decision.selected === null) {
+                throw new InvalidArgumentsError(`managed target unavailable: ${decision.reason}`);
+            }
+            resolved = members.find((member) => member.instanceId === decision.selected);
+        }
         if (resolved === undefined || !resolved.enabled) {
             throw new InvalidArgumentsError('destination not found');
         }
@@ -665,6 +686,7 @@ export const dispatch: Record<string, ToolHandler> = {
                 ...(parentAssignmentId === undefined ? {} : { parentAssignmentId }),
                 ...(wbs === undefined ? {} : { wbs }),
             },
+            ...(targetDecision === undefined ? {} : { routing: targetDecision }),
         };
     },
 

@@ -25,6 +25,7 @@ import {
     retireManagedFleetMember,
 } from '@gobing-ai/spur-config/loader';
 import {
+    BotMutationDao,
     type DbAdapter,
     isTierEligible,
     type MemberLifecycleObservation,
@@ -48,6 +49,7 @@ import type { AgentRoleDefinition } from './agent-service';
 import { cheapestEligibleExecutors, getExecutorTier } from './executor-tier';
 import { FleetExecutorHealth } from './fleet-executor-health';
 import { isReservedInboxId, type MessageEventPayload } from './inbox-service';
+import { authorizeManagedAccess } from './managed-access';
 import {
     type ImportedMemberRow,
     readImportedProjection,
@@ -141,6 +143,8 @@ export interface FleetServiceContext {
     healthyExecutors?: () => Promise<readonly string[]>;
     /** Explicit liveness provider (tests / a caller that owns the doctor cache). */
     executorHealth?: FleetExecutorHealth;
+    /** G95 1754: trusted capacity observations for managed target ranking. */
+    capacityObservations?: () => Promise<readonly ManagedCapacityObservation[]>;
 }
 
 /** One fleet member resolved against config (0835). Desired state only — no liveness (R5). */
@@ -557,6 +561,60 @@ function importedMemberSpec(row: ImportedMemberRow, workspace: string): AgentSpe
  * `memberLocalId` allocator (R3) and write capability reads the executor's
  * `fsWrite` attestation, never the role name (R4).
  */
+/** G95 1754: one trusted capacity observation for a managed member. */
+export interface ManagedCapacityObservation {
+    /** Member instance id the observation describes. */
+    member: string;
+    /** When the observation was taken (epoch ms). */
+    observedAt: number;
+    /** Exclusive freshness boundary; `observedAt <= now < validUntil` is fresh. */
+    validUntil: number;
+    /** Available slots; null/absent/non-finite = unknown usage. */
+    availableSlots?: number | null;
+    /** Workspace the capacity was observed for. */
+    workspace?: string | null;
+}
+
+/** Input for {@link FleetService.resolveManagedTarget}. */
+export interface ResolveManagedTargetRequest {
+    /** Logical bot id requested by the caller. */
+    logicalTarget: string;
+    /** Stable client message id — the replay key for the recorded decision. */
+    messageId: string;
+    /** Authenticated caller id the policy is evaluated for. */
+    callerId: string;
+    /** Preferred workspace (matched before instance id ordering). */
+    intendedWorkspace?: string;
+    /** Pinned member instance id; rejected busy/denied without fallback. */
+    pinnedMember?: string;
+}
+
+/** One ranked candidate (authorized, eligible, not draining or actively claimed). */
+export interface ManagedCandidateRank {
+    member: string;
+    freshness: 'fresh' | 'unknown';
+    availableSlots: number | null;
+    unknownReason?: 'missing' | 'stale' | 'future' | 'invalid';
+    observedAt: number | null;
+    ageMs: number | null;
+    workspaceMatch: boolean;
+}
+
+/** The recorded target decision. `selected: null` means the caller must stop (no fallback). */
+export interface ManagedTargetDecision {
+    selected: string | null;
+    reason: string;
+    /** Unknown usage is never reported as zero: null + `unknownReason` instead. */
+    availableSlots: number | null;
+    unknownReason?: 'missing' | 'stale' | 'future' | 'invalid';
+    observationAt: number | null;
+    ageMs: number | null;
+    evaluatedAt: number;
+    replayed: boolean;
+    candidates: ManagedCandidateRank[];
+}
+
+/** Project fleet service: declaration reads, address resolution and (1754) managed target ranking. */
 export class FleetService {
     private readonly ctx: FleetServiceContext;
     private readonly fs: FileSystem;
@@ -1168,6 +1226,280 @@ export class FleetService {
         return retireManagedFleetMember({ ...input, projectPath: normalized });
     }
 
+    /**
+     * G95 1754: resolve a logical managed target deterministically. A duplicate message id returns
+     * the RECORDED decision after reauthorizing it (no re-ranking). New work intersects the caller's
+     * policy, enabled/draining state, proven capability (accepts), receiver transport and current
+     * claim occupancy, excludes freshly exhausted members, then orders: fresh before unknown,
+     * descending available slots, workspace match, ascending instance id (code-unit). Unknown usage
+     * stays unknown (null + reason), never zero. A pinned busy/denied member is rejected without
+     * fallback; no remaining candidate returns `unavailable`.
+     */
+    async resolveManagedTarget(
+        projectPath: string,
+        request: ResolveManagedTargetRequest,
+    ): Promise<ManagedTargetDecision> {
+        const normalized = normalizeProjectPath(projectPath);
+        const now = Date.now();
+        const members = (await this.memberAddresses(normalized)).filter((member) => member.enabled);
+        const ledgerKey = `managed-target:${request.logicalTarget}:${request.messageId}`;
+
+        // Authorize one candidate against the caller's trusted managed policy (deny = hidden).
+        const policyAllows = async (instanceId: string, policyRef: string | undefined): Promise<boolean> => {
+            if (policyRef === undefined) return true;
+            const policy = await this.managedPolicy(policyRef);
+            const decision = authorizeManagedAccess({
+                principal: request.callerId,
+                claimedSender: request.callerId,
+                destination: instanceId,
+                intent: 'request',
+                policyRef,
+                policy,
+            });
+            return decision.allowed;
+        };
+
+        // Duplicate message id: reauthorize the recorded selection, then return it unchanged.
+        const existing = await this.recordedTargetDecision(normalized, ledgerKey);
+        if (existing !== null) {
+            const recorded = JSON.parse(existing.receiptJson) as ManagedTargetDecision;
+            const member = members.find((candidate) => candidate.instanceId === recorded.selected);
+            if (
+                recorded.selected !== null &&
+                member !== undefined &&
+                !(await policyAllows(member.instanceId, member.policyRef))
+            ) {
+                return {
+                    selected: null,
+                    reason: 'destination-denied',
+                    availableSlots: null,
+                    unknownReason: inferredUnknownReason(recorded),
+                    observationAt: recorded.observationAt,
+                    ageMs: recorded.ageMs,
+                    evaluatedAt: now,
+                    replayed: false,
+                    candidates: recorded.candidates,
+                };
+            }
+            return { ...recorded, replayed: true };
+        }
+
+        const group = members.filter((member) => member.logicalBotId === request.logicalTarget);
+        if (group.length === 0 && request.pinnedMember === undefined) {
+            return {
+                selected: null,
+                reason: 'not-a-target',
+                availableSlots: null,
+                observationAt: null,
+                ageMs: null,
+                evaluatedAt: now,
+                replayed: false,
+                candidates: [],
+            };
+        }
+        const isBusy = async (instanceId: string): Promise<boolean> => {
+            const db = await this.requireDb(normalized);
+            const active = await new WorkerPullClaimDao(db).listActiveByMember(normalized, instanceId);
+            return active.length > 0;
+        };
+        const denial = (reason: string): ManagedTargetDecision => ({
+            selected: null,
+            reason,
+            availableSlots: null,
+            ...(request.pinnedMember === undefined ? {} : {}),
+            observationAt: null,
+            ageMs: null,
+            evaluatedAt: now,
+            replayed: false,
+            candidates: [],
+        });
+
+        // A pinned target never falls back to another member.
+        if (request.pinnedMember !== undefined) {
+            const pinned = members.find((member) => member.instanceId === request.pinnedMember);
+            if (pinned === undefined) return denial('pinned-not-found');
+            if (pinned.draining === true) return denial('pinned-draining');
+            if (!(await policyAllows(pinned.instanceId, pinned.policyRef))) return denial('destination-denied');
+            if (await isBusy(pinned.instanceId)) return denial('pinned-busy');
+            const observations = (await this.ctx.capacityObservations?.()) ?? [];
+            const ranked = this.rankManagedCandidates([pinned], observations, request.intendedWorkspace, now);
+            if (ranked.length === 0) return denial('pinned-busy');
+            const winner = ranked[0] as ManagedCandidateRank;
+            if (winner.freshness === 'fresh' && winner.availableSlots === 0) return denial('pinned-busy');
+            const decision: ManagedTargetDecision = {
+                selected: pinned.instanceId,
+                reason:
+                    winner.freshness === 'fresh'
+                        ? 'pinned-eligible'
+                        : `pinned-unknown-capacity:${winner.unknownReason ?? 'missing'}`,
+                availableSlots: winner.availableSlots,
+                ...(winner.unknownReason === undefined ? {} : { unknownReason: winner.unknownReason }),
+                observationAt: winner.observedAt,
+                ageMs: winner.ageMs,
+                evaluatedAt: now,
+                replayed: false,
+                candidates: ranked,
+            };
+            await this.recordTargetDecision(normalized, ledgerKey, request.callerId, decision);
+            return decision;
+        }
+
+        const observations = (await this.ctx.capacityObservations?.()) ?? [];
+        const eligible: typeof group = [];
+        for (const member of group) {
+            if (member.draining === true) continue;
+            if (!(await policyAllows(member.instanceId, member.policyRef))) continue;
+            if (await isBusy(member.instanceId)) continue;
+            eligible.push(member);
+        }
+        const ranked = this.rankManagedCandidates(eligible, observations, request.intendedWorkspace, now).filter(
+            (candidate) => !(candidate.freshness === 'fresh' && candidate.availableSlots === 0),
+        );
+        const winner = ranked[0];
+        if (winner === undefined) {
+            return { ...denial('unavailable'), candidates: ranked };
+        }
+        const decision: ManagedTargetDecision = {
+            selected: winner.member,
+            reason:
+                winner.freshness === 'fresh'
+                    ? 'selected:fresh'
+                    : `selected:unknown-capacity:${winner.unknownReason ?? 'missing'}`,
+            availableSlots: winner.availableSlots,
+            ...(winner.unknownReason === undefined ? {} : { unknownReason: winner.unknownReason }),
+            observationAt: winner.observedAt,
+            ageMs: winner.ageMs,
+            evaluatedAt: now,
+            replayed: false,
+            candidates: ranked,
+        };
+        await this.recordTargetDecision(normalized, ledgerKey, request.callerId, decision);
+        return decision;
+    }
+
+    /** Deterministic ordering over authorized eligible candidates: fresh → unknown, slots desc, workspace, id. */
+    private rankManagedCandidates(
+        members: readonly { instanceId: string }[],
+        observations: readonly ManagedCapacityObservation[],
+        intendedWorkspace: string | undefined,
+        now: number,
+    ): ManagedCandidateRank[] {
+        const ranked: ManagedCandidateRank[] = members.map((member) => {
+            const observation = observations.find((entry) => entry.member === member.instanceId);
+            if (observation === undefined) {
+                return {
+                    member: member.instanceId,
+                    freshness: 'unknown',
+                    availableSlots: null,
+                    unknownReason: 'missing',
+                    observedAt: null,
+                    ageMs: null,
+                    workspaceMatch: false,
+                };
+            }
+            const observedAt = observation.observedAt;
+            const validUntil = observation.validUntil;
+            const slots = observation.availableSlots;
+            if (!Number.isFinite(observedAt) || !Number.isFinite(validUntil)) {
+                return {
+                    member: member.instanceId,
+                    freshness: 'unknown',
+                    availableSlots: null,
+                    unknownReason: 'invalid',
+                    observedAt: Number.isFinite(observedAt) ? observedAt : null,
+                    ageMs: null,
+                    workspaceMatch: false,
+                };
+            }
+            if (observedAt > now) {
+                return {
+                    member: member.instanceId,
+                    freshness: 'unknown',
+                    availableSlots: null,
+                    unknownReason: 'future',
+                    observedAt,
+                    ageMs: null,
+                    workspaceMatch: false,
+                };
+            }
+            if (now >= validUntil) {
+                return {
+                    member: member.instanceId,
+                    freshness: 'unknown',
+                    availableSlots: null,
+                    unknownReason: 'stale',
+                    observedAt,
+                    ageMs: now - observedAt,
+                    workspaceMatch: false,
+                };
+            }
+            if (
+                slots === undefined ||
+                slots === null ||
+                !Number.isFinite(slots) ||
+                slots < 0 ||
+                !Number.isInteger(slots)
+            ) {
+                return {
+                    member: member.instanceId,
+                    freshness: 'unknown',
+                    availableSlots: null,
+                    unknownReason: 'invalid',
+                    observedAt,
+                    ageMs: now - observedAt,
+                    workspaceMatch: false,
+                };
+            }
+            return {
+                member: member.instanceId,
+                freshness: 'fresh',
+                availableSlots: slots,
+                observedAt,
+                ageMs: now - observedAt,
+                workspaceMatch: intendedWorkspace !== undefined && observation.workspace === intendedWorkspace,
+            };
+        });
+        return ranked.sort((a, b) => {
+            if (a.freshness !== b.freshness) return a.freshness === 'fresh' ? -1 : 1;
+            if (a.freshness === 'fresh') {
+                const slotsA = a.availableSlots ?? 0;
+                const slotsB = b.availableSlots ?? 0;
+                if (slotsA !== slotsB) return slotsB - slotsA;
+                if (a.workspaceMatch !== b.workspaceMatch) return a.workspaceMatch ? -1 : 1;
+            }
+            return a.member < b.member ? -1 : a.member > b.member ? 1 : 0;
+        });
+    }
+
+    private async recordedTargetDecision(
+        projectPath: string,
+        ledgerKey: string,
+    ): Promise<{ receiptJson: string } | null> {
+        const db = await this.requireDb(projectPath).catch(() => null);
+        if (db === null) return null;
+        const row = await new BotMutationDao(db).get(projectPath, ledgerKey);
+        return row === undefined ? null : { receiptJson: row.receiptJson };
+    }
+
+    private async recordTargetDecision(
+        projectPath: string,
+        ledgerKey: string,
+        actor: string,
+        decision: ManagedTargetDecision,
+    ): Promise<void> {
+        const db = await this.requireDb(projectPath).catch(() => null);
+        if (db === null) return;
+        await new BotMutationDao(db).put({
+            projectPath,
+            mutationId: ledgerKey,
+            actor,
+            operation: 'managed_target',
+            digest: ledgerKey,
+            receiptJson: JSON.stringify(decision),
+            createdAt: decision.evaluatedAt,
+        });
+    }
+
     /** G95 1750: the trusted managed-access policy a `policyRef` names in this project's declaration. */
     async managedPolicy(policyRef: string): Promise<ManagedFleetPolicy | null> {
         const config = await this.effectiveConfig();
@@ -1262,4 +1594,9 @@ export class FleetService {
             );
         }
     }
+}
+
+/** G95 1754: carry the recorded unknown-capacity reason across a replayed/denied decision. */
+function inferredUnknownReason(decision: ManagedTargetDecision): ManagedTargetDecision['unknownReason'] {
+    return decision.unknownReason;
 }
