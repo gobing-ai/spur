@@ -275,18 +275,20 @@ builder:
       apps/cli/src/index.ts workflow cost --budget config/pipeline-budgets.json
     importer-schema-check: bun run importer-schema-check
     check-feature:
+      # Static checks run first: they fail in seconds and a late failure after the ~5 min test
+      # suite wastes a whole verification cycle (reference-inventory drift did exactly that).
       - gate-preflight
       - test-lanes-check
-      - lint
-      - rules-pre
-      - test
-      - test-post-check
       - check-deps
       - script-contract-check
       - reference-inventory-check
       - workflow-promotion-check
       - workflow-cost-check
       - importer-schema-check
+      - lint
+      - rules-pre
+      - test
+      - test-post-check
       - test-repo-wide
       - test-heavy
     plugin-smoke: bun run plugin-smoke
@@ -368,7 +370,7 @@ agent:
   executors:
     # Refused for insufficient credits on 2026-12-10, re-enabled 2026-12-18; the 2026-12-25 usage
     # snapshot shows credit left. coder-1 elects this one.
-    - { name: pi-dsv4.1-flash-cc, agent: pi, disabled: { owner: quota, since: 2026-12-30T04:00:08.000Z, reason: agent.quota.exhausted pi-dsv4.1-flash-cc, resets_at: 2027-01-01T00:29:11.000Z } }
+    - { name: pi-dsv4.1-flash-cc, agent: pi, disabled: { owner: quota, since: 2026-12-30T18:30:05.000Z, reason: agent.quota.exhausted pi-dsv4.1-flash-cc, resets_at: 2027-01-01T00:29:11.000Z } }
     # Stands in for pi-dsv4.1-flash-cc while its weekly quota is used up (2026-12-29).
     - name: pi-dsv4.1-flash-opencode
       agent: pi
