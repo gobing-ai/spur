@@ -69,7 +69,9 @@ a transcript that parses to nothing can never render as an authoritative all-zer
 
 In Claude Code, rows the host writes outside a turn (recaps, local-command records, injected meta
 rows and the next turn's request row) are not activity, so the gap they fall in stays operator
-wait. Local-command output opens no segment.
+wait. Local-command output opens no segment. Time between a finished turn and a background task's
+notification counts as work, because the transcript cannot tell a running gate from a watcher that is
+waiting for someone else; the review names a long watch in that stage's assessment.
 
 In Codex, completed operator-message items start segments, and per-response usage is counted
 once by response ID. Time between turns is measured separately. Inline approval time stays in

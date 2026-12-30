@@ -119,7 +119,8 @@ issues with its evidence. Notes stay report-only.
    operator prompt, read-only from the host transcript. Run it once without `--group` to list the
    segments, then map them to stages (`"1-3,4,5-6"`). It splits each segment into `work` and
    operator `wait` (idle before the next prompt plus AskUserQuestion answer time) and counts tokens
-   once per message id. On pi the transcript is `$PI_SESSION_FILE` (pass it as `--transcript` when
+   once per message id. Time spent waiting for a background task counts as `work`; name a long watch
+   in that stage's Assessment. On pi the transcript is `$PI_SESSION_FILE` (pass it as `--transcript` when
    the run reports no host session id); on Antigravity (`agy`), pass
    `--transcript <appDataDir>/brain/<conversation-id>/.system_generated/logs/transcript.jsonl`. **A measurement that returns `segments: []` with zero totals
    while the session had operator prompts is an unreadable or stale adapter, not an empty session:**
