@@ -953,7 +953,9 @@ export class MeasuredImprovementActionRunner implements ActionRunner {
         if ('pause' in step) return { result: step.pause, state };
         const baseline = step;
         if (baseline.measurement === null || !baseline.measurement.passed) {
-            const message = `baseline evaluation failed: ${baseline.reason ?? 'hard correctness failed'}`;
+            // Baseline only: a candidate's failure reason reaches later edit rounds, so evaluator output stays out of it.
+            const printed = baseline.measurement === null ? baseline.samples?.at(-1)?.stderr.trim().slice(-1000) : '';
+            const message = `baseline evaluation failed: ${baseline.reason ?? 'hard correctness failed'}${printed ? `: ${printed}` : ''}`;
             if (typeof options.profileId === 'string' && options.profileId !== '') {
                 const unavailable = baseline.measurement === null;
                 return {

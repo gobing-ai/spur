@@ -95,6 +95,32 @@ describe('MeasuredImprovementActionRunner', () => {
         }
     });
 
+    test('a failed baseline evaluation reports what the evaluator printed', async () => {
+        const root = fixture();
+        try {
+            const evaluator: ProcessExecutor = {
+                run: async (options) => ({
+                    command: options.command,
+                    args: options.args ?? [],
+                    stdout: '',
+                    stderr: 'code-latency: relative-spread-exceeded: 1.4 exceeds 0.9\n',
+                    exitCode: 1,
+                    durationMs: 1,
+                    outcome: 'exit',
+                }),
+                runStreaming: () => {
+                    throw new Error('not used');
+                },
+            };
+            const result = await initialize(root, evaluator);
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('evaluator process failed');
+            expect(result.error).toContain('relative-spread-exceeded: 1.4 exceeds 0.9');
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
     test('calibrates a negative control, promotes only a meaningful winner, and preserves source', async () => {
         const root = fixture();
         try {
