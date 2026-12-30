@@ -11,8 +11,8 @@ import {
     type DetachedServeSpawn,
     defaultDetachedServeSpawn,
     defaultResolveOwnerPort,
-    parseLsofListenPort,
-    parseSsListenPort,
+    parseLsofListenPorts,
+    parseSsListenPorts,
     resolveSpurServeCommand,
     setDetachedServeSpawnForTests,
     startRegisteredProject,
@@ -510,6 +510,23 @@ describe('project-start', () => {
             }
         });
 
+        it('default probe skips an owner listener that does not answer and adopts the one that does', async () => {
+            if (process.platform === 'win32') return;
+            const lockDir = join(tempDir, '.spur', 'server-owner.lock');
+            mkdirSync(lockDir, { recursive: true });
+            writeFileSync(join(lockDir, `${process.pid}-${crypto.randomUUID()}`), '');
+            const serve = () => Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response('ok') });
+            const servers = [serve(), serve(), serve()];
+            try {
+                for (const { port } of servers) {
+                    setPortProbeForTests(async (p) => (p === port ? 'in-use' : 'available'));
+                    expect(await defaultResolveOwnerPort(tempDir)).toBe(port as number);
+                }
+            } finally {
+                for (const server of servers) server.stop(true);
+            }
+        });
+
         it('default probe returns null for a live owner that listens nowhere (boot-hung)', async () => {
             if (process.platform === 'win32') return;
             const sleeper = Bun.spawn(['sleep', '30'], { stdio: ['ignore', 'ignore', 'ignore'] });
@@ -719,21 +736,21 @@ it('ignores same-path remote entries when checking local server availability', a
 });
 
 describe('listen-port probe parsers (lsof-less Linux fallback)', () => {
-    it('parseLsofListenPort reads the first LISTEN port, null otherwise', () => {
+    it('parseLsofListenPorts reads every LISTEN port, none otherwise', () => {
         const out =
-            'COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME\nbun 42 me 12u IPv4 0t0 TCP 127.0.0.1:4100 (LISTEN)\n';
-        expect(parseLsofListenPort(out)).toBe(4100);
-        expect(parseLsofListenPort('')).toBeNull();
+            'COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME\nbun 42 me 12u IPv4 0t0 TCP 127.0.0.1:4100 (LISTEN)\nbun 42 me 13u IPv6 0t0 TCP [::1]:4200 (LISTEN)\n';
+        expect(parseLsofListenPorts(out)).toEqual([4100, 4200]);
+        expect(parseLsofListenPorts('')).toEqual([]);
     });
 
-    it('parseSsListenPort only matches the requested pid (no pid-prefix false positive)', () => {
+    it('parseSsListenPorts only matches the requested pid (no pid-prefix false positive)', () => {
         const out = [
             'LISTEN 0 512 127.0.0.1:5000 0.0.0.0:* users:(("bun",pid=4242,fd=3))',
             'LISTEN 0 512 [::1]:5100 [::]:* users:(("bun",pid=42,fd=12))',
         ].join('\n');
-        expect(parseSsListenPort(out, 42)).toBe(5100);
-        expect(parseSsListenPort(out, 4242)).toBe(5000);
-        expect(parseSsListenPort(out, 7)).toBeNull();
+        expect(parseSsListenPorts(out, 42)).toEqual([5100]);
+        expect(parseSsListenPorts(out, 4242)).toEqual([5000]);
+        expect(parseSsListenPorts(out, 7)).toEqual([]);
     });
 });
 

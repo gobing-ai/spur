@@ -279,23 +279,23 @@ function readOwnerClaimPid(projectRoot: string): number | null {
     }
 }
 
-/** Parse `lsof -nP -iTCP -sTCP:LISTEN` output: first listening port, or null. */
-export function parseLsofListenPort(stdout: string): number | null {
-    const port = stdout.match(/TCP [^ ]*:(\d+) \(LISTEN\)/)?.[1];
-    return port === undefined ? null : Number(port);
+/** Parse `lsof -nP -iTCP -sTCP:LISTEN` output: every listening port, in output order. */
+export function parseLsofListenPorts(stdout: string): number[] {
+    return [...stdout.matchAll(/TCP [^ ]*:(\d+) \(LISTEN\)/g)].map((match) => Number(match[1]));
 }
 
-/** Parse `ss -Hltnp` output: first port whose `users:(...)` names `pid`, or null. */
-export function parseSsListenPort(stdout: string, pid: number): number | null {
+/** Parse `ss -Hltnp` output: every port whose `users:(...)` names `pid`, in output order. */
+export function parseSsListenPorts(stdout: string, pid: number): number[] {
+    const ports: number[] = [];
     for (const line of stdout.split('\n')) {
         if (!line.includes(`pid=${pid},`)) continue;
         const port = line
             .trim()
             .split(/\s+/)[3]
             ?.match(/:(\d+)$/)?.[1];
-        if (port !== undefined) return Number(port);
+        if (port !== undefined) ports.push(Number(port));
     }
-    return null;
+    return ports;
 }
 
 async function runListenProbe(command: string, args: string[]): Promise<string | null> {
@@ -308,16 +308,16 @@ async function runListenProbe(command: string, args: string[]): Promise<string |
 }
 
 /**
- * First TCP port this pid listens on — null when no probe works or there is no listener.
+ * Every TCP port this pid listens on — empty when no probe works or there is no listener.
  * lsof first; on Linux hosts without lsof (slim containers, CI images) fall back to iproute2 `ss`
  * so owner adoption does not silently degrade into a duplicate spawn.
  */
-async function findPidListenPort(pid: number): Promise<number | null> {
+async function findPidListenPorts(pid: number): Promise<number[]> {
     const lsof = await runListenProbe('lsof', ['-nP', '-a', '-p', String(pid), '-iTCP', '-sTCP:LISTEN']);
-    if (lsof !== null) return parseLsofListenPort(lsof);
-    if (process.platform !== 'linux') return null;
+    if (lsof !== null) return parseLsofListenPorts(lsof);
+    if (process.platform !== 'linux') return [];
     const ss = await runListenProbe('ss', ['-Hltnp']);
-    return ss === null ? null : parseSsListenPort(ss, pid);
+    return ss === null ? [] : parseSsListenPorts(ss, pid);
 }
 
 /**
@@ -331,9 +331,11 @@ async function findPidListenPort(pid: number): Promise<number | null> {
 export async function defaultResolveOwnerPort(projectRoot: string): Promise<number | null> {
     const pid = readOwnerClaimPid(projectRoot);
     if (pid === null) return null;
-    const port = await findPidListenPort(pid);
-    if (port === null || !(await isPortLive(port))) return null;
-    return port;
+    // The owner may hold other listeners; the first one is not necessarily the server.
+    for (const port of await findPidListenPorts(pid)) {
+        if (await isPortLive(port)) return port;
+    }
+    return null;
 }
 
 /** Current size of the daemon spawn log (0 when absent) — the byte offset fresh output starts at. */
