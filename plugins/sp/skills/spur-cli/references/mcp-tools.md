@@ -58,6 +58,16 @@ Which agents expose these tools: mcp-agent-adoption (Spur source: docs/design/mc
 | `sp_worker_heartbeat` | — | MCP-only (no CLI verb equivalent) |
 | `sp_worker_complete` | — | MCP-only (no CLI verb equivalent) |
 | `sp_hub_status` | `spur agent doctor [agent]` | Check agent readiness. |
+| `bot_list` | — | MCP-only (no CLI verb equivalent) |
+| `bot_agent_send` | — | MCP-only (no CLI verb equivalent) |
+| `bot_inbox_list` | — | MCP-only (no CLI verb equivalent) |
+| `bot_task_get` | — | MCP-only (no CLI verb equivalent) |
+| `bot_task_claim` | — | MCP-only (no CLI verb equivalent) |
+| `bot_task_progress` | — | MCP-only (no CLI verb equivalent) |
+| `bot_task_complete` | — | MCP-only (no CLI verb equivalent) |
+| `bot_task_fail` | — | MCP-only (no CLI verb equivalent) |
+| `bot_artifact_put` | — | MCP-only (no CLI verb equivalent) |
+| `bot_artifact_get` | — | MCP-only (no CLI verb equivalent) |
 <!-- /generated:inventory:mcp-tools -->
 
 ## MCP-only (pull-lane worker tools)
