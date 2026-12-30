@@ -150,8 +150,8 @@ shows its repair count. The trial report is a document built from these records,
 `spur workflow trace --json` adds `usageStatus` (`measured`|`unmeasured`) per
 `agent.run`, the run's `repairs` count and the batch's `climbs`. The integrated CLI proof is
 `apps/cli/tests/commands/workflow/stage-routing.heavy.test.ts`, writing
-`.spur/run/b22-routing-proof.json` for the 1742 trial. Tasks 1734–1741 are implemented; the policy
-stays opt-in until the trial is accepted.)*
+`.spur/run/b22-routing-proof.json` for the trial. Tasks 1734–1741 are implemented; the policy
+stays opt-in until the trial, moved to feature B23 (task 1742), is accepted.)*
 
 ## 4. Contract and compatibility
 

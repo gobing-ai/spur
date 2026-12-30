@@ -60,7 +60,7 @@ Root [DESIGN.md](../DESIGN.md) owns visual and interaction design;
 | Projects Database tab — read-only table browser over the project database (feature G631) | [projects-database-tab](design/projects-database-tab.md) |
 | Essential workflow checks and observable execution | [essential-workflow-checks.md](design/essential-workflow-checks.md) |
 | Executor availability | [executor-availability.md](design/executor-availability.md) |
-| Stage-based model routing policy (feature B22, implemented; opt-in until the trial is accepted) | [stage-model-routing.md](design/stage-model-routing.md) |
+| Stage-based model routing policy (feature B22, implemented; opt-in until the B23 trial is accepted) | [stage-model-routing.md](design/stage-model-routing.md) |
 | Session-pinned headless dispatch and executor availability lifecycle (B6/B7/B8/G66) | [session-pinned-dispatch.md](design/session-pinned-dispatch.md) |
 | rd3 Migration — System Design | [rd3-migration-design.md](design/rd3-migration-design.md) |
 | Server-Side Adjustment — Design | [server-side-adjustment-design.md](design/server-side-adjustment-design.md) |

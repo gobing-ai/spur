@@ -1,11 +1,11 @@
 ---
 schema_version: 1
 name: Run the routing trial and report the result
-status: wip
+status: blocked
 template: standard
 created_at: 2026-12-28T22:04:20.163Z
-updated_at: "2026-12-29T04:13:46.260Z"
-feature_id: B22
+updated_at: "2026-12-30T03:54:37.211Z"
+feature_id: B23
 priority: P2
 tags:
   - routing
@@ -22,7 +22,7 @@ dependencies: ["1741"]
 The policy may cost more than it saves if weaker coders cause rework. A trial on real tasks decides whether it becomes the default.
 
 Implements:
-- R20 — a real trial precedes the default
+- R1 — a real trial precedes the default
 
 Feature contract: docs/design/stage-model-routing.md (section numbers below refer to it).
 
@@ -30,7 +30,7 @@ Rubric: E4 D1 L1 C1 R1 = 8; separate because it spends real quota and ends in an
 
 **Refine corrections (2026-12-28)**
 
-- A lower cost per accepted task cannot be inferred from missing usage or unmatched tasks. B22 R20 requires a real approved comparison. Freeze matching and measurement rules before execution.
+- A lower cost per accepted task cannot be inferred from missing usage or unmatched tasks. B23 R1 requires a real approved comparison. Freeze matching and measurement rules before execution.
 
 ### Requirements
 
@@ -53,6 +53,12 @@ The report must list the run IDs so that every figure can be reproduced.
 
 - Approved 2026-12-29: the 6-task cohort (1722, 1743, 1744, 1745, 1746, 1747), the shipped default `agent.routing` policy snapshot, without-replacement baseline matching and the frozen measurement rules in `.spur/run/1742-question.md`. Execution with `--agent auto` is deferred to a separate scheduled session; no shipped default changes until the operator accepts the report. Transcript: `.spur/run/1742-escalation.md`.
 
+#### Q&A entry — 2026-12-30T03:54:18.829Z
+
+- Moved from B22 to B23 and returned to backlog on 2026-12-29 at the operator's request. The approved list (1722 and 1748–1752) can no longer be used: 1748–1752 are being built in another session without the routing policy.
+- 1722 is the only routed task completed: `done` on its third attempt (runs `9630faca-3a26-4cec-a489-af8bf566787d`, `187d64cb-3608-415e-a4a9-b3d12581ecc7`, `bc4571a8-9873-4ff6-b81f-62181bc3c9a9`). All three attempts count toward its cost.
+- Resuming needs a new list of 6–10 open tasks and the operator's approval of that list and its quota spend. The approved policy values, manifest and run logs are kept locally in `.spur/run/trial-1742/`.
+
 ### Design
 
 Approach: use existing history analytics and the trace evidence; write `docs/reports/<date>-stage-routing-trial.md`.
@@ -69,8 +75,8 @@ Recheck 1741 trace fields and proof matrix. Freeze the approved cohort, policy s
 
 ### Plan
 
-- [x] Propose the task list, baseline and policy values, then ask the operator. (Approved 2026-12-29; recorded in `.spur/run/1742-escalation.md`.)
-- [ ] Run the approved tasks and keep their run IDs. (Deferred to a separate scheduled session — real quota, hours of wall clock.)
+- [ ] Once at least six suitable open tasks exist, propose the task list, baseline and policy values, then ask the operator. (The 2026-12-29 approval covered a list that can no longer be used; see Q&A.)
+- [ ] Run the approved tasks and keep their run IDs.
 - [ ] In the dated report include per-run trace references, model totals, cohort denominators, exclusions and calculations. Recompute both groups from the listed IDs and check the decision rule before requesting acceptance. Stop at ten routed tasks and disclose any shortfall below six.
 - [ ] Ask the operator to accept, adjust or stop, and record the answer.
 
@@ -93,4 +99,5 @@ Recheck 1741 trace fields and proof matrix. Freeze the approved cohort, policy s
 ### History
 
 - 2026-12-29T04:12:29.330Z todo → wip (system)
+- 2026-12-30T03:54:37.211Z wip → blocked (system)
 
