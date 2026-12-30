@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G95"
 name: "Managed fleet assignments and scoped bot communication"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-29T20:11:15.712Z"
-updated_at: "2026-12-30T05:19:45.642Z"
+updated_at: "2026-12-30T06:11:32.072Z"
 ---
 
 # G95: Managed fleet assignments and scoped bot communication
@@ -148,4 +148,5 @@ Feature: Managed fleet assignments and scoped bot communication
 - 2026-12-29T21:54:20.314Z moved N → G95 (system)
 - 2026-12-30T01:03:24.959Z backlog → active (system)
 - 2026-12-30T05:19:45.642Z active → verifying (system)
+- 2026-12-30T06:11:32.072Z verifying → done (system)
 
