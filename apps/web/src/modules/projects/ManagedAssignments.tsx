@@ -44,7 +44,14 @@ async function readAssignments(
     );
     if (res.status === 403) return 'forbidden';
     if (!res.ok) return null;
-    return (await res.json()) as FleetAssignmentsResponse;
+    const body = (await res.json()) as Partial<FleetAssignmentsResponse> | null;
+    if (body === null || typeof body !== 'object' || !Array.isArray(body.items)) return null;
+    return {
+        project: body.project ?? '',
+        items: body.items,
+        nextCursor: body.nextCursor ?? null,
+        counts: body.counts ?? {},
+    };
 }
 
 /**
@@ -67,17 +74,21 @@ export function ManagedAssignments({ projectPath }: { projectPath: string | null
         if (parent !== '') query.set('parent', parent);
         if (provider !== '') query.set('provider', provider);
         if (state !== '') query.set('state', state);
-        readAssignments(query, controller.signal)
-            .then((result) => {
-                if (result === 'forbidden') {
-                    setDenied(true);
-                    setData(null);
-                    return;
-                }
-                setDenied(false);
-                setData(result);
-            })
-            .catch(() => {});
+        try {
+            void readAssignments(query, controller.signal)
+                .then((result) => {
+                    if (result === 'forbidden') {
+                        setDenied(true);
+                        setData(null);
+                        return;
+                    }
+                    setDenied(false);
+                    setData(result);
+                })
+                .catch(() => {});
+        } catch {
+            // An environment without a usable fetch seam leaves the panel empty, never throws.
+        }
         return () => controller.abort();
     }, [parent, provider, state]);
 
@@ -218,15 +229,19 @@ export function LinkedAssignments({ wbs }: { wbs: string | undefined }) {
             return;
         }
         const controller = new AbortController();
-        readAssignments(new URLSearchParams(), controller.signal)
-            .then((result) => {
-                if (result === 'forbidden' || result === null) {
-                    setRows([]);
-                    return;
-                }
-                setRows(result.items.filter((row) => row.wbs?.endsWith(`:${wbs}`) === true));
-            })
-            .catch(() => {});
+        try {
+            void readAssignments(new URLSearchParams(), controller.signal)
+                .then((result) => {
+                    if (result === 'forbidden' || result === null) {
+                        setRows([]);
+                        return;
+                    }
+                    setRows(result.items.filter((row) => row.wbs?.endsWith(`:${wbs}`) === true));
+                })
+                .catch(() => {});
+        } catch {
+            setRows([]);
+        }
         return () => controller.abort();
     }, [wbs]);
     if (wbs === undefined) return null;
