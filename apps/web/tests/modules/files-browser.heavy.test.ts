@@ -222,9 +222,71 @@ test.skipIf(availableBrowserBinary() === undefined)(
                     }),
                 ).toBe(false);
 
+                // A342: shortcuts leave editable fields and other dialogs alone.
+                await click('aside a[href$="/board/tasks"]');
+                await browser.waitFor("location.pathname.endsWith('/board/tasks')", {
+                    sessionId: page,
+                    label: 'Tasks',
+                });
+                const key = (key: string, modifiers = 0) =>
+                    browser.send('Input.dispatchKeyEvent', { type: 'keyDown', key, modifiers }, page);
+                const evaluate = (expression: string) => browser.evaluate(expression, { sessionId: page });
+                await wait('[aria-label="Filter by WBS or feature"]');
+                await evaluate(
+                    `Array.from(document.querySelectorAll('button')).find(b => b.textContent.trim() === '+ New Task').click()`,
+                );
+                const closeTask = '[role="dialog"][aria-label="New Task"] button[aria-label="Close"]';
+                await wait(closeTask);
+                expect(
+                    await evaluate(`document.querySelector('${closeTask}').dispatchEvent(
+                    new KeyboardEvent('keydown', {key: 'k', ctrlKey: true, bubbles: true, cancelable: true}))`),
+                ).toBe(true);
+                await click(closeTask);
+                expect(
+                    await evaluate(`(() => {
+                    const input = document.body.appendChild(document.createElement('input'));
+                    const press = (target, options = {}) => target.dispatchEvent(new KeyboardEvent('keydown',
+                        { key: 'k', ctrlKey: true, bubbles: true, cancelable: true, ...options }));
+                    const editable = press(input);
+                    input.remove();
+                    const dialog = document.body.appendChild(document.createElement('dialog'));
+                    dialog.showModal();
+                    const modal = press(dialog);
+                    dialog.remove();
+                    document.addEventListener('keydown', e => e.preventDefault(), { once: true });
+                    press(document.body);
+                    return [editable, modal, press(document.body, {isComposing: true}), press(document.body, {shiftKey: true})];
+                })()`),
+                ).toEqual([true, true, true, true]);
+                expect(await evaluate("document.querySelector('#search-query') === null")).toBe(true);
+                await click('aside [aria-keyshortcuts="Meta+K Control+K"]');
+                await wait('#search-query:focus');
+                await click('[aria-label="Close search"]');
+                await wait('aside [aria-keyshortcuts][aria-expanded="false"]');
+                await evaluate(`document.querySelector('aside a[href$="/board/files"]').focus()`);
+                await key('k', 2);
+                await wait('#search-query:focus');
+                await key('Escape');
+                await wait('aside a[href$="/board/files"]:focus');
+                expect(await evaluate('location.pathname')).toBe('/board/tasks');
+                await click('aside a[href$="/board/features"]');
+                await wait('[data-features-shell]');
+                await key('k', 4);
+                await wait('#search-query:focus');
+                await wait('[data-testid="search-hit"]');
+                await click('[data-testid="search-hit"]');
+                await wait('[aria-label="File preview"] [data-testid="files-code-viewer"] .token.keyword');
+                expect(await evaluate('location.pathname')).toBe('/board/files');
+                expect(await evaluate(`document.querySelector('[aria-label="File preview"] h2').textContent`)).toBe(
+                    'index.ts',
+                );
+
                 const artifact = join(WEB_ROOT, '../../.spur/run/board-files-proof');
                 await mkdir(artifact, { recursive: true });
-                await writeFile(join(artifact, 'receipt.json'), JSON.stringify({ passed: true, review }, null, 2));
+                await writeFile(
+                    join(artifact, 'receipt.json'),
+                    JSON.stringify({ passed: true, globalSearch: true, review }, null, 2),
+                );
             } finally {
                 await browser.close();
             }

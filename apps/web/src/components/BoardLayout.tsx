@@ -2,6 +2,7 @@ import { createContext, useCallback, useLayoutEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router';
 import { Button } from '@/ui';
 import { loadLayoutState, saveLayoutState } from '../lib/layout-state';
+import { BoardSearch } from '../modules/files/BoardSearch';
 import { ConversationDraftProvider } from '../modules/projects/drafts';
 import { ProjectProvider } from '../modules/projects/useProjectContext';
 import { useBoardRegistry } from '../modules/RegistryProvider';
@@ -145,47 +146,49 @@ export default function BoardLayout() {
                         aria-hidden="true"
                     />
                 )}
-                <div
-                    className="board-layout"
-                    data-sidebar-collapsed={String(state.sidebarCollapsed)}
-                    data-rightpanel-collapsed={String(state.rightPanelCollapsed)}
-                    data-mobile-sidebar-open={String(mobileSidebarOpen)}
-                    data-mobile-panel-open={String(mobilePanelOpen)}
-                    data-framed-workspace={String(isFramedWorkspace)}
-                >
-                    <ActiveModuleContext.Provider value={activeModule}>
-                        <LeftSidebar
-                            collapsed={state.sidebarCollapsed && !mobileSidebarOpen}
-                            onToggle={toggleSidebar}
-                            onMobileClose={closeMobile}
-                        />
-                        <ResizeHandle targetVar="--sidebar-w" onResizeEnd={onSidebarResize} />
-                        <MainWorkspace mobileHeader={mobileHeader} framed={isFramedWorkspace}>
-                            <BoardDiagnosticsBanner diagnostics={hostDiagnostics} />
-                            <Outlet />
-                        </MainWorkspace>
-                        {!isFramedWorkspace && (
-                            <>
-                                <ResizeHandle targetVar="--rightpanel-w" onResizeEnd={onRightPanelResize} />
-                                <RightPanel
-                                    collapsed={state.rightPanelCollapsed}
-                                    onToggle={toggleRightPanel}
-                                    onMobileClose={closeMobile}
-                                >
-                                    {RightPanelContent ? (
-                                        activeModule && activeModule.contributionType === 'react' ? (
-                                            <ModuleErrorBoundary moduleId={activeModule.id} category="panel">
+                <BoardSearch enabled={!isFramedWorkspace}>
+                    <div
+                        className="board-layout"
+                        data-sidebar-collapsed={String(state.sidebarCollapsed)}
+                        data-rightpanel-collapsed={String(state.rightPanelCollapsed)}
+                        data-mobile-sidebar-open={String(mobileSidebarOpen)}
+                        data-mobile-panel-open={String(mobilePanelOpen)}
+                        data-framed-workspace={String(isFramedWorkspace)}
+                    >
+                        <ActiveModuleContext.Provider value={activeModule}>
+                            <LeftSidebar
+                                collapsed={state.sidebarCollapsed && !mobileSidebarOpen}
+                                onToggle={toggleSidebar}
+                                onMobileClose={closeMobile}
+                            />
+                            <ResizeHandle targetVar="--sidebar-w" onResizeEnd={onSidebarResize} />
+                            <MainWorkspace mobileHeader={mobileHeader} framed={isFramedWorkspace}>
+                                <BoardDiagnosticsBanner diagnostics={hostDiagnostics} />
+                                <Outlet />
+                            </MainWorkspace>
+                            {!isFramedWorkspace && (
+                                <>
+                                    <ResizeHandle targetVar="--rightpanel-w" onResizeEnd={onRightPanelResize} />
+                                    <RightPanel
+                                        collapsed={state.rightPanelCollapsed}
+                                        onToggle={toggleRightPanel}
+                                        onMobileClose={closeMobile}
+                                    >
+                                        {RightPanelContent ? (
+                                            activeModule && activeModule.contributionType === 'react' ? (
+                                                <ModuleErrorBoundary moduleId={activeModule.id} category="panel">
+                                                    <RightPanelContent />
+                                                </ModuleErrorBoundary>
+                                            ) : (
                                                 <RightPanelContent />
-                                            </ModuleErrorBoundary>
-                                        ) : (
-                                            <RightPanelContent />
-                                        )
-                                    ) : null}
-                                </RightPanel>
-                            </>
-                        )}
-                    </ActiveModuleContext.Provider>
-                </div>
+                                            )
+                                        ) : null}
+                                    </RightPanel>
+                                </>
+                            )}
+                        </ActiveModuleContext.Provider>
+                    </div>
+                </BoardSearch>
                 {!isFramedWorkspace && <GlobalAgentBar activeModule={activeModule} />}
                 <ApiErrorToast />
             </ConversationDraftProvider>

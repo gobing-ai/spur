@@ -1,9 +1,10 @@
-import { LayoutGrid, LogOut } from 'lucide-react';
+import { LayoutGrid, LogOut, Search } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { NavLink } from 'react-router';
 import { Button, Tooltip } from '@/ui';
 import { signOutBoard } from '../lib/board-session';
 import { fetchWithTimeout, resolveApiUrl } from '../lib/rpc-client';
+import { useBoardSearch } from '../modules/files/BoardSearch';
 import { useBoardRegistry } from '../modules/RegistryProvider';
 import ModuleIcon from './ModuleIcon';
 import ProjectSwitcher from './ProjectSwitcher';
@@ -172,6 +173,7 @@ interface Props {
 
 export default function LeftSidebar({ collapsed, onToggle, onMobileClose }: Props) {
     const projectName = useProjectName();
+    const search = useBoardSearch();
     const { registry, proxyAuthenticated } = useBoardRegistry();
 
     return (
@@ -204,6 +206,26 @@ export default function LeftSidebar({ collapsed, onToggle, onMobileClose }: Prop
                 </div>
             )}
 
+            {search && (
+                <Button
+                    variant="ghost"
+                    size="sm"
+                    className="mx-1 my-1 shrink-0 text-spur-text-muted"
+                    aria-label="Search project files"
+                    aria-keyshortcuts="Meta+K Control+K"
+                    title="Search project files (⌘K / Ctrl+K)"
+                    aria-haspopup="dialog"
+                    aria-expanded={search.open}
+                    onClick={search.show}
+                >
+                    <Search className="size-4" aria-hidden="true" />
+                    {!collapsed && (
+                        <>
+                            Search <kbd className="ml-auto text-xs">⌘K / Ctrl+K</kbd>
+                        </>
+                    )}
+                </Button>
+            )}
             <nav className={`flex-1 ${collapsed ? 'overflow-visible' : 'overflow-y-auto'}`}>
                 {registry.modules
                     .filter((mod) => mod.id !== 'settings')

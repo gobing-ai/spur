@@ -4,7 +4,9 @@ import { afterAll, afterEach, expect, test } from 'bun:test';
 import type { ProjectFileEntry } from '@gobing-ai/spur-contracts';
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { createElement } from 'react';
+import { MemoryRouter } from 'react-router';
 import { resetFetchForTesting, setFetchForTesting } from '../../../src/lib/rpc-client';
+import { BoardSearch } from '../../../src/modules/files/BoardSearch';
 import FilesShell from '../../../src/modules/files/FilesShell';
 import { registerHappyDom, teardownHappyDom } from '../../happy-dom';
 
@@ -58,7 +60,7 @@ test('renders file name filter inside left panel, searches via projectFiles.list
         return Response.json({ entries: ROOT_ENTRIES });
     }) as typeof fetch);
 
-    const view = render(createElement(FilesShell));
+    const view = render(createElement(MemoryRouter, null, createElement(BoardSearch, null, createElement(FilesShell))));
     const dock = view.container.querySelector('#files-tree-dock') as HTMLElement | null;
     expect(dock).not.toBeNull();
     if (!dock) throw new Error('expected #files-tree-dock');

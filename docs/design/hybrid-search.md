@@ -3,8 +3,8 @@ kind: design
 title: Local-first hybrid search — exact (rg) and semantic (zg) over docs and code
 status: implemented
 created_at: 2026-11-03
-updated_at: 2026-12-23
-related: [docs/features/A34_local-first-hybrid-search-exact-rg-and-semantic-zg-over-docs-and-code.md, docs/00_ADR.md#adr-147, feature A341]
+updated_at: 2026-12-30
+related: [docs/features/A34_local-first-hybrid-search-exact-rg-and-semantic-zg-over-docs-and-code.md, docs/00_ADR.md#adr-147, feature A341, feature A342]
 tags: [search, external-dependency, zg, rg, board, cli]
 ---
 
@@ -16,7 +16,7 @@ Feature A34 (under A3, the `spur self` capability family). Downstream projects h
 way to search docs and code: agents call `rg` ad hoc, the Board has per-module filters only, and
 nothing offers fuzzy/semantic retrieval. The operator installs `zg` (`@zvec/zvec-grep`) and builds
 the index (`zg --index --embedding local/potion-code-16m-v2`); Spur consumes that and does not own
-vector search. Status: **implemented** (A34, A341).
+vector search. Status: **implemented** (A34, A341, A342).
 
 In scope: zg/rg detection, one app search service with `exact` / `fuzzy` / `auto` modes, a zg
 adapter, graceful degradation, `spur self search`, an oRPC search contract served by the local Bun
@@ -231,15 +231,11 @@ spur self search <query> [--mode exact|fuzzy|auto] [--scope docs|code|all]
 - The Worker entry (`worker-app.ts`) mounts no oRPC router, so the route is local-only without
   extra code. `apps/server/tests/openapi.test.ts` must still pass with the new tag.
 
-**Board** (feature A341 — supersedes the A34 standalone module):
+**Board** (A341 retired the standalone Search module, A342 shares its dialog across the Board):
 
-- There is no standalone Search module or sidebar entry. Search is a modal dialog
-  (`apps/web/src/modules/files/SearchDialog.tsx`, built on the UI-seam `Modal`) owned by the Files
-  module.
-- Entry point: a magnifier icon button in the Files left-panel ("Project root") header, styled like
-  the Features tree filter button (ghost `xs` `Button`, icon only, `aria-label`, `title`,
-  `aria-haspopup="dialog"`, `aria-expanded`). Opening focuses the query input; Escape/close
-  returns focus to the button.
+- `BoardSearch` mounts one Files `SearchDialog` in the Board layout. The sidebar, Files
+  magnifier and keyboard shortcut use the same controls and results. See
+  [Board search](../../DESIGN.md#product-ui--board-search) for focus and keyboard behavior.
 - The dialog keeps the query input, mode and scope selects, grouped exact/fuzzy results and the
   inline skipped reason + hint (never an error state), from `api.search.query` / `api.search.status`.
 - Each hit renders as a code block: language from the file extension through the Files viewer's

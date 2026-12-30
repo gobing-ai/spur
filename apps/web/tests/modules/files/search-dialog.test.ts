@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { createElement } from 'react';
 import { MemoryRouter } from 'react-router';
 import { resetFetchForTesting, setFetchForTesting } from '../../../src/lib/rpc-client';
+import { BoardSearch } from '../../../src/modules/files/BoardSearch';
 import FilesShell from '../../../src/modules/files/FilesShell';
 import { HitGroup, SearchDialog } from '../../../src/modules/files/SearchDialog';
 import { registerHappyDom, teardownHappyDom } from '../../happy-dom';
@@ -271,7 +272,9 @@ describe('FilesShell search entry (feature A341)', () => {
             });
         }) as typeof fetch);
 
-        const view = render(createElement(MemoryRouter, null, createElement(FilesShell)));
+        const view = render(
+            createElement(MemoryRouter, null, createElement(BoardSearch, null, createElement(FilesShell))),
+        );
         const button = view.container.querySelector('[data-testid="files-search-button"]') as HTMLButtonElement | null;
         expect(button).not.toBeNull();
         expect(button?.getAttribute('aria-haspopup')).toBe('dialog');

@@ -535,6 +535,17 @@ while preserving the imported-agent and operational count populations.
 
 <a id="product-ui--downstream-board-modules-proposed"></a>
 
+## Product UI — Board search
+
+The sidebar Search button, the Files magnifier and ⌘K / Ctrl+K open one project search dialog.
+Show the shortcut beside Search in the expanded sidebar and in the collapsed button’s tooltip.
+Keep the underlying module mounted. Focus the query on open and restore focus to the trigger on
+dismissal. Escape dismisses search alone. A file hit opens the Files preview. Task and feature
+links keep their Board destinations.
+
+Leave keyboard events to editors, input controls, IME composition, active modals and framed
+workspaces. Respect shortcuts already handled by the current module.
+
 ## Product UI — Module Shell (built-in and downstream modules)
 
 One shell serves every multi-view Board module: the modules Spur ships (History, Observability,

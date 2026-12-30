@@ -3,7 +3,7 @@ kind: design
 title: "Spur Board UI Layout Optimization & Global Orchestrator Agent Interface — Design"
 status: implemented
 created_at: 2026-09-05
-updated_at: 2026-10-19
+updated_at: 2026-12-30
 related: [A7, "0778", "0779", "0780"]
 tags: [system, A7, web, agent]
 ---
@@ -127,8 +127,8 @@ The component acts as the visual frontend interface for the project orchestrator
 2. **Status Docking**:
    - Collapsed: Circular spirit dock (`bottom-6 right-6`).
    - *Deferred (not shipped in A7):* pulsing activity halo — there is no activity signal to drive it
-     until dispatch exists; and the `⌘K` keyboard trigger — a document-level listener needs conflict
-     review against module shortcuts. Click is the only trigger today (task 0779 Q&A).
+     until dispatch exists. The dock opens on click. A342 assigns `⌘K` / `Ctrl+K` to
+     [Board search](../../DESIGN.md#product-ui--board-search).
 3. **Execution & Drawer Slots**:
    - Expandable drawer toggle allowing the user to view recent thoughts, tool call executions, and plan progress.
    - Honest status notice for un-wired backend endpoints with graceful stub messaging.

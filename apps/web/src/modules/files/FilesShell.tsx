@@ -8,9 +8,9 @@ import { Diagnostic, EmptyState, Loading, ModuleHeader, ModuleShell } from '../.
 import { parseMarkdownFrontmatter } from '../../lib/frontmatter';
 import { api } from '../../lib/rpc-client';
 import MarkdownBody from '../task-kanban/MarkdownBody';
+import { useBoardSearch } from './BoardSearch';
 import { CodeBlock } from './CodeBlock';
 import { FileEntryIcon, getFileExtension } from './file-icons';
-import { SearchDialog } from './SearchDialog';
 
 interface TreeProps {
     path: string;
@@ -248,9 +248,10 @@ function FilteredProjectFiles({
  * dark code highlighting with line numbers, rich Markdown rendering, and extension-based icons.
  */
 export default function FilesShell() {
-    const [selected, setSelected] = useState<string | null>(null);
+    const search = useBoardSearch();
+    if (!search) throw new Error('Files requires BoardSearch');
+    const { selected, setSelected } = search;
     const [isTreeOpen, setIsTreeOpen] = useState(true);
-    const [isSearchOpen, setIsSearchOpen] = useState(false);
     const [searchQuery, setSearchQuery] = useState('');
     const [debouncedQuery, setDebouncedQuery] = useState('');
     const treeScrollRef = useRef<HTMLDivElement | null>(null);
@@ -314,10 +315,10 @@ export default function FilesShell() {
                                 variant="ghost"
                                 size="xs"
                                 className="text-spur-text-muted hover:text-spur-accent"
-                                onClick={() => setIsSearchOpen(true)}
+                                onClick={search.show}
                                 aria-label="Search project files"
                                 aria-haspopup="dialog"
-                                aria-expanded={isSearchOpen}
+                                aria-expanded={search.open}
                                 title="Search project files"
                                 data-testid="files-search-button"
                             >
@@ -375,14 +376,6 @@ export default function FilesShell() {
                     </section>
                 </div>
             </div>
-            <SearchDialog
-                open={isSearchOpen}
-                onClose={() => setIsSearchOpen(false)}
-                onSelect={(path) => {
-                    setSelected(path);
-                    setIsSearchOpen(false);
-                }}
-            />
         </ModuleShell>
     );
 }

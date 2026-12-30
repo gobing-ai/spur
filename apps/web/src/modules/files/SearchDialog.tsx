@@ -7,7 +7,7 @@ import { api } from '../../lib/rpc-client';
 import { CodeBlock } from './CodeBlock';
 
 /**
- * Search modal owned by the Files module (feature A341, design
+ * Shared Board search modal (feature A341, design
  * `docs/design/hybrid-search.md` §4 Board). Data flows only through the typed
  * `api.search.*` oRPC client; a degraded backend renders inline as the skipped
  * reason + hint, never an error state. The dialog owns initial input focus and
@@ -146,7 +146,7 @@ export interface SearchDialogProps {
     onSelect: (path: string) => void;
 }
 
-/** Files-owned search dialog: query controls, grouped highlighted hits, and degraded hints. */
+/** Board search dialog: query controls, grouped highlighted hits, and degraded hints. */
 export function SearchDialog({ open, onClose, onSelect }: SearchDialogProps) {
     const [query, setQuery] = useState('');
     const [mode, setMode] = useState<(typeof MODES)[number]>('auto');
@@ -219,7 +219,18 @@ export function SearchDialog({ open, onClose, onSelect }: SearchDialogProps) {
         : null;
 
     return (
-        <Modal open={open} onClose={onClose} className="max-w-4xl w-[min(960px,94vw)]">
+        <Modal
+            open={open}
+            aria-label="Search project files"
+            onClose={onClose}
+            onKeyDown={(event) => {
+                if (event.key === 'Escape') {
+                    event.stopPropagation();
+                    if (!event.nativeEvent.isComposing) onClose();
+                }
+            }}
+            className="max-w-4xl w-[min(960px,94vw)]"
+        >
             <div data-testid="search-dialog" className="flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-2">
                     <h2 className="flex items-center gap-2 text-sm font-semibold">
