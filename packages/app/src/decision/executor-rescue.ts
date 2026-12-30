@@ -55,7 +55,7 @@ export function executorRescue(
                         ledger = registerSystemEventTap(
                             decisionBus,
                             new SystemEventDao(await getDb()),
-                            { warn: (message) => output.error(message), debug: () => {} },
+                            { warn: (message) => output.error(message) },
                             {
                                 secretValues: configuredSecretValues(env),
                                 projectContext: systemEventProjectContext(cwd),

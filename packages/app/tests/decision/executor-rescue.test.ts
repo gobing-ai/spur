@@ -91,6 +91,24 @@ describe('executorRescue (task 1264 R4)', () => {
         expect(JSON.stringify(ends[0])).toContain('"caller":"executor"');
         expect(JSON.stringify(ends[0])).toContain('run-r5');
     });
+    test('a ledger that rejects the event write is reported and never fails the rescue', async () => {
+        const cwd = projectWithConfig('{}');
+        const d = deps(cwd);
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        try {
+            await applyCliMigrations(db);
+            await db.exec(
+                "CREATE TRIGGER reject_events BEFORE INSERT ON system_events BEGIN SELECT RAISE(ABORT, 'ledger is read-only'); END",
+            );
+            const wired = executorRescue(d.config, cwd, d.env, d.output, async () => db);
+            await expect(
+                wired.classifyUnmatchedFailure?.('provider said: credits depleted', { runId: 'run-ro' }),
+            ).resolves.toBeUndefined();
+            expect(d.errors.join(' ')).toContain('system_events tap: persist failed');
+        } finally {
+            db.close();
+        }
+    });
     test('a rescue without a run bus persists the matching terminal event and log row', async () => {
         const cwd = projectWithConfig('{}');
         const d = deps(cwd);

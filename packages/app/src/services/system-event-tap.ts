@@ -51,7 +51,7 @@ export interface SystemEventTap {
 export function registerSystemEventTap(
     bus: SystemEventBus,
     dao: SystemEventDao,
-    logger: Pick<Logger, 'warn' | 'debug'>,
+    logger: Pick<Logger, 'warn'> & Partial<Pick<Logger, 'debug'>>,
     options: {
         diagnosticEnabled?: boolean;
         retention?: SystemEventRetentionConfig;
@@ -133,7 +133,7 @@ async function persist(
     prefix: string,
     input: CreateSystemEventInput,
     quotas: SystemEventRetentionQuotas,
-    logger: Pick<Logger, 'warn' | 'debug'>,
+    logger: Pick<Logger, 'warn'> & Partial<Pick<Logger, 'debug'>>,
 ): Promise<void> {
     try {
         await dao.insert(input);
