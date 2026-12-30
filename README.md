@@ -178,7 +178,7 @@ Consumed from [`gobing-ai/ts-libs`](https://github.com/gobing-ai/ts-libs) via th
 
 | Layer                  | Technology                                                        |
 | ---------------------- | ----------------------------------------------------------------- |
-| Runtime / pkg / tests  | [Bun](https://bun.sh/) `1.4.3` (pinned in `.prototools`)          |
+| Runtime / pkg / tests  | [Bun](https://bun.sh/) `1.4.4` (pinned in `.prototools`)          |
 | Language               | TypeScript `6.0.3` (strict)                                       |
 | Lint & format          | [Biome](https://biomejs.dev/) `2.5.15`                            |
 | HTTP & RPC             | [Hono](https://hono.dev/) + [oRPC](https://orpc.unnoq.com/) `1.14` (OpenAPI) |
@@ -190,7 +190,7 @@ Consumed from [`gobing-ai/ts-libs`](https://github.com/gobing-ai/ts-libs) via th
 
 ## Developing Spur
 
-Prerequisites: [Bun](https://bun.sh/) `1.4.3` (or [proto](https://moonrepo.dev/proto) to sync
+Prerequisites: [Bun](https://bun.sh/) `1.4.4` (or [proto](https://moonrepo.dev/proto) to sync
 `.prototools`) and Git.
 
 ```bash

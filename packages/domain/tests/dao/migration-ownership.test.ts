@@ -444,12 +444,13 @@ function stable(report: OwnershipReport): unknown {
     // A report generated where the bundle existed also recorded its digest; that key is dropped so
     // the frozen comparison is over tracked inputs only. Every release bump rewrites the package
     // versions, manifests and lockfile, so those are measurement-time provenance, not decision
-    // inputs: comparing them made the frozen report fail after each release (0.4.26).
+    // inputs: comparing them made the frozen report fail after each release (0.4.26). The Bun pin is
+    // the same kind of fact; the SQLite version stays compared because it executes the migrations.
     const { 'apps/cli/spur.js': _bundle, ...trackedDigests } = sourceDigests ?? {};
     const decisionDigests = Object.fromEntries(
         Object.entries(trackedDigests).filter(([path]) => !(DEPENDENCY_PATHS as readonly string[]).includes(path)),
     );
-    const { domainPackage: _domain, cliPackage: _cli, ...stableProvenance } = provenance ?? {};
+    const { bun: _bun, domainPackage: _domain, cliPackage: _cli, ...stableProvenance } = provenance ?? {};
     return { ...rest, provenance: stableProvenance, sourceDigests: decisionDigests };
 }
 
@@ -600,19 +601,23 @@ describe('1311 SQL normalization and decision', () => {
         expect(committed.sourceRevision).not.toBe(measured.sourceRevision);
     });
 
-    test('frozen equality ignores a release bump but not a migration SQL change', () => {
+    test('frozen equality ignores a release or Bun bump but not a SQLite or migration SQL change', () => {
         const committed = {
             status: 'go' as const,
-            provenance: { bun: '1.4.3', domainPackage: '0.4.25', cliPackage: '0.4.25' },
+            provenance: { bun: '1.4.3', sqlite: '3.54.0', domainPackage: '0.4.25', cliPackage: '0.4.25' },
             sourceDigests: { 'bun.lock': 'a', 'apps/cli/package.json': 'b', 'drizzle/0037.sql': 'c' },
         };
         const bumped = {
             ...committed,
-            provenance: { bun: '1.4.3', domainPackage: '0.4.26', cliPackage: '0.4.26' },
+            provenance: { bun: '1.4.4', sqlite: '3.54.0', domainPackage: '0.4.26', cliPackage: '0.4.26' },
             sourceDigests: { 'bun.lock': 'x', 'apps/cli/package.json': 'y', 'drizzle/0037.sql': 'c' },
         };
+        const sqliteChanged = { ...committed, provenance: { ...committed.provenance, sqlite: '3.55.0' } };
         const sqlChanged = { ...committed, sourceDigests: { ...committed.sourceDigests, 'drizzle/0037.sql': 'z' } };
         expect(stable(bumped as unknown as OwnershipReport)).toEqual(stable(committed as unknown as OwnershipReport));
+        expect(stable(sqliteChanged as unknown as OwnershipReport)).not.toEqual(
+            stable(committed as unknown as OwnershipReport),
+        );
         expect(stable(sqlChanged as unknown as OwnershipReport)).not.toEqual(
             stable(committed as unknown as OwnershipReport),
         );

@@ -22,7 +22,7 @@ jobs:
                   fetch-depth: 0
             - uses: oven-sh/setup-bun@v2
               with:
-                  bun-version: 1.4.3
+                  bun-version: 1.4.4
             - run: bun install --frozen-lockfile
             # The recommended-pre-check preset runs rg-backed rules; the runner image
             # does not ship ripgrep, and the rg evaluator fails loud when it is missing.
