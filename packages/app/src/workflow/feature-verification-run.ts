@@ -45,6 +45,7 @@ import {
     receiptOwnerLiveness,
     startFeatureVerificationReceipt,
 } from './feature-verification-receipt';
+import { changedPathsBetween, createGitAlternateTree } from './proof-input-fingerprint';
 import { splitLaunchCommand } from './split-launch-command';
 import { type ResolvedWorkflowDefinition, resolveWorkflowDefinition } from './workflow-resolver';
 
@@ -717,6 +718,14 @@ async function runFeatureVerificationPass(
 
     // 2. Before digest + RUNNING receipt (both copies) + artifact registration.
     const beforeDigest = await receipts.captureDigest(input.workdir, spec.content, learningsContent);
+    // The spec and learnings above are read once, so only the git tree can move the digest: keep its
+    // SHA to name the changed files in a refusal. Diagnostic only; a failed capture names nothing.
+    const captureTree = (): Promise<string | undefined> => createGitAlternateTree(input.workdir).catch(() => undefined);
+    const beforeTree = await captureTree();
+    const describeChangedPaths = async (): Promise<string> => {
+        const afterTree = await captureTree();
+        return afterTree === undefined ? '' : changedPathsBetween(input.workdir, beforeTree, afterTree);
+    };
     const verifier = {
         name: FEATURE_VERIFIER_DEFINITION,
         sourcePath: selected.path,
@@ -830,6 +839,7 @@ async function runFeatureVerificationPass(
             const stages: FeatureVerificationStage[] = [];
             let chainFailed = false;
             let inputsChanged = false;
+            let changedPaths = '';
             let failureReason: 'STALLED' | 'TIMEOUT' | undefined;
             const deadline = Date.now() + timeoutMs;
             const totalStages = compositeCommands.length;
@@ -876,9 +886,10 @@ async function runFeatureVerificationPass(
                 inputsChanged =
                     (await receipts.captureDigest(input.workdir, spec.content, learningsContent)) !== beforeDigest;
                 if (inputsChanged) {
+                    changedPaths = await describeChangedPaths();
                     writeSync(
                         logFd,
-                        `${prefix}: checked inputs changed during verification; remaining stages skipped\n`,
+                        `${prefix}: checked inputs changed during verification; remaining stages skipped${changedPaths}\n`,
                     );
                 }
                 const stageStatus: 'PASS' | 'FAIL' =
@@ -895,7 +906,8 @@ async function runFeatureVerificationPass(
             }
             const afterDigest = await receipts.captureDigest(input.workdir, spec.content, learningsContent);
             if (!inputsChanged && afterDigest !== beforeDigest) {
-                writeSync(logFd, 'checked inputs changed during verification; certification refused\n');
+                changedPaths = await describeChangedPaths();
+                writeSync(logFd, `checked inputs changed during verification; certification refused${changedPaths}\n`);
                 inputsChanged = true;
             }
             const status: 'PASS' | 'FAIL' = !chainFailed && !inputsChanged ? 'PASS' : 'FAIL';
@@ -906,7 +918,7 @@ async function runFeatureVerificationPass(
                 ...(failureReason !== undefined ? { failureReason } : {}),
             });
             const detail = inputsChanged
-                ? ' (checked inputs changed during verification; rerun on stable inputs)'
+                ? ` (checked inputs changed during verification; rerun on stable inputs${changedPaths})`
                 : failureReason === 'STALLED'
                   ? ` (stalled after ${stallMs}ms without log output)`
                   : failureReason === 'TIMEOUT'
@@ -958,7 +970,9 @@ async function runFeatureVerificationPass(
         // behind); otherwise the exit code and failureReason decide.
         const afterDigest = await receipts.captureDigest(input.workdir, spec.content, learningsContent);
         const inputsChanged = afterDigest !== beforeDigest;
-        if (inputsChanged) writeSync(logFd, 'checked inputs changed during verification; certification refused\n');
+        const changedPaths = inputsChanged ? await describeChangedPaths() : '';
+        if (inputsChanged)
+            writeSync(logFd, `checked inputs changed during verification; certification refused${changedPaths}\n`);
         const status: 'PASS' | 'FAIL' = failureReason === undefined && exit === 0 && !inputsChanged ? 'PASS' : 'FAIL';
         await receipts.complete(fileSystem, runDir, receipt, {
             status,
@@ -966,7 +980,7 @@ async function runFeatureVerificationPass(
             ...(failureReason !== undefined ? { failureReason } : {}),
         });
         const detail = inputsChanged
-            ? ' (checked inputs changed during verification; rerun on stable inputs)'
+            ? ` (checked inputs changed during verification; rerun on stable inputs${changedPaths})`
             : failureReason === 'STALLED'
               ? ` (stalled after ${stallMs}ms without log output)`
               : failureReason === 'TIMEOUT'

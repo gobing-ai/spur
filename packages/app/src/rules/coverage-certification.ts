@@ -27,8 +27,12 @@ import {
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { getEnvVars } from '@gobing-ai/spur-config';
-import { NodeProcessExecutor, NodeSyncProcessExecutor } from '@gobing-ai/ts-runtime';
-import { computeProofInputFingerprintDetailed, DEFAULT_EXCLUDE_GLOBS } from '../workflow/proof-input-fingerprint';
+import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
+import {
+    changedPathsBetween,
+    computeProofInputFingerprintDetailed,
+    DEFAULT_EXCLUDE_GLOBS,
+} from '../workflow/proof-input-fingerprint';
 
 /** Project-relative path of the certification marker the post-check reads. */
 export const CERT_RELATIVE_PATH = join('.coverage', 'coverage-certification.json');
@@ -147,26 +151,6 @@ async function treeCapture(cwd: string): Promise<{ digest: string; gitTree: stri
         excludeGlobs: CERTIFICATION_EXCLUDE_GLOBS,
     });
     return { digest: fingerprint, gitTree };
-}
-
-/**
- * Name the paths that differ between two captured git trees (best-effort: the
- * diagnostic enriches the refusal, it never decides it). `git write-tree`
- * objects persist in .git/objects, so a later diff still resolves. Untracked
- * drift appears as an added path — that is the case this exists for.
- */
-function changedPathsBetween(cwd: string, beforeTree: string | undefined, afterTree: string): string {
-    if (beforeTree === undefined || beforeTree === afterTree) return '';
-    try {
-        const executor = new NodeSyncProcessExecutor();
-        const run = executor.runSync({ command: 'git', args: ['diff', '--name-only', beforeTree, afterTree], cwd });
-        const paths = (run.stdout ?? '').split('\n').filter(Boolean);
-        if (paths.length === 0) return '';
-        const shown = paths.slice(0, 12).join(', ');
-        return ` — changed paths: ${shown}${paths.length > 12 ? `, … (+${paths.length - 12} more)` : ''}`;
-    } catch {
-        return '';
-    }
 }
 
 /**

@@ -8,6 +8,7 @@ import {
     type FileStat,
     type FileSystem,
     NodeProcessExecutor,
+    NodeSyncProcessExecutor,
     type ProcessExecutor,
 } from '@gobing-ai/ts-runtime';
 import { canonicalJsonStringify } from './composition-baseline';
@@ -307,6 +308,26 @@ export async function createGitAlternateTree(
                 // best-effort cleanup
             }
         }
+    }
+}
+
+/**
+ * Name the paths that differ between two captured git trees (best-effort: the
+ * diagnostic enriches the refusal, it never decides it). `git write-tree`
+ * objects persist in .git/objects, so a later diff still resolves. Untracked
+ * drift appears as an added path — that is the case this exists for.
+ */
+export function changedPathsBetween(cwd: string, beforeTree: string | undefined, afterTree: string): string {
+    if (beforeTree === undefined || beforeTree === afterTree) return '';
+    try {
+        const executor = new NodeSyncProcessExecutor();
+        const run = executor.runSync({ command: 'git', args: ['diff', '--name-only', beforeTree, afterTree], cwd });
+        const paths = (run.stdout ?? '').split('\n').filter(Boolean);
+        if (paths.length === 0) return '';
+        const shown = paths.slice(0, 12).join(', ');
+        return ` — changed paths: ${shown}${paths.length > 12 ? `, … (+${paths.length - 12} more)` : ''}`;
+    } catch {
+        return '';
     }
 }
 

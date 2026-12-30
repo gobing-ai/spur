@@ -18,6 +18,7 @@ import { RunDao } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { openInlineRunProjectDb } from '../../src/services/inline-run-attribution';
 import {
+    captureFeatureReceiptDigest,
     completeFeatureVerificationReceipt,
     featureReceiptPaths,
     startFeatureVerificationReceipt,
@@ -694,6 +695,37 @@ describe('runFeatureVerification — composite stage-level reuse (task 1500)', (
             stages?: Array<{ reused?: boolean }>;
         };
         expect(receipt.stages?.every((s) => s.reused !== true)).toBe(true);
+    });
+
+    test.each([
+        ['composite', { builder: compositeBuilder }],
+        ['single command', { cmdOverride: 'echo one' }],
+    ])('a refused %s pass names the files that changed while it ran', async (_name, over) => {
+        const h = harness(over as Partial<FeatureVerificationRunInput>);
+        const git = (...args: string[]) => {
+            const run = Bun.spawnSync(['git', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', ...args], {
+                cwd: h.workdir,
+            });
+            expect(run.exitCode, run.stderr.toString()).toBe(0);
+        };
+        writeFileSync(join(h.workdir, '.gitignore'), '.spur/\n');
+        writeFileSync(join(h.workdir, 'memo.md'), 'before\n');
+        git('init', '-q', '.');
+        git('add', '-A');
+        git('commit', '-qm', 'init');
+        h.input.receipts = {
+            start: startFeatureVerificationReceipt,
+            complete: completeFeatureVerificationReceipt,
+            captureDigest: captureFeatureReceiptDigest,
+        };
+        h.input.launch = async () => {
+            writeFileSync(join(h.workdir, 'memo.md'), 'after\n');
+            return { status: 0 };
+        };
+        const result = await runFeatureVerification(h.input);
+        expect(result.status).toBe('FAIL');
+        expect(result.message).toContain('changed paths: memo.md');
+        expect(readFileSync(result.logPath, 'utf8')).toContain('changed paths: memo.md');
     });
 
     test('changed inputs stop the remaining composite stages and identify the invalidated stage', async () => {

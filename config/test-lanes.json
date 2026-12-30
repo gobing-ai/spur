@@ -527,6 +527,10 @@
                 "reason": "direct"
             },
             {
+                "path": "packages/app/tests/workflow/feature-verification-run.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "packages/app/tests/workflow/fixall-pipeline.test.ts",
                 "reason": "direct"
             },
