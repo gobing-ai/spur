@@ -163,6 +163,16 @@ async function fixture(): Promise<Fixture> {
 }
 
 describe('campaign monitoring', () => {
+    test('an unknown activation projects as unknown and grants nothing', async () => {
+        const f = await fixture();
+        expect(await f.monitor.project({ activationId: 'nope' })).toMatchObject({
+            status: 'unknown',
+            rows: [],
+            spending: false,
+            admitAllowed: false,
+        });
+    });
+
     test('a live child projects as running and keeps its claim', async () => {
         const f = await fixture();
         await f.seedChild('running');

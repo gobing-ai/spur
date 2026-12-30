@@ -609,3 +609,52 @@ describe('composition-lint catalog checks (task 1094 R7)', () => {
         expect(collectInlineDecideWarnings(catalogDef)).toEqual([]);
     });
 });
+
+describe('decide refuses what it cannot serve, and writes no row for it', () => {
+    const choice = { type: 'choice', fallback: 'slow' };
+    const score = { type: 'score', fallback: 1 };
+    const cases: Array<
+        [string, Partial<ConstructorParameters<typeof DecideActionRunner>[1]>, Record<string, unknown>, string]
+    > = [
+        ['no service, switched on', { enabled: true }, {}, 'decision service is unavailable'],
+        ['no service, switched off', { enabled: false }, {}, 'decision service is unavailable'],
+        [
+            'unknown id, switched off',
+            { enabled: false, decisionService: async () => fakeService(choice) },
+            { decision: 'unknown-id' },
+            'unknown decision: unknown-id',
+        ],
+        [
+            'score decision, switched off',
+            { enabled: false, decisionService: async () => fakeService(score) },
+            {},
+            'has type "score"',
+        ],
+        [
+            'score decision, switched on',
+            { enabled: true, decisionService: async () => fakeService(score) },
+            {},
+            'has type "score"',
+        ],
+        [
+            'service serves a score for a choice',
+            { enabled: true, decisionService: async () => fakeService(choice, served({ type: 'score', value: 1 })) },
+            {},
+            'has type "score"',
+        ],
+        [
+            'reserved instructions param',
+            { enabled: true, decisionService: async () => fakeService(choice) },
+            { params: { instructions: 'x' } },
+            'params.instructions is reserved',
+        ],
+    ];
+    test.each(cases)('%s', async (_name, runnerDeps, options, error) => {
+        const { fs, writes } = fakeFs();
+        const runner = new DecideActionRunner(fs, { enabled: true, ...runnerDeps });
+        const result = await runner.execute({ ...catalogOptions, ...options }, makeContext('.'));
+        expect(result.ok).toBe(false);
+        expect(result.error).toContain(error);
+        expect(writes).toEqual({});
+    });
+});

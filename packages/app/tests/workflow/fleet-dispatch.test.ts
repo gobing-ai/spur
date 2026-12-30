@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentFleet } from '@gobing-ai/spur-config';
@@ -1074,5 +1074,121 @@ describe('1586 R1: freshReviewerAvailable', () => {
                 executor: 'claude',
             }),
         ).toEqual({ ok: true });
+    });
+});
+
+describe('dispatch failures never guess a member or replay work', () => {
+    const base = { role: 'coder', prompt: 'x', runId: 'r', state: 's' };
+    const resume = { taskId: 'task-1', contextId: 'ctx-1', answer: 'main' };
+    const boom = async () => {
+        throw new Error('link down');
+    };
+
+    test('an unreadable fleet declaration is unavailable, not an exception', async () => {
+        const fleet = { load: boom, resolve: boom } as unknown as FleetService;
+        expect(
+            await dispatchToFleet({ ...base, projectPath: tempProject() }, deps(fleet, dispatcher(completed).tasks)),
+        ).toEqual({ status: 'unavailable', reason: 'fleet resolution failed: link down' });
+    });
+
+    test('a stage already accepted by one member is never handed to another', async () => {
+        const project = tempProject();
+        const [a, b] = [member({ instanceId: 'p-a', localId: 'a' }), member({ instanceId: 'p-b', localId: 'b' })];
+        const first = dispatcher(completed);
+        await dispatchToFleet({ ...base, projectPath: project }, deps(fleetSvc(declaration(), [a]), first.tasks));
+        expect(first.calls).toHaveLength(1);
+
+        const later = dispatcher(completed);
+        const rosterWithout = await dispatchToFleet(
+            { ...base, projectPath: project },
+            deps(fleetSvc(declaration(), [b]), later.tasks),
+        );
+        expect(rosterWithout).toMatchObject({
+            status: 'unavailable',
+            reason: expect.stringContaining("durably selected for member 'p-a'"),
+        });
+        const resumedElsewhere = await dispatchToFleet(
+            { ...base, projectPath: project, resume: { ...resume, memberId: 'p-b' } },
+            deps(fleetSvc(declaration(), [a, b]), later.tasks),
+        );
+        expect(resumedElsewhere).toMatchObject({
+            status: 'unavailable',
+            reason: expect.stringContaining("conflicts with persisted route member 'p-a'"),
+        });
+        const contradictory = await dispatchToFleet(
+            { ...base, projectPath: project, member: 'p-a', resume: { ...resume, memberId: 'p-b' } },
+            deps(fleetSvc(declaration(), [a, b]), later.tasks),
+        );
+        expect(contradictory).toMatchObject({
+            status: 'unavailable',
+            reason: expect.stringContaining("conflicts with requested member 'p-a'"),
+        });
+        expect(later.calls).toHaveLength(0);
+    });
+
+    test('an answer that cannot be delivered names the member, local or remote', async () => {
+        const local = await dispatchToFleet(
+            { ...base, projectPath: tempProject(), resume },
+            deps(fleetSvc(declaration(), [member()]), dispatcher(new Error('link down')).tasks),
+        );
+        const remote = await dispatchToFleet(
+            { ...base, projectPath: tempProject(), resume },
+            {
+                ...deps(fleetSvc(declaration(), [member({ a2a: 'http://peer.test' })]), dispatcher(completed).tasks),
+                a2a: {
+                    resumeInput: boom,
+                    supportsWriteFencing: async () => false,
+                } as unknown as A2aMemberTransport,
+            },
+        );
+        for (const result of [local, remote]) {
+            expect(result).toMatchObject({
+                status: 'unavailable',
+                reason: "message answer to member 'proj-m1' failed: link down",
+            });
+        }
+    });
+
+    test('a prompt artifact that cannot be written stops the send', async () => {
+        const project = tempProject();
+        writeFileSync(join(project, '.spur'), 'a file where the run directory belongs');
+        const { tasks, calls } = dispatcher(completed);
+        const result = await dispatchToFleet(
+            { ...base, projectPath: project },
+            deps(fleetSvc(declaration(), [member()]), tasks),
+        );
+        expect(result).toMatchObject({
+            status: 'unavailable',
+            reason: expect.stringContaining('prompt artifact write failed'),
+        });
+        expect(calls).toHaveLength(0);
+    });
+
+    test('a send that recorded nothing stays eligible for the fallback', async () => {
+        const { tasks } = dispatcher(completed);
+        const result = await dispatchToFleet(
+            { ...base, projectPath: tempProject() },
+            deps(fleetSvc(declaration(), [member()]), { ...tasks, send: async () => refused('mailbox closed') }),
+        );
+        expect(result).toMatchObject({
+            status: 'unavailable',
+            reason: "message send to member 'proj-m1' failed: mailbox closed",
+        });
+    });
+
+    test('a turn that breaks after the request landed is outcome-unknown', async () => {
+        const wired = (overrides: Partial<ResolvedFleetMember>, extra: Partial<FleetDispatchDeps>) =>
+            dispatchToFleet(
+                { ...base, projectPath: tempProject() },
+                { ...deps(fleetSvc(declaration(), [member(overrides)]), dispatcher(completed).tasks), ...extra },
+            );
+        const remote = await wired(
+            { a2a: 'http://peer.test' },
+            { a2a: { runMessage: boom, supportsWriteFencing: async () => false } as unknown as A2aMemberTransport },
+        );
+        const local = await wired({}, { live: async () => false, runEphemeral: boom });
+        for (const result of [remote, local]) {
+            expect(result).toEqual({ status: 'outcome-unknown', memberId: 'proj-m1', messageId: 'msg-1' });
+        }
     });
 });

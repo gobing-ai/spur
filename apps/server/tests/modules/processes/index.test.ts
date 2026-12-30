@@ -4,6 +4,7 @@ import { createMigratedDb, type DbAdapter, recordMemberSession } from '@gobing-a
 import { Hono } from 'hono';
 import type { ServerContext } from '../../../src/context';
 import { enqueueFrame, processesModule, sendHeartbeat } from '../../../src/modules/processes';
+import { setSseKeepaliveIntervalMsForTests } from '../../../src/modules/sse/stream-helpers';
 
 test('stdin rejects null JSON without writing to the supervisor', async () => {
     const { ctx, stdinCalls } = ctxWithStubs({});
@@ -519,6 +520,65 @@ describe('processes module', () => {
                 expect(text.split('frame one').length - 1).toBe(1);
                 await reader.cancel();
             }
+        });
+
+        test('a revoked credential ends an open stream at the next keepalive', async () => {
+            const { ctx } = ctxWithStubs({
+                get: {
+                    agentId: 'planner',
+                    pid: 99,
+                    status: 'running',
+                    startedAt: '2026-07-05T00:00:00.000Z',
+                    exitCode: null,
+                    ringBuffer: [],
+                },
+            });
+            let authorized = true;
+            const app = new Hono<{ Variables: { apiAuthRevalidate: () => boolean } }>();
+            app.use(async (c, next) => {
+                c.set('apiAuthRevalidate', () => authorized);
+                await next();
+            });
+            processesModule.mount(app as unknown as Hono, ctx);
+            setSseKeepaliveIntervalMsForTests(5);
+            try {
+                const res = await app.request('/api/processes/planner/stream');
+                authorized = false;
+                // Resolves only because the server closed the stream.
+                expect(await res.text()).not.toContain(': keepalive');
+            } finally {
+                setSseKeepaliveIntervalMsForTests(undefined);
+            }
+        });
+
+        test('a buffered frame that cannot be serialized never claims the replay completed', async () => {
+            const circular = {
+                stream: 'stdout' as const,
+                ts: '2026-07-05T00:00:09.000Z',
+                line: 'boom',
+                seq: 1,
+            } as ProcessFrame & { self?: unknown };
+            circular.self = circular;
+            const ringBuffer: ProcessFrame[] = [circular];
+            const { ctx } = ctxWithStubs({
+                get: {
+                    agentId: 'planner',
+                    pid: 99,
+                    status: 'running',
+                    startedAt: '2026-07-05T00:00:00.000Z',
+                    exitCode: null,
+                    ringBuffer,
+                },
+                getRingBuffer: ringBuffer,
+            });
+            const app = new Hono();
+            processesModule.mount(app, ctx);
+            const abort = new AbortController();
+            const res = await app.fetch(
+                new Request('http://localhost/api/processes/planner/stream', { signal: abort.signal }),
+            );
+            setTimeout(() => abort.abort(), 50);
+            expect(await res.text()).not.toContain('--replay-done--');
         });
 
         test('live-tail poll stops cleanly when enqueue fails (non-serializable frame)', async () => {

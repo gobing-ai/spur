@@ -100,4 +100,63 @@ describe('resolveRunArtifactPath (task 0785 R2)', () => {
             /realPath support/,
         );
     });
+
+    test('a run root that is itself a symlink out of the project is rejected', async () => {
+        const project = mkdtempSync(join(tmpdir(), 'run-path-root-'));
+        const outside = mkdtempSync(join(tmpdir(), 'run-path-out-'));
+        try {
+            mkdirSync(join(project, '.spur'));
+            symlinkSync(outside, join(project, '.spur', 'run'));
+            await expect(
+                resolveRunArtifactPath(createNodeFileSystem(project), project, '.spur/run/status.json'),
+            ).rejects.toThrow('.spur/run resolves outside the project workdir through a symlink');
+        } finally {
+            rmSync(project, { recursive: true, force: true });
+            rmSync(outside, { recursive: true, force: true });
+        }
+    });
+
+    test('a symlink that stays in the project but leaves the run tree is rejected', async () => {
+        const link = join(workdir, '.spur', 'run', 'sideways');
+        mkdirSync(join(workdir, 'src'), { recursive: true });
+        symlinkSync(join(workdir, 'src'), link);
+        try {
+            await expect(
+                resolveRunArtifactPath(createNodeFileSystem(workdir), workdir, '.spur/run/sideways/index.ts'),
+            ).rejects.toThrow('path escapes .spur/run/ through a symlink');
+        } finally {
+            rmSync(link);
+        }
+    });
+
+    test('every path the filesystem cannot canonicalize or read fails closed', async () => {
+        type Fs = ReturnType<typeof createNodeFileSystem>;
+        const denyRealPath = (denied: string): Partial<Fs> => ({
+            realPath: (path: string) => {
+                if (path === denied) throw new Error('EACCES: permission denied');
+                return realpathSync(path);
+            },
+        });
+        const fails = (over: Partial<Fs>, message: string, path = '.spur/run/existing.txt') =>
+            expect(
+                resolveRunArtifactPath(Object.assign(createNodeFileSystem(workdir), over), workdir, path),
+            ).rejects.toThrow(message);
+        await fails(denyRealPath(workdir), 'project workdir could not be canonicalized: EACCES');
+        await fails(denyRealPath(join(canonical, '.spur', 'run')), '.spur/run could not be canonicalized: EACCES');
+        // The probe is lexical, so on a non-aliased tmpdir it equals the canonical path; both must fail.
+        await fails(
+            denyRealPath(join(workdir, '.spur', 'run', 'existing.txt')),
+            'existing.txt could not be canonicalized',
+        );
+        const unreadable = (message: string) => ({
+            readDir: async () => {
+                throw new Error(message);
+            },
+        });
+        await fails(unreadable('EACCES: permission denied'), 'is unreadable: EACCES', '.spur/run/missing.json');
+        await fails(
+            { stat: async () => null, ...unreadable('ENOENT: no such file or directory') },
+            'no existing ancestor found',
+        );
+    });
 });

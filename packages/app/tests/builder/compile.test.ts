@@ -182,3 +182,38 @@ describe('buildServer and the default runner', () => {
         expect(readFileSync(distPath(root), 'utf-8')).toBe(DIST);
     }, 60_000);
 });
+
+describe('failure paths leave the checkout usable', () => {
+    const request = (root: string, run: BuildRunner) => ({
+        entry: join(root, 'apps', 'cli', 'src', 'index.ts'),
+        outfile: join(root, 'dist', 'cli', 'spur'),
+        sourceRoot: root,
+        run,
+    });
+
+    test('a changed ts-runtime dist is named and its lock released', () => {
+        const root = checkout();
+        writeFileSync(distPath(root), 'export const nothing = 1;\n');
+        expect(() => patchTsRuntimeImport(root)).toThrow('no variable-specifier ts-db import found');
+        expect(existsSync(`${distPath(root)}.spur-compile.lock`)).toBe(false);
+    });
+
+    test('a lock that cannot be created for another reason is not reported as a concurrent build', () => {
+        const root = checkout();
+        rmSync(join(root, 'node_modules', '@gobing-ai', 'ts-runtime', 'dist'), { recursive: true });
+        expect(() => patchTsRuntimeImport(root)).toThrow('ENOENT');
+    });
+
+    test('a failed restore is reported together with the build failure that preceded it', async () => {
+        const root = checkout();
+        // Losing the dist directory mid-build makes the restore write fail.
+        const run: BuildRunner = async (command, args) => {
+            rmSync(join(root, 'node_modules', '@gobing-ai', 'ts-runtime', 'dist'), { recursive: true });
+            return { command, args: [...args], exitCode: 3, stdout: '', stderr: 'boom' };
+        };
+        const error = await buildCompiledBinary(request(root, run)).catch((err: unknown) => err);
+        expect(error).toBeInstanceOf(BuildError);
+        expect((error as Error).message).toContain('patch restore failed: ');
+        expect((error as Error).message).toContain('during cleanup after: bun build failed with exit code 3');
+    });
+});

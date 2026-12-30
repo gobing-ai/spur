@@ -26,6 +26,7 @@ import {
     setRoleTokenSummaryForTesting,
     toolUseSsePayload,
 } from '../../../src/modules/observability';
+import { setSseKeepaliveIntervalMsForTests } from '../../../src/modules/sse/stream-helpers';
 
 function mountWithInventory(
     snapshot: unknown,
@@ -166,6 +167,73 @@ describe('observability module', () => {
         expect(body.events[0]?.type).toBe('read');
         expect(body.limit).toBe(50);
         expect(lastOpts).toMatchObject({ limit: 50, before: '2026-07-12T12:00:00.000Z' });
+    });
+
+    test('a revoked credential ends an open tool-use stream and releases its subscription', async () => {
+        let released = 0;
+        const watcher = {
+            stop: () => {},
+            subscribe: () => () => {
+                released += 1;
+            },
+        };
+        resetLedgerWatcherForTests();
+        setLedgerWatcherFactoryForTests(async () => watcher as unknown as Awaited<ReturnType<typeof getLedgerWatcher>>);
+        let authorized = true;
+        const app = new Hono<{ Variables: { apiAuthRevalidate: () => boolean } }>();
+        app.use(async (c, next) => {
+            c.set('apiAuthRevalidate', () => authorized);
+            await next();
+        });
+        observabilityModule.mount(
+            app as unknown as Hono,
+            {
+                tokenLedger: () => ({ path: '/tmp/spur-revoked-ledger.jsonl', snapshot: () => ({ events: [] }) }),
+            } as unknown as ServerContext,
+        );
+        setSseKeepaliveIntervalMsForTests(20);
+        try {
+            const res = await app.request('/api/observability/tool-use/stream');
+            authorized = false;
+            // Resolves only because the server closed the stream.
+            expect(await res.text()).not.toContain(': keepalive');
+            expect(released).toBe(1);
+        } finally {
+            setSseKeepaliveIntervalMsForTests(undefined);
+            resetLedgerWatcherForTests();
+        }
+    });
+
+    test('watcher teardown failures neither leak the old watcher nor break the stream close', async () => {
+        const path = '/tmp/spur-throwing-ledger.jsonl';
+        let released = 0;
+        const watcher = {
+            stop: () => {
+                throw new Error('stop failed');
+            },
+            subscribe: () => () => {
+                released += 1;
+                throw new Error('unsubscribe failed');
+            },
+        };
+        resetLedgerWatcherForTests();
+        setLedgerWatcherFactoryForTests(async () => watcher as unknown as Awaited<ReturnType<typeof getLedgerWatcher>>);
+        const app = mountWithInventory(null, undefined, { path, snapshot: () => ({ events: [] }) });
+        const res = await app.request('/api/observability/tool-use/stream');
+        const reader = res.body?.getReader();
+        await reader?.read();
+        await Bun.sleep(0);
+        await reader?.cancel();
+        expect(released).toBe(1);
+        expect(() => resetLedgerWatcherForTests()).not.toThrow();
+        // The failed stop still dropped the cached watcher: the next bind builds a new one.
+        const next = { stop: () => {}, subscribe: () => () => {} };
+        setLedgerWatcherFactoryForTests(async () => next as unknown as Awaited<ReturnType<typeof getLedgerWatcher>>);
+        try {
+            expect(await getLedgerWatcher(path)).toBe(next as unknown as Awaited<ReturnType<typeof getLedgerWatcher>>);
+        } finally {
+            resetLedgerWatcherForTests();
+        }
     });
 
     test('GET /api/observability/tool-use/stream returns SSE content-type', async () => {
@@ -1344,6 +1412,51 @@ describe('GET /api/observability/summary — bucket, job-error merge, failure (t
         for (const item of body.recentErrors) {
             expect('jobId' in item).toBe(false);
         }
+    });
+
+    test('no recorded decisions report zero-filled buckets beside the event KPIs', async () => {
+        const app = mountWithSummaryStubs({ eventSummary: eventSummaryBase });
+        const res = await app.request('/api/observability/summary');
+        expect(res.status).toBe(200);
+        const body = (await res.json()) as {
+            kpis: { totalEvents: number };
+            decisionVolumeBuckets: Array<{ total: number }>;
+        };
+        expect(body.kpis.totalEvents).toBe(10);
+        expect(body.decisionVolumeBuckets.length).toBeGreaterThan(0);
+        expect(body.decisionVolumeBuckets.every((bucket) => bucket.total === 0)).toBe(true);
+    });
+
+    test('period=previous returns KPIs only', async () => {
+        const app = mountWithSummaryStubs({ eventSummary: eventSummaryBase });
+        const res = await app.request('/api/observability/summary?period=previous');
+        expect(res.status).toBe(200);
+        expect(await res.json()).toMatchObject({
+            kpis: { totalEvents: 10, errorEventCount: 1 },
+            eventVolumeBuckets: [],
+            topEventTypes: [],
+            recentErrors: [],
+        });
+    });
+
+    test('unknown severities are counted under the catalog severity, or warning when uncatalogued', async () => {
+        const app = mountWithSummaryStubs({
+            eventSummary: (spec) => ({
+                ...eventSummaryBase(spec),
+                topEventTypes: [
+                    { name: 'not.in.catalog', count: 3, failureCount: 0, bySeverity: { warning: 1, unknown: 2 } },
+                    { name: 'queue.job.failed', count: 2, failureCount: 0, bySeverity: { unknown: 2 } },
+                    { name: 'known.only', count: 1, failureCount: 0, bySeverity: { info: 1, unknown: 0 } },
+                ],
+            }),
+        });
+        const res = await app.request('/api/observability/summary');
+        const { topEventTypes } = (await res.json()) as { topEventTypes: unknown[] };
+        expect(topEventTypes).toMatchObject([
+            { failureCount: 0, bySeverity: { warning: 3, unknown: 0 } },
+            { failureCount: 2, bySeverity: { error: 2, unknown: 0 } },
+            { failureCount: 0, bySeverity: { info: 1, unknown: 0 } },
+        ]);
     });
 
     test('a failing aggregate surfaces a 500 with the cause', async () => {

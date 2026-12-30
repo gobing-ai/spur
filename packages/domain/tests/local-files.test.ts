@@ -1,8 +1,19 @@
 import { describe, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+    statSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+    createPrivateRegularFileExclusive,
     createPrivateTempDirectorySync,
     readTextFileOrNull,
     removePathSync,
@@ -64,5 +75,47 @@ describe('private temp directory primitives (1707)', () => {
         expect(existsSync(dir)).toBe(false);
         // Absent paths are a no-op.
         removePathSync(join(dir, 'missing'));
+    });
+});
+
+describe('local-files failure paths', () => {
+    function withDir(body: (dir: string) => void): void {
+        const dir = tempDir();
+        try {
+            body(dir);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    }
+
+    test('an unreadable lock counts as stale; one that cannot be removed is refused, not granted', () => {
+        withDir((dir) => {
+            const dangling = join(dir, 'dangling.lock');
+            symlinkSync(join(dir, 'missing-target'), dangling);
+            expect(tryAcquireFileLockSync(dangling)).not.toBeNull();
+
+            const blocked = join(dir, 'blocked.lock');
+            mkdirSync(join(blocked, 'child'), { recursive: true });
+            expect(tryAcquireFileLockSync(blocked)).toBeNull();
+        });
+    });
+
+    test('release tolerates a lock file that is already gone', () => {
+        withDir((dir) => {
+            const path = join(dir, 'x.lock');
+            const lock = tryAcquireFileLockSync(path);
+            rmSync(path);
+            expect(() => lock?.release()).not.toThrow();
+        });
+    });
+
+    test('exclusive create never replaces the winner and leaves no temp file', () => {
+        withDir((dir) => {
+            const path = join(dir, 'token');
+            expect(createPrivateRegularFileExclusive(path, 'first')).toBe('created');
+            expect(createPrivateRegularFileExclusive(path, 'second')).toBe('exists');
+            expect(readFileSync(path, 'utf8')).toBe('first');
+            expect(readdirSync(dir)).toEqual(['token']);
+        });
     });
 });

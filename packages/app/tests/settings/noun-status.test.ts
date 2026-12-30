@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { nounStatusSchema, PUBLIC_STATUS_NOUNS } from '@gobing-ai/spur-contracts';
+import { saveAgentSpec } from '@gobing-ai/ts-ai-runner';
 import type { DecisionStatusReadiness } from '../../src/decision/decision-status-readiness';
 import type { SelfStatusAggregate, SelfStatusSection } from '../../src/services/self-status';
 import {
@@ -688,5 +689,47 @@ describe('collectLegacySelfNounStatuses (legacy self status layout)', () => {
             'decision',
         ]);
         for (const card of cards) expect(() => nounStatusSchema.parse(card)).not.toThrow();
+    });
+
+    test('a spec squatting on a reserved identity is not counted as an agent', async () => {
+        const { cwd, env, cleanup } = fixture();
+        try {
+            for (const id of ['operator', 'planner']) {
+                await saveAgentSpec(
+                    { id, name: id, type: 'claude-code', workspace: cwd, purpose: 'x', tags: [], config: {} },
+                    join(cwd, '.spur', 'agents'),
+                );
+            }
+            const card = await collectNounStatus(baseContext(cwd, env), 'agent');
+            expect(card.details).toMatchObject({ kind: 'agent', declared: 1, agents: [{ id: 'planner' }] });
+        } finally {
+            cleanup();
+        }
+    });
+
+    test('a duplicate WBS and an unreadable folder degrade the task card instead of inflating it', async () => {
+        const { cwd, env, cleanup } = fixture();
+        const task = (wbs: string, status: string) =>
+            `---\nschema_version: 1\nname: "T"\nstatus: ${status}\ntemplate: standard\n---\n\n## ${wbs}. T\n`;
+        try {
+            for (const dir of ['a', 'b']) {
+                mkdirSync(join(cwd, dir));
+                writeFileSync(join(cwd, dir, '0001_t.md'), task('0001', 'todo'));
+            }
+            writeFileSync(join(cwd, 'c'), 'a file, not a folder');
+            const folders = Object.fromEntries(['a', 'b', 'c'].map((dir) => [dir, { baseCounter: 0 }]));
+            const card = await collectNounStatus(
+                baseContext(cwd, env, {
+                    config: { tasks: { active: 'a', folders } } as unknown as NounStatusContext['config'],
+                }),
+                'task',
+            );
+            expect(card.state).toBe('degraded');
+            expect(card.details).toMatchObject({ kind: 'task', total: 1 });
+            expect(card.summary).toContain('1 duplicate WBS');
+            expect(card.summary).toContain('c: ');
+        } finally {
+            cleanup();
+        }
     });
 });

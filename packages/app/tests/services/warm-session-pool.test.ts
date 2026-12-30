@@ -71,6 +71,14 @@ describe('warm session pool', () => {
         expect(p.instance.size()).toBe(0);
     });
 
+    test('releasing a fresh-role lease leaves nothing pooled or busy', async () => {
+        const p = pool({ freshRoles: ['reviewer'] });
+        const lease = await p.instance.acquire({ ...KEY, role: 'reviewer' });
+        lease.release();
+        expect(p.instance.size()).toBe(0);
+        expect((await p.instance.sweep()).retained).toEqual([]);
+    });
+
     test('closeAll ends every pooled session at shutdown', async () => {
         const p = pool();
         await p.instance.acquire(KEY);

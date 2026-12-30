@@ -1,14 +1,17 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { type SpurConfig, spurConfigSchema } from '@gobing-ai/spur-config';
 import type { DbAdapter } from '@gobing-ai/spur-domain';
 import { createMigratedDb, ProjectClaimDao, ProjectStrategyDao } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import { DOCTOR_CACHE_REL, executorFingerprint } from '../../src/services/agent-doctor-report';
 import { InboxService } from '../../src/services/inbox-service';
 import { normalizeProjectPath } from '../../src/services/project-registry';
 import { createWorkflowHandoffDispatchDeps } from '../../src/services/workflow-handoff-dispatch';
 import type { WorkflowAppServiceContext } from '../../src/services/workflow-service';
+import { HandoffDispatchActionRunner } from '../../src/workflow/actions/handoff-dispatch';
+import { SPUR_HANDOFF_SCHEMA_ID } from '../../src/workflow/handoff-schema';
 
 function taskFile(
     wbs: string,
@@ -423,6 +426,96 @@ describe('workflow handoff production composition (1555 R8)', () => {
             const deps = createWorkflowHandoffDispatchDeps(f.ctx);
             await expect(deps.readiness?.(f.root, ['0001'])).rejects.toThrow();
             await expect(deps.readiness?.(f.root, ['0001'])).rejects.toThrow();
+        } finally {
+            await f.cleanup();
+        }
+    });
+
+    test('the composed action tags the corpus but never reports an unanswered dispatch as accepted', async () => {
+        const f = await fixture();
+        try {
+            await writeTask(f.root, '0001', 'todo');
+            await admitLive(f.db, f.root);
+            const artifact = join(f.root, '.spur', 'handoff.json');
+            writeFileSync(
+                artifact,
+                JSON.stringify({
+                    schema: SPUR_HANDOFF_SCHEMA_ID,
+                    runId: 'run-1',
+                    featureId: 'G83',
+                    ready: [{ wbs: '0001', ready: true }],
+                    recommendedNext: { workflow: 'task-pipeline', vars: {}, command: '/sp:dev-run --all' },
+                    summary: 'x',
+                    autoEligible: true,
+                }),
+            );
+            const result = await new HandoffDispatchActionRunner(createWorkflowHandoffDispatchDeps(f.ctx)).execute(
+                { artifact, waitMs: 1, pollMs: 1 },
+                { workdir: normalizeProjectPath(f.root), vars: {}, env: {} } as never,
+            );
+            expect(result.data).toMatchObject({
+                state: 'dispatched-unobserved',
+                tagged: ['0001'],
+                accepted: [],
+                unobserved: ['0001'],
+            });
+            expect(readFileSync(join(f.root, 'docs', 'tasks', '0001_handoff.md'), 'utf8')).toContain('fleet:auto');
+        } finally {
+            await f.cleanup();
+        }
+    });
+
+    test('a roster replaced mid-check by one with corrupt doctor evidence accepts nothing and says why', async () => {
+        const f = await fixture();
+        try {
+            await admitLive(f.db, f.root);
+            const synthesized = spurConfigSchema.parse({
+                agent: {
+                    executors: [{ name: 'coder-1', agent: 'claude' }],
+                    fleet: { enabled: true, strategy: 'gtd', autoSynthesizeFromDoctor: true },
+                },
+            });
+            mkdirSync(join(f.root, '.spur', 'run'), { recursive: true });
+            writeFileSync(
+                join(f.root, DOCTOR_CACHE_REL),
+                JSON.stringify({
+                    schemaVersion: 1,
+                    fingerprint: executorFingerprint(synthesized.agent?.executors),
+                    capturedAt: new Date().toISOString(),
+                    results: [null],
+                }),
+            );
+            await new InboxService({ getDb: async () => f.db }).send({
+                from: 'project-planner-1',
+                to: 'project-coder-1',
+                body: 'work',
+                kind: 'request',
+                requestKey: 'fleet:task:0001:1',
+                taskId: '0001',
+            });
+            const warnings: string[] = [];
+            let current = config();
+            const deps = createWorkflowHandoffDispatchDeps({
+                ...f.ctx,
+                warn: (message: string) => warnings.push(message),
+                reloadAgentConfig: async () => current,
+                // The operator edits the config once admission has reached the claim ledger.
+                getDb: async () => {
+                    current = synthesized;
+                    return f.db;
+                },
+            } as unknown as WorkflowAppServiceContext);
+            expect(
+                await deps.acceptedRequest?.({
+                    projectPath: f.root,
+                    runId: 'run-1',
+                    featureId: 'G83',
+                    wbs: '0001',
+                    dispatchStartedAt: 0,
+                    requestKeyPrefix: 'fleet:task:0001:',
+                }),
+            ).toEqual({ accepted: false });
+            expect(warnings.join(' ')).toContain('doctor refresh failed for coder-1');
         } finally {
             await f.cleanup();
         }

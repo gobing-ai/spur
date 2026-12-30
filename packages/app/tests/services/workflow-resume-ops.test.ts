@@ -31,6 +31,8 @@ let runOps: WorkflowRunOps;
 let resume: WorkflowResumeOps;
 let gateLookups: string[];
 let getDb: WorkflowAppServiceContext['getDb'];
+/** What the operator answers when asked to accept a changed definition. */
+let driftAnswer: string;
 
 const CONFIRM_GATE = `name: confirm-gate
 kind: state-machine
@@ -154,6 +156,7 @@ terminalStates:
 `;
 
 beforeEach(() => {
+    driftAnswer = 'yes';
     dir = mkdtempSync(join(tmpdir(), 'spur-wf-resume-ops-'));
     const wfDir = join(dir, '.spur', 'workflows');
     mkdirSync(wfDir, { recursive: true });
@@ -168,7 +171,7 @@ beforeEach(() => {
         },
         agentService: () => ({ run: async () => 0 }) as unknown as AgentService,
         ruleService: () => ({ evaluate: async () => ({ exitCode: 0, findings: [] }) }) as unknown as RuleService,
-        hitlResponder: () => ({ respond: async () => ({ value: 'yes' }) }),
+        hitlResponder: () => ({ respond: async () => ({ value: driftAnswer }) }),
     } as WorkflowAppServiceContext;
     getDb = ctx.getDb;
     const engine = new WorkflowEngineFactory(ctx);
@@ -669,5 +672,167 @@ describe('inline work-item receipt at the resume boundary (1555 R11)', () => {
         const item = await readWorkItem(createNodeFileSystem(), dir, 'rs-h6');
         expect(item?.state).toBe('start');
         expect((await resume.pendingGate('rs-h6'))?.stateId).toBe('start');
+    });
+});
+
+describe('resume refusals leave the paused run untouched', () => {
+    const rowOf = async (runId: string) => {
+        const row = await new RunDao(await getDb()).traceRowById(runId, true);
+        if (row === undefined) throw new Error('run row missing');
+        return row;
+    };
+    const setMetadata = async (runId: string, raw: string): Promise<void> => {
+        await (await getDb()).run('UPDATE runs SET metadata_json = ? WHERE id = ?', raw, runId);
+    };
+    const patchMetadata = async (runId: string, patch: Record<string, unknown>): Promise<void> => {
+        const current = JSON.parse((await rowOf(runId)).metadata_json) as Record<string, unknown>;
+        await setMetadata(runId, JSON.stringify({ ...current, ...patch }));
+    };
+    /** Every refusal must keep the status, owner and metadata it found. */
+    const expectRefused = async (
+        runId: string,
+        message: RegExp | string,
+        opts: Parameters<WorkflowResumeOps['continuePaused']>[1] = { hitlAnswer: 'yes' },
+    ): Promise<void> => {
+        const before = await rowOf(runId);
+        await expect(resume.continuePaused(runId, opts)).rejects.toThrow(message);
+        const after = await rowOf(runId);
+        expect(after.status).toBe('paused');
+        expect(after.owner_attempt).toBe(before.owner_attempt);
+        expect(after.metadata_json).toBe(before.metadata_json);
+    };
+
+    test('--answer on an input gate and an empty --answer-text are refused', async () => {
+        const path = join(dir, '.spur', 'workflows', 'local-input-gate.yaml');
+        writeFileSync(path, LOCAL_INPUT_GATE);
+        await runOps.run(path, { runId: 'rf-input' });
+        await expectRefused('rf-input', /paused at state "ask" on a hitl.input gate — --answer requires/);
+        await expectRefused('rf-input', '--answer-text must be a non-empty string', { answerText: '' });
+    });
+
+    test('a damaged launch-source record is refused, never downgraded to a name lookup', async () => {
+        await runOps.run(wfPath, { runId: 'rf-source' });
+        for (const definitionSource of [null, 'confirm-gate', [], { path: wfPath, layer: 'project' }]) {
+            await patchMetadata('rf-source', { definitionSource });
+            await expectRefused('rf-source', /definitionSource metadata is malformed/);
+        }
+    });
+
+    test('a deleted launch source is refused even though the run is otherwise resumable', async () => {
+        await runOps.run(wfPath, { runId: 'rf-deleted' });
+        rmSync(wfPath);
+        await expectRefused('rf-deleted', /no longer exists.*name-based fallback is refused/);
+    });
+
+    test('a run without a launch source resumes by name with a warning, and is refused once the name is gone', async () => {
+        await runOps.run(wfPath, { runId: 'rf-legacy' });
+        await runOps.run(wfPath, { runId: 'rf-legacy-gone' });
+        await setMetadata('rf-legacy', '{not json');
+        await setMetadata('rf-legacy-gone', '{}');
+        const resumed = await resume.continuePaused('rf-legacy', { hitlAnswer: 'yes' });
+        expect(resumed.status).toBe('done');
+        expect((resumed as unknown as { warnings: string[] }).warnings.join()).toContain('no recorded launch source');
+        rmSync(wfPath);
+        await expectRefused('rf-legacy-gone', /"confirm-gate" not found in the workflow search paths/);
+    });
+
+    test('an identity-stamped run that lost its digest cannot resume unguarded', async () => {
+        await runOps.run(wfPath, { runId: 'rf-digest' });
+        await patchMetadata('rf-digest', { workflowVersion: null, definitionDigest: null });
+        await expectRefused('rf-digest', /identity-stamped run has no recorded definition digest/);
+    });
+
+    test('a changed definition is refused when the operator declines and recorded when they accept', async () => {
+        await runOps.run(wfPath, { runId: 'rf-drift' });
+        const launched = (JSON.parse((await rowOf('rf-drift')).metadata_json) as { definitionDigest: string })
+            .definitionDigest;
+        writeFileSync(wfPath, CONFIRM_GATE.replace('message: go', 'message: changed'));
+        driftAnswer = 'no';
+        await expectRefused('rf-drift', /definition drift detected.*Resume refused/);
+        driftAnswer = 'yes';
+        const resumed = await resume.continuePaused('rf-drift', { hitlAnswer: 'yes' });
+        expect(resumed.status).toBe('done');
+        expect((resumed as unknown as { warnings: string[] }).warnings.join()).toContain('Consented definition drift');
+        const metadata = JSON.parse((await rowOf('rf-drift')).metadata_json) as Record<string, unknown>;
+        expect(metadata.definitionDigest).toBe(launched);
+        expect(metadata.resumeDefinitionDigest).toBeString();
+        expect(metadata.resumeDefinitionDigest).not.toBe(launched);
+    });
+
+    test('a resume owner token that already owns the run cannot be replayed', async () => {
+        await runOps.run(wfPath, { runId: 'rf-owner' });
+        await (await getDb()).run("UPDATE runs SET owner_attempt = 'used-token' WHERE id = 'rf-owner'");
+        await expectRefused('rf-owner', /resume owner token "used-token" was already consumed/, {
+            hitlAnswer: 'yes',
+            resumeOwner: { attemptId: 'used-token' },
+        });
+    });
+
+    test('a checkpoint that cannot prove it is fresh blocks the resume; an unrelated one does not', async () => {
+        await runOps.run(wfPath, { runId: 'rf-checkpoint' });
+        const sessions = join(dir, '.spur', 'memory', 'sessions');
+        mkdirSync(sessions, { recursive: true });
+        const checkpoint = (fields: Record<string, string>): string => {
+            const all = {
+                schema_version: '1',
+                session_id: 's1',
+                workflow: 'confirm-gate',
+                run_id: 'rf-checkpoint',
+                task_wbs: '0001',
+                phase: 'gate',
+                status: 'pending',
+                generated_at: '2026-12-07T10:00:00.000Z',
+                next_action: 'continue',
+                ...fields,
+            };
+            const lines = Object.entries(all).map(([key, value]) => `${key}: "${value}"`);
+            return ['---', ...lines, '---', ''].join('\n');
+        };
+        const file = join(sessions, 'checkpoint.md');
+        const stale: Array<[string, RegExp]> = [
+            ['run_id: rf-checkpoint\nnot frontmatter', /stale \(malformed/],
+            [checkpoint({ workflow: 'other-flow' }), /stale \(workflow-mismatch/],
+            [checkpoint({ status: '' }), /stale \(status-missing/],
+            [checkpoint({ status: 'done' }), /stale \(terminal: status=done/],
+            [checkpoint({ status: 'mystery' }), /unknown checkpoint status "mystery"/],
+            // The launch directory is not a git repository, so commit drift cannot be ruled out.
+            [checkpoint({ source_commit: 'abc123' }), /"git rev-parse HEAD" failed/],
+        ];
+        for (const [body, message] of stale) {
+            writeFileSync(file, body);
+            await expectRefused('rf-checkpoint', message);
+        }
+        writeFileSync(file, 'notes about something else');
+        expect((await resume.continuePaused('rf-checkpoint', { hitlAnswer: 'yes' })).status).toBe('done');
+    });
+
+    test('receipts are refused on a non-host run and on an operator gate of a host run', async () => {
+        const receipt: WorkItemReceipt = {
+            runId: 'rf-receipt',
+            state: 'gate',
+            executor: 'host',
+            outcome: 'done',
+            startedAt: '2026-12-07T10:00:00.000Z',
+            finishedAt: '2026-12-07T10:05:00.000Z',
+            files: [],
+            reason: null,
+        };
+        await runOps.run(wfPath, { runId: 'rf-receipt' });
+        await expectRefused('rf-receipt', /only accepted for a run launched with the host executor/, { receipt });
+        await runOps.run(wfPath, { runId: 'rf-gate', vars: { executor: 'host' } });
+        await expectRefused('rf-gate', /operator gate does not accept a work-item receipt/, {
+            receipt: { ...receipt, runId: 'rf-gate' },
+        });
+        await expectRefused('rf-gate', /waits on a hitl.confirm gate; use --answer yes\|no\|cancel/, {});
+    });
+
+    test('a host stage tells an unnamed, missing and malformed receipt file apart', async () => {
+        const path = join(dir, '.spur', 'workflows', 'host-agent.yaml');
+        writeFileSync(path, HOST_AGENT);
+        await runOps.run(path, { runId: 'rf-file', vars: { executor: 'host' } });
+        await expectRefused('rf-file', /--answer-text must name its receipt path/, {});
+        await expectRefused('rf-file', /could not be read: no such file/, { answerText: 'absent.json' });
+        writeFileSync(join(dir, 'broken.json'), '{not json');
+        await expectRefused('rf-file', /receipt 'broken.json' is malformed/, { answerText: 'broken.json' });
     });
 });

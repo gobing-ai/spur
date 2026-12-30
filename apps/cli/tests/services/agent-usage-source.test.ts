@@ -181,3 +181,32 @@ describe('CodexbarUsageSource.capture', () => {
         expect(alive).toBe(false);
     });
 });
+
+describe('CodexbarUsageSource fails closed', () => {
+    test('a missing binary names the command and the install hint', async () => {
+        const source = new CodexbarUsageSource(undefined, 5_000, {
+            run: async () => {
+                throw new Error('ENOENT');
+            },
+        });
+        const error = await source.capture().catch((e: unknown) => e);
+        expect(error).toBeInstanceOf(UsageSourceError);
+        expect(String(error)).toContain('ENOENT');
+        expect(String(error)).toContain('install codexbar or fix PATH');
+    });
+
+    test('a capture killed by a signal is refused even when its stdout parses', async () => {
+        const source = new CodexbarUsageSource(undefined, 5_000, {
+            run: async (options: ProcessOptions): Promise<ProcessResult> => ({
+                command: options.command,
+                args: options.args ?? [],
+                stdout: '[]\n',
+                stderr: '',
+                exitCode: 0,
+                durationMs: 1,
+                outcome: 'signal',
+            }),
+        });
+        await expect(source.capture()).rejects.toThrow('ended abnormally (signal)');
+    });
+});

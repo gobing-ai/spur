@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -11,6 +11,7 @@ import {
 import type { AgentService } from '../../src/services/agent-service';
 import type { RuleService } from '../../src/services/rule-service';
 import { registerSpurBuiltins } from '../../src/workflow/builtins';
+import { SPUR_HANDOFF_SCHEMA_ID } from '../../src/workflow/handoff-schema';
 
 const workspaces: string[] = [];
 function freshWorkspace(): string {
@@ -533,5 +534,39 @@ describe('registerSpurBuiltins', () => {
         } finally {
             rmSync(scratch, { recursive: true, force: true });
         }
+    });
+
+    test('an unwired handoff.dispatch reports the missing seam instead of claiming a dispatch', async () => {
+        const root = freshWorkspace();
+        const artifact = join(root, '.spur', 'run', 'handoff.json');
+        writeFileSync(
+            artifact,
+            JSON.stringify({
+                schema: SPUR_HANDOFF_SCHEMA_ID,
+                runId: 'run-1',
+                featureId: 'G83',
+                ready: [{ wbs: '0601', ready: true }],
+                recommendedNext: {
+                    workflow: 'task-pipeline',
+                    vars: { featureId: 'G83' },
+                    command: '/sp:dev-run --all',
+                },
+                summary: 'x',
+                autoEligible: true,
+            }),
+        );
+        const host = new WorkflowEngineHost();
+        registerSpurBuiltins(host, {
+            agentService: { runTraced: async () => ({ exitCode: 0, stdout: '' }) } as unknown as AgentService,
+            ruleService: { evaluate: async () => ({ exitCode: 0, findings: [] }) } as unknown as RuleService,
+            hitlResponder: { respond: async () => ({ value: 'yes' }) } as unknown as HitlResponder,
+        });
+        const result = await host.runAction(
+            'handoff.dispatch',
+            { artifact },
+            { runId: 'run-1', stateOrNodeId: 's1', vars: {}, env: {}, workdir: root },
+        );
+        expect(result.data).toMatchObject({ state: 'consumer-offline', tagged: [], unobserved: ['0601'] });
+        expect(String(result.data?.reason)).toContain('handoff.dispatch is not wired');
     });
 });

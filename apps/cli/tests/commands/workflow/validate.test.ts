@@ -239,3 +239,36 @@ terminalStates: [done]
         await rm(dir, { recursive: true, force: true });
     });
 });
+
+test('validate names each kind of size finding in the human output', async () => {
+    const dir = await createTempProject();
+    const file = join(dir, 'oversized.yaml');
+    await writeFile(
+        file,
+        `name: oversized
+kind: state-machine
+initialState: a
+states:
+  - id: a
+    onEnter:
+      - kind: shell
+        options:
+          command: "echo ${'x'.repeat(900)}"
+      - kind: agent.run
+        options:
+          role: coder
+          input: "${'y'.repeat(1100)}"
+          expectFiles: [out.md]
+  - id: done
+transitions:
+  - from: a
+    to: done
+terminalStates: [done]
+`,
+    );
+    const output = createCapturedOutput();
+    expect(await main(['workflow', 'validate', file], { output, cwd: dir, dbUrl: ':memory:' })).toBe(1);
+    const errors = output.errors.join('\n');
+    expect(errors).toContain('905 chars (threshold 800)');
+    expect(errors).toContain('1100 prompt chars (severity high)');
+});

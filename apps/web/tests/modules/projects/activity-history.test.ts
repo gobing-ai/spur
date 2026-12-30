@@ -64,3 +64,23 @@ describe('historyUrl', () => {
 /** Compile-time guard: the exported row shape stays usable by MemberDetail's filter. */
 const _shapeCheck: ActivityRow['eventName'] = 'agent.started';
 void _shapeCheck;
+
+describe('toRow identity resolution', () => {
+    const event = { id: 'e', eventName: 'agent.started', occurredAt: '2026-07-20T10:00:00Z' };
+
+    test('prefers the payload label and type over the agent id', () => {
+        expect(
+            toRow({ ...event, actor: 'op', payload: { memberLabel: 'Coder', agentType: 'pi', agentId: 'a1' } }),
+        ).toMatchObject({ actor: 'op', memberLabel: 'Coder', agentType: 'pi' });
+    });
+
+    test('falls back to the agent id for both label and actor, then to no actor', () => {
+        expect(toRow({ ...event, payload: { memberLabel: '', agentId: 'a1' } })).toMatchObject({
+            actor: 'a1',
+            memberLabel: 'a1',
+        });
+        const bare = toRow({ ...event, payload: { agentId: 7 } });
+        expect(bare?.actor).toBeNull();
+        expect(bare).not.toHaveProperty('memberLabel');
+    });
+});

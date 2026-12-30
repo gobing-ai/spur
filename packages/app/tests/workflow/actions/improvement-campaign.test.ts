@@ -119,4 +119,30 @@ describe('ImprovementCampaignActionRunner', () => {
             await done();
         }
     });
+
+    test('an unavailable database is an internal error, not a policy refusal', async () => {
+        const { root, done } = await setup();
+        try {
+            const runner = new ImprovementCampaignActionRunner({
+                getDb: async () => {
+                    throw new Error('database is locked');
+                },
+                assetsRoot: join(root, 'assets'),
+                improvement: { profiles: {} },
+            });
+            const failed = await runner.execute({ operation: 'activate', campaignPath: 'campaign.yaml' }, {
+                workdir: root,
+                vars: {},
+            } as never);
+            expect(failed).toMatchObject({
+                ok: false,
+                error: 'improvement-campaign activate: database is locked',
+                data: { code: 'internal-error' },
+            });
+            // No 'refused' status: the operator must not read an outage as a policy decision.
+            expect(failed.setVars).toBeUndefined();
+        } finally {
+            await done();
+        }
+    });
 });

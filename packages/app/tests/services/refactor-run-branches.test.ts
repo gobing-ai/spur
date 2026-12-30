@@ -1280,3 +1280,116 @@ describe('refactor-run branch coverage (1654)', () => {
         }
     });
 });
+
+/** Git runner that calls `interfere` just before the nth full index read, as a concurrent process could. */
+function interferingGit(nth: number, interfere: () => 'unreadable' | undefined) {
+    let reads = 0;
+    return (workdir: string, args: string[]): { status: number; stdout: string } => {
+        if (args.join(' ') === 'ls-files -s -z') {
+            reads += 1;
+            if (reads === nth && interfere() === 'unreadable') return { status: 1, stdout: '' };
+        }
+        const run = spawnSync('git', args, { cwd: workdir, encoding: 'utf8', env: GIT_ENV });
+        return { status: run.status ?? 1, stdout: run.stdout };
+    };
+}
+
+/** Drive a run to a red per-finding check, the only state a rollback may start from. */
+async function redCheck(repo: Repo, runId: string): Promise<Record<string, string>> {
+    const vars = await prepareSealed(repo, runId);
+    const apply = await applyRefactorFinding(repo.dir, runId, vars);
+    const check = await checkRefactorFinding(repo.dir, runId, { ...vars, ...apply.vars });
+    expect(check.route).toBe('rollback');
+    return { ...vars, ...apply.vars, ...check.vars };
+}
+
+/** A concurrent session edits a sibling, overwrites the target and stages it. */
+function trample(repo: Repo): undefined {
+    repo.write('src/other.ts', `${OTHER}// concurrent edit\n`);
+    repo.write('src/sum.ts', '// concurrent overwrite\n');
+    git(repo.dir, ['add', 'src/sum.ts']);
+    return undefined;
+}
+
+describe('refactor-run concurrent interference', () => {
+    const codes = (result: { errors?: Array<{ code: string }> }): string[] =>
+        [...new Set((result.errors ?? []).map((error) => error.code))].sort();
+
+    test('apply refuses to certify a write whose surroundings changed underneath it', async () => {
+        const repo = makeRepo();
+        try {
+            const vars = await prepareSealed(repo, 'apply-race');
+            const result = await applyRefactorFinding(repo.dir, 'apply-race', vars, {
+                git: interferingGit(2, () => trample(repo)),
+            });
+            expect(codes(result)).toEqual(['index-changed', 'postimage-collateral', 'postimage-mismatch']);
+            // The concurrent work survives, and the residual evidence records what was found.
+            expect(repo.read('src/other.ts')).toContain('// concurrent edit');
+            expect(repo.exists('apply-race-refactor-attempt-1-residual.json')).toBe(true);
+        } finally {
+            repo.dispose();
+        }
+    });
+
+    test('apply blocks when the index cannot be read after the write', async () => {
+        const repo = makeRepo();
+        try {
+            const vars = await prepareSealed(repo, 'apply-blind');
+            const result = await applyRefactorFinding(repo.dir, 'apply-blind', vars, {
+                git: interferingGit(2, () => 'unreadable'),
+            });
+            expect(codes(result)).toEqual(['postimage-unverifiable']);
+        } finally {
+            repo.dispose();
+        }
+    });
+
+    test('rollback does not claim a verified restore when the tree or index moved during it', async () => {
+        const repo = makeRepo(FAIL_ON_HUNK);
+        try {
+            const vars = await redCheck(repo, 'rb-race');
+            const result = await rollbackRefactorFinding(repo.dir, 'rb-race', vars, {
+                git: interferingGit(2, () => trample(repo)),
+            });
+            expect(result.route).toBe('record');
+            expect(codes(result)).toEqual(['index-changed', 'rollback-verify-failed']);
+            // No restored-tree check ran, so nothing can report the finding as reverted.
+            expect(repo.exists('rb-race-refactor-attempt-1-restored-gate.status')).toBe(false);
+        } finally {
+            repo.dispose();
+        }
+    });
+
+    test('rollback blocks when the index is unreadable after the restore', async () => {
+        const repo = makeRepo(FAIL_ON_HUNK);
+        try {
+            const vars = await redCheck(repo, 'rb-blind');
+            const result = await rollbackRefactorFinding(repo.dir, 'rb-blind', vars, {
+                git: interferingGit(2, () => 'unreadable'),
+            });
+            expect(result.route).toBe('report');
+            expect(repo.ledger<{ stop: { reason: string } }>('rb-blind').stop.reason).toBe(
+                'rollback:index-unavailable',
+            );
+            expect(repo.read('src/sum.ts')).toBe(SUM);
+        } finally {
+            repo.dispose();
+        }
+    });
+
+    test('a restored-tree check that sees a concurrent edit cannot mark the finding reverted', async () => {
+        const repo = makeRepo(FAIL_ON_HUNK);
+        try {
+            const vars = await redCheck(repo, 'rb-check-race');
+            const result = await rollbackRefactorFinding(repo.dir, 'rb-check-race', vars, {
+                git: interferingGit(3, () => trample(repo)),
+            });
+            expect(codes(result)).toEqual(['restored-check-scope-drift']);
+            const record = await recordRefactorOutcome(repo.dir, 'rb-check-race', { ...vars, ...result.vars });
+            expect(record.route).toBe('report');
+            expect(repo.ledger<{ stop: { outcome: string } }>('rb-check-race').stop.outcome).toBe('blocked');
+        } finally {
+            repo.dispose();
+        }
+    });
+});

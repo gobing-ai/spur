@@ -6,7 +6,7 @@ status: active
 priority: P2
 tags: []
 created_at: "2026-10-10T05:19:09.284Z"
-updated_at: "2026-12-25T02:05:26.492Z"
+updated_at: "2026-12-30T22:39:00.633Z"
 ---
 
 # H16: Faster default quality gate while keeping per-file 90/90 coverage
@@ -25,7 +25,7 @@ Per measured file, line coverage and function coverage both stay at or above 90 
 
 - Move CLI-spawn, real `bun install`, Chromium/CDP, dev-supervisor, and host-lock proofs off the default `bun test` path that `bun run gate` and `bun run spur-check` use, onto their own script. Keep those proofs runnable. `bun run check` (what CI already invokes) still runs that script, composed from `package.json`, so the proofs are not dropped.
 - Call the script under test in-process. Keep a child process only when that process is the behavior under test, and then one process per file rather than one per assertion.
-- Default-suite parallelism bar (resolved 2026-11-30): Bun 1.4.3 remains pinned. The default, coverage and full scripts run serially because a same-tree quiet-host speed comparison is unavailable. The executable isolation probe verifies that `--isolate` resets per-file globals and `--no-isolate` shares them. This proves flag behavior, not a speedup. Re-enable a bounded parallel default only after a faster green full-suite comparison with the same per-file 90/90 coverage inventory.
+- Default-suite parallelism bar (operator decision 2026-12-30): on Bun 1.4.4 the default suite keeps `--parallel=3 --no-isolate`. The executable isolation probe verifies that `--isolate` resets per-file globals and `--no-isolate` shares them. The speed measurement and what is still unproven are in History, 2026-12-30. The per-file 90/90 floor is unchanged.
 - Run Biome once on the `bun run gate` path. Make a repeat `bun run typecheck` reuse a cache (incremental or project references) while an error in an imported workspace `.ts` file still fails the check.
 - Narrow `scripts/commands/gate-lock.ts` so the in-process suite does not hold `acquireGateLock` for its whole run. Keep the lock for work that touches shared host state. Do not remove the lock from task 1127.
 - Keep the current run-summary owner (`packages/app/src/workflow/run-summary.ts`, moved from the historical plugin script under ADR-130) above the unchanged per-file 90/90 floor through default in-process tests.
@@ -34,7 +34,7 @@ Per measured file, line coverage and function coverage both stay at or above 90 
 
 - Treating coverage instrumentation, the text reporter, or `createMigratedDb` / the 53 CLI migrations as the speed work. Do not set `coverage = false`, drop either reporter, lower either threshold, or add measured sources to `coveragePathIgnorePatterns` to go faster. Task 0587 already measured coverage overhead at about 1.1s / 1.7 percent on the then-~65s suite; a 2026-10-09 `--config` override with `coverage = false` still printed a coverage table, so there is no new on/off number.
 - Task 1150's load fixture and timeout budgets. Task 1127's lock semantics other than the scope of what the default suite holds. H15's shipped `deferQualityGate` policy. H52's shipped "full spur-check at most twice" bound.
-- Enabling `bun test --parallel` **on the retired Bun 1.3.14 pin** (the default is serial until the measured bar is met; see Scope). A full `--parallel --no-isolate` run on that pin wedged (one worker near 99 percent CPU, a zombie child, stdout frozen) and was killed. Do not quote that run as a speedup. `--timings` is absent from `bun test --help` on 1.3.14.
+- Enabling `bun test --parallel` **on the retired Bun 1.3.14 pin** (that pin only; the current default is in the in-scope parallelism bullet). A full `--parallel --no-isolate` run on that pin wedged (one worker near 99 percent CPU, a zombie child, stdout frozen) and was killed. Do not quote that run as a speedup. `--timings` is absent from `bun test --help` on 1.3.14.
 - A new public `spur` noun or verb. Edits to `.github/workflows/`. Reopening done feature D64 (it owns the two-tier check and the catalogue, not this wall-time slice).
 
 ### Approved follow-up — 2026-11-05
@@ -167,4 +167,16 @@ Open conflict for the owner: **R3** still requires the default invocation to *no
 
 The default suite returns to serial execution under R3. A real Bun 1.4.3 two-file probe measures isolated counts [1,1] and shared counts [1,2]. Another full suite was already running on the host, so the interrupted serial attempt is not used as a quiet-host benchmark or a successful coverage receipt. No parallel speedup is claimed. Future parallel adoption requires the original speed and full coverage bar. ADR-124's 2026-11-13 operator-directed incremental policy and ADR-140's host-wide full/recheck lease remain authoritative; direct default tests and incremental checks remain lockless.
 - 2026-12-25T02:05:26.492Z done → active (system)
+
+### 2026-12-30 — keep three parallel processes on Bun 1.4.4
+
+Robin decided to keep `--parallel=3`. This replaces the 2026-11-30 return to serial execution.
+
+| Run | Tests | Failed | Time | Exit |
+| --- | --- | --- | --- | --- |
+| `--parallel=3 --no-isolate` | 16061 | 0 | 211.77s | 1, per-file coverage |
+| serial (`test:full`) | 16061 | 1 | 599.40s | 1 |
+| `--parallel=3 --no-isolate`, later tree with added tests | 16273 | 0 | 208.20s | 1, per-file coverage |
+
+The first two rows ran the same number of tests in the same number of files, and parallel took about 35 percent of the serial time. The serial failure was `project-start > owner adoption > default probe adopts a real listener owned by a claimed live pid`. No run in this table is a green full suite: Bun 1.4.4 reported files below the per-file floor that 1.4.3 had counted as covered. Failure-path tests were added for them. A green `bun run gate` on the resulting tree is still required before this feature closes.
 

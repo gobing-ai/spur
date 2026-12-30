@@ -849,6 +849,34 @@ describe('LiveHistoryBoardService', () => {
         expect(summary.skillBreakdown.fresh).toBe(false);
     });
 
+    test('without a database every view answers an empty shape instead of failing', async () => {
+        const service = new LiveHistoryBoardService({ getDb: async () => undefined });
+        const summary = await service.getSummary();
+        expect(summary.kpis).toMatchObject({ totalBilledTokens: 0, sessionsCount: 0, errorRate: 0 });
+        expect(summary.previousKpis).toBeNull();
+        expect(summary.skillBreakdown.bySkill).toEqual([]);
+
+        const session = await service.getTimeline({ mode: 'session', sessionId: 'sess-1', source: 'codex' });
+        expect(session).toMatchObject({ truncated: false, blocks: [] });
+        expect(session.scope).toMatchObject({ sessionId: 'sess-1', source: 'codex', messageCount: 0 });
+
+        const sources = await service.getSources();
+        expect(sources).toMatchObject({ overview: { totalFiles: 0, lastImportedAt: null }, agents: [], roots: [] });
+    });
+
+    test('a session timeline names what it could not find, while an empty consolidated one stays empty', async () => {
+        const service = new LiveHistoryBoardService({ db: await setupTestDb() });
+        const read = (source: string, sessionId: string) => service.getTimeline({ mode: 'session', source, sessionId });
+        await expect(read('codex', '')).rejects.toThrow('History session not found: (empty)');
+        await expect(read('codex', 'unknown')).rejects.toThrow('History session not found: unknown');
+        await expect(read('unknown', 'sess-1')).rejects.toThrow('History source not found: unknown');
+        await expect(read('codex', 'sess-gone')).rejects.toThrow('History session not found: sess-gone');
+
+        const empty = await service.getTimeline({ mode: 'consolidated' });
+        expect(empty).toMatchObject({ mode: 'consolidated', truncated: false, blocks: [] });
+        expect(empty.scope.sessionId).toBeNull();
+    });
+
     test('getToolSequence handles empty db cleanly', async () => {
         const service = new LiveHistoryBoardService({});
         const res = await service.getToolSequence({ mode: 'consolidated' });

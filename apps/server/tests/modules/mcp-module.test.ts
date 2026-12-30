@@ -1731,6 +1731,36 @@ describe('1445 R4 — decision list, show, status and run', () => {
         expect(String(failures[0]?.payload.error)).toContain(`maker "no-such-maker" for decision "${DECISION_ID}"`);
     });
 
+    test('sp_decision_run warns and keeps the decision error when the log refuses the row', async () => {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        const warnings: string[] = [];
+        try {
+            await applyCliMigrations(db);
+            await db.exec(
+                "CREATE TRIGGER refuse_log BEFORE INSERT ON decision_logs BEGIN SELECT RAISE(ABORT, 'log refused'); END",
+            );
+            const { status, failures } = await callWith(
+                'sp_decision_run',
+                { id: DECISION_ID, params: { note: 'yes please' } },
+                {
+                    getDb: async () => db,
+                    spurConfig: { decisions: { maker: 'no-such-maker' } },
+                    logger: {
+                        debug: () => {},
+                        info: () => {},
+                        warn: (message: string) => warnings.push(message),
+                        error: () => {},
+                    },
+                },
+            );
+            expect(status).toBe(500);
+            expect(String(failures[0]?.payload.error)).toContain('maker "no-such-maker"');
+            expect(warnings.join('\n')).toContain('log refused');
+        } finally {
+            db.close();
+        }
+    });
+
     test('sp_builder_check_deps reports findings without writing a file', async () => {
         const before = readdirSync(tempDir).sort();
         const { result } = await callWith<unknown[]>('sp_builder_check_deps', {});

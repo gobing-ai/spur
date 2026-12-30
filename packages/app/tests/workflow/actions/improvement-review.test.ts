@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { ActionRunContext } from '@gobing-ai/ts-dual-workflow-engine';
 import { resolvePaths } from '../../../src/services/history-anatomy';
 import type { ImprovementReviewResult } from '../../../src/services/improvement-review';
@@ -286,4 +286,93 @@ test('prepare for validated daily history runs the local-signal curation once an
     );
     expect(other.ok).toBe(true);
     expect('localSignals' in (other.data as Record<string, unknown>)).toBe(false);
+});
+
+test('malformed requests are refused with the operation and the missing input named', async () => {
+    const ctx = await fixture();
+    const runner = new ImprovementReviewActionRunner();
+    const error = async (options: Record<string, unknown>) => {
+        const result = await runner.execute(options, ctx);
+        expect(result.ok).toBe(false);
+        return result.error;
+    };
+    expect(await error({ operation: 'prepare', reportPath: 'report.md' })).toContain('source is required');
+    expect(await error({ operation: 'prepare', source: 'custom-audit' })).toContain(
+        'reportPath is required for this producer',
+    );
+    expect(await error({ operation: 'claim', reviewId: '  ', reviewCooldownHours: 12 })).toContain(
+        'reviewId is required',
+    );
+    expect(await error({ operation: 'publish' })).toBe('improvement-review: unsupported operation publish');
+});
+
+const DAILY_REPORT = [
+    '---',
+    'identity:',
+    '  contractVersion: "1"',
+    '  mode: daily',
+    '  date: "2026-12-16"',
+    '  timezone: America/Los_Angeles',
+    '  bounds:',
+    '    since: 2026-12-16T00:00:00.000-08:00',
+    '    until: 2026-12-16T23:59:59.999-08:00',
+    '  sources:',
+    'windowState: "closed"',
+    'generatedAt: "2026-12-17T05:00:00.000Z"',
+    'validatedAt: "2026-12-17T05:05:00.000Z"',
+    'artifactDigest: "abc"',
+    'runId: "history-run-1"',
+    'coverage:',
+    '---',
+    '',
+    '# History anatomy report',
+].join('\n');
+
+test('a local-curation outage is reported in the result and never blocks the daily review', async () => {
+    const ctx = await fixture();
+    await writeFile(join(ctx.workdir as string, 'report.md'), DAILY_REPORT);
+    const result = await new ImprovementReviewActionRunner({
+        evolution: async () => ({}) as never,
+        getDb: async () => {
+            throw new Error('database is locked');
+        },
+    }).execute({ source: 'history-anatomy', reportPath: 'report.md', sidecarPath: 'empty.json' }, ctx);
+    expect(result.ok).toBe(true);
+    expect(result.data).toMatchObject({
+        localSignals: { skipped: 'local-curation-failed', diagnostics: ['local-curation-failed:database is locked'] },
+    });
+});
+
+test('proposals curated from local rule failures join the action set of the same review', async () => {
+    const { createMigratedDb, EvolutionProposalDao, EvolutionTrialDao } = await import('@gobing-ai/spur-domain');
+    const { EvolutionService } = await import('../../../src/services/evolution-service');
+    const ctx = await fixture();
+    const workdir = ctx.workdir as string;
+    await writeFile(join(workdir, 'report.md'), DAILY_REPORT);
+    // Assembled like the curation tests: a rule catalog is data here, not a runtime config lookup.
+    const rule = join('config', 'rules', 'typescript', 'output-boundaries.yaml');
+    await mkdir(dirname(join(workdir, rule)), { recursive: true });
+    await copyFile(join(import.meta.dir, '../../../../..', rule), join(workdir, rule));
+    const db = await createMigratedDb({ url: ':memory:' });
+    const at = new Date('2026-12-16T12:00:00.000').toISOString();
+    await db.run(
+        `INSERT INTO rule_runs (id, preset, source_kind, source_value, status, rule_count, finding_count, fix_count, applied_fix_count, fail_on, stop_on_first, fix_mode, dry_run, started_at, completed_at, duration_ms, metadata_json, created_at, updated_at) VALUES ('rr', 'p', 'cli', 'spur rule run', 'failed', 1, 0, 0, 0, 'warning', 0, 0, 0, ?1, ?1, 5, '{}', ?1, ?1)`,
+        at,
+    );
+    await db.run(
+        `INSERT INTO rule_eval_runs (id, run_id, rule_id, severity, evaluator, status, finding_count, fix_count, duration_ms, error, findings_json, fixes_json, started_at, completed_at, created_at, updated_at) VALUES ('ev', 'rr', 'no-console-output', 'error', 'native', 'failed', 0, 0, 5, 'console.log found', '[]', '[]', ?1, ?1, ?1, ?1)`,
+        at,
+    );
+    const evolution = new EvolutionService({
+        proposals: new EvolutionProposalDao(db),
+        trials: new EvolutionTrialDao(db),
+    });
+    const result = await new ImprovementReviewActionRunner({
+        evolution: async () => evolution,
+        getDb: async () => db,
+    }).execute({ source: 'history-anatomy', reportPath: 'report.md', sidecarPath: 'empty.json' }, ctx);
+    expect(result.error).toBeUndefined();
+    expect(result.setVars?.reviewActionCount).toBe('1');
+    const receipt = JSON.parse(await readFile(String(result.setVars?.reviewReceiptPath), 'utf8'));
+    expect(JSON.stringify(receipt.actions[0])).toContain(rule);
 });

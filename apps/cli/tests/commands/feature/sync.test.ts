@@ -513,6 +513,25 @@ Task description
         const showOut = createCapturedOutput();
         await main(['feature', 'show', receiptGate.id, '--json'], { cwd, output: showOut });
         expect(JSON.parse(lastMessage(showOut)).status).toBe('verifying');
+
+        // An operator reading the plain output must also see why done was withheld.
+        const plain = createCapturedOutput();
+        expect(await main(['feature', 'sync', receiptGate.id], { cwd, output: plain })).toBe(0);
+        const text = plain.messages.join('\n');
+        expect(text).toContain(`Feature ${receiptGate.id}: [NOOP] verifying -> verifying`);
+        expect(text).toMatch(/\[(ERR|WARN)\] L4/);
+    });
+
+    test('sync reports an unreadable task corpus instead of deriving from a partial one', async () => {
+        const broken = join(cwd, 'docs', 'tasks', '9912_dir.md');
+        await mkdir(broken);
+        try {
+            const output = createCapturedOutput();
+            expect(await main(['feature', 'sync', receiptGate.id], { cwd, output })).toBe(1);
+            expect(output.errors.join('\n')).toContain('9912_dir.md');
+        } finally {
+            rmSync(broken, { recursive: true, force: true });
+        }
     });
 
     test('sync releases done once a valid receipt lands, not a suppressed BLOCKED replay (1119 AC2)', async () => {

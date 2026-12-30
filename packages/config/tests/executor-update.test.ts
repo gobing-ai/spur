@@ -22,7 +22,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEnvVars, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { parse as parseYaml } from 'yaml';
-import { setExecutorLockRetryForTests } from '../src/executor-update';
+import {
+    getDeclaredExecutorNames,
+    setExecutorLockRetryForTests,
+    transactConfigDocument,
+    updateConfigDocument,
+} from '../src/executor-update';
 import { ExecutorUpdateError, loadSpurConfig, setExecutorAvailability } from '../src/loader';
 
 let root: string;
@@ -842,5 +847,110 @@ describe('1740 resets_at on quota disables', () => {
                 },
             }),
         ).rejects.toThrow(/resets_at must be an RFC 3339/);
+    });
+});
+
+/**
+ * Failure list for the shared config writers. Each row must leave the user's file as it was found:
+ * the target is absent, is a symlink, is not YAML, is edited by someone else mid-update, or cannot
+ * be committed; the lock is unreadable, vanishes, or is reclaimed on the last allowed attempt.
+ */
+describe('config writers refuse instead of guessing', () => {
+    const commitAll = { commit: true, result: 'written' };
+
+    test('transactConfigDocument rejects a missing, symlinked or malformed file', async () => {
+        const path = join(root, '.spur', 'config.yaml');
+        await expect(transactConfigDocument(path, () => commitAll)).rejects.toMatchObject({ code: 'INVALID_CONFIG' });
+        expect(existsSync(path)).toBe(false);
+
+        const real = join(root, 'real.yaml');
+        writeFileSync(real, PROJECT_YAML);
+        symlinkSync(real, path);
+        await expect(transactConfigDocument(path, () => commitAll)).rejects.toThrow(/symlink/);
+        unlinkSync(path);
+
+        writeProject('agent: [unclosed');
+        await expect(transactConfigDocument(path, () => commitAll)).rejects.toThrow(/not valid YAML/);
+        expect(readFileSync(path, 'utf8')).toBe('agent: [unclosed');
+    });
+
+    test('an edit made while the update is prepared wins, for both writers', async () => {
+        const path = writeProject(PROJECT_YAML);
+        const edited = `${PROJECT_YAML}# edited elsewhere\n`;
+        await expect(
+            transactConfigDocument(path, () => {
+                writeFileSync(path, edited);
+                return commitAll;
+            }),
+        ).rejects.toMatchObject({ code: 'CONFIG_CONFLICT' });
+        expect(readFileSync(path, 'utf8')).toBe(edited);
+
+        await expect(
+            updateConfigDocument(path, (doc) => {
+                writeFileSync(path, PROJECT_YAML);
+                return { entry: doc.contents as never, key: 'added', value: 1 };
+            }),
+        ).rejects.toMatchObject({ code: 'CONFIG_CONFLICT' });
+        expect(readFileSync(path, 'utf8')).toBe(PROJECT_YAML);
+    });
+
+    test('a failed backup aborts the commit and leaves no temp file', async () => {
+        const path = writeProject(PROJECT_YAML);
+        mkdirSync(`${path}.bak`); // the backup path cannot be written
+        await expect(transactConfigDocument(path, () => commitAll)).rejects.toMatchObject({
+            code: 'CONFIG_WRITE_FAILED',
+        });
+        expect(readFileSync(path, 'utf8')).toBe(PROJECT_YAML);
+        expect(readdirSync(join(root, '.spur')).sort()).toEqual(['config.yaml', 'config.yaml.bak']);
+    });
+
+    test('a lock that vanishes during the update does not fail it', async () => {
+        const path = writeProject(PROJECT_YAML);
+        const result = await transactConfigDocument(path, () => {
+            unlinkSync(`${path}.lock`);
+            return { commit: false, result: 'done' };
+        });
+        expect(result).toBe('done');
+    });
+
+    test('an unreadable lock is waited out, and a dead one on the last attempt still rejects', async () => {
+        const path = writeProject(PROJECT_YAML);
+        try {
+            setExecutorLockRetryForTests({ delayMs: 1, maxAttempts: 2 });
+            mkdirSync(`${path}.lock`); // exists, but its owner cannot be read
+            await expect(transactConfigDocument(path, () => commitAll)).rejects.toThrow(/held by a live process/);
+            rmSync(`${path}.lock`, { recursive: true });
+
+            setExecutorLockRetryForTests({ delayMs: 1, maxAttempts: 1 });
+            writeFileSync(`${path}.lock`, '999999999');
+            await expect(transactConfigDocument(path, () => commitAll)).rejects.toThrow(/could not acquire/);
+            expect(readFileSync(path, 'utf8')).toBe(PROJECT_YAML);
+        } finally {
+            setExecutorLockRetryForTests(undefined);
+        }
+    });
+
+    test('merge keys in an executor entry are refused', async () => {
+        const yaml = [
+            'base: &base',
+            '  agent: omp',
+            'agent:',
+            '  executors:',
+            '    - <<: *base',
+            '      name: alpha',
+            '',
+        ].join('\n');
+        const path = writeProject(yaml);
+        await expect(
+            setExecutorAvailability({ layer: 'project', projectRoot: root, executor: 'alpha', disabled: true }),
+        ).rejects.toThrow(/merge keys/);
+        expect(readFileSync(path, 'utf8')).toBe(yaml);
+    });
+
+    test('no config layer at all is a no-op, and an absent file declares nothing', async () => {
+        expect(
+            await setExecutorAvailability({ layer: 'global', projectRoot: root, executor: 'alpha', disabled: true }),
+        ).toEqual({ status: 'unchanged', reason: 'missing-file' });
+        expect(await getDeclaredExecutorNames(join(root, 'absent.yaml'))).toEqual(new Set());
     });
 });

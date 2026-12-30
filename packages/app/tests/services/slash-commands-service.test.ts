@@ -290,4 +290,64 @@ Details about the command.
         expect(ccCmd?.argumentHint).toBe('<name>');
         expect(ccCmd?.tags).toContain('cc');
     });
+
+    test('corrupt Claude settings and manifest files read as no plugins', () => {
+        const claudeDir = join(tempDir, 'claude');
+        mkdirSync(join(claudeDir, 'plugins'), { recursive: true });
+        mkdirSync(join(tempDir, '.claude'), { recursive: true });
+        for (const file of [
+            join(claudeDir, 'settings.json'),
+            join(tempDir, '.claude', 'settings.json'),
+            join(claudeDir, 'plugins', 'installed_plugins.json'),
+        ]) {
+            writeFileSync(file, '{broken');
+        }
+        expect(discoverEnabledClaudePlugins({ projectRoot: tempDir, claudeDir })).toEqual([]);
+    });
+
+    test('an enabled plugin without an install record resolves through each fallback location', () => {
+        const claudeDir = join(tempDir, 'claude');
+        const market = join(tempDir, 'market');
+        const locations: Record<string, string> = {
+            'nested@dir': join(market, 'plugins', 'nested'),
+            'flat@dir': join(market, 'flat'),
+            'cached@mp': join(claudeDir, 'plugins', 'cache', 'mp', 'cached', '1.0.0'),
+            'listed@mp': join(claudeDir, 'plugins', 'marketplaces', 'mp', 'plugins', 'listed'),
+            local: join(tempDir, 'plugins', 'local'),
+        };
+        for (const dir of Object.values(locations)) mkdirSync(join(dir, 'commands'), { recursive: true });
+        writeFileSync(
+            join(claudeDir, 'settings.json'),
+            JSON.stringify({
+                enabledPlugins: {
+                    ...Object.fromEntries(Object.keys(locations).map((id) => [id, true])),
+                    'gone@mp': true,
+                },
+                extraKnownMarketplaces: { dir: { source: { source: 'directory', path: market } } },
+            }),
+        );
+        const found = discoverEnabledClaudePlugins({ projectRoot: tempDir, claudeDir });
+        expect(Object.fromEntries(found.map((plugin) => [plugin.id, plugin.installPath]))).toEqual({
+            ...locations,
+            'gone@mp': undefined,
+        });
+        expect(found.find((plugin) => plugin.id === 'gone@mp')?.commandsDir).toBeUndefined();
+    });
+
+    test('a command file with broken or empty content still lists under its file name', () => {
+        const dir = join(tempDir, 'commands');
+        mkdirSync(dir);
+        writeFileSync(join(dir, 'bad-yaml.md'), '---\ndescription: [unclosed\n---\n# Usable heading\n');
+        writeFileSync(join(dir, 'empty-file.md'), '');
+        const byName = Object.fromEntries(scanMarkdownCommands(dir).map((item) => [item.name, item.description]));
+        expect(byName).toEqual({ '/bad-yaml': 'Usable heading', '/empty-file': 'empty file' });
+    });
+
+    test('a corrupt or missing catalog without auto-generation serves the builtins and writes nothing', () => {
+        expect(loadSlashCommands(tempJsonPath, false)).toEqual(getBuiltinClaudeCommands());
+        expect(existsSync(tempJsonPath)).toBe(false);
+        writeFileSync(tempJsonPath, '{broken');
+        expect(loadSlashCommands(tempJsonPath, false)).toEqual(getBuiltinClaudeCommands());
+        expect(readFileSync(tempJsonPath, 'utf-8')).toBe('{broken');
+    });
 });

@@ -6,7 +6,7 @@
 import { describe, expect, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { CoordinationRunDao, createMigratedDb } from '@gobing-ai/spur-domain';
 import { main } from '../../../src/index';
 import type { CommandOutput } from '../../../src/output';
@@ -143,6 +143,34 @@ describe('spur agent trace — delegated receipt (1396 R2/R3)', () => {
             const text = messages.join('\n');
             expect(text).toContain('remote=proj-tslibs/task-9');
             expect(text).toContain('refresh-error=');
+        } finally {
+            await rm(cwd, { recursive: true, force: true });
+            await db.close();
+        }
+    });
+
+    test('a declared but unreachable peer is reported as unreachable, not as undeclared', async () => {
+        const { cwd, db } = await delegatedProject();
+        const { output, messages } = captureOutput();
+        try {
+            await mkdir(join(cwd, '.spur'), { recursive: true });
+            await writeFile(
+                join(cwd, '.spur', 'config.yaml'),
+                [
+                    'agent:',
+                    '  fleet:',
+                    '    enabled: true',
+                    '    members:',
+                    '      - { id: tslibs, a2a: "http://127.0.0.1:1" }',
+                    '',
+                ].join('\n'),
+            );
+            const member = `${basename(cwd)}-tslibs`;
+            await db.run("UPDATE coordination_runs SET spec_id = ? WHERE run_id = 'turn-a2a'", member);
+            expect(await main(['agent', 'trace', 'turn-a2a'], { cwd, output, db })).toBe(0);
+            const text = messages.join('\n');
+            expect(text).toContain('refresh-error=');
+            expect(text).not.toContain('no longer declared');
         } finally {
             await rm(cwd, { recursive: true, force: true });
             await db.close();

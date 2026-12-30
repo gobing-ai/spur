@@ -189,6 +189,52 @@ describe('RunArtifactActionRunner', () => {
         db.close();
     });
 
+    test('a directory, a changed source, or a lost source identity never registers', async () => {
+        const workdir = mkdtempSync(join(tmpdir(), 'artifact-refuse-'));
+        try {
+            const scratch = join(workdir, '.spur', 'run');
+            const durable = join(workdir, '.spur', 'memory', 'runs', 'r1', 'artifacts');
+            mkdirSync(join(scratch, 'folder'), { recursive: true });
+            writeFileSync(join(scratch, 'result.json'), 'one');
+            const record = (path: string, requireExisting = true) =>
+                new RunArtifactActionRunner().execute(
+                    { path: `.spur/run/${path}`, artifactKind: 'test', requireExisting },
+                    { runId: 'r1', stateOrNodeId: 's1', workdir, vars: {}, env: {} },
+                );
+            expect((await record('folder')).error).toContain('required file is not a regular file');
+            expect((await record('folder', false)).error).toContain('artifact is not a regular file');
+
+            expect((await record('result.json')).ok).toBe(true);
+            writeFileSync(join(scratch, 'result.json'), 'two');
+            expect((await record('result.json')).error).toContain('already holds different content');
+            expect(readFileSync(join(durable, 'result.json'), 'utf8')).toBe('one');
+
+            rmSync(join(durable, 'result.json.source'));
+            expect((await record('result.json')).error).toContain('source identity is missing');
+        } finally {
+            rmSync(workdir, { recursive: true, force: true });
+        }
+    });
+
+    test('a staging copy that cannot be written is reported and publishes nothing', async () => {
+        const workdir = mkdtempSync(join(tmpdir(), 'artifact-staging-'));
+        try {
+            // Fits the filesystem's 255-byte name limit on its own, but not with the staging suffix.
+            const name = 'n'.repeat(230);
+            mkdirSync(join(workdir, '.spur', 'run'), { recursive: true });
+            writeFileSync(join(workdir, '.spur', 'run', name), 'bytes');
+            const result = await new RunArtifactActionRunner().execute(
+                { path: `.spur/run/${name}`, artifactKind: 'test' },
+                { runId: 'r1', stateOrNodeId: 's1', workdir, vars: {}, env: {} },
+            );
+            expect(result.ok).toBe(false);
+            expect(result.error).toContain('durable persist failed');
+            expect(existsSync(join(workdir, '.spur', 'memory', 'runs', 'r1', 'artifacts', name))).toBe(false);
+        } finally {
+            rmSync(workdir, { recursive: true, force: true });
+        }
+    });
+
     test('rejects a symlink escape beneath .spur/run/ (0785 R2)', async () => {
         const base = mkdtempSync(join(tmpdir(), 'test-art-escape-'));
         try {
@@ -710,6 +756,47 @@ describe('RunArtifactActionRunner bound verify-verdict registration (task 0785 R
             expect(res.ok).toBe(false);
             expect(res.error).toContain('escapes');
             expect(await f.dao.artifactsByRunId(RUN_ID)).toHaveLength(0);
+        } finally {
+            f.adapter.close();
+            f.cleanup();
+        }
+    });
+
+    test('missing, malformed or incomplete evidence refuses and records nothing', async () => {
+        const f = await setup();
+        try {
+            const runner = new RunArtifactActionRunner(async () => f.adapter, createNodeFileSystem(), f.dao);
+            const bind = () => runner.execute(boundOptions(f), ctxWith(f.workdir, { proofDigest: f.digest, wbs: WBS }));
+            const valid = readFileSync(f.verdictPath, 'utf8');
+
+            writeFileSync(f.verdictPath, '{broken');
+            expect((await bind()).error).toContain('refusing to bind');
+
+            const partial = JSON.parse(valid);
+            delete partial.proof.stages.review;
+            writeFileSync(f.verdictPath, JSON.stringify(partial));
+            expect((await bind()).error).toContain('missing qualityGate/review/verification evidence');
+            partial.proof.stages = [];
+            writeFileSync(f.verdictPath, JSON.stringify(partial));
+            expect((await bind()).error).toContain('missing qualityGate/review/verification evidence');
+
+            const unverified = JSON.parse(valid);
+            unverified.proof.stages.verification.status = 'FAIL';
+            writeFileSync(f.verdictPath, JSON.stringify(unverified));
+            expect((await bind()).error).toContain('verification.status is FAIL, not PASS');
+
+            writeFileSync(f.verdictPath, valid);
+            await f.adapter.run('UPDATE runs SET metadata_json = ? WHERE id = ?', ['{broken', RUN_ID]);
+            expect((await bind()).error).toContain('metadata_json is malformed');
+
+            rmSync(f.verdictPath);
+            expect((await bind()).error).toContain('required file does not exist');
+            mkdirSync(f.verdictPath);
+            expect((await bind()).error).toContain('required file is not a regular file');
+
+            rmSync(join(f.workdir, '.git'), { recursive: true });
+            expect((await bind()).error).toContain('fresh proof capture failed');
+            expect(await f.dao.artifactsByRunId(RUN_ID)).toEqual([]);
         } finally {
             f.adapter.close();
             f.cleanup();

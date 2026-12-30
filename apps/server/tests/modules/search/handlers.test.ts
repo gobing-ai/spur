@@ -2,6 +2,7 @@ import { afterAll, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { SearchError } from '@gobing-ai/spur-app/search';
 import { ORPCError } from '@orpc/server';
 import type { ServerContext } from '../../../src/context';
 import { createSearchHandlers } from '../../../src/modules/search';
@@ -68,4 +69,34 @@ describe('search handlers', () => {
         expect(typeof result.data.rg.available).toBe('boolean');
         expect(['ready', 'stale', 'missing', 'unknown']).toContain(result.data.zg.index);
     });
+});
+
+describe('search handler failures', () => {
+    const failingCtx = (error: Error) =>
+        ({
+            get cwd(): string {
+                throw error;
+            },
+        }) as unknown as ServerContext;
+
+    for (const [key, input] of [
+        ['query', { query: 'x', mode: 'exact' }],
+        ['status', undefined],
+    ] as const) {
+        test(`${key} keeps the actionable message of a backend failure`, async () => {
+            const handler = rawHandler(
+                key,
+                createSearchHandlers(failingCtx(new SearchError('rg-failed', 'ripgrep timed out'))),
+            );
+            const error = await handler({ input }).catch((e: unknown) => e);
+            expect(error).toBeInstanceOf(ORPCError);
+            expect(error).toMatchObject({ code: 'INTERNAL_SERVER_ERROR', message: 'ripgrep timed out' });
+        });
+
+        test(`${key} rethrows an unknown error unchanged`, async () => {
+            const cause = new Error('unexpected');
+            const handler = rawHandler(key, createSearchHandlers(failingCtx(cause)));
+            expect(await handler({ input }).catch((e: unknown) => e)).toBe(cause);
+        });
+    }
 });

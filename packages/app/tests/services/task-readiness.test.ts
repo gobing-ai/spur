@@ -247,6 +247,41 @@ describe('task readiness — single-task preparation stages (0788 R1/R2)', () =>
         expect(seen[0]?.mode).toBe('text');
     });
 
+    test('a failure after the executor succeeds names the stage that stopped it', async () => {
+        const agents: ReadyAgentPort = { runTraced: async () => traced(), runCapture: async () => captured() };
+        const fails = async () => {
+            throw new Error('disk gone');
+        };
+        let reads = 0;
+        const vanishing: ReadyTaskPort = {
+            show: async () => {
+                reads += 1;
+                if (reads > 1) throw new Error('disk gone');
+                return { wbs: '0002', status: 'backlog', filePath: 'docs/tasks/0002.md' };
+            },
+            updateStatus: async () => ({}),
+        };
+        const backlog = baseTasks('backlog', { promoted: [] });
+        const cases: Array<[ReadyTaskPort, ReadyPostCheck, string, string]> = [
+            [vanishing, passingCheck, 'post-check', 'unreadable after preparation: disk gone'],
+            [backlog, fails, 'post-check', 'could not run: disk gone'],
+            [
+                { ...backlog, updateStatus: fails },
+                passingCheck,
+                'promotion',
+                'could not promote 0002 to todo: disk gone',
+            ],
+        ];
+        for (const [tasks, checkTask, stage, message] of cases) {
+            const err = await prepareCreatedTaskReady({ wbs: '0002', tasks, agents, checkTask }).catch(
+                (e: unknown) => e,
+            );
+            expect(stageOf(err)).toBe(stage);
+            expect((err as TaskPreparationError).message).toContain(message);
+            expect((err as TaskPreparationError).filePath).toBe('docs/tasks/0002.md');
+        }
+    });
+
     test('an unreadable saved task fails at post-check before any dispatch', async () => {
         const dispatched: string[] = [];
         const err = await prepareCreatedTaskReady({
@@ -314,6 +349,20 @@ describe('task readiness — batch preparation stages (0788 R3)', () => {
             },
         }).catch((e: unknown) => e);
         expect(stageOf(err)).toBe('invalid-output');
+    });
+
+    test('a bracketed answer that is not JSON stops at invalid-output, with no hint from an unreadable batch', async () => {
+        const err = await prepareBatchTaskReady({
+            batchPath: 'batch.json',
+            batchSource: 'not json',
+            agents: {
+                runTraced: async () => traced(),
+                runCapture: async () => captured({ answer: 'Here: [not, json]' }),
+            },
+        }).catch((e: unknown) => e);
+        expect(stageOf(err)).toBe('invalid-output');
+        expect((err as TaskPreparationError).message).toContain('not valid JSON');
+        expect((err as TaskPreparationError).recoveryCommand).toBeUndefined();
     });
 
     test('schema-invalid prepared array stops at the validation stage with issue paths', async () => {

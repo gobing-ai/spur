@@ -14,7 +14,7 @@ import { Hono } from 'hono';
 import { createApp, generateOpenApiSpec } from '../../../src';
 import type { ServerContext } from '../../../src/context';
 import { healthModule } from '../../../src/modules/health';
-import { createInboxHandlers } from '../../../src/modules/inbox/handlers';
+import { createInboxHandlers, toOrpcError } from '../../../src/modules/inbox/handlers';
 import { builtins } from '../../../src/modules/registry';
 import { withApiAuth } from '../../helpers/api-auth';
 
@@ -554,6 +554,105 @@ describe('1267 R4 — the raw routes are gone', () => {
             };
             expect(await throwingRequests['~orpc'].handler({ input: {} })).toEqual([]);
             await unbound.close();
+        });
+
+        test('a reused request key with a different message is a CONFLICT the caller can act on', () => {
+            const error = toOrpcError(new Error('request key k-1 already names a different message'), 'BAD_REQUEST');
+            expect(error).toMatchObject({ code: 'CONFLICT' });
+            expect(error.message).toContain('k-1');
+        });
+
+        test('without an injected fleet the project config decides, and an unbound project has no feed', async () => {
+            const { fleetService: _injected, ...ctx } = harness.ctx as unknown as Record<string, unknown>;
+            const quiet = { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} };
+            const handlers = createInboxHandlers({ ...ctx, logger: quiet } as unknown as ServerContext);
+            const requests = handlers.requests as unknown as {
+                '~orpc': { handler: (opts: { input: unknown }) => Promise<unknown[]> };
+            };
+            expect(await requests['~orpc'].handler({ input: {} })).toEqual([]);
+        });
+
+        test('unreadable specs and members still leave the reserved addresses deliverable', async () => {
+            const inbox = harness.ctx.inbox();
+            const handlers = createInboxHandlers({
+                ...(harness.ctx as unknown as Record<string, unknown>),
+                fleet: () => ({
+                    listAgentSpecs: async () => {
+                        throw new Error('specs unreadable');
+                    },
+                }),
+                inbox: () => ({
+                    send: inbox.send.bind(inbox),
+                    members: async () => {
+                        throw new Error('members unreadable');
+                    },
+                }),
+            } as unknown as ServerContext);
+            const send = handlers.send as unknown as {
+                '~orpc': { handler: (opts: { input: unknown }) => Promise<{ message: { toId: string } }> };
+            };
+            const sent = await send['~orpc'].handler({ input: { to: 'operator', from: 'spur', body: 'hi' } });
+            expect(sent.message.toId).toBe('operator');
+            // The spec that could not be read is not silently assumed to exist.
+            await expect(send['~orpc'].handler({ input: { to: 'proj-coder', body: 'hi' } })).rejects.toMatchObject({
+                code: 'BAD_REQUEST',
+            });
+        });
+
+        test('a request whose task cannot be dispatched says why it is held', async () => {
+            const bound = await makeHarness({ orchestrator: 'proj-orch' });
+            try {
+                const handlers = createInboxHandlers({
+                    ...(bound.ctx as unknown as Record<string, unknown>),
+                    taskService: () => ({
+                        list: async () => [
+                            { wbs: '0042', status: 'todo', frontmatter: { tags: ['fleet:auto'], priority: 'P1' } },
+                        ],
+                    }),
+                } as unknown as ServerContext);
+                await bound.ctx.inbox().send({
+                    from: 'operator',
+                    to: 'proj-orch',
+                    body: 'run it',
+                    kind: 'request',
+                    taskId: '0042',
+                });
+                const requests = handlers.requests as unknown as {
+                    '~orpc': { handler: (opts: { input: unknown }) => Promise<unknown[]> };
+                };
+                // An unconfigured project rests: it accepts the request but starts nothing.
+                expect(await requests['~orpc'].handler({ input: {} })).toMatchObject([
+                    { taskId: '0042', hold: 'rest-after-drain' },
+                ]);
+            } finally {
+                await bound.close();
+            }
+        });
+
+        test('a request names its stored operation, and a malformed one is omitted', async () => {
+            const good = await call<{ message: { id: string } }>('send', {
+                to: 'proj-coder',
+                body: 'typed',
+                kind: 'request',
+            });
+            const bad = await call<{ message: { id: string } }>('send', {
+                to: 'proj-coder',
+                body: 'broken',
+                kind: 'request',
+            });
+            const db = await harness.ctx.getDb();
+            await db.run('UPDATE inbox_messages SET op = ? WHERE id = ?', [
+                JSON.stringify({ type: 'task', id: '0042', action: 'run', prompt: 'private prompt' }),
+                good.message.id,
+            ]);
+            await db.run('UPDATE inbox_messages SET op = ? WHERE id = ?', ['{broken', bad.message.id]);
+            const rows = await call<Array<{ messageId: string; op?: unknown }>>('requests', { scope: 'all' });
+            expect(rows.find((row) => row.messageId === good.message.id)?.op).toEqual({
+                name: 'task.run',
+                target: '0042',
+            });
+            expect(rows.find((row) => row.messageId === bad.message.id)?.op).toBeUndefined();
+            expect(JSON.stringify(rows)).not.toContain('private prompt');
         });
 
         test('members lists the addresses that own inbox rows', async () => {

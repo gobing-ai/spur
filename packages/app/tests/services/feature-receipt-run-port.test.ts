@@ -89,3 +89,27 @@ describe('createFeatureReceiptRunPort (1137)', () => {
         }
     });
 });
+
+describe('receipt run port on damaged data', () => {
+    test('corrupt run metadata yields no digest instead of throwing', async () => {
+        const adapter = await db();
+        const run = await new RunDao(adapter).open({ status: 'done' });
+        await adapter.run('UPDATE runs SET metadata_json = ? WHERE id = ?', '{not json', run.id);
+        expect((await createFeatureReceiptRunPort(adapter).readRunRow?.(run.id))?.definitionDigest).toBeNull();
+    });
+
+    test('a path that no longer resolves is compared as written', async () => {
+        const adapter = await db();
+        const run = await new RunDao(adapter).open({ status: 'done' });
+        await new ArtifactDao(adapter).record({ runId: run.id, path: '/gone/a.json', kind: 'feature-receipt' });
+        const fs = {
+            ...createNodeFileSystem(),
+            realPath: () => {
+                throw new Error('ENOENT');
+            },
+        } as ReturnType<typeof createNodeFileSystem>;
+        const port = createFeatureReceiptRunPort(adapter, fs);
+        expect(await port.hasArtifact?.(run.id, '/gone/b.json')).toBe(false);
+        expect(await port.hasArtifact?.(run.id, '/gone/a.json')).toBe(true);
+    });
+});

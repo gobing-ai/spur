@@ -197,7 +197,9 @@ describe('spur task verdict — typed review certification', () => {
             join(repo, 'docs', 'features', 'F97_typed-review.md'),
             '# F97. Typed review\n\n## Acceptance Criteria\n\nScenario: R7 — Capture proof\n',
         );
-        git('init', '-q');
+        // A failed init would send the add and commit to the enclosing checkout, so stop there.
+        const init = git('init', '-q');
+        if (init.status !== 0) throw new Error(`fixture git init failed: ${init.stderr}`);
         git('add', '-A');
         git('-c', 'user.email=t@example.com', '-c', 'user.name=tester', 'commit', '-qm', 'base');
     });

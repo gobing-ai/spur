@@ -8,7 +8,7 @@
  * and exit codes 0/1/2 (design §7.2, §10).
  */
 import { afterAll, beforeAll, describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -90,4 +90,12 @@ describe('spur feature CLI', () => {
         expect(exitCode).toBe(0);
         expect(lastMessage(output)).toMatch(/^Created feature [A-Z][1-9]*: /);
     });
+});
+
+test('create refuses a malformed parent id with exit 1 and writes no feature', async () => {
+    const before = readdirSync(join(cwd, 'docs', 'features'));
+    const output = createCapturedOutput();
+    expect(await main(['feature', 'create', 'Orphan', '--parent', 'bad id'], { cwd, output })).toBe(1);
+    expect(output.errors.join('')).toContain('feature id must match');
+    expect(readdirSync(join(cwd, 'docs', 'features'))).toEqual(before);
 });

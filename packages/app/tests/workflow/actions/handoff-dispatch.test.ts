@@ -464,3 +464,131 @@ describe('1555 R8: a failed tag hop is reported, not thrown', () => {
         }
     });
 });
+
+describe('handoff.dispatch refusals and observation failures', () => {
+    type Deps = ConstructorParameters<typeof HandoffDispatchActionRunner>[0];
+
+    /** Run the hop against a live GTD consumer with an instant clock; `deps` overrides any seam. */
+    async function dispatch(
+        deps: Partial<Deps> = {},
+        ready: Array<{ wbs: string; ready: boolean }> = [{ wbs: '0601', ready: true }],
+        setup: { autoEligible?: boolean; strategy?: 'gtd' | 'rest' } = {},
+    ) {
+        const staged = await stage(ready, setup.autoEligible ?? true);
+        const db = await createMigratedDb({ url: ':memory:' });
+        await new ProjectClaimDao(db).claim(staged.cwd, 'orchestrator', 'proj-orchestrator', 60_000, 1);
+        await new ProjectStrategyDao(db).set(staged.cwd, setup.strategy ?? 'gtd');
+        const tagged: string[] = [];
+        let clock = 1_000;
+        try {
+            const result = await new HandoffDispatchActionRunner({
+                getDb: async () => db,
+                tag: async (wbs: string) => {
+                    tagged.push(wbs);
+                },
+                now: () => clock,
+                sleep: async () => {
+                    clock += 40_000;
+                },
+                ...deps,
+            }).execute({ handoffFile: staged.artifact }, ctx(staged.cwd) as never);
+            return { result, tagged, data: result.data as { state: string; reason?: string } };
+        } finally {
+            await db.close();
+            staged.cleanup();
+        }
+    }
+
+    test('an unnamed or unreadable handoff is not a dispatch order', async () => {
+        const runner = new HandoffDispatchActionRunner({
+            getDb: async () => {
+                throw new Error('must not read the db without a valid handoff');
+            },
+        });
+        const unnamed = await runner.execute({}, ctx('/tmp') as never);
+        expect(unnamed).toMatchObject({ ok: false });
+        expect(unnamed.error).toContain('requires `handoffFile`');
+        const absent = await runner.execute({ handoffFile: 'absent.json' }, ctx('/tmp') as never);
+        expect(absent).toMatchObject({ ok: false });
+        expect(absent.error).toContain('cannot read a valid spur.handoff/v1 artifact at absent.json');
+    });
+
+    test('duplicate task ids and a non-auto-eligible handoff tag nothing', async () => {
+        const row = { wbs: '0601', ready: true };
+        const duplicate = await dispatch({}, [row, row]);
+        expect(duplicate.data.state).toBe('not-ready');
+        const ineligible = await dispatch({}, [row], { autoEligible: false });
+        expect(ineligible.data.state).toBe('not-auto-eligible');
+        expect([...duplicate.tagged, ...ineligible.tagged]).toEqual([]);
+    });
+
+    test('a consumer that is stale, off strategy, unreadable or not admitted tags nothing and says why', async () => {
+        const reasons: Array<[string, Awaited<ReturnType<typeof dispatch>>]> = [
+            ['claim is stale', await dispatch({ now: () => 10_000_000_000_000 })],
+            ['strategy is not GTD', await dispatch({}, undefined, { strategy: 'rest' })],
+            [
+                'could not be read: db locked',
+                await dispatch({
+                    getDb: async () => {
+                        throw new Error('db locked');
+                    },
+                }),
+            ],
+            [
+                'admission failed: no fleet',
+                await dispatch({
+                    admitConsumer: async () => {
+                        throw new Error('no fleet');
+                    },
+                }),
+            ],
+            ['is not admitted', await dispatch({ admitConsumer: async () => ({ online: false }) })],
+        ];
+        for (const [reason, run] of reasons) {
+            expect(run.data.state).toBe('consumer-offline');
+            expect(run.data.reason).toContain(reason);
+            expect(run.tagged).toEqual([]);
+        }
+    });
+
+    test('readiness that cannot be refreshed, or that changed since the handoff, stops the dispatch', async () => {
+        const failed = await dispatch({
+            readiness: async () => {
+                throw new Error('check crashed');
+            },
+        });
+        expect(failed.data).toMatchObject({ state: 'not-ready' });
+        expect(failed.data.reason).toContain('check crashed');
+        const changed = await dispatch({ readiness: async () => ({ ready: [], reasons: { '0601': 'dep reopened' } }) });
+        expect(changed.data.reason).toBe('fresh readiness changed for 0601: dep reopened');
+        expect([...failed.tagged, ...changed.tagged]).toEqual([]);
+    });
+
+    test('an acceptance without this request’s identity, or a failed lookup, stays unobserved', async () => {
+        const lookups: Array<NonNullable<Deps['acceptedRequest']>> = [
+            async () => ({ accepted: true }),
+            async () => ({ accepted: true, requestId: 'r1', requestKey: 'fleet:task:9999:1' }),
+            async () => {
+                throw new Error('inbox unavailable');
+            },
+        ];
+        for (const acceptedRequest of lookups) {
+            expect((await dispatch({ acceptedRequest })).data).toMatchObject({
+                state: 'dispatched-unobserved',
+                accepted: [],
+                unobserved: ['0601'],
+            });
+        }
+    });
+
+    test('the default tag hop reports the CLI failure per task instead of throwing', async () => {
+        const processExecutor = {
+            run: async () => ({ exitCode: 3, stdout: '', stderr: 'task locked\n' }),
+        } as unknown as NonNullable<Deps['processExecutor']>;
+        const { data } = await dispatch({ tag: undefined, processExecutor });
+        expect(data).toMatchObject({
+            state: 'dispatch-failed',
+            failed: [{ wbs: '0601', reason: 'tagging 0601 for dispatch failed (exit 3): task locked' }],
+        });
+    });
+});

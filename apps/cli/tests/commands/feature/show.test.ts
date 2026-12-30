@@ -102,3 +102,22 @@ describe('spur feature CLI', () => {
         expect(output.errors.join('')).toContain('Feature Z99 not found');
     });
 });
+
+/** A writer whose stdout is gone (closed pipe): the first write throws, errors still land. */
+function closedStdout(): CapturedOutput {
+    const output = createCapturedOutput();
+    output.write = () => {
+        throw new Error('EPIPE: broken pipe');
+    };
+    return output;
+}
+
+test('show reports a failed write as an error instead of a silent success', async () => {
+    await main(['feature', 'create', 'Printable'], { cwd, output: createCapturedOutput() });
+    const list = createCapturedOutput();
+    await main(['feature', 'list', '--json'], { cwd, output: list });
+    const id = JSON.parse(lastMessage(list))[0].id as string;
+    const output = closedStdout();
+    expect(await main(['feature', 'show', id], { cwd, output })).toBe(1);
+    expect(output.errors.join('')).toContain('EPIPE');
+});

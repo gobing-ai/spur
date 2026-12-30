@@ -8,6 +8,7 @@ import {
     handleSchedulerCustomJob,
     normalizeProjectPath,
     ProjectRegistry,
+    QUOTA_WAIT_JOB,
     registerSystemEventTap,
     SCHEDULER_CUSTOM_ACTIVE_INDEX,
 } from '@gobing-ai/spur-app';
@@ -1958,6 +1959,13 @@ describe('startServer', () => {
             stderr: '',
         });
         try {
+            // A quota wake with no matching wait record (manual continue, malformed row) starts nothing.
+            const wake = registeredHandlers[QUOTA_WAIT_JOB];
+            await expect(wake?.({ payload: {} })).resolves.toBeUndefined();
+            await expect(
+                wake?.({ payload: { runId: 'gone-run', state: 'implement', until: '2026-01-01T00:00:00.000Z' } }),
+            ).resolves.toBeUndefined();
+            expect(execute).not.toHaveBeenCalled();
             await poll?.({ payload: { runId: run.id, key: 'render:job', pollIndex: 0 } });
             expect(await store.get(run.id, 'render:job')).toMatchObject({ state: 'running' });
             expect(
@@ -2846,12 +2854,16 @@ describe('startServer', () => {
             expect(handler).toBeDefined();
 
             // The first attempt holds the job name while its child runs (`sleep 5`).
-            const running = handler?.({ payload: { name: 'duplicate-job', command: 'sleep 5' } });
+            const running = handler?.({
+                payload: { name: 'duplicate-job', command: 'sleep 5', exclusiveKey: 'test-corpus' },
+            });
             // The same-name guard is synchronous before the handler's first await, so the
             // second attempt is suppressed and RESOLVES — it is not a failed attempt.
             // `shutdownSigint` below terminates the still-running child.
             void running?.catch(() => {});
             await handler?.({ payload: { name: 'duplicate-job', command: 'sleep 5' } });
+            // A different job sharing the held resource is skipped for the resource, not the name.
+            await handler?.({ payload: { name: 'sibling-job', command: 'sleep 5', exclusiveKey: 'test-corpus' } });
         } finally {
             shutdownSigint?.();
             await exitCalled;
@@ -2864,6 +2876,9 @@ describe('startServer', () => {
         expect(audit?.name).toBe(`${SCHEDULER_CUSTOM_JOB}:duplicate-job`);
         expect(String(audit?.reason)).toContain('duplicate execution suppressed');
         expect(audit?.severity).toBe('info');
+        const collision = emitted.find((e) => e.payload.name === `${SCHEDULER_CUSTOM_JOB}:sibling-job`);
+        expect(collision?.payload).toMatchObject({ skipped: true, severity: 'info' });
+        expect(String(collision?.payload.reason)).toContain('producer "test-corpus" is already running');
     }, 20_000);
 
     test('a child killed by server shutdown is abandoned and audited, never reported as a failure (Sep 2026)', async () => {

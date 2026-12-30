@@ -45,6 +45,24 @@ describe('recordGatewayMcpFailure', () => {
         }
     });
 
+    test('a ledger that refuses the row warns, redacted, instead of failing the gateway call', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'spur-gw-ledger-'));
+        const env = { SPUR_AUTH_TOKEN_ENV: 'T_TOKEN', T_TOKEN: 'hunter2-secret' };
+        const errors: string[] = [];
+        try {
+            const db = await createMigratedDbAdapter(dir, env);
+            await db.exec(
+                "CREATE TRIGGER refuse_events BEFORE INSERT ON system_events BEGIN SELECT RAISE(ABORT, 'ledger refused'); END",
+            );
+            await db.close();
+            await recordGatewayMcpFailure(failure(dir, 'missing-token'), env, (m) => errors.push(m));
+            expect(errors.join('\n')).toContain('ledger refused');
+            expect(errors.join('\n')).not.toContain('hunter2-secret');
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     test('never creates a database for a project that has none', async () => {
         const dir = join(tmpdir(), `spur-gone-${crypto.randomUUID()}`);
         const errors: string[] = [];

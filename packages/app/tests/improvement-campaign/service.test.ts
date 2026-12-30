@@ -5,7 +5,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { applyCliMigrations } from '@gobing-ai/spur-domain';
 import { createDbAdapter, type DbAdapter } from '@gobing-ai/ts-db';
-import { ImprovementCampaignError, ImprovementCampaignService } from '../../src/improvement-campaign/service';
+import {
+    ImprovementCampaignError,
+    ImprovementCampaignService,
+    verifyCampaignChildIdentity,
+} from '../../src/improvement-campaign/service';
 
 /**
  * Installed-shape E2E for campaign preview/activate/control (I67 R1/R2/R4, task 1539).
@@ -430,5 +434,103 @@ describe('ImprovementCampaignService activation and controls', () => {
             activationId,
         );
         expect(counters).toEqual({ reserved_experiments: 0, revision: 1 });
+    });
+});
+
+describe('ImprovementCampaignService refusals', () => {
+    test('a definition that cannot be named, read or parsed is refused by cause', async () => {
+        const { root, service } = await fixture();
+        expect(await reason(service.preview({}))).toStartWith('missing-definition: a campaign definition path');
+        // A directory exists, so the path is safe, but it cannot be read as a definition.
+        expect(await reason(service.preview({ campaignPath: 'src' }))).toStartWith(
+            'missing-definition: cannot read campaign definition src',
+        );
+        writeFileSync(join(root, 'broken.yaml'), 'a: [1\n');
+        expect(await reason(service.preview({ campaignPath: 'broken.yaml' }))).toStartWith(
+            'invalid-definition: campaign definition broken.yaml is not valid',
+        );
+        expect(await reason(service.preview({ campaignPath: 'absent.yaml' }))).toStartWith('unsafe-path');
+    });
+
+    test('controls refuse an unknown activation and a transition from the wrong state', async () => {
+        const { service } = await fixture({}, { now: () => 5_000 });
+        const activationId = String((await service.activate({ campaignPath: 'campaign.yaml' })).activationId);
+        expect(await reason(service.tick({ activationId: 'nope' }))).toStartWith('unknown-activation');
+        expect(await reason(service.control({ activationId, status: 'active' }))).toContain(
+            'resume requires status "paused"',
+        );
+        await service.control({ activationId, status: 'paused' });
+        expect(await reason(service.control({ activationId, status: 'paused' }))).toContain(
+            'pause requires status "active"',
+        );
+    });
+
+    test('a broken profile descriptor or evaluator is named before anything is frozen', async () => {
+        const profile = { bindingsByTarget: { 'src/a.ts': { profileId: 'local' } } };
+        const assetsRoot = mkdtempSync(join(tmpdir(), 'spur-campaign-assets-'));
+        cleanups.push(() => rm(assetsRoot, { recursive: true, force: true }));
+        mkdirSync(join(assetsRoot, 'improvement', 'profiles'), { recursive: true });
+        const { service } = await fixture(profile, { assetsRoot });
+        const refusal = async (descriptor: string): Promise<string> => {
+            writeFileSync(join(assetsRoot, 'improvement', 'profiles', 'local.json'), descriptor);
+            return reason(service.preview({ campaignPath: 'campaign.yaml' }));
+        };
+        expect(await refusal('{broken')).toContain('is not JSON');
+        expect(await refusal('{"id":"other"}')).toContain('does not describe profile local');
+        expect(await refusal('{"id":"local","version":1,"evaluatorAsset":"gone.mjs"}')).toContain(
+            'evaluator asset gone.mjs is unreadable',
+        );
+    });
+});
+
+describe('campaign operations and binding qualification', () => {
+    test('run routes the whole lifetime, and an unknown operation is refused', async () => {
+        const { service } = await fixture();
+        expect(await service.run({ operation: 'preview', campaignPath: 'campaign.yaml' })).toMatchObject({
+            persisted: false,
+        });
+        const activated = await service.run({ operation: 'activate', campaignPath: 'campaign.yaml' });
+        const activationId = String(activated.activationId);
+        expect(await service.run({ operation: 'tick', activationId })).toMatchObject({
+            operation: 'tick',
+            status: 'active',
+            spending: false,
+        });
+        expect(await service.run({ operation: 'pause', activationId })).toMatchObject({ status: 'paused' });
+        expect(await service.run({ operation: 'resume', activationId })).toMatchObject({ status: 'active' });
+        expect(await service.run({ operation: 'stop', activationId })).toMatchObject({ status: 'stopping' });
+        expect(await reason(service.run({ operation: 'restart', activationId }))).toContain(
+            'unknown campaign operation "restart"',
+        );
+    });
+
+    test('a binding that cannot be used says why instead of throwing', async () => {
+        const { service } = await fixture();
+        const frozen = service.parseDefinition(JSON.stringify(definition()));
+        const qualify = (binding: Record<string, string>, target = 'src/a.ts') =>
+            service.qualifyBinding(binding as (typeof frozen.bindingsByTarget)[string], frozen, target);
+
+        expect(await qualify({ contractPath: 'contracts/a.json' })).toBeNull();
+        expect(await qualify({ contractPath: 'contracts/a.json' }, 'src/b.ts')).toBe(
+            'target src/b.ts is not allowlisted',
+        );
+        expect(await qualify({ contractPath: 'contracts/gone.json' })).toContain('gone.json');
+        expect(await qualify({ profileId: 'code-latency' })).toContain(
+            'cannot be frozen without the bundled assets root',
+        );
+        expect(await qualify({})).toBe('binding declares neither profileId nor contractPath');
+    });
+
+    test('a reserved id owned by another run is never adopted as the campaign child', () => {
+        const child = (workflow_name: string | null, metadata_json: string) =>
+            verifyCampaignChildIdentity({ workflow_name, metadata_json } as Parameters<
+                typeof verifyCampaignChildIdentity
+            >[0]);
+        const launchedFrom = (path: string) => JSON.stringify({ definitionSource: { path } });
+
+        expect(child('measured-improvement', launchedFrom('/x/measured-improvement.yaml'))).toBeNull();
+        expect(child('task-pipeline', '{}')).toContain('owns workflow task-pipeline');
+        expect(child(null, launchedFrom('/x/task-pipeline.yaml'))).toContain('launched from task-pipeline.yaml');
+        expect(child(null, '{broken')).toContain('ownership cannot be proven');
     });
 });

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
@@ -8,6 +8,7 @@ import {
     acquireEntityLock,
     atomicWrite,
     atomicWriteAsync,
+    atomicWriteFileSync,
     cleanupTempFiles,
     DEFAULT_LOCK_TTL_MS,
     inspectLock,
@@ -450,6 +451,41 @@ describe('locks', () => {
             const info = inspectLock(dir, '0042', fs, 60_000);
             expect(info).not.toBeNull();
             expect(info?.stale).toBe(false);
+        });
+    });
+
+    describe('failure paths', () => {
+        let dir: string;
+
+        beforeEach(() => {
+            dir = mkdtempSync(join(tmpdir(), 'spur-locks-fail-'));
+        });
+
+        afterEach(() => {
+            rmSync(dir, { recursive: true, force: true });
+        });
+
+        test('a failed atomic write throws, keeps the destination and leaves no temp file', () => {
+            const dest = join(dir, 'state.json');
+            mkdirSync(join(dest, 'occupied'), { recursive: true });
+            expect(() => atomicWriteFileSync(dest, 'new')).toThrow();
+            expect(readdirSync(dir)).toEqual(['state.json']);
+            expect(existsSync(join(dest, 'occupied'))).toBe(true);
+        });
+
+        test('a stale lock another process is already breaking is not taken over', () => {
+            const lockPath = join(dir, '.0042.lock');
+            writeFileSync(lockPath, 'unreadable metadata');
+            writeFileSync(`${lockPath}.break`, '');
+            expect(() => acquireEntityLock(dir, '0042', createNodeFileSystem(dir))).toThrow(/contention persisted/);
+            expect(existsSync(lockPath)).toBe(true);
+        });
+
+        test('a lock file that cannot be read is broken and re-acquired', () => {
+            symlinkSync(join(dir, 'missing-target'), join(dir, '.0042.lock'));
+            const lock = acquireEntityLock(dir, '0042', createNodeFileSystem(dir));
+            expect(lock.staleWarning).toContain('Broke stale entity 0042 lock');
+            lock.release();
         });
     });
 

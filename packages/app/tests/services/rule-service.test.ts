@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { getEnvVar, removeEnvVar, setEnvVar } from '@gobing-ai/spur-config';
 import { createMigratedDb, type DbAdapter } from '@gobing-ai/spur-domain';
+import { EventBus } from '@gobing-ai/ts-infra';
 import { type ConstraintRule, RuleEngine, type RuleEngineResult } from '@gobing-ai/ts-rule-engine';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import type { Colorize, RuleServiceContext, RuleServiceOutput } from '../../src/services/rule-service';
@@ -704,7 +705,12 @@ describe('RuleService.evaluate()', () => {
             ].join('\n'),
         );
 
-        await new RuleService(makeContext(cwd, output)).evaluate({
+        const events: NonNullable<RuleServiceContext['events']> = new EventBus();
+        const forwarded: unknown[] = [];
+        events.on('rule.eval.error', (event) => {
+            forwarded.push(event);
+        });
+        await new RuleService({ ...makeContext(cwd, output), events }).evaluate({
             preset: 'recommended-pre-check',
             failOn: 'error',
             file,
@@ -713,6 +719,10 @@ describe('RuleService.evaluate()', () => {
             color: noColor(),
         });
 
+        // The Board sees the crash as an error, whatever severity the rule declared.
+        expect(forwarded).toMatchObject([
+            { ruleId: 'bad-rule', severity: 'error', evaluator: 'forbidden-import', runId: expect.any(String) },
+        ]);
         const progress = output.errors.join('\n');
         // Evaluator error should appear distinctly (R6).
         expect(progress).toContain('evaluator error in bad-rule');
@@ -852,6 +862,33 @@ describe('RuleService.evaluate() — --fix-mode', () => {
         const { readFile } = await import('node:fs/promises');
         const content = await readFile(join(cwd, 'example.ts'), 'utf-8');
         expect(content).toContain('TODO');
+    });
+
+    test('text output says whether fixes were suggested, previewed or applied', async () => {
+        const cwd = await createTempProject();
+        await writeFile(join(cwd, 'example.ts'), '// TODO: fix this\n');
+        const file = await writeFixableRuleFile(cwd);
+        const report = async (options: { fixMode: 'suggest' | 'auto'; dryRun?: boolean }) => {
+            const output = createCapturedOutput();
+            await new RuleService(makeContext(cwd, output)).evaluate({
+                preset: 'recommended-pre-check',
+                file,
+                failOn: 'error',
+                json: false,
+                verbose: false,
+                color: noColor(),
+                ...options,
+            });
+            return output.messages.join('\n');
+        };
+        const suggested = await report({ fixMode: 'suggest' });
+        const previewed = await report({ fixMode: 'auto', dryRun: true });
+        const applied = await report({ fixMode: 'auto' });
+        expect(suggested).toContain('1 fix suggested (not applied).');
+        expect(previewed).toContain('Dry-run fix preview:');
+        expect(previewed).toContain('+// DONE: fix this');
+        expect(previewed).not.toContain('applied across');
+        expect(applied).toContain('1 fixes applied across 1 file.');
     });
 
     test('exit code is governed by findings, not fixes (R4)', async () => {

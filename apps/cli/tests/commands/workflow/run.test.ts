@@ -1532,3 +1532,199 @@ describe('async launcher failure branch (0484 R2)', () => {
         await rm(dir, { recursive: true, force: true });
     });
 });
+
+describe('starting a run from a chosen state (1072)', () => {
+    const STARTABLE_YAML = `name: cli-startable-flow
+kind: state-machine
+initialState: start
+states:
+  - id: start
+  - id: middle
+    description: resume here
+    startable: true
+  - id: done
+transitions:
+  - from: start
+    to: middle
+  - from: middle
+    to: done
+terminalStates:
+  - done
+`;
+    // `main` closes its database on exit, so runs that build on each other share a file.
+    const openDb = (dir: string) => createMigratedDb({ url: join(dir, 'runs.db') });
+    const invoke = async (dir: string, args: string[]) => {
+        const output = createCapturedOutput();
+        const exitCode = await main(['workflow', 'run', ...args], { output, cwd: dir, db: await openDb(dir) });
+        return { exitCode, errors: output.errors.join('\n'), messages: output.messages };
+    };
+
+    test('an illegal start point is refused before a run row, plan or worker exists', async () => {
+        const dir = await createTempProject();
+        const file = join(dir, 'workflow.yaml');
+        await writeFile(file, STARTABLE_YAML);
+        const worker = spyOn(workflowShared, 'spawnAsyncWorkflowWorker').mockImplementation(async () => {});
+        try {
+            const lineageOnly = await invoke(dir, ['--from-run', 'r0', file]);
+            expect(lineageOnly.exitCode).toBe(2);
+            expect(lineageOnly.errors).toContain('--from-run requires --from');
+
+            for (const mode of [[], ['--async']]) {
+                const undeclared = await invoke(dir, [...mode, '--run-id', 'refused', '--from', 'start', file]);
+                expect(undeclared.exitCode).toBe(2);
+                expect(undeclared.errors).toContain('start');
+                const noSource = await invoke(dir, [
+                    ...mode,
+                    '--run-id',
+                    'refused',
+                    '--from',
+                    'middle',
+                    '--from-run',
+                    'no-such-run',
+                    file,
+                ]);
+                expect(noSource.exitCode).toBe(2);
+                expect(noSource.errors).toContain('no-such-run');
+            }
+            expect(worker).not.toHaveBeenCalled();
+            expect(await new RunDao(await openDb(dir)).traceRowById('refused')).toBeUndefined();
+            expect(await exists(join(dir, '.spur', 'run', 'refused-workflow-plan.json'))).toBe(false);
+        } finally {
+            worker.mockRestore();
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('--async hands the start point, lineage and trace flag to the worker and marks skipped steps', async () => {
+        const dir = await createTempProject();
+        const file = join(dir, 'workflow.yaml');
+        await writeFile(file, STARTABLE_YAML);
+        const runSpy = spyOn(workflowShared, 'spawnAsyncWorkflowWorker').mockImplementation(async () => {
+            const now = Date.now();
+            await (await openDb(dir)).run(
+                'INSERT INTO runs (id, workflow_name, mode, status, started_at, metadata_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+                ['continued-run', 'cli-startable-flow', 'async', 'running', now, '{}', now, now],
+            );
+        });
+        try {
+            expect((await invoke(dir, ['--run-id', 'source-run', file])).exitCode).toBe(0);
+            const { exitCode } = await invoke(dir, [
+                '--async',
+                '--trace-file',
+                '--run-id',
+                'continued-run',
+                '--from',
+                'middle',
+                '--from-run',
+                'source-run',
+                file,
+            ]);
+            expect(exitCode).toBe(0);
+            const argv = runSpy.mock.calls[0]?.[1]?.join(' ');
+            expect(argv).toContain('--trace-file');
+            expect(argv).toContain('--from middle --from-run source-run');
+            const plan = JSON.parse(
+                await readFile(join(dir, '.spur', 'run', 'continued-run-workflow-plan.json'), 'utf8'),
+            );
+            expect(plan.startState).toBe('middle');
+            const outcomes = Object.fromEntries(
+                (plan.steps as Array<{ id: string; outcome?: string }>).map((step) => [step.id, step.outcome]),
+            );
+            // A step this run will not execute must never read as completed.
+            expect(outcomes).toMatchObject({ start: 'unattempted', middle: 'active' });
+        } finally {
+            runSpy.mockRestore();
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a failed spawn still honours the start point and lineage in the synchronous fallback', async () => {
+        const dir = await createTempProject();
+        const file = join(dir, 'workflow.yaml');
+        await writeFile(file, STARTABLE_YAML);
+        const worker = spyOn(workflowShared, 'spawnAsyncWorkflowWorker').mockRejectedValue(new Error('spawn EAGAIN'));
+        try {
+            expect((await invoke(dir, ['--run-id', 'source-run', file])).exitCode).toBe(0);
+            const { exitCode, messages } = await invoke(dir, [
+                '--async',
+                '--run-id',
+                'fallback-run',
+                '--from',
+                'middle',
+                '--from-run',
+                'source-run',
+                file,
+            ]);
+            expect(exitCode).toBe(0);
+            expect(messages.join('\n')).toContain('-> done (async spawn failed, ran sync)');
+            const row = await new RunDao(await openDb(dir)).traceRowById('fallback-run');
+            expect(row?.metadata_json).toContain('source-run');
+        } finally {
+            worker.mockRestore();
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a dry run whose worker cannot spawn falls back without writing to the event ledger', async () => {
+        const dir = await createTempProject();
+        const file = join(dir, 'workflow.yaml');
+        await writeFile(file, STARTABLE_YAML);
+        const worker = spyOn(workflowShared, 'spawnAsyncWorkflowWorker').mockRejectedValue(new Error('spawn EAGAIN'));
+        try {
+            const { exitCode, messages } = await invoke(dir, [
+                '--async',
+                '--dry-run',
+                '--run-id',
+                'dry-fallback',
+                file,
+            ]);
+            expect(exitCode).toBe(0);
+            expect(messages.join('\n')).toContain('(async spawn failed, ran sync)');
+            const db = await openDb(dir);
+            expect(await db.queryAll('SELECT id FROM system_events')).toEqual([]);
+            await db.close();
+        } finally {
+            worker.mockRestore();
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('--async refuses a bad run id, a used run id and an unreadable definition without a worker', async () => {
+        const dir = await createTempProject();
+        const file = join(dir, 'workflow.yaml');
+        await writeFile(file, STARTABLE_YAML);
+        const worker = spyOn(workflowShared, 'spawnAsyncWorkflowWorker').mockImplementation(async () => {});
+        try {
+            expect((await invoke(dir, ['--run-id', 'used', file])).exitCode).toBe(0);
+            const cases: Array<[string[], string]> = [
+                [['--run-id', '../escape', file], 'run ID must contain only alphanumerics'],
+                [['--run-id', 'used', file], 'run id used already exists'],
+                [['--run-id', 'missing', join(dir, 'absent.yaml')], 'workflow run --async:'],
+            ];
+            for (const [args, message] of cases) {
+                const refused = await invoke(dir, ['--async', ...args]);
+                expect(refused.exitCode).toBe(1);
+                expect(refused.errors).toContain(message);
+            }
+            expect(worker).not.toHaveBeenCalled();
+        } finally {
+            worker.mockRestore();
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('a worker that cannot resolve the planned definition refuses to start', async () => {
+        const dir = await createTempProject();
+        const prior = getEnvVar('SPUR_EXPECTED_DEFINITION_DIGEST');
+        setEnvVar('SPUR_EXPECTED_DEFINITION_DIGEST', 'sha256:planned');
+        try {
+            const refused = await invoke(dir, ['--run-id', 'orphan-worker', join(dir, 'absent.yaml')]);
+            expect(refused.exitCode).toBe(1);
+            expect(refused.errors).toContain('refusing to start');
+        } finally {
+            if (prior === undefined) removeEnvVar('SPUR_EXPECTED_DEFINITION_DIGEST');
+            else setEnvVar('SPUR_EXPECTED_DEFINITION_DIGEST', prior);
+            await rm(dir, { recursive: true, force: true });
+        }
+    });
+});

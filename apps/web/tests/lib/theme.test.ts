@@ -98,3 +98,26 @@ describe('toggleTheme', () => {
         expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
     });
 });
+
+describe('theme without usable storage', () => {
+    const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+    const blocked = () => {
+        throw new Error('SecurityError');
+    };
+
+    afterEach(() => {
+        if (original) Object.defineProperty(globalThis, 'localStorage', original);
+        clearTheme();
+    });
+
+    test('falls back to the system preference and still applies the theme', () => {
+        Object.defineProperty(globalThis, 'localStorage', {
+            configurable: true,
+            value: { getItem: blocked, setItem: blocked },
+        });
+        mockMatchMedia(true);
+        expect(resolveTheme()).toBe('dark');
+        applyTheme('light');
+        expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+    });
+});

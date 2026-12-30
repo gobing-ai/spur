@@ -413,6 +413,82 @@ describe('campaign dispatch (tick)', () => {
         const [row] = await new ImprovementCampaignDao(f.db).listExperiments(f.activationId);
         expect(JSON.parse(String(row?.reconciliation_json))).toMatchObject({ launchStdout: '{"runId":"stub"}' });
     });
+
+    test('a tick without a known activation is refused', async () => {
+        const f = await fixture();
+        const dispatcher = f.dispatcher(new RecordingExecutor());
+        await expect(dispatcher.tick({})).rejects.toThrow('an activationId is required');
+        await expect(dispatcher.tick({ activationId: 'nope' })).rejects.toThrow('no campaign activation nope');
+    });
+
+    test('a paused activation admits nothing', async () => {
+        const f = await fixture();
+        await f.propose();
+        await f.service.control({ activationId: f.activationId, status: 'paused' });
+        const executor = new RecordingExecutor();
+        const tick = await f.dispatcher(executor).tick({ activationId: f.activationId });
+        expect(tick).toMatchObject({ skipped: 'not-active', admitted: null });
+        expect(executor.spawns).toHaveLength(0);
+    });
+
+    test('an unreadable launch spec blocks the relaunch instead of minting a new id', async () => {
+        const f = await fixture();
+        await f.propose();
+        await f.dispatcher(new RecordingExecutor(1)).tick({ activationId: f.activationId });
+        await f.db.run("UPDATE improvement_campaign_experiments SET launch_spec_json = '{broken'");
+        const executor = new RecordingExecutor();
+        const tick = await f.dispatcher(executor).tick({ activationId: f.activationId });
+        expect(tick.reconciliation[0]).toMatchObject({ kind: 'blocked-identity', state: 'blocked' });
+        expect(executor.spawns).toHaveLength(0);
+    });
+
+    test('a native run that already owns the reserved id is adopted, not spawned twice', async () => {
+        const f = await fixture();
+        await f.propose();
+        await seedChildRun(f.db, childRunIdFor(f.activationId, 1));
+        const executor = new RecordingExecutor();
+        const tick = await f.dispatcher(executor).tick({ activationId: f.activationId });
+        expect(tick.reconciliation[0]).toMatchObject({ kind: 'monitoring', state: 'running' });
+        expect(executor.spawns).toHaveLength(0);
+    });
+
+    test('stop closes a reservation that was never launched', async () => {
+        const f = await fixture();
+        await f.propose();
+        await f.dispatcher(new RecordingExecutor(1)).tick({ activationId: f.activationId });
+        await f.service.control({ activationId: f.activationId, status: 'stopping' });
+        const tick = await f.dispatcher(new RecordingExecutor()).tick({ activationId: f.activationId });
+        expect(tick.reconciliation[0]).toMatchObject({ kind: 'cancel-requested', state: 'closed' });
+    });
+
+    test('a failed cancellation request is reported and the claim retained', async () => {
+        const f = await fixture();
+        const proposalId = await f.propose();
+        await f.dispatcher(new RecordingExecutor()).tick({ activationId: f.activationId });
+        await seedChildRun(f.db, childRunIdFor(f.activationId, 1));
+        await f.service.control({ activationId: f.activationId, status: 'stopping' });
+        const tick = await f
+            .dispatcher(new RecordingExecutor(), {
+                cancelChild: async () => {
+                    throw new Error('daemon unreachable');
+                },
+            })
+            .tick({ activationId: f.activationId });
+        expect(tick.reconciliation[0]?.detail).toContain('cancellation request failed: daemon unreachable');
+        expect(await new ImprovementCampaignDao(f.db).findOpenExperimentByProposal(proposalId)).toBeDefined();
+    });
+
+    test('a running child that ended stays owned until monitoring settles it', async () => {
+        const f = await fixture();
+        await f.propose();
+        const childRunId = childRunIdFor(f.activationId, 1);
+        await f.dispatcher(new RecordingExecutor()).tick({ activationId: f.activationId });
+        await seedChildRun(f.db, childRunId);
+        await f.dispatcher(new RecordingExecutor()).tick({ activationId: f.activationId });
+        await f.db.run("UPDATE runs SET status = 'failed' WHERE id = ?", childRunId);
+        const tick = await f.dispatcher(new RecordingExecutor()).tick({ activationId: f.activationId });
+        expect(tick.reconciliation[0]).toMatchObject({ kind: 'interrupted', state: 'running' });
+    });
 });
 
 /** The single proposal id a fixture has admitted so far. */

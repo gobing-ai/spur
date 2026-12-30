@@ -11,7 +11,7 @@
  * - F4/F5 dependent waits for landing, not completion (R4)
  * - F12 feature syncs once, after its last landing (R2)
  */
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -65,6 +65,7 @@ interface Rig {
         featureGenerationOf?: (featureId: string) => Promise<string | null>;
         reviewRemote?: FleetIntegrationQueueDeps['reviewRemote'];
         taskFileOf?: FleetIntegrationQueueDeps['taskFileOf'];
+        runGate?: FleetIntegrationQueueDeps['runGate'];
     }) => FleetIntegrationQueue;
     cleanup: () => Promise<void>;
 }
@@ -99,6 +100,7 @@ async function makeRig(): Promise<Rig> {
             featureGenerationOf?: (featureId: string) => Promise<string | null>;
             reviewRemote?: FleetIntegrationQueueDeps['reviewRemote'];
             taskFileOf?: FleetIntegrationQueueDeps['taskFileOf'];
+            runGate?: FleetIntegrationQueueDeps['runGate'];
         } = {},
     ) =>
         new FleetIntegrationQueue({
@@ -633,5 +635,104 @@ describe('1555 R4: feature completion survives a crash after the landing marker'
         generation = 'active:reopen-2';
         expect(await completing.drainOne(rig.project, { ownerEpoch: 1 })).toBeNull();
         expect(rig.completed).toEqual(['G76', 'G76']);
+    });
+});
+
+describe('a landing that cannot finish keeps its evidence and its claim', () => {
+    test('a base that moves while the gate runs is a conflict, not a merge commit', async () => {
+        const rig = await makeRig();
+        await commitInLane(rig, '0601', 1, 'src/b.ts', 'export const b = 2;\n');
+        const queue = rig.buildQueue({
+            runGate: async () => {
+                await git(rig.project, 'commit', '--allow-empty', '-qm', 'operator commit during the gate');
+                return 'PASS';
+            },
+        });
+        expect(await queue.drainOne(rig.project, { ownerEpoch: 1 })).toMatchObject({ kind: 'conflict', wbs: '0601' });
+        expect(await git(rig.project, 'log', '-1', '--format=%s')).toBe('operator commit during the gate');
+        expect((await rig.lanes.list()).map((lane) => lane.wbs)).toEqual(['0601']);
+    });
+
+    test('evidence that cannot be persisted keeps the lane and writes no integrated marker', async () => {
+        const rig = await makeRig();
+        await commitInLane(rig, '0601', 1, 'src/b.ts', 'export const b = 2;\n');
+        const queue = rig.buildQueue({ taskFileOf: async () => 'docs/tasks/0601_gone.md' });
+        await expect(queue.drainOne(rig.project, { ownerEpoch: 1 })).rejects.toThrow('0601_gone.md is unreadable');
+        expect((await rig.lanes.list()).map((lane) => lane.wbs)).toEqual(['0601']);
+        expect(await new SystemEventDao(rig.db).query({ name: 'fleet.task.integrated' })).toEqual([]);
+        // The claim was released, so the next tick can retry instead of waiting out the TTL.
+        expect(await new ProjectClaimDao(rig.db).get(rig.project, 'integrate')).toBeNull();
+    });
+
+    test('a remote source without a branch, or without a free lane path, is refused before the gate', async () => {
+        const rig = await makeRig();
+        rig.candidates.push({ wbs: '0601', attempt: 1, remoteBranch: 'nobranch' });
+        expect(await rig.drain()).toMatchObject({
+            kind: 'not-started',
+            reason: "remoteBranch 'nobranch' is not '<remote>/<branch>'",
+        });
+
+        await git(rig.project, 'remote', 'add', 'origin', rig.project);
+        await git(rig.project, 'branch', 'writer-0602');
+        const occupied = lanePath(rig.project, rig.laneRoot, '0602', 1);
+        await mkdir(occupied, { recursive: true });
+        await writeFile(join(occupied, 'notes.txt'), 'not a worktree');
+        rig.candidates.splice(0, 1, { wbs: '0602', attempt: 1, remoteBranch: 'origin/writer-0602' });
+        const outcome = await rig.drain();
+        expect(outcome).toMatchObject({ kind: 'not-started', reason: expect.stringContaining('lane open failed') });
+        expect(await Bun.file(join(occupied, 'notes.txt')).text()).toBe('not a worktree');
+        expect(rig.gate.calls).toEqual([]);
+    });
+
+    test('recovered completion survives a lane that will not dispose, and skips featureless landings', async () => {
+        const rig = await makeRig();
+        await commitInLane(rig, '0603', 1, 'src/d.ts', 'export const d = 4;\n');
+        await commitInLane(rig, '0601', 1, 'src/b.ts', 'export const b = 2;\n');
+        expect((await rig.drain())?.kind).toBe('landed');
+        expect((await rig.drain())?.kind).toBe('landed');
+        const dispose = spyOn(rig.lanes, 'dispose').mockRejectedValue(new Error('worktree busy'));
+        try {
+            const completing = rig.buildQueue({
+                completeFeature: async (featureId) => {
+                    rig.completed.push(featureId);
+                    return true;
+                },
+            });
+            expect(await completing.drainOne(rig.project, { ownerEpoch: 1 })).toBeNull();
+            expect(dispose).toHaveBeenCalledWith('0601', 1);
+            expect(rig.completed).toEqual(['G76']);
+        } finally {
+            dispose.mockRestore();
+        }
+    });
+
+    test('a gate that outlasts the heartbeat keeps the integrate claim alive', async () => {
+        const rig = await makeRig();
+        await commitInLane(rig, '0601', 1, 'src/b.ts', 'export const b = 2;\n');
+        const claims = new ProjectClaimDao(rig.db);
+        const expiry = async () => (await claims.get(rig.project, 'integrate'))?.expiresAt ?? 0;
+        // The heartbeat fires every 100 s in production; fire it by hand while the gate is running.
+        const beats: Array<() => void> = [];
+        const real = globalThis.setInterval;
+        const timer = spyOn(globalThis, 'setInterval').mockImplementation(((fn: () => void, ms?: number) => {
+            if (ms === 100_000) beats.push(fn);
+            return real(fn, ms);
+        }) as typeof setInterval);
+        try {
+            const queue = rig.buildQueue({
+                runGate: async () => {
+                    const before = await expiry();
+                    await Bun.sleep(5);
+                    expect(beats).toHaveLength(1);
+                    beats[0]?.();
+                    await Bun.sleep(20);
+                    expect(await expiry()).toBeGreaterThan(before);
+                    return 'PASS';
+                },
+            });
+            expect((await queue.drainOne(rig.project, { ownerEpoch: 1 }))?.kind).toBe('landed');
+        } finally {
+            timer.mockRestore();
+        }
     });
 });

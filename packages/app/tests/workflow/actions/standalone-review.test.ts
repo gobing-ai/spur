@@ -175,3 +175,72 @@ test('malformed null result retains incomplete manifest evidence', async () => {
     const manifest = JSON.parse(readFileSync(join(cwd, '.spur', 'run', 'reviews', `${runId}.json`), 'utf8'));
     expect(manifest.status).toBe('incomplete');
 });
+
+const manifestOf = (runId: string) =>
+    JSON.parse(readFileSync(join(cwd, '.spur', 'run', 'reviews', `${runId}.json`), 'utf8')) as Record<string, unknown>;
+const prepareWith = (runId: string, targets: string, paths: string) =>
+    run(['prepare', '--run-id', runId, '--targets-json', targets, '--target-paths-json', paths]);
+
+test('every rejected target set leaves an incomplete manifest naming the reason', async () => {
+    writeFileSync(join(cwd, 'untracked.md'), 'new\n');
+    const good = '["review-target.md"]';
+    const cases: Array<[string, string, string, RegExp]> = [
+        ['bad-json', '{broken', good, /targetsJson is not valid JSON/],
+        ['bad-empty', '[]', good, /targetsJson must be a non-empty JSON array/],
+        ['bad-blank', good, '', /targetPathsJson is required/],
+        ['bad-newline', good, JSON.stringify(['a\nb']), /line delimiter/],
+        ['bad-escape', good, '["../outside.md"]', /not a root-relative path/],
+        ['bad-missing', good, '["gone.md"]', /missing or not a regular file/],
+        ['bad-untracked', good, '["untracked.md"]', /git --literal-pathspecs failed/],
+    ];
+    for (const [runId, targets, paths, reason] of cases) {
+        expect((await prepareWith(runId, targets, paths)).exitCode).toBe(0);
+        const manifest = manifestOf(runId);
+        expect([runId, manifest.status]).toEqual([runId, 'incomplete']);
+        expect(String(manifest.reason)).toMatch(reason);
+    }
+});
+
+test('an unknown operation or an unsafe run id is refused', async () => {
+    expect((await run(['publish', '--run-id', 'review-op'])).exitCode).toBe(1);
+    expect((await run(['prepare', '--run-id', '../escape'])).exitCode).toBe(1);
+});
+
+test('finalize accepts several targets whatever order they were declared in', async () => {
+    writeFileSync(join(cwd, 'another.md'), 'second\n');
+    git(['add', 'another.md']);
+    git(['commit', '-q', '-m', 'second target']);
+    const paths = '["review-target.md","another.md"]';
+    await prepareWith('review-many', paths, paths);
+    writeFileSync(
+        join(cwd, '.spur', 'run', 'review-many-standalone-review-result.json'),
+        JSON.stringify({
+            schemaVersion: 'standalone-review-result/v1',
+            runId: 'review-many',
+            targetDigest: manifestOf('review-many').targetDigest,
+            status: 'complete',
+            findings: [],
+            evidenceRefs: [],
+            checks: [],
+        }),
+    );
+    await run(['finalize', '--run-id', 'review-many']);
+    expect(manifestOf('review-many').status).toBe('complete');
+});
+
+test('finalize refuses a manifest that names another run', async () => {
+    await prepareWith('review-id', '["review-target.md"]', '["review-target.md"]');
+    const path = join(cwd, '.spur', 'run', 'reviews', 'review-id.json');
+    writeFileSync(path, JSON.stringify({ ...manifestOf('review-id'), runId: 'review-other' }));
+    await run(['finalize', '--run-id', 'review-id']);
+    expect(manifestOf('review-id')).toMatchObject({
+        status: 'incomplete',
+        reason: 'missing or malformed review manifest identity',
+    });
+});
+
+test('a repository without a commit records an unavailable source revision', async () => {
+    git(['update-ref', '-d', 'HEAD']);
+    await prepareWith('review-nohead', '["review-target.md"]', '["review-target.md"]');
+    expect(manifestOf('review-nohead')).toMatchObject({ sourceRevision: 'unavailable', status: 'running' });
+});

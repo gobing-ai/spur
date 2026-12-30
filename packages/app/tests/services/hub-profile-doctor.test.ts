@@ -236,4 +236,60 @@ describe('hub profile credential helper and probe edge paths (1656 R6)', () => {
             ),
         ).toThrow(/exactly one/);
     });
+
+    test('a helper that cannot supply a bearer header reports unauthenticated without calling the hub', async () => {
+        const helpers: Record<string, string> = {
+            'exits nonzero': 'process.exit(3)',
+            'answers no JSON': 'console.log("not json")',
+            'answers no Authorization': 'console.log(JSON.stringify({ headers: {} }))',
+            'answers another scheme': 'console.log(JSON.stringify({ headers: { Authorization: ["Basic abc"] } }))',
+        };
+        for (const [name, script] of Object.entries(helpers)) {
+            const calls: string[] = [];
+            const result = await probeHubProfile(helperProfile([process.execPath, '-e', script]), {
+                env: {},
+                fetchImpl: fakeFetch(200, { result: {} }, calls),
+            });
+            expect([name, result.status, result.detail]).toEqual([
+                name,
+                'unauthenticated',
+                'credential helper did not produce a bearer credential',
+            ]);
+            expect(calls).toEqual(['GET /api/health']);
+        }
+    });
+
+    test('an already-parsed profile with an empty helper argv is unauthenticated, not a crash', async () => {
+        const result = await probeHubProfile(
+            { schemaVersion: 1, hubMcpUrl: 'http://127.0.0.1:3000/mcp', project: '/tmp/p', credentialHelper: [] },
+            { env: {}, fetchImpl: fakeFetch(200, { result: {} }) },
+        );
+        expect(result.status).toBe('unauthenticated');
+    });
+
+    test('a host refused at the health probe stops before the credential is sent', async () => {
+        for (const status of [421, 400, 403]) {
+            const result = await probeHubProfile(PROFILE, {
+                env: { SPUR_TEST_HUB_TOKEN: 'tok' },
+                fetchImpl: (async () => new Response('', { status })) as unknown as typeof fetch,
+            });
+            expect(result.status).toBe('host-rejected');
+            expect(result.detail).toContain(`HTTP ${status}`);
+            expect(result.requests).toEqual([{ method: 'GET', target: '/api/health' }]);
+        }
+    });
+
+    test('a hub that drops the connection after health is unreachable', async () => {
+        const result = await probeHubProfile(PROFILE, {
+            env: { SPUR_TEST_HUB_TOKEN: 'tok' },
+            fetchImpl: (async (input: string | URL | Request) => {
+                if (new URL(String(input)).pathname === '/api/health') return new Response('{}', { status: 200 });
+                throw new Error('socket closed');
+            }) as unknown as typeof fetch,
+        });
+        expect(result).toMatchObject({
+            status: 'unreachable',
+            detail: 'hub MCP endpoint did not answer the status probe',
+        });
+    });
 });

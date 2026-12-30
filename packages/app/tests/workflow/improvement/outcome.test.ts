@@ -97,3 +97,57 @@ describe('outcome evidence validation (task 1538)', () => {
         expect(projected).toBe(base.decisionFingerprint as string);
     });
 });
+
+describe('outcome evidence refusals', () => {
+    const verdict = (raw: unknown): string => {
+        const result = validateOutcomeEvidence(raw);
+        // A refusal must never carry a trial id a caller could write to the ledger.
+        expect(result.trialId).toBeUndefined();
+        return `${result.reasonCode}: ${result.warnings[0]}`;
+    };
+
+    test.each([
+        ['not an object', null, 'must be a JSON object'],
+        ['an array', [], 'must be a JSON object'],
+        ['another schema version', evidence({ schemaVersion: 2 }), 'schemaVersion must be 1'],
+        ['a blank identity', evidence({ proposalId: ' ' }), 'proposalId must be a non-empty string'],
+        ['an unknown decision', evidence({ decision: 'maybe' }), 'must be promoted or rejected'],
+        ['an unknown direction', evidence({ direction: 'up' }), 'must be maximize or minimize'],
+        ['a negative gain', evidence({ minGain: -1 }), 'must be a finite non-negative number'],
+        ['no proposal snapshot', evidence({ proposalSnapshot: null }), 'must declare status and updatedAt'],
+        ['a partial snapshot', evidence({ proposalSnapshot: { status: 'x' } }), 'must declare status and updatedAt'],
+        [
+            'a non-finite score',
+            evidence({ finalValidation: { verdict: 'pass', baselineScore: Number.NaN, winnerScore: 1 } }),
+            'scores must be finite',
+        ],
+        [
+            'unlisted verified hashes',
+            evidence({ postAdoptionVerification: { status: 'pass', checkedTargetHashes: {} } }),
+            'must report the hashes it checked',
+        ],
+    ])('malformed evidence is invalid: %s', (_name, raw, message) => {
+        expect(verdict(raw)).toStartWith('invalid-evidence: ');
+        expect(verdict(raw)).toContain(message);
+    });
+
+    test('a promotion without its measurement, adoption or verification is refused by what is missing', () => {
+        expect(verdict(evidence({ finalValidation: undefined }))).toStartWith('final-validation-failed');
+        expect(verdict(evidence({ adoption: undefined }))).toContain('requires the adopted target hashes');
+        expect(verdict(evidence({ postAdoptionVerification: undefined }))).toContain('post-adoption verification');
+    });
+
+    test('verifying more files than were adopted is drift', () => {
+        const checkedTargetHashes = { 'src/gate.ts': 'sha256:adopted', 'src/extra.ts': 'sha256:extra' };
+        expect(verdict(evidence({ postAdoptionVerification: { status: 'pass', checkedTargetHashes } }))).toStartWith(
+            'adoption-drift',
+        );
+    });
+
+    test('a conclusive rejection still needs a root cause and an evidence reference', () => {
+        const rejected = (rejection: Record<string, unknown>): string =>
+            verdict(evidence({ decision: 'rejected', rejection: { conclusive: true, ...rejection } }));
+        expect(rejected({ rootCause: '', independentEvidenceRef: 'ref' })).toContain('needs a root cause');
+        expect(rejected({ rootCause: 'noise', independentEvidenceRef: '' })).toContain('evidence reference');
+    });
+});

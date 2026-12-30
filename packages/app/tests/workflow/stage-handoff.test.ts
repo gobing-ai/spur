@@ -380,3 +380,94 @@ describe('describePredecessors (1555 R5)', () => {
         expect(text).toContain('…');
     });
 });
+
+describe('stage handoff rejection paths', () => {
+    const base: StageHandoff = {
+        schema: SPUR_STAGE_HANDOFF_SCHEMA_ID,
+        runId: 'run-1',
+        state: 'implement',
+        outcome: 'done',
+        filesChanged: [],
+        summary: 'settled',
+        openQuestions: [],
+        attempt: 1,
+        at: '2026-12-07T10:00:30.000Z',
+    };
+    const action = (id: string, node: string, from: string, to: string | null) => ({
+        id,
+        node,
+        kind: 'agent.run',
+        status: 'done',
+        started_at: from,
+        completed_at: to,
+    });
+    const first = action('a0', 'implement', '2026-12-07T10:00:00.000Z', '2026-12-07T10:01:00.000Z');
+
+    async function inWorkspace(body: (root: string) => Promise<void>) {
+        const root = mkdtempSync(join(tmpdir(), 'stage-handoff-reject-'));
+        try {
+            await body(root);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    }
+
+    test('an unknown current action cannot select predecessors', () => {
+        expect(() => selectPredecessors([base], { actions: [first], currentActionId: 'gone' })).toThrow(
+            /current action cannot be correlated/,
+        );
+    });
+
+    test('a legacy record is placed by the one native interval that contains it', () => {
+        const review = action('a1', 'review', '2026-12-07T10:02:00.000Z', null);
+        expect(selectPredecessors([base], { actions: [first, review], currentActionId: 'a1' })).toEqual([base]);
+        expect(selectPredecessors([base], { actions: [first, review], currentActionId: 'a0' })).toEqual([]);
+    });
+
+    test('a legacy record matching no interval, or two, is refused', () => {
+        const late = { ...base, at: '2026-12-07T11:00:00.000Z' };
+        expect(() => selectPredecessors([late], { actions: [first] })).toThrow(/correlated unambiguously/);
+        expect(() => selectPredecessors([base], { actions: [first, { ...first, id: 'a1' }] })).toThrow(
+            /correlated unambiguously/,
+        );
+    });
+
+    test('an identity that would leave the run directory is refused', () => {
+        for (const id of ['', '../x', 'a/b', 'a\\b']) {
+            expect(() => stageHandoffPath('.spur/run', id, 'review')).toThrow(/invalid stage handoff identity/);
+        }
+    });
+
+    test('a required settlement that cannot persist throws instead of continuing', () =>
+        inWorkspace(async (root) => {
+            await expect(
+                settleStageHandoff(createNodeFileSystem(root), join(root, '.spur/run'), {
+                    runId: 'run-1',
+                    state: '../escape',
+                    outcome: 'done',
+                    files: [],
+                    finishedAt: null,
+                } as unknown as Parameters<typeof settleStageHandoff>[2]),
+            ).rejects.toThrow(/could not be persisted/);
+        }));
+
+    test('a foreign, conflicting or corrupt record on disk is refused', () =>
+        inWorkspace(async (root) => {
+            const fs = createNodeFileSystem(root);
+            const runDir = join(root, '.spur/run');
+            const put = (name: string, content: string) =>
+                fs.writeFile(join(runDir, 'run-1', 'handoffs', name), content);
+
+            await put('implement.json', JSON.stringify({ ...base, runId: 'run-2' }));
+            await expect(loadStagePredecessors(fs, runDir, 'run-1')).rejects.toThrow(/belongs to another run/);
+
+            await put('implement.json', JSON.stringify({ ...base, actionId: 'a0' }));
+            await put('implement.a0.settled.json', JSON.stringify({ ...base, actionId: 'a0', summary: 'other' }));
+            await expect(loadStagePredecessors(fs, runDir, 'run-1', { actions: [first] })).rejects.toThrow(
+                /conflicting stage handoff identity/,
+            );
+
+            await put('implement.json', '{broken');
+            expect(await readStageHandoff(fs, runDir, 'run-1', 'implement')).toBeNull();
+        }));
+});

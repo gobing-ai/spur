@@ -149,3 +149,17 @@ test('buildBinaries --entry refuses an unknown target before compiling anything'
     expect(compiled).toBe(0);
     expect(existsSync(join(root, 'dist'))).toBe(false);
 });
+
+test('buildBinaries --entry names the target whose compile failed', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'spur-entry-fail-'));
+    dir = root;
+    writeFileSync(join(root, 'main.ts'), 'console.log(1);\n');
+    await expect(
+        buildBinaries({
+            cwd: root,
+            entry: 'main.ts',
+            targets: ['linux-x64'],
+            run: async (command, args) => ({ command, args: [...args], exitCode: 2, stdout: '', stderr: 'boom' }),
+        }),
+    ).rejects.toThrow('target linux-x64 failed: ');
+});

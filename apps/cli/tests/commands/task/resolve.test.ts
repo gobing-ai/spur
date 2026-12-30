@@ -69,3 +69,20 @@ describe('spur task CLI', () => {
         expect(output.errors.at(-1)).toContain('No owning task found');
     });
 });
+
+/** A writer whose stdout is gone (closed pipe): the first write throws, errors still land. */
+function closedStdout(): CapturedOutput {
+    const output = createCapturedOutput();
+    output.write = () => {
+        throw new Error('EPIPE: broken pipe');
+    };
+    return output;
+}
+
+test('resolve reports a failed write as an error instead of a silent success', async () => {
+    const created = createCapturedOutput();
+    await main(['task', 'create', 'Closed pipe', '--skip-ready'], { cwd, output: created });
+    const output = closedStdout();
+    expect(await main(['task', 'resolve', createdPath(created)], { cwd, output })).toBe(1);
+    expect(output.errors.join('')).toContain('EPIPE');
+});

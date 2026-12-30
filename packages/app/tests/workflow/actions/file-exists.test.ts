@@ -38,4 +38,14 @@ describe('FileExistsActionRunner', () => {
         expect(result.ok).toBe(false);
         expect(result.error).toContain('path is required');
     });
+
+    test('negate arrives as text from workflow vars; anything unrecognised means "not negated"', async () => {
+        const runner = new FileExistsActionRunner({ exists: async () => true } as unknown as FileSystem);
+        const run = (negate: unknown) => runner.execute({ path: 'lock', negate }, makeCtx());
+        const refused = await run('true');
+        expect(refused.ok).toBe(false);
+        expect(refused.error).toContain('file exists (negated)');
+        expect((await run('false')).ok).toBe(true);
+        expect((await run('yes')).ok).toBe(true);
+    });
 });
