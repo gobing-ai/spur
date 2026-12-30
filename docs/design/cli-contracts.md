@@ -699,9 +699,9 @@ always wins, so the flag declares no default. Same resolution for `spur agent st
 
 #### `spur agent status [--server <url>] [--json]`
 
-One row per agent spec: `id`, `type`, live `status`, `pid=<n>` where a process exists, and the
-member session (`<mode>` plus `id=<8-char short>` in resume mode; `-` when none). The CLI never
-owns the supervisor: liveness and session come from `GET /api/processes` on the resolved server
+One row per agent spec: `id`, `type`, the spec's configured `executor` (`unset` when it names none;
+omitted from `--json`), live `status`, `pid=<n>` where a process exists, and the member session
+(`<mode>` plus `id=<8-char short>` in resume mode; `-` when none). The CLI never owns the supervisor: liveness and session come from `GET /api/processes` on the resolved server
 (default resolution above, 1088 R1); an unreachable server reports every spec `stopped` with a
 stderr warning naming the URL it tried. `--json` carries the full session object plus the spec
 `path`, and the additive `nounStatus` readiness card (A86; [board-settings-tabview](board-settings-tabview.md)

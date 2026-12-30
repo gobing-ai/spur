@@ -90,6 +90,11 @@ describe('spur agent list --specs', () => {
             const reviewerRow = status.agents.find((s: { id: string }) => s.id === 'alpha-reviewer-1');
             expect(reviewerRow?.source).toBe('fleet');
             expect(reviewerRow?.path).toBeUndefined();
+            expect(reviewerRow?.executor).toBe('capable-exec');
+
+            out.messages.length = 0;
+            await main(['agent', 'status'], { cwd, output: out, dbUrl: ':memory:' });
+            expect(out.messages.join('\n')).toContain('alpha-reviewer-1\tclaude\tcapable-exec\tstopped');
         } finally {
             await cleanup();
         }

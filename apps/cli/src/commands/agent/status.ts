@@ -51,6 +51,7 @@ async function runAgentStatus(
             id: spec.id,
             name: spec.name,
             type: spec.type,
+            ...(spec.executor !== undefined ? { executor: spec.executor } : {}),
             status: proc === undefined ? ('stopped' as const) : proc.status,
             ...(proc?.pid !== undefined && proc.pid !== null ? { pid: proc.pid } : {}),
             ...(proc?.session !== undefined ? { session: proc.session } : {}),
@@ -79,7 +80,7 @@ async function runAgentStatus(
                     origin.source === 'imported'
                         ? `\timported from ${origin.origin}${origin.available ? '' : ' (unavailable)'}`
                         : '';
-                return `${row.id}\t${row.type}\t${row.status}${pidSuffix}\t${formatSessionColumn(row.session)}${originSuffix}`;
+                return `${row.id}\t${row.type}\t${row.executor ?? 'unset'}\t${row.status}${pidSuffix}\t${formatSessionColumn(row.session)}${originSuffix}`;
             })
             .join('\n'),
     );

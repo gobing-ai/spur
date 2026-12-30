@@ -253,7 +253,7 @@ describe('member session rendering (0897)', () => {
         });
         expect(code2).toBe(0);
         expect(offline.stderr.join('\n')).toContain('Cannot reach server');
-        expect(offline.stdout.join('\n')).toContain('worker\tcoder\tstopped\t-');
+        expect(offline.stdout.join('\n')).toContain('worker\tcoder\tcoder\tstopped\t-');
     });
 
     test('status --json carries the full session object per agent', async () => {

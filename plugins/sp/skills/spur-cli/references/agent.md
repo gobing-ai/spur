@@ -135,14 +135,14 @@ alongside the legacy `agents` rows; when the process feed is unreachable the car
 
 ```bash
 spur agent status
-# myapp-planner-1	claude	planner	claude	orchestrator	running pid=4132	resume id=3f9c2a1d
-# myapp-coder-1	pi	coder	pi	implements	stopped	one-shot
+# myapp-planner-1	claude	claude	running pid=4132	resume id=3f9c2a1d
+# myapp-coder-1	pi	pi	stopped	one-shot
 ```
 
 ## `status` - live status + member session per spec
 
 ```bash
-spur agent status            # id, type, status, pid, session — one row per spec
+spur agent status            # id, type, executor, status, pid, session — one row per spec
 spur agent status --json     # full objects, session carried whole ({ mode, id })
 ```
 
