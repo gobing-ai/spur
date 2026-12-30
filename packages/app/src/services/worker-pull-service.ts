@@ -57,6 +57,8 @@ export interface WorkerPullServiceDeps {
     ttlMs?: number;
     now?: () => number;
     lockDir?: string;
+    /** G95 1748: fresh dispatch eligibility (drain fence), rechecked under the member lock before a claim. */
+    claimEligible?: (instanceId: string) => Promise<boolean>;
 }
 
 const DEFAULT_TTL_MS = 120_000;
@@ -133,6 +135,8 @@ export class WorkerPullService {
     /** Claim the head keyed inbox request for `memberId`; null when nothing is eligible. */
     async claim(memberId: string, ownerCallerId: string): Promise<WorkerPullLease | null> {
         return this.withMemberLock(memberId, async () => {
+            // G95 1748: a draining member accepts no new claim; heartbeat and completion stay open.
+            if (this.deps.claimEligible !== undefined && !(await this.deps.claimEligible(memberId))) return null;
             const dao = await this.dao();
             const live = await this.reconcileMember(dao, memberId);
             if (live.length > 0) return null;

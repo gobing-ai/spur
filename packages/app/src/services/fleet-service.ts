@@ -15,6 +15,15 @@ import {
     type SpurConfig,
 } from '@gobing-ai/spur-config';
 import {
+    applyManagedFleetTransaction,
+    type ManagedFleetApplyResult,
+    ManagedFleetError,
+    type ManagedFleetPlan,
+    type ManagedFleetRequest,
+    planManagedFleet,
+    retireManagedFleetMember,
+} from '@gobing-ai/spur-config/loader';
+import {
     type DbAdapter,
     isTierEligible,
     type MemberLifecycleObservation,
@@ -26,6 +35,7 @@ import {
     readLifecycle,
     readMemberSessions,
     recordLifecycle,
+    WorkerPullClaimDao,
 } from '@gobing-ai/spur-domain';
 import { type AgentSpec, loadAgentSpecs, saveAgentSpec, validateAgentId } from '@gobing-ai/ts-ai-runner';
 import type { EventBus } from '@gobing-ai/ts-infra';
@@ -176,6 +186,8 @@ export interface ResolvedFleetMember {
     /** `<type>.<action>` globs this member accepts (1581 R2); absent means every registered row. */
     accepts?: readonly string[];
     enabled: boolean;
+    /** G95 1748: source-owned member omitted from its source's roster — no new claims, history kept. */
+    draining?: true;
     /** True iff the resolved executor's `fsWrite` attestation is `enforced`/`available` (R4). */
     writeCapable: boolean;
     /** The resolved executor's `fsWrite` axis state; missing data is `unknown` (never grants). */
@@ -602,6 +614,8 @@ export class FleetService {
             localId?: string;
             executor: string;
             enabled: boolean;
+            /** G95 1748: draining members keep their address and history but accept no new claim. */
+            draining?: true;
             remote?: true;
             /** 1656 R3: pull-lane member advertised with the worker-pull extension. */
             pull?: true;
@@ -627,6 +641,7 @@ export class FleetService {
             localId: memberLocalId(member, members, index),
             executor: member.executor ?? '',
             enabled: member.enabled !== false,
+            ...(member.managed?.draining === true ? { draining: true as const } : {}),
             ...(member.a2a !== undefined || member.project !== undefined ? { remote: true as const } : {}),
             ...(member.remote === 'pull' ? { pull: true as const } : {}),
             // 1421 R4: the A2A card's skill derives from the declaration, so the address carries
@@ -807,6 +822,12 @@ export class FleetService {
                 ...(executionCapabilities === undefined ? {} : { executionCapabilities }),
             });
         }
+        // G95 1748: a source-owned member omitted from its roster drains — resolution keeps its
+        // identity (history, sessions, lifecycle join) and only new dispatch is excluded.
+        members.forEach((member, index) => {
+            const resolved = resolvedMembers[index];
+            if (member.managed?.draining === true && resolved !== undefined) resolved.draining = true;
+        });
 
         // 0897: join the runtime session state (ledger rows written by the
         // member's own loop) onto the declaration-resolved roster. Best-effort:
@@ -1092,6 +1113,58 @@ export class FleetService {
         const root = projectPath ?? this.ctx.cwd ?? process.cwd();
         const declared = (await this.resolve(root)).members;
         return [...declared, ...this.importedRows(declared).map((row) => importedResolvedMember(row))];
+    }
+
+    /**
+     * G95 1748: preview a source-owned roster reconcile against the project declaration. Read-only;
+     * never touches unmanaged members (mixed rosters reconcile idempotently) and rejects a stale
+     * `expectedRevision`. See `packages/config/src/managed-fleet.ts` for the decision rules.
+     */
+    async planManagedFleet(
+        projectPath: string,
+        request: Omit<ManagedFleetRequest, 'projectPath'>,
+    ): Promise<ManagedFleetPlan> {
+        const normalized = normalizeProjectPath(projectPath);
+        return planManagedFleet({ ...request, projectPath: normalized });
+    }
+
+    /** G95 1748: apply a reconcile under the shared config transaction (re-read, re-plan, reject stale). */
+    async applyManagedFleet(
+        projectPath: string,
+        request: Omit<ManagedFleetRequest, 'projectPath' | 'expectedRevision'> & { expectedRevision: string },
+    ): Promise<ManagedFleetApplyResult> {
+        const normalized = normalizeProjectPath(projectPath);
+        await this.load(normalized);
+        return applyManagedFleetTransaction({ ...request, projectPath: normalized });
+    }
+
+    /**
+     * G95 1748: explicit retirement of a drained owned declaration. Refuses while an active pull
+     * claim exists (settlement must land first); history and the active attempt are preserved.
+     */
+    async retireManagedMember(
+        projectPath: string,
+        input: { sourceOwner: string; expectedRevision: string; id: string },
+    ): Promise<ManagedFleetApplyResult> {
+        const normalized = normalizeProjectPath(projectPath);
+        const instanceId = `${await this.projectSlug(normalized)}-${input.id}`;
+        const db = await this.requireDb(normalized);
+        const active = await new WorkerPullClaimDao(db).listActiveByMember(normalized, instanceId);
+        if (active.length > 0) {
+            throw new ManagedFleetError(
+                'MEMBER_ACTIVE',
+                `fleet member "${input.id}" still has ${active.length} active claim(s) — settle them before retirement`,
+            );
+        }
+        return retireManagedFleetMember({ ...input, projectPath: normalized });
+    }
+
+    /** G95 1748: fresh claim eligibility for a member instance (drain fence rechecked at claim time). */
+    async memberClaimEligible(projectPath: string, instanceId: string): Promise<boolean> {
+        const fleet = await this.resolve(projectPath);
+        const member = fleet.members.find((candidate) => candidate.instanceId === instanceId);
+        if (member === undefined) return false;
+        return member.enabled && member.draining !== true;
     }
 
     /** Imported peer members merged at fleet read seams: local declarations win, ambiguity refuses (G93 1710). */

@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G95"
 name: "Managed fleet assignments and scoped bot communication"
-status: backlog
+status: active
 priority: P2
 tags: []
 created_at: "2026-12-29T20:11:15.712Z"
-updated_at: "2026-12-29T22:18:54.903Z"
+updated_at: "2026-12-30T01:03:24.959Z"
 ---
 
 # G95: Managed fleet assignments and scoped bot communication
@@ -136,7 +136,7 @@ Feature: Managed fleet assignments and scoped bot communication
 | 1754 | Rank eligible deployments with fresh capacity observations | todo |
 | 1755 | Inspect managed work and approval state in the fleet UI | todo |
 | 1752 | Recover external submissions and suspended remote attempts | todo |
-| 1748 | Reconcile source-owned managed deployments in the fleet | todo |
+| 1748 | Reconcile source-owned managed deployments in the fleet | testing |
 | 1751 | Expose scoped bot messaging and task operations over MCP | todo |
 | 1753 | Authorize bounded artifact publication and retrieval | todo |
 <!-- END AUTO-GENERATED -->
@@ -146,4 +146,5 @@ Feature: Managed fleet assignments and scoped bot communication
 ## History
 
 - 2026-12-29T21:54:20.314Z moved N → G95 (system)
+- 2026-12-30T01:03:24.959Z backlog → active (system)
 

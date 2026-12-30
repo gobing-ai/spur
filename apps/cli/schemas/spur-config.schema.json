@@ -514,6 +514,41 @@
                                         "type": "string",
                                         "const": "pull",
                                         "description": "Pull-lane member (1656 R3): no local executor and no push transport; its bound worker claims work. Requires an explicit id and is mutually exclusive with executor, a2a, a2aEnv, project, authEnv, tokenCommand and gtdGitRemote."
+                                    },
+                                    "managed": {
+                                        "type": "object",
+                                        "description": "Source-owned metadata (G95 1748). Present only on managed entries; requires an explicit id. Reconciled by an authorized source owner; unmanaged members are never rewritten.",
+                                        "properties": {
+                                            "sourceOwner": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "description": "Authorized source that owns this declaration."
+                                            },
+                                            "logicalBotId": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "description": "Stable logical bot id grouping deployments across members."
+                                            },
+                                            "capabilities": {
+                                                "type": "array",
+                                                "items": {
+                                                    "type": "string",
+                                                    "minLength": 1
+                                                },
+                                                "description": "Advertised capability vocabulary."
+                                            },
+                                            "policyRef": {
+                                                "type": "string",
+                                                "minLength": 1,
+                                                "description": "Policy reference handed to G95 policy enforcement."
+                                            },
+                                            "draining": {
+                                                "type": "boolean",
+                                                "description": "Set when the source omitted the member: no new claims, heartbeat/cancellation/completion retained."
+                                            }
+                                        },
+                                        "required": ["sourceOwner", "logicalBotId"],
+                                        "additionalProperties": false
                                     }
                                 },
                                 "anyOf": [

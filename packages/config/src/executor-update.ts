@@ -263,6 +263,94 @@ export async function updateConfigDocument<R extends string>(
 }
 
 /**
+ * Outcome of one {@link transactConfigDocument} mutation: `commit: false` leaves the file untouched
+ * and returns `result`; `commit: true` commits the edited document atomically and returns `result`.
+ * `mutate` may throw to reject the transaction (the lock is always released).
+ */
+export interface ConfigDocumentMutation<R> {
+    commit: boolean;
+    result: R;
+}
+
+/**
+ * Shared config-file transaction: per-path lock, YAML document edit, external-edit conflict check,
+ * rolling `.bak` backup, atomic rename and config-cache invalidation. This is the ONE writer
+ * primitive every structured config editor composes (executor availability, managed fleet
+ * declarations, scheduler jobs). `mutate` receives the raw bytes (for content-hash revisions) and
+ * the parsed document; a missing or symlinked file is `INVALID_CONFIG` — this never creates files.
+ */
+export async function transactConfigDocument<R>(
+    configPath: string,
+    mutate: (input: { raw: string; doc: Document }) => ConfigDocumentMutation<R>,
+): Promise<R> {
+    let original: Awaited<ReturnType<typeof stat>>;
+    try {
+        original = await stat(configPath);
+    } catch {
+        throw new ExecutorUpdateError('INVALID_CONFIG', `config file does not exist: ${configPath}`);
+    }
+    const link = await lstat(configPath);
+    if (link.isSymbolicLink()) {
+        throw new ExecutorUpdateError(
+            'INVALID_CONFIG',
+            `config is a symlink — refusing to edit through it: ${configPath}`,
+        );
+    }
+    return withLock(`${configPath}.lock`, async () => {
+        const content = await readFile(configPath, 'utf8');
+        const baseline = await stat(configPath);
+        const doc = parseDocument(content);
+        if (doc.errors.length > 0) {
+            throw new ExecutorUpdateError(
+                'INVALID_CONFIG',
+                `config is not valid YAML: ${doc.errors[0]?.message ?? 'unknown parse error'}`,
+            );
+        }
+        const outcome = mutate({ raw: content, doc });
+        if (!outcome.commit) return outcome.result;
+        const serialized = String(doc);
+        const tmpPath = join(dirname(configPath), `.${basename(configPath)}.tmp-${process.pid}`);
+        try {
+            // External editors do not honor our lock — detect their changes before commit.
+            const latest = await stat(configPath);
+            if (latest.mtimeMs !== baseline.mtimeMs || latest.size !== baseline.size || latest.ino !== baseline.ino) {
+                throw new ExecutorUpdateError(
+                    'CONFIG_CONFLICT',
+                    `config changed on disk while the update was prepared — re-run to reapply: ${configPath}`,
+                );
+            }
+            // B6 R4: keep the pre-write bytes beside the config. One rolling backup —
+            // quota churn rewrites often, so timestamped copies would pile up.
+            const backupPath = `${configPath}.bak`;
+            await writeFile(backupPath, content, { mode: original.mode & 0o777 });
+            await chmod(backupPath, original.mode & 0o777);
+            const tmp = await open(tmpPath, 'wx', original.mode & 0o777);
+            try {
+                await tmp.writeFile(serialized, 'utf8');
+                await tmp.sync();
+            } finally {
+                await tmp.close();
+            }
+            await rename(tmpPath, configPath);
+            await chmod(configPath, original.mode & 0o777);
+        } catch (error) {
+            try {
+                await unlink(tmpPath);
+            } catch {
+                // temp cleanup is best-effort — never mask the primary failure
+            }
+            if (error instanceof ExecutorUpdateError) throw error;
+            throw new ExecutorUpdateError(
+                'CONFIG_WRITE_FAILED',
+                `failed to commit config update: ${error instanceof Error ? error.message : String(error)}`,
+            );
+        }
+        invalidateSpurConfig(configPath);
+        return outcome.result;
+    });
+}
+
+/**
  * Apply one edit to the file text. Re-serializing the document would re-wrap unrelated long lines,
  * so only the edited value is spliced; the result must parse to exactly the edited document, else
  * the document itself is serialized (correct, but reformatted).

@@ -1,14 +1,16 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { getEnvVar, removeEnvVar, type SpurConfig, setEnvVar, spurConfigSchema } from '@gobing-ai/spur-config';
+import type { ManagedFleetMemberDesired } from '@gobing-ai/spur-config/loader';
 import {
     createMigratedDb,
     type DbAdapter,
     ProjectClaimDao,
     recordLifecycle,
     recordMemberSession,
+    WorkerPullClaimDao,
 } from '@gobing-ai/spur-domain';
 import { type AgentSpec, loadAgentSpecs, saveAgentSpec } from '@gobing-ai/ts-ai-runner';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
@@ -1210,6 +1212,232 @@ describe('a2aEnv preservation on enabled remote members', () => {
         } finally {
             if (prev === undefined) removeEnvVar(varName);
             else setEnvVar(varName, prev);
+            await cleanup();
+        }
+    });
+});
+
+// ---------------------------------------------------------------------------
+// G95 1748 — managed fleet reconciliation (R1, R2)
+// ---------------------------------------------------------------------------
+
+describe('G95 1748 — managed fleet reconciliation (R1, R2)', () => {
+    const BASE_CONFIG = `agent:
+  executors:
+    - name: writer
+      agent: claude
+  fleet:
+    enabled: true
+    members:
+      # operator-owned reviewer
+      - role: reviewer
+        executor: writer
+`;
+
+    const CHIEFS: ManagedFleetMemberDesired[] = [
+        { id: 'chief-a', logicalBotId: 'chief', role: 'coder', executor: 'writer' },
+        { id: 'chief-b', logicalBotId: 'chief', role: 'coder', executor: 'writer' },
+    ];
+    const OPS: ManagedFleetMemberDesired = { id: 'ops', logicalBotId: 'ops', remote: 'pull' };
+
+    async function writeConfig(project: string, content: string): Promise<void> {
+        await writeFile(join(project, '.spur', 'config.yaml'), content, 'utf8');
+    }
+
+    async function readConfig(project: string): Promise<string> {
+        return await readFile(join(project, '.spur', 'config.yaml'), 'utf8');
+    }
+
+    function managedService(project: string, db?: DbAdapter): FleetService {
+        const ctx: FleetServiceContext = {
+            reloadAgentConfig: async () => {
+                try {
+                    return spurConfigSchema.parse(yamlParse(await readConfig(project)));
+                } catch {
+                    return null;
+                }
+            },
+            roles: ROLES,
+            fs: createNodeFileSystem(project),
+            registry: new ProjectRegistry(join(project, '.spur', 'registry.json')),
+            ...(db === undefined ? {} : { getDb: async () => db }),
+        };
+        return new FleetService(ctx);
+    }
+
+    test('R1: reconciles a mixed roster twice with no second diff and keeps unmanaged ids', async () => {
+        const { project, slug, cleanup } = await makeProject();
+        try {
+            await writeConfig(project, BASE_CONFIG);
+            const svc = managedService(project);
+            const before = await svc.memberAddresses(project);
+            expect(before.map((member) => member.instanceId)).toEqual([`${slug}-reviewer-1`]);
+
+            const firstPlan = await svc.planManagedFleet(project, { sourceOwner: 'botworkspace', desired: CHIEFS });
+            expect(firstPlan.entries.map((entry) => [entry.id, entry.decision])).toEqual([
+                ['chief-a', 'create'],
+                ['chief-b', 'create'],
+            ]);
+            expect(firstPlan.hasChanges).toBe(true);
+
+            const first = await svc.applyManagedFleet(project, {
+                sourceOwner: 'botworkspace',
+                expectedRevision: firstPlan.revision,
+                desired: CHIEFS,
+            });
+            expect(first.written).toBe(true);
+            const written = await readConfig(project);
+            expect(written).toContain('# operator-owned reviewer');
+            expect(written).toContain('      - role: reviewer\n        executor: writer\n');
+
+            const secondPlan = await svc.planManagedFleet(project, {
+                sourceOwner: 'botworkspace',
+                expectedRevision: first.revision,
+                desired: CHIEFS,
+            });
+            expect(secondPlan.entries.every((entry) => entry.decision === 'unchanged')).toBe(true);
+            expect(secondPlan.hasChanges).toBe(false);
+
+            const second = await svc.applyManagedFleet(project, {
+                sourceOwner: 'botworkspace',
+                expectedRevision: first.revision,
+                desired: CHIEFS,
+            });
+            expect(second.written).toBe(false);
+            expect(await readConfig(project)).toBe(written);
+
+            const after = await svc.memberAddresses(project);
+            expect(after.map((member) => member.instanceId)).toEqual([
+                `${slug}-reviewer-1`,
+                `${slug}-chief-a`,
+                `${slug}-chief-b`,
+            ]);
+        } finally {
+            await cleanup();
+        }
+    });
+
+    test('R2: rejects a stale retirement plan, then drains the removed member and keeps its attempt', async () => {
+        const { project, slug, cleanup } = await makeProject();
+        const db = await createMigratedDb({ url: ':memory:' });
+        try {
+            await writeConfig(project, BASE_CONFIG);
+            const svc = managedService(project, db);
+            const desired = [...CHIEFS, OPS];
+            const initial = await svc.planManagedFleet(project, { sourceOwner: 'botworkspace', desired });
+            const applied = await svc.applyManagedFleet(project, {
+                sourceOwner: 'botworkspace',
+                expectedRevision: initial.revision,
+                desired,
+            });
+
+            // An unrelated edit advances the config revision.
+            await writeConfig(project, `${await readConfig(project)}# external note\n`);
+            const omitOps = CHIEFS;
+            await expect(
+                svc.applyManagedFleet(project, {
+                    sourceOwner: 'botworkspace',
+                    expectedRevision: applied.revision,
+                    desired: omitOps,
+                }),
+            ).rejects.toMatchObject({ code: 'STALE_REVISION' });
+            expect(await readConfig(project)).not.toContain('draining');
+
+            // A fresh removal request drains the member (still declared).
+            const freshPlan = await svc.planManagedFleet(project, { sourceOwner: 'botworkspace', desired: omitOps });
+            expect(freshPlan.entries.find((entry) => entry.id === 'ops')?.decision).toBe('drain');
+            const drained = await svc.applyManagedFleet(project, {
+                sourceOwner: 'botworkspace',
+                expectedRevision: freshPlan.revision,
+                desired: omitOps,
+            });
+            expect(drained.written).toBe(true);
+            const drainedConfig = await readConfig(project);
+            expect(drainedConfig).toContain('id: ops');
+            expect(drainedConfig).toContain('draining: true');
+
+            // The active attempt row survives the drain; the member stays resolvable but ineligible.
+            const now = Date.now();
+            const dao = new WorkerPullClaimDao(db);
+            await dao.put({
+                projectPath: normalizeProjectPath(project),
+                taskId: 'task-1',
+                memberId: `${slug}-ops`,
+                ownerCallerId: 'pull-worker',
+                attemptToken: 'token',
+                attempts: 1,
+                state: 'active',
+                outcome: null,
+                artifactsJson: null,
+                messageJson: '{}',
+                expiresAt: now + 60_000,
+                createdAt: now,
+                updatedAt: now,
+            });
+            const fleet = await svc.resolve(project);
+            expect(fleet.members.find((member) => member.instanceId === `${slug}-ops`)?.draining).toBe(true);
+            expect(await svc.memberClaimEligible(project, `${slug}-ops`)).toBe(false);
+            expect(await svc.memberClaimEligible(project, `${slug}-chief-a`)).toBe(true);
+
+            // Retirement is refused while the claim is active ...
+            await expect(
+                svc.retireManagedMember(project, {
+                    sourceOwner: 'botworkspace',
+                    expectedRevision: drained.revision,
+                    id: 'ops',
+                }),
+            ).rejects.toMatchObject({ code: 'MEMBER_ACTIVE' });
+
+            // ... and allowed once it has settled.
+            const claimedRow = await dao.getByTask(normalizeProjectPath(project), 'task-1');
+            if (claimedRow === undefined) throw new Error('claim row missing');
+            await dao.put({ ...claimedRow, state: 'completed', outcome: 'completed' });
+            const retired = await svc.retireManagedMember(project, {
+                sourceOwner: 'botworkspace',
+                expectedRevision: drained.revision,
+                id: 'ops',
+            });
+            expect(retired.written).toBe(true);
+            const finalConfig = await readConfig(project);
+            expect(finalConfig).not.toContain('id: ops');
+            expect(finalConfig).toContain('id: chief-a');
+            expect(finalConfig).toContain('# operator-owned reviewer');
+            expect(finalConfig).toContain('# external note');
+        } finally {
+            await db.close?.();
+            await cleanup();
+        }
+    });
+
+    test('rejects duplicate ids, ownership conflicts and invalid transports without writing', async () => {
+        const { project, cleanup } = await makeProject();
+        try {
+            await writeConfig(project, BASE_CONFIG);
+            const svc = managedService(project);
+            const base = await svc.planManagedFleet(project, { sourceOwner: 'botworkspace', desired: CHIEFS });
+            await expect(
+                svc.planManagedFleet(project, { sourceOwner: 'botworkspace', desired: [...CHIEFS, ...CHIEFS] }),
+            ).rejects.toMatchObject({ code: 'DUPLICATE_ID' });
+            await expect(
+                svc.planManagedFleet(project, {
+                    sourceOwner: 'botworkspace',
+                    desired: [{ id: 'bad', logicalBotId: 'bad', remote: 'pull', executor: 'writer' }],
+                }),
+            ).rejects.toMatchObject({ code: 'INVALID_TRANSPORT' });
+            const conflict = await svc.planManagedFleet(project, {
+                sourceOwner: 'botworkspace',
+                desired: [{ id: 'reviewer-1', logicalBotId: 'reviewer', role: 'coder', executor: 'writer' }],
+            });
+            expect(conflict.entries[0]).toMatchObject({ id: 'reviewer-1', decision: 'conflict' });
+            await expect(
+                svc.applyManagedFleet(project, {
+                    sourceOwner: 'botworkspace',
+                    expectedRevision: base.revision,
+                    desired: [{ id: 'reviewer-1', logicalBotId: 'reviewer', role: 'coder', executor: 'writer' }],
+                }),
+            ).rejects.toMatchObject({ code: 'OWNERSHIP_CONFLICT' });
+            expect(await readConfig(project)).toBe(BASE_CONFIG);
+        } finally {
             await cleanup();
         }
     });

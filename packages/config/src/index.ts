@@ -698,9 +698,35 @@ export function memberLocalId(member: MemberIdentity, roster: readonly MemberIde
  * materialized. Deliberately minimal: no process/liveness fields ever (0835 R5
  * — desired state only; liveness is read from occupant/supervisor surfaces).
  */
+/**
+ * Source-owned metadata for a MANAGED fleet member (G95 1748). A managed member is reconciled from
+ * an external source owner; unmanaged members stay operator-owned and are never rewritten.
+ */
+export const ManagedFleetMetadataSchema = z.object({
+    /** Authorized source that owns this declaration; only it may plan/apply changes. */
+    sourceOwner: z.string().min(1),
+    /** Stable logical bot id grouping deployments across members. */
+    logicalBotId: z.string().min(1),
+    /** Advertised capability vocabulary. */
+    capabilities: z.array(z.string().min(1)).optional(),
+    /** Policy reference handed to G95 policy enforcement. */
+    policyRef: z.string().min(1).optional(),
+    /** Set when the source omitted the member: no new claims, heartbeat/completion retained. */
+    draining: z.boolean().optional(),
+});
+
+/** Inferred type for {@link ManagedFleetMetadataSchema}. */
+export type ManagedFleetMetadata = z.infer<typeof ManagedFleetMetadataSchema>;
+
+/**
+ * Schema for one project fleet member (`agent.fleet.members[]`), including the optional
+ * source-owned `managed` metadata added by G95 1748. Shared by the declaration entry schema.
+ */
 export const FleetMemberSchema = z.object({
     /** Explicit stable id — wins outright in {@link memberLocalId} (0835 R3). */
     id: z.string().min(1).optional(),
+    /** G95 1748: source-owned metadata; present only on managed entries. */
+    managed: ManagedFleetMetadataSchema.optional(),
     /** Layer-1 role id; the closed vocabulary is shared with team members. */
     role: z
         .enum(AGENT_ROLE_NAMES, {
@@ -790,7 +816,15 @@ export type FleetStrategy = (typeof FLEET_STRATEGIES)[number];
  * so all three issues of an invalid section surface together with their full
  * `agent.fleet.members.<n>` paths.
  */
-const FleetMemberEntrySchema = FleetMemberSchema.superRefine((member, ctx) => {
+export const FleetMemberEntrySchema = FleetMemberSchema.superRefine((member, ctx) => {
+    // G95 1748: a managed entry is owned by an external source and must carry an explicit stable id.
+    if (member.managed !== undefined && (member.id === undefined || member.id.trim() === '')) {
+        ctx.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ['id'],
+            message: 'a managed fleet member requires an explicit stable id',
+        });
+    }
     // 1656 R3: `remote: 'pull'` requires an explicit id and conflicts with every push/local target.
     if (member.remote === 'pull') {
         if (member.id === undefined || member.id.trim() === '') {

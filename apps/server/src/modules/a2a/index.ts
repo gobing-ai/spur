@@ -88,6 +88,24 @@ interface FleetSeams {
             accepts?: readonly string[];
         }[]
     >;
+    /** G95 1748: fresh claim eligibility for a member instance (drain fence). */
+    memberClaimEligible?(projectPath: string, instanceId: string): Promise<boolean>;
+}
+
+/** G95 1748: fresh claim eligibility (drain fence) for the worker-pull claim path. */
+function claimEligibleOver(ctx: ServerContext): (instanceId: string) => Promise<boolean> {
+    const injected = (ctx as unknown as { fleetService?: () => FleetSeams }).fleetService;
+    const seams: FleetSeams =
+        typeof injected === 'function'
+            ? injected.call(ctx)
+            : new FleetService({
+                  fs: ctx.fs,
+                  ...(ctx.reloadAgentConfig === undefined
+                      ? {}
+                      : { reloadAgentConfig: ctx.reloadAgentConfig.bind(ctx) }),
+                  openDb: ctx.getDb.bind(ctx),
+              });
+    return async (instanceId) => (await seams.memberClaimEligible?.(ctx.cwd, instanceId)) ?? true;
 }
 
 function fleetOver(ctx: ServerContext, fallback: FleetSeams): FleetSeams {
@@ -741,7 +759,13 @@ export const a2aModule: ServerModule = {
             return { principal, member: { instanceId: member.instanceId } };
         };
         const workerPull = () =>
-            createWorkerPullService({ getDb: () => ctx.getDb(), projectPath: ctx.cwd, inbox: ctx.inbox() });
+            createWorkerPullService({
+                getDb: () => ctx.getDb(),
+                projectPath: ctx.cwd,
+                inbox: ctx.inbox(),
+                // G95 1748: a draining source-owned member accepts no new claim (rechecked under the member lock).
+                claimEligible: claimEligibleOver(ctx),
+            });
 
         app.post('/a2a/members/:member/worker/claim', async (c) => {
             const gate = await authorizeWorker(c, c.req.param('member'));

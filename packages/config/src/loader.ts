@@ -313,6 +313,23 @@ export {
     type SetExecutorAvailabilityResult,
     setExecutorAvailability,
 } from './executor-update';
+// G95 1748: source-owned managed fleet reconciliation — node-only (raw-byte hashing + the
+// shared atomic config transaction), so it rides the `./loader` subpath beside executor-update.
+export {
+    applyManagedFleetTransaction,
+    configRevision,
+    type ManagedFleetApplyResult,
+    type ManagedFleetDecisionKind,
+    ManagedFleetError,
+    type ManagedFleetErrorCode,
+    type ManagedFleetMemberDesired,
+    type ManagedFleetPlan,
+    type ManagedFleetPlanEntry,
+    type ManagedFleetRequest,
+    managedFleetConfigPath,
+    planManagedFleet,
+    retireManagedFleetMember,
+} from './managed-fleet';
 export { type SetSchedulerJobEnabledResult, setSchedulerJobEnabled } from './scheduler-job-update';
 
 // ---- Config-shape guards (0857 R2 / 0858 R2) ----

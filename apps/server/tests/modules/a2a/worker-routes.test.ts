@@ -33,7 +33,9 @@ let harness: Harness;
 let callersDir: string;
 let callersFile: string;
 
-async function makeHarness(options: { pull?: boolean } = {}): Promise<Harness> {
+async function makeHarness(
+    options: { pull?: boolean; claimEligible?: (instanceId: string) => boolean } = {},
+): Promise<Harness> {
     const db = await createMigratedDb({ url: ':memory:' });
     const inbox = new InboxService({ getDb: async () => db });
     const events: Array<{ name: string; payload: Record<string, unknown> }> = [];
@@ -55,7 +57,12 @@ async function makeHarness(options: { pull?: boolean } = {}): Promise<Harness> {
         inbox: () => inbox,
         supervisor: () => ({ stop: async () => {} }),
         fleet: () => ({ listAgentSpecs: async () => memberIds.map((id) => ({ id, name: id })) }),
-        fleetService: () => ({ memberAddresses: async () => addresses }),
+        fleetService: () => ({
+            memberAddresses: async () => addresses,
+            ...(options.claimEligible === undefined
+                ? {}
+                : { memberClaimEligible: async (_project: string, id: string) => options.claimEligible?.(id) ?? true }),
+        }),
         env: { SPUR_A2A_TOKEN: LEGACY_TOKEN },
         eventBus: () => ({
             emit: (name: string, payload: Record<string, unknown>) => {
@@ -291,6 +298,43 @@ describe('A2A worker extension routes (1656 R3)', () => {
             body: '{}',
         });
         expect(unknownMember.status).toBe(401);
+    });
+});
+
+describe('G95 1748 — draining members accept no new claim (R2)', () => {
+    test('a draining member refuses a new claim while heartbeat and completion stay open', async () => {
+        await harness.close();
+        let eligible = true;
+        harness = await makeHarness({
+            pull: true,
+            claimEligible: (instanceId) => eligible && instanceId === MEMBER,
+        });
+        const sender = issueSender();
+        const worker = issueWorker(tempDir, MEMBER);
+        const post = (path: string, token: string, body: unknown) =>
+            harness.app.request(
+                memberUrl(path),
+                bearer(token, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body),
+                }),
+            );
+        expect(
+            (await post('message:send', sender, { message: { messageId: 'drain-1', parts: [{ text: 'work' }] } }))
+                .status,
+        ).toBe(200);
+        eligible = false;
+        const refused = await post('worker/claim', worker, {});
+        expect(refused.status).toBe(200);
+        expect(((await refused.json()) as { lease: unknown }).lease).toBeNull();
+        eligible = true;
+        const claimed = await post('worker/claim', worker, {});
+        const { lease } = (await claimed.json()) as { lease: { taskId: string; attemptToken: string } };
+        expect(lease.taskId).toBeTruthy();
+        eligible = false;
+        expect((await post('worker/heartbeat', worker, lease)).status).toBe(200);
+        expect((await post('worker/complete', worker, { ...lease, outcome: 'completed' })).status).toBe(200);
     });
 });
 
