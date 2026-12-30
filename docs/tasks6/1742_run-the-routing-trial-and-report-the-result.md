@@ -4,7 +4,7 @@ name: Run the routing trial and report the result
 status: blocked
 template: standard
 created_at: 2026-12-28T22:04:20.163Z
-updated_at: "2026-12-30T03:54:37.211Z"
+updated_at: "2026-12-30T23:32:34.986Z"
 feature_id: B23
 priority: P2
 tags:
@@ -34,16 +34,20 @@ Rubric: E4 D1 L1 C1 R1 = 8; separate because it spends real quota and ends in an
 
 ### Requirements
 
-- [ ] R1. Get the operator's approval for the task list and the policy values before any run.
-- [ ] R2. Run 6 to 10 real tasks with the policy and `--agent auto`, and select a comparable baseline by size, priority and complexity.
-- [ ] R3. Report cost per accepted task, completion rate, repairs, climbs and unmeasured stages for both groups, with the sample's limits.
-- [ ] R4. Keep the policy opt-in until the operator accepts the report; change no shipped default in this task.
+- [ ] R1. Get the operator's approval for the new task list, effective policy/config digest, quota budget, matching rules and price source before any run.
+- [ ] R2. Run 6 to 10 real tasks with the policy and `--agent auto`, and select one comparable baseline per routed task by size, priority and complexity without replacement.
+- [ ] R3. Before spending quota, confirm exact token/session telemetry for the selected executors, valid baseline matches and recorded price coverage. Estimated attribution, missing prices or unmatched comparisons make the cost decision inconclusive.
+- [ ] R4. Report cost per accepted task, completion rate, repairs, climbs, retries, failed runs, exact usage coverage and unmeasured stages for both groups, with the pilot's directional limits and reproducible run IDs.
+- [ ] R5. Keep the policy opt-in until the operator accepts the report; change no shipped default in this task.
+- [ ] R6. Record the operator's accept, adjust or stop decision and the explicit follow-up needed if acceptance changes the default.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — a real trial precedes the default (req: R1; R2; R3; R4)
-
-The report must list the run IDs so that every figure can be reproduced.
+- [ ] AC1 — a real trial precedes the default (req: R2; R4; R5)
+- [ ] AC2 — the trial is frozen before quota is spent (req: R1; R3)
+- [ ] AC3 — incomplete measurement is inconclusive (req: R3; R5)
+- [ ] AC4 — every attempt is accounted for (req: R2; R4)
+- [ ] AC5 — the operator decides the default (req: R5; R6)
 
 ### Q&A
 
@@ -61,24 +65,18 @@ The report must list the run IDs so that every figure can be reproduced.
 
 ### Design
 
-Approach: use existing history analytics and the trace evidence; write `docs/reports/<date>-stage-routing-trial.md`.
+Use existing history analytics and workflow trace evidence, then write `docs/reports/<date>-stage-routing-trial.md`. Freeze the cohort, policy/config digest, baseline run IDs, matching rules, quota budget and price source before execution. Require exact usage attribution for the cost comparison, because estimated attribution is insufficient. Count every attempted task and retry in cost, define accepted as verified done, and report repairs and climbs separately. Treat six to ten tasks as directional pilot evidence with explicit limits. If evidence is incomplete or completion is lower, retain opt-in and record the operator's accept, adjust or stop decision plus any default-change follow-up. Synthetic tasks and source-code changes are out of scope.
 
-Decision rule: for complete comparable measurements recommend the default only if completion is not lower than the baseline and cost per accepted task is lower. Otherwise recommend specific policy changes.
+Match each task without replacement by priority, complexity and nearest estimate in hours. Disclose defaulted values. Recheck task 1741's trace fields and proof matrix. A measured flag alone does not establish complete exact usage. Verify stage ownership, model identity and price coverage, including cache accounting.
 
-Rejected: synthetic tasks, because they do not show real rework.
-
-Invariants: abandoned and failed runs count in the cost; tokens are reported per model and are not converted to money unless a price source is recorded; missing usage is stated, not estimated.
-
-`mutationPolicy: none` for source code: the report is the deliverable. Execution budget: 10 routed tasks.
-
-Recheck 1741 trace fields and proof matrix. Freeze the approved cohort, policy snapshot, price source and baseline run IDs before spending quota. Match one historical task per routed task by priority, complexity and nearest estimate in hours without replacement. Disclose defaults and missing matches. Define accepted as verified done. Count all approved attempted tasks once, include every retry in total cost and divide by accepted count. Completion is accepted divided by attempted. Report repairs, quota climbs and unmeasured stages separately for each cohort. With missing prices, incomplete usage, unmatched comparisons or zero accepted tasks mark the cost decision inconclusive and retain opt-in. Approval and acceptance belong to the operator.
+For each cohort count every attempted task once. Completion = verified done / attempted. Cost per accepted task = total cost of all attempts (including abandoned and failed attempts) / verified done. Report elapsed time too. Missing usage, missing prices, unmatched tasks or zero accepted tasks make the cost decision inconclusive. Recommend adoption only for a lower cost per accepted task with no drop in completion and complete comparable evidence. Otherwise retain opt-in.
 
 ### Plan
 
-- [ ] Once at least six suitable open tasks exist, propose the task list, baseline and policy values, then ask the operator. (The 2026-12-29 approval covered a list that can no longer be used; see Q&A.)
-- [ ] Run the approved tasks and keep their run IDs.
-- [ ] In the dated report include per-run trace references, model totals, cohort denominators, exclusions and calculations. Recompute both groups from the listed IDs and check the decision rule before requesting acceptance. Stop at ten routed tasks and disclose any shortfall below six.
-- [ ] Ask the operator to accept, adjust or stop, and record the answer.
+- [ ] Once at least six suitable open tasks exist, run measurement preflight, propose the task list, baseline, policy/config digest, price source and quota budget, then ask the operator for approval. The 2026-12-29 cohort is invalid and cannot be reused.
+- [ ] Run the approved tasks serially or in an isolated batch, retain every routed run ID and include retries, failures, repairs and climbs.
+- [ ] In the dated report include per-run trace references, exact-usage coverage, model totals, cohort denominators, exclusions, price source and calculations. Recompute both groups from the listed IDs and label the result directional. Stop at ten routed tasks and disclose any shortfall below six.
+- [ ] Ask the operator to accept, adjust or stop. Record the answer and any explicit follow-up for changing the shipped default.
 
 ### Solution
 

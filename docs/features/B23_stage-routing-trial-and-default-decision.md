@@ -6,7 +6,7 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-12-30T03:54:00.443Z"
-updated_at: "2026-12-30T03:54:16.407Z"
+updated_at: "2026-12-30T23:32:24.660Z"
 ---
 
 # B23: Stage routing trial and default decision
@@ -19,17 +19,19 @@ Decide from real, comparable runs whether the stage-based model routing policy (
 
 **In:**
 
-- An operator-approved list of 6–10 open, real tasks, the policy values and a comparable baseline, frozen before any run.
-- Running those tasks with `agent.routing` enabled and `--agent auto`.
-- A dated report under `docs/reports/` and the operator's accept, adjust or stop decision.
+- An operator-approved list of 6–10 open, real tasks, the effective `agent.routing` policy snapshot and a comparable baseline cohort, all frozen before any run.
+- A preflight check that selected executors have exact token/session telemetry and that baseline matches and price sources are available before quota is spent.
+- Running the approved tasks with `agent.routing` enabled and `--agent auto`, retaining every run ID, retry, repair and quota climb.
+- A dated report under `docs/reports/` with per-run provenance, cohort denominators, completion, repairs, climbs, exact usage coverage, cost per accepted task and sample limits.
+- The operator's explicit accept, adjust or stop decision and the handoff needed if the policy is accepted as the default.
 
 **Out:**
 
-- Changes to the routing policy's behaviour, which B22 owns.
-- Synthetic tasks, estimated token usage, and money figures without a recorded price source.
+- Changes to the routing policy's behavior, which B22 owns.
+- Synthetic tasks, estimated token usage, or money figures without a recorded price source.
 - Making the policy the default before the operator accepts the report.
 
-**Start condition:** at least six suitable open tasks exist that no other session is running.
+**Start condition:** at least six suitable open tasks exist that no other session is running and the measurement preflight passes.
 
 ## Acceptance Criteria
 
@@ -38,9 +40,33 @@ Feature: Stage routing trial and default decision
 
   @core
   Scenario: R1 — a real trial precedes the default
-    Given 6 to 10 real tasks completed under the policy and a comparable baseline
+    Given 6 to 10 real tasks attempted under the policy and a comparable baseline
     When the trial report is produced
-    Then it compares cost per accepted task, completion rate and repairs, and the policy stays opt-in until the operator accepts it
+    Then it compares cost per accepted task, completion rate, elapsed time, repairs and climbs, and the policy stays opt-in until the operator accepts it
+
+  @core
+  Scenario: R2 — the trial is frozen before quota is spent
+    Given a new cohort has at least six suitable open tasks
+    When the trial is approved
+    Then the task list, policy/config digest, baseline run IDs, matching rules, quota budget and price source are recorded before any routed run starts
+
+  @core
+  Scenario: R3 — incomplete measurement is inconclusive
+    Given a routed or baseline run lacks exact usage, a price source or a valid baseline match
+    When the report is calculated
+    Then the missing evidence is disclosed and no cost-based default recommendation is made
+
+  @core
+  Scenario: R4 — every attempt is accounted for
+    Given the approved trial runs
+    When the report is produced
+    Then every attempted task, retry, failed run, repair, escalation and climb is counted with reproducible run IDs
+
+  @core
+  Scenario: R5 — the operator decides the default
+    Given the report includes both cohort results and its limits
+    When the operator accepts, adjusts or stops the policy
+    Then that decision and any follow-up policy change are recorded, and the shipped default remains unchanged until acceptance
 ```
 
 ## Tasks
@@ -52,5 +78,7 @@ Feature: Stage routing trial and default decision
 <!-- END AUTO-GENERATED -->
 
 ## Notes
+
+B22's stub-based proof establishes routing mechanics but cannot establish real quality, rework or cost. The previous approved cohort is invalid because most tasks ran outside the policy; only task 1722 completed under routing and its usage is incomplete. Keep B23 backlog/blocked until a fresh cohort and quota approval exist. A `measured` trace status alone is insufficient for the cost decision when attribution is estimated, so the report must require exact usage, a recorded price source and valid baseline matches. Six to ten tasks provide directional pilot evidence and must be labeled with their limits. An accepted decision needs an explicit follow-up handoff for changing the default.
 
 ## History
