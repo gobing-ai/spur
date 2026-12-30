@@ -124,10 +124,12 @@ export function classifyProviderUsage(usage: NonNullable<CodexbarEntry['usage']>
 /**
  * Map provider slugs to executor names (0892 R1): an executor serves a
  * provider when its `agent` field resolves to the provider (case-insensitive,
- * through {@link agentProviderSlug}) or its `model` is prefixed `<provider>/`.
+ * through {@link agentProviderSlug}), its `model` is prefixed `<provider>/`, or
+ * its explicit `account` names the provider (a CLI may use its own prefix for a
+ * plan the source reports under another slug: pi `opencode/` on OpenCode Go).
  * Deterministic and conservative — providers with no match are listed as
- * unmapped, never guessed. Provider telemetry stays separate from the quota
- * account identity (`executorAccount`, 1734).
+ * unmapped, never guessed. A custom account never removes a provider match
+ * (1734).
  */
 export function mapProvidersToExecutors(
     providers: readonly string[],
@@ -139,7 +141,11 @@ export function mapProvidersToExecutors(
         const names = executors
             .filter((e) => {
                 const prefix = modelProviderPrefix(e.model);
-                return agentProviderSlug(e.agent) === lower || (prefix !== undefined && prefix === lower);
+                return (
+                    agentProviderSlug(e.agent) === lower ||
+                    prefix === lower ||
+                    e.account?.trim().toLowerCase() === lower
+                );
             })
             .map((e) => e.name);
         if (names.length > 0) mapping.set(provider, names);

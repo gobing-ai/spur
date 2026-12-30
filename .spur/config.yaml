@@ -372,6 +372,8 @@ agent:
     # Stands in for pi-dsv4.1-flash-cc while its weekly quota is used up (2026-12-29).
     - name: pi-dsv4.1-flash-opencode
       agent: pi
+      # pi's `opencode/` prefix bills the OpenCode Go plan, which codexbar reports as `opencodego`.
+      account: opencodego
       executionCapabilities:
         version: 1
         axes:

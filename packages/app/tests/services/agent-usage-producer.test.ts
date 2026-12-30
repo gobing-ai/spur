@@ -380,6 +380,17 @@ describe('mapProvidersToExecutors', () => {
         expect([...mapping.values()].flat()).not.toContain('not-antigravity');
     });
 
+    test('an explicit account naming the usage provider maps an executor whose model prefix differs', () => {
+        const mapping = mapProvidersToExecutors(
+            ['opencodego', 'opencode'],
+            [
+                executor('pi-go', 'pi', 'opencode/deepseek-v4.1-flash', 'opencodego'),
+                executor('pi-other', 'pi', 'zai/x'),
+            ],
+        );
+        expect(mapping.get('opencodego')).toEqual(['pi-go']);
+    });
+
     test('a custom account keeps every provider match (1734 — telemetry stays separate from account identity)', () => {
         const mapping = mapProvidersToExecutors(['pi', 'zai'], [executor('pi-shared', 'pi', 'zai/glm-5.3', 'acct-1')]);
         expect(mapping.get('pi')).toEqual(['pi-shared']);
