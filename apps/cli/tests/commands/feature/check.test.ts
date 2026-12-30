@@ -71,6 +71,19 @@ describe('spur feature CLI', () => {
         expect(parsed[0]).toHaveProperty('pass');
     });
 
+    test('check --inventory fails when the report cannot be read, instead of passing uncovered', async () => {
+        const cOut = createCapturedOutput();
+        await main(['feature', 'create', 'Inventory Feature'], { cwd, output: cOut });
+        const output = createCapturedOutput();
+        const exitCode = await main(
+            ['feature', 'check', createdId(cOut), '--inventory', 'missing-report.md', '--json'],
+            { cwd, output },
+        );
+        expect(exitCode).toBe(1);
+        const [result] = JSON.parse(lastMessage(output)) as [{ findings: Array<{ code: string; severity: string }> }];
+        expect(result.findings.some((f) => f.code.includes('inventory-coverage') && f.severity === 'error')).toBe(true);
+    });
+
     test('check reports an unclosed code fence as an L2 error; --fix never auto-closes (task 1008 R2, 1009 R2)', async () => {
         const cOut = createCapturedOutput();
         await main(['feature', 'create', 'Fence Feature'], { cwd, output: cOut });

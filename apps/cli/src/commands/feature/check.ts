@@ -48,12 +48,11 @@ export function registerFeatureCheckCommand(feature: Command, context: CliContex
             const strict = options.strict === true;
             // 1004 R1: read the inventory report once; an unreadable/absent file is an
             // empty report, which the coverage rule fails closed on (missing section).
-            // fs.readFile is `string | Promise<string>` — normalize before .catch so a
+            // fs.readFile may throw synchronously — read inside an async function so a
             // missing/unreadable report degrades to '' (the coverage rule fails closed).
+            const readReport = async (path: string) => context.fs.readFile(context.fs.resolve(path));
             const inventoryText =
-                typeof options.inventory === 'string'
-                    ? await Promise.resolve(context.fs.readFile(context.fs.resolve(options.inventory))).catch(() => '')
-                    : undefined;
+                typeof options.inventory === 'string' ? await readReport(options.inventory).catch(() => '') : undefined;
             try {
                 const entries = await context.fs.readDir(featuresDir);
                 const ids: string[] = id
