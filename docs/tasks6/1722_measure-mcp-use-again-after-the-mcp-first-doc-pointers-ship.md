@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Measure MCP use again after the MCP-first doc pointers ship
-status: wip
+status: done
 template: standard
 created_at: 2026-12-26T00:04:33.774Z
-updated_at: "2026-12-29T22:08:54.678Z"
+updated_at: "2026-12-30T00:45:44.710Z"
 
 dependencies: ["1683"]
 priority: P3
 estimate_hours: 2
 feature_id: B92
 ac_altitude: task-local
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1722. Measure MCP use again after the MCP-first doc pointers ship
@@ -44,23 +46,23 @@ The new text reaches an agent only through its installed copy of the plugin. Sta
 
 ### Requirements
 
-- [ ] R1. Rerun `docs/reports/mcp-cli-usage.ts` over a window of at least 72.5 hours that starts after the Claude, Codex and pi copies of the plugin all contain the task 1683 doc pointers, contains no MCP auth or server change, and starts no earlier than 2026-12-26T00:00Z.
-- [ ] R2. Add the per-agent before and after figures to `docs/reports/mcp-cli-usage.md`, including no change, and hand-check 20 CLI matches per agent, or all of them if there are fewer.
-- [ ] R3. If an agent stays below 50% MCP share, record its cause again and propose the next step; do not change MCP server, permission or agent configuration in this task.
+- [x] R1. Rerun `docs/reports/mcp-cli-usage.ts` over a window of at least 72.5 hours that starts after the Claude, Codex and pi copies of the plugin all contain the task 1683 doc pointers, contains no MCP auth or server change, and starts no earlier than 2026-12-26T00:00Z.
+- [x] R2. Add the per-agent before and after figures to `docs/reports/mcp-cli-usage.md`, including no change, and hand-check 20 CLI matches per agent, or all of them if there are fewer.
+- [x] R3. If an agent stays below 50% MCP share, record its cause again and propose the next step; do not change MCP server, permission or agent configuration in this task.
 
 **Out of scope:** installing the plugin (the operator does this), further doc or rule changes, changes to how the script counts, a new `spur` command or flag, and creating the follow-up tasks that R3 proposes.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — The second window is valid (req: R1) [docs-only]
+- [x] AC1 — The second window is valid (req: R1) [docs-only]
   - Given the three installed copies and the git history, when the window is chosen, then the report states its start and end, the time each copy was updated, and the result of the change check in Design, and the window meets every R1 condition. Observed by rerunning the Design commands.
-- [ ] AC2 — The second measurement can be repeated (req: R1)
+- [x] AC2 — The second measurement can be repeated (req: R1)
   - Given history is imported past the window end, when the script runs again with the recorded start and end, then it prints the per-agent figures in the report. `scripts/commands/mcp-cli-usage-report.test.ts` still passes.
-- [ ] AC3 — Before and after are shown per agent (req: R2) [docs-only]
+- [x] AC3 — Before and after are shown per agent (req: R2) [docs-only]
   - Given both windows, then one table shows MCP calls, CLI calls and MCP share before and after for Claude, Codex and pi, an unchanged share is stated as such, and an agent with fewer than 20 counted operations is marked "too little data".
-- [ ] AC4 — The CLI counts are checked by hand (req: R2) [docs-only]
+- [x] AC4 — The CLI counts are checked by hand (req: R2) [docs-only]
   - Given the sample the script prints, then the report gives the number checked and the number that were not executed commands, per agent.
-- [ ] AC5 — Each agent still below 50% has a cause and a next step (req: R3) [docs-only]
+- [x] AC5 — Each agent still below 50% has a cause and a next step (req: R3) [docs-only]
   - Given the second window, then each such agent has one cause with a session reference, or is marked unknown, and one proposed next step. The diff changes no MCP server, permission or agent configuration.
 
 ### Q&A
@@ -135,27 +137,52 @@ The new text reaches an agent only through its installed copy of the plugin. Sta
 
 #### Change map
 
-- `docs/reports/mcp-cli-usage.md:1-60` — Updated opening result, added before-and-after table (AC3), second-window validity and change-check evidence (AC1), causes and proposed next steps for agents below 50% (AC5), and hand-check false-positive results for 60 sampled CLI matches (AC4).
-- `docs/reports/mcp-cli-usage.md:181-296` — Appended second-window limits (piped calls, MCP-in-history gaps for Claude 4 vs 5 and Codex 92 vs 9) and full second-window script output with home paths shortened to `~` (AC2).
+- `docs/reports/mcp-cli-usage.md:1-53` — Updated opening result, added before-and-after table (AC3), second-window validity and change-check evidence (AC1), causes and proposed next steps for agents below 50% (AC5), and hand-check false-positive results for 60 sampled CLI matches (AC4). (Already committed in `b731e46a61`.)
+- `docs/reports/mcp-cli-usage.md:181-295` — Appended second-window limits (piped calls, MCP-in-history gaps for Claude 4 vs 5 and Codex 92 vs 9) and full second-window script output with home paths shortened to `~` (AC2). (Already committed in `b731e46a61`.)
 
 #### Evidence
 
-- **Plugin rule copies (`2026-12-29T22:06:28Z`):** both `~/.bun/install/global/node_modules/@gobing-ai/spur/plugins/sp/skills/spur-dev/references/cross-cutting.md` (mtime `2026-12-28T11:31:22Z`) and `~/.agents/skills/sp-spur-dev/references/cross-cutting.md` (mtime `2026-12-28T11:31:33Z`) returned `1` from `grep -c 'Tools listed by name only'`. Window stays `2026-12-26T01:44:00.000Z` to `2026-12-29T02:14:00.000Z` (72.5 hours).
-- **Change check:** `git log --since=2026-12-25T22:00:00Z` over the Design MCP auth/server paths returned 0 commits. Four gateway/Board commits (`a25b416380`, `d83693beba`, `efe810d0f2`, `31debf772c`) were inspected via `git show --stat`; none changed MCP auth or server behavior.
-- **Database used:** worktree `.spur/spur.db` holds 0 `mcp.tool.called`/`mcp.tool.failed` events, so the script ran in read-only mode against `~/xprojects/spur-new/.spur/spur.db` (matching task 1683, where `docs/reports/mcp-cli-usage.ts` is identical and `history_message` already covers past `2026-12-29T02:14:00.000Z` for every agent). `spur history import --json` was not re-run for that reason.
+- **Plugin rule copies (re-verified this pass):** both `~/.bun/install/global/node_modules/@gobing-ai/spur/plugins/sp/skills/spur-dev/references/cross-cutting.md` and `~/.agents/skills/sp-spur-dev/references/cross-cutting.md` returned `1` from `grep -c 'Tools listed by name only'`. Window stays `2026-12-26T01:44:00.000Z` to `2026-12-29T02:14:00.000Z` (72.5 hours).
+- **Change check (re-verified this pass):** `git log --since=2026-12-25T22:00:00Z --format='%h %cI %s' -- apps/server/src/modules/mcp packages/app/src/services/api-auth.ts 'packages/app/src/services/mcp-*.ts' packages/app/src/services/agent-mcp-readiness.ts plugins/sp/mcp.json plugins/sp/mcp-tools.yaml` returned 0 commits. Four gateway/Board commits (`a25b416380`, `d83693beba`, `efe810d0f2`, `31debf772c`) were inspected in `b731e46a61`; none changed MCP auth or server behavior.
+- **Database used:** worktree `.spur/spur.db` holds 0 `mcp.tool.called`/`mcp.tool.failed` events (confirmed this pass: `bun docs/reports/mcp-cli-usage.ts 2026-12-26T01:44:00.000Z 2026-12-29T02:14:00.000Z` in worktree prints 0 sessions), so the script ran in read-only mode against `~/xprojects/spur-new/.spur/spur.db` (matching task 1683, where `docs/reports/mcp-cli-usage.ts` is identical and `history_message` already covers past `2026-12-29T02:14:00.000Z` for every agent). `spur history import --json` was not re-run for that reason.
 - **Results (before → after):** Claude `0% → 1%` (+1 pp, 4 MCP / 282 CLI), Codex `13% → 71%` (+58 pp, 92 MCP / 37 CLI), pi `0% → 0%` (unchanged, 0 MCP / 141 CLI), agy `n/a` (0/0, too little data).
 - **Hand-check (60 matches, 20 per agent):** Claude 3/20 not executed (15%), Codex 2/20 not executed (10%), pi 0/20 not executed (0%).
-- **Verification:** `bun test scripts/commands/mcp-cli-usage-report.test.ts` passed (1 pass, 0 fail, 3 expect() calls). Repeat run of `(cd /Users/robin/xprojects/spur-new && bun docs/reports/mcp-cli-usage.ts 2026-12-26T01:44:00.000Z 2026-12-29T02:14:00.000Z)` produced identical numbers.
+- **Verification (re-run this pass):**
+  - `bun test scripts/commands/mcp-cli-usage-report.test.ts` — passed (`1 pass, 0 fail, 3 expect() calls`).
+  - `(cd /Users/robin/xprojects/spur-new && bun docs/reports/mcp-cli-usage.ts 2026-12-26T01:44:00.000Z 2026-12-29T02:14:00.000Z)` — exit 0; printed identical per-agent table (`agy: 0/0/n/a`, `claude: 4/5/282/1%`, `codex: 92/9/37/71%`, `pi: 0/0/141/0%`).
 - `probe: not-applicable (no public surface changed)`
 - **Plan step note:** `bun run spur-check` is deferred to the pipeline's `gate` state per implement-scope contract.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | docs/reports/mcp-cli-usage.md:20 |
+| R2 | MET | docs/reports/mcp-cli-usage.md:45 |
+| R3 | MET | docs/reports/mcp-cli-usage.md:36 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | static-ref | docs/reports/mcp-cli-usage.md:23 |
+| AC2 | MET | command | ${spurBin:-spur} self exec check (PASS) |
+| AC3 | MET | static-ref | docs/reports/mcp-cli-usage.md:13 |
+| AC4 | MET | static-ref | docs/reports/mcp-cli-usage.md:47 |
+| AC5 | MET | static-ref | docs/reports/mcp-cli-usage.md:36 |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -167,4 +194,6 @@ The new text reaches an agent only through its installed copy of the plugin. Sta
 
 - 2026-12-26T00:38:38.329Z backlog → todo (system)
 - 2026-12-29T22:08:54.678Z todo → wip (system)
+- 2026-12-30T00:45:43.587Z wip → testing (system)
+- 2026-12-30T00:45:44.705Z testing → done (system)
 

@@ -20,8 +20,8 @@ Do not attribute the changes solely to the doc pointers: the two windows differ 
 - **Window:** `2026-12-26T01:44:00.000Z` to `2026-12-29T02:14:00.000Z` (half-open, exactly **72.5 hours**).
 - **Floor check:** starts at `2026-12-26T01:44Z`, after the `2026-12-26T00:00Z` floor.
 - **Installed plugin copies (verified 2026-12-29T22:06Z):**
-  - `~/.bun/install/global/node_modules/@gobing-ai/spur/plugins/sp/skills/spur-dev/references/cross-cutting.md`: `grep -c 'Tools listed by name only'` = `1`. Original 0.4.79 update recorded in task 1722 Q&A; current mtime `2026-12-28T11:31:22Z` from a later reinstall that kept the rule intact.
-  - `~/.agents/skills/sp-spur-dev/references/cross-cutting.md`: `grep -c 'Tools listed by name only'` = `1`. Original 0.4.79 update at `2026-12-26T01:43:53Z` (project server and gateway restarted at `01:43:56Z`); current mtime `2026-12-28T11:31:33Z` from a later reinstall that kept the rule intact.
+  - `~/.bun/install/global/node_modules/@gobing-ai/spur/plugins/sp/skills/spur-dev/references/cross-cutting.md` (Claude): `grep -c 'Tools listed by name only'` = `1`. Original update at `2026-12-25T16:35-08:00` (`2026-12-26T00:35:00Z`); current mtime `2026-12-28T11:31:22Z` from a later reinstall that kept the rule intact.
+  - `~/.agents/skills/sp-spur-dev/references/cross-cutting.md` (Codex, pi): `grep -c 'Tools listed by name only'` = `1`. Original 0.4.79 update at `2026-12-26T01:43:53Z` (project server and gateway restarted at `01:43:56Z`); current mtime `2026-12-28T11:31:33Z` from a later reinstall that kept the rule intact.
   - The 0.4.80 reinstall (`2026-12-26T07:32:56Z` / `07:33:03Z`, restart `07:33:32Z`) kept the rule intact and did not move the start.
 - **MCP auth and server change check:**
   - `git log --since=2026-12-25T22:00:00Z --format='%h %cI %s' -- apps/server/src/modules/mcp packages/app/src/services/api-auth.ts 'packages/app/src/services/mcp-*.ts' packages/app/src/services/agent-mcp-readiness.ts plugins/sp/mcp.json plugins/sp/mcp-tools.yaml` returned **no commits**.
