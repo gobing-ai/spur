@@ -26,6 +26,7 @@ interface PooledSession<Session> {
     openedAt: number;
     lastUsedAt: number;
     inFlight: number;
+    closeOnRelease?: boolean;
 }
 
 /** What a sweep did, so a caller can emit its own events. */
@@ -49,14 +50,14 @@ export interface WarmSessionPoolDeps<Session> {
 export interface WarmSessionLease<Session> {
     session: Session;
     key: WarmSessionKey;
-    release: () => void;
+    release: () => Promise<void>;
 }
 
 /** The pool surface `spur self serve` and the member loop use. */
 export class WarmSessionPool<Session> {
     private readonly sessions = new Map<string, PooledSession<Session>>();
     private readonly now: () => number;
-    private readonly pending = new Map<string, Promise<Session>>();
+    private readonly pending = new Map<string, Promise<void>>();
 
     constructor(private readonly deps: WarmSessionPoolDeps<Session>) {
         this.now = deps.now ?? (() => Date.now());
@@ -72,45 +73,36 @@ export class WarmSessionPool<Session> {
      */
     async acquire(key: WarmSessionKey): Promise<WarmSessionLease<Session>> {
         const id = this.id(key);
-        if (this.deps.freshRoles?.includes(key.role) === true) {
-            // Fresh-role turns never share a session: open, hand out, close on release.
+        if (this.deps.freshRoles?.includes(key.role)) {
             const session = await this.deps.open(key);
-            return { session, key, release: () => undefined };
+            return this.lease({
+                session,
+                key,
+                openedAt: this.now(),
+                lastUsedAt: this.now(),
+                inFlight: 0,
+                closeOnRelease: true,
+            });
         }
-        let pooled = this.sessions.get(id);
-        if (pooled === undefined) {
-            const opening = this.pending.get(id) ?? this.openOnce(id, key);
+        const existing = this.leaseExisting(key);
+        if (existing) return existing;
+        let opening = this.pending.get(id);
+        if (!opening) {
+            opening = this.openOnce(id, key).finally(() => this.pending.delete(id));
             this.pending.set(id, opening);
-            const session = await opening;
-            this.pending.delete(id);
-            pooled = this.sessions.get(id);
-            if (pooled === undefined) return { session, key, release: () => undefined };
         }
-        pooled.inFlight += 1;
-        pooled.lastUsedAt = this.now();
-        let released = false;
-        return {
-            session: pooled.session,
-            key,
-            release: () => {
-                if (released) return;
-                released = true;
-                pooled.inFlight = Math.max(0, pooled.inFlight - 1);
-                pooled.lastUsedAt = this.now();
-            },
-        };
+        await opening;
+        const lease = this.leaseExisting(key);
+        if (!lease) throw new Error('Session removed during acquisition');
+        return lease;
     }
 
-    private async openOnce(id: string, key: WarmSessionKey): Promise<Session> {
+    private async openOnce(id: string, key: WarmSessionKey): Promise<void> {
         const session = await this.deps.open(key);
-        this.sessions.set(id, {
-            session,
-            key,
-            openedAt: this.now(),
-            lastUsedAt: this.now(),
-            inFlight: 0,
-        });
-        return session;
+        // A dispatcher may have adopted a session while open was pending.
+        const adopted = this.sessions.get(id);
+        if (!adopted) await this.put(key, session);
+        else if (adopted.session !== session) await this.deps.close(session, key, 'shutdown');
     }
 
     /**
@@ -145,8 +137,14 @@ export class WarmSessionPool<Session> {
      * Adopt a session the caller opened outside the pool (the member loop's dispatcher opens and
      * then adopts). A second adopt for the same key replaces the entry and closes the old one.
      */
-    put(key: WarmSessionKey, session: Session): void {
-        this.sessions.set(this.id(key), { session, key, openedAt: this.now(), lastUsedAt: this.now(), inFlight: 0 });
+    async put(key: WarmSessionKey, session: Session): Promise<void> {
+        const id = this.id(key);
+        const previous = this.sessions.get(id);
+        if (previous && previous.session === session) return;
+        this.sessions.set(id, { session, key, openedAt: this.now(), lastUsedAt: this.now(), inFlight: 0 });
+        if (!previous) return;
+        if (previous.inFlight > 0) previous.closeOnRelease = true;
+        else await this.deps.close(previous.session, previous.key, 'shutdown');
     }
 
     /** The pooled session for a key, without leasing it (the loop's holder reads this). */
@@ -167,20 +165,24 @@ export class WarmSessionPool<Session> {
      * `lastUsedAt` moves to settlement time, so the idle TTL starts at release.
      */
     leaseExisting(key: WarmSessionKey): WarmSessionLease<Session> | null {
-        const id = this.id(key);
-        const pooled = this.sessions.get(id);
-        if (pooled === undefined) return null;
+        const pooled = this.sessions.get(this.id(key));
+        return pooled ? this.lease(pooled) : null;
+    }
+
+    private lease(pooled: PooledSession<Session>): WarmSessionLease<Session> {
         pooled.inFlight += 1;
         pooled.lastUsedAt = this.now();
         let released = false;
         return {
             session: pooled.session,
-            key,
-            release: () => {
+            key: pooled.key,
+            release: async () => {
                 if (released) return;
                 released = true;
-                if (this.sessions.get(id) !== pooled) return;
-                pooled.inFlight = Math.max(0, pooled.inFlight - 1);
+                pooled.inFlight -= 1;
+                if (pooled.closeOnRelease && pooled.inFlight === 0) {
+                    await this.deps.close(pooled.session, pooled.key, 'shutdown');
+                }
                 pooled.lastUsedAt = this.now();
             },
         };
@@ -224,9 +226,7 @@ export function warmPoolHolder<Session>(
         closeTurnSession: async () => {
             await pool.evict(key);
         },
-        adoptTurnSession: (session) => {
-            pool.put(key, session as unknown as Session);
-        },
+        adoptTurnSession: (session) => pool.put(key, session as unknown as Session),
         // 1555 R1: the adopted session is only lent to the turn once it is LEASED — otherwise the
         // sweeper cannot tell an idle session from one whose turn is still executing.
         leaseTurnSession: () => pool.leaseExisting(key) ?? undefined,

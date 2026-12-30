@@ -74,7 +74,9 @@ describe('warm session pool', () => {
     test('releasing a fresh-role lease leaves nothing pooled or busy', async () => {
         const p = pool({ freshRoles: ['reviewer'] });
         const lease = await p.instance.acquire({ ...KEY, role: 'reviewer' });
-        lease.release();
+        await lease.release();
+        await lease.release();
+        expect(p.closed).toEqual([{ reason: 'shutdown', key: lease.key }]);
         expect(p.instance.size()).toBe(0);
         expect((await p.instance.sweep()).retained).toEqual([]);
     });
@@ -102,11 +104,20 @@ describe('pool adopt/evict surface (used by the member-loop holder)', () => {
 
     test('put replaces an adopted session and closes the superseded one', async () => {
         const p = pool();
-        // The first session is opened through acquire (so the pool owns it), then replaced.
-        await p.instance.acquire(KEY);
+        const first = await p.instance.acquire(KEY);
+        const second = p.instance.leaseExisting(KEY);
         const replacement = { id: 7 };
-        p.instance.put(KEY, replacement);
-        expect(p.instance.take(KEY)).toBe(replacement);
+        await p.instance.put(KEY, replacement);
+        await first.release();
+        expect(p.closed).toHaveLength(0);
+        await second?.release();
+        await second?.release();
+        expect(p.closed).toHaveLength(1);
+        await p.instance.put(KEY, replacement);
+        expect(p.closed).toHaveLength(1);
+        await p.instance.put(KEY, { id: 8 });
+        expect(p.closed).toHaveLength(2);
+        expect(p.instance.take(KEY)?.id).toBe(8);
         expect(p.instance.size()).toBe(1);
     });
 
@@ -146,6 +157,39 @@ describe('warmPoolHolder (the member loop adapter)', () => {
 });
 
 describe('concurrent acquisition opens one session per key', () => {
+    test('a rejected open does not poison subsequent turns', async () => {
+        let attempts = 0;
+        const instance = new WarmSessionPool({
+            idleTtlMs: 1000,
+            open: async () => {
+                if (++attempts === 1) throw new Error('offline');
+                return attempts;
+            },
+            close: async () => undefined,
+        });
+        await expect(instance.acquire(KEY)).rejects.toThrow('offline');
+        expect((await instance.acquire(KEY)).session).toBe(2);
+    });
+
+    test('adoption while opening keeps the adopted session and closes the unused one', async () => {
+        const closed: number[] = [];
+        const instance = new WarmSessionPool({
+            idleTtlMs: 1000,
+            open: async () => 1,
+            close: async (session) => {
+                closed.push(session);
+            },
+        });
+        const pending = instance.acquire(KEY);
+        await instance.put(KEY, 2);
+        const lease = await pending;
+        expect(lease.session).toBe(2);
+        expect(closed).toEqual([1]);
+        await lease.release();
+        await instance.closeAll();
+        expect(closed).toEqual([1, 2]);
+    });
+
     test('two simultaneous acquires share the same lazily-opened session', async () => {
         let opens = 0;
         const instance = new WarmSessionPool<{ id: number }>({

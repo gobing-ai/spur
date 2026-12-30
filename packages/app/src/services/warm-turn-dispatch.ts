@@ -41,14 +41,14 @@ export interface WarmTurnSessionHolder {
     /** Close and forget the open session (policy change, generation transfer, reset, shutdown). */
     closeTurnSession(): Promise<void>;
     /** Adopt a freshly opened session under this identity. */
-    adoptTurnSession(session: TurnSession, binding: TurnSessionBinding): void;
+    adoptTurnSession(session: TurnSession, binding: TurnSessionBinding): void | Promise<void>;
     /**
      * Lease the open session for the turn that is about to start (1555 R1). A holder that pools
      * sessions returns a lease whose `release` marks the turn settled; a holder that owns its
      * session outright (MemberSession) omits this and needs nothing. Reading `turnSession` is NOT
      * a lease — a pool's sweeper must not see an executing turn as idle.
      */
-    leaseTurnSession?(): { release(): void } | undefined;
+    leaseTurnSession?(): { release(): void | Promise<void> } | undefined;
     /**
      * The resume id the fallback dispatch will actually use, if any (R2: the receipt's `mode`
      * must name the path taken, not the path the dispatcher guessed).
@@ -200,7 +200,7 @@ export function createWarmTurnDispatcher(deps: WarmTurnDispatcherDeps): WarmTurn
         if (active === undefined) {
             const opened = await deps.openSession(context.agent, policy);
             if (!opened.ok) return fallback(context, opened.reason, opened.detail);
-            deps.holder.adoptTurnSession(opened.session, deps.binding);
+            await deps.holder.adoptTurnSession(opened.session, deps.binding);
             active = opened.session;
         }
 
@@ -234,7 +234,7 @@ export function createWarmTurnDispatcher(deps: WarmTurnDispatcherDeps): WarmTurn
                 ...(context.signal !== undefined ? { signal: context.signal } : {}),
             });
         } catch (error) {
-            lease?.release();
+            await lease?.release();
             // A stdin that is already gone never accepted the turn — a named, non-retried fallback.
             await deps.holder.closeTurnSession();
             return fallback(context, 'not-started', error instanceof Error ? error.message : String(error));
@@ -293,7 +293,7 @@ export function createWarmTurnDispatcher(deps: WarmTurnDispatcherDeps): WarmTurn
         } finally {
             // Settlement, failure, cancellation and a thrown outcome reader all release here; the
             // release is idempotent and sets lastUsedAt to this instant, so the idle TTL starts now.
-            lease?.release();
+            await lease?.release();
         }
     };
 
