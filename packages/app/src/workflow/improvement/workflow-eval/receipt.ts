@@ -92,21 +92,18 @@ export function aggregateWorkflowEvalObservations(
     const score = median(repetitionMeans);
     if (!(score > 0)) return none('nonpositive median wall time', digest);
     const relativeSpread = (Math.max(...repetitionMeans) - Math.min(...repetitionMeans)) / score;
-    if (relativeSpread > shape.maxRelativeSpread) {
-        return {
-            ...none(`relative spread ${relativeSpread.toFixed(3)} exceeds ${shape.maxRelativeSpread}`, digest),
-            repetitionMeans,
-            relativeSpread,
-        };
-    }
     const failures = observations.map((o) => correctnessFailure(o, shape.requiredGates)).filter((f) => f !== null);
+    const reasons: string[] = [];
+    const unstable = relativeSpread > shape.maxRelativeSpread;
+    if (unstable) reasons.push(`relative spread ${relativeSpread.toFixed(3)} exceeds ${shape.maxRelativeSpread}`);
+    if (failures.length) reasons.push(`correctness failed: ${failures.slice(0, 5).join('; ')}`);
     return {
-        passed: failures.length === 0,
-        score,
+        passed: reasons.length === 0,
+        score: unstable ? null : score,
         repetitionMeans,
         relativeSpread,
         definitionDigest: digest,
-        reason: failures.length === 0 ? null : `correctness failed: ${failures.slice(0, 5).join('; ')}`,
+        reason: reasons.join('; ') || null,
     };
 }
 

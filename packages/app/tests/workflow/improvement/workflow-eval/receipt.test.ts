@@ -99,6 +99,16 @@ describe('workflow-eval aggregation: timing gated on correctness (AC3)', () => {
         expect(result.reason).toContain('spread');
     });
 
+    test('excessive spread keeps the failing verdict and withholds the score', () => {
+        const result = aggregateWorkflowEvalObservations(
+            shape,
+            full((_f, r) => ({ wallClockMs: r === 2 ? 5000 : 1000, verdict: 'FAIL' })),
+        );
+        expect(result).toMatchObject({ passed: false, score: null });
+        expect(result.reason).toContain('spread');
+        expect(result.reason).toContain('verdict');
+    });
+
     test('observations from different resolved definitions are refused', () => {
         const result = aggregateWorkflowEvalObservations(
             shape,
