@@ -254,7 +254,7 @@ describe('1710: imported peer member → local gateway card URL', () => {
                         'P1',
                         'beta-peer',
                         [alpha],
-                        [{ ...alphaMember, missingSince: '2026-12-23T00:00:00.000Z' }],
+                        [{ ...alphaMember, missingSince: new Date(Date.now() - 60_000).toISOString() }],
                     ),
                 ],
                 pending: [],
