@@ -1,3 +1,4 @@
+import { ManagedAssignments } from './ManagedAssignments';
 import { formatUptime, type MemberIssue, type RosterEntry, sessionLabel } from './roster';
 import type { ProjectFleetSnapshot } from './useProjectContext';
 import { isRemoteMember, remoteMemberTarget, transportBadge } from './useProjectContext';
@@ -173,6 +174,8 @@ export default function FleetRoster({
                     ))}
                 </div>
             )}
+
+            <ManagedAssignments projectPath={projectPath} />
         </section>
     );
 }

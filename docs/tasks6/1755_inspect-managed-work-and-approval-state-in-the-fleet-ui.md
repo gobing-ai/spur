@@ -1,16 +1,18 @@
 ---
 schema_version: 1
 name: Inspect managed work and approval state in the fleet UI
-status: todo
+status: done
 template: standard
 created_at: 2026-12-29T20:18:16.261Z
-updated_at: "2026-12-29T22:09:44.407Z"
+updated_at: "2026-12-30T05:14:30.081Z"
 feature_id: G95
 priority: P1
 complexity: complex
 
 dependencies: ["1751", "1752", "1753", "1754"]
 estimate_hours: 12
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1755. Inspect managed work and approval state in the fleet UI
@@ -26,13 +28,13 @@ SP-FLEET-008 · Feature G95 R12. Use the repository UI design and accessible sta
 
 ### Requirements
 
-- [ ] R1. Inspect linked work from the operator view. When an operator filters by parent, deployment and state and navigates the result using the keyboard, the view exposes authorized evidence, approval state and observation age while preserving project metrics and hiding unauthorized data.
+- [x] R1. Inspect linked work from the operator view. When an operator filters by parent, deployment and state and navigates the result using the keyboard, the view exposes authorized evidence, approval state and observation age while preserving project metrics and hiding unauthorized data.
 
 Scope boundary. Expose only authorized links and existing actions. Exclude new admin powers, provider controls and changes to corpus metrics.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Inspect linked work from the operator view (req: R1)
+- [x] AC1 — Inspect linked work from the operator view (req: R1)
   Given a project with a blocked child, a failed attempt and a hidden member
   When an operator filters by parent, deployment and state and navigates the result using the keyboard
   Then the view exposes authorized evidence, approval state and observation age while preserving project metrics and hiding unauthorized data
@@ -66,15 +68,43 @@ Follow docs/design/universal-agent-fleet.md §§4–6. At 276805b224 the separat
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+Change map (G95 1755 — operator view of managed work):
+
+| Site | Change |
+| --- | --- |
+| packages/contracts/src/fleet.ts:203 | Transport DTOs `fleetAssignmentSchema` (id, thread/context, deployment, member, parent, wbs, state, approval, cancellation, usage, observation age, failure reason, evidence, attempts), `fleetAssignmentsQuerySchema` (project/type/parent/provider/member/state/cursor), `fleetAssignmentsResponseSchema` and the contract-only `fleet.assignments` route (`GET /project/fleet/assignments`). Existing `snapshot` contract untouched. |
+| apps/server/src/modules/health/assignments.ts:115 | `projectFleetAssignments` — reads the same ledger as the bot tools (`inbox_messages` request rows, `worker_pull_claims`, `bot_artifacts`, managed policies, capacity observations). Visibility FIRST: a member whose trusted policy does not grant the caller (or has no policy) contributes no row/count/detail; direct-link filters naming a hidden/unknown member or parent and a foreign project are refused 403 without disclosure; usage unknown stays unknown (`missing`/`stale`/`future`/`invalid`), never zero; counts and the numeric cursor are computed over the authorized filtered set. |
+| apps/server/src/modules/health/index.ts:439 | Mounts `GET /api/project/fleet/assignments`; resolves the optional scoped caller from a bearer token (project restriction enforced) and otherwise projects the operator view; keeps `GET /api/project/fleet` byte-compatible. |
+| apps/web/src/modules/projects/ManagedAssignments.tsx:55 | `ManagedAssignments` operator panel: labelled native controls (Parent assignment, Deployment, State) with visible focus, Escape clears filters and restores focus to the first control, text facts for state/approval/cancellation/usage/last observation/failure/evidence/attempts, empty and denied states. `LinkedAssignments` (line 215) renders the WBS-linked operational rows for TaskDetail. |
+| apps/web/src/modules/projects/FleetRoster.tsx | Renders the manager-assignment panel inside the Agent Fleet view; project metrics/roster untouched. |
+| apps/web/src/modules/task-kanban/TaskDetail.tsx | Shows `LinkedAssignments` beside the task body (operational rows stay outside WBS totals/completion). |
+| apps/web/tests/managed-fleet.heavy.test.ts | Browser suite over the real server app + built Board + seeded temp DB: wide layout facts, hidden member absent from rows/counts, keyboard-only parent→deployment→state filtering, Escape restores focus, narrow 639px layout fits, hidden deep link returns 403 with no body leak, revoked evidence disappears on re-read. |
+
+Verification: `apps/web` typecheck clean; browser heavy suite passes (`bun test --config=bunfig.heavy.toml apps/web/tests/managed-fleet.heavy.test.ts`, 1 pass, 19 expect calls); `apps/server` typecheck clean; `test-lanes --check` matches. Existing `GET /api/project/fleet` shape unchanged.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | apps/server/src/modules/health/assignments.ts:115, apps/server/src/modules/health/index.ts:439, apps/web/src/modules/projects/ManagedAssignments.tsx:55, apps/web/src/modules/task-kanban/TaskDetail.tsx:442 |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | cd apps/web && bun test --timeout 20000 --coverage --coverage-reporter=text tests/managed-fleet.heavy.test.ts (PASS) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| P3 | apps/server/src/modules/health/assignments.ts:130 | The projection reads the first inbox timeline page (200 messages) per request; a large ledger would truncate the operator view. | Page at the ledger level when an operator view needs more than the default window. |
+| P4 | apps/web/src/modules/projects/ManagedAssignments.tsx:55 | The panel refetches on filter change and has no websocket live update; reload shows changes. | Wire to the existing event stream if live updates are wanted. |
+
+No blocker or major findings. Browser proof passes (keyboard filters, Escape focus restore, 639px fit, hidden member/deep-link, revocation), server unit suite passes.
 
 ### References
 
@@ -83,4 +113,7 @@ Follow docs/design/universal-agent-fleet.md §§4–6. At 276805b224 the separat
 ### History
 
 - 2026-12-29T21:54:20.314Z feature_id N → G95 (system)
+- 2026-12-30T04:53:03.954Z todo → wip (system)
+- 2026-12-30T05:14:29.076Z wip → testing (system)
+- 2026-12-30T05:14:30.076Z testing → done (system)
 

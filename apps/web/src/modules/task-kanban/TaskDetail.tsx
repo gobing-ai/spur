@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { Badge, Button, Checkbox, Loading, MDEditor, Select } from '@/ui';
 import { markdownPreviewSafety } from '../../lib/markdown-safety';
 import { api } from '../../lib/rpc-client';
+import { LinkedAssignments } from '../projects/ManagedAssignments';
 import MarkdownBody from './MarkdownBody';
 import { TaskRunEvidenceLink } from './TaskRunEvidenceLink';
 import { TASK_ACTION_LABELS, TASK_FSM_TRANSITIONS, TASK_STATUS_ACTIONS } from './task-actions';
@@ -435,6 +436,10 @@ export default function TaskDetail({ task, onTransition, onClose }: Props) {
                         </div>
                     </div>
                 )}
+            </div>
+
+            <div className="px-3 shrink-0 border-b border-spur-border pb-2">
+                <LinkedAssignments wbs={task.wbs} />
             </div>
 
             <div className="flex-1 flex flex-col overflow-hidden p-3" data-testid="task-body-section">

@@ -1092,6 +1092,12 @@
             "lane": "serial",
             "shares": ["sqlite"],
             "reason": "G95 1752 restart fixture: file-backed temp SQLite closed and reopened between hub instances behind the real A2A routes (apps/server/tests/modules/a2a/managed-recovery.heavy.test.ts); temp dir, no port, no spawn, no elapsed assertion."
+        },
+        {
+            "path": "apps/web/tests/managed-fleet.heavy.test.ts",
+            "lane": "serial",
+            "shares": ["browser", "board-build", "sqlite", "cli-spawn"],
+            "reason": "G95 1755 operator-view browser proof: real Astro Board build, the real server app over a seeded temp project and db file, Chromium over CDP (apps/web/tests/managed-fleet.heavy.test.ts); server and CDP use port 0, temp dirs, no elapsed assertion."
         }
     ]
 }

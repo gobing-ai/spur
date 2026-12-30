@@ -175,7 +175,89 @@ export const executorAvailabilityResponseSchema = z.object({
 /** Result of toggling an executor's availability (ready/disabled) for a project. */
 export type ExecutorAvailabilityResponse = z.infer<typeof executorAvailabilityResponseSchema>;
 
+/** G95 1754: usage observation exposed on an assignment row (unknown is never zero). */
+export const fleetAssignmentUsageSchema = z.object({
+    status: z.enum(['fresh', 'unknown']),
+    availableSlots: z.number().nullable(),
+    unknownReason: z.string().nullable(),
+    observedAt: z.number().nullable(),
+    ageMs: z.number().nullable(),
+});
+
+/** G95 1753: one authorized artifact reference on an assignment (opaque, no storage path). */
+export const fleetAssignmentEvidenceSchema = z.object({
+    reference: z.string(),
+    mediaType: z.string(),
+    size: z.number(),
+    digest: z.string(),
+});
+
+/** G95 1751/1752: one bounded attempt row for an assignment. */
+export const fleetAssignmentAttemptSchema = z.object({
+    attempt: z.number(),
+    state: z.string(),
+    outcome: z.string().nullable(),
+});
+
+/** One managed assignment row in the operator view (G95 1755). */
+export const fleetAssignmentSchema = z.object({
+    id: z.string(),
+    threadId: z.string(),
+    contextId: z.string(),
+    deployment: z.string().nullable(),
+    member: z.string(),
+    parentAssignmentId: z.string().nullable(),
+    wbs: z.string().nullable(),
+    state: z.enum([
+        'queued',
+        'working',
+        'waiting-input',
+        'waiting-approval',
+        'completed',
+        'failed',
+        'cancelled',
+        'outcome-unknown',
+    ]),
+    approval: z.enum(['required', 'granted']).nullable(),
+    cancellation: z.enum(['pending', 'confirmed']).nullable(),
+    usage: fleetAssignmentUsageSchema,
+    observationAgeMs: z.number().nullable(),
+    failureReason: z.string().nullable(),
+    evidence: z.array(fleetAssignmentEvidenceSchema),
+    attempts: z.array(fleetAssignmentAttemptSchema),
+    createdAt: z.number(),
+});
+
+/** G95 1755: assignment view query filters (visibility is applied before filtering/counts/pages). */
+export const fleetAssignmentsQuerySchema = z.object({
+    project: z.string().optional(),
+    type: z.string().optional(),
+    parent: z.string().optional(),
+    provider: z.string().optional(),
+    member: z.string().optional(),
+    state: z.string().optional(),
+    cursor: z.string().optional(),
+});
+
+/** G95 1755: assignment view response — authorized rows, per-state counts and a page cursor. */
+export const fleetAssignmentsResponseSchema = z.object({
+    project: z.string(),
+    items: z.array(fleetAssignmentSchema),
+    nextCursor: z.string().nullable(),
+    counts: z.record(z.string(), z.number()),
+});
+
+/** Input for the operator assignment view; filters narrow the already-authorized set. */
+export type FleetAssignmentsQuery = z.infer<typeof fleetAssignmentsQuerySchema>;
+
+/** Operator assignment view response DTO. */
+export type FleetAssignmentsResponse = z.infer<typeof fleetAssignmentsResponseSchema>;
+
+/** One operator assignment row DTO. */
+export type FleetAssignmentDto = z.infer<typeof fleetAssignmentSchema>;
+
 /** Fleet snapshot contract — CONTRACT ONLY, served by the Hono health module. */
+
 export const fleetContract = {
     snapshot: oc
         .route({
@@ -194,6 +276,15 @@ export const fleetContract = {
         })
         .input(executorAvailabilityInputSchema)
         .output(executorAvailabilityResponseSchema),
+    assignments: oc
+        .route({
+            method: 'GET',
+            path: '/project/fleet/assignments',
+            summary: 'Read authorized managed assignments for the operator view (G95 1755)',
+            tags: ['fleet'],
+        })
+        .input(fleetAssignmentsQuerySchema)
+        .output(fleetAssignmentsResponseSchema),
 };
 
 /** Supervised process list contract — CONTRACT ONLY, served by the Hono processes module. */

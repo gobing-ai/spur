@@ -13,6 +13,7 @@ import {
     type ResolvedFleetMember,
     readImportedProjection,
     resolveAgentRoles,
+    resolveCallerToken,
     resolveImportedAgainstLocal,
     type StrategyName,
     StrategyRuntime,
@@ -38,6 +39,7 @@ import { version } from '../../../package.json';
 import type { ServerContext } from '../../context';
 import { readSettingsConfigFiles } from '../settings';
 import type { ServerModule } from '../types';
+import { projectFleetAssignments } from './assignments';
 
 /** Server start timestamp for uptime calculation. */
 const startedAt = Date.now();
@@ -430,6 +432,34 @@ export const healthModule: ServerModule = {
                 stages,
                 executors,
             });
+        });
+
+        // ── G95 1755: authorized operator assignment view ──
+        // Same ledger as the scoped bot tools; visibility precedes filtering, counts and paging.
+        app.get('/api/project/fleet/assignments', async (c) => {
+            if (!ctx) return c.json({ error: 'forbidden', reason: 'no-project-context' }, 403);
+            const authorization = c.req.header('authorization') ?? '';
+            const token = authorization.startsWith('Bearer ') ? authorization.slice('Bearer '.length).trim() : '';
+            const principal = token === '' ? null : resolveCallerToken(token);
+            if (principal !== null && principal.projects !== undefined) {
+                const project = normalizeProjectPath(ctx.cwd);
+                if (!principal.projects.some((entry) => normalizeProjectPath(entry) === project)) {
+                    return c.json({ error: 'forbidden', reason: 'project-out-of-scope' }, 403);
+                }
+            }
+            const query = Object.fromEntries(
+                ['project', 'type', 'parent', 'provider', 'member', 'state', 'cursor'].map((key) => [
+                    key,
+                    c.req.query(key),
+                ]),
+            );
+            const result = await projectFleetAssignments({
+                ctx,
+                actor: principal?.callerId ?? 'operator',
+                ...(principal?.boundMember === undefined ? {} : { boundMember: principal.boundMember.member }),
+                query,
+            });
+            return c.json(result.body, result.status);
         });
 
         // ── Multi-project list ──
