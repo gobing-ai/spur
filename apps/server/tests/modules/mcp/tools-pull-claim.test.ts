@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { createTaskClaimService, InboxService } from '@gobing-ai/spur-app';
+import { spurConfigSchema } from '@gobing-ai/spur-config';
 import { createMigratedDb } from '@gobing-ai/spur-domain';
+import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import type { ServerContext } from '../../../src/context';
 import type { McpRequestPrincipal } from '../../../src/modules/mcp/protocol';
 import { descriptors, dispatch } from '../../../src/modules/mcp/tools-pull-claim';
@@ -185,5 +187,129 @@ describe('sp_hub_status (1656 R6)', () => {
         const anon = principal({ callerId: 'anonymous', scopes: [], anonymous: true, boundMember: undefined });
         expect(await call('sp_hub_status')(ctx, {}, anon)).toEqual({ callerId: 'anonymous', scopes: [] });
         expect(await call('sp_hub_status')(ctx, {}, null)).toEqual({ callerId: 'anonymous', scopes: [] });
+    });
+});
+
+describe('G95 1750 — managed worker-lane access policy (R1, R2)', () => {
+    const MANAGED_MEMBER = 'hub-project-coder';
+    const POLICY = {
+        callers: ['ci-bot'],
+        destinations: [MANAGED_MEMBER],
+        intents: ['claim', 'settle'],
+        operations: [],
+        approvedOperations: [],
+        artifacts: [],
+        maxDepth: 0,
+    };
+
+    async function managedHarness() {
+        const db = await createMigratedDb({ url: ':memory:' });
+        const inbox = new InboxService({ getDb: async () => db });
+        const logs: string[] = [];
+        let policy: Record<string, unknown> | undefined = POLICY;
+        let policyPresent = true;
+        const ctx = {
+            cwd: HUB,
+            fs: createNodeFileSystem(),
+            getDb: async () => db,
+            inbox: () => inbox,
+            logger: {
+                debug: () => {},
+                info: (message: string) => logs.push(String(message)),
+                warn: () => {},
+                error: () => {},
+            },
+            reloadAgentConfig: async () =>
+                spurConfigSchema.parse({
+                    agent: {
+                        fleet: {
+                            enabled: true,
+                            members: [
+                                {
+                                    id: 'coder',
+                                    remote: 'pull',
+                                    managed: { sourceOwner: 'src', logicalBotId: 'hub', policyRef: 'p1' },
+                                },
+                            ],
+                            ...(policy === undefined || !policyPresent ? {} : { policies: { p1: policy } }),
+                        },
+                    },
+                }),
+        } as unknown as ServerContext;
+        return {
+            ctx,
+            inbox,
+            logs,
+            setPolicy: (next: Record<string, unknown> | undefined) => {
+                policy = next;
+            },
+            setPolicyPresent: (present: boolean) => {
+                policyPresent = present;
+            },
+        };
+    }
+
+    const MANAGED_PRINCIPAL = (): McpRequestPrincipal => ({
+        callerId: 'ci-bot',
+        scopes: ['mcp:read', 'mcp:write', 'worker', 'a2a:send'],
+        boundMember: { project: HUB, member: MANAGED_MEMBER },
+    });
+
+    test('denies unbound callers, missing policy and unapproved settlement without touching the queue', async () => {
+        const h = await managedHarness();
+        await h.inbox.send({
+            from: 'operator',
+            to: MANAGED_MEMBER,
+            body: 'work',
+            kind: 'request',
+            requestKey: 'managed-1',
+        });
+
+        // A caller outside the policy gets no lease and the audit records actor + reason only.
+        const stranger = { ...MANAGED_PRINCIPAL(), callerId: 'other-bot' };
+        expect(await call('sp_worker_claim')(h.ctx, { member: MANAGED_MEMBER }, stranger)).toEqual({ lease: null });
+        expect(h.logs.some((line) => line.includes('reason=missing-principal'))).toBe(true);
+
+        // A managed member with no policy defined is denied closed.
+        h.setPolicyPresent(false);
+        expect(await call('sp_worker_claim')(h.ctx, { member: MANAGED_MEMBER }, MANAGED_PRINCIPAL())).toEqual({
+            lease: null,
+        });
+        expect(h.logs.some((line) => line.includes('reason=missing-policy'))).toBe(true);
+        h.setPolicyPresent(true);
+
+        // Allowed control: the policy grants the claim.
+        const claimed = (await call('sp_worker_claim')(h.ctx, { member: MANAGED_MEMBER }, MANAGED_PRINCIPAL())) as {
+            lease: { taskId: string; attemptToken: string };
+        };
+        expect(claimed.lease.taskId).toBeTruthy();
+
+        // Settlement is a separate managed action: without the `settle` intent it is denied.
+        h.setPolicy({ ...POLICY, intents: ['claim'] });
+        await expect(
+            call('sp_worker_complete')(
+                h.ctx,
+                {
+                    taskId: claimed.lease.taskId,
+                    attemptToken: claimed.lease.attemptToken,
+                    outcome: 'completed',
+                },
+                MANAGED_PRINCIPAL(),
+            ),
+        ).rejects.toThrow(/access-denied/);
+        expect(h.logs.some((line) => line.includes('reason=intent-denied'))).toBe(true);
+
+        // With the grant the same settlement succeeds.
+        h.setPolicy(POLICY);
+        const settled = (await call('sp_worker_complete')(
+            h.ctx,
+            {
+                taskId: claimed.lease.taskId,
+                attemptToken: claimed.lease.attemptToken,
+                outcome: 'completed',
+            },
+            MANAGED_PRINCIPAL(),
+        )) as { outcome: string };
+        expect(settled.outcome).toBe('completed');
     });
 });

@@ -7,6 +7,7 @@ import {
     type ExecutionCapabilityState,
     ExecutorDisabledError,
     getEnvVars,
+    type ManagedFleetPolicy,
     type MemberIdentity,
     memberLocalId,
     normalizeExecutorAvailability,
@@ -614,6 +615,11 @@ export class FleetService {
             localId?: string;
             executor: string;
             enabled: boolean;
+            /** G95 1750: managed-access policy reference from the declaration. */
+            policyRef?: string;
+            /** G95 1751: logical bot group and advertised capabilities for the scoped listing. */
+            logicalBotId?: string;
+            capabilities?: readonly string[];
             /** G95 1748: draining members keep their address and history but accept no new claim. */
             draining?: true;
             remote?: true;
@@ -642,6 +648,9 @@ export class FleetService {
             executor: member.executor ?? '',
             enabled: member.enabled !== false,
             ...(member.managed?.draining === true ? { draining: true as const } : {}),
+            ...(member.managed?.policyRef === undefined ? {} : { policyRef: member.managed.policyRef }),
+            ...(member.managed?.logicalBotId === undefined ? {} : { logicalBotId: member.managed.logicalBotId }),
+            ...(member.managed?.capabilities === undefined ? {} : { capabilities: member.managed.capabilities }),
             ...(member.a2a !== undefined || member.project !== undefined ? { remote: true as const } : {}),
             ...(member.remote === 'pull' ? { pull: true as const } : {}),
             // 1421 R4: the A2A card's skill derives from the declaration, so the address carries
@@ -1157,6 +1166,12 @@ export class FleetService {
             );
         }
         return retireManagedFleetMember({ ...input, projectPath: normalized });
+    }
+
+    /** G95 1750: the trusted managed-access policy a `policyRef` names in this project's declaration. */
+    async managedPolicy(policyRef: string): Promise<ManagedFleetPolicy | null> {
+        const config = await this.effectiveConfig();
+        return config?.agent?.fleet?.policies?.[policyRef] ?? null;
     }
 
     /** G95 1748: fresh claim eligibility for a member instance (drain fence rechecked at claim time). */

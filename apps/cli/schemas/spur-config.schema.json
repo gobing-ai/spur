@@ -416,6 +416,64 @@
                             "default": "rest",
                             "description": "Dispatch strategy, reconciled into project_strategy at serve start (0859). One name is added by a typed code change, not by config."
                         },
+                        "policies": {
+                            "type": "object",
+                            "description": "G95 1750: trusted managed-access policies keyed by managed.policyRef. Deny by default; '*' is the only wildcard.",
+                            "additionalProperties": {
+                                "type": "object",
+                                "properties": {
+                                    "callers": {
+                                        "type": "array",
+                                        "items": { "type": "string", "minLength": 1 },
+                                        "description": "Verified caller ids permitted; '*' allows any authenticated principal."
+                                    },
+                                    "destinations": {
+                                        "type": "array",
+                                        "items": { "type": "string", "minLength": 1 },
+                                        "description": "Destination member instance ids permitted; '*' allows any visible member."
+                                    },
+                                    "intents": {
+                                        "type": "array",
+                                        "items": {
+                                            "type": "string",
+                                            "enum": [
+                                                "request",
+                                                "notification",
+                                                "question",
+                                                "answer",
+                                                "chat",
+                                                "continue",
+                                                "cancel",
+                                                "claim",
+                                                "settle"
+                                            ]
+                                        },
+                                        "description": "Intents permitted."
+                                    },
+                                    "operations": {
+                                        "type": "array",
+                                        "items": { "type": "string", "minLength": 1 },
+                                        "description": "Typed <type>.<action> globs permitted; free text grants no typed or write authority."
+                                    },
+                                    "approvedOperations": {
+                                        "type": "array",
+                                        "items": { "type": "string", "minLength": 1 },
+                                        "description": "Typed operations requiring an explicit approval/write fence."
+                                    },
+                                    "artifacts": {
+                                        "type": "array",
+                                        "items": { "type": "string", "enum": ["read", "write"] },
+                                        "description": "Artifact rights granted."
+                                    },
+                                    "maxDepth": {
+                                        "type": "integer",
+                                        "minimum": 0,
+                                        "description": "Maximum delegation depth (root assignment = depth 0)."
+                                    }
+                                },
+                                "additionalProperties": false
+                            }
+                        },
                         "orchestrator": {
                             "type": "string",
                             "minLength": 1,

@@ -39,6 +39,7 @@ import {
     bootstrapMachineLocalToken,
     listenerAuthSettings,
 } from '../../middleware/bearer-guard';
+import { managedAudit, managedPolicyResolver, managedWorkerAuthorize } from '../managed-access';
 import type { ServerModule } from '../types';
 import { a2aError, cardOrigin, dataPart, textParts } from './projection';
 
@@ -82,6 +83,7 @@ interface FleetSeams {
             localId?: string;
             executor?: string;
             enabled: boolean;
+            policyRef?: string;
             remote?: true;
             role?: string;
             purpose?: string;
@@ -230,6 +232,8 @@ function taskService(ctx: ServerContext) {
         fs: ctx.fs,
         runDir: ctx.runDir,
         cwd: ctx.cwd,
+        managedPolicy: managedPolicyResolver(ctx),
+        onAccessDenied: managedAudit(ctx),
         members: async () =>
             (await fleetOver(ctx, fleet).memberAddresses(ctx.cwd))
                 .filter((member) => member.enabled)
@@ -243,6 +247,7 @@ function taskService(ctx: ServerContext) {
                         // 1581 R2/R4: the allowlist is enforced by THIS receiver, so the served
                         // member must carry what the declaration said.
                         ...(member.accepts === undefined ? {} : { accepts: member.accepts }),
+                        ...(member.policyRef === undefined ? {} : { policyRef: member.policyRef }),
                         ...('pull' in member && member.pull === true ? { remote: 'pull' as const } : {}),
                     }),
                 ),
@@ -607,6 +612,12 @@ export const a2aModule: ServerModule = {
                         ...(spurOp === null ? {} : { op: spurOp }),
                         ...(message?.taskId === undefined ? {} : { taskId: message.taskId as string }),
                         ...(message?.contextId === undefined ? {} : { contextId: message.contextId as string }),
+                        // G95 1749/1750: parent assignment and project-qualified WBS links are separate
+                        // from the paused-task continuation link in `taskId`.
+                        ...(typeof message?.parentAssignmentId === 'string'
+                            ? { parentAssignmentId: message.parentAssignmentId }
+                            : {}),
+                        ...(typeof message?.wbs === 'string' ? { wbs: message.wbs } : {}),
                     },
                     {
                         ...(sender === null || sender.anonymous === true ? {} : { verifiedCallerId: sender.callerId }),
@@ -668,7 +679,12 @@ export const a2aModule: ServerModule = {
                 const target = c.req.param('target') ?? '';
                 if (!target.endsWith(CANCEL_SUFFIX)) return notFoundTask(target);
                 const taskId = target.slice(0, -CANCEL_SUFFIX.length);
-                const canceled = await tasks.cancel(member, taskId);
+                const actor = guard.authenticate(c).principal;
+                const canceled = await tasks.cancel(
+                    member,
+                    taskId,
+                    actor !== null && isScopedA2aPrincipal(actor) ? { verifiedCallerId: actor.callerId } : {},
+                );
                 if (!canceled.ok) {
                     // Only a RUNNING run can be stopped (1422 R1). A queued request has no child to
                     // signal, and the member loop owns claiming it — recording a cancel intent would
@@ -765,6 +781,7 @@ export const a2aModule: ServerModule = {
                 inbox: ctx.inbox(),
                 // G95 1748: a draining source-owned member accepts no new claim (rechecked under the member lock).
                 claimEligible: claimEligibleOver(ctx),
+                authorize: managedWorkerAuthorize(ctx),
             });
 
         app.post('/a2a/members/:member/worker/claim', async (c) => {

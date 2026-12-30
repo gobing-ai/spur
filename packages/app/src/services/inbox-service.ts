@@ -91,6 +91,10 @@ export interface InboxSendInput {
     op?: string;
     taskId?: string;
     parentRunId?: string;
+    /** G95 1749: parent ASSIGNMENT (an inbox message id) — validated same context/project. */
+    parentAssignmentId?: string;
+    /** G95 1749: project-qualified WBS link (`<project>:<wbs>`). */
+    wbs?: string;
     /** Existing message this request answers; keeps the same thread and context. */
     inReplyTo?: string;
 }
@@ -130,6 +134,8 @@ function assertSameRequest(existing: InboxMessage, input: InboxSendInput): Inbox
         (input.contextId === undefined || existing.contextId === input.contextId) &&
         (input.op === undefined || existing.op === input.op) &&
         existing.parentRunId === (input.parentRunId ?? null) &&
+        existing.parentAssignmentId === (input.parentAssignmentId ?? null) &&
+        existing.wbs === (input.wbs ?? null) &&
         existing.inReplyTo === (input.inReplyTo ?? null);
     if (!sameRequest) throw new RequestKeyConflictError(input.requestKey ?? '');
     return existing;
@@ -326,6 +332,8 @@ export class InboxService {
                     ...(input.op === undefined ? {} : { op: input.op }),
                     taskId: input.taskId ?? null,
                     parentRunId: input.parentRunId ?? null,
+                    parentAssignmentId: input.parentAssignmentId ?? null,
+                    wbs: input.wbs ?? null,
                     inReplyTo: input.inReplyTo ?? null,
                     // A root message is its own thread root, so a thread read needs no extra query.
                     threadId: parent?.threadId ?? id,
@@ -433,6 +441,7 @@ export class InboxService {
         member: string,
         limit: number,
         pull?: { projectPath: string; callerId: string; attemptToken: string; expiresAt: number },
+        requestHint?: string,
     ): Promise<InboxMessage[]> {
         const db = await this.deps.getDb();
         const claimed = await new InboxDao(db).claim(
@@ -441,6 +450,7 @@ export class InboxService {
             this.clock(),
             this.eventFactory('message.claimed'),
             pull,
+            requestHint,
         );
         await this.pruneEvents(db);
         return claimed;

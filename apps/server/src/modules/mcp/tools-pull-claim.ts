@@ -1,4 +1,6 @@
 import { createWorkerPullService, GuardDeniedError, normalizeProjectPath, WorkerPullError } from '@gobing-ai/spur-app';
+import type { ServerContext } from '../../context';
+import { managedWorkerAuthorize } from '../managed-access';
 import {
     forbiddenScopeError,
     InvalidArgumentsError,
@@ -121,7 +123,13 @@ export const descriptors: McpToolDescriptor[] = [
 ];
 
 function workerFor(ctx: Parameters<ToolHandler>[0]) {
-    return createWorkerPullService({ getDb: () => ctx.getDb(), projectPath: ctx.cwd, inbox: ctx.inbox() });
+    return createWorkerPullService({
+        getDb: () => ctx.getDb(),
+        projectPath: ctx.cwd,
+        inbox: ctx.inbox(),
+        // G95 1750: a managed worker lane action is authorized against the bound member's policy.
+        authorize: managedWorkerAuthorize(ctx as unknown as ServerContext),
+    });
 }
 
 /** Resolve the verified member binding for a worker call and require it to name this project. */

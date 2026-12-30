@@ -967,11 +967,57 @@ export const FleetMemberEntrySchema = FleetMemberSchema.superRefine((member, ctx
  * Zod paths stay `agent.fleet.<field>`, so an invalid section names every issue
  * with its declaration path (R8).
  */
+/** G95 1750: managed-access intent vocabulary (G96 exchanges + worker lane). */
+export const MANAGED_FLEET_INTENTS = [
+    'request',
+    'notification',
+    'question',
+    'answer',
+    'chat',
+    'continue',
+    'cancel',
+    'claim',
+    'settle',
+] as const;
+
+/** One managed-access intent. */
+export type ManagedFleetIntent = (typeof MANAGED_FLEET_INTENTS)[number];
+
+/**
+ * G95 1750: trusted project policy a managed member's `managed.policyRef` names. Deny by default:
+ * empty arrays permit nothing; `'*'` is the only wildcard.
+ */
+export const ManagedFleetPolicySchema = z.object({
+    /** Verified caller ids (principals) permitted; `'*'` allows any authenticated principal. */
+    callers: z.array(z.string().min(1)).default([]),
+    /** Destination member instance ids permitted; `'*'` allows any visible member. */
+    destinations: z.array(z.string().min(1)).default([]),
+    /** Intents permitted (requests, conversation events, worker lane actions). */
+    intents: z.array(z.enum(MANAGED_FLEET_INTENTS)).default([]),
+    /** `<type>.<action>` globs for typed work; free text grants no typed or write authority. */
+    operations: z.array(z.string().min(1)).default([]),
+    /** Typed operations requiring an explicit approval/live write fence before dispatch. */
+    approvedOperations: z.array(z.string().min(1)).default([]),
+    /** Artifact rights granted (`read`/`write`); a bounded exchange needs the matching right. */
+    artifacts: z.array(z.enum(['read', 'write'])).default([]),
+    /** Maximum delegation depth (root assignment = depth 0). */
+    maxDepth: z.number().int().min(0).default(0),
+});
+
+/** Inferred type for {@link ManagedFleetPolicySchema}. */
+export type ManagedFleetPolicy = z.infer<typeof ManagedFleetPolicySchema>;
+
+/**
+ * Schema for the project fleet section `agent.fleet` — the declaration of composition and the
+ * single fleet switch, plus the trusted managed-access `policies` map (G95 1750).
+ */
 export const AgentFleetSchema = z.object({
     enabled: z.boolean().default(false),
     strategy: z.enum(FLEET_STRATEGIES).default('rest'),
     orchestrator: z.string().min(1).optional(),
     members: z.array(FleetMemberEntrySchema).default([]),
+    /** G95 1750: trusted managed-access policies keyed by `managed.policyRef`. */
+    policies: z.record(z.string(), ManagedFleetPolicySchema).optional(),
     /**
      * Idle budget for a pooled warm member session (G82 1550 R1): a session with no in-flight turn
      * is closed after this long, which is what makes the pool "on demand" instead of a daemon.

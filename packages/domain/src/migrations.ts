@@ -2052,6 +2052,35 @@ export const CLI_MIGRATIONS: CliMigration[] = [
         sql: 'ALTER TABLE agent_executor_updates ADD COLUMN resets_at TEXT;',
         addColumnIfMissing: { table: 'agent_executor_updates', column: 'resets_at' },
     },
+    {
+        // G95 1749: parent assignment link (an inbox message id), separate from the planning-task
+        // linkage in task_id and from the run link in parent_run_id.
+        id: '0073_spur_cli_inbox_parent_assignment',
+        sql: 'ALTER TABLE inbox_messages ADD COLUMN parent_assignment_id TEXT;',
+        addColumnIfMissing: { table: 'inbox_messages', column: 'parent_assignment_id' },
+    },
+    {
+        // G95 1749: project-qualified WBS link (`<project>:<wbs>`) carried beside the acceptance,
+        // never a corpus completion claim.
+        id: '0074_spur_cli_inbox_wbs',
+        sql: 'ALTER TABLE inbox_messages ADD COLUMN wbs TEXT;',
+        addColumnIfMissing: { table: 'inbox_messages', column: 'wbs' },
+    },
+    {
+        // G95 1751: project-scoped mutation ledger for the scoped `bot_*` MCP writes — actor,
+        // operation, normalized payload digest and the stored receipt for idempotent replay.
+        id: '0075_spur_cli_bot_mutations',
+        sql: `CREATE TABLE IF NOT EXISTS bot_mutations (
+            project_path TEXT NOT NULL,
+            mutation_id TEXT NOT NULL,
+            actor TEXT NOT NULL,
+            operation TEXT NOT NULL,
+            digest TEXT NOT NULL,
+            receipt_json TEXT NOT NULL,
+            created_at INTEGER NOT NULL,
+            PRIMARY KEY (project_path, mutation_id)
+        );`,
+    },
 ];
 
 /** Migration precondition table: a migration executes only when all declared prerequisites hold. */

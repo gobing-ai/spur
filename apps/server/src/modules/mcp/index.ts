@@ -43,6 +43,7 @@ import {
     type McpResourceDescriptor,
     type McpToolDescriptor,
 } from './protocol';
+import { dispatch as botDispatch, descriptors as botTools } from './tools-bot';
 import { dispatch as builderDispatch, descriptors as builderTools } from './tools-builder';
 import { dispatch as coordinationDispatch, descriptors as coordinationTools } from './tools-coordination';
 import { dispatch as decisionDispatch, descriptors as decisionTools } from './tools-decision';
@@ -74,6 +75,7 @@ export const TOOL_DESCRIPTORS: McpToolDescriptor[] = [
     ...builderTools,
     ...selfTools,
     ...pullClaimTools,
+    ...botTools,
 ];
 
 /** One handler per descriptor name, composed from the same domain modules as `TOOL_DESCRIPTORS`. */
@@ -87,6 +89,7 @@ const TOOL_HANDLERS: Readonly<Record<string, ToolHandler>> = {
     ...builderDispatch,
     ...selfDispatch,
     ...pullClaimDispatch,
+    ...botDispatch,
 };
 
 /** Old unprefixed names are refused with a rename hint — no alias period (task 1379 R2, breaking rename). */
@@ -157,7 +160,17 @@ const WORKER_ONLY_TOOLS: ReadonlySet<string> = new Set([
     'sp_worker_claim',
     'sp_worker_heartbeat',
     'sp_worker_complete',
+    // G95 1751: scoped worker actions on the bot surface need the worker scope + exact binding.
+    'bot_task_claim',
+    'bot_task_progress',
+    'bot_task_complete',
+    'bot_task_fail',
 ]);
+
+/** G95 1751: the `bot` namespace is reserved — no manifest/workflow tool may claim it. */
+function isReservedBotName(name: string): boolean {
+    return name === 'bot' || name.startsWith('bot_');
+}
 
 /** True when the principal is a scoped caller credential (not the legacy operator, not anonymous). */
 function isScopedCaller(principal: McpRequestPrincipal | null | undefined): principal is McpRequestPrincipal {
@@ -198,10 +211,13 @@ class McpDispatcher implements McpHandlerRegistry {
         const startedAt = performance.now();
         await this.namespaceReady;
         const { workflowTools, manifestTools } = await this.exposedTools();
-        const visibleManifests = this.visibleManifestTools(manifestTools, meta?.principal);
+        const visibleManifests = this.visibleManifestTools(manifestTools, meta?.principal).filter(
+            (tool) => !isReservedBotName(tool.tool),
+        );
+        const visibleWorkflowTools = workflowTools.filter((tool) => !isReservedBotName(tool.tool));
         const catalog = [
             ...TOOL_DESCRIPTORS,
-            ...workflowTools.map(workflowToolDescriptor),
+            ...visibleWorkflowTools.map(workflowToolDescriptor),
             ...visibleManifests.map(manifestToolDescriptor),
         ];
         // R2: keyed on the method the client sent. `server/discover` lists tools AND resources, so
@@ -215,7 +231,7 @@ class McpDispatcher implements McpHandlerRegistry {
             await this.emitEvent('mcp.tools.listed', {
                 toolCount: catalog.length,
                 builtinCount: TOOL_DESCRIPTORS.length,
-                workflowCount: workflowTools.length,
+                workflowCount: visibleWorkflowTools.length,
                 manifestCount: visibleManifests.length,
                 ...this.transport(meta),
                 durationMs: Math.round(performance.now() - startedAt),
@@ -433,17 +449,20 @@ class McpDispatcher implements McpHandlerRegistry {
             return { origin: 'built-in', access: descriptor.annotations.readOnlyHint ? 'read' : 'write' };
         }
         const { workflowTools, manifestTools } = await this.exposedTools();
-        const workflow = workflowTools.find((tool) => tool.tool === name);
-        if (workflow !== undefined) {
-            return { origin: 'workflow', access: 'write', workflow };
-        }
-        const manifest = manifestTools.find((tool) => tool.tool === name);
-        if (manifest !== undefined) {
-            return {
-                origin: 'manifest',
-                ...(manifest.effect !== undefined ? { access: manifest.effect } : {}),
-                manifest,
-            };
+        // G95 1751: the reserved `bot` namespace never resolves to a manifest or workflow entry.
+        if (!isReservedBotName(name)) {
+            const workflow = workflowTools.find((tool) => tool.tool === name);
+            if (workflow !== undefined) {
+                return { origin: 'workflow', access: 'write', workflow };
+            }
+            const manifest = manifestTools.find((tool) => tool.tool === name);
+            if (manifest !== undefined) {
+                return {
+                    origin: 'manifest',
+                    ...(manifest.effect !== undefined ? { access: manifest.effect } : {}),
+                    manifest,
+                };
+            }
         }
         return { origin: 'unknown' };
     }

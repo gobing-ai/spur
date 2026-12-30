@@ -4,10 +4,12 @@ import { MCP_BUILTIN_TOOL_NAMES, MCP_BUILTIN_TOOL_VERBS } from '../../src/servic
 // The app-layer copy of the built-in names, read by `workflow validate` (task 1381 R4).
 // Parity with the server's advertised descriptors is asserted server-side, which owns them.
 describe('MCP_BUILTIN_TOOL_NAMES', () => {
-    test('every built-in name is in the sp namespace and unique', () => {
+    test('every built-in name is in the sp namespace (or the reserved bot namespace) and unique', () => {
         // The count is not asserted here: the descriptors own it, and the server-side parity test
         // compares this list against them.
-        for (const name of MCP_BUILTIN_TOOL_NAMES) expect(name.startsWith('sp_')).toBe(true);
+        for (const name of MCP_BUILTIN_TOOL_NAMES) {
+            expect(name.startsWith('sp_') || name.startsWith('bot_')).toBe(true);
+        }
         expect(new Set(MCP_BUILTIN_TOOL_NAMES).size).toBe(MCP_BUILTIN_TOOL_NAMES.length);
     });
 

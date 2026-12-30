@@ -1,8 +1,12 @@
 import { BaseDao, type DbAdapter } from '@gobing-ai/ts-db';
 import { type CreateSystemEventInput, systemEventInsertSql } from './system-event-dao';
 
-/** `chat` is conversational; only `request` rows enter receipt reconciliation (ADR-143). */
-export type InboxMessageKind = 'chat' | 'request';
+/**
+ * `chat` is conversational; only `request` rows are executable assignments and enter receipt
+ * reconciliation (ADR-143). `notification`, `question` and `answer` (G95 1749) are correlated
+ * conversation events in a thread — never a new executable request.
+ */
+export type InboxMessageKind = 'chat' | 'request' | 'notification' | 'question' | 'answer';
 
 /** The guarded transition ladder: `queued` → `claimed` → `delivered` | `failed`, with requeue. */
 export type InboxMessageStatus = 'queued' | 'claimed' | 'delivered' | 'failed';
@@ -43,6 +47,10 @@ export interface InboxMessage {
     op: string | null;
     taskId: string | null;
     parentRunId: string | null;
+    /** G95 1749: parent ASSIGNMENT (an inbox message id), separate from the planning-task link. */
+    parentAssignmentId: string | null;
+    /** G95 1749: project-qualified WBS link (`<project>:<wbs>`), never corpus completion. */
+    wbs: string | null;
     createdAt: number;
     updatedAt: number;
 }
@@ -92,6 +100,9 @@ export interface NewInboxMessage {
     parentRunId: string | null;
     inReplyTo: string | null;
     threadId: string;
+    /** G95 1749: optional parent assignment link and project-qualified WBS link. */
+    parentAssignmentId?: string | null;
+    wbs?: string | null;
     createdAt: number;
     updatedAt: number;
 }
@@ -141,6 +152,8 @@ interface InboxRow {
     op?: string | null;
     task_id: string | null;
     parent_run_id: string | null;
+    parent_assignment_id?: string | null;
+    wbs?: string | null;
     created_at: number;
     updated_at: number;
 }
@@ -156,7 +169,13 @@ interface InboxRequestDbRow extends InboxRow {
 }
 
 const COLUMNS = `id, from_id, to_id, body, kind, status, claimed_at, attempts, error, delivered_at,
-                 read_at, in_reply_to, thread_id, request_key, context_id, op, task_id, parent_run_id, created_at, updated_at, caller_id`;
+                 read_at, in_reply_to, thread_id, request_key, context_id, op, task_id, parent_run_id, parent_assignment_id, wbs, created_at, updated_at, caller_id`;
+
+const INBOX_MESSAGE_KINDS: readonly InboxMessageKind[] = ['chat', 'request', 'notification', 'question', 'answer'];
+
+function isInboxKind(value: string): InboxMessageKind {
+    return (INBOX_MESSAGE_KINDS as readonly string[]).includes(value) ? (value as InboxMessageKind) : 'chat';
+}
 
 function toMessage(row: InboxRow): InboxMessage {
     return {
@@ -165,7 +184,7 @@ function toMessage(row: InboxRow): InboxMessage {
         ...(row.caller_id == null ? {} : { verifiedCallerId: row.caller_id }),
         toId: row.to_id,
         body: row.body,
-        kind: row.kind === 'request' ? 'request' : 'chat',
+        kind: isInboxKind(row.kind),
         status: row.status as InboxMessageStatus,
         claimedAt: row.claimed_at,
         attempts: row.attempts,
@@ -179,6 +198,8 @@ function toMessage(row: InboxRow): InboxMessage {
         op: row.op ?? null,
         taskId: row.task_id,
         parentRunId: row.parent_run_id,
+        parentAssignmentId: row.parent_assignment_id ?? null,
+        wbs: row.wbs ?? null,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
     };
@@ -289,7 +310,7 @@ export class InboxDao extends BaseDao {
         return this.withTransaction((tx) => {
             const [row] = tx.queryAll<InboxRow>(
                 `INSERT INTO inbox_messages (${COLUMNS})
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, 0, NULL, NULL, NULL, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL, 0, NULL, NULL, NULL, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
                  RETURNING ${COLUMNS}`,
                 input.id,
                 input.fromId,
@@ -304,6 +325,8 @@ export class InboxDao extends BaseDao {
                 input.op ?? null,
                 input.taskId,
                 input.parentRunId,
+                input.parentAssignmentId ?? null,
+                input.wbs ?? null,
                 input.createdAt,
                 input.updatedAt,
                 input.verifiedCallerId ?? null,
@@ -363,6 +386,7 @@ export class InboxDao extends BaseDao {
         now: number,
         toEvent: InboxEventFactory,
         pull?: { projectPath: string; callerId: string; attemptToken: string; expiresAt: number },
+        requestHint?: string,
     ): Promise<InboxMessage[]> {
         return this.withTransaction((tx) => {
             const rows = tx.queryAll<InboxRow & { claim_order: number }>(
@@ -372,6 +396,7 @@ export class InboxDao extends BaseDao {
                      SELECT id FROM inbox_messages
                      WHERE to_id = ?1 AND status = 'queued'
                        ${pull === undefined ? '' : "AND kind = 'request' AND request_key IS NOT NULL"}
+                       ${requestHint === undefined ? '' : 'AND id = ?4'}
                      ORDER BY created_at ASC, rowid ASC
                      LIMIT ?3
                  )
@@ -379,6 +404,7 @@ export class InboxDao extends BaseDao {
                 member,
                 now,
                 Math.max(0, limit),
+                ...(requestHint === undefined ? [] : [requestHint]),
             );
             const changed = rows
                 .sort((a, b) => a.created_at - b.created_at || a.claim_order - b.claim_order)

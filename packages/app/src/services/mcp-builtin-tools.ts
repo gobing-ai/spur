@@ -58,6 +58,16 @@ export const MCP_BUILTIN_TOOL_NAMES: readonly string[] = [
     'sp_worker_heartbeat',
     'sp_worker_complete',
     'sp_hub_status',
+    // G95 1751: the scoped `bot_*` surface. The `bot` namespace is reserved: a manifest or exposed
+    // workflow entry named `bot` or `bot_*` is refused as a built-in collision.
+    'bot_list',
+    'bot_agent_send',
+    'bot_inbox_list',
+    'bot_task_get',
+    'bot_task_claim',
+    'bot_task_progress',
+    'bot_task_complete',
+    'bot_task_fail',
 ];
 
 /**
@@ -110,4 +120,12 @@ export const MCP_BUILTIN_TOOL_VERBS: Readonly<Record<string, string | null>> = {
     sp_worker_heartbeat: null,
     sp_worker_complete: null,
     sp_hub_status: 'agent doctor',
+    bot_list: null,
+    bot_agent_send: null,
+    bot_inbox_list: null,
+    bot_task_get: null,
+    bot_task_claim: null,
+    bot_task_progress: null,
+    bot_task_complete: null,
+    bot_task_fail: null,
 };

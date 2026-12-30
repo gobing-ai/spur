@@ -1,4 +1,5 @@
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import type { ManagedFleetIntent as ManagedAccessIntent, ManagedFleetPolicy } from '@gobing-ai/spur-config';
 import {
     CoordinationRunDao,
     type CoordinationRunRow,
@@ -23,7 +24,8 @@ import {
     projectTaskState,
     taskOutcome,
 } from './a2a-task-mapping';
-import { InboxService } from './inbox-service';
+import { type InboxMessageStatus, InboxService } from './inbox-service';
+import { authorizeManagedAccess, type ManagedAccessAudit, type ManagedParentHop } from './managed-access';
 import { REMOTE_WRITER_ARTIFACT, REMOTE_WRITER_EXTENSION } from './remote-writer-receipt';
 import {
     acceptsRow,
@@ -85,6 +87,8 @@ export function a2aMutationReason(work: A2aWorkShape | undefined, writeFenced = 
 export interface A2aMember {
     instanceId: string;
     localId?: string;
+    /** G95 1750: trusted managed-access policy reference from the declaration's managed metadata. */
+    policyRef?: string;
     /** `true` for an A2A-addressed member; `'pull'` (1656 R3) advertises the worker-pull extension. */
     remote?: true | 'pull';
     /** The member's declared card URL, when it is remote (a local member serves its own card). */
@@ -111,13 +115,95 @@ export interface A2aSendMessage {
     taskId?: string;
     contextId?: string;
     /**
+     * G95 1749: parent ASSIGNMENT (an inbox message id). Separate from `taskId`, which names a
+     * paused task continuation — a reply/continuation answer keeps using `taskId`.
+     */
+    parentAssignmentId?: string;
+    /** G95 1749: project-qualified project-work link (`<project>:<wbs>`), never corpus completion. */
+    wbs?: string;
+    /**
      * Typed `spur.op/v1` work (1580 R3). The receiver validates it, renders the body from the
      * registry row and stores the op beside it; `body` is then display text only.
      */
     op?: SpurOp;
 }
 
-/** Per-send options. `admit` is the only hook that may refuse a request before it is written. */
+/** G95 1749: one managed ASSIGNMENT projected from an executable (`request`) inbox message. */
+export interface A2aAssignment {
+    /** Assignment id — the inbox message id the request was accepted under. */
+    id: string;
+    inboxMessageId: string;
+    /** Verified requester when authenticated, else the claimed sender. */
+    requester: string;
+    verifiedCallerId?: string;
+    /** Resolved member instance id the assignment targets. */
+    member: string;
+    /** Thread context: contextId, falling back to the thread root, then the message id. */
+    contextId: string;
+    parentAssignmentId: string | null;
+    wbs: string | null;
+    status: InboxMessageStatus;
+    createdAt: number;
+}
+
+/** G95 1749: a correlated conversation event (notification / question / answer / chat). */
+export interface A2aConversationEvent {
+    id: string;
+    kind: InboxMessageKind;
+    from: string;
+    to: string;
+    contextId: string;
+    inReplyTo: string | null;
+    body: string;
+    createdAt: number;
+}
+
+/** Context identity of one inbox message: contextId, thread root, then the message id. */
+export function inboxContextId(message: { id: string; contextId?: string | null; threadId?: string | null }): string {
+    return message.contextId ?? message.threadId ?? message.id;
+}
+
+/** Project an inbox message as an assignment — only executable `request` rows are assignments. */
+export function projectAssignment(message: InboxMessage): A2aAssignment | null {
+    if (message.kind !== 'request') return null;
+    return {
+        id: message.id,
+        inboxMessageId: message.id,
+        requester: message.verifiedCallerId ?? message.fromId,
+        ...(message.verifiedCallerId === undefined ? {} : { verifiedCallerId: message.verifiedCallerId }),
+        member: message.toId,
+        contextId: inboxContextId(message),
+        parentAssignmentId: message.parentAssignmentId ?? null,
+        wbs: message.wbs ?? null,
+        status: message.status,
+        createdAt: message.createdAt,
+    };
+}
+
+/** Project a correlated conversation event (anything that is not an executable request). */
+export function projectConversationEvent(message: InboxMessage): A2aConversationEvent {
+    return {
+        id: message.id,
+        kind: message.kind,
+        from: message.verifiedCallerId ?? message.fromId,
+        to: message.toId,
+        contextId: inboxContextId(message),
+        inReplyTo: message.inReplyTo,
+        body: message.body,
+        createdAt: message.createdAt,
+    };
+}
+
+/** G95 1749: a full context view — assignments and conversation events in one thread. */
+export interface A2aContextView {
+    contextId: string;
+    assignments: A2aAssignment[];
+    events: A2aConversationEvent[];
+}
+
+/**
+ * Per-send options. `admit` is the only hook that may refuse a request before it is written.
+ */
 export interface A2aSendOptions {
     /** Authenticated transport metadata, not supplied by the request body. */
     verifiedCallerId?: string;
@@ -125,6 +211,8 @@ export interface A2aSendOptions {
     work?: A2aWorkShape;
     /** Request key; defaults to `a2a:<member>:<messageId>`. Never regenerated on replay. */
     requestKey?: string;
+    /** G95 1750: explicit approval / live write fence for an approve-gated typed operation. */
+    approved?: boolean;
     /** The task this request delivers (G11 R9). */
     taskId?: string;
     /** The dispatching run (ADR-132 lineage). */
@@ -199,6 +287,10 @@ export interface A2aTaskServiceDeps {
      * `opDone` rather than guessing — a receiver that cannot read the corpus claims nothing.
      */
     opDone?: SpurOpDoneDeps;
+    /** G95 1750: resolve a managed policy by `policyRef`; null/absent = missing policy (deny). */
+    managedPolicy?: (policyRef: string) => Promise<ManagedFleetPolicy | null>;
+    /** G95 1750: audit sink for a refused managed call (actor, reason, correlation only). */
+    onAccessDenied?: (event: ManagedAccessAudit) => void;
 }
 
 /** How many typed artifacts one task read projects (G82 1547 R1). */
@@ -319,6 +411,17 @@ export class A2aTaskService {
         const body = rendered === null || rendered === '' ? message.body : rendered;
         const refusal = await options.admit?.(member, message, options.work);
         if (refusal != null && refusal !== '') return notStarted(refusal);
+        const linkRefusal = await this.validateAssignmentLinks(member, message, options);
+        if (linkRefusal !== null) return notStarted(linkRefusal);
+        const access = await this.authorizeManaged(member, {
+            ...(options.verifiedCallerId === undefined ? {} : { principal: options.verifiedCallerId }),
+            sender: message.from,
+            intent: message.kind ?? 'request',
+            ...(op === null ? {} : { operation: `${op.type}.${op.action}` }),
+            ...(options.approved === true ? { approved: true } : {}),
+            ...(message.parentAssignmentId === undefined ? {} : { parentAssignmentId: message.parentAssignmentId }),
+        });
+        if (!access.allowed) return notStarted(access.message);
         const requestKey = options.requestKey ?? this.requestKey(member, message.messageId);
         const inbox = new InboxService({ getDb: this.deps.getDb });
         // Keep the committed row outside the try's local scope. Once inbox.send has returned,
@@ -337,6 +440,8 @@ export class A2aTaskService {
                 ...(op === null ? {} : { op: JSON.stringify(op) }),
                 ...(options.taskId === undefined ? {} : { taskId: options.taskId }),
                 ...(options.parentRunId === undefined ? {} : { parentRunId: options.parentRunId }),
+                ...(message.parentAssignmentId === undefined ? {} : { parentAssignmentId: message.parentAssignmentId }),
+                ...(message.wbs === undefined ? {} : { wbs: message.wbs }),
             });
             accepted = sent.message;
             this.deps.onRequest?.({
@@ -377,6 +482,155 @@ export class A2aTaskService {
         }
     }
 
+    /** G95 1750: persisted parent chain (nearest ancestor first) for the delegation guard. */
+    private async managedParentChain(startId: string | undefined): Promise<ManagedParentHop[]> {
+        if (startId === undefined) return [];
+        const inbox = new InboxService({ getDb: this.deps.getDb });
+        const hops: ManagedParentHop[] = [];
+        const seen = new Set<string>();
+        let cursor: string | null = startId;
+        for (let depth = 0; cursor !== null && depth < 64; depth++) {
+            if (seen.has(cursor)) {
+                hops.push({ assignmentId: cursor, member: null, requester: null });
+                break;
+            }
+            seen.add(cursor);
+            const row = await inbox.get(cursor);
+            if (row === null) {
+                hops.push({ assignmentId: cursor, member: null, requester: null });
+                break;
+            }
+            hops.push({
+                assignmentId: row.id,
+                member: row.toId,
+                requester: row.verifiedCallerId ?? row.fromId,
+            });
+            cursor = row.parentAssignmentId ?? null;
+        }
+        return hops;
+    }
+
+    /**
+     * G95 1750: authorize one managed call against the member's trusted project policy. Unmanaged
+     * members (no policyRef) pass through; a denial records an audit row (actor, reason) and
+     * returns the disclosure-safe refusal message.
+     */
+    private async authorizeManaged(
+        member: A2aMember,
+        input: {
+            principal?: string;
+            sender: string;
+            intent: ManagedAccessIntent;
+            operation?: string;
+            approved?: boolean;
+            artifact?: 'read' | 'write';
+            parentAssignmentId?: string;
+        },
+    ): Promise<{ allowed: true } | { allowed: false; message: string }> {
+        if (member.policyRef === undefined) return { allowed: true };
+        const policy = this.deps.managedPolicy === undefined ? null : await this.deps.managedPolicy(member.policyRef);
+        const parents = await this.managedParentChain(input.parentAssignmentId);
+        const decision = authorizeManagedAccess({
+            ...(input.principal === undefined ? {} : { principal: input.principal }),
+            claimedSender: input.sender,
+            destination: member.instanceId,
+            intent: input.intent,
+            ...(input.operation === undefined ? {} : { operation: input.operation }),
+            ...(input.approved === undefined ? {} : { approved: input.approved }),
+            ...(input.artifact === undefined ? {} : { artifact: input.artifact }),
+            parents,
+            policyRef: member.policyRef,
+            policy,
+        });
+        if (decision.allowed) return { allowed: true };
+        this.deps.onAccessDenied?.({
+            actor: input.principal ?? input.sender,
+            destination: member.instanceId,
+            intent: input.intent,
+            reason: decision.reason,
+            ...(input.parentAssignmentId === undefined ? {} : { correlationId: input.parentAssignmentId }),
+        });
+        return { allowed: false, message: decision.message };
+    }
+
+    /**
+     * G95 1749: validate the optional parent-assignment and WBS links before acceptance. A refusal
+     * string is returned (and becomes a `not-started` outcome with no write); null means clear.
+     */
+    private async validateAssignmentLinks(
+        member: A2aMember,
+        message: A2aSendMessage,
+        options: A2aSendOptions,
+    ): Promise<string | null> {
+        if (message.wbs !== undefined) {
+            const match = /^([A-Za-z0-9][A-Za-z0-9._-]*):(\d{4})$/.exec(message.wbs);
+            if (match === null) {
+                return `invalid WBS link "${message.wbs}" — expected <project>:<wbs> (four digits)`;
+            }
+            const project = basename(this.deps.cwd);
+            if (match[1] !== project) {
+                return `invalid WBS link "${message.wbs}" — the project qualifier must be "${project}"`;
+            }
+        }
+        if (message.parentAssignmentId !== undefined) {
+            const inbox = new InboxService({ getDb: this.deps.getDb });
+            const parent = await inbox.get(message.parentAssignmentId);
+            if (parent === null || parent.toId === undefined) {
+                return `invalid parent assignment "${message.parentAssignmentId}" — no such assignment in this project`;
+            }
+            const visible =
+                parent.fromId === message.from ||
+                (options.verifiedCallerId !== undefined && parent.verifiedCallerId === options.verifiedCallerId) ||
+                (parent.verifiedCallerId === undefined && parent.fromId === message.from);
+            if (
+                !visible ||
+                (parent.verifiedCallerId !== undefined && parent.verifiedCallerId !== options.verifiedCallerId)
+            ) {
+                return `invalid parent assignment "${message.parentAssignmentId}" — not visible to this caller`;
+            }
+            if (message.parentAssignmentId === message.messageId) {
+                return `invalid parent assignment "${message.parentAssignmentId}" — an assignment cannot be its own parent`;
+            }
+            const parentContext = inboxContextId(parent);
+            if (message.contextId !== undefined && parentContext !== message.contextId) {
+                return `invalid parent assignment "${message.parentAssignmentId}" — it belongs to another context`;
+            }
+            const seen = new Set<string>([message.parentAssignmentId]);
+            let cursor: string | null = parent.parentAssignmentId;
+            for (let depth = 0; cursor !== null && depth < 64; depth++) {
+                if (seen.has(cursor)) {
+                    return `invalid parent assignment "${message.parentAssignmentId}" — parent chain contains a cycle`;
+                }
+                seen.add(cursor);
+                const next = await inbox.get(cursor);
+                cursor = next === null ? null : next.parentAssignmentId;
+            }
+            if (cursor !== null) {
+                return `invalid parent assignment "${message.parentAssignmentId}" — parent chain exceeds 64 hops`;
+            }
+        }
+        void member;
+        return null;
+    }
+
+    /**
+     * G95 1749: the context view of one A2A thread — assignments (`request` rows, keyed by inbox
+     * message id) and correlated conversation events (notification/question/answer/chat). Reading
+     * never claims work, and a notification never becomes a fourth assignment.
+     */
+    async contextView(contextId: string): Promise<A2aContextView> {
+        const inbox = new InboxService({ getDb: this.deps.getDb });
+        const { messages } = await inbox.timeline({ contextId });
+        const assignments: A2aAssignment[] = [];
+        const events: A2aConversationEvent[] = [];
+        for (const message of messages) {
+            const assignment = projectAssignment(message);
+            if (assignment !== null) assignments.push(assignment);
+            else events.push(projectConversationEvent(message));
+        }
+        return { contextId, assignments, events };
+    }
+
     /** Admit and persist one answer for a paused task, then hand it to the real local receiver. */
     private async continueInput(
         member: A2aMember,
@@ -392,6 +646,19 @@ export class A2aTaskService {
         const originalMessage = await this.message(taskId);
         if (originalMessage === null || originalMessage.toId !== member.instanceId) {
             throw new ValidationError('A2A continuation task/member/context identity does not match an existing task');
+        }
+        {
+            const access = await this.authorizeManaged(member, {
+                ...(options.verifiedCallerId === undefined ? {} : { principal: options.verifiedCallerId }),
+                sender: message.from,
+                intent: 'continue',
+            });
+            if (!access.allowed) {
+                return {
+                    state: 'TASK_STATE_REJECTED',
+                    metadata: { outcome: 'not-started' as const, reason: access.message },
+                };
+            }
         }
         const original = await this.get(member, taskId);
         if (original === null || message.contextId !== original.task?.contextId) {
@@ -648,7 +915,17 @@ export class A2aTaskService {
      *   `cancel-requested` marker and wait boundedly for the run row to clear (1422 R2/R3).
      * - Terminal or claimed-without-run: refused (`TASK_NOT_CANCELABLE`).
      */
-    async cancel(member: A2aMember, taskId: string): Promise<A2aCancelResult> {
+    async cancel(
+        member: A2aMember,
+        taskId: string,
+        options: { verifiedCallerId?: string } = {},
+    ): Promise<A2aCancelResult> {
+        const access = await this.authorizeManaged(member, {
+            ...(options.verifiedCallerId === undefined ? {} : { principal: options.verifiedCallerId }),
+            sender: options.verifiedCallerId ?? member.instanceId,
+            intent: 'cancel',
+        });
+        if (!access.allowed) return { ok: false, refusal: { taskId, state: 'TASK_STATE_UNSPECIFIED' } };
         const message = await this.message(taskId);
         if (message === null || message.toId !== member.instanceId) {
             return { ok: false, refusal: { taskId, state: 'TASK_STATE_UNSPECIFIED' } };

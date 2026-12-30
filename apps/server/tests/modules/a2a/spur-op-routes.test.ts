@@ -10,7 +10,8 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { registerSystemEventTap } from '@gobing-ai/spur-app';
+import { authorizeManagedAccess, issueCaller, registerSystemEventTap } from '@gobing-ai/spur-app';
+import { removeEnvVar, setEnvVar, spurConfigSchema } from '@gobing-ai/spur-config';
 import { SystemEventDao } from '@gobing-ai/spur-domain';
 import { EventBus } from '@gobing-ai/ts-infra';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
@@ -25,13 +26,21 @@ const MEDIA = 'application/vnd.spur.op+json';
 interface Harness {
     app: Hono;
     inbox: { list(to: string, direction: 'in'): Promise<{ messages: Array<{ body: string; op: string | null }> }> };
+    logs: string[];
     close(): Promise<void>;
 }
 
 let tempDir: string;
 let harness: Harness;
 
-async function makeHarness(): Promise<Harness> {
+async function makeHarness(
+    options: {
+        policyRef?: string;
+        policy?: Record<string, unknown>;
+        hiddenMember?: string;
+        extraMembers?: readonly string[];
+    } = {},
+): Promise<Harness> {
     const { createMigratedDb } = await import('@gobing-ai/spur-domain');
     const { InboxService } = await import('@gobing-ai/spur-app');
     const db = await createMigratedDb({ url: ':memory:' });
@@ -45,18 +54,63 @@ async function makeHarness(): Promise<Harness> {
             diagnosticEnabled: false,
         },
     );
+    const logs: string[] = [];
+    const members = [
+        {
+            instanceId: MEMBER,
+            localId: 'coder',
+            executor: 'claude',
+            enabled: true,
+            ...(options.policyRef === undefined ? {} : { policyRef: options.policyRef }),
+        },
+        ...(options.extraMembers ?? []).map((instanceId, index) => ({
+            instanceId,
+            localId: `extra-${index}`,
+            executor: 'claude',
+            enabled: true,
+            ...(options.policyRef === undefined ? {} : { policyRef: options.policyRef }),
+        })),
+        ...(options.hiddenMember === undefined
+            ? []
+            : [
+                  {
+                      instanceId: options.hiddenMember,
+                      localId: 'secret',
+                      executor: 'claude',
+                      enabled: true,
+                      ...(options.policyRef === undefined ? {} : { policyRef: options.policyRef }),
+                  },
+              ]),
+    ];
     const ctx = {
         cwd: tempDir,
         fs: createNodeFileSystem(),
+        ...(options.policy === undefined
+            ? {}
+            : {
+                  reloadAgentConfig: async () =>
+                      spurConfigSchema.parse({
+                          agent: {
+                              fleet: {
+                                  enabled: true,
+                                  members: [{ id: 'coder', role: 'coder' }],
+                                  policies: { [options.policyRef ?? 'p1']: options.policy },
+                              },
+                          },
+                      }),
+              }),
         runDir: join(tempDir, '.spur', 'run'),
         getDb: async () => db,
         inbox: () => inbox,
-        fleetService: () => ({
-            memberAddresses: async () => [{ instanceId: MEMBER, localId: 'coder', executor: 'claude', enabled: true }],
-        }),
+        fleetService: () => ({ memberAddresses: async () => members }),
         env: { SPUR_A2A_TOKEN: TOKEN },
         eventBus: () => ({ emit: (name: string, payload: unknown) => bus.emit(name, payload) }),
-        logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
+        logger: {
+            debug: () => {},
+            info: (message: string) => logs.push(String(message)),
+            warn: () => {},
+            error: () => {},
+        },
         bootConfig: () => ({ auth: { tokenEnv: 'SPUR_A2A_TOKEN' }, a2a: { enabled: true } }),
     } as unknown as ServerContext;
     const app = new Hono();
@@ -64,6 +118,7 @@ async function makeHarness(): Promise<Harness> {
     return {
         app,
         inbox: { list: (to: string, direction: 'in') => inbox.list(to, direction) },
+        logs,
         close: async () => {
             tap.unsubscribe();
             await db.close();
@@ -223,5 +278,184 @@ describe('1580 — text-only sends are unchanged (R5)', () => {
     test('a message with neither text nor op is still INVALID_ARGUMENT', async () => {
         const res = await post('m-empty', []);
         expect(res.status).toBe(400);
+    });
+});
+
+describe('G95 1750 — managed sender, destination and delegation policy (R1, R2)', () => {
+    const CALLERS = () => join(tempDir, 'callers.json');
+    const scoped = (callerId: string) => issueCaller({ callerId, scopes: ['a2a:send'], registryPath: CALLERS() }).token;
+
+    async function postAs(
+        app: Hono,
+        member: string,
+        token: string,
+        message: Record<string, unknown>,
+    ): Promise<Response> {
+        return app.request(`http://localhost/a2a/members/${member}/message:send`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ message }),
+        });
+    }
+
+    const POLICY = {
+        callers: ['caller-1'],
+        destinations: [MEMBER, 'proj-chief'],
+        intents: ['request'],
+        operations: ['task.review'],
+        approvedOperations: ['task.verify'],
+        artifacts: [],
+        maxDepth: 1,
+    };
+
+    async function managedHarness(): Promise<Harness> {
+        await harness.close();
+        harness = await makeHarness({
+            policyRef: 'p1',
+            policy: POLICY,
+            hiddenMember: 'proj-secret',
+            extraMembers: ['proj-chief'],
+        });
+        return harness;
+    }
+
+    test('R1: forged identities and unauthorized destinations create no assignment and leak no member', async () => {
+        setEnvVar('SPUR_CALLERS_FILE', CALLERS());
+        try {
+            const h = await managedHarness();
+            const allowed = scoped('caller-1');
+            const stranger = scoped('caller-2');
+
+            // Allowed control: an authorized caller reaches its own chief.
+            const ok = await postAs(h.app, MEMBER, allowed, {
+                messageId: 'm-ok',
+                role: 'ROLE_USER',
+                parts: [{ text: 'hello' }],
+            });
+            expect(ok.status).toBe(200);
+            expect((await h.inbox.list(MEMBER, 'in')).messages).toHaveLength(1);
+
+            // A caller outside the policy creates no assignment and records an audit row.
+            const strangerRes = await postAs(h.app, MEMBER, stranger, {
+                messageId: 'm-stranger',
+                role: 'ROLE_USER',
+                parts: [{ text: 'hi' }],
+            });
+            expect(((await strangerRes.json()) as { task: unknown }).task).toBeNull();
+
+            // Cross-destination: the hidden member is refused without naming it or the chief.
+            const denied = await postAs(h.app, 'proj-secret', allowed, {
+                messageId: 'm-cross',
+                role: 'ROLE_USER',
+                parts: [{ text: 'read' }],
+            });
+            const deniedBody = await denied.text();
+            expect(deniedBody).not.toContain('proj-coder');
+            expect((JSON.parse(deniedBody) as { task: unknown }).task).toBeNull();
+            expect((await h.inbox.list('proj-secret', 'in')).messages).toHaveLength(0);
+            expect((await h.inbox.list(MEMBER, 'in')).messages).toHaveLength(1);
+
+            // Typed operations are policy-checked; free text never grants typed authority.
+            const typedDenied = await postAs(h.app, MEMBER, allowed, {
+                messageId: 'm-typed',
+                role: 'ROLE_USER',
+                parts: [
+                    { data: { schema: 'spur.op/v1', type: 'task', id: '1234', action: 'verify' }, mediaType: MEDIA },
+                ],
+            });
+            expect(((await typedDenied.json()) as { task: unknown }).task).toBeNull();
+            expect((await h.inbox.list(MEMBER, 'in')).messages).toHaveLength(1);
+            expect(h.logs.some((line) => line.includes('reason=destination-denied'))).toBe(true);
+            expect(h.logs.some((line) => line.includes('reason=missing-principal'))).toBe(true);
+            expect(h.logs.some((line) => line.includes('reason=operation-denied'))).toBe(true);
+        } finally {
+            removeEnvVar('SPUR_CALLERS_FILE');
+        }
+    });
+
+    test('R2: delegation limits, approval fencing and child-hop restrictions', async () => {
+        setEnvVar('SPUR_CALLERS_FILE', CALLERS());
+        try {
+            const h = await managedHarness();
+            const allowed = scoped('caller-1');
+            const first = await postAs(h.app, MEMBER, allowed, {
+                messageId: 'm-root',
+                role: 'ROLE_USER',
+                parts: [{ text: 'root work' }],
+            });
+            const root = (await first.json()) as { task: { id: string; contextId: string } };
+            const child = await postAs(h.app, MEMBER, allowed, {
+                messageId: 'm-child',
+                role: 'ROLE_USER',
+                parts: [{ text: 'child work' }],
+                contextId: root.task.contextId,
+                parentAssignmentId: root.task.id,
+            });
+            expect(child.status).toBe(200);
+            const childTask = (await child.json()) as { task: { id: string } };
+            // A grandchild repeats the member, which the policy rejects before any write.
+            const grandchild = await postAs(h.app, MEMBER, allowed, {
+                messageId: 'm-grandchild',
+                role: 'ROLE_USER',
+                parts: [{ text: 'another hop' }],
+                contextId: root.task.contextId,
+                parentAssignmentId: childTask.task.id,
+            });
+            expect(((await grandchild.json()) as { task: unknown }).task).toBeNull();
+            expect((await h.inbox.list(MEMBER, 'in')).messages).toHaveLength(2);
+            expect(h.logs.some((line) => line.includes('reason=delegation-cycle'))).toBe(true);
+
+            // Pure guard cases: delegation chain, depth boundary and approval fencing.
+            const policy = {
+                callers: ['caller-1'],
+                destinations: [MEMBER],
+                intents: ['request' as const],
+                operations: ['task.verify'],
+                approvedOperations: ['task.verify'],
+                artifacts: [] as Array<'read' | 'write'>,
+                maxDepth: 1,
+            };
+            const base = {
+                principal: 'caller-1',
+                claimedSender: 'caller-1',
+                destination: MEMBER,
+                intent: 'request' as const,
+                policyRef: 'p1',
+                policy,
+            };
+            expect(
+                authorizeManagedAccess({
+                    ...base,
+                    parents: [{ assignmentId: 'a1', member: 'proj-other', requester: 'caller-9' }],
+                }),
+            ).toMatchObject({ allowed: false, reason: 'delegation-not-granted' });
+            expect(
+                authorizeManagedAccess({
+                    ...base,
+                    parents: [
+                        { assignmentId: 'a1', member: 'proj-a', requester: 'caller-1' },
+                        { assignmentId: 'a2', member: 'proj-b', requester: 'caller-1' },
+                    ],
+                }),
+            ).toMatchObject({ allowed: false, reason: 'delegation-depth' });
+            expect(
+                authorizeManagedAccess({
+                    ...base,
+                    parents: [
+                        { assignmentId: 'a1', member: MEMBER, requester: 'caller-1' },
+                        { assignmentId: 'a2', member: MEMBER, requester: 'caller-1' },
+                    ],
+                }),
+            ).toMatchObject({ allowed: false, reason: 'delegation-cycle' });
+            expect(authorizeManagedAccess({ ...base, operation: 'task.verify' })).toMatchObject({
+                allowed: false,
+                reason: 'approval-required',
+            });
+            expect(authorizeManagedAccess({ ...base, operation: 'task.verify', approved: true })).toEqual({
+                allowed: true,
+            });
+        } finally {
+            removeEnvVar('SPUR_CALLERS_FILE');
+        }
     });
 });

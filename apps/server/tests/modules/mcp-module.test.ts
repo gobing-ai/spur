@@ -583,6 +583,15 @@ describe('AC2 — tools delegate to @gobing-ai/spur-app', () => {
                 'sp_task_transition',
                 'sp_feature_check',
                 'sp_rule_run',
+                // G95 1751: the scoped bot surface.
+                'bot_list',
+                'bot_agent_send',
+                'bot_inbox_list',
+                'bot_task_get',
+                'bot_task_claim',
+                'bot_task_progress',
+                'bot_task_complete',
+                'bot_task_fail',
                 // 1445 R1: the task tools, check/sections/deps/preflight/batch-plan.
                 'sp_task_check',
                 'sp_task_sections',

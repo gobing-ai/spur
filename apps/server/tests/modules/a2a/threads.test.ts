@@ -1,5 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { MessageNotFoundError } from '@gobing-ai/spur-app';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { A2aTaskService, InboxService, MessageNotFoundError } from '@gobing-ai/spur-app';
+import { createMigratedDb } from '@gobing-ai/spur-domain';
+import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { createA2aThreadHandlers } from '../../../src/modules/a2a/threads';
 import { createRouter } from '../../../src/router';
 
@@ -183,5 +188,150 @@ describe('A2A thread handlers run against the shared inbox reads', () => {
         await expect(read({ input: { id: 'boom', reader: 'operator' } })).rejects.toThrow();
 
         expect(await members({ input: {} })).toEqual([{ id: 'proj-coder' }]);
+    });
+});
+
+describe('G95 1749 — assignments and conversation events in one context (R1)', () => {
+    const MEMBER = { instanceId: 'proj-coder', localId: 'coder', executor: 'claude' };
+
+    async function makeService(root: string) {
+        const db = await createMigratedDb({ url: ':memory:' });
+        const fs = createNodeFileSystem(root);
+        const service = new A2aTaskService({
+            getDb: async () => db,
+            fs,
+            runDir: join(root, '.spur', 'run'),
+            cwd: root,
+            members: async () => [MEMBER],
+        });
+        const inbox = new InboxService({ getDb: async () => db });
+        const send = (message: Record<string, unknown>) =>
+            service.send(MEMBER, message as never, { verifiedCallerId: 'caller-1' });
+        return { db, service, inbox, send };
+    }
+
+    test('three WBS-linked requests plus a notification project one thread and leave WBS verification untouched', async () => {
+        const base = mkdtempSync(join(tmpdir(), 'spur-a2a-1749-'));
+        const root = join(base, 'proj');
+        mkdirSync(join(root, 'docs', 'tasks'), { recursive: true });
+        const taskFile = join(root, 'docs', 'tasks', '1749_fake.md');
+        writeFileSync(taskFile, '---\nstatus: todo\n---\n## 1749\n', 'utf8');
+        const { db, service, inbox, send } = await makeService(root);
+        try {
+            const wbs = 'proj:1749';
+            const first = await send({ messageId: 'req-1', from: 'caller-1', body: 'one', kind: 'request', wbs });
+            if (first.task === undefined) throw new Error('first request was not accepted');
+            const contextId = (await inbox.get(first.task.id))?.contextId;
+            if (contextId === null || contextId === undefined) throw new Error('no context id');
+            const second = await send({
+                messageId: 'req-2',
+                from: 'caller-1',
+                body: 'two',
+                kind: 'request',
+                contextId,
+                wbs,
+            });
+            const third = await send({
+                messageId: 'req-3',
+                from: 'caller-1',
+                body: 'three',
+                kind: 'request',
+                contextId,
+                wbs,
+                parentAssignmentId: first.task.id,
+            });
+            const note = await send({
+                messageId: 'note-1',
+                from: 'caller-1',
+                body: 'standalone notification',
+                kind: 'notification',
+                contextId,
+            });
+            if (second.task === undefined || third.task === undefined) throw new Error('requests not accepted');
+            expect(note.metadata.outcome).not.toBe('not-started');
+
+            const view = await service.contextView(contextId);
+            expect(view.assignments.map((assignment) => assignment.inboxMessageId).sort()).toEqual(
+                [first.task.id, second.task.id, third.task.id].sort(),
+            );
+            expect(view.assignments.every((assignment) => assignment.wbs === wbs)).toBe(true);
+            expect(
+                view.assignments.find((assignment) => assignment.inboxMessageId === third.task?.id)?.parentAssignmentId,
+            ).toBe(first.task.id);
+            // The notification is a correlated conversation event, never a fourth assignment.
+            expect(view.events.map((event) => event.kind)).toEqual(['notification']);
+            expect(view.assignments).toHaveLength(3);
+
+            // The WBS keeps its original verification requirement: no corpus write, no verdict.
+            expect(readFileSync(taskFile, 'utf8')).toBe('---\nstatus: todo\n---\n## 1749\n');
+            expect(existsSync(join(root, '.spur', 'run', '1749-verdict.json'))).toBe(false);
+        } finally {
+            await db.close?.();
+            rmSync(base, { recursive: true, force: true });
+        }
+    });
+
+    test('managed message ids replay identically, reject conflicting reuse, and invalid links are refused', async () => {
+        const base = mkdtempSync(join(tmpdir(), 'spur-a2a-1749-links-'));
+        const root = join(base, 'proj');
+        mkdirSync(join(root, '.spur'), { recursive: true });
+        const { db, inbox, send } = await makeService(root);
+        try {
+            const accepted = await send({ messageId: 'idem-1', from: 'caller-1', body: 'same', kind: 'request' });
+            if (accepted.task === undefined) throw new Error('not accepted');
+            const contextId = (await inbox.get(accepted.task.id))?.contextId;
+            if (contextId === null || contextId === undefined) throw new Error('no context id');
+
+            const replay = await send({ messageId: 'idem-1', from: 'caller-1', body: 'same', kind: 'request' });
+            expect(replay.task?.id).toBe(accepted.task.id);
+            await expect(
+                send({ messageId: 'idem-1', from: 'caller-1', body: 'different', kind: 'request' }),
+            ).rejects.toThrow();
+
+            const invalidWbs = await send({
+                messageId: 'bad-1',
+                from: 'caller-1',
+                body: 'x',
+                kind: 'request',
+                contextId,
+                wbs: 'nope',
+            });
+            expect(invalidWbs.metadata.outcome).toBe('not-started');
+            const foreignWbs = await send({
+                messageId: 'bad-2',
+                from: 'caller-1',
+                body: 'x',
+                kind: 'request',
+                contextId,
+                wbs: 'other:1749',
+            });
+            expect(foreignWbs.metadata.outcome).toBe('not-started');
+            const missingParent = await send({
+                messageId: 'bad-3',
+                from: 'caller-1',
+                body: 'x',
+                kind: 'request',
+                contextId,
+                parentAssignmentId: 'msg_missing',
+            });
+            expect(missingParent.metadata.outcome).toBe('not-started');
+
+            const otherContext = await send({ messageId: 'ctx-2', from: 'caller-1', body: 'other', kind: 'request' });
+            if (otherContext.task === undefined) throw new Error('second context not accepted');
+            const otherContextId = (await inbox.get(otherContext.task.id))?.contextId;
+            if (otherContextId === null || otherContextId === undefined) throw new Error('no second context');
+            const wrongContext = await send({
+                messageId: 'bad-4',
+                from: 'caller-1',
+                body: 'x',
+                kind: 'request',
+                contextId: otherContextId,
+                parentAssignmentId: accepted.task.id,
+            });
+            expect(wrongContext.metadata.outcome).toBe('not-started');
+        } finally {
+            await db.close?.();
+            rmSync(base, { recursive: true, force: true });
+        }
     });
 });

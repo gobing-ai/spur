@@ -9,6 +9,7 @@ import {
     type WorkerPullClaimRow,
 } from '@gobing-ai/spur-domain';
 import type { InboxService } from './inbox-service';
+import type { ManagedAccessDecision } from './managed-access';
 
 /**
  * Pull-lane worker service (task 1656 R3).
@@ -26,7 +27,8 @@ export type WorkerPullErrorCode =
     | 'already-completed'
     | 'unknown-claim'
     | 'claim-locked'
-    | 'binding-mismatch';
+    | 'binding-mismatch'
+    | 'access-denied';
 
 /** Typed pull-lane refusal; the message never carries token material. */
 export class WorkerPullError extends Error {
@@ -59,6 +61,12 @@ export interface WorkerPullServiceDeps {
     lockDir?: string;
     /** G95 1748: fresh dispatch eligibility (drain fence), rechecked under the member lock before a claim. */
     claimEligible?: (instanceId: string) => Promise<boolean>;
+    /** G95 1750: managed worker-lane authorization; null/absent = unmanaged (allowed). */
+    authorize?: (input: {
+        memberId: string;
+        callerId: string;
+        intent: 'claim' | 'settle';
+    }) => Promise<ManagedAccessDecision | null>;
 }
 
 const DEFAULT_TTL_MS = 120_000;
@@ -132,23 +140,38 @@ export class WorkerPullService {
         return live;
     }
 
-    /** Claim the head keyed inbox request for `memberId`; null when nothing is eligible. */
-    async claim(memberId: string, ownerCallerId: string): Promise<WorkerPullLease | null> {
+    /**
+     * Claim the head keyed inbox request for `memberId`; null when nothing is eligible.
+     * G95 1751: an optional `requestHint` (an assignment/request id) constrains the ATOMIC selection
+     * itself, so a mismatched hint returns null and never claims an unrelated request.
+     */
+    async claim(memberId: string, ownerCallerId: string, requestHint?: string): Promise<WorkerPullLease | null> {
         return this.withMemberLock(memberId, async () => {
             // G95 1748: a draining member accepts no new claim; heartbeat and completion stay open.
             if (this.deps.claimEligible !== undefined && !(await this.deps.claimEligible(memberId))) return null;
+            // G95 1750: a managed worker claim is authorized against the member's policy before dispatch.
+            const access =
+                this.deps.authorize === undefined
+                    ? null
+                    : await this.deps.authorize({ memberId, callerId: ownerCallerId, intent: 'claim' });
+            if (access !== null && !access.allowed) return null;
             const dao = await this.dao();
             const live = await this.reconcileMember(dao, memberId);
             if (live.length > 0) return null;
             const now = this.now();
             const attemptToken = randomBytes(16).toString('hex');
             const expiresAt = now + this.ttlMs;
-            const [message] = await this.deps.inbox.claim(memberId, 1, {
-                projectPath: this.deps.projectPath,
-                callerId: ownerCallerId,
-                attemptToken,
-                expiresAt,
-            });
+            const [message] = await this.deps.inbox.claim(
+                memberId,
+                1,
+                {
+                    projectPath: this.deps.projectPath,
+                    callerId: ownerCallerId,
+                    attemptToken,
+                    expiresAt,
+                },
+                requestHint,
+            );
             if (message === undefined) return null;
             return {
                 taskId: message.id,
@@ -163,6 +186,40 @@ export class WorkerPullService {
                     attempts: message.attempts,
                 },
             };
+        });
+    }
+
+    /**
+     * G95 1751: report progress on a live attempt WITHOUT renewing the lease. Returns the accepted
+     * revision (the row's updatedAt) and any pending cancellation signal; a stale/expired token,
+     * wrong owner or wrong member is refused.
+     */
+    async progress(
+        taskId: string,
+        attemptToken: string,
+        ownerCallerId?: string,
+        memberId?: string,
+    ): Promise<{ revision: number; cancelRequested: boolean }> {
+        const dao = await this.dao();
+        const row = await dao.getByTask(this.deps.projectPath, taskId);
+        if (row === undefined) throw new WorkerPullError('unknown-claim', `worker claim ${taskId} does not exist`);
+        return this.withMemberLock(row.memberId, async () => {
+            const fresh = await dao.getByTask(this.deps.projectPath, taskId);
+            if (fresh === undefined)
+                throw new WorkerPullError('unknown-claim', `worker claim ${taskId} does not exist`);
+            this.assertBinding(fresh, ownerCallerId, memberId);
+            const now = this.now();
+            if (fresh.state !== 'active' || fresh.expiresAt <= now) {
+                if (fresh.state === 'active') await this.expire(fresh);
+                throw new WorkerPullError('stale-claim', `worker claim ${taskId} is expired — progress refused`);
+            }
+            if (!sameToken(fresh.attemptToken, attemptToken)) {
+                throw new WorkerPullError(
+                    'stale-claim',
+                    `worker claim ${taskId} attempt token is stale — progress refused`,
+                );
+            }
+            return { revision: fresh.updatedAt, cancelRequested: fresh.outcome === 'cancel-requested' };
         });
     }
 
@@ -219,6 +276,15 @@ export class WorkerPullService {
             if (fresh === undefined)
                 throw new WorkerPullError('unknown-claim', `worker claim ${input.taskId} does not exist`);
             this.assertBinding(fresh, input.ownerCallerId, input.memberId);
+            const access =
+                this.deps.authorize === undefined
+                    ? null
+                    : await this.deps.authorize({
+                          memberId: row.memberId,
+                          callerId: input.ownerCallerId ?? '',
+                          intent: 'settle',
+                      });
+            if (access !== null && !access.allowed) throw new WorkerPullError('access-denied', access.message);
             const artifactsJson = JSON.stringify(input.artifacts ?? []);
             const terminal = fresh.state === 'completed' || fresh.state === 'failed';
             if (terminal) {

@@ -8,8 +8,12 @@ import { z } from 'zod';
  * separates conversational traffic from dispatch requests, and `status` is the guarded
  * ladder a member walks: queued → claimed → delivered | failed, with requeue.
  */
-/** Conversational vs dispatch traffic. Only `request` rows enter receipt reconciliation. */
-export const INBOX_MESSAGE_KINDS = ['chat', 'request'] as const;
+/**
+ * Conversational vs dispatch traffic. Only `request` rows are executable assignments and enter
+ * receipt reconciliation; `notification`, `question` and `answer` are correlated conversation
+ * events (G95 1749).
+ */
+export const INBOX_MESSAGE_KINDS = ['chat', 'request', 'notification', 'question', 'answer'] as const;
 /** The guarded delivery ladder: queued → claimed → delivered | failed, with requeue. */
 export const INBOX_MESSAGE_STATUSES = ['queued', 'claimed', 'delivered', 'failed'] as const;
 
