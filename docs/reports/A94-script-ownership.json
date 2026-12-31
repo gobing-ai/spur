@@ -398,6 +398,17 @@
             "downstreamReason": "Retained: isolated multi-install G93 proof lane, not runtime behavior"
         },
         {
+            "path": "scripts/commands/plugin-install-smoke.test.ts",
+            "responsibility": "Companion test for plugin install smoke isolation and late dry-run failure reporting",
+            "tests": [],
+            "callers": [],
+            "downstream": "retain",
+            "disposition": "retained",
+            "downstreamReason": "Retained: enforces sp-plugin contracts; the generic form belongs to Superskill",
+            "noRuntimeCaller": true,
+            "subject": "scripts/commands/plugin-install-smoke.ts"
+        },
+        {
             "path": "scripts/commands/plugin-install-smoke.ts",
             "responsibility": "Release gate proving the bundled plugin surface is standalone and installs clean",
             "tests": [],
