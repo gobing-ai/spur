@@ -4,8 +4,8 @@ name: Make failure-cluster truncation coverage explicit
 status: done
 template: feature-impl
 created_at: 2026-12-31T05:04:08.641Z
-updated_at: "2026-12-31T05:26:38.906Z"
-feature_id: N
+updated_at: "2026-12-31T05:55:21.996Z"
+feature_id: I82
 
 dependencies: ["1757"]
 done_forced: "false"
@@ -80,7 +80,8 @@ Implementation commit `420cd9cfd6`.
 
 ### References
 
-- Feature: N
+- Feature: I82
+- [Daily review reconciliation](../reports/2026-12-30-improvement-reconciliation.md)
 
 ### History
 
@@ -88,4 +89,5 @@ Implementation commit `420cd9cfd6`.
 - 2026-12-31T05:25:40.642Z todo → wip (system)
 - 2026-12-31T05:26:37.648Z wip → testing (system)
 - 2026-12-31T05:26:38.662Z testing → done (system)
+- 2026-12-31T05:55:08.602Z feature_id N → I82 (system)
 

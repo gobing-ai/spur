@@ -4,8 +4,8 @@ name: Harden history-anatomy validation against artifact mismatches
 status: done
 template: feature-impl
 created_at: 2026-12-31T05:03:46.144Z
-updated_at: "2026-12-31T05:16:08.552Z"
-feature_id: N
+updated_at: "2026-12-31T05:55:21.890Z"
+feature_id: I82
 
 done_forced: "false"
 done_reason: unforced close
@@ -90,7 +90,8 @@ The CLI resolves run-scoped artifacts from explicit flags or cited report paths.
 
 ### References
 
-- Feature: N
+- Feature: I82
+- [Daily review reconciliation](../reports/2026-12-30-improvement-reconciliation.md)
 
 ### History
 
@@ -98,4 +99,5 @@ The CLI resolves run-scoped artifacts from explicit flags or cited report paths.
 - 2026-12-31T05:15:31.059Z todo → wip (system)
 - 2026-12-31T05:15:34.545Z wip → testing (system)
 - 2026-12-31T05:16:08.360Z testing → done (system)
+- 2026-12-31T05:55:08.602Z feature_id N → I82 (system)
 

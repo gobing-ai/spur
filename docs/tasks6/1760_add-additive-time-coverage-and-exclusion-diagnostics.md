@@ -4,8 +4,8 @@ name: Add additive time coverage and exclusion diagnostics
 status: done
 template: feature-impl
 created_at: 2026-12-31T05:04:09.801Z
-updated_at: "2026-12-31T05:27:36.751Z"
-feature_id: N
+updated_at: "2026-12-31T05:55:22.854Z"
+feature_id: I82
 
 dependencies: ["1757"]
 done_forced: "false"
@@ -80,7 +80,8 @@ Implementation commit `1359d31f3d`.
 
 ### References
 
-- Feature: N
+- Feature: I82
+- [Daily review reconciliation](../reports/2026-12-30-improvement-reconciliation.md)
 
 ### History
 
@@ -88,4 +89,5 @@ Implementation commit `1359d31f3d`.
 - 2026-12-31T05:27:22.616Z todo → wip (system)
 - 2026-12-31T05:27:35.229Z wip → testing (system)
 - 2026-12-31T05:27:36.553Z testing → done (system)
+- 2026-12-31T05:55:08.602Z feature_id N → I82 (system)
 

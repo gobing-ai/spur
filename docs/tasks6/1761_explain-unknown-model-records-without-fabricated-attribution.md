@@ -4,8 +4,8 @@ name: Explain unknown-model records without fabricated attribution
 status: done
 template: feature-impl
 created_at: 2026-12-31T05:04:10.274Z
-updated_at: "2026-12-31T05:28:03.588Z"
-feature_id: N
+updated_at: "2026-12-31T05:55:23.276Z"
+feature_id: I82
 
 dependencies: ["1757"]
 done_forced: "false"
@@ -80,7 +80,8 @@ Implementation commit `e6f288c921`.
 
 ### References
 
-- Feature: N
+- Feature: I82
+- [Daily review reconciliation](../reports/2026-12-30-improvement-reconciliation.md)
 
 ### History
 
@@ -88,4 +89,5 @@ Implementation commit `e6f288c921`.
 - 2026-12-31T05:27:49.185Z todo → wip (system)
 - 2026-12-31T05:28:01.825Z wip → testing (system)
 - 2026-12-31T05:28:03.315Z testing → done (system)
+- 2026-12-31T05:55:08.602Z feature_id N → I82 (system)
 

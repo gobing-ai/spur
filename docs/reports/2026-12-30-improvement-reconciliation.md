@@ -1,5 +1,10 @@
 # Daily improvement review reconciliation, 2026-12-30
 
+[I82](../features/I82_wave-0-1-evidence-safe-history-review-and-analytics-observability.md)
+covers report validation and analytics (1757–1761).
+[E12](../features/E12_wave-2-3-telemetry-feasibility-and-cost-accounting-audit.md)
+covers timing and cost investigations (1762–1763).
+
 The 05:00 Pacific job produced 16 task proposals across seven finding keys in the three
 published windows below. Use the task links below when reviewing the original proposals.
 Their recorded target hashes and expected deltas predate these changes. Do not assign

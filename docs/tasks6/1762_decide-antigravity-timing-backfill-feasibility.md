@@ -4,8 +4,8 @@ name: Decide Antigravity timing backfill feasibility
 status: done
 template: review
 created_at: 2026-12-31T05:17:00.448Z
-updated_at: "2026-12-31T05:28:28.596Z"
-feature_id: O
+updated_at: "2026-12-31T05:55:23.747Z"
+feature_id: E12
 
 done_forced: "false"
 done_reason: unforced close
@@ -89,11 +89,13 @@ remains to fix before closing, and any **back-issues** (new findings surfaced by
 
 ### References
 
-<!-- Links to design docs, ADRs, related tasks/features. -->
+- Feature: E12
+- [Daily review reconciliation](../reports/2026-12-30-improvement-reconciliation.md)
 
 ### History
 
 - 2026-12-31T05:28:14.445Z todo → wip (system)
 - 2026-12-31T05:28:26.991Z wip → testing (system)
 - 2026-12-31T05:28:28.385Z testing → done (system)
+- 2026-12-31T05:55:08.602Z feature_id O → E12 (system)
 

@@ -4,8 +4,8 @@ name: Preserve missing result-byte semantics
 status: done
 template: feature-impl
 created_at: 2026-12-31T05:04:09.106Z
-updated_at: "2026-12-31T05:27:10.820Z"
-feature_id: N
+updated_at: "2026-12-31T05:55:22.174Z"
+feature_id: I82
 
 dependencies: ["1757"]
 done_forced: "false"
@@ -80,7 +80,8 @@ Implementation commit `8fef0673ba`.
 
 ### References
 
-- Feature: N
+- Feature: I82
+- [Daily review reconciliation](../reports/2026-12-30-improvement-reconciliation.md)
 
 ### History
 
@@ -88,4 +89,5 @@ Implementation commit `8fef0673ba`.
 - 2026-12-31T05:26:57.075Z todo → wip (system)
 - 2026-12-31T05:27:09.053Z wip → testing (system)
 - 2026-12-31T05:27:10.625Z testing → done (system)
+- 2026-12-31T05:55:08.602Z feature_id N → I82 (system)
 
