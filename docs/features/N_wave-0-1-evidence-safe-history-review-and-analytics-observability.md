@@ -62,7 +62,7 @@ Feature: Wave 0–1 evidence-safe history review and analytics observability
 | WBS | Task | Status |
 | --- | ---- | ------ |
 | 1759 | Preserve missing result-byte semantics | backlog |
-| 1757 | Harden history-anatomy validation against artifact mismatches | backlog |
+| 1757 | Harden history-anatomy validation against artifact mismatches | done |
 | 1761 | Explain unknown-model records without fabricated attribution | backlog |
 | 1758 | Make failure-cluster truncation coverage explicit | backlog |
 | 1760 | Add additive time coverage and exclusion diagnostics | backlog |
