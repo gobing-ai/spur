@@ -418,7 +418,8 @@ export class MarkdownDocument {
         for (const section of this._sections) {
             result += section.modifiedText ?? section.originalText;
         }
-        return result;
+        // Edited sections carry a separator for a possible following heading, never for EOF.
+        return this._sections.at(-1)?.modifiedText?.endsWith('\n\n') ? result.slice(0, -1) : result;
     }
 
     /** All section names present in the document (canonical and non-canonical). */
@@ -784,12 +785,7 @@ export class MarkdownDocument {
      * their replacement text. Frontmatter is output exactly as parsed.
      */
     serialize(): string {
-        let result = this._frontmatterBlock;
-        result += this._preamble;
-        for (const section of this._sections) {
-            result += section.modifiedText ?? section.originalText;
-        }
-        return result;
+        return this._frontmatterBlock + this.bodyWithoutFrontmatter;
     }
 }
 

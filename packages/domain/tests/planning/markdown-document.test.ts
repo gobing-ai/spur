@@ -273,6 +273,16 @@ describe('MarkdownDocument', () => {
             expect(reparsed.serialize()).toBe(out);
         });
 
+        test('only edited final sections lose the separator, including newly inserted feature history', () => {
+            const doc = MarkdownDocument.parse('# F1: Reader\n\n## Notes\n\nOriginal.\n\n', 'feature');
+            expect(doc.serialize()).toEndWith('Original.\n\n');
+            doc.replaceSection('History', 'Activated.');
+            expect(doc.serialize()).toEndWith('Original.\n\n## History\n\nActivated.\n');
+            doc.replaceSection('History', 'Done.');
+            expect(doc.bodyWithoutFrontmatter).toEndWith('## History\n\nDone.\n');
+            expect(doc.serialize()).toBe(doc.bodyWithoutFrontmatter);
+        });
+
         test('blanking History as the last section does not accumulate EOF blank lines', () => {
             const content = [
                 '---',
@@ -294,14 +304,14 @@ describe('MarkdownDocument', () => {
             const doc = MarkdownDocument.parse(content, 'task');
             doc.replaceSection('History', 'First write.');
             const first = doc.serialize();
-            expect(first).toMatch(/### History\n\nFirst write\.\n\n$/);
+            expect(first).toMatch(/### History\n\nFirst write\.\n$/);
             const again = MarkdownDocument.parse(first, 'task');
             again.replaceSection('History', 'First write.');
             expect(again.serialize()).toBe(first);
             const blanked = MarkdownDocument.parse(first, 'task');
             blanked.replaceSection('History', '   ');
             const empty = blanked.serialize();
-            expect(empty).toMatch(/### History\n\n$/);
+            expect(empty).toMatch(/### History\n$/);
             const emptyAgain = MarkdownDocument.parse(empty, 'task');
             emptyAgain.replaceSection('History', '');
             expect(emptyAgain.serialize()).toBe(empty);

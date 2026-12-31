@@ -285,7 +285,7 @@ describe('spur task CLI', () => {
         ).toBe(0);
         const afterFirst = await readFile(taskPath, 'utf8');
         const notesOf = (raw: string) => raw.slice(raw.indexOf('### Notes'));
-        expect(notesOf(afterFirst)).toMatch(/^### Notes\n\nRound-trip notes body\.\n\n/);
+        expect(notesOf(afterFirst)).toBe('### Notes\n\nRound-trip notes body.\n');
 
         expect(
             await main(['task', 'update', wbs, '--section', 'Notes', '--from-file', bodyFile], {
