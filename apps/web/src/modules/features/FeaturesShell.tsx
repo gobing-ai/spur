@@ -1,5 +1,6 @@
 import { Filter, Search, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMatch, useNavigate } from 'react-router';
 import { Button } from '@/ui';
 import ModuleIcon from '../../components/ModuleIcon';
 import { ModuleHeader, ModuleShell } from '../../components/module-kit';
@@ -41,7 +42,12 @@ function matchesFeatureQuery(feature: FeatureSummary, normalizedQuery: string): 
  */
 export default function FeaturesShell() {
     const [features, setFeatures] = useState<FeatureSummary[] | null>(null);
-    const [selectedId, setSelectedId] = useState<string | null>(null);
+    const navigate = useNavigate();
+    const requestedId = useMatch('/board/features/:id')?.params.id;
+    const selectedId = features?.find((feature) => feature.id === requestedId)?.id ?? null;
+    const selectFeature = (id: string | null) => {
+        navigate(id ? `/board/features/${id}` : '/board/features', { replace: true });
+    };
     const [showNewRootPanel, setShowNewRootPanel] = useState(false);
     const [statusFilter, setStatusFilter] = useState<string>('all');
     const [searchQuery, setSearchQuery] = useState('');
@@ -503,7 +509,7 @@ export default function FeaturesShell() {
                                     <FeatureTree
                                         features={filteredFeatures}
                                         selectedId={selectedId}
-                                        onSelect={setSelectedId}
+                                        onSelect={selectFeature}
                                         matchedIds={matchedIds}
                                         filterKey={filterKey}
                                     />
@@ -519,9 +525,9 @@ export default function FeaturesShell() {
                                     <FeatureDetail
                                         featureId={selectedId}
                                         refreshKey={detailRefreshKey}
-                                        onClose={() => setSelectedId(null)}
+                                        onClose={() => selectFeature(null)}
                                         childFeatures={selectedChildren}
-                                        onSelectFeature={setSelectedId}
+                                        onSelectFeature={selectFeature}
                                         metadataDockRef={bodyAreaRef}
                                     />
                                 ) : (

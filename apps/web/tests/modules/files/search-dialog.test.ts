@@ -62,12 +62,12 @@ function makeResponse(overrides?: Partial<SearchResponse>): SearchResponse {
 }
 
 /** Intercept Search oRPC HTTP requests via the production fetch seam. */
-function mockSearchApi(response: SearchResponse = makeResponse()) {
+function mockSearchApi(response: SearchResponse = makeResponse(), status = makeStatus()) {
     const calls: Array<Record<string, unknown>> = [];
     setFetchForTesting((async (input: RequestInfo | URL) => {
         const request = input instanceof Request ? input : new Request(input);
         const url = new URL(request.url);
-        if (url.pathname.endsWith('/search/status')) return Response.json({ ok: true, data: makeStatus() });
+        if (url.pathname.endsWith('/search/status')) return Response.json({ ok: true, data: status });
         const body = (await request.json()) as Record<string, unknown>;
         calls.push(body);
         return Response.json({ ok: true, data: response });
@@ -92,7 +92,7 @@ describe('SearchDialog (feature A341)', () => {
         expect(container.querySelector('[role="alert"]')).toBeNull();
     });
 
-    test('focuses the query input on open and returns focus to the trigger on close/Escape/backdrop', () => {
+    test('focuses the query input on open and returns focus to the trigger on close/Escape/backdrop', async () => {
         const trigger = document.createElement('button');
         document.body.appendChild(trigger);
         trigger.focus();
@@ -100,13 +100,11 @@ describe('SearchDialog (feature A341)', () => {
         const onClose = () => {
             closed += 1;
         };
-        setFetchForTesting((async (input: RequestInfo | URL) => {
-            const request = input instanceof Request ? input : new Request(input);
-            const url = new URL(request.url);
-            if (url.pathname.endsWith('/search/status')) return Response.json({ ok: true, data: makeStatus() });
-            return Response.json({ ok: true, data: makeResponse() });
-        }) as typeof fetch);
+        const status = makeStatus();
+        status.zg.index = 'missing';
+        mockSearchApi(makeResponse(), status);
         const view = render(createElement(SearchDialog, { open: true, onClose, onSelect: () => {} }));
+        await view.findByText('Semantic index: missing');
         const input = view.container.querySelector('#search-query') as HTMLInputElement | null;
         expect(input).not.toBeNull();
         expect(document.activeElement).toBe(input);
@@ -119,7 +117,9 @@ describe('SearchDialog (feature A341)', () => {
 
         // Backdrop click closes the dialog too.
         trigger.focus();
+        status.zg.index = 'stale';
         view.rerender(createElement(SearchDialog, { open: true, onClose, onSelect: () => {} }));
+        await view.findByText('Semantic index: stale');
         const modal = view.container.querySelector('.modal') as HTMLElement | null;
         expect(modal).not.toBeNull();
         fireEvent.click(modal as HTMLElement);
@@ -228,7 +228,12 @@ describe('SearchDialog (feature A341)', () => {
             makeResponse({
                 skipped: [],
                 groups: {
-                    exact: [makeHit({ path: 'docs/tasks6/1664_context-lines.md', lines: undefined })],
+                    exact: [
+                        makeHit({ path: 'docs/tasks6/1664_context-lines.md', lines: undefined }),
+                        makeHit({ path: 'docs/features/A342_search.md' }),
+                        makeHit({ path: 'docs/features/B23_routing.md' }),
+                        makeHit({ path: 'docs/features/A_foundation.md' }),
+                    ],
                     fuzzy: null,
                 },
             }),
@@ -247,6 +252,9 @@ describe('SearchDialog (feature A341)', () => {
         await waitFor(() => expect(container.querySelector('[data-testid="search-hit"]')).not.toBeNull());
         const link = container.querySelector('a[href="/board/tasks/1664"]');
         expect(link?.textContent).toContain('Open Task 1664');
+        for (const id of ['A342', 'B23', 'A']) {
+            expect(container.querySelector(`a[href="/board/features/${id}"]`)?.textContent).toContain(`Open ${id}`);
+        }
     });
 });
 

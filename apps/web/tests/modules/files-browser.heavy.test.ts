@@ -16,7 +16,11 @@ test.skipIf(availableBrowserBinary() === undefined)(
         const root = await mkdtemp(join(tmpdir(), 'spur-board-files-'));
         let build: string | undefined;
         try {
-            await mkdir(join(root, 'docs'));
+            await mkdir(join(root, 'docs', 'features'), { recursive: true });
+            await writeFile(
+                join(root, 'docs', 'features', 'A342_search.md'),
+                '---\nschema_version: 1\nid: A342\nname: Board search\nstatus: backlog\npriority: P2\ntags: []\ncreated_at: 2026-12-30T00:00:00.000Z\nupdated_at: 2026-12-30T00:00:00.000Z\n---\n\n## Goal\n\nFindThisFeature\n',
+            );
             expect(Bun.spawnSync(['git', 'init', '--quiet', root]).exitCode).toBe(0);
             await writeFile(join(root, 'index.ts'), 'export const value = 42;\n');
             await writeFile(
@@ -32,7 +36,13 @@ test.skipIf(availableBrowserBinary() === undefined)(
                     '-e',
                     `import { createApp } from '@gobing-ai/spur-server';
                     const [, root, build] = process.argv;
-                    const app = createApp(undefined, { ctx: { cwd: root, webDistPath: build } });
+                    const { createServerContext } = await import('./src/context.ts');
+                    const { mockRuntime } = await import('./tests/middleware/helpers.ts');
+                    const { createNodeFileSystem } = await import('@gobing-ai/ts-runtime');
+                    const fs = createNodeFileSystem(root);
+                    const runtime = mockRuntime();
+                    const ctx = createServerContext(runtime, { cwd: root, webDistPath: build, fs, dbUrl: ':memory:' });
+                    const app = createApp(runtime, { fs, ctx });
                     const server = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: app.fetch });
                     console.log(server.url.href);`,
                     root,
@@ -280,6 +290,26 @@ test.skipIf(availableBrowserBinary() === undefined)(
                 expect(await evaluate(`document.querySelector('[aria-label="File preview"] h2').textContent`)).toBe(
                     'index.ts',
                 );
+
+                await key('k', 2);
+                await wait('#search-query:focus');
+                await evaluate("document.querySelector('#search-query').select()");
+                await browser.send('Input.insertText', { text: 'FindThisFeature' }, page);
+                await click('[data-testid="search-dialog"] button[type="submit"]');
+                await wait('[title="Open docs/features/A342_search.md"]');
+                const featureLink = 'a[href="/board/features/A342"]';
+                await wait(featureLink);
+                await click(featureLink);
+                await wait('[data-testid="body-preview"]');
+                expect(await evaluate(`document.querySelector('[data-testid="body-preview"]').textContent`)).toContain(
+                    'FindThisFeature',
+                );
+                expect(await evaluate("document.querySelector('#search-query') === null")).toBe(true);
+                await click('[aria-label="Close detail"]');
+                await browser.waitFor("location.pathname === '/board/features'", {
+                    sessionId: page,
+                    label: 'closed feature',
+                });
 
                 const artifact = join(WEB_ROOT, '../../.spur/run/board-files-proof');
                 await mkdir(artifact, { recursive: true });

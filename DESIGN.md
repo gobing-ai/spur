@@ -541,7 +541,8 @@ The sidebar Search button, the Files magnifier and ⌘K / Ctrl+K open one projec
 Show the shortcut beside Search in the expanded sidebar and in the collapsed button’s tooltip.
 Keep the underlying module mounted. Focus the query on open and restore focus to the trigger on
 dismissal. Escape dismisses search alone. A file hit opens the Files preview. Task and feature
-links keep their Board destinations.
+links open the corresponding detail view. Selecting a feature updates `/board/features/<id>`
+so a reload restores the selection. Closing the detail returns to `/board/features`.
 
 Leave keyboard events to editors, input controls, IME composition, active modals and framed
 workspaces. Respect shortcuts already handled by the current module.

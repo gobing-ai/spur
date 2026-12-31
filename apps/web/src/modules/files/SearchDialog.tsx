@@ -33,7 +33,7 @@ const SCOPE_LABELS: Record<(typeof SCOPES)[number], string> = {
 function resolveBoardHref(filePath: string): { href: string; label: string } | null {
     const taskMatch = filePath.match(/(?:^|\/)docs\/tasks[^/]*\/(\d{4})_[^/]+\.md$/);
     if (taskMatch?.[1]) return { href: `/board/tasks/${taskMatch[1]}`, label: `Task ${taskMatch[1]}` };
-    const featureMatch = filePath.match(/(?:^|\/)docs\/features\/(F\d+)_[^/]+\.md$/i);
+    const featureMatch = filePath.match(/(?:^|\/)docs\/features\/([A-Z][1-9]*)_[^/]+\.md$/);
     if (featureMatch?.[1]) return { href: `/board/features/${featureMatch[1]}`, label: featureMatch[1] };
     return null;
 }
