@@ -6,6 +6,7 @@ import {
     ArtifactVersionError,
     artifactToSummary,
     assertArtifactVersion,
+    fmtBytes,
     isStale,
     renderReport,
     STALENESS_THRESHOLD_HOURS,
@@ -77,6 +78,12 @@ describe('artifactToSummary (R2 reuse)', () => {
 });
 
 describe('renderReport forensic sections (R3)', () => {
+    test('byte labels disclose missing and partial coverage', () => {
+        expect(fmtBytes(null, 0, 2)).toBe('n/a');
+        expect(fmtBytes(0, 2, 2)).toBe('0 B');
+        expect(fmtBytes(42, 1, 2)).toBe('42 B (1/2)');
+    });
+
     test('renders per-tool time, calls, and result bytes', () => {
         const a = artifact({
             byTool: [

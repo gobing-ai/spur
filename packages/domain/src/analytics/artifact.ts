@@ -106,7 +106,8 @@ export interface ToolStat {
     durationMsMean: number;
     durationMsMax: number;
     durationUnmeasured: number;
-    resultBytes: number;
+    resultBytes: number | null;
+    resultBytesMeasured?: number;
 }
 
 /** Per-session leaderboard entry — Q5. */

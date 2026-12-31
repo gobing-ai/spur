@@ -425,6 +425,27 @@ describe('HistoryService', () => {
             expect((await refreshHistoryRollups(db)).status).toBe('unchanged');
         });
 
+        test('tool output distinguishes absent, measured zero and partial byte coverage', async () => {
+            const ctx = makeCtx();
+            await seed(ctx);
+            const svc = new HistoryService(ctx);
+            const db = await ctx.getDb();
+            expect((await svc.analyze(ALL)).byTool[0]?.resultBytes).toBeNull();
+            await db.run(
+                "UPDATE history_tool_call SET result_bytes = CASE record_hash WHEN 'tc1' THEN 42 WHEN 'tc3' THEN 0 END",
+            );
+            const rows = (await svc.analyze(ALL)).byTool;
+            expect(rows.find((row) => row.toolName === 'Bash')).toMatchObject({
+                resultBytes: 0,
+                resultBytesMeasured: 1,
+            });
+            expect(rows.find((row) => row.toolName === 'Read')).toMatchObject({
+                resultBytes: 42,
+                resultBytesMeasured: 1,
+                calls: 2,
+            });
+        });
+
         test('assembles the artifact from SQL aggregation', async () => {
             const ctx = makeCtx();
             await seed(ctx);

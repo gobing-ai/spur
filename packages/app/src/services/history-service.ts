@@ -1171,7 +1171,8 @@ export class HistoryService {
                 durationMsMean: r.durationMsMean ?? 0,
                 durationMsMax: r.durationMsMax ?? 0,
                 durationUnmeasured: r.durationUnmeasured,
-                resultBytes: r.resultBytes ?? 0,
+                resultBytes: r.resultBytes,
+                resultBytesMeasured: r.resultBytesMeasured,
             })),
             bySession: sessionRows.map((r) => ({
                 sessionId: r.sessionId,

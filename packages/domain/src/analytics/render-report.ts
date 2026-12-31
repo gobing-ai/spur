@@ -62,7 +62,10 @@ function fmtDurOrNa(ms: number, bucket: { durationUnmeasured: number; toolCalls:
 }
 
 /** Byte formatting for result-size columns: `512 B` → `1.5 KB` → `2.0 MB` (decimal SI units). */
-export function fmtBytes(bytes: number): string {
+export function fmtBytes(bytes: number | null, measured?: number, calls?: number): string {
+    if (bytes === null) return 'n/a';
+    if (measured !== undefined && calls !== undefined && measured < calls)
+        return `${fmtBytes(bytes)} (${measured}/${calls})`;
     if (bytes >= 1_000_000) return `${(bytes / 1_000_000).toFixed(1)} MB`;
     if (bytes >= 1000) return `${(bytes / 1000).toFixed(1)} KB`;
     return `${bytes} B`;
@@ -98,7 +101,7 @@ function renderByTool(artifact: HistoryArtifact): string[] {
                 `${fmtDurOrNa(t.durationMsTotal, bucket).padStart(8)} total  ` +
                 `${fmtDurOrNa(t.durationMsMean, bucket).padStart(7)} mean  ` +
                 `${fmtDurOrNa(t.durationMsMax, bucket).padStart(7)} max  ` +
-                `${fmtBytes(t.resultBytes).padStart(9)}`,
+                `${fmtBytes(t.resultBytes, t.resultBytesMeasured, t.calls).padStart(9)}`,
         );
     }
     return lines;

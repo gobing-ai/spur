@@ -60,6 +60,7 @@ export interface ToolStatRow {
     durationMsMax: number | null;
     durationUnmeasured: number;
     resultBytes: number | null;
+    resultBytesMeasured: number;
     billedTokens: number;
 }
 
@@ -297,6 +298,7 @@ export async function byTool(
                 MAX(tc.duration_ms) AS durationMsMax,
                 SUM(tc.duration_ms IS NULL) AS durationUnmeasured,
                 SUM(tc.result_bytes) AS resultBytes,
+                COUNT(tc.result_bytes) AS resultBytesMeasured,
                 ROUND(SUM(CAST(COALESCE(tc.input_tokens, 0) + COALESCE(tc.output_tokens, 0) AS REAL) / tc.links)) AS billedTokens
          FROM filtered_tools tc
          GROUP BY ${RESOLVED_TOOL_NAME_SQL}

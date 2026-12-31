@@ -361,6 +361,11 @@ cost, and retain absent/unknown-predecessor cases; pi session/transcript alias p
 record/call identity remain suspected (not dropped). Cache TTL/prefix/compaction attribution and
 external agent polling remain report-only deferred investigations (1662 receipt).
 
+**Tool output coverage.** `byTool[].resultBytes` sums measured bytes only. It is null when no
+call supplied a size. Zero is a measured empty result. `resultBytesMeasured` counts measured
+calls. Renderers show partial coverage as measured/calls. Older artifacts omit the count and
+retain their recorded byte values, whose coverage cannot be reconstructed.
+
 **Unknown model composition (task 1661, additive):** `HistoryArtifact.unknownModelRecordsBySource`
 (absent on old artifacts) folds the same watermarked/deduplicated `messageRollup` rows where
 `model='unknown'` by source; its sum equals `byModel.unknown.records` (2026-12-20: 1857 total —

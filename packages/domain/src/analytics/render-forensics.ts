@@ -80,7 +80,7 @@ function renderToolBreakdown(artifact: HistoryArtifact): string[] {
     for (const tool of [...artifact.byTool].sort((a, b) => b.calls - a.calls)) {
         const share = totalCalls > 0 ? `${Math.round((tool.calls / totalCalls) * 100)}%` : 'n/a';
         lines.push(
-            `| ${tool.toolName} | ${tool.calls.toLocaleString('en-US')} (${share}) | ${tool.errors} | ${fmtBytes(tool.resultBytes)} |`,
+            `| ${tool.toolName} | ${tool.calls.toLocaleString('en-US')} (${share}) | ${tool.errors} | ${fmtBytes(tool.resultBytes, tool.resultBytesMeasured, tool.calls)} |`,
         );
     }
     if (artifact.byTool.length === 0) {
