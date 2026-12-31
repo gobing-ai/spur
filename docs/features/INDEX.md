@@ -322,4 +322,5 @@
     ├── [done] **M5**: Teams declared by role: a member is a role plus an executor ([M5_teams-declared-by-role-a-member-is-a-role-plus-an-executor.md](./M5_teams-declared-by-role-a-member-is-a-role-plus-an-executor.md))
     └── [cancelled] **M6**: Workspace Overview removal and Inbox/Teams supervisor-label split ([M6_workspace-overview-removal-and-inbox-teams-supervisor-label-split.md](./M6_workspace-overview-removal-and-inbox-teams-supervisor-label-split.md))
 [active] **N**: Wave 0–1 evidence-safe history review and analytics observability ([N_wave-0-1-evidence-safe-history-review-and-analytics-observability.md](./N_wave-0-1-evidence-safe-history-review-and-analytics-observability.md))
+[active] **O**: Wave 2–3 telemetry feasibility and cost accounting audit ([O_wave-2-3-telemetry-feasibility-and-cost-accounting-audit.md](./O_wave-2-3-telemetry-feasibility-and-cost-accounting-audit.md))
 <!-- END AUTO-GENERATED -->
