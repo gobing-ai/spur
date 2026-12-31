@@ -117,8 +117,30 @@ calc: <number> <|<=|>|>= <number>                 # ordering claim
   (case-insensitive). Naming a raw artifact field alone (`totals.inputTokens`) is not a derived
   claim. A grammar failure is `arithmetic-invalid-assertion`; a false assertion is
   `arithmetic-contradiction`; a derived field with no assertion is `arithmetic-evidence-missing`.
-- The assertion names the arithmetic; the operands still have to belong to the cited artifact, and
-  that ownership check stays with independent validation. The gate never silently corrects a report.
+- The assertion names the arithmetic; general operand ownership stays with independent validation.
+  The deterministic gate now also checks named-field range claims and exact tool identifiers when
+  artifacts are supplied (task 1757, below). The gate never silently corrects a report.
+
+## Artifact operand ownership and exact identifiers (task 1757)
+
+When `spur history anatomy-check` has the cited artifacts (`--artifact <current.json>` and optional
+`--baseline <baseline.json>`, or the report's own cited `*-history-anatomy-current.json` /
+`*-history-anatomy-baseline.json` paths resolved from the project root), the deterministic structure
+gate enforces two artifact-fidelity rules before independent validation:
+
+- **Named-field range ownership** — a claim of the form `` `<field>` ranging from `<low>` … to
+  `<high>` `` (e.g. `previousGapMs` ranging from `31454` ms to `38014604` ms) must match that
+  field's actual min/max across the supplied artifact(s). A mismatch fails
+  `artifact-range-mismatch:<field>:<low>..<high>`; the Dec 28 candidate's `885591` lower bound
+  against an artifact min of `31454` fails this check. A field absent from the artifact is not
+  range-checked.
+- **Verbatim tool identifiers** — a backticked identifier that matches an artifact `toolName`/`tool`
+  after case and separator normalization must use the artifact's exact spelling. `to-do` fails
+  `tool-identifier-not-verbatim:to-do:todo` when the artifact records `todo`. Lowercase artifact
+  tool names such as `todo` are evidence, never placeholders: only uppercase `TODO` / `PLACEHOLDER`
+  / `FIXME` markers fail `placeholder-or-todo-present`.
+
+Both checks degrade cleanly when no artifact is available: the legacy structure rules still run.
 
 ## Evidence rules
 
@@ -242,7 +264,7 @@ An option without a finding key needs no sidecar item and no keyed block.
 
 **Empty-sidecar gate (1620 R3).** When the run's own sibling sidecar `.spur/run/<runId>-anatomy-proposals.json` is a
 syntactically valid **empty array `[]`**, the structure gate
-(`spur history anatomy-check <report.md> [--proposals <path>] [--sim-memory <path>]`) fails
+(`spur history anatomy-check <report.md> [--artifact <current.json>] [--baseline <baseline.json>] [--proposals <path>] [--sim-memory <path>]`) fails
 `remediation-sidecar-empty:<findingKey>` for every deterministically eligible keyed option (a keyed
 block whose key is declared in section 4, with a target path and hypothesis) that the run snapshot
 does not suppress. Suppressed means an active cooldown for the exact `(finding key, target path)`

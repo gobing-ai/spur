@@ -518,6 +518,101 @@ function auditArithmetic(findingsBody: string, problems: string[]): void {
     }
 }
 
+/** Named artifact field range claim — `previousGapMs` ranging from `A` ms to `B` ms (1757). */
+const FIELD_RANGE_CLAIM =
+    /`?([A-Za-z][A-Za-z0-9_]*)`?\s+(?:ranges?|ranging)\s+from\s+`?(-?[\d,]+(?:\.\d+)?)`?[^\n]{0,60}?\bto\s+`?(-?[\d,]+(?:\.\d+)?)`?/g;
+
+/** Numeric leaves by field name (per artifact) and quoted tool identifiers across artifacts (1757). */
+interface ArtifactFidelityIndex {
+    numericByField: Array<Map<string, number[]>>;
+    toolNames: Set<string>;
+}
+
+function indexArtifacts(artifacts: readonly unknown[]): ArtifactFidelityIndex {
+    const numericByField: Array<Map<string, number[]>> = [];
+    const toolNames = new Set<string>();
+    const visit = (value: unknown, fields: Map<string, number[]>): void => {
+        if (Array.isArray(value)) {
+            for (const item of value) visit(item, fields);
+            return;
+        }
+        if (value === null || typeof value !== 'object') return;
+        for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
+            if ((key === 'toolName' || key === 'tool') && typeof child === 'string' && child !== '') {
+                toolNames.add(child);
+            }
+            if (typeof child === 'number' && Number.isFinite(child)) {
+                const list = fields.get(key) ?? [];
+                list.push(child);
+                fields.set(key, list);
+            } else {
+                visit(child, fields);
+            }
+        }
+    };
+    for (const artifact of artifacts) {
+        const fields = new Map<string, number[]>();
+        visit(artifact, fields);
+        numericByField.push(fields);
+    }
+    return { numericByField, toolNames };
+}
+
+/**
+ * Task 1757: deterministic artifact-fidelity checks. A claim naming an artifact numeric field with
+ * a `<field> ranging from A ... to B` bound must equal that field's actual min/max in at least one
+ * supplied artifact; a backticked identifier whose case/separator-normalized form matches an
+ * artifact tool name must quote it verbatim (`to-do` fails when the artifact says `todo`).
+ */
+function auditArtifactClaims(reportMarkdown: string, options: ReportStructureOptions, problems: string[]): void {
+    const artifacts = options.artifacts;
+    if (artifacts === undefined || artifacts.length === 0) return;
+    const index = indexArtifacts(artifacts);
+    const seen = new Set(problems);
+    const add = (problem: string): void => {
+        if (seen.has(problem)) return;
+        seen.add(problem);
+        problems.push(problem);
+    };
+
+    for (const match of reportMarkdown.matchAll(FIELD_RANGE_CLAIM)) {
+        const field = match[1] as string;
+        const low = Number((match[2] as string).replace(/,/g, ''));
+        const high = Number((match[3] as string).replace(/,/g, ''));
+        if (!Number.isFinite(low) || !Number.isFinite(high)) continue;
+        const samples = index.numericByField.filter((fields) => fields.has(field));
+        if (samples.length === 0) continue;
+        const matches = samples.some((fields) => {
+            const values = fields.get(field) as number[];
+            let min = Infinity;
+            let max = -Infinity;
+            for (const value of values) {
+                if (value < min) min = value;
+                if (value > max) max = value;
+            }
+            return low === min && high === max;
+        });
+        if (!matches) add(`artifact-range-mismatch:${field}:${low}..${high}`);
+    }
+
+    if (index.toolNames.size === 0) return;
+    const normalizeTool = (name: string): string => name.toLowerCase().replace(/[-_\s]/g, '');
+    const byNormalized = new Map<string, Set<string>>();
+    for (const name of index.toolNames) {
+        const key = normalizeTool(name);
+        const bucket = byNormalized.get(key) ?? new Set<string>();
+        bucket.add(name);
+        byNormalized.set(key, bucket);
+    }
+    for (const match of reportMarkdown.matchAll(/`([A-Za-z][A-Za-z0-9_-]{1,40})`/g)) {
+        const token = match[1] as string;
+        if (index.toolNames.has(token)) continue;
+        const expected = byNormalized.get(normalizeTool(token));
+        if (expected === undefined) continue;
+        add(`tool-identifier-not-verbatim:${token}:${[...expected].sort().join(',')}`);
+    }
+}
+
 function escapeRe(s: string): string {
     return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -588,6 +683,12 @@ export interface ReportStructureOptions {
      * intent/shape is not path-checked (unit callers without a repo).
      */
     repoRoot?: string;
+    /**
+     * Task 1757: parsed current/baseline artifact JSON the report cites. Supplied => deterministic
+     * artifact-fidelity checks run: named-field range claims must match the artifact's actual
+     * min/max, and quoted tool identifiers must be verbatim. Absent => legacy structure checks only.
+     */
+    artifacts?: readonly unknown[];
 }
 
 /** The body of one `## <name>` section, up to the next level-2 heading; `undefined` when absent. */
@@ -747,7 +848,9 @@ export function checkReportStructure(
     const problems: string[] = [];
     const findingKeys = new Set<string>();
 
-    if (/TODO|PLACEHOLDER|FIXME|^\|\s*\|/im.test(reportMarkdown)) problems.push('placeholder-or-todo-present');
+    // Placeholders are uppercase markers only: the lowercase `todo` tool identifier is artifact
+    // evidence, not a placeholder — flagging it forced reports to misspell it (`to-do`, task 1757).
+    if (/\b(TODO|PLACEHOLDER|FIXME)\b|^\|\s*\|/m.test(reportMarkdown)) problems.push('placeholder-or-todo-present');
 
     let lastIdx = -1;
     for (const section of REPORT_SECTIONS) {
@@ -837,6 +940,7 @@ export function checkReportStructure(
     auditProjectedCandidates(reportMarkdown, findingKeys, problems);
     auditRemediationSidecar(reportMarkdown, findingKeys, options, problems);
     auditRemediationTargets(reportMarkdown, findingKeys, options, problems);
+    auditArtifactClaims(reportMarkdown, options, problems);
 
     const ledgerIdx = reportMarkdown.search(/^#{2,3}\s+Evidence\s+ledger/im);
     if (ledgerIdx !== -1) {

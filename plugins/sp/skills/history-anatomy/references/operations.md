@@ -140,8 +140,16 @@ Given a candidate report and the artifacts, independently verify:
   ships `[]`.
 - **Arithmetic** — every `calc:` assertion recomputes (integers exact; non-integers within `1e-4`
   relative tolerance); a claim whose assertion does not hold, or a derived claim with no assertion,
-  is a finding against the report. Independent validation owns whether the operands belong to the
-  cited artifact; the deterministic gate owns the math (do not FAIL on sub-`1e-4` rounding noise).
+  is a finding against the report. Independent validation owns whether general operands belong to
+  the cited artifact; the deterministic gate owns the math (do not FAIL on sub-`1e-4` rounding
+  noise) plus the artifact-fidelity rules below.
+- **Artifact fidelity (1757)** — a named-field range claim (`` `<field>` ranging from `<low>` … to
+  `<high>` ``) must match the field's actual min/max in the cited artifact(s); the Dec 28
+  `previousGapMs` lower bound `885591` against the artifact's `31454` FAILs (the deterministic gate
+  reports `artifact-range-mismatch:<field>:<low>..<high>`). Tool identifiers quoted from the
+  artifact must be verbatim: `to-do` FAILs when the artifact records `todo`
+  (`tool-identifier-not-verbatim:<token>:<expected>`). Lowercase `todo` is a valid tool name, never
+  a placeholder; only uppercase `TODO` markers are placeholders.
 - **False-positive guards** — FAIL a cache-waste finding for the first low-reuse step after a
   known model change/switch; FAIL the retired key
   `coverage:spur-task-check:verified-outcome-absent` or any remediation that treats a zero denominator

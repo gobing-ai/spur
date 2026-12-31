@@ -1,0 +1,23 @@
+{
+    "schemaVersion": 1,
+    "spurVersion": "0.4.88",
+    "cacheWaste": {
+        "steps": 12,
+        "inputTokens": 5501553,
+        "topSteps": [
+            { "previousGapMs": 2177801, "inputTokens": 855888, "cacheReadTokens": 0 },
+            { "previousGapMs": 38014604, "inputTokens": 527490, "cacheReadTokens": 0 },
+            { "previousGapMs": 885591, "inputTokens": 390229, "cacheReadTokens": 0 },
+            { "previousGapMs": 31454, "inputTokens": 290790, "cacheReadTokens": 0 }
+        ]
+    },
+    "byTool": [
+        { "toolName": "bash", "calls": 2055, "resultBytes": 0 },
+        { "toolName": "todo", "calls": 5, "resultBytes": 0 },
+        { "toolName": "skill", "calls": 2, "resultBytes": 0 }
+    ],
+    "loops": [{ "toolName": "todo", "repeats": 5 }, { "toolName": "Skill", "repeats": 4 }],
+    "protocolUsage": {
+        "tools": [{ "tool": "sp_task_show", "calls": 36, "failures": 0 }]
+    }
+}

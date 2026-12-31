@@ -287,7 +287,7 @@ states:
         options:
           id: anatomy-check
           executable: "${vars.spurBin}"
-          args: ["--no-logo", "history", "anatomy-check", ".spur/run/${vars.__runId}-candidate.md", "--proposals", ".spur/run/${vars.__runId}-anatomy-proposals.json", "--sim-memory", ".spur/run/${vars.__runId}-sim-memory.json"]
+          args: ["--no-logo", "history", "anatomy-check", ".spur/run/${vars.__runId}-candidate.md", "--artifact", ".spur/run/${vars.__runId}-history-anatomy-current.json", "--baseline", ".spur/run/${vars.__runId}-history-anatomy-baseline.json", "--proposals", ".spur/run/${vars.__runId}-anatomy-proposals.json", "--sim-memory", ".spur/run/${vars.__runId}-sim-memory.json"]
           resultFile: .spur/run/${vars.__runId}-anatomy-check.status
           logFile: .spur/run/${vars.__runId}-anatomy-check.log
           softFail: true

@@ -1116,3 +1116,100 @@ describe('anatomy-check sidecar flags (1620 R3)', () => {
         }
     });
 });
+
+describe('anatomy-check artifact fidelity flags (1757)', () => {
+    const freshArtifact = (): string =>
+        readFileSync(join(import.meta.dir, '..', 'fixtures', 'history-anatomy', '2026-12-28-artifact.json'), 'utf8');
+    const sections = [
+        'Scope and provenance',
+        'Executive summary',
+        'Baseline comparison',
+        'Findings',
+        'Recurrence ledger',
+        'Telemetry gaps',
+        'Remediation options',
+        'Performance analysis',
+        'Workflow and process improvements',
+        'Report-only advisories',
+        'Positive patterns',
+        'Evidence ledger',
+    ];
+    const report = (observation: string): string =>
+        sections
+            .map((section) => {
+                if (section === 'Findings') {
+                    return [
+                        '## Findings',
+                        '',
+                        '### Finding',
+                        '',
+                        '- `key`: `performance:cache-waste:same-model-zero-cache-steps`',
+                        '- `category`: `performance`',
+                        '- `impact`: i',
+                        '- `trend`: `not-comparable`',
+                        `- \`observation\`: ${observation}`,
+                        '- `inference`: Read directly.',
+                        '- `contradictions`: none',
+                        '- `evidenceAnchor`: `.spur/run/abc-history-anatomy-current.json` — `#/cacheWaste/topSteps`',
+                        '- `severity`: `P2`',
+                        '- `reproCommand`: `spur history analyze --json`',
+                        '- `ownerSurface`: `spur history analyze`',
+                    ].join('\n');
+                }
+                if (section === 'Evidence ledger') {
+                    return '## Evidence ledger\n\n| claim | anchor |\n| --- | --- |\n| x | `.spur/run/abc-history-anatomy-current.json` |';
+                }
+                return `## ${section}\n\nbody`;
+            })
+            .join('\n\n');
+
+    const BAD = '`previousGapMs` ranging from `885591` ms to `38014604` ms; `calc: 38014604 > 885591`.';
+    const GOOD = '`previousGapMs` ranging from `31454` ms to `38014604` ms; `calc: 38014604 > 31454`.';
+
+    test('explicit --artifact rejects the Dec 28 mismatch and accepts the corrected range', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'ha-artifact-'));
+        try {
+            const artifactPath = join(dir, '2026-12-28-artifact.json');
+            const reportPath = join(dir, 'candidate.md');
+            writeFileSync(artifactPath, freshArtifact());
+            writeFileSync(reportPath, report(BAD));
+            const failed = runCacheCli(['check', reportPath, '--artifact', artifactPath]);
+            expect(failed.exitCode).toBe(1);
+            expect(failed.stdout).toContain('artifact-range-mismatch:previousGapMs:885591..38014604');
+            writeFileSync(reportPath, report(GOOD));
+            expect(runCacheCli(['check', reportPath, '--artifact', artifactPath]).exitCode).toBe(0);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('the cited current artifact resolves from the report when no flag is passed', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'ha-cited-'));
+        try {
+            mkdirSync(join(dir, '.spur', 'run'), { recursive: true });
+            writeFileSync(join(dir, '.spur', 'run', 'abc-history-anatomy-current.json'), freshArtifact());
+            const reportPath = join(dir, 'candidate.md');
+            writeFileSync(reportPath, report(BAD));
+            const failed = runCacheCli(['check', reportPath], { cwd: dir });
+            expect(failed.exitCode).toBe(1);
+            expect(failed.stdout).toContain('artifact-range-mismatch:previousGapMs:885591..38014604');
+            // The exact artifact tool identifier `todo` is valid; `to-do` is not.
+            writeFileSync(
+                reportPath,
+                report(
+                    'Tool `todo` repeats; `calc: 38014604 > 31454` and `previousGapMs` ranging from `31454` ms to `38014604` ms.',
+                ),
+            );
+            expect(runCacheCli(['check', reportPath], { cwd: dir }).exitCode).toBe(0);
+            writeFileSync(
+                reportPath,
+                report('Tool `to-do` repeats; `previousGapMs` ranging from `31454` ms to `38014604` ms.'),
+            );
+            const variant = runCacheCli(['check', reportPath], { cwd: dir });
+            expect(variant.exitCode).toBe(1);
+            expect(variant.stdout).toContain('tool-identifier-not-verbatim:to-do:todo');
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+});

@@ -164,7 +164,16 @@ run-scoped path.
 The workflow never redirects that command's stdout into the same path; stdout is run-log output only.
 This prevents the raw report and fenced sidecar from racing into duplicated titles and unbalanced fences.
 
-**Sidecar consistency gate (task 1620).** `spur history anatomy-check <report.md> [--proposals <path>]
+**Artifact-fidelity gate (task 1757).** `spur history anatomy-check` also receives the run's
+current/baseline artifacts (explicit `--artifact` / `--baseline`, or the report's own cited
+`*-history-anatomy-current.json` / `-baseline.json` paths resolved from the project root). It fails
+`artifact-range-mismatch:<field>:<low>..<high>` when a named-field range claim disagrees with the
+artifact's actual min/max (the Dec 28 `previousGapMs` lower bound `885591` vs `31454` class), and
+`tool-identifier-not-verbatim:<token>:<expected>` when a quoted tool identifier is a non-verbatim
+variant of an artifact `toolName`/`tool` (`to-do` vs `todo`). The placeholder check matches uppercase
+`TODO`/`PLACEHOLDER`/`FIXME` only, so the lowercase `todo` tool name is valid evidence.
+
+**Sidecar consistency gate (task 1620).** `spur history anatomy-check <report.md> [--artifact <current.json>] [--baseline <baseline.json>] [--proposals <path>]
 [--sim-memory <path>]` reads the run's own sibling sidecar
 (`.spur/run/<runId>-anatomy-proposals.json`) and SIM memory capture. Only a syntactically
 valid empty array `[]` is judged: each keyed §7 option declared in section 4 that the snapshot does

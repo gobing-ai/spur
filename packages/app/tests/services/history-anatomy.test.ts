@@ -1632,3 +1632,100 @@ describe('parseProvenance zero-source round-trip (1620 R4)', () => {
         expect(parseProvenance('---\nidentity:\n  contractVersion: "1"\n---\n\nbody')).toBeNull();
     });
 });
+
+describe('checkReportStructure artifact fidelity (1757)', () => {
+    const fixturePath = join(import.meta.dir, '..', 'fixtures', 'history-anatomy', '2026-12-28-artifact.json');
+    const artifact: unknown = JSON.parse(readFileSync(fixturePath, 'utf8'));
+    const sections = [
+        'Scope and provenance',
+        'Executive summary',
+        'Baseline comparison',
+        'Findings',
+        'Recurrence ledger',
+        'Telemetry gaps',
+        'Remediation options',
+        'Performance analysis',
+        'Workflow and process improvements',
+        'Report-only advisories',
+        'Positive patterns',
+        'Evidence ledger',
+    ];
+    const finding = (observation: string, inference = 'Read directly from the artifact.'): string =>
+        [
+            '### Finding',
+            '- `key`: `performance:cache-waste:same-model-zero-cache-steps`',
+            '- `category`: `performance`',
+            '- `impact`: i',
+            '- `trend`: `not-comparable`',
+            `- \`observation\`: ${observation}`,
+            `- \`inference\`: ${inference}`,
+            '- `contradictions`: none',
+            '- `evidenceAnchor`: `.spur/run/f0f8f6e3-1a00-4425-8bc5-68497c31a678-history-anatomy-current.json` — `#/cacheWaste/topSteps`',
+            '- `severity`: `P2`',
+            '- `reproCommand`: `spur history analyze --json`',
+            '- `ownerSurface`: `spur history analyze`',
+        ].join('\n');
+    const report = (observation: string, inference?: string): string =>
+        sections
+            .map((section) => {
+                if (section === 'Findings') return `## ${section}\n\n${finding(observation, inference)}`;
+                if (section === 'Evidence ledger') {
+                    return `## ${section}\n\n| claim | anchor |\n| --- | --- |\n| x | \`.spur/run/x.json\` |`;
+                }
+                return `## ${section}\n\nbody`;
+            })
+            .join('\n\n');
+
+    test('Dec 28 cache-gap range mismatch fails against the cited artifact (R1)', () => {
+        const r = checkReportStructure(
+            report(
+                '`previousGapMs` ranging from `885591` ms (~`14.8` min) to `38014604` ms (~`10.6` h); `calc: 38014604 > 885591`.',
+            ),
+            { artifacts: [artifact] },
+        );
+        expect(r.ok).toBe(false);
+        expect(r.problems).toContain('artifact-range-mismatch:previousGapMs:885591..38014604');
+    });
+
+    test('the corrected Dec 28 range passes (R1/R3)', () => {
+        const r = checkReportStructure(
+            report(
+                '`previousGapMs` ranging from `31454` ms (~`31.5` s) to `38014604` ms (~`10.6` h); `calc: 38014604 > 31454`.',
+            ),
+            { artifacts: [artifact] },
+        );
+        expect(r.problems).toEqual([]);
+        expect(r.ok).toBe(true);
+    });
+
+    test('the exact artifact tool identifier `todo` is accepted, not treated as a placeholder (R2)', () => {
+        const r = checkReportStructure(
+            report('Tool `todo` is the repeated identifier in `loops[1]`; `bash` is measured.'),
+            { artifacts: [artifact] },
+        );
+        expect(r.problems).not.toContain('placeholder-or-todo-present');
+        expect(r.problems).toEqual([]);
+        expect(r.ok).toBe(true);
+    });
+
+    test('a non-verbatim tool identifier fails while uppercase TODO remains a placeholder (R2)', () => {
+        const variant = checkReportStructure(report('Tool `to-do` is the repeated identifier in `loops[1]`.'), {
+            artifacts: [artifact],
+        });
+        expect(variant.ok).toBe(false);
+        expect(variant.problems).toContain('tool-identifier-not-verbatim:to-do:todo');
+
+        const placeholder = checkReportStructure(report('Uppercase TODO marker.'), { artifacts: [artifact] });
+        expect(placeholder.problems).toContain('placeholder-or-todo-present');
+    });
+
+    test('without artifacts the legacy structure gate keeps prior behavior (R3)', () => {
+        const r = checkReportStructure(
+            report(
+                '`previousGapMs` ranging from `885591` ms (~`14.8` min) to `38014604` ms (~`10.6` h); `calc: 38014604 > 885591`.',
+            ),
+        );
+        expect(r.problems).toEqual([]);
+        expect(r.ok).toBe(true);
+    });
+});

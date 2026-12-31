@@ -6,7 +6,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
 import { NodeSyncProcessExecutor } from '@gobing-ai/ts-runtime';
 import * as core from './history-anatomy';
 
@@ -41,6 +41,22 @@ function readJsonOptional(path: string | undefined): unknown {
     } catch {
         return undefined;
     }
+}
+
+/**
+ * Task 1757: the report's own cited current/baseline artifact paths, used when the check flags do
+ * not name them. First match per kind only — the report identity cites one run-scoped pair.
+ */
+function citedArtifactPaths(markdown: string): string[] {
+    const out: string[] = [];
+    for (const kind of ['current', 'baseline'] as const) {
+        const match = new RegExp(`((?:[A-Za-z0-9._/-]*/)?[A-Za-z0-9._-]+-history-anatomy-${kind}\\.json)`).exec(
+            markdown,
+        );
+        const path = match?.[1];
+        if (path !== undefined && !out.includes(path)) out.push(path);
+    }
+    return out;
 }
 
 /** Host facts the CLI adapter supplies; every field has a test-friendly default. */
@@ -109,16 +125,31 @@ export function runCacheCli(argv: string[], deps: HistoryAnatomyCliDeps = {}): c
                 return {
                     exitCode: 1,
                     stdout: '',
-                    stderr: 'usage: spur history anatomy-check <report.md> [--proposals <path>] [--sim-memory <path>]\n',
+                    stderr: 'usage: spur history anatomy-check <report.md> [--artifact <current.json>] [--baseline <baseline.json>] [--proposals <path>] [--sim-memory <path>]\n',
                 };
             }
             // 1620 R3: the optional sidecar/SIM evidence scopes the empty-sidecar guard; an absent,
             // malformed or non-array file reads as no evidence (never a blocking finding).
+            // 1757: explicit artifact flags win; otherwise the report's own cited artifact paths
+            // resolve against the project root so the default check still audits artifact fidelity.
             const f = parseFlags(argv.slice(1));
-            const result = core.checkReportStructure(readFileSync(a, 'utf8'), {
+            const reportText = readFileSync(a, 'utf8');
+            const cwd = deps.cwd ?? process.cwd();
+            const explicit = [readJsonOptional(f.artifact), readJsonOptional(f.baseline)].filter(
+                (value) => value !== undefined,
+            );
+            const cited =
+                explicit.length > 0
+                    ? []
+                    : citedArtifactPaths(reportText)
+                          .map((path) => readJsonOptional(isAbsolute(path) ? path : join(cwd, path)))
+                          .filter((value) => value !== undefined);
+            const artifacts = [...explicit, ...cited];
+            const result = core.checkReportStructure(reportText, {
                 proposals: readJsonOptional(f.proposals),
                 simMemory: readJsonOptional(f['sim-memory']) as core.SimMemorySnapshot | undefined,
-                repoRoot: deps.cwd ?? process.cwd(),
+                repoRoot: cwd,
+                ...(artifacts.length > 0 ? { artifacts } : {}),
             });
             const stdout = `${result.ok ? 'PASS' : 'FAIL'}\n${result.problems.map((p) => `- ${p}\n`).join('')}`;
             return { exitCode: result.ok ? 0 : 1, stdout, stderr: '' };
