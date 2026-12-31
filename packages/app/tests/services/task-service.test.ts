@@ -1490,6 +1490,29 @@ describe('TaskService', () => {
             expect(doc.frontmatterData?.feature_id).toBe('H2');
         });
 
+        test('relinks the generated feature line without rewriting other references', async () => {
+            const created = await svc.create({ title: 'relink', featureId: 'A1' });
+            const src = join(tasksDir, 'references.txt');
+            writeFileSync(src, '- Feature: A1\n- Feature: A11\n- See A1');
+            await svc.updateSection(created.ref.id, 'References', src);
+            await svc.updateField(created.ref.id, 'feature_id', 'B2');
+            const fs = createNodeFileSystem(tasksDir.replace('/tasks', ''));
+            const doc = MarkdownDocument.parse(await fs.readFile(created.ref.filePath), 'task');
+            expect(doc.getSection('References')?.trim()).toBe('- Feature: B2\n- Feature: A11\n- See A1');
+        });
+
+        test('leaves feature examples in custom references alone', async () => {
+            const created = await svc.create({ title: 'example', featureId: 'A1' });
+            const src = join(tasksDir, 'references.txt');
+            const example = '~~~md\n- Feature: A1\n~~~';
+            writeFileSync(src, example);
+            await svc.updateSection(created.ref.id, 'References', src);
+            await svc.updateField(created.ref.id, 'feature_id', 'B2');
+            const fs = createNodeFileSystem(tasksDir.replace('/tasks', ''));
+            const doc = MarkdownDocument.parse(await fs.readFile(created.ref.filePath), 'task');
+            expect(doc.getSection('References')?.trim()).toBe(example);
+        });
+
         test('sets priority on an existing task', async () => {
             const created = await svc.create({ title: 'priority set test' });
             await svc.updateField(created.ref.id, 'priority', 'P1');

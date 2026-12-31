@@ -603,6 +603,19 @@ export function assertNoNewPhantomSections(doc: MarkdownDocument, domain: Markdo
     }
 }
 
+/** Keep the generated feature-impl reference in step with the task edge. */
+export function setTaskFeature(doc: MarkdownDocument, id: string): void {
+    const previous = doc.frontmatterData?.feature_id;
+    doc.setFrontmatterField('feature_id', id);
+    if (typeof previous !== 'string' || previous === id) return;
+    const references = doc.getSection('References');
+    if (!references) return;
+    const updated = references.replace(/^(\s*)- Feature: ([A-Z][1-9]*)(?=\r?\n|$)/, (line, space, oldId) =>
+        oldId === previous ? `${space}- Feature: ${id}` : line,
+    );
+    if (updated !== references) doc.replaceSection('References', updated);
+}
+
 /** Apply a mutation descriptor to a parsed MarkdownDocument (step 3). */
 function applyMutation(doc: MarkdownDocument, mutation: MutationDescriptor): void {
     switch (mutation.kind) {
@@ -647,7 +660,11 @@ function applyMutation(doc: MarkdownDocument, mutation: MutationDescriptor): voi
         case 'updateFrontmatter':
         case 'transition':
             if (mutation.fmKey !== undefined && mutation.fmValue !== undefined) {
-                doc.setFrontmatterField(mutation.fmKey, mutation.fmValue);
+                if (doc.domain === 'task' && mutation.fmKey === 'feature_id' && typeof mutation.fmValue === 'string') {
+                    setTaskFeature(doc, mutation.fmValue);
+                } else {
+                    doc.setFrontmatterField(mutation.fmKey, mutation.fmValue);
+                }
             }
             break;
         case 'updateFrontmatterArray':

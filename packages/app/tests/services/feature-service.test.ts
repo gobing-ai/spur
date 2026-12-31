@@ -1065,6 +1065,7 @@ describe('FeatureService', () => {
             expect(result.tasksUpdated).toEqual(['0001']);
             const task = await fs.readFile(join(tasksDir, '0001_impl-sub.md'));
             expect(task).toContain('feature_id: B1');
+            expect(task).toContain('- Feature: B1');
             // F3 "Moves cascade": the edge rewrite is audited in the task's History too.
             expect(task).toMatch(/^- \S+ feature_id A1 → B1 \(system\)$/m);
             cleanup();

@@ -36,7 +36,7 @@ import {
 } from './feature-sync-suppression';
 import type { OperationContext, ResolveOperationContextInput } from './operation-context';
 import { assertPlanningSnapshotComplete, type PlanningSnapshot, readPlanningSnapshot } from './planning-snapshot';
-import type { EntityRef, PlanningWriteService, WriteResult } from './planning-write-service';
+import { type EntityRef, type PlanningWriteService, setTaskFeature, type WriteResult } from './planning-write-service';
 import { TaskLocator } from './task-locator';
 
 /** A task row rendered into a feature's `## Tasks` table. */
@@ -1237,7 +1237,7 @@ export class FeatureService {
                 if (newFid === undefined) continue;
                 const raw = await this.ctx.fs.readFile(task.path);
                 const doc = MarkdownDocument.parse(raw, 'task');
-                doc.setFrontmatterField('feature_id', newFid);
+                setTaskFeature(doc, newFid);
                 doc.setFrontmatterField('updated_at', now);
                 appendFeatureHistory(doc, now, `feature_id ${task.featureId} → ${newFid}`);
                 removed.push({ path: task.path, content: raw });
