@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -389,9 +389,12 @@ describe('protected streams re-check their credential on keepalive (G93 1706 R3)
                     callerId: 'stream-expiring',
                     scopes: ['api'],
                     registryPath: f.callersFile,
-                    expiresAt: new Date(Date.now() + 200).toISOString(),
+                    expiresAt: new Date(Date.now() + 60_000).toISOString(),
                 });
                 const expired = await openStream(expiring.token);
+                // Cross expiry only after connection, keeping waitClosed's deadline clock ticking.
+                const now = Date.now;
+                using _clock = spyOn(Date, 'now').mockImplementation(() => now() + 60_000);
                 await waitClosed(expired.reader);
                 expired.controller.abort();
             } finally {
