@@ -2,11 +2,11 @@
 schema_version: 1
 id: "I82"
 name: "Wave 0–1 evidence-safe history review and analytics observability"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-31T05:03:10.230Z"
-updated_at: "2026-12-31T05:55:08.602Z"
+updated_at: "2026-12-31T06:53:01.743Z"
 ---
 
 # I82: Wave 0–1 evidence-safe history review and analytics observability
@@ -77,4 +77,5 @@ The Dec 28 candidate failed independent validation because it claimed a minimum 
 - 2026-12-31T05:03:31.591Z backlog → active (system)
 - 2026-12-31T05:34:05.558Z active → verifying (system)
 - 2026-12-31T05:55:08.602Z moved N → I82 (system)
+- 2026-12-31T06:53:01.743Z verifying → done (system)
 

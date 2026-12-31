@@ -2,11 +2,11 @@
 schema_version: 1
 id: "E12"
 name: "Wave 2–3 telemetry feasibility and cost accounting audit"
-status: verifying
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-31T05:16:43.639Z"
-updated_at: "2026-12-31T05:55:08.602Z"
+updated_at: "2026-12-31T06:53:02.870Z"
 ---
 
 # E12: Wave 2–3 telemetry feasibility and cost accounting audit
@@ -60,4 +60,5 @@ The current audit evidence indicates no stable Antigravity per-call timing ident
 - 2026-12-31T05:16:54.415Z backlog → active (system)
 - 2026-12-31T05:54:58.666Z active → verifying (system)
 - 2026-12-31T05:55:08.602Z moved O → E12 (system)
+- 2026-12-31T06:53:02.870Z verifying → done (system)
 
