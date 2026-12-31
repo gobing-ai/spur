@@ -2,6 +2,24 @@ import { describe, expect, test } from 'bun:test';
 import { generateOpenApiSpec } from '../src/openapi';
 
 describe('openapi', () => {
+    test('documents both GET /tasks projections without weakening the full Board response', async () => {
+        const spec = await generateOpenApiSpec();
+        const get = spec.paths?.['/tasks']?.get;
+        expect(get?.description).toContain('tasks:read');
+        const response = get?.responses?.['200'];
+        if (!response || !('content' in response)) throw new Error('Missing task responses');
+        const schema = response.content?.['application/json']?.schema;
+        expect(schema).toMatchObject({
+            anyOf: [
+                { properties: { data: { items: { required: ['wbs', 'name', 'status', 'filePath'] } } } },
+                {
+                    properties: {
+                        data: { items: { required: ['wbs', 'name', 'status'], additionalProperties: false } },
+                    },
+                },
+            ],
+        });
+    });
     test('documents the canonical Settings config and workflow read routes', async () => {
         const spec = await generateOpenApiSpec();
         expect(spec.paths?.['/project/configs']?.get).toBeDefined();

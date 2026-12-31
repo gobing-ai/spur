@@ -1,27 +1,31 @@
+import { taskReaderResponseSchema } from '@gobing-ai/spur-contracts';
+import { normalizeTaskStatusSafe } from '@gobing-ai/spur-domain/schema';
 import type { Hono } from 'hono';
 import type { ServerContext } from '../../context';
 import type { ServerModule } from '../types';
 import { createTaskHandlers } from './handlers';
 
-/**
- * Task domain module — mounts the task oRPC handler sub-tree.
- *
- * The handlers themselves are created in `handlers.ts` and merged into the
- * global oRPC router by `router.ts`. This module's `mount()` is a no-op
- * because oRPC procedures are wired through the unified `OpenAPIHandler`,
- * not through per-module Hono route registration.
- *
- * The module exists in the builtins array so `require-corresponding-test`
- * and module discovery see it as a declared domain — even though the
- * actual route wiring lives in the router.
- */
+/** The full task API remains on oRPC. Restricted callers receive only the explicit projection. */
 export const taskModule: ServerModule = {
     name: 'task',
 
-    mount(_app: Hono, _ctx: ServerContext | undefined): void {
-        // oRPC procedures are wired through the global router — no Hono
-        // route registration needed here. The module is registered so
-        // the S2 registry and tests can discover it.
+    mount(app: Hono, ctx: ServerContext | undefined): void {
+        if (!ctx) return;
+        app.get('/api/tasks', async (c, next) => {
+            if (!c.get('taskReader')) return next();
+            const tasks = await ctx.taskService().list({});
+            c.header('Cache-Control', 'private, no-store');
+            return c.json(
+                taskReaderResponseSchema.parse({
+                    ok: true,
+                    data: tasks.map(({ wbs, name, status }) => ({
+                        wbs,
+                        name,
+                        status: normalizeTaskStatusSafe(status),
+                    })),
+                }),
+            );
+        });
     },
 };
 

@@ -3,7 +3,7 @@ kind: design
 title: Unified Spur auth and machine pairing
 status: implemented
 created_at: 2026-12-23
-updated_at: 2026-12-24
+updated_at: 2026-12-30
 related: [G93, G94, B94, ADR-164, ADR-151, ADR-162]
 tags: [auth, gateway, a2a, mcp, pairing]
 ---
@@ -58,7 +58,7 @@ MCP tools for scoped callers are B94. Ideation record:
 | Board session | Sign-in with an operator or `api` credential | `/api/*` and event streams |
 
 - **One guard.** Every surface resolves a principal through the same function. Middleware on `/api/*`
-  requires the `api` scope, so new routes are covered without their own check. The bootstrap and raw
+  requires the `api` scope by default. Only the two task reader projections below accept `tasks:read`. The bootstrap and raw
   routes both mount behind it. The gateway's own lifecycle routes use the same check.
 - **Public routes.** `/api/health` answers liveness only when uncredentialed. A2A agent cards stay
   public on existing listeners. Static Board assets and the sign-in route carry no project data.
@@ -83,6 +83,28 @@ MCP tools for scoped callers are B94. Ideation record:
   otherwise refuses the file. Event streams re-check their principal on each keepalive.
 - **Spur's own callers.** One client helper adds the machine-local token to requests aimed at a loopback
   Spur listener. It never adds it to another host.
+
+#### Project task reader
+
+Issue a bearer credential with `spur agent caller-issue <id> --scope tasks:read --project <registered-project>`.
+Capture the one-time token securely on the local machine. Upgrade every process sharing the caller registry
+before issuance. Older readers may reject a registry containing an unknown scope.
+
+This exclusive scope requires one registered project and cannot accompany other scopes or a member
+binding. Both the gateway (after removing the registered prefix) and project listener check the target,
+method and exact path. Queries are refused. The caller cannot obtain a Board session or use peer routes.
+
+| GET path | Restricted response |
+| --- | --- |
+| `/api/tasks` | `{ "ok": true, "data": [{ "wbs": "1234", "name": "Example", "status": "todo" }] }` with only those three row fields |
+| `/api/events/planning` | SSE data objects with only `eventName`, initially `connected`, then streamed `task.*` names |
+
+Task titles are visible. Do not grant this scope where titles themselves are sensitive. The reduced
+list is a raw projection for this bearer only. OpenAPI documents both response shapes. Errors for
+this reader omit diagnostics, including in development. The typed Board contract with file paths still requires
+full API access. Revalidate on every task notification and keepalive. Rotation, revocation or expiry
+closes the stream at the next such check. Missing or invalid credentials follow normal API policy.
+A valid reader outside its permitted operations receives 403 on protected project API routes.
 
 ### 3.2 Pairing
 

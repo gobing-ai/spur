@@ -2,10 +2,10 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.107.0
+version: 1.108.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
-updated_at: 2026-12-29
+updated_at: 2026-12-30
 read_before: cross-module, seam, or schema work
 edit_rules: 99 §6.4
 sync: [T1]
@@ -1651,7 +1651,10 @@ names (shipped default name `SPUR_MCP_TOKEN`) — plus machine-local caller cred
 them before merge or schema parse.
 
 - **`/api/*` middleware.** `apps/server/src/middleware/api-auth.ts` mounts once before module
-  registration and covers raw and oRPC routes alike. A caller needs the `api` scope or an operator
+  registration and covers raw and oRPC routes alike. The exclusive, single-project
+  [`tasks:read` scope](design/unified-auth-and-pairing.md#project-task-reader) admits only
+  unfiltered task summaries and task event names. Both ingress points check the operation and
+  the server removes all other fields before serialization. General API use requires the `api` scope or an operator
   credential; only bare `GET`/`HEAD /api/health` is public, beside the separately authenticated
   `POST`/`DELETE /api/session` sign-in exchange. A call is local only when the listener,
   socket peer and `Host` are loopback with no forwarding header; anything else is external and

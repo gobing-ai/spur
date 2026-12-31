@@ -289,6 +289,10 @@ export const globalErrorHandler: ErrorHandler = (err, c) => {
     const requestId = c.get('requestId');
     const isProd = (getEnvVar('NODE_ENV') ?? '') === 'production';
     const resolved = resolveError(err, requestId, isProd);
+    // Even production error details can include local paths.
+    if (c.get('taskReader')) {
+        return c.json(errorEnvelope(resolved.apiCode, messageForStatus(resolved.status)), resolved.status as never);
+    }
 
     const ctx = c.get('ctx');
     if (ctx) {

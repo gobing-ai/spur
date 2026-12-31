@@ -171,21 +171,31 @@ export const taskReadinessResponseSchema = apiSuccessSchema(
 /** Wire payload for the task readiness read. */
 export type TaskReadinessResponse = z.infer<typeof taskReadinessResponseSchema>;
 
+const taskListRoute = oc
+    .route({
+        method: 'GET',
+        path: '/tasks',
+        summary: 'List tasks',
+        description:
+            'A tasks:read bearer accepts no query parameters and returns only wbs, name and status per row. General API credentials receive the full task list.',
+        tags: ['task'],
+    })
+    .input(taskListInputSchema);
+
+/** The raw bearer projection shares the path with the typed Board procedure. */
+export const taskReaderResponseSchema = apiSuccessSchema(
+    z.array(taskSummarySchema.pick({ wbs: true, name: true, status: true }).strict()),
+);
+/** OpenAPI describes both wire shapes while typed Board clients retain the full list response. */
+export const taskListHttpContract = taskListRoute.output(taskListResponseSchema.or(taskReaderResponseSchema));
+
 /** oRPC contract for the task domain — list, show, create, transition, body. */
 export const taskContract = {
     readiness: oc
         .route({ method: 'GET', path: '/tasks/readiness', summary: 'Explain planning readiness', tags: ['task'] })
         .input(z.object({ folder: z.string().optional() }))
         .output(taskReadinessResponseSchema),
-    list: oc
-        .route({
-            method: 'GET',
-            path: '/tasks',
-            summary: 'List tasks',
-            tags: ['task'],
-        })
-        .input(taskListInputSchema)
-        .output(taskListResponseSchema),
+    list: taskListRoute.output(taskListResponseSchema),
 
     folders: oc
         .route({

@@ -93,8 +93,10 @@ export {
     taskBodyUpdateResponseSchema,
     taskCreateInputSchema,
     taskFoldersResponseSchema,
+    taskListHttpContract,
     taskListInputSchema,
     taskListResponseSchema,
+    taskReaderResponseSchema,
     taskReadinessResponseSchema,
     taskShowResponseSchema,
 } from './task';

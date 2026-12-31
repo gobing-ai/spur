@@ -228,6 +228,7 @@ export const eventsModule: ServerModule = {
         startLedgerRelay(ctx);
 
         app.get('/api/events/planning', (c) => {
+            const taskReader = c.get('taskReader');
             const bus: EventBus<Record<string, (event: unknown) => void>> = ctx.eventBus();
             const closed = { current: false };
             let heartbeatInterval: ReturnType<typeof setInterval> | undefined;
@@ -283,8 +284,14 @@ export const eventsModule: ServerModule = {
                         },
                     );
                     for (const name of streamNames) {
+                        if (taskReader && !name.startsWith('task.')) continue;
                         const handler = (event: unknown) => {
                             if (closed.current) return;
+                            if (taskReader) {
+                                if (!stillAuthorized(c)) return teardown();
+                                controller.enqueue(encoder.encode(`data: ${JSON.stringify({ eventName: name })}\n\n`));
+                                return;
+                            }
                             const entry = systemEventCatalogEntry(name);
                             // task 0226 F5: share the actor extractor with the
                             // persistence tap so the live SSE envelope matches
@@ -327,7 +334,7 @@ export const eventsModule: ServerModule = {
                     // Send initial connected event
                     controller.enqueue(
                         encoder.encode(
-                            `data: ${JSON.stringify({ eventName: 'connected', occurredAt: new Date().toISOString(), actor: null, payload: {} })}\n\n`,
+                            `data: ${JSON.stringify(taskReader ? { eventName: 'connected' } : { eventName: 'connected', occurredAt: new Date().toISOString(), actor: null, payload: {} })}\n\n`,
                         ),
                     );
                 },

@@ -3,7 +3,7 @@ kind: design
 title: "Server bootstrap and scheduler contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-12-24
+updated_at: 2026-12-30
 related: ["0863"]
 tags: [contract, server]
 ---
@@ -30,7 +30,8 @@ reports the installed server package version.
 
 **API authorization (G93 1705; [unified-auth-and-pairing.md](unified-auth-and-pairing.md)).** Every
 mounted `/api/*` route — raw modules and typed oRPC alike — is mounted behind one shared middleware
-before module registration. A caller needs the `api` scope or an operator credential (unified
+before module registration. The [project task reader](unified-auth-and-pairing.md#project-task-reader)
+has two restricted GET projections. For general API access a caller needs the `api` scope or an operator credential (unified
 `server.auth.tokenEnv`, or the machine-local token on genuinely loopback ingress). Only bare
 `GET`/`HEAD /api/health` is public, returning liveness without project detail; `POST`/`DELETE
 `/api/session` are the Board sign-in and sign-out exchange with their own credential, origin and

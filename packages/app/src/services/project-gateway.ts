@@ -2240,8 +2240,9 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
             tokenEnv: gatewayTokenEnv,
             env: authEnv,
             targetProject,
+            projectGet: targetProject && req.method === 'GET' ? pathname + new URL(req.url).search : undefined,
             client: ingress.client,
-            route: `${req.method.toUpperCase()} ${pathname}`,
+            route: `${req.method.toUpperCase()} ${new URL(req.url).pathname}`,
         });
         return { outcome, local: ingress.local, client: ingress.client, proxyCredential };
     }
@@ -2480,7 +2481,7 @@ export function createGatewayRuntime(deps: GatewayDeps): GatewayRuntime {
                     outcome,
                     local,
                     proxyCredential: credential,
-                } = apiAuthOutcome(req, url.pathname, match.entry.path, localApiPolicy);
+                } = apiAuthOutcome(req, rest, match.entry.path, localApiPolicy);
                 if (!outcome.allowed) return apiDenial(outcome);
                 recordApiDeprecation(outcome, url.pathname);
                 cleanLocalHop = local;

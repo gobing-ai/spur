@@ -1,4 +1,4 @@
-import { contract } from '@gobing-ai/spur-contracts';
+import { contract, taskListHttpContract } from '@gobing-ai/spur-contracts';
 import { OpenAPIGenerator } from '@orpc/openapi';
 import { ZodToJsonSchemaConverter } from '@orpc/zod/zod4';
 
@@ -11,13 +11,16 @@ const generator = new OpenAPIGenerator({
  * plugin-contributed path fragments (already re-prefixed under /plugins/<prefix>).
  */
 export async function generateOpenApiSpec(pluginPaths: Record<string, unknown> = {}) {
-    const spec = await generator.generate(contract, {
-        info: {
-            title: 'Spur API',
-            version: '0.0.0',
+    const spec = await generator.generate(
+        { ...contract, task: { ...contract.task, list: taskListHttpContract } },
+        {
+            info: {
+                title: 'Spur API',
+                version: '0.0.0',
+            },
+            servers: [{ url: '/api' }],
         },
-        servers: [{ url: '/api' }],
-    });
+    );
 
     if (Object.keys(pluginPaths).length > 0) {
         // Plugin fragments are validated OpenAPI 3.1 path items by contract; the

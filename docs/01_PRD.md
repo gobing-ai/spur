@@ -2,9 +2,9 @@
 doc: 01_PRD
 owns: WHAT — product vision, users, scope (in / out / deferred)
 authority: authoritative-on-scope
-version: 1.17.0
+version: 1.18.0
 owner: Robin Min
-updated_at: 2026-12-29
+updated_at: 2026-12-30
 read_before: adding a command or feature
 edit_rules: 99 §6.2
 sync: [T1, T4, T6]
@@ -141,6 +141,11 @@ Retired 2026-11-13: the Electron shell was removed as premature. The Board is se
 `spur self serve` in the browser; a desktop transport needs scope reconfirmation.
 
 ### 5.5 Out of scope
+
+Spur Cloud is an optional downstream distribution (ADR-168). Sharing the Board with a hosted
+service leaves standalone and self-hosted use available without a cloud account. Users authenticate
+their installed agents directly. Hosted device enrollment, commercial entitlements and managed
+inference belong to the downstream product.
 
 - BYOK, key storage, sandboxing, multi-tenant cloud, mobile apps.
 - Peer-to-peer sockets between coding agents.

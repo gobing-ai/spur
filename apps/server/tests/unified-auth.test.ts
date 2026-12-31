@@ -13,10 +13,12 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import {
+    createGatewayHandler,
     exposureViolations,
     forwardingExposureViolation,
     issueCaller,
     normalizeProjectPath,
+    revokeCaller,
 } from '@gobing-ai/spur-app';
 import {
     buildConfigFromEnv,
@@ -28,6 +30,7 @@ import {
 } from '@gobing-ai/spur-config';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { Hono } from 'hono';
+import { createApp } from '../src/bootstrap';
 import type { ServerContext } from '../src/context';
 import { startGateway } from '../src/gateway';
 import {
@@ -702,4 +705,123 @@ describe('G93 1704 unified auth', () => {
             rmSync(root, { recursive: true, force: true });
         }
     });
+});
+
+test('tasks:read limits direct and prefixed reads to one project, summaries and invalidations', async () => {
+    const root = tempDir('spur-task-reader-');
+    const projects = ['alpha', 'beta'].map((name) => ({ name, path: join(root, name), prefix: `/${name}` }));
+    for (const entry of projects) mkdirSync(entry.path);
+    const previous = getEnvVar('SPUR_PROJECTS_FILE');
+    setEnvVar('SPUR_PROJECTS_FILE', writeProjectsFile(root, projects));
+    const registryPath = join(root, 'callers.json');
+    const env = {
+        SPUR_CALLERS_FILE: registryPath,
+        SPUR_AUTH_TOKEN_ENV: 'TEST_OPERATOR',
+        TEST_OPERATOR: 'fixture-operator',
+    };
+    const handlers = new Map<string, (value: unknown) => void>();
+    let failList = false;
+    const summary = { wbs: '1234', name: 'Example', status: 'todo' };
+    const app = createApp(undefined, {
+        ctx: {
+            cwd: join(root, 'alpha'),
+            env,
+            eventBus: () => ({
+                on: (key: string, fn: (value: unknown) => void) => handlers.set(key, fn),
+                off: (key: string) => handlers.delete(key),
+            }),
+            taskService: () => ({
+                list: async () => {
+                    if (failList) throw new Error('Read failed at /private/path');
+                    return [{ ...summary, filePath: '/private/path', frontmatter: { priority: 'P1' } }];
+                },
+            }),
+        } as unknown as ServerContext,
+    });
+    const server = serve(app);
+    try {
+        const args = { callerId: 'reader', registryPath, scopes: ['tasks:read'] };
+        expect(() => issueCaller(args)).toThrow(/project/);
+        expect(() => issueCaller({ ...args, projects: ['alpha', 'beta'] })).toThrow(/project/);
+        expect(() => issueCaller({ ...args, projects: ['alpha'], scopes: ['tasks:read', 'api'] })).toThrow(/scope/);
+        const { token } = issueCaller({ ...args, projects: ['alpha'] });
+        const headers = { authorization: `Bearer ${token}` };
+        const gateway = createGatewayHandler({
+            port: 3999,
+            env,
+            listProjects: async () => projects.map((p) => ({ ...p, host: 'localhost', port: server.port })),
+            ensureUpstream: async () => server.port,
+        });
+        const via = (path: string, init: RequestInit = {}) =>
+            gateway(
+                new Request(`http://localhost${path}`, {
+                    ...init,
+                    headers: { ...headers, host: 'localhost', ...init.headers },
+                }),
+            );
+        expect((await via('/beta/api/tasks')).status).toBe(403);
+        expect((await via('/api/projects')).status).toBe(403);
+        const expired = issueCaller({
+            ...args,
+            callerId: 'expired-reader',
+            projects: ['alpha'],
+            expiresAt: '2020-01-01T00:00:00Z',
+        });
+        expect((await via('/alpha/api/tasks', { headers: { authorization: `Bearer ${expired.token}` } })).status).toBe(
+            401,
+        );
+        const beta = issueCaller({ ...args, callerId: 'other', projects: ['beta'] });
+        expect((await app.request('/api/tasks', { headers: { authorization: `Bearer ${beta.token}` } })).status).toBe(
+            403,
+        );
+        for (const call of [
+            (path: string, init?: RequestInit) => app.request(`/api${path}`, { headers, ...init }),
+            (path: string, init?: RequestInit) => via(`/alpha/api${path}`, init),
+        ]) {
+            const list = await call('/tasks');
+            expect(list.status).toBe(200);
+            expect(await list.json()).toEqual({ ok: true, data: [summary] });
+            for (const path of [
+                '/tasks/1234',
+                '/project/files',
+                '/events/history',
+                '/tasks?folder=private',
+                '/processes',
+            ]) {
+                expect((await call(path)).status).toBe(403);
+            }
+            expect((await call('/tasks', { method: 'POST' })).status).toBe(403);
+            const session = await call('/session', {
+                method: 'POST',
+                headers: { 'content-type': 'application/json' },
+                body: JSON.stringify({ token }),
+            });
+            expect(session.status).toBe(401);
+            expect(session.headers.has('set-cookie')).toBeFalse();
+        }
+        const full = await app.request('/api/tasks', { headers: { authorization: 'Bearer fixture-operator' } });
+        expect(await full.text()).toContain('/private/path');
+        failList = true;
+        const failed = await via('/alpha/api/tasks');
+        expect(failed.status).toBe(500);
+        expect(await failed.text()).not.toContain('/private/path');
+        const events = await via('/alpha/api/events/planning');
+        expect(events.status).toBe(200);
+        if (!events.body) throw new Error('Missing stream');
+        const reader = events.body.pipeThrough(new TextDecoderStream()).getReader();
+        expect((await reader.read()).value).toBe('data: {"eventName":"connected"}\n\n');
+        expect(handlers.has('feature.created')).toBeFalse();
+        handlers.get('task.created')?.({ actor: 'private', content: 'private' });
+        expect((await reader.read()).value).toBe('data: {"eventName":"task.created"}\n\n');
+        revokeCaller('reader', registryPath);
+        handlers.get('task.created')?.({});
+        expect((await reader.read()).done).toBeTrue();
+        expect(handlers.size).toBe(0);
+        expect((await via('/alpha/api/tasks')).status).toBe(401);
+    } finally {
+        server.stop();
+        if (previous === undefined) removeEnvVar('SPUR_PROJECTS_FILE');
+        else setEnvVar('SPUR_PROJECTS_FILE', previous);
+        rmSync(root, { recursive: true, force: true });
+    }
 });

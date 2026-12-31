@@ -2,7 +2,7 @@
 doc: 00_ADR
 owns: WHY — lasting architectural choices, context and tradeoffs
 authority: authoritative
-version: 1.90.1
+version: 1.91.0
 owner: Robin Min
 updated_at: 2026-12-30
 read_before: any structural change; before diverging from a decision
@@ -3336,6 +3336,12 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
   separated from each other.
 - **Detail:** [unified auth and machine pairing](design/unified-auth-and-pairing.md).
 
+**Amendment · 2026-12-30.** A single-project task reader may receive task identity, title,
+status and change notifications without general API authority. Filtering only at a downstream
+consumer would leave its bearer able to modify the project. Enforce the operation at both
+ingress points and reduce the response locally. This requires a distinct
+[reader response contract](design/unified-auth-and-pairing.md#project-task-reader).
+
 ## ADR-165: Decision Catalog IDs Use Three-Segment `<noun>-<noun/verb>-<noun/verb>` Names
 
 - **Status:** Accepted 2026-12-26 (operator request) · **Date:** 2026-12-26
@@ -3385,3 +3391,27 @@ Full text moved to [docs/00_ADR-history.md#adr-141-answer-confidence-is-derived-
 **Why.** Separate queues would allow two workers to own one request. Sharing the ledger requires caller checks on every protocol and careful recovery after an ambiguous submission.
 
 **Detail:** [Managed fleet assignments and scoped bot communication](design/universal-agent-fleet.md).
+
+## ADR-168: Keep hosted services downstream of standalone Spur
+
+**Status:** Accepted direction · **Date:** 2026-12-30
+
+**Decision.** Spur Cloud may consume a released Board and documented project APIs. Dependencies
+flow from the hosted distribution to public Spur. The local CLI, Board, gateway and project servers
+must build and work without private packages, cloud sign-in, entitlement checks or a cloud connection.
+Installed agents retain their provider credentials. Project data and execution remain under local
+control. A hosted identity alone grants no local authority (ADR-164).
+
+**Why.** Sharing one Board avoids a permanent UI fork. Embedding a proprietary connector or hosted
+account logic in the local runtime would couple self-hosted users to a separate service's availability
+and release cycle. Independent releases cost us compatibility testing across versions.
+
+**Impact.** This decision changes no route, credential, schema or release artifact today. First test a
+pinned Board build against its matching server, including prefixed navigation, events and sign-out.
+If downstream integration exposes gaps, evaluate reproducible Board packaging, version discovery and
+narrow project read permissions as separate public contracts. Preserve a standalone regression test
+for each change. Keep enrollment, relay policy, billing and managed inference downstream.
+
+**Detail.** [Product scope](01_PRD.md#55-out-of-scope), [project gateway](design/project-gateway.md)
+[local authorization](design/unified-auth-and-pairing.md) and
+[downstream compatibility assessment](reports/downstream-board-compatibility.md).

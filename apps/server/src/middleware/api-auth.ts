@@ -15,6 +15,7 @@ import { bearerEnv } from './bearer-guard';
 
 declare module 'hono' {
     interface ContextVariableMap {
+        taskReader: boolean;
         apiPrincipal: CallerPrincipal | null;
         apiAuthRevalidate: (() => boolean) | undefined;
     }
@@ -107,38 +108,27 @@ export function apiAuthMiddleware(ctx?: ServerContext): MiddlewareHandler {
         const targetProject = ctx?.cwd === undefined ? null : normalizeProjectPath(ctx.cwd);
         const authorization = c.req.header('authorization') ?? null;
         const cookie = c.req.header('cookie') ?? null;
-        const outcome = authorizeApiRequest({
-            authorization,
-            cookie,
-            local,
-            localApi: settings.localApi,
-            tokenEnv: settings.tokenEnv,
-            env,
-            targetProject,
-            client: remoteAddress ?? 'unknown',
-            route: `${method} ${path}`,
-        });
+        const url = new URL(c.req.url);
+        const authorize = () =>
+            authorizeApiRequest({
+                projectGet: method === 'GET' ? url.pathname + url.search : undefined,
+                authorization,
+                cookie,
+                local,
+                localApi: settings.localApi,
+                tokenEnv: settings.tokenEnv,
+                env,
+                targetProject,
+                client: remoteAddress ?? 'unknown',
+                route: `${method} ${path}`,
+            });
+        const outcome = authorize();
         if (!outcome.allowed) {
             return denialResponse(outcome.status ?? 401, outcome.reason);
         }
         c.set('apiPrincipal', outcome.principal);
-        // Keepalive revalidation for protected SSE streams: the same credential facts, resolved
-        // fresh (credential rotation, caller revocation and expiry take effect on the next check).
-        c.set(
-            'apiAuthRevalidate',
-            () =>
-                authorizeApiRequest({
-                    authorization,
-                    cookie,
-                    local,
-                    localApi: settings.localApi,
-                    tokenEnv: settings.tokenEnv,
-                    env,
-                    targetProject,
-                    client: remoteAddress ?? 'unknown',
-                    route: `${method} ${path}`,
-                }).allowed,
-        );
+        c.set('taskReader', outcome.reason === 'task-reader');
+        c.set('apiAuthRevalidate', () => authorize().allowed);
         recordDeprecatedLocalApiAccess(outcome.deprecation, (message, detail) => emitDeprecation(ctx, message, detail));
         return next();
     };

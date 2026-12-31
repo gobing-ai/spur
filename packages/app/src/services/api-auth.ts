@@ -25,6 +25,7 @@ export type LocalApiPolicy = 'warn' | 'require';
 export type ApiAuthReason =
     | 'operator'
     | 'local-token'
+    | 'task-reader'
     | 'caller'
     | 'session'
     | 'local-warn'
@@ -52,6 +53,8 @@ export interface ApiAuthRequest {
     scope?: CallerScope;
     /** Canonical target project identity for a project-scoped API call, when known. */
     targetProject?: string | null;
+    /** Exact project-relative GET path including search. Omit for root, peer and non-GET routes. */
+    projectGet?: string;
     /** Optional caller-resolution seam; defaults to the caller registry file in `env`. */
     resolveCaller?: (token: string) => CallerPrincipal | null;
     /** Client identifier for the deprecation record (remote address, never a secret or payload). */
@@ -150,7 +153,18 @@ export function authorizeApiRequest(input: ApiAuthRequest): ApiAuthOutcome {
     if (caller === null) {
         return { allowed: false, principal: null, reason: 'invalid-credential', status: 401 };
     }
-    if (!hasCallerScope(caller, input.scope ?? 'api')) {
+    const taskReader = caller.scopes.includes('tasks:read');
+    if (taskReader) {
+        if (!input.targetProject || caller.projects?.length !== 1) {
+            return { allowed: false, principal: null, reason: 'project-forbidden', status: 403 };
+        }
+        if (
+            (input.scope ?? 'api') !== 'api' ||
+            (input.projectGet !== '/api/tasks' && input.projectGet !== '/api/events/planning')
+        ) {
+            return { allowed: false, principal: null, reason: 'insufficient-scope', status: 403 };
+        }
+    } else if (!hasCallerScope(caller, input.scope ?? 'api')) {
         return { allowed: false, principal: null, reason: 'insufficient-scope', status: 403 };
     }
     if (input.targetProject !== undefined && input.targetProject !== null && caller.projects !== undefined) {
@@ -160,7 +174,7 @@ export function authorizeApiRequest(input: ApiAuthRequest): ApiAuthOutcome {
             return { allowed: false, principal: null, reason: 'project-forbidden', status: 403 };
         }
     }
-    return { allowed: true, principal: caller, reason: 'caller' };
+    return { allowed: true, principal: caller, reason: taskReader ? 'task-reader' : 'caller' };
 }
 
 const warnedLocalApi = new Set<string>();
