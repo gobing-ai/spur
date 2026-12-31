@@ -148,8 +148,8 @@ Given a candidate report and the artifacts, independently verify:
   `previousGapMs` lower bound `885591` against the artifact's `31454` FAILs (the deterministic gate
   reports `artifact-range-mismatch:<field>:<low>..<high>`). Tool identifiers quoted from the
   artifact must be verbatim: `to-do` FAILs when the artifact records `todo`
-  (`tool-identifier-not-verbatim:<token>:<expected>`). Lowercase `todo` is a valid tool name, never
-  a placeholder; only uppercase `TODO` markers are placeholders.
+  (`tool-identifier-not-verbatim:<token>:<expected>`). Quote the lowercase tool name `todo` in backticks.
+  The phase label `todo-tool` is also valid. Reject unfinished markers regardless of case.
 - **False-positive guards** — FAIL a cache-waste finding for the first low-reuse step after a
   known model change/switch; FAIL the retired key
   `coverage:spur-task-check:verified-outcome-absent` or any remediation that treats a zero denominator

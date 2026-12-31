@@ -136,9 +136,9 @@ gate enforces two artifact-fidelity rules before independent validation:
   range-checked.
 - **Verbatim tool identifiers** — a backticked identifier that matches an artifact `toolName`/`tool`
   after case and separator normalization must use the artifact's exact spelling. `to-do` fails
-  `tool-identifier-not-verbatim:to-do:todo` when the artifact records `todo`. Lowercase artifact
-  tool names such as `todo` are evidence, never placeholders: only uppercase `TODO` / `PLACEHOLDER`
-  / `FIXME` markers fail `placeholder-or-todo-present`.
+  `tool-identifier-not-verbatim:to-do:todo` when the artifact records `todo`. The backticked lowercase
+  tool name `todo` and phase label `todo-tool` are valid. Unfinished `TODO`, `PLACEHOLDER` and
+  `FIXME` markers fail `placeholder-or-todo-present` regardless of case.
 
 Both checks degrade cleanly when no artifact is available: the legacy structure rules still run.
 

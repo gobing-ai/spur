@@ -170,8 +170,8 @@ current/baseline artifacts (explicit `--artifact` / `--baseline`, or the report'
 `artifact-range-mismatch:<field>:<low>..<high>` when a named-field range claim disagrees with the
 artifact's actual min/max (the Dec 28 `previousGapMs` lower bound `885591` vs `31454` class), and
 `tool-identifier-not-verbatim:<token>:<expected>` when a quoted tool identifier is a non-verbatim
-variant of an artifact `toolName`/`tool` (`to-do` vs `todo`). The placeholder check matches uppercase
-`TODO`/`PLACEHOLDER`/`FIXME` only, so the lowercase `todo` tool name is valid evidence.
+variant of an artifact `toolName`/`tool` (`to-do` vs `todo`). The case-insensitive placeholder check
+exempts the backticked lowercase tool identifier `todo` and the phase label `todo-tool`.
 
 **Sidecar consistency gate (task 1620).** `spur history anatomy-check <report.md> [--artifact <current.json>] [--baseline <baseline.json>] [--proposals <path>]
 [--sim-memory <path>]` reads the run's own sibling sidecar

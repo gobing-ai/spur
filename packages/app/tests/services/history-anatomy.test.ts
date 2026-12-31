@@ -1698,6 +1698,12 @@ describe('checkReportStructure artifact fidelity (1757)', () => {
         expect(r.ok).toBe(true);
     });
 
+    test.each(['todo: fill', 'fixme', 'Placeholder'])('still rejects unfinished text %s', (marker) => {
+        expect(checkReportStructure(report(marker), { artifacts: [artifact] }).problems).toContain(
+            'placeholder-or-todo-present',
+        );
+    });
+
     test('the exact artifact tool identifier `todo` is accepted, not treated as a placeholder (R2)', () => {
         const r = checkReportStructure(
             report('Tool `todo` is the repeated identifier in `loops[1]`; `bash` is measured.'),

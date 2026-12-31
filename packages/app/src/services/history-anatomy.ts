@@ -848,9 +848,9 @@ export function checkReportStructure(
     const problems: string[] = [];
     const findingKeys = new Set<string>();
 
-    // Placeholders are uppercase markers only: the lowercase `todo` tool identifier is artifact
-    // evidence, not a placeholder — flagging it forced reports to misspell it (`to-do`, task 1757).
-    if (/\b(TODO|PLACEHOLDER|FIXME)\b|^\|\s*\|/m.test(reportMarkdown)) problems.push('placeholder-or-todo-present');
+    // The tool name and the phase label are literal evidence in the Dec 28 report.
+    const prose = reportMarkdown.replace(/`todo`|\btodo-tool\b/g, '');
+    if (/TODO|PLACEHOLDER|FIXME|^\|\s*\|/im.test(prose)) problems.push('placeholder-or-todo-present');
 
     let lastIdx = -1;
     for (const section of REPORT_SECTIONS) {
