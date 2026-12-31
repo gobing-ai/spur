@@ -1,5 +1,6 @@
 import type { DbAdapter } from '@gobing-ai/ts-db';
 import { ROUTING_SUMMARY_DEFAULT_WINDOW_MS, type RoutingSummaryWindow } from '../dao/system-event-dao';
+import { BILLED_INPUT_SQL } from './costs';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -12,7 +13,7 @@ import { ROUTING_SUMMARY_DEFAULT_WINDOW_MS, type RoutingSummaryWindow } from '..
  * shared `TokenTotals` bucket untouched (neither extended nor read).
  */
 export interface RoleTokenTotals {
-    /** Total billed input: fresh + cache read + cache write (typed columns exclude cache). */
+    /** Total billed input including cached tokens once. */
     inputTokens: number;
     outputTokens: number;
     /** Input tokens served from the provider's prompt cache. */
@@ -230,8 +231,7 @@ async function loadFolds(db: DbAdapter, window: RoutingSummaryWindow): Promise<R
                         COUNT(h.record_hash) AS records,
                         COALESCE(SUM(CASE WHEN h.input_tokens IS NOT NULL OR h.output_tokens IS NOT NULL
                                           THEN 1 ELSE 0 END), 0) AS recordsWithUsage,
-                        COALESCE(SUM(h.input_tokens), 0) + COALESCE(SUM(h.cache_read_tokens), 0)
-                            + COALESCE(SUM(h.cache_write_tokens), 0) AS inputTokens,
+                        SUM(${BILLED_INPUT_SQL}) AS inputTokens,
                         COALESCE(SUM(h.output_tokens), 0) AS outputTokens,
                         COALESCE(SUM(h.cache_read_tokens), 0) AS cacheReadTokens,
                         COALESCE(SUM(h.cache_write_tokens), 0) AS cacheWriteTokens

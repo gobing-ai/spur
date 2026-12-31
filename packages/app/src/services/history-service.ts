@@ -1661,11 +1661,7 @@ function emptyTotals(): ForensicTotals {
 function foldMessage(bucket: ForensicTotals, row: MessageRollupRow): void {
     bucket.messages += row.messages;
     bucket.records += row.messages;
-    // The typed `input_tokens` column is cache-exclusive (fresh only); the
-    // TokenTotals.inputTokens contract is the billed total — cache reads and
-    // writes included — so add them back here. F7's 7,567,843.0% cache-hit
-    // rendered because this fold fed the cache-excl column straight through.
-    bucket.inputTokens += (row.inputTokens ?? 0) + (row.cacheReadTokens ?? 0) + (row.cacheWriteTokens ?? 0);
+    bucket.inputTokens += row.billedInputTokens;
     bucket.outputTokens += row.outputTokens ?? 0;
     bucket.cacheReadTokens += row.cacheReadTokens ?? 0;
     bucket.cacheWriteTokens += row.cacheWriteTokens ?? 0;

@@ -1,5 +1,6 @@
 import type { DbAdapter } from '@gobing-ai/ts-db';
 import type { ArtifactSelector } from './artifact';
+import { BILLED_INPUT_SQL } from './costs';
 import type { SessionSpanRow, SessionToolDurationRow, TodoToolCallRow } from './derived';
 import { buildMessageWhereClauses, escapeLike } from './message-where';
 import { toolSelectionSql } from './tool-alias';
@@ -27,6 +28,7 @@ export interface MessageRollupRow {
     day: string | null;
     messages: number;
     inputTokens: number | null;
+    billedInputTokens: number;
     outputTokens: number | null;
     cacheReadTokens: number | null;
     cacheWriteTokens: number | null;
@@ -175,6 +177,7 @@ export async function messageRollup(
          SELECT source, model, DATE(ts) AS day,
                 COUNT(*) AS messages,
                 SUM(input_tokens) AS inputTokens,
+                SUM(${BILLED_INPUT_SQL}) AS billedInputTokens,
                 SUM(output_tokens) AS outputTokens,
                 SUM(cache_read_tokens) AS cacheReadTokens,
                 SUM(cache_write_tokens) AS cacheWriteTokens,
@@ -186,7 +189,7 @@ export async function messageRollup(
                 SUM(CASE WHEN role = 'assistant' AND disposition <> 'poll-duplicate' THEN duration_ms END) AS assistantDurationMs,
                 SUM(CASE WHEN role = 'assistant' AND duration_ms IS NULL AND disposition <> 'poll-duplicate' THEN 1 ELSE 0 END) AS assistantDurationUnmeasured,
                 SUM(CASE WHEN role = 'assistant' AND duration_ms > 0 AND disposition <> 'poll-duplicate' THEN 1 ELSE 0 END) AS assistantDurationSamples
-         FROM selected
+         FROM selected h
          GROUP BY source, model, DATE(ts)`,
         ...params,
         ...wm.params,

@@ -1,6 +1,12 @@
 import { resolvePricing } from './models';
 import type { AnalyticsSummary, CostRecord, TokenTotals } from './types';
 
+// Codex includes cached reads in input. Apply the cache-only fallback before grouping messages.
+export const BILLED_INPUT_SQL = `(CASE WHEN h.source = 'codex'
+    THEN MAX(COALESCE(h.input_tokens, 0), COALESCE(h.cache_read_tokens, 0))
+    ELSE COALESCE(h.input_tokens, 0) + COALESCE(h.cache_read_tokens, 0) END
+    + COALESCE(h.cache_write_tokens, 0))`;
+
 /** Compute USD cost for a single cost record based on model pricing. */
 export function computeRecordCost(record: CostRecord): CostRecord {
     const pricing = resolvePricing(record.model);

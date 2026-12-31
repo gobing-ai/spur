@@ -113,6 +113,39 @@ function byRole(roles: RoleTokenAttribution[], role: string | null): RoleTokenAt
 // ---------------------------------------------------------------------------
 
 describe('roleTokenSummary (task 0547)', () => {
+    test('mixed sources count cached Codex input once per role', async () => {
+        const db = await setupDb();
+        for (const source of ['codex', 'pi']) {
+            await insertInvoke(
+                db,
+                source,
+                '2026-08-13T01:00:00.000Z',
+                startPayload('scribe', 'cheap-exec', 'role'),
+                source,
+            );
+            await insertMapping(db, { runId: source, source, sessionId: source, exactness: 'exact' });
+            await insertMessage(db, {
+                source,
+                record_hash: source,
+                session_id: source,
+                seq: 1,
+                ts: '2026-08-13T01:02:00.000Z',
+                input: 100,
+                cache_read: 90,
+            });
+        }
+        await insertMessage(db, {
+            source: 'codex',
+            record_hash: 'cache-only',
+            session_id: 'codex',
+            seq: 2,
+            ts: '2026-08-13T01:03:00.000Z',
+            cache_read: 5,
+        });
+        const result = await roleTokenSummary(db, WINDOW);
+        expect(byRole(result.roles, 'scribe').exact?.inputTokens).toBe(295);
+    });
+
     test('R1: a known dataset yields the expected four token totals per role (exact join)', async () => {
         const db = await setupDb();
         await insertInvoke(db, 's1', '2026-08-13T01:00:00.000Z', startPayload('scribe', 'cheap-exec', 'role'), 'run-1');

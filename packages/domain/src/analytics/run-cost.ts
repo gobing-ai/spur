@@ -1,6 +1,6 @@
 import type { DbAdapter } from '@gobing-ai/ts-db';
 import { RunSessionDao } from '../dao/run-session-dao';
-import { cacheHitRatio } from './costs';
+import { BILLED_INPUT_SQL, cacheHitRatio } from './costs';
 import type { CostRecord, TokenTotals } from './types';
 
 // ---------------------------------------------------------------------------
@@ -96,11 +96,11 @@ async function foldMappedSessions(
                 `SELECT COUNT(*) AS records,
                         SUM(CASE WHEN input_tokens IS NOT NULL OR output_tokens IS NOT NULL THEN 1 ELSE 0 END)
                             AS recordsWithUsage,
-                        COALESCE(SUM(input_tokens), 0) AS inputTokens,
+                        COALESCE(SUM(${BILLED_INPUT_SQL}), 0) AS inputTokens,
                         COALESCE(SUM(output_tokens), 0) AS outputTokens,
                         COALESCE(SUM(cache_read_tokens), 0) AS cacheReadTokens,
                         COALESCE(SUM(cache_write_tokens), 0) AS cacheWriteTokens
-                 FROM history_message
+                 FROM history_message h
                  WHERE source = ? AND session_id = ? ${windowed}`,
                 ...params,
             );
@@ -112,10 +112,7 @@ async function foldMappedSessions(
         matchedAny = true;
         totals.records += row.records;
         totals.recordsWithUsage += row.recordsWithUsage;
-        // The typed `input_tokens` column excludes cache; the billed total is the
-        // sum — the TokenTotals.inputTokens contract ("cache reads and writes
-        // included") and the cache-hit denominator.
-        totals.inputTokens += row.inputTokens + row.cacheReadTokens + row.cacheWriteTokens;
+        totals.inputTokens += row.inputTokens;
         totals.outputTokens += row.outputTokens;
         totals.cacheReadTokens += row.cacheReadTokens;
         totals.cacheWriteTokens += row.cacheWriteTokens;

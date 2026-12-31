@@ -212,6 +212,33 @@ describe('attributeActionCost', () => {
         expect(result.estimated).toBeNull();
     });
 
+    test('Codex cached reads are a subset of mapped input', async () => {
+        const db = await setupDb();
+        await insertMapping(db, { runId: 'run-c', source: 'codex', sessionId: 'sess-c', exactness: 'exact' });
+        await insertMessage(db, {
+            source: 'codex',
+            record_hash: 'mc',
+            session_id: 'sess-c',
+            seq: 1,
+            ts: '2026-01-15T10:02:00.000Z',
+            input: 100,
+            cache_read: 90,
+            output: 5,
+        });
+        const { exact } = await attributeActionCost(db, 'run-c', makeAction());
+        expect(exact?.totals.inputTokens).toBe(100);
+        expect(exact?.cacheHit).toBeCloseTo(0.9);
+        await insertMessage(db, {
+            source: 'codex',
+            record_hash: 'partial',
+            session_id: 'sess-c',
+            seq: 2,
+            ts: '2026-01-15T10:03:00.000Z',
+            cache_read: 5,
+        });
+        expect((await attributeActionCost(db, 'run-c', makeAction())).exact?.totals.inputTokens).toBe(105);
+    });
+
     test('attributes non-zero token figures from typed columns via an exact mapping (R1)', async () => {
         const db = await setupDb();
         await insertMapping(db, { runId: 'run-1', source: 'pi', sessionId: 'sess-1', exactness: 'exact' });

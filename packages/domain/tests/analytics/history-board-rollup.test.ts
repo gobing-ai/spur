@@ -135,6 +135,7 @@ function messageRollupRow(partial: Partial<MessageRollupRow> = {}): MessageRollu
         day: '2026-06-01',
         messages: 1,
         inputTokens: 0,
+        billedInputTokens: 0,
         outputTokens: 0,
         cacheReadTokens: 0,
         cacheWriteTokens: null,

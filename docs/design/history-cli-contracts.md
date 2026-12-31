@@ -366,6 +366,10 @@ cost, and retain absent/unknown-predecessor cases; pi session/transcript alias p
 record/call identity remain suspected (not dropped). Cache TTL/prefix/compaction attribution and
 external agent polling remain report-only deferred investigations (1662 receipt).
 
+**Billed input.** Analysis, mapped run and role totals count Codex cache reads once because
+`last_token_usage.input_tokens` includes them. Other sources retain additive cache accounting.
+Stored token fields, prior artifacts and dollar estimates are unchanged.
+
 **Tool output coverage.** `byTool[].resultBytes` sums measured bytes only. It is null when no
 call supplied a size. Zero is a measured empty result. `resultBytesMeasured` counts measured
 calls. Renderers show partial coverage as measured/calls. Older artifacts omit the count and

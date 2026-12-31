@@ -1230,6 +1230,49 @@ describe('HistoryService', () => {
             expect(result.mode).toBe('incremental');
         });
 
+        test('Codex rollout input already includes cached tokens', async () => {
+            const root = emptyRoot();
+            try {
+                const ctx = makeCtx();
+                const svc = new HistoryService(ctx);
+                const file = join(root, 'rollout-2026-12-29T00-00-00-01234567-0123-4567-89ab-0123456789ab.jsonl');
+                const usage = { input_tokens: 100, cached_input_tokens: 90, output_tokens: 5, total_tokens: 105 };
+                const rows = [
+                    {
+                        type: 'response_item',
+                        payload: {
+                            type: 'message',
+                            role: 'assistant',
+                            content: [{ type: 'output_text', text: 'done' }],
+                        },
+                    },
+                    { type: 'event_msg', payload: { type: 'token_count', info: { last_token_usage: usage } } },
+                ];
+                writeFileSync(
+                    file,
+                    rows.map((row) => JSON.stringify({ timestamp: '2026-12-29T00:00:00Z', ...row })).join('\n'),
+                );
+                await svc.import('codex', { root, file });
+                const artifact = await svc.analyze(ALL);
+                expect(artifact.bySource.codex?.cacheReadTokens).toBe(90);
+                expect(artifact.totals.inputTokens).toBe(100);
+                expect(artifact.bySource.codex?.inputTokens).toBe(100);
+                const db = await ctx.getDb();
+                await insertMessage(db, {
+                    source: 'codex',
+                    record_hash: 'partial',
+                    session_id: 'cache-only',
+                    seq: 1,
+                    ts: '2026-12-29T00:01:00Z',
+                    model: null,
+                });
+                await db.run("UPDATE history_message SET cache_read_tokens = 5 WHERE record_hash = 'partial'");
+                expect((await svc.analyze(ALL)).totals.inputTokens).toBe(105);
+            } finally {
+                rmSync(root, { recursive: true, force: true });
+            }
+        });
+
         test('accepts explicit full import mode for a known source', async () => {
             const svc = new HistoryService(makeCtx());
             const result = await svc.import('codex', { mode: 'full', root: emptyRoot() });
