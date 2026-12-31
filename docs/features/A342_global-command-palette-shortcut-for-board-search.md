@@ -2,11 +2,11 @@
 schema_version: 1
 id: "A342"
 name: "Global command-palette shortcut for Board search"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2026-12-21T22:46:39.346Z"
-updated_at: "2026-12-30T23:31:01.101Z"
+updated_at: "2026-12-31T00:14:30.178Z"
 ---
 
 # A342: Global command-palette shortcut for Board search
@@ -83,4 +83,6 @@ A341 deliberately left global keyboard access as a follow-up. This feature reuse
 ## History
 
 - 2026-12-30T23:31:01.101Z backlog → active (system)
+- 2026-12-31T00:14:25.137Z active → verifying (system)
+- 2026-12-31T00:14:30.178Z verifying → done (system)
 
