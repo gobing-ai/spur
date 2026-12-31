@@ -1,12 +1,14 @@
 ---
 schema_version: 1
 name: Reconcile Codex cost and verified-outcome denominators
-status: todo
+status: done
 template: review
 created_at: 2026-12-31T05:17:00.801Z
-updated_at: "2026-12-31T05:23:55.180Z"
+updated_at: "2026-12-31T05:28:52.272Z"
 feature_id: O
 
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1763. Reconcile Codex cost and verified-outcome denominators
@@ -27,13 +29,13 @@ in the reviewed PR/commit/diff). Fix in priority order (P1 → P2 → …); re-r
 
 ### Requirements
 
-- [ ] R1. Comparable closed-day Codex input, cache-read, output, cost, and session totals are reconciled
-- [ ] R2. The importer and service arithmetic are traced for cache double counting
-- [ ] R3. Verified-outcome availability and missing proof are reported before any optimization policy is proposed
+- [x] R1. Comparable closed-day Codex input, cache-read, output, cost, and session totals are reconciled
+- [x] R2. The importer and service arithmetic are traced for cache double counting
+- [x] R3. Verified-outcome availability and missing proof are reported before any optimization policy is proposed
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Codex cost accounting is reconciled before optimization
+- [x] AC1 — Codex cost accounting is reconciled before optimization
 
 ### Q&A
 
@@ -45,17 +47,35 @@ Reconcile four closed-day analysis artifacts, separate the failed candidate, and
 
 ### Plan
 
-- [ ] Record a four-day accounting reconciliation with reproducible artifact references
-- [ ] Trace raw importer fields through history-service aggregation
-- [ ] State safe experiment prerequisites and prohibit unsupported routing or cost claims
+- [x] Record a four-day accounting reconciliation with reproducible artifact references
+- [x] Trace raw importer fields through history-service aggregation
+- [x] State safe experiment prerequisites and prohibit unsupported routing or cost claims
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | Change |
+| --- | --- |
+| `docs/reports/2026-12-30-history-cost.md:17` | Reconcile four closed-day analysis artifacts, separate the failed candidate, and compare raw positive-cache events against both token accounting conventions. Avoid runtime changes without verified outcomes. |
+| `docs/reports/2026-12-30-history-cost.md:46` | All 2910 positive-cache events include cache in input. No verified result denominator supports a policy experiment. |
+
+Implementation commit `24ff95993e`.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | docs/reports/2026-12-30-history-cost.md:17 reconciles daily cost, token and ranked session counts. |
+| R2 | MET | docs/reports/2026-12-30-history-cost.md:31 contrasts observed raw usage with the importer and fold. |
+| R3 | MET | docs/reports/2026-12-30-history-cost.md:12 identifies four unfinished and two missing proofs. |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | command | Ran the Python replay in docs/reports/2026-12-30-history-cost.md:46 — All 2910 positive-cache events include cache in input. No verified result denominator supports a policy experiment. |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
@@ -72,3 +92,8 @@ remains to fix before closing, and any **back-issues** (new findings surfaced by
 <!-- Links to design docs, ADRs, related tasks/features. -->
 
 ### History
+
+- 2026-12-31T05:28:38.473Z todo → wip (system)
+- 2026-12-31T05:28:50.540Z wip → testing (system)
+- 2026-12-31T05:28:52.082Z testing → done (system)
+
