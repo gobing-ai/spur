@@ -4,7 +4,7 @@ name: Reconcile Codex cost and verified-outcome denominators
 status: todo
 template: review
 created_at: 2026-12-31T05:17:00.801Z
-updated_at: "2026-12-31T05:17:07.142Z"
+updated_at: "2026-12-31T05:23:55.180Z"
 feature_id: O
 
 ---
@@ -41,7 +41,7 @@ in the reviewed PR/commit/diff). Fix in priority order (P1 → P2 → …); re-r
 
 ### Design
 
-<!-- Decision record — WHAT/WHY. Chosen approach + 1-line reason, rejected alternatives, key signatures (not bodies), invariants. ≤2 illustrative snippets MAX. -->
+Reconcile four closed-day analysis artifacts, separate the failed candidate, and compare raw positive-cache events against both token accounting conventions. Avoid runtime changes without verified outcomes.
 
 ### Plan
 

@@ -4,7 +4,7 @@ name: Decide Antigravity timing backfill feasibility
 status: todo
 template: review
 created_at: 2026-12-31T05:17:00.448Z
-updated_at: "2026-12-31T05:17:06.848Z"
+updated_at: "2026-12-31T05:23:54.851Z"
 feature_id: O
 
 ---
@@ -41,7 +41,7 @@ in the reviewed PR/commit/diff). Fix in priority order (P1 → P2 → …); re-r
 
 ### Design
 
-<!-- Decision record — WHAT/WHY. Chosen approach + 1-line reason, rejected alternatives, key signatures (not bodies), invariants. ≤2 illustrative snippets MAX. -->
+Inventory only field names and aggregate counts in ranked sessions across both transcript variants. Require unambiguous identity and timing before considering a historical write.
 
 ### Plan
 

@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Make failure-cluster truncation coverage explicit
-status: backlog
+status: todo
 template: feature-impl
 created_at: 2026-12-31T05:04:08.641Z
-updated_at: "2026-12-31T05:04:20.063Z"
+updated_at: "2026-12-31T05:23:50.530Z"
 feature_id: N
 
 dependencies: ["1757"]
@@ -32,7 +32,7 @@ Captured from the creation title: "Make failure-cluster truncation coverage expl
 
 ### Design
 
-<!-- Decision record — WHAT/WHY. Chosen approach + 1-line reason, rejected alternatives, key signatures (not bodies), invariants. ≤2 illustrative snippets MAX. -->
+Retain the truncation warning and report the bounded query's matched lower bound. Counting every omitted row would require an additional scan.
 
 ### Plan
 
@@ -57,3 +57,6 @@ Captured from the creation title: "Make failure-cluster truncation coverage expl
 - Feature: N
 
 ### History
+
+- 2026-12-31T05:23:50.530Z backlog → todo (system)
+

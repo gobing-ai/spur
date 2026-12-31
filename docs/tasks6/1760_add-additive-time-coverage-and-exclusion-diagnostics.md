@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Add additive time coverage and exclusion diagnostics
-status: backlog
+status: todo
 template: feature-impl
 created_at: 2026-12-31T05:04:09.801Z
-updated_at: "2026-12-31T05:04:21.150Z"
+updated_at: "2026-12-31T05:23:52.278Z"
 feature_id: N
 
 dependencies: ["1757"]
@@ -32,7 +32,7 @@ Captured from the creation title: "Add additive time coverage and exclusion diag
 
 ### Design
 
-<!-- Decision record — WHAT/WHY. Chosen approach + 1-line reason, rejected alternatives, key signatures (not bodies), invariants. ≤2 illustrative snippets MAX. -->
+Accumulate source counters in the existing session loop before exclusion. Allocate only actual valid-span residuals to their source, preserving global arithmetic.
 
 ### Plan
 
@@ -57,3 +57,6 @@ Captured from the creation title: "Add additive time coverage and exclusion diag
 - Feature: N
 
 ### History
+
+- 2026-12-31T05:23:52.278Z backlog → todo (system)
+

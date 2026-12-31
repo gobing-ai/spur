@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Explain unknown-model records without fabricated attribution
-status: backlog
+status: todo
 template: feature-impl
 created_at: 2026-12-31T05:04:10.274Z
-updated_at: "2026-12-31T05:04:21.701Z"
+updated_at: "2026-12-31T05:23:53.927Z"
 feature_id: N
 
 dependencies: ["1757"]
@@ -32,7 +32,7 @@ Captured from the creation title: "Explain unknown-model records without fabrica
 
 ### Design
 
-<!-- Decision record — WHAT/WHY. Chosen approach + 1-line reason, rejected alternatives, key signatures (not bodies), invariants. ≤2 illustrative snippets MAX. -->
+Partition unresolved model records by observed usage presence after the existing deduplication and session resolution. Never infer a model from a source name.
 
 ### Plan
 
@@ -57,3 +57,6 @@ Captured from the creation title: "Explain unknown-model records without fabrica
 - Feature: N
 
 ### History
+
+- 2026-12-31T05:23:53.927Z backlog → todo (system)
+

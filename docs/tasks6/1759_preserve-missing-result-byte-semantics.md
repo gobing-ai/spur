@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Preserve missing result-byte semantics
-status: backlog
+status: todo
 template: feature-impl
 created_at: 2026-12-31T05:04:09.106Z
-updated_at: "2026-12-31T05:04:20.606Z"
+updated_at: "2026-12-31T05:23:51.389Z"
 feature_id: N
 
 dependencies: ["1757"]
@@ -32,7 +32,7 @@ Captured from the creation title: "Preserve missing result-byte semantics".
 
 ### Design
 
-<!-- Decision record — WHAT/WHY. Chosen approach + 1-line reason, rejected alternatives, key signatures (not bodies), invariants. ≤2 illustrative snippets MAX. -->
+Preserve nullable SQL sums. Count measured calls alongside each sum so partial coverage remains visible in both renderers. Legacy artifacts retain their numeric values.
 
 ### Plan
 
@@ -57,3 +57,6 @@ Captured from the creation title: "Preserve missing result-byte semantics".
 - Feature: N
 
 ### History
+
+- 2026-12-31T05:23:51.389Z backlog → todo (system)
+
