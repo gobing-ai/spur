@@ -12,7 +12,8 @@
 
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, dirname, join, resolve } from 'node:path';
+import { getEnvVar } from '@gobing-ai/spur-config';
 
 const REPO = resolve(import.meta.dir, '..', '..');
 const PLUGIN = join(REPO, 'plugins', 'sp');
@@ -91,14 +92,20 @@ try {
     writeFileSync(join(tmp, '.claude-plugin', 'marketplace.json'), JSON.stringify(marketplace, null, 4));
     cpSync(PLUGIN, join(tmp, 'plugins', 'sp'), { recursive: true });
 
-    const res = Bun.spawnSync(['superskill', 'install', 'sp', '--marketplace', tmp, '--dry-run'], {
+    // Dry runs still check MCP ownership. Keep host configs out and bypass HOME-dependent Bun shims.
+    const home = join(tmp, 'home');
+    mkdirSync(home);
+    const superskill = Bun.which('superskill');
+    if (!superskill) throw new Error('plugin-install-smoke requires superskill on PATH');
+    const res = Bun.spawnSync([superskill, 'install', 'sp', '--marketplace', tmp, '--dry-run'], {
         cwd: tmp,
+        env: { HOME: home, PATH: [dirname(process.execPath), getEnvVar('PATH')].filter(Boolean).join(delimiter) },
         stdout: 'pipe',
         stderr: 'pipe',
     });
     const out = `${res.stdout?.toString() ?? ''}${res.stderr?.toString() ?? ''}`;
     if (res.exitCode !== 0) {
-        failures.push(`superskill install --dry-run exited ${res.exitCode}:\n${out.slice(0, 2000)}`);
+        failures.push(`superskill install --dry-run exited ${res.exitCode}:\n${out}`);
     } else if (!/installed|install/i.test(out)) {
         failures.push(`dry-run output missing install confirmation:\n${out.slice(0, 500)}`);
     }

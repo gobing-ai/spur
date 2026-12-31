@@ -775,6 +775,10 @@
                 "reason": "direct"
             },
             {
+                "path": "scripts/commands/plugin-install-smoke.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "scripts/commands/release-alias.test.ts",
                 "reason": "direct"
             },

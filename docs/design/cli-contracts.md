@@ -3,7 +3,7 @@ kind: design
 title: "CLI grammar, initialization, agents, teams and rules"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-12-26
+updated_at: 2026-12-30
 related: ["0822", "0850", "0856", "0857", "0860", "0861", "1064", "1080", "1081", "1326"]
 tags: [contract, cli, agent]
 ---
@@ -271,7 +271,8 @@ version reservation checks. Root-only releases use annotated `v<version>` tags a
 Package ids are unscoped short names (`@gobing-ai/spur` → `spur`). Unknown ids, invalid semver, a
 dirty tree, a detached HEAD, or an existing local/origin tag abort with exit 1 and usage text
 (`releaseUsage`). Before any manifest mutation `bump-ver` runs the plugin-install-smoke gate
-(`bun run plugin-smoke`); a failed gate aborts with the refusal error ("fix the plugin surface
+(`bun run plugin-smoke`). The Superskill dry run uses a temporary home so existing operator MCP
+entries cannot influence the synthetic install. A failed gate aborts with the refusal error ("fix the plugin surface
 before releasing"), and a repo without the gate script (e.g. throwaway bump-ver test repos)
 skips the gate with a visible note. Output and exit behavior are identical to the legacy
 `spur-dev release` path.
