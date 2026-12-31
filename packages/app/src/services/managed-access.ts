@@ -7,9 +7,26 @@
  * typed work outside the operation allowlist, an unapproved write-fenced operation, a missing or
  * cyclic parent chain, or a delegation chain deeper than `maxDepth`. Denial messages name a stable
  * reason code and never disclose hidden members or credentials.
+ *
+ * Plain text and publication need their exact name in `operations`; a wildcard never grants them.
+ * Publication also always needs an approval, for unmanaged members too.
  */
 
 import type { ManagedFleetIntent, ManagedFleetPolicy } from '@gobing-ai/spur-config';
+import { findOperation } from './operation-catalog';
+
+/** The grant a plain-text `request` needs: prose names no operation, so the policy must opt in. */
+export const TEXT_REQUEST_OPERATION = 'text.request';
+
+/** True when the policy names the operation itself, not through a wildcard. */
+export function namesOperation(policy: ManagedFleetPolicy | null | undefined, operation: string): boolean {
+    return policy?.operations.includes(operation) === true;
+}
+
+/** True for an operation whose effect leaves Spur's control, such as a publication. */
+export function isExternalOperation(operation: string | undefined): boolean {
+    return operation !== undefined && findOperation(operation)?.effect === 'external';
+}
 
 /** Stable denial reason codes callers branch on and audits record. */
 export type ManagedAccessDenyReason =
@@ -42,7 +59,7 @@ export interface ManagedAccessInput {
     /** Resolved destination member instance id. */
     destination: string;
     intent: ManagedFleetIntent;
-    /** Typed operation `<type>.<action>`; absent for free text. */
+    /** Typed operation `<type>.<action>`, or `text.request`; absent when no work is requested. */
     operation?: string;
     /** Explicit approval / live write fence for write-shaped operations. */
     approved?: boolean;
@@ -86,8 +103,13 @@ function listed(list: readonly string[], value: string): boolean {
 
 /** Authorize one managed call. Pure; the caller records the audit and converts denial to a refusal. */
 export function authorizeManagedAccess(input: ManagedAccessInput): ManagedAccessDecision {
-    // Unmanaged members keep their existing path untouched (G92/G84 contracts preserved).
-    if (input.policyRef === undefined || input.policyRef === null) return { allowed: true };
+    const external = isExternalOperation(input.operation);
+    // Unmanaged members keep their existing path (G92/G84 contracts preserved), publication aside.
+    if (input.policyRef === undefined || input.policyRef === null) {
+        return external && input.approved !== true
+            ? deny('approval-required', `operation "${input.operation}" requires an approved decision`)
+            : { allowed: true };
+    }
     const policy = input.policy ?? null;
     if (policy === null) {
         return deny('missing-policy', `policy "${input.policyRef}" is not defined in this project`);
@@ -109,13 +131,15 @@ export function authorizeManagedAccess(input: ManagedAccessInput): ManagedAccess
         return deny('intent-denied', `intent "${input.intent}" is not permitted`);
     }
     if (input.operation !== undefined) {
-        const allowedOperation = policy.operations.some((pattern) => matchesGlob(pattern, input.operation as string));
+        const allowedOperation =
+            external || input.operation === TEXT_REQUEST_OPERATION
+                ? namesOperation(policy, input.operation)
+                : policy.operations.some((pattern) => matchesGlob(pattern, input.operation as string));
         if (!allowedOperation) {
             return deny('operation-denied', `operation "${input.operation}" is not permitted`);
         }
-        const needsApproval = policy.approvedOperations.some((pattern) =>
-            matchesGlob(pattern, input.operation as string),
-        );
+        const needsApproval =
+            external || policy.approvedOperations.some((pattern) => matchesGlob(pattern, input.operation as string));
         if (needsApproval && input.approved !== true) {
             return deny('approval-required', `operation "${input.operation}" requires an approved write fence`);
         }

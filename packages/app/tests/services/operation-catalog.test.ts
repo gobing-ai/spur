@@ -20,6 +20,7 @@ describe('1684 — the catalog is one closed list', () => {
             'task.refine',
             'task.verify',
             'task.review',
+            'task.publish',
             'feature.refine',
             'stage.run',
             'task.transition',
@@ -27,7 +28,7 @@ describe('1684 — the catalog is one closed list', () => {
         ]);
         for (const row of OPERATION_CATALOG) {
             expect(row.kind === 'agent-work' || row.kind === 'direct').toBe(true);
-            expect(['read', 'corpus', 'code']).toContain(row.effect);
+            expect(['read', 'corpus', 'code', 'external']).toContain(row.effect);
             expect(row.input).toBeDefined();
             expect(row.result).toBeDefined();
             expect(row.surfaces.length).toBeGreaterThan(0);

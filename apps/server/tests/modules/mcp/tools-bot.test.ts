@@ -83,7 +83,7 @@ describe('bot tool handlers on a project context', () => {
                         callers: ['caller-1', 'policy-caller'],
                         destinations: ['*'],
                         intents: ['request', 'claim', 'settle', 'notification', 'question', 'answer', 'chat'],
-                        operations: [],
+                        operations: ['text.request'],
                         approvedOperations: [],
                         artifacts: ['read', 'write'],
                         maxDepth: 1,

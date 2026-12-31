@@ -41,6 +41,20 @@ describe('G95 1750 authorizeManagedAccess', () => {
         });
     });
 
+    test('publication needs the exact grant and an approval, managed or not', () => {
+        const publish = { ...base, operation: 'task.publish' };
+        expect(authorizeManagedAccess({ ...publish, policyRef: null, policy: null })).toMatchObject({
+            allowed: false,
+            reason: 'approval-required',
+        });
+        const granted = (operations: string[]) => ({ ...publish, policy: { ...policy, operations } });
+        expect(authorizeManagedAccess(granted(['task.publish']))).toMatchObject({ reason: 'approval-required' });
+        expect(authorizeManagedAccess({ ...granted(['*']), approved: true })).toMatchObject({
+            reason: 'operation-denied',
+        });
+        expect(authorizeManagedAccess({ ...granted(['task.publish']), approved: true })).toEqual({ allowed: true });
+    });
+
     test('typed work needs an operation grant, approval for fenced ops, and artifact rights', () => {
         expect(authorizeManagedAccess({ ...base, operation: 'task.other' })).toMatchObject({
             allowed: false,

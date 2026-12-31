@@ -421,6 +421,7 @@ describe('G95 1754 — managed logical target ranking over A2A (R1)', () => {
         callers: [caller-1]
         destinations: ['*']
         intents: [request]
+        operations: [text.request]
         maxDepth: 0
 `;
     let root: string;

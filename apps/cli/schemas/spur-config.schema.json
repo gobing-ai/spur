@@ -453,7 +453,7 @@
                                     "operations": {
                                         "type": "array",
                                         "items": { "type": "string", "minLength": 1 },
-                                        "description": "Typed <type>.<action> globs permitted; free text grants no typed or write authority."
+                                        "description": "Typed <type>.<action> globs permitted. Name these exactly, wildcards do not grant them: text.request (accept plain-text requests), task.publish, and code operations sent to a pull member."
                                     },
                                     "approvedOperations": {
                                         "type": "array",

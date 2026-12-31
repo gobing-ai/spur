@@ -127,6 +127,7 @@ row, and answers `400 INVALID_ARGUMENT` for `op.unregistered` / `op.invalid`. Ta
 | `task.refine` | `/sp:dev-refine {id} --auto [--depth <v>]` | corpus | `spur task check {id} --as todo` passes |
 | `task.verify` | `/sp:dev-verify {id}` | corpus | verdict artifact for `{id}` reads PASS |
 | `task.review` | `/sp:dev-review {id}` | corpus | task `## Review` section non-placeholder |
+| `task.publish` | `Publish the approved result of task {id}.` | external | never claimed by Spur; needs external confirmation |
 | `feature.refine` | `/sp:dev-refine --all --feature {id} --auto [--depth <v>]` | corpus | no task of `{id}` left in `backlog` (`feature check` passes even when every task is unrefined) |
 | `stage.run` | stage work item (pipeline-internal; refused over HTTP) | code | parent pipeline guard (unchanged) |
 
@@ -158,8 +159,14 @@ row, and answers `400 INVALID_ARGUMENT` for `op.unregistered` / `op.invalid`. Ta
 - **Remote mutation guard:** on the two cross-machine paths (inbound HTTP and the remote-member
   turn) a `code` row maps to `work: {requireDiff: true}` and the existing `a2aMutationReason`
   refuses it unless the target is write-fenced; remote members are never fenced until task 1579.
+  A managed pull member may take a `code` row when its trusted policy names that operation exactly;
+  a wildcard is not enough, and the member owns its own tree.
   Corpus and none rows pass. Local in-project sends are unchanged (a non-lane GTD `task.run` must
   not be refused).
+- **Plain text and publication:** a managed member accepts a plain-text `request` only when its policy
+  names `text.request`. Accepted text grants no operation, but Spur does not read the prose. An
+  `external` row needs its exact grant and an approved decision, on unmanaged members too. No HTTP or
+  MCP caller can supply that approval today, so every `task.publish` sent there is refused.
 
 **Landed (task 1581):** `acceptsRow`, `workForRow`, `opSkillId`, `validateAcceptGlobs` and
 `parseStoredSpurOp` live in `spur-op.ts`; `FleetMemberSchema.accepts` is validated at fleet load; the
@@ -265,7 +272,7 @@ validators stay in `spur-op.ts`.
 | --- | --- |
 | `id` | `task.run`, `task.transition`, … |
 | `kind` | `agent-work` or `direct` |
-| `effect` | `read`, `corpus` or `code` |
+| `effect` | `read`, `corpus`, `code` or `external` |
 | `input`, `result` | Zod schemas; a refusal names the operation or field |
 | `surfaces` | Closed list of `cli`, `rest`, `mcp`, `a2a`, `gtd`, `pipeline` |
 | `command`, `flags`, `vars`, `done`, `role` | Agent-work rows only, as in §4.2 |

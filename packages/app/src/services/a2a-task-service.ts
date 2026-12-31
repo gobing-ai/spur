@@ -25,7 +25,13 @@ import {
     taskOutcome,
 } from './a2a-task-mapping';
 import { type InboxMessageStatus, InboxService } from './inbox-service';
-import { authorizeManagedAccess, type ManagedAccessAudit, type ManagedParentHop } from './managed-access';
+import {
+    authorizeManagedAccess,
+    isExternalOperation,
+    type ManagedAccessAudit,
+    type ManagedParentHop,
+    TEXT_REQUEST_OPERATION,
+} from './managed-access';
 import { REMOTE_WRITER_ARTIFACT, REMOTE_WRITER_EXTENSION } from './remote-writer-receipt';
 import {
     acceptsRow,
@@ -417,7 +423,11 @@ export class A2aTaskService {
             ...(options.verifiedCallerId === undefined ? {} : { principal: options.verifiedCallerId }),
             sender: message.from,
             intent: message.kind ?? 'request',
-            ...(op === null ? {} : { operation: `${op.type}.${op.action}` }),
+            ...(op !== null
+                ? { operation: `${op.type}.${op.action}` }
+                : (message.kind ?? 'request') === 'request'
+                  ? { operation: TEXT_REQUEST_OPERATION }
+                  : {}),
             ...(options.approved === true ? { approved: true } : {}),
             ...(message.parentAssignmentId === undefined ? {} : { parentAssignmentId: message.parentAssignmentId }),
         });
@@ -527,8 +537,11 @@ export class A2aTaskService {
             parentAssignmentId?: string;
         },
     ): Promise<{ allowed: true } | { allowed: false; message: string }> {
-        if (member.policyRef === undefined) return { allowed: true };
-        const policy = this.deps.managedPolicy === undefined ? null : await this.deps.managedPolicy(member.policyRef);
+        if (member.policyRef === undefined && !isExternalOperation(input.operation)) return { allowed: true };
+        const policy =
+            this.deps.managedPolicy === undefined || member.policyRef === undefined
+                ? null
+                : await this.deps.managedPolicy(member.policyRef);
         const parents = await this.managedParentChain(input.parentAssignmentId);
         const decision = authorizeManagedAccess({
             ...(input.principal === undefined ? {} : { principal: input.principal }),
