@@ -321,4 +321,5 @@
     ├── [deprecated] **M4**: Inbox Board module: unified agent message plane (All / Supervisor / per-agent tabs) ([M4_inbox-board-module-unified-agent-message-plane-all-supervisor-per-agent-tabs.md](./M4_inbox-board-module-unified-agent-message-plane-all-supervisor-per-agent-tabs.md))
     ├── [done] **M5**: Teams declared by role: a member is a role plus an executor ([M5_teams-declared-by-role-a-member-is-a-role-plus-an-executor.md](./M5_teams-declared-by-role-a-member-is-a-role-plus-an-executor.md))
     └── [cancelled] **M6**: Workspace Overview removal and Inbox/Teams supervisor-label split ([M6_workspace-overview-removal-and-inbox-teams-supervisor-label-split.md](./M6_workspace-overview-removal-and-inbox-teams-supervisor-label-split.md))
+[active] **N**: Wave 0–1 evidence-safe history review and analytics observability ([N_wave-0-1-evidence-safe-history-review-and-analytics-observability.md](./N_wave-0-1-evidence-safe-history-review-and-analytics-observability.md))
 <!-- END AUTO-GENERATED -->
