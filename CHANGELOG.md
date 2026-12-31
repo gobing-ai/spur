@@ -2,6 +2,34 @@
 
 ## [Unreleased]
 
+## [0.4.91] - 2026-12-31
+
+### Added
+
+- require exact `text.request` and `task.publish` policy grants for managed members, with an approved decision for publication (4710f8c985)
+  <!-- src: packages/app/src/services/managed-access.ts:19, packages/app/src/services/managed-access.ts:136, packages/app/src/services/operation-catalog.ts:212, packages/config/src/index.ts:998 · confidence: HIGH -->
+- merge the G95 managed operation grants branch (161b20a145)
+
+### Fixed
+
+- count Codex cached input once in billed history totals (fecebd09cf)
+  <!-- src: packages/domain/src/analytics/costs.ts:5, packages/domain/src/analytics/role-tokens.ts:234, packages/domain/src/analytics/run-cost.ts:99, packages/app/src/services/history-service.ts:1664 · confidence: HIGH -->
+- relink the generated task `Feature` reference when a feature moves or a task is relinked (e2176f0390)
+  <!-- src: packages/app/src/services/planning-write-service.ts:607, docs/design/planning-record-contracts.md:146 · confidence: HIGH -->
+- drop the trailing separator from an edited final section (1115b6ccf3)
+  <!-- src: packages/domain/src/planning/markdown-document.ts:422 · confidence: HIGH -->
+- deny `task.publish` without an exact policy grant, closing the unmanaged approval-only path (0d368c0121)
+  <!-- src: packages/app/src/services/managed-access.ts:111, docs/design/spur-op-dispatch.md:169 · confidence: HIGH -->
+
+### Changed
+
+- register the plugin install smoke test in the script ownership report (1cb9ad6d98)
+  <!-- src: docs/reports/A94-script-ownership.json:401 · confidence: HIGH -->
+- refresh the disabled agent quota stamp (3aa6f67acb)
+  <!-- src: .spur/config.yaml:369 · confidence: HIGH -->
+- refresh the disabled agent quota stamp (358669a141)
+  <!-- src: .spur/config.yaml:369 · confidence: HIGH -->
+
 ## [0.4.90] - 2026-12-30
 
 ### Added
