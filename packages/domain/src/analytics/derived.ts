@@ -364,13 +364,13 @@ function decompositionMetric(ctx: MetricContext): void {
         const toolRow = toolMap.get(key);
         const tool = toolRow?.toolDurationMs ?? null; // null = no measured tool duration
         const toolUnmeasured = toolRow?.toolDurationUnmeasured ?? 0;
-        bySource[span.source] ??= {
+        const coverage = bySource[span.source] ?? {
             assistantDurationUnmeasured: 0,
             toolDurationUnmeasured: 0,
             spanExcludedSessions: 0,
             unattributedMs: 0,
         };
-        const coverage = bySource[span.source];
+        bySource[span.source] = coverage;
         coverage.assistantDurationUnmeasured += llmUnmeasured;
         coverage.toolDurationUnmeasured += toolUnmeasured;
 

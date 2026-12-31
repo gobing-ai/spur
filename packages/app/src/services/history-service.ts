@@ -1037,8 +1037,11 @@ export class HistoryService {
         for (const row of mRows) {
             if (row.model === 'unknown') {
                 unknownModelRecordsBySource[row.source] = (unknownModelRecordsBySource[row.source] ?? 0) + row.messages;
-                unknownModelReasonsBySource[row.source] ??= { missingWithUsage: 0, missingWithoutUsage: 0 };
-                const reasons = unknownModelReasonsBySource[row.source];
+                const reasons = unknownModelReasonsBySource[row.source] ?? {
+                    missingWithUsage: 0,
+                    missingWithoutUsage: 0,
+                };
+                unknownModelReasonsBySource[row.source] = reasons;
                 reasons.missingWithUsage += row.recordsWithUsage;
                 reasons.missingWithoutUsage += row.messages - row.recordsWithUsage;
             }
