@@ -15,6 +15,20 @@ $452.13 of $496.32 (91.1%) including Dec 28. These are reported estimates. The f
 had zero eligible tasks. Dec 29 recorded six candidates, four unfinished and two without proof.
 There is no basis for attributing savings or retries to a particular execution policy.
 
+## Closed-day token and session reconciliation
+
+| Dec | Reported input | Cache reads | Output | Codex rows in top 20 | All-source sessions |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 26 | 225,014,516 | 111,997,447 | 126,133 | 8 | 104 |
+| 27 | 13,962,262 | 6,947,328 | 19,189 | 4 | 22 |
+| 28 | 299,243,261 | 149,225,570 | 188,056 | 5 | 46 |
+| 29 | 138,180,660 | 68,721,165 | 136,248 | 4 | 122 |
+
+The four Codex day buckets sum to 676,400,699 reported input, 336,891,510 cache reads and
+469,626 output tokens. The 21 ranked rows collapse to 15 distinct Codex session IDs.
+The report caps the session list at 20 per day, so overall Codex session counts cannot be
+derived from the leaderboard. All-source sessions are daily counts and can overlap.
+
 ## Cache denominator
 
 14 local rollout files matched the 15 distinct Codex session IDs in the four top-20 session
@@ -49,6 +63,9 @@ for run in ("04e6095e", "f0f8f6e3", "330a7f78", "8d592597"):
     artifact, = root.glob(run + "*-history-anatomy-current.json")
     data = json.loads(artifact.read_text())
     sessions.update(row["sessionId"] for row in data["bySession"] if row["source"] == "codex")
+    codex = data["bySource"]["codex"]
+    print(codex["inputTokens"], codex["cacheReadTokens"], codex["outputTokens"],
+          sum(row["source"] == "codex" for row in data["bySession"]), data["population"]["sessions"])
     print(data["selector"]["since"], data["bySource"]["codex"]["costUsd"],
           data["totals"]["costUsd"], data["verifiedOutcome"]["verifiedResults"])
 
