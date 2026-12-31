@@ -116,6 +116,15 @@ describe('renderForensics — the 8 derivable sections (R2)', () => {
         expect(out.toLowerCase().includes('cost')).toBe(false);
     });
 
+    test('per-model cache ratios distinguish small changes and unmeasured usage', () => {
+        const a = artifact();
+        a.byModel.sol = { ...a.totals, cacheReadTokens: 92865032, inputTokens: 185948615 };
+        const rendered = renderForensics(a);
+        expect(rendered).toContain('| Cache hit |');
+        expect(rendered).toMatch(/\| sol .* 49\.94% \|/);
+        expect(rendered).toMatch(/\| claude-3 .* n\/a \|/);
+    });
+
     test('per-phase wall renders from stored boundaries', () => {
         expect(out).toContain('recon');
         expect(out).toContain('2.5m');
@@ -160,6 +169,16 @@ describe('renderForensics — the 8 derivable sections (R2)', () => {
         expect(rendered).toContain('Components exceed wall span');
         expect(rendered).toContain('Wall clock (span, separate)');
         expect(rendered).toContain('nonexclusive ratios, not elapsed-time attribution');
+    });
+
+    test('unknown-model usage breakdown comes from the artifact, never inferred from totals', () => {
+        const a = artifact({ unknownModelRecordsBySource: { deepseek: 32, pi: 1 } });
+        expect(renderForensics(a)).not.toContain('Missing without usage');
+        a.unknownModelReasonsBySource = { deepseek: { missingWithUsage: 0, missingWithoutUsage: 32 } };
+        const rendered = renderForensics(a);
+        expect(rendered).toContain('| Missing with usage | Missing without usage |');
+        expect(rendered).toContain('| deepseek | 32 | 0 | 32 |');
+        expect(rendered).toContain('| pi | 1 | n/a | n/a |');
     });
 
     test('1661 AC3 — unknown model records by source and distinct support denominators render honestly', () => {

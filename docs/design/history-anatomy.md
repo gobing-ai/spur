@@ -3,7 +3,7 @@ kind: design
 title: "History anatomy: daily cache, ad-hoc diagnosis, and bounded migration"
 status: implemented
 created_at: 2026-08-24
-updated_at: 2026-12-26
+updated_at: 2026-12-31
 related: [I8, "0657", "0658", "0659", "0660", "0661", "0669", "1326"]
 tags: [system, I8, history]
 ---
@@ -172,6 +172,16 @@ artifact's actual min/max (the Dec 28 `previousGapMs` lower bound `885591` vs `3
 `tool-identifier-not-verbatim:<token>:<expected>` when a quoted tool identifier is a non-verbatim
 variant of an artifact `toolName`/`tool` (`to-do` vs `todo`). The case-insensitive placeholder check
 exempts the backticked lowercase tool identifier `todo` and the phase label `todo-tool`.
+With both snapshots, the gate checks explicit comparisons such as “`a` and `b` had lower
+cache-read ratios than baseline” for each quoted model, including in contradictions. It compares
+unrounded cache hits over billed input. A `cache-ratio-mismatch` names the model and gives
+both percentages for repair. Unmeasured buckets and other prose remain for independent review.
+
+Full `argsDigest` table entries must match a loop digest in the supplied artifacts
+(`loop-digest-mismatch`). Explicitly labeled prefix columns are lookup aids. A quoted
+`ownerSurface` naming a repository-relative file or directory must exist
+(`owner-surface-missing`), even when the finding has no remediation option. Package and
+command owners remain valid, and a proposal may still target a new file.
 
 **Sidecar consistency gate (task 1620).** `spur history anatomy-check <report.md> [--artifact <current.json>] [--baseline <baseline.json>] [--proposals <path>]
 [--sim-memory <path>]` reads the run's own sibling sidecar

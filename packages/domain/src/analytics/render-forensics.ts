@@ -1,5 +1,6 @@
 import type { HistoryArtifact, StepStat, StepSupportEntry } from './artifact';
 import { selectorDigest } from './artifact';
+import { cacheHitRatio } from './costs';
 import type { DerivedVariables } from './derived';
 import { fmtBytes, fmtDur } from './render-report';
 
@@ -104,12 +105,13 @@ function renderTokenProfile(artifact: HistoryArtifact): string[] {
     ];
     if (Object.keys(artifact.byModel).length > 0) {
         lines.push(
-            '| Model | Messages | Input | Output | Cache read | Cache write |',
-            '| --- | ---: | ---: | ---: | ---: | ---: |',
+            '| Model | Messages | Input | Output | Cache read | Cache write | Cache hit |',
+            '| --- | ---: | ---: | ---: | ---: | ---: | ---: |',
         );
         for (const [model, bucket] of Object.entries(artifact.byModel)) {
+            const ratio = cacheHitRatio(bucket);
             lines.push(
-                `| ${model} | ${bucket.messages.toLocaleString('en-US')} | ${bucket.inputTokens.toLocaleString('en-US')} | ${bucket.outputTokens.toLocaleString('en-US')} | ${bucket.cacheReadTokens.toLocaleString('en-US')} | ${bucket.cacheWriteTokens.toLocaleString('en-US')} |`,
+                `| ${model} | ${bucket.messages.toLocaleString('en-US')} | ${bucket.inputTokens.toLocaleString('en-US')} | ${bucket.outputTokens.toLocaleString('en-US')} | ${bucket.cacheReadTokens.toLocaleString('en-US')} | ${bucket.cacheWriteTokens.toLocaleString('en-US')} | ${ratio === null ? 'n/a' : `${(ratio * 100).toFixed(2)}%`} |`,
             );
         }
         lines.push('');
@@ -589,15 +591,24 @@ function renderRawData(artifact: HistoryArtifact): string[] {
         Object.keys(artifact.unknownModelRecordsBySource).length > 0
     ) {
         const unknownRows = Object.entries(artifact.unknownModelRecordsBySource).sort(([a], [b]) => a.localeCompare(b));
+        const reasons = artifact.unknownModelReasonsBySource;
         const unknownTotal = unknownRows.reduce((sum, [, n]) => sum + n, 0);
         lines.push(
             '',
             '### Unknown model records by source',
             '',
-            '| Source | Unknown model records |',
-            '| --- | ---: |',
-            ...unknownRows.map(([source, n]) => `| ${source} | ${n} |`),
-            `| **Total** | **${unknownTotal}** |`,
+            reasons
+                ? '| Source | Unknown model records | Missing with usage | Missing without usage |'
+                : '| Source | Unknown model records |',
+            reasons ? '| --- | ---: | ---: | ---: |' : '| --- | ---: |',
+            ...unknownRows.map(([source, n]) => {
+                const split = reasons?.[source];
+                return (
+                    `| ${source} | ${n} |` +
+                    (reasons ? ` ${split?.missingWithUsage ?? 'n/a'} | ${split?.missingWithoutUsage ?? 'n/a'} |` : '')
+                );
+            }),
+            `| **Total** | **${unknownTotal}** |${reasons ? ' | |' : ''}`,
             '',
             '_Aggregated from the same watermarked, request-deduped message rollup as byModel; the total equals byModel.unknown.records. The shared `unknown` bucket collapses missing and unsupported model identity; reason is not inferred from this count._',
         );

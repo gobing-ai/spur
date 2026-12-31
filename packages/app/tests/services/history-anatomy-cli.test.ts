@@ -1166,6 +1166,84 @@ describe('anatomy-check artifact fidelity flags (1757)', () => {
     const BAD = '`previousGapMs` ranging from `885591` ms to `38014604` ms; `calc: 38014604 > 885591`.';
     const GOOD = '`previousGapMs` ranging from `31454` ms to `38014604` ms; `calc: 38014604 > 31454`.';
 
+    test('Dec 30 collects invalid loop digests and missing owners in one repair pass', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'ha-loop-'));
+        try {
+            const file = join(dir, 'current.json');
+            const candidate = join(dir, 'candidate.md');
+            const digest = 'd0b9b1f506b095e661714b8954c22ac9ee22c5a943d986696146d3d8a2db111e';
+            writeFileSync(file, JSON.stringify({ loops: [{ argsDigest: digest }] }));
+            const check = (owner: string, header: string, value: string) => {
+                const table = [`| Tool | ${header} |`, '| --- | --- |', `| Bash | \`${value}\` |`].join('\n');
+                writeFileSync(
+                    candidate,
+                    report('Observed.')
+                        .replace('spur history analyze`', `${owner}\``)
+                        .replace('## Report-only advisories', `## Report-only advisories\n\n${table}`),
+                );
+                return runCacheCli(['check', candidate, '--artifact', file], { cwd: dir });
+            };
+            const bad = check('apps/cli/src/commands/mcp/', '`argsDigest`', digest.slice(0, 52));
+            expect(bad.exitCode).toBe(1);
+            expect(bad.stdout).toContain('owner-surface-missing:apps/cli/src/commands/mcp/');
+            expect(bad.stdout).toContain(`loop-digest-mismatch:${digest.slice(0, 52)}`);
+            mkdirSync(join(dir, 'apps/cli/src/commands'), { recursive: true });
+            writeFileSync(join(dir, 'apps/cli/src/commands/mcp.ts'), '');
+            expect(check('apps/cli/src/commands/mcp.ts', 'Args digest', digest).exitCode).toBe(0);
+            expect(check('spur history analyze', 'Argument digest prefix', digest.slice(0, 16)).exitCode).toBe(0);
+            expect(check('@gobing-ai/spur', 'Other digest', 'a'.repeat(64)).exitCode).toBe(0);
+            expect(check('apps/cli/src/commands/mcp.ts', 'Args digest', 'a'.repeat(64)).exitCode).toBe(1);
+            expect(check('spur history analyze', 'Args digest', 'invalid').exitCode).toBe(1);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    test('Dec 30 checks each model in a grouped comparison even when the aggregate calc passes', () => {
+        const dir = mkdtempSync(join(tmpdir(), 'ha-comparison-'));
+        try {
+            const current = join(dir, 'current.json');
+            const baseline = join(dir, 'baseline.json');
+            const candidate = join(dir, 'candidate.md');
+            const bucket = (cacheReadTokens: number, inputTokens: number) => ({
+                cacheReadTokens,
+                inputTokens,
+                recordsWithUsage: 1,
+            });
+            writeFileSync(
+                current,
+                JSON.stringify({ byModel: { astra: bucket(167705547, 338277152), sol: bucket(92865032, 185948615) } }),
+            );
+            writeFileSync(
+                baseline,
+                JSON.stringify({ byModel: { astra: bucket(45976571, 92594490), sol: bucket(22744594, 45586170) } }),
+            );
+            const check = (claim: string) => {
+                writeFileSync(
+                    candidate,
+                    report('Observed.').replace(
+                        'contradictions`: none',
+                        `contradictions\`: \`calc: 0.607657 - 0.920135 = -0.312478\` ${claim}`,
+                    ),
+                );
+                return runCacheCli(['check', candidate, '--artifact', current, '--baseline', baseline]);
+            };
+            const failed = check('`astra` and `sol` had lower cache-read ratios than baseline.');
+            expect(failed.exitCode).toBe(1);
+            expect(failed.stdout).toContain('cache-ratio-mismatch:sol:baseline=49.89%:current=49.94%');
+            expect(failed.stdout).not.toContain('mismatch:astra');
+            expect(
+                check(
+                    '`astra` had a lower cache-read ratio than baseline. `sol` had a higher cache-hit ratio than baseline.',
+                ).exitCode,
+            ).toBe(0);
+            expect(check('`astra` had a higher cache-hit ratio than baseline.').exitCode).toBe(1);
+            expect(check('`unknown` had a lower cache-hit ratio than baseline.').exitCode).toBe(0);
+        } finally {
+            rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
     test('explicit --artifact rejects the Dec 28 mismatch and accepts the corrected range', () => {
         const dir = mkdtempSync(join(tmpdir(), 'ha-artifact-'));
         try {

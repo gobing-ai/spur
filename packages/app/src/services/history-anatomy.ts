@@ -19,7 +19,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { atomicWriteFileSync } from '@gobing-ai/spur-domain';
+import { atomicWriteFileSync, cacheHitRatio, type TokenTotals } from '@gobing-ai/spur-domain';
 // Leaf import, not the @gobing-ai/spur-domain barrel: this module is bundled standalone for
 // plugins/sp (task 1005), and the barrel would drag the whole domain graph into the generated lib.
 import { semanticArtifactDigest } from '@gobing-ai/spur-domain/artifact-digest';
@@ -558,6 +558,50 @@ function indexArtifacts(artifacts: readonly unknown[]): ArtifactFidelityIndex {
     return { numericByField, toolNames };
 }
 
+// Only attribute a direction to explicitly named models with an explicit baseline comparison.
+const MODEL_CACHE_COMPARISON =
+    /(`[^`\n]+`(?:(?:, |,? and )`[^`\n]+`)*) (?:had|has|have|showed) (?:a )?(lower|higher) cache[- ](?:read|hit) ratios? than (?:the )?baseline\b/gi;
+
+function modelCacheRatio(artifact: unknown, model: string): number | null {
+    const row = (artifact as { byModel?: Record<string, TokenTotals> } | null)?.byModel?.[model];
+    if (
+        !row ||
+        !(row.recordsWithUsage > 0) ||
+        !Number.isFinite(row.inputTokens) ||
+        !Number.isFinite(row.cacheReadTokens)
+    )
+        return null;
+    return cacheHitRatio(row);
+}
+
+function auditLoopDigests(markdown: string, artifacts: readonly unknown[], add: (problem: string) => void): void {
+    const digests = new Set<string>();
+    for (const artifact of artifacts) {
+        const loops = (artifact as { loops?: unknown } | null)?.loops;
+        if (!Array.isArray(loops)) continue;
+        for (const loop of loops) {
+            if (typeof loop?.argsDigest === 'string') digests.add(loop.argsDigest);
+        }
+    }
+    if (!digests.size) return;
+    // Only full digest columns are verbatim. Reports may explicitly label a prefix for lookup.
+    let column: number | undefined;
+    for (const line of markdown.split('\n')) {
+        if (!line.startsWith('|')) {
+            column = undefined;
+            continue;
+        }
+        if (column === -1) continue;
+        const cells = line.split('|').map((cell) => cell.trim().replaceAll('`', ''));
+        if (column === undefined) {
+            column = cells.findIndex((cell) => /^(?:args|argument)\s*digest$/i.test(cell));
+            continue;
+        }
+        const value = cells[column];
+        if (value && !/^:?-+:?$/.test(value) && !digests.has(value)) add(`loop-digest-mismatch:${value}`);
+    }
+}
+
 /**
  * Task 1757: deterministic artifact-fidelity checks. A claim naming an artifact numeric field with
  * a `<field> ranging from A ... to B` bound must equal that field's actual min/max in at least one
@@ -574,6 +618,23 @@ function auditArtifactClaims(reportMarkdown: string, options: ReportStructureOpt
         seen.add(problem);
         problems.push(problem);
     };
+
+    auditLoopDigests(reportMarkdown, artifacts, add);
+    if (artifacts.length === 2) {
+        for (const [, subjects, direction] of reportMarkdown.matchAll(MODEL_CACHE_COMPARISON)) {
+            for (const [, model] of subjects?.matchAll(/`([^`]+)`/g) ?? []) {
+                if (!model) continue;
+                const current = modelCacheRatio(artifacts[0], model);
+                const baseline = modelCacheRatio(artifacts[1], model);
+                if (current === null || baseline === null) continue;
+                if (direction?.toLowerCase() === 'lower' ? current >= baseline : current <= baseline) {
+                    add(
+                        `cache-ratio-mismatch:${model}:baseline=${(baseline * 100).toFixed(2)}%:current=${(current * 100).toFixed(2)}%`,
+                    );
+                }
+            }
+        }
+    }
 
     for (const match of reportMarkdown.matchAll(FIELD_RANGE_CLAIM)) {
         const field = match[1] as string;
@@ -815,6 +876,17 @@ function auditRemediationTargets(
     problems: string[],
 ): void {
     if (options.repoRoot === undefined || options.repoRoot === '') return;
+    // A finding can name an existing owner even when its proposed target is new or suppressed.
+    const owners = new Set<string>();
+    for (const [, owner] of reportMarkdown.matchAll(
+        /^[-*] +(?:`ownerSurface`:|\*\*ownerSurface:\*\*|ownerSurface:) +`([^`\n]+)`/gm,
+    )) {
+        if (owner && /^[\w.-]+\/[\w./-]+(?:\/|\.\w+)$/.test(owner) && !owner.split('/').includes('..'))
+            owners.add(owner);
+    }
+    for (const owner of owners) {
+        if (!existsSync(join(options.repoRoot, owner))) problems.push(`owner-surface-missing:${owner}`);
+    }
     const body = sectionBody(reportMarkdown, 'Remediation options');
     if (body === undefined) return;
     for (const option of parseKeyedRemediationOptions(body)) {

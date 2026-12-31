@@ -3,7 +3,7 @@ kind: design
 title: "History CLI and refresh contracts"
 status: implemented
 created_at: 2026-09-09
-updated_at: 2026-12-26
+updated_at: 2026-12-31
 related: ["1326"]
 tags: [contract, history, cli]
 ---
@@ -380,7 +380,7 @@ retain their recorded byte values, whose coverage cannot be reconstructed.
 `model='unknown'` by source; its sum equals `byModel.unknown.records` (2026-12-20: 1857 total —
 agy 1826 plus DeepSeek 20, Claude 8, pi 3). `unknownModelReasonsBySource` splits unresolved records into
 `missingWithUsage` (input or output token count present, including zero) and
-`missingWithoutUsage` (both absent). Each pair sums to its source count. Neither category
+`missingWithoutUsage` (both absent). Each pair sums to its source count. The forensics table shows the split when supplied and marks any missing pair `n/a`. Neither category
 proves an importer defect or identifies a model. `stepSupport.assistantSteps` is the raw watermarked assistant count while bySource
 duration/usage denominators use the request-deduped, poll-excluded rollup; the renderer labels both
 denominators explicitly.
@@ -477,7 +477,7 @@ as derivable from the artifact alone — Session Data Summary (incl. Tool Breakd
 Profile), Time Decomposition, Per-Phase Breakdown, Per-Tool Execution Time, Bottleneck Ranking,
 Raw Data. Tokens only, never currency (R3): no `$`/USD value appears, `MODEL_PRICING` gains no
 consumer; cache efficiency renders as `cacheRead / inputTokens` ("share of billed input served
-from cache", `n/a` when `recordsWithUsage === 0`). Missing derived inputs render honest
+from cache", `n/a` when usage or billed input is absent). The token profile shows each model’s cache-hit percentage to two decimal places. Missing derived inputs render honest
 `not available` lines — artifact without a `derived` block (rerun `spur history analyze`) for the
 three derived-dependent sections, `phaseSupport: 'unsupported'` for phases (R5). The 8 partial /
 model-authored sections from 0491 are deliberately absent, not stubbed (task 0556).
