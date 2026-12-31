@@ -254,6 +254,7 @@ export interface HistoryArtifact {
      * on pre-1661 artifacts. Sum equals `byModel.unknown.records`.
      */
     unknownModelRecordsBySource?: Record<string, number>;
+    unknownModelReasonsBySource?: Record<string, { missingWithUsage: number; missingWithoutUsage: number }>;
     totals: ForensicTotals;
     bySource: Record<string, ForensicTotals>;
     byModel: Record<string, ForensicTotals>;

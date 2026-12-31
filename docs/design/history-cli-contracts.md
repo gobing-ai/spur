@@ -374,8 +374,10 @@ retain their recorded byte values, whose coverage cannot be reconstructed.
 **Unknown model composition (task 1661, additive):** `HistoryArtifact.unknownModelRecordsBySource`
 (absent on old artifacts) folds the same watermarked/deduplicated `messageRollup` rows where
 `model='unknown'` by source; its sum equals `byModel.unknown.records` (2026-12-20: 1857 total —
-agy 1826 plus DeepSeek 20, Claude 8, pi 3). The count reports composition, not a verified reason for
-model absence. `stepSupport.assistantSteps` is the raw watermarked assistant count while bySource
+agy 1826 plus DeepSeek 20, Claude 8, pi 3). `unknownModelReasonsBySource` splits unresolved records into
+`missingWithUsage` (input or output token count present, including zero) and
+`missingWithoutUsage` (both absent). Each pair sums to its source count. Neither category
+proves an importer defect or identifies a model. `stepSupport.assistantSteps` is the raw watermarked assistant count while bySource
 duration/usage denominators use the request-deduped, poll-excluded rollup; the renderer labels both
 denominators explicitly.
 

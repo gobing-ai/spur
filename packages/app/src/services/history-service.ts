@@ -1032,9 +1032,15 @@ export class HistoryService {
         // Task 1661 R3: compose the byModel unknown bucket by source from the SAME watermarked /
         // deduplicated message rollup (no second raw query, no subtraction assumption).
         const unknownModelRecordsBySource: Record<string, number> = {};
+        const unknownModelReasonsBySource: NonNullable<HistoryArtifact['unknownModelReasonsBySource']> =
+            Object.create(null);
         for (const row of mRows) {
             if (row.model === 'unknown') {
                 unknownModelRecordsBySource[row.source] = (unknownModelRecordsBySource[row.source] ?? 0) + row.messages;
+                unknownModelReasonsBySource[row.source] ??= { missingWithUsage: 0, missingWithoutUsage: 0 };
+                const reasons = unknownModelReasonsBySource[row.source];
+                reasons.missingWithUsage += row.recordsWithUsage;
+                reasons.missingWithoutUsage += row.messages - row.recordsWithUsage;
             }
         }
         const unknownByModelRecords =
@@ -1159,6 +1165,7 @@ export class HistoryService {
             coverage,
             messageAccounting: messageAccountingEntries,
             unknownModelRecordsBySource,
+            unknownModelReasonsBySource,
             totals,
             bySource,
             byModel,

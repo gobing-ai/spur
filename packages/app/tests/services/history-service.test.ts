@@ -819,6 +819,26 @@ describe('HistoryService', () => {
             expect(artifact.derived?.timeDecomposition.spanMs).toBeGreaterThanOrEqual(0);
         });
 
+        test('unknown model evidence counts missing identity with and without token usage', async () => {
+            const ctx = makeCtx();
+            const db = await ctx.getDb();
+            for (const seq of [1, 2]) {
+                await insertMessage(db, {
+                    record_hash: `no-model-${seq}`,
+                    session_id: 'unknown-session',
+                    seq,
+                    ts: '2026-06-01T00:00:00Z',
+                    model: null,
+                    input: seq === 1 ? 0 : null,
+                });
+            }
+            const artifact = await new HistoryService(ctx).analyze(ALL);
+            expect(artifact.unknownModelReasonsBySource).toEqual({
+                claude: { missingWithUsage: 1, missingWithoutUsage: 1 },
+            });
+            expect(artifact.byModel.unknown?.records).toBe(2);
+        });
+
         // Task 0550 R2: a complete session is marked complete and its data counted in full.
         test('0550 R2 — a complete session is marked complete and its data counted in full', async () => {
             const ctx = makeCtx();
