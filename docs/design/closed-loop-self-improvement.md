@@ -52,6 +52,7 @@ Spur already owns the evaluation spine (`I621`), typed proposal ledger + SIM (`I
 - **Deterministic SQL failure-clustering fold (`packages/domain/src/analytics/failure-clusters.ts`, shipped in 1622):**
   - Bounded time-windowed query over `task_run_links`, `action_runs`, `rule_eval_runs`, and `history_tool_call` errors (`WHERE ... BETWEEN since AND until`, hard row/group cap so 10+ GB DBs stay sub-second).
   - Group recurring failures by `(errorSignature, ownerSurface, toolOrStage)` and emit top-N clusters (`failureClusters[]`) into `history-anatomy`'s deterministic JSON artifact, including up to 3 failing run IDs and up to 3 contrastive passing run IDs for the same workflow/stage/tool when present in the window.
+  - A capped producer keeps `producer-truncated:<name>` and adds `producer-coverage:<name>:cap=N:matchedAtLeast=M`. The bounded query reads at most N+1 matches. An empty cluster list with this warning cannot establish zero failures.
   - Empty/missing tables degrade to `failureClusters: []`.
 - **`projects signals` daily producer (`packages/app/src/evolution/cross-project-aggregator.ts`, `packages/app/src/evolution/local-signal-curation.ts`, shipped in 1622):**
   - Normalize active local `rule-error` and `decision-unreliable` signals from `projects signals` into `evolutionProposalInputSchema` items (`source: 'rule-trace'` / `'decision-reliability'`) and ingest via `EvolutionService` (deduped + SIM-filtered) so daily `improvement-review` surfaces broken rules and unreliable decisions beside `history-anatomy` findings.

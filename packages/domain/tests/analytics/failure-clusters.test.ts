@@ -338,6 +338,9 @@ describe('collectFailureClusters (1622 R1/R2)', () => {
         const capped = await collectFailureClusters(db, { since: SINCE, until: UNTIL }, { maxPerProducer: 2 });
         expect(capped.truncated).toBe(true);
         expect(capped.warnings).toContain('producer-truncated:runs');
+        expect(capped.warnings).toContain('producer-coverage:runs:cap=2:matchedAtLeast=3');
+        const exact = await collectFailureClusters(db, { since: SINCE, until: UNTIL }, { maxPerProducer: 3 });
+        expect(exact.warnings.some((w) => w.startsWith('producer-coverage:runs:'))).toBe(false);
         expect(capped.failureClusters[0]?.truncated).toBe(true);
     });
 

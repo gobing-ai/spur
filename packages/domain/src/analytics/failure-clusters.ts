@@ -203,6 +203,7 @@ export async function collectFailureClusters(
         if (rows.length <= cap) return rows;
         truncated = true;
         warnings.push(`producer-truncated:${producer}`);
+        warnings.push(`producer-coverage:${producer}:cap=${cap}:matchedAtLeast=${rows.length}`);
         return rows.slice(0, cap);
     }
 
