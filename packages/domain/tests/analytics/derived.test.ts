@@ -396,6 +396,12 @@ describe('computeDerived via SQL', () => {
         const derived = computeDerived(spans, tools, todos);
 
         expect(derived.timeDecomposition.unattributedMs).toBe(110_000);
+        expect(derived.timeDecomposition.bySource?.claude).toEqual({
+            assistantDurationUnmeasured: 1,
+            toolDurationUnmeasured: 1,
+            spanExcludedSessions: 0,
+            unattributedMs: 110_000,
+        });
         expect(derived.timeDecomposition.idleMs).toBe(0);
         // 0677 R3: every assistant/tool duration here was NULL — the components are ABSENT,
         // not fabricated zeros (the old code counted them as 0ms of measured work).
@@ -509,6 +515,7 @@ describe('sessionSpans timestamp sanitization (0579)', () => {
         const derived = computeDerived(await sessionSpans(db, ALL), await sessionToolDurations(db, ALL), []);
         expect(derived.timeDecomposition.spanMs).toBe(10_000);
         expect(derived.timeDecomposition.spanExcludedSessions).toBe(1);
+        expect(derived.timeDecomposition.bySource?.claude?.spanExcludedSessions).toBe(1);
         // s2's assistant is unmeasured -> its whole remainder is unattributed, not idle.
         expect(derived.timeDecomposition.unattributedMs).toBe(10_000);
         expect(derived.timeDecomposition.idleMs).toBe(0);

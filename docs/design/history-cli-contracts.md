@@ -231,7 +231,12 @@ pruning) is untouched; without `--mode`, behavior is unchanged.
 Aggregate imported history into forensic analytics and write a **versioned JSON artifact** (task 0474).
 Aggregation is done in **SQL** over `history_message` / `history_tool_call` (the Q1–Q10 forensic query
 set — per-step time/token cost, tool-call counts, repeated-call loop detection, unknown-disposition
-drift) — never by loading the corpus into memory. Reads the contract tables populated by the six
+drift) — never by loading the corpus into memory.
+
+`timeDecomposition.bySource` reports unmeasured assistant and tool counts across session rows,
+excluded session counts and unattributed milliseconds from valid spans. The last two sum to
+their corresponding global values. A residual belongs to the session source and does not
+estimate individual call durations. Reads the contract tables populated by the six
 converted sources (claude, codex, pi, omp, grok, agy) plus the generic ETL sources.
 
 Six composable `AND` selectors, each resolving against an indexed column: `--since`/`--until`

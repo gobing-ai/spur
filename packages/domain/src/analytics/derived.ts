@@ -52,6 +52,15 @@ export interface TimeDecomposition {
     spanMs: number;
     /** Sessions excluded from the span math (sentinel-only or non-ISO timestamps). */
     spanExcludedSessions: number;
+    bySource?: Record<
+        string,
+        {
+            assistantDurationUnmeasured: number;
+            toolDurationUnmeasured: number;
+            spanExcludedSessions: number;
+            unattributedMs: number;
+        }
+    >;
     /**
      * Measured llm+tool duration on sessions excluded from the span math (additive, task 1660).
      * An accounting residual — never clipped from the cumulative measurements.
@@ -344,6 +353,7 @@ function decompositionMetric(ctx: MetricContext): void {
     let validSpanExcessMs = 0;
 
     let spanExcludedSessions = 0;
+    const bySource: NonNullable<TimeDecomposition['bySource']> = Object.create(null);
 
     for (const span of ctx.sessionSpans) {
         const ms = new Date(span.lastTs ?? NaN).getTime() - new Date(span.firstTs ?? NaN).getTime();
@@ -354,6 +364,15 @@ function decompositionMetric(ctx: MetricContext): void {
         const toolRow = toolMap.get(key);
         const tool = toolRow?.toolDurationMs ?? null; // null = no measured tool duration
         const toolUnmeasured = toolRow?.toolDurationUnmeasured ?? 0;
+        bySource[span.source] ??= {
+            assistantDurationUnmeasured: 0,
+            toolDurationUnmeasured: 0,
+            spanExcludedSessions: 0,
+            unattributedMs: 0,
+        };
+        const coverage = bySource[span.source];
+        coverage.assistantDurationUnmeasured += llmUnmeasured;
+        coverage.toolDurationUnmeasured += toolUnmeasured;
 
         // Measured durations survive a broken span — only the span-derived remainder is dropped.
         // Absence stays null (0677 R3): a session whose assistant/tool rows carry no measured
@@ -368,6 +387,7 @@ function decompositionMetric(ctx: MetricContext): void {
         if (!Number.isFinite(ms) || ms <= 0) {
             excludedMeasuredMs += measured;
             spanExcludedSessions++;
+            coverage.spanExcludedSessions++;
             continue;
         }
         spanMs += ms;
@@ -376,6 +396,7 @@ function decompositionMetric(ctx: MetricContext): void {
         const remainder = Math.max(0, ms - measured);
         if (llmUnmeasured > 0 || toolUnmeasured > 0) {
             unattributedMs += remainder;
+            coverage.unattributedMs += remainder;
         } else {
             idleMs += remainder;
         }
@@ -388,6 +409,7 @@ function decompositionMetric(ctx: MetricContext): void {
         unattributedMs,
         spanMs,
         spanExcludedSessions,
+        bySource,
         excludedMeasuredMs,
         validSpanExcessMs,
     };
