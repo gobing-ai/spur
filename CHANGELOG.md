@@ -2,6 +2,60 @@
 
 ## [Unreleased]
 
+## [0.4.90] - 2026-12-30
+
+### Added
+
+- restrict task summary callers to one project with an exclusive `tasks:read` scope, a redacted task list and payload-free planning events at both gateway and project ingress (fbdc4bf5c3)
+  <!-- src: packages/app/src/services/api-auth.ts:156, packages/app/src/services/caller-registry.ts:176, apps/server/src/modules/task/index.ts:14, packages/contracts/src/task.ts:186 · confidence: HIGH -->
+- separate missing model identity by usage evidence with per-source reason counters in the history artifact (e6f288c921)
+  <!-- src: packages/app/src/services/history-service.ts:1035, packages/domain/src/analytics/artifact.ts:257 · confidence: HIGH -->
+- reconcile history timing gaps by session source in the time decomposition (1359d31f3d)
+  <!-- src: packages/domain/src/analytics/derived.ts:55, packages/domain/src/analytics/derived.ts:367 · confidence: HIGH -->
+- define the evidence-safe history review and analytics observability wave (55a3209e00)
+  <!-- src: docs/features/I82_wave-0-1-evidence-safe-history-review-and-analytics-observability.md:4 · confidence: HIGH -->
+- define the telemetry feasibility and cost accounting audit wave (222b982688)
+  <!-- src: docs/features/E12_wave-2-3-telemetry-feasibility-and-cost-accounting-audit.md:4 · confidence: HIGH -->
+
+### Fixed
+
+- validate history anatomy reports against artifact numeric ranges and quoted tool identifiers (3bf6e5cedd)
+  <!-- src: packages/app/src/services/history-anatomy.ts:567 · confidence: HIGH -->
+- keep anatomy placeholder checks around literal tool evidence (b01e135e5a)
+  <!-- src: packages/app/src/services/history-anatomy.ts:852 · confidence: HIGH -->
+- preserve missing and partial tool byte coverage in the history render and service output (8fef0673ba)
+  <!-- src: packages/domain/src/analytics/render-report.ts:65, packages/app/src/services/history-service.ts:1185 · confidence: HIGH -->
+- expose bounded failure producer coverage warnings (420cd9cfd6)
+  <!-- src: packages/domain/src/analytics/failure-clusters.ts:206 · confidence: HIGH -->
+- narrow initialized source counters so strict indexing accepts the history analytics (9f294dfbd2)
+  <!-- src: packages/domain/src/analytics/derived.ts:373, packages/app/src/services/history-service.ts:1044 · confidence: HIGH -->
+
+### Changed
+
+- update `@gobing-ai/superskill` to 0.4.13 (6e186e772f)
+  <!-- src: package.json:41 · confidence: HIGH -->
+- drop the desktop plugin-manifest builder entry and refresh the disabled agent quota stamp (fc9abb129b)
+  <!-- src: .spur/config.yaml:369 · confidence: HIGH -->
+- register the existing plugin smoke regression in the script ownership inventory (71b4aeea9f)
+  <!-- src: docs/reports/A94-script-ownership.json:402 · confidence: HIGH -->
+- move history review to I82 and telemetry audits to E12 (ec2e1299e3)
+  <!-- src: docs/features/INDEX.md:112, docs/features/INDEX.md:286 · confidence: HIGH -->
+- close verified history features I82 and E12 (9438af062b)
+- record the verification transition for history observability (a459dea268)
+- advance history review and audits to verification (fc5fc36bfb)
+- record verified history evidence (1763) (e5fe98f27c)
+- record verified history evidence (1762) (42d2770d40)
+- record verified history evidence (1761) (127717b523)
+- record verified history evidence (1760) (9ed4aa3aed)
+- record verified history evidence (1759) (64d9fe16af)
+- record verified history evidence (1758) (25772372c3)
+- bind observability and audit designs to evidence (691d527ae6)
+- reconcile repeated daily history findings with task owners (81ceeda5d9)
+- reconcile daily history token and session denominators (1763) (590c8b8bee)
+- record the history cost investigation and replay evidence (24ff95993e)
+- record the history timing investigation and replay evidence (8dee63c85e)
+- refresh the observability task roster (e24fce5b1f)
+
 ## [0.4.89] - 2026-12-30
 
 ### Added
