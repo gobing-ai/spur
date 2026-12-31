@@ -1,13 +1,15 @@
 ---
 schema_version: 1
 name: Explain unknown-model records without fabricated attribution
-status: todo
+status: done
 template: feature-impl
 created_at: 2026-12-31T05:04:10.274Z
-updated_at: "2026-12-31T05:23:53.927Z"
+updated_at: "2026-12-31T05:28:03.588Z"
 feature_id: N
 
 dependencies: ["1757"]
+done_forced: "false"
+done_reason: unforced close
 ---
 
 ## 1761. Explain unknown-model records without fabricated attribution
@@ -18,13 +20,13 @@ Captured from the creation title: "Explain unknown-model records without fabrica
 
 ### Requirements
 
-- [ ] R1. Unknown-model records expose a reason-tagged per-source breakdown
-- [ ] R2. Reason counts reconcile to existing unknown-model totals
-- [ ] R3. No model identity is inferred when evidence is absent
+- [x] R1. Unknown-model records expose a reason-tagged per-source breakdown
+- [x] R2. Reason counts reconcile to existing unknown-model totals
+- [x] R3. No model identity is inferred when evidence is absent
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Unknown models are explained without invention
+- [x] AC1 — Unknown models are explained without invention
 
 ### Q&A
 
@@ -36,21 +38,45 @@ Partition unresolved model records by observed usage presence after the existing
 
 ### Plan
 
-- [ ] Add reason metadata at the existing forensic-query and service aggregation boundary
-- [ ] Preserve byModel totals and current unknownModelRecordsBySource output
-- [ ] Add regression tests for expected absence and missing-join cases
+- [x] Add reason metadata at the existing forensic-query and service aggregation boundary
+- [x] Preserve byModel totals and current unknownModelRecordsBySource output
+- [x] Add regression tests for expected absence and missing-join cases
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | Change |
+| --- | --- |
+| `packages/app/src/services/history-service.ts:1035` | Partition unresolved model records by observed usage presence after the existing deduplication and session resolution. Never infer a model from a source name. |
+| `packages/app/tests/services/history-service.test.ts:822` | The SQL-backed test distinguishes measured zero tokens from absent usage and reconciles both categories with the unknown bucket. |
+
+Implementation commit `e6f288c921`.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | packages/app/src/services/history-service.ts:1035 groups missing identity by token evidence. |
+| R2 | MET | packages/app/tests/services/history-service.test.ts:822 verifies both categories sum to two unknown records. |
+| R3 | MET | packages/domain/src/analytics/forensic-query.ts:164 retains existing session resolution. |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | Ran Bun tests in packages/app/tests/services/history-service.test.ts:822 — The SQL-backed test distinguishes measured zero tokens from absent usage and reconciles both categories with the unknown bucket. |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+<!-- spur:record-review -->
+
+**SECU findings** (pipeline verify step — verdict: PASS)
+
+| Priority | Dimension | Location | Finding |
+|----------|-----------|----------|----------|
+| P4 | — | — | No findings (verify verdict PASS) |
 
 ### References
 
@@ -59,4 +85,7 @@ Partition unresolved model records by observed usage presence after the existing
 ### History
 
 - 2026-12-31T05:23:53.927Z backlog → todo (system)
+- 2026-12-31T05:27:49.185Z todo → wip (system)
+- 2026-12-31T05:28:01.825Z wip → testing (system)
+- 2026-12-31T05:28:03.315Z testing → done (system)
 
