@@ -20,7 +20,7 @@ export type OperationSurface = 'cli' | 'rest' | 'mcp' | 'a2a' | 'gtd' | 'pipelin
 export type OperationKind = 'agent-work' | 'direct';
 
 /** What executing a row may change: nothing (`read`), corpus records or the working tree. */
-export type OperationEffect = 'read' | 'corpus' | 'code';
+export type OperationEffect = 'read' | 'corpus' | 'code' | 'external';
 
 /** Why an operation call was refused. All codes are stable: a caller may branch on them. */
 export type OperationRefusalCode = 'op.unregistered' | 'op.invalid' | 'op.surface-denied';
@@ -38,6 +38,7 @@ export type OperationDone =
     | 'task-ready'
     | 'verify-pass'
     | 'review-written'
+    | 'external-decision'
     | 'feature-refined'
     | 'stage-result';
 
@@ -205,6 +206,21 @@ export const OPERATION_CATALOG: readonly OperationRow[] = [
         vars: [],
         done: 'review-written',
         role: 'reviewer',
+    },
+    {
+        // No sp command publishes; the approved member uses its own publishing tool.
+        id: 'task.publish',
+        kind: 'agent-work',
+        type: 'task',
+        action: 'publish',
+        effect: 'external',
+        input: targetInputSchema,
+        result: operationResultSchema,
+        surfaces: ['a2a'],
+        command: 'Publish the approved result of task {id}.',
+        flags: {},
+        vars: [],
+        done: 'external-decision',
     },
     {
         id: 'feature.refine',

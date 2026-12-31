@@ -39,6 +39,7 @@ async function makeHarness(
         policy?: Record<string, unknown>;
         hiddenMember?: string;
         extraMembers?: readonly string[];
+        pullMember?: string;
     } = {},
 ): Promise<Harness> {
     const { createMigratedDb } = await import('@gobing-ai/spur-domain');
@@ -70,6 +71,19 @@ async function makeHarness(
             enabled: true,
             ...(options.policyRef === undefined ? {} : { policyRef: options.policyRef }),
         })),
+        ...(options.pullMember === undefined
+            ? []
+            : [
+                  {
+                      instanceId: options.pullMember,
+                      localId: 'kirin',
+                      executor: '',
+                      enabled: true,
+                      remote: true,
+                      pull: true,
+                      ...(options.policyRef === undefined ? {} : { policyRef: options.policyRef }),
+                  },
+              ]),
         ...(options.hiddenMember === undefined
             ? []
             : [
@@ -302,7 +316,7 @@ describe('G95 1750 — managed sender, destination and delegation policy (R1, R2
         callers: ['caller-1'],
         destinations: [MEMBER, 'proj-chief'],
         intents: ['request'],
-        operations: ['task.review'],
+        operations: ['task.review', 'text.request'],
         approvedOperations: ['task.verify'],
         artifacts: [],
         maxDepth: 1,
@@ -462,6 +476,67 @@ describe('G95 1750 — managed sender, destination and delegation policy (R1, R2
             });
         } finally {
             removeEnvVar('SPUR_CALLERS_FILE');
+        }
+    });
+
+    // Failure modes: prose reaches a leader that may only take typed work; a wildcard grants more
+    // than its author meant; a pull coder is refused although its policy names the operation; a
+    // pull member without that exact grant takes code; publication is queued with no decision.
+    const PULL = 'proj-kirin';
+    const op = (action: string) => ({
+        data: { schema: 'spur.op/v1', type: 'task', id: '1234', action },
+        mediaType: MEDIA,
+    });
+
+    let token: string | undefined;
+    beforeEach(() => {
+        token = undefined;
+    });
+
+    async function sendUnder(operations: string[] | null, parts: unknown[]): Promise<{ status: number; rows: number }> {
+        setEnvVar('SPUR_CALLERS_FILE', CALLERS());
+        try {
+            await harness.close();
+            harness = await makeHarness({
+                pullMember: PULL,
+                ...(operations === null
+                    ? {}
+                    : {
+                          policyRef: 'p1',
+                          policy: { ...POLICY, destinations: [PULL], operations, approvedOperations: [] },
+                      }),
+            });
+            token ??= scoped('caller-1');
+            const res = await postAs(harness.app, PULL, token, {
+                messageId: 'm-1',
+                role: 'ROLE_USER',
+                parts,
+            });
+            return { status: res.status, rows: (await harness.inbox.list(PULL, 'in')).messages.length };
+        } finally {
+            removeEnvVar('SPUR_CALLERS_FILE');
+        }
+    }
+
+    test('a plain-text request needs the exact text.request grant', async () => {
+        const text = [{ text: 'implement and commit this' }];
+        for (const operations of [[], ['task.review'], ['*'], ['text.*']]) {
+            expect(await sendUnder(operations, text)).toEqual({ status: 200, rows: 0 });
+        }
+        expect(await sendUnder(['text.request'], text)).toEqual({ status: 200, rows: 1 });
+        expect(await sendUnder(null, text)).toEqual({ status: 200, rows: 1 });
+    });
+
+    test('a pull member takes code work only when its policy names the operation', async () => {
+        for (const operations of [null, [], ['*'], ['task.*'], ['task.review']]) {
+            expect(await sendUnder(operations, [op('run')])).toEqual({ status: 400, rows: 0 });
+        }
+        expect(await sendUnder(['task.run'], [op('run')])).toEqual({ status: 200, rows: 1 });
+    });
+
+    test('publication is typed and never queued without an approved decision', async () => {
+        for (const operations of [null, [], ['*'], ['task.publish']]) {
+            expect(await sendUnder(operations, [op('publish')])).toEqual({ status: 200, rows: 0 });
         }
     });
 });

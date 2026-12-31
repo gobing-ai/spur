@@ -35,9 +35,10 @@ export type SpurOpType = (typeof SPUR_OP_TYPES)[number];
 
 /**
  * What executing a row may change. `code` mutates the working tree, `corpus` mutates task/feature
- * records, `none` observes only — task 1581 derives its remote write fencing from this class.
+ * records, `external` leaves Spur's control (publication), `none` observes only. Task 1581 derives
+ * its remote write fencing from this class.
  */
-export type SpurOpMutation = 'none' | 'corpus' | 'code';
+export type SpurOpMutation = 'none' | 'corpus' | 'code' | 'external';
 
 /**
  * The corpus fact that decides a row is done (task 1582 evaluates it). An A2A terminal task state
@@ -48,6 +49,7 @@ export type SpurOpDone =
     | 'task-ready'
     | 'verify-pass'
     | 'review-written'
+    | 'external-decision'
     | 'feature-refined'
     | 'stage-result';
 
@@ -347,6 +349,9 @@ export async function evaluateSpurOpDone(op: SpurOp, deps: SpurOpDoneDeps): Prom
                     detail: `feature ${op.id} ${backlog ? 'still has backlog tasks' : 'has no backlog tasks'}`,
                 };
             }
+            case 'external-decision':
+                // No Spur record proves a publication, so this evaluator never claims one.
+                return { done: false, detail: `${op.type}.${op.action} completion needs external confirmation` };
             default:
                 // stage.run: the parent pipeline's own guard owns completion, so there is nothing
                 // this evaluator may claim.

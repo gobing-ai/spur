@@ -405,6 +405,7 @@ export {
     type ManagedAccessDenyReason,
     type ManagedAccessInput,
     type ManagedParentHop,
+    namesOperation,
 } from './services/managed-access';
 export { MCP_BUILTIN_TOOL_NAMES, MCP_BUILTIN_TOOL_VERBS } from './services/mcp-builtin-tools';
 export {

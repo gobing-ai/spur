@@ -15,6 +15,7 @@ import {
     FleetService,
     findSpurOpRow,
     hasCallerScope,
+    namesOperation,
     normalizeProjectPath,
     ProjectRegistry,
     parseTesting,
@@ -667,10 +668,18 @@ export const a2aModule: ServerModule = {
                 );
             }
             // 1581 R5: the wire is a cross-machine path, so a code-shaped row needs a tree this
-            // member actually fences. `writeFenced` is false for any remote member, which is what
-            // keeps a peer read-only until remote write landing (1579) changes that predicate.
-            if (work !== undefined) {
-                const mutation = a2aMutationReason(work, await writeFenced(member.instanceId));
+            // member actually fences. `writeFenced` is false for any remote member, which keeps a
+            // peer read-only. A managed pull member is the exception: its trusted policy naming the
+            // operation itself is the write grant, and the member owns its own tree.
+            if (work !== undefined && internalRow !== undefined) {
+                const granted =
+                    member.remote === 'pull' &&
+                    member.policyRef !== undefined &&
+                    namesOperation(
+                        await managedPolicyResolver(ctx)(member.policyRef),
+                        `${internalRow.type}.${internalRow.action}`,
+                    );
+                const mutation = a2aMutationReason(work, granted || (await writeFenced(member.instanceId)));
                 if (mutation !== null) {
                     return c.json(
                         a2aError(400, 'FAILED_PRECONDITION', mutation, {

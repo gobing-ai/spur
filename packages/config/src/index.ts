@@ -994,7 +994,10 @@ export const ManagedFleetPolicySchema = z.object({
     destinations: z.array(z.string().min(1)).default([]),
     /** Intents permitted (requests, conversation events, worker lane actions). */
     intents: z.array(z.enum(MANAGED_FLEET_INTENTS)).default([]),
-    /** `<type>.<action>` globs for typed work; free text grants no typed or write authority. */
+    /**
+     * `<type>.<action>` globs for typed work. Named exactly, never by wildcard: `text.request` (accept
+     * plain-text requests), `task.publish`, and code operations sent to a pull member.
+     */
     operations: z.array(z.string().min(1)).default([]),
     /** Typed operations requiring an explicit approval/live write fence before dispatch. */
     approvedOperations: z.array(z.string().min(1)).default([]),
