@@ -3,7 +3,7 @@ kind: design
 title: SpurOp — typed fleet operations over A2A
 status: implemented
 created_at: 2026-12-13
-updated_at: 2026-12-24
+updated_at: 2026-12-31
 related:
   - docs/features/G84_spurop-typed-fleet-operations-over-a2a-for-task-and-feature-driven-execution.md
   - docs/00_ADR.md#adr-161-fleet-work-travels-as-a-registered-spurop-over-the-one-a2a-task-service
@@ -163,10 +163,12 @@ row, and answers `400 INVALID_ARGUMENT` for `op.unregistered` / `op.invalid`. Ta
   a wildcard is not enough, and the member owns its own tree.
   Corpus and none rows pass. Local in-project sends are unchanged (a non-lane GTD `task.run` must
   not be refused).
-- **Plain text and publication:** a managed member accepts a plain-text `request` only when its policy
-  names `text.request`. Accepted text grants no operation, but Spur does not read the prose. An
-  `external` row needs its exact grant and an approved decision, on unmanaged members too. No HTTP or
-  MCP caller can supply that approval today, so every `task.publish` sent there is refused.
+- **Plain text:** to retain plain-text requests, including `bot_agent_send`, add `text.request` to
+  `agent.fleet.policies.<policyRef>.operations` for each intended managed recipient. Wildcards do
+  not grant this permission. Accepted text grants no typed operation.
+- **Publication:** an `external` row requires both an exact policy grant and an approved decision.
+  Unmanaged members have no grant, so approval alone cannot authorize publication. HTTP and MCP
+  cannot supply the approval today and refuse every `task.publish` request.
 
 **Landed (task 1581):** `acceptsRow`, `workForRow`, `opSkillId`, `validateAcceptGlobs` and
 `parseStoredSpurOp` live in `spur-op.ts`; `FleetMemberSchema.accepts` is validated at fleet load; the

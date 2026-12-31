@@ -2,7 +2,7 @@
  * G95 1750 — managed sender, destination and delegation policy (ADR-167).
  *
  * One pure decision function every protocol entry (A2A send/continue/cancel, the MCP worker lane)
- * calls BEFORE any write. Unmanaged members (`policyRef` absent) are untouched; a managed member
+ * calls BEFORE any write. Unmanaged members cannot publish. A managed member
  * denies by default: missing policy/principal, spoofed sender, unauthorized destination or intent,
  * typed work outside the operation allowlist, an unapproved write-fenced operation, a missing or
  * cyclic parent chain, or a delegation chain deeper than `maxDepth`. Denial messages name a stable
@@ -106,9 +106,10 @@ export function authorizeManagedAccess(input: ManagedAccessInput): ManagedAccess
     const external = isExternalOperation(input.operation);
     // Unmanaged members keep their existing path (G92/G84 contracts preserved), publication aside.
     if (input.policyRef === undefined || input.policyRef === null) {
-        return external && input.approved !== true
-            ? deny('approval-required', `operation "${input.operation}" requires an approved decision`)
-            : { allowed: true };
+        if (!external) return { allowed: true };
+        return input.approved === true
+            ? deny('operation-denied', `operation "${input.operation}" requires an exact policy grant`)
+            : deny('approval-required', `operation "${input.operation}" requires an approved decision`);
     }
     const policy = input.policy ?? null;
     if (policy === null) {

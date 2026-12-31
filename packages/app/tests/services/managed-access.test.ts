@@ -47,6 +47,10 @@ describe('G95 1750 authorizeManagedAccess', () => {
             allowed: false,
             reason: 'approval-required',
         });
+        expect(authorizeManagedAccess({ ...publish, policyRef: null, policy: null, approved: true })).toMatchObject({
+            allowed: false,
+            reason: 'operation-denied',
+        });
         const granted = (operations: string[]) => ({ ...publish, policy: { ...policy, operations } });
         expect(authorizeManagedAccess(granted(['task.publish']))).toMatchObject({ reason: 'approval-required' });
         expect(authorizeManagedAccess({ ...granted(['*']), approved: true })).toMatchObject({

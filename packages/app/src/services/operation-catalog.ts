@@ -19,7 +19,7 @@ export type OperationSurface = 'cli' | 'rest' | 'mcp' | 'a2a' | 'gtd' | 'pipelin
 /** How an operation is executed: dispatched to a host (agent work) or run in-process (direct). */
 export type OperationKind = 'agent-work' | 'direct';
 
-/** What executing a row may change: nothing (`read`), corpus records or the working tree. */
+/** Effects cover reads, corpus changes, working-tree changes and external actions such as publication. */
 export type OperationEffect = 'read' | 'corpus' | 'code' | 'external';
 
 /** Why an operation call was refused. All codes are stable: a caller may branch on them. */
