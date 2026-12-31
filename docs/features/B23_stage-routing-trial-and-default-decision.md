@@ -6,7 +6,7 @@ status: backlog
 priority: P2
 tags: []
 created_at: "2026-12-30T03:54:00.443Z"
-updated_at: "2026-12-30T23:32:24.660Z"
+updated_at: "2026-12-31T01:24:36.832Z"
 ---
 
 # B23: Stage routing trial and default decision
@@ -32,6 +32,26 @@ Decide from real, comparable runs whether the stage-based model routing policy (
 - Making the policy the default before the operator accepts the report.
 
 **Start condition:** at least six suitable open tasks exist that no other session is running and the measurement preflight passes.
+
+### Pilot and decision rules
+
+Use Spur or one authorized downstream project managed with Spur. Match routed tasks to historical tasks from the same project by work type, priority, complexity and nearest estimated effort. Never pool projects. Aim for ten tasks (three simple, four normal, three complex) when the natural workload permits. Freeze an acceptable elapsed-time limit with the operator before execution. Report operator interventions alongside repairs and escalations.
+
+Calculate savings as 100 × (baseline cost per accepted task − routed cost per accepted task) / baseline cost per accepted task. Apply the first matching rule.
+
+| Condition | Recommendation |
+| --- | --- |
+| Fewer than six attempts, incomplete evidence, zero accepted tasks in either group or zero baseline cost | Inconclusive. Retain opt-in. |
+| Lower completion or elapsed time beyond the agreed limit | Retain opt-in and review the policy. |
+| Savings ≥ 20% | Recommend adoption for operator approval. |
+| Savings ≥ 10% and < 20% | Retain opt-in and propose a separately approved extension. |
+| Savings < 10%, including a cost increase | Retain opt-in. Reject adoption if cost increased. |
+
+These are pilot decision thresholds. They do not establish statistical significance or authorize a default change.
+
+### Reassessment and retirement
+
+Review readiness at each substantial development batch. After two such batches without a viable trial, ask the operator whether default adoption remains a goal. If measurement remains unreliable and further investigation is unjustified, record an inconclusive outcome. If the operator abandons default adoption, cancel B23 and its outstanding task with a recorded rationale. Neither elapsed time nor a missed batch automatically closes the feature. B23 does not block releases.
 
 ## Acceptance Criteria
 

@@ -4,7 +4,7 @@ name: Run the routing trial and report the result
 status: blocked
 template: standard
 created_at: 2026-12-28T22:04:20.163Z
-updated_at: "2026-12-30T23:32:34.986Z"
+updated_at: "2026-12-31T01:24:36.960Z"
 feature_id: B23
 priority: P2
 tags:
@@ -67,9 +67,11 @@ Rubric: E4 D1 L1 C1 R1 = 8; separate because it spends real quota and ends in an
 
 Use existing history analytics and workflow trace evidence, then write `docs/reports/<date>-stage-routing-trial.md`. Freeze the cohort, policy/config digest, baseline run IDs, matching rules, quota budget and price source before execution. Require exact usage attribution for the cost comparison, because estimated attribution is insufficient. Count every attempted task and retry in cost, define accepted as verified done, and report repairs and climbs separately. Treat six to ten tasks as directional pilot evidence with explicit limits. If evidence is incomplete or completion is lower, retain opt-in and record the operator's accept, adjust or stop decision plus any default-change follow-up. Synthetic tasks and source-code changes are out of scope.
 
-Match each task without replacement by priority, complexity and nearest estimate in hours. Disclose defaulted values. Recheck task 1741's trace fields and proof matrix. A measured flag alone does not establish complete exact usage. Verify stage ownership, model identity and price coverage, including cache accounting.
+Match each task without replacement within one authorized project by work type, priority, complexity and nearest estimate in hours. Disclose defaulted values. Recheck task 1741's trace fields and proof matrix. A measured flag alone does not establish complete exact usage. Verify stage ownership, model identity and price coverage, including cache accounting.
 
-For each cohort count every attempted task once. Completion = verified done / attempted. Cost per accepted task = total cost of all attempts (including abandoned and failed attempts) / verified done. Report elapsed time too. Missing usage, missing prices, unmatched tasks or zero accepted tasks make the cost decision inconclusive. Recommend adoption only for a lower cost per accepted task with no drop in completion and complete comparable evidence. Otherwise retain opt-in.
+For each cohort count every attempted task once. Completion = verified done / attempted. Cost per accepted task = total cost of all attempts (including abandoned and failed attempts) / verified done. Report elapsed time too. Missing usage, missing prices, unmatched tasks or zero accepted tasks make the cost decision inconclusive.
+
+Apply B23’s pilot and decision rules in order. Before spending quota, freeze the project, elapsed-time limit and savings thresholds with the operator. Record operator interventions in both groups. Preserve the ten-task cap and seek separate approval for any extension. At each substantial batch record readiness in the task Q&A. After two missed batches, apply B23’s reassessment and retirement rules.
 
 ### Plan
 
