@@ -398,9 +398,20 @@
             "downstreamReason": "Retained: isolated multi-install G93 proof lane, not runtime behavior"
         },
         {
+            "path": "scripts/commands/plugin-install-smoke.test.ts",
+            "responsibility": "Exercise plugin smoke isolation and late dry-run error reporting",
+            "tests": [],
+            "callers": [],
+            "downstream": "retain",
+            "disposition": "retained",
+            "downstreamReason": "Retained for Spur release checks against its bundled plugin and isolated install targets",
+            "noRuntimeCaller": true,
+            "subject": "scripts/commands/plugin-install-smoke.ts"
+        },
+        {
             "path": "scripts/commands/plugin-install-smoke.ts",
             "responsibility": "Release gate proving the bundled plugin surface is standalone and installs clean",
-            "tests": [],
+            "tests": ["scripts/commands/plugin-install-smoke.test.ts"],
             "callers": [
                 {
                     "path": "package.json",
