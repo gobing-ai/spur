@@ -327,6 +327,7 @@ export function collectResourcePreflightViolations(def: WorkflowDef): string[] {
             return;
         }
         const options = action.options ?? {};
+        if (options.routeStage !== 'verify') violations.push(`${owner}: resourcePreflight requires routeStage: verify`);
         const policy = parseResourcePreflightPolicy(options[RESOURCE_PREFLIGHT_OPTION]);
         if (!policy.ok) {
             violations.push(`${owner}: ${policy.reason}`);
@@ -363,13 +364,17 @@ export function collectResourcePreflightViolations(def: WorkflowDef): string[] {
             );
         }
     } else if (def.kind === 'dag') {
-        violations.push('resourcePreflight is not supported on a DAG workflow (1765)');
+        if (def.nodes.some((node) => node.action?.options?.resourcePreflight !== undefined)) {
+            violations.push('resourcePreflight is not supported on a DAG workflow (1765)');
+        }
     } else {
         const smDef = def as StateMachineWorkflowDef;
         for (const state of smDef.states ?? []) {
             if (
                 (state.onExit ?? []).length > 0 &&
-                (state.onEnter ?? []).some((a) => a.options?.resourcePreflight !== undefined)
+                [...(state.onEnter ?? []), ...(state.onExit ?? [])].some(
+                    (a) => a.options?.resourcePreflight !== undefined,
+                )
             ) {
                 violations.push(`state "${state.id}": resourcePreflight refuses a state with onExit actions (1765)`);
                 continue;

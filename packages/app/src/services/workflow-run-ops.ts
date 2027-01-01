@@ -4,6 +4,7 @@ import { type WorkflowRunResult as EngineWorkflowRunResult, loadWorkflowDef } fr
 import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import { projectRunStateStatus } from '../observability/workflow-run-log-sink';
 import { computeDefinitionDigest } from '../workflow/composition-baseline';
+import { collectResourcePreflightViolations } from '../workflow/composition-lint';
 import { cancelExternalJobs } from '../workflow/external-job-store';
 import { attachHostPause, selectsHostExecutor, withHostExecutorPause } from '../workflow/host-executor';
 import { cancelResourcePreflight } from '../workflow/resource-preflight';
@@ -68,6 +69,8 @@ export class WorkflowRunOps {
             }));
         const absolute = resolved.path;
         const workflow = resolved.workflow;
+        const violations = collectResourcePreflightViolations(workflow);
+        if (violations.length > 0) throw new Error(violations.join('\n'));
         // Fresh-run start state (task 1072 R2/R3/R5). Validation and lineage resolution
         // happen BEFORE any side effect — no run row, run record, plan artifact or worker.
         const startState = opts.startState;

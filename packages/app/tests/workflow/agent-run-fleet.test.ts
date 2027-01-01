@@ -884,6 +884,7 @@ describe('agent.run resource preflight (1765 R1)', () => {
         role: 'coder',
         agent: 'proj-coder',
         input: 'verify the change',
+        routeStage: 'verify',
         resourcePreflight: { probe: 'darwin-memory-pressure', maxLevel: 1 },
         ...overrides,
     });
@@ -921,6 +922,12 @@ describe('agent.run resource preflight (1765 R1)', () => {
             const files = existsSync(runDir) ? readdirSync(runDir, { recursive: true }) : [];
             expect(files.join('\n')).not.toContain('work-item');
             expect(files.join('\n')).not.toContain('fleet-routing');
+            expect(files.join('\n')).not.toContain('receipts');
+            const bypass = await runner.execute(
+                stageOptions(),
+                makeCtx({ runId, stateOrNodeId: 'verify', workdir, vars: { executor: 'host' } }),
+            );
+            expect(bypass.error).toContain('requires the fleet executor');
             expect(probe.calls).toEqual([['/usr/sbin/sysctl', '-n', 'kern.memorystatus_vm_pressure_level']]);
         } finally {
             rmSync(workdir, { recursive: true, force: true });
@@ -960,6 +967,41 @@ describe('agent.run resource preflight (1765 R1)', () => {
             expect((result.data as Record<string, unknown>).surface).toBe('fleet');
         } finally {
             rmSync(workdir, { recursive: true, force: true });
+        }
+    });
+
+    test('capacity-gated delivery cannot fall back, resend an ambiguous effect or send after cancellation', async () => {
+        for (const mode of ['cancel', 'refused', 'unknown']) {
+            const workdir = gitWorkdir();
+            try {
+                const { db, runId } = await projectDb();
+                const deps = fleetDeps(workdir, {
+                    receipt: mode === 'refused' ? refused('not started') : unknownAfterWait(),
+                });
+                const subprocess = subprocessSpy();
+                const probe = new PressureStub('1');
+                const read = probe.run.bind(probe);
+                probe.run = async (options) => {
+                    if (mode === 'cancel') await new RunDao(db).cancelRun(runId);
+                    return read(options);
+                };
+                const runner = new AgentRunActionRunner(
+                    subprocess.svc,
+                    undefined,
+                    undefined,
+                    {},
+                    deps,
+                    async () => db,
+                    { processExecutor: probe, platform: 'darwin' },
+                );
+                const ctx = makeCtx({ runId, stateOrNodeId: 'verify', workdir, vars: { executor: 'fleet' } });
+                expect((await runner.execute(stageOptions(), ctx)).ok).toBe(false);
+                if (mode === 'unknown') expect((await runner.execute(stageOptions(), ctx)).ok).toBe(false);
+                expect(deps.dispatchCalls).toHaveLength(mode === 'cancel' ? 0 : 1);
+                expect(subprocess.calls()).toBe(0);
+            } finally {
+                rmSync(workdir, { recursive: true, force: true });
+            }
         }
     });
 

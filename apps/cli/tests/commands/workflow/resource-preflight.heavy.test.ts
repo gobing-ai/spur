@@ -7,7 +7,7 @@
  * probe. Each leg records its slice in `.spur/run/e2e/resource-preflight-receipt.json` with a
  * `synthetic: true` marker so this evidence can never be read as measured pilot qualification.
  */
-import { afterAll, expect, test } from 'bun:test';
+import { afterAll, expect, spyOn, test } from 'bun:test';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -18,6 +18,8 @@ import {
     RESOURCE_PREFLIGHT_WAKE_JOB,
     type ResourcePreflightWakePayload,
     readResourcePreflightRecord,
+    WorkflowAppService,
+    type WorkflowAppServiceContext,
 } from '@gobing-ai/spur-app';
 import type { AgentFleet } from '@gobing-ai/spur-config';
 import { createJobQueue, createMigratedDb, createQueueConsumer, RunDao } from '@gobing-ai/spur-domain';
@@ -28,6 +30,8 @@ import type { FleetService, ResolvedFleetMember } from '../../../../../packages/
 import { AgentRunActionRunner } from '../../../../../packages/app/src/workflow/actions/agent-run';
 import type { FleetDispatchDeps } from '../../../../../packages/app/src/workflow/fleet-dispatch';
 import { accepted, completed as completedTask } from '../../../../../packages/app/tests/support/a2a-fakes';
+
+import { runCli } from '../../helpers';
 
 const repoRoot = join(import.meta.dir, '..', '..', '..', '..', '..');
 const receiptDir = join(repoRoot, '.spur', 'run', 'e2e');
@@ -344,4 +348,148 @@ test('1765 AC3/AC4: probe cap exhausts, cancel invalidates wakes, and removing t
         verifyExitParity: 'apps/cli/tests/commands/feature/verify.test.ts',
     });
     db.close?.();
+});
+
+test('1765 AC2: real engine restarts, re-enters only the capacity stage and rejects a stale wake at a later gate', async () => {
+    const cwd = await tempProject();
+    const file = join(cwd, '.spur', 'pilot.yaml');
+    await writeFile(
+        file,
+        `name: isolated-pilot
+kind: state-machine
+initialState: routine
+states:
+  - id: routine
+    onEnter:
+      - kind: shell
+        options:
+          command: echo routine >> .spur/effects
+  - id: verify
+    resumeRerun: true
+    onEnter:
+      - kind: agent.run
+        options:
+          role: coder
+          agent: proj-verifier
+          routeStage: verify
+          input: verify the change
+          resourcePreflight: ${JSON.stringify({ probe: policy.probe, maxLevel: 1 })}
+  - id: approve
+    pause: true
+    onEnter:
+      - kind: hitl.confirm
+        options: {prompt: "Approve?"}
+  - id: done
+transitions:
+  - {from: routine, to: verify, guard: {kind: always}}
+  - {from: verify, to: approve, guard: {kind: always}}
+  - {from: approve, to: done, guard: {kind: always}}
+terminalStates: [done]
+`,
+    );
+    const url = join(cwd, '.spur', 'spur.db');
+    let db = await createMigratedDb({ url });
+    const getDb = async () => db;
+    const deliveries = { count: 0 };
+    const probe = new ScriptedProbe(['2', '2', '1']);
+    const svc = {} as AgentService;
+    const service = () =>
+        new WorkflowAppService({
+            cwd,
+            getDb,
+            agentService: () => svc,
+            ruleService: () => ({}),
+            hitlResponder: () => ({ respond: async () => ({ value: 'yes' }) }),
+        } as unknown as WorkflowAppServiceContext);
+    let now = 1_000_000;
+    const execute = AgentRunActionRunner.prototype.execute;
+    const hook = spyOn(AgentRunActionRunner.prototype, 'execute').mockImplementation((...args) =>
+        execute.apply(
+            new AgentRunActionRunner(svc, undefined, undefined, {}, countingFleet(cwd, deliveries), getDb, {
+                platform: 'darwin',
+                now: () => now,
+                processExecutor: probe,
+            }),
+            args,
+        ),
+    );
+    try {
+        const first = await service().run(file, { vars: { executor: 'fleet' } });
+        expect(first).toMatchObject({ status: 'paused', pause: { reason: 'resource-preflight' } });
+        const runId = first.runId;
+        const trace = await runCli(['workflow', 'trace', runId, '--view', 'progress', '--json'], cwd);
+        expect(trace.code, trace.stderr).toBe(0);
+        expect(trace.json).toMatchObject({
+            resourcePreflight: {
+                status: 'waiting',
+                state: 'verify',
+                probes: 1,
+                reason: 'host pressure above limit',
+                maxLevel: 1,
+            },
+        });
+        expect(JSON.stringify(trace.json)).not.toContain('verify the change');
+        const wake = async () => {
+            const record = readResourcePreflightRecord(
+                JSON.parse((await new RunDao(db).findById(runId))?.metadataJson ?? '{}'),
+            );
+            if (!record?.dueAt) throw new Error('expected a waiting stage');
+            expect(Date.parse(record.dueAt)).toBe(record.probes === 1 ? 1_005_000 : 1_015_000);
+            now = Date.parse(record.dueAt);
+            return {
+                runId,
+                state: 'verify',
+                generation: record.generation,
+                probeIndex: record.probes,
+                owner: record.owner,
+            };
+        };
+        await expect(service().continuePaused(runId, { now: new Date(now) })).rejects.toThrow('not due');
+        const independent = join(cwd, '.spur', 'independent.yaml');
+        await writeFile(
+            independent,
+            'name: independent\nkind: state-machine\ninitialState: start\nstates: [{id: start}, {id: done}]\ntransitions: [{from: start, to: done, guard: {kind: always}}]\nterminalStates: [done]\n',
+        );
+        expect((await service().run(independent)).status).toBe('done');
+        const deps = {
+            getDb,
+            now: () => now,
+            resume: (id: string, expectedPreflight: { generation: number; owner: string | null }) =>
+                service().continuePaused(id, { expectedPreflight, now: new Date(now) }),
+        };
+        expect(await handleResourcePreflightWake(deps, await wake())).toMatchObject({ outcome: 'resumed' });
+        expect((await new RunDao(db).findById(runId))?.status).toBe('paused');
+        expect(probe.calls).toHaveLength(2);
+        expect(deliveries.count).toBe(0);
+        db.close?.();
+        db = await createMigratedDb({ url });
+        const payload = await wake();
+        const results = await Promise.allSettled([
+            service()
+                .continuePaused(runId, { now: new Date(now) })
+                .then(() => ({ outcome: 'resumed' })),
+            handleResourcePreflightWake(deps, payload),
+            handleResourcePreflightWake(deps, payload),
+        ]);
+        expect(
+            results.filter((r) => r.status === 'fulfilled' && r.value.outcome === 'resumed'),
+            JSON.stringify(results),
+        ).toHaveLength(1);
+        expect(deliveries.count).toBe(1);
+        expect(probe.calls).toHaveLength(3);
+        expect(await readFile(join(cwd, '.spur', 'effects'), 'utf8')).toBe('routine\n');
+        expect(await service().pendingGate(runId)).toMatchObject({ stateId: 'approve' });
+        await expect(deps.resume(runId, payload)).rejects.toThrow('Stale resource-preflight');
+        expect(await service().pendingGate(runId)).toMatchObject({ stateId: 'approve' });
+        await appendReceipt('engineRecovery', {
+            runId,
+            deliveries: deliveries.count,
+            probes: probe.calls.length,
+            routine: 1,
+            qualification: 'HOLD',
+        });
+    } finally {
+        hook.mockRestore();
+        db.close?.();
+    }
 });

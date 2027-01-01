@@ -61,7 +61,12 @@ import {
 } from '../../services/stage-routing';
 import { assertTaskDispatchUnclaimed } from '../../services/task-claim-service';
 import { TaskLocator } from '../../services/task-locator';
-import { dispatchToFleet, type FleetDispatchDeps, fleetUnavailableOutcome } from '../fleet-dispatch';
+import {
+    dispatchToFleet,
+    type FleetDispatchDeps,
+    type FleetDispatchInput,
+    fleetUnavailableOutcome,
+} from '../fleet-dispatch';
 import { type FleetDeliveryIdentity, readFleetWorkItemResult, writeFleetWorkItem } from '../fleet-work-item';
 import { selectsHostExecutor } from '../host-executor';
 import type { WorkflowAgentBudgetEvent, WorkflowObservabilityBus, WorkflowTripwireFiredEvent } from '../observability';
@@ -489,7 +494,7 @@ export class AgentRunActionRunner implements ActionRunner {
             prompt: string;
             addressed: string | undefined;
         },
-    ): Promise<{ result: ActionResult } | undefined> {
+    ): Promise<{ result: ActionResult } | { beforeSend: NonNullable<FleetDispatchInput['beforeSend']> }> {
         if (this.getDb === undefined || this.fleetDeps === undefined) {
             return {
                 result: { ok: false, error: 'agent.run: resourcePreflight requires the project DB and fleet surface' },
@@ -544,6 +549,16 @@ export class AgentRunActionRunner implements ActionRunner {
             member: member.instanceId,
             workdir: input.cwd,
             input: input.prompt,
+            ...(context.vars.taskSpecPath ? { taskFile: String(context.vars.taskSpecPath) } : {}),
+            ...(context.vars.featureSpecPath ? { featureFile: String(context.vars.featureSpecPath) } : {}),
+            predecessorDigests: (
+                await this.settledPredecessors(
+                    createNodeFileSystem(input.cwd),
+                    context.runId,
+                    context.stateOrNodeId,
+                    context.actionId,
+                )
+            ).map((handoff) => JSON.stringify(handoff)),
             definitionDigest:
                 typeof context.vars.__definitionDigest === 'string' ? context.vars.__definitionDigest : '',
             policy: input.policy,
@@ -555,7 +570,28 @@ export class AgentRunActionRunner implements ActionRunner {
             ...(this.resourceProbe?.now !== undefined ? { now: this.resourceProbe.now } : {}),
         });
         const view = resourcePreflightView(outcome.record);
-        if (outcome.kind === 'admitted') return undefined;
+        if (outcome.kind === 'admitted') {
+            return {
+                beforeSend: async (candidate) => {
+                    if (
+                        candidate.instanceId !== member.instanceId ||
+                        candidate.a2a !== undefined ||
+                        candidate.project !== undefined
+                    )
+                        return 'resourcePreflight member changed';
+                    const current = await new RunDao(db).traceRowById(context.runId, true);
+                    if (
+                        !current ||
+                        !['running', 'paused'].includes(current.status) ||
+                        current.owner_attempt !== runRow?.owner_attempt
+                    )
+                        return 'resourcePreflight cancelled or ownership lost';
+                    if ((this.resourceProbe?.now?.() ?? Date.now()) >= Date.parse(outcome.record.deadlineAt))
+                        return 'resourcePreflight deadline elapsed before delivery';
+                    return undefined;
+                },
+            };
+        }
         if (outcome.kind === 'pause') {
             return {
                 result: {
@@ -606,6 +642,14 @@ export class AgentRunActionRunner implements ActionRunner {
         // dispatch — a malformed policy must never reach an effect.
         let resourcePreflight: ResourcePreflightPolicy | undefined;
         if (options.resourcePreflight !== undefined) {
+            if (options.routeStage !== 'verify' || options.executorFallback !== undefined) {
+                return {
+                    result: {
+                        ok: false,
+                        error: 'agent.run: resourcePreflight requires routeStage: verify without fallback',
+                    },
+                };
+            }
             const parsed = parseResourcePreflightPolicy(options.resourcePreflight);
             if (!parsed.ok) return { result: { ok: false, error: `agent.run: ${parsed.reason}` } };
             resourcePreflight = parsed.policy;
@@ -656,6 +700,7 @@ export class AgentRunActionRunner implements ActionRunner {
         // 1765 (R1/R3): a NEW delivery of an opted-in stage passes the host-pressure check before
         // any work item is written, artifacts cleaned or a member asked to run. Pending
         // conversations and already-admitted entries skip it; a blocked wait pauses instead.
+        let beforeSend: FleetDispatchInput['beforeSend'];
         if (resourcePreflight !== undefined && pending === null) {
             const gate = await this.resourcePreflightGate(context, {
                 policy: resourcePreflight,
@@ -663,7 +708,8 @@ export class AgentRunActionRunner implements ActionRunner {
                 prompt: input as string,
                 addressed,
             });
-            if (gate !== undefined) return gate;
+            if ('result' in gate) return gate;
+            beforeSend = gate.beforeSend;
         }
         const deliveryIdentity: FleetDeliveryIdentity | undefined =
             pending !== null
@@ -715,6 +761,7 @@ export class AgentRunActionRunner implements ActionRunner {
         }
         const dispatch = await dispatchToFleet(
             {
+                ...(beforeSend ? { beforeSend } : {}),
                 role,
                 ...(pending !== null ? { resume: pending } : {}),
                 ...(pending?.memberId !== undefined
@@ -738,6 +785,21 @@ export class AgentRunActionRunner implements ActionRunner {
             },
             this.fleetDeps,
         );
+        if (
+            resourcePreflight !== undefined &&
+            pending === null &&
+            (dispatch.status === 'not-started' || dispatch.status === 'unavailable')
+        ) {
+            return {
+                result: {
+                    ok: false,
+                    error:
+                        dispatch.status === 'unavailable'
+                            ? dispatch.reason
+                            : 'resourcePreflight member did not start, fallback refused',
+                },
+            };
+        }
         if (pending !== null && (dispatch.status === 'unavailable' || dispatch.status === 'not-started')) {
             // The original fleet request was already accepted before this answer arrived.  A
             // member-resolution/admission refusal therefore says nothing about whether the
@@ -962,14 +1024,25 @@ export class AgentRunActionRunner implements ActionRunner {
     private async handoffActions(runId: string): Promise<HandoffAction[]> {
         if (this.getDb === undefined) return [];
         const rows = await new ActionRunDao(await this.getDb()).actionRowsByRunId(runId);
-        return rows.map((row) => ({
-            id: row.id,
-            node: row.node,
-            kind: row.kind,
-            status: row.status,
-            started_at: row.started_at,
-            completed_at: row.completed_at,
-        }));
+        // Capacity probes are not deliveries and have neither a receipt nor a predecessor handoff.
+        return rows
+            .filter((row) => {
+                if (row.kind !== 'agent.run' || !row.result_json?.includes('resource-preflight')) return true;
+                try {
+                    const result = JSON.parse(row.result_json);
+                    return !(result?.pause === true && result.data?.reason === 'resource-preflight');
+                } catch {
+                    return true;
+                }
+            })
+            .map((row) => ({
+                id: row.id,
+                node: row.node,
+                kind: row.kind,
+                status: row.status,
+                started_at: row.started_at,
+                completed_at: row.completed_at,
+            }));
     }
 
     /** Count native agent.run rows through this action: retries are later attempts of one state. */
@@ -1222,6 +1295,9 @@ export class AgentRunActionRunner implements ActionRunner {
             await assertTaskDispatchUnclaimed(await this.getDb(), context.workdir, wbs);
         }
         const invocation = normalizeAgentInvocation(options, context, execution?.flags);
+        if (options.resourcePreflight !== undefined && invocation.surface !== 'fleet') {
+            return { ok: false, error: 'agent.run: resourcePreflight requires the fleet executor' };
+        }
         const fallbackState: { reason?: string } = {};
         const dispatched = await this.dispatch(options, context, execution, invocation, fallbackState);
         const result = this.finalizeAgentDispatchResult(invocation, dispatched, fallbackState.reason);
@@ -1302,7 +1378,8 @@ export class AgentRunActionRunner implements ActionRunner {
         // A declared fleet fallback that re-dispatched leaves THIS stage's receipt as the
         // subprocess one — its not-started evidence is the result's `fallbackReason`, and
         // ADR-126 A4 permits that re-dispatch.
-        if (surface === 'host') return result;
+        if (surface === 'host' || (result.pause === true && result.data?.reason === 'resource-preflight'))
+            return result;
         const executor: WorkItemExecutor = surface === 'fleet' ? 'fleet' : 'subprocess';
         const cwd = asOptionalString(options.cwd) ?? context.workdir ?? '.';
         const fs = createNodeFileSystem(cwd);

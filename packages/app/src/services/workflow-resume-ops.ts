@@ -293,7 +293,7 @@ export class WorkflowResumeOps {
             );
         }
         const resumeClaimCursor =
-            hostPause.receipt === undefined
+            hostPause.receipt === undefined && preflightWait === null
                 ? undefined
                 : {
                       runId,
@@ -513,7 +513,14 @@ export class WorkflowResumeOps {
         opts: ContinuePausedOptions | undefined,
     ): Promise<ResourcePreflightRecord | null> {
         const record = readResourcePreflightRecord(rawMeta);
-        if (record === null || record.status !== 'waiting') return null;
+        if (record === null || record.status !== 'waiting') {
+            if (opts?.expectedPreflight !== undefined)
+                throw new ValidationError('Stale resource-preflight wake: no matching wait');
+            return null;
+        }
+        if (record.dueAt === null || !(Date.parse(record.dueAt) <= (opts?.now?.getTime() ?? Date.now()))) {
+            throw new ValidationError('Resource-preflight probe is not due yet');
+        }
         const currentState = await new DbWorkflowPersistenceAdapter(await this.ctx.getDb()).loadCurrentState(runId);
         if (currentState !== record.state) {
             throw new ValidationError(

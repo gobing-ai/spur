@@ -292,6 +292,7 @@ export class RunDao extends EntityDao<typeof runs, typeof runs.id> {
             `UPDATE runs
              SET metadata_json = json_set(COALESCE(NULLIF(metadata_json, ''), '{}'), '$.resourcePreflight.owner', ?1)
              WHERE id = ?2
+               AND status IN ('paused', 'interrupted')
                AND json_extract(metadata_json, '$.resourcePreflight.status') = 'waiting'
                AND json_extract(metadata_json, '$.resourcePreflight.state') = ?3
                AND json_extract(metadata_json, '$.resourcePreflight.generation') = ?4

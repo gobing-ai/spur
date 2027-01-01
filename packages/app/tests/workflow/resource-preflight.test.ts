@@ -8,6 +8,7 @@ import { createDbAdapter } from '@gobing-ai/ts-db';
 import type { PipeProcess, ProcessExecutor, ProcessOptions, ProcessResult } from '@gobing-ai/ts-runtime';
 import {
     cancelResourcePreflight,
+    dueResourcePreflightWaits,
     handleResourcePreflightWake,
     nextProbeDelayMs,
     parseResourcePreflightPolicy,
@@ -444,6 +445,88 @@ describe('handleResourcePreflightWake + cancelResourcePreflight', () => {
         const payload = wakes[0]?.payload as ResourcePreflightWakePayload;
         return { db, runId, cwd, payload };
     }
+
+    test('startup recovers a due wait from the run record and ignores cancelled runs', async () => {
+        const { db, runId, cwd, payload } = await blockedRun();
+        expect(await dueResourcePreflightWaits(db, 1_004_999)).toEqual([]);
+        expect(await dueResourcePreflightWaits(db, 1_005_000)).toEqual([payload]);
+        await new RunDao(db).cancelRun(runId);
+        expect(await dueResourcePreflightWaits(db, 1_005_000)).toEqual([]);
+        expect(
+            (
+                await handleResourcePreflightWake(
+                    {
+                        getDb: async () => db,
+                        resume: async () => {
+                            throw new Error('cancelled');
+                        },
+                    },
+                    payload,
+                )
+            ).outcome,
+        ).toBe('ignored');
+        rmSync(cwd, { recursive: true, force: true });
+    });
+
+    test('a deadline wake goes through the owner so the workflow fails instead of remaining paused', async () => {
+        const { db, runId, cwd, payload } = await blockedRun();
+        const outcome = await handleResourcePreflightWake(
+            {
+                getDb: async () => db,
+                now: () => 1_120_000,
+                resume: async (id) => {
+                    expect(id).toBe(runId);
+                    const probe = new ScriptedPressure([{ stdout: '1' }]);
+                    const result = await runResourcePreflight({
+                        getDb: async () => db,
+                        runId,
+                        state: 'verify',
+                        member: 'local-verify',
+                        workdir: cwd,
+                        input: 'verify the feature',
+                        definitionDigest: 'sha256:def',
+                        policy: policy(),
+                        platform: 'darwin',
+                        processExecutor: probe,
+                        now: () => 1_120_000,
+                    });
+                    expect(result.kind).toBe('exhausted');
+                    expect(probe.calls).toHaveLength(0);
+                },
+            },
+            payload,
+        );
+        expect(outcome.outcome).toBe('resumed');
+        rmSync(cwd, { recursive: true, force: true });
+    });
+
+    test('a probe that finishes at the deadline cannot admit, nor can a replacement member reuse a wait', async () => {
+        for (const member of ['local-verify', 'replacement']) {
+            const { db, runId, cwd } = await blockedRun();
+            let time = 1_005_000;
+            const probe = new ScriptedPressure([{ stdout: '1' }]);
+            const read = probe.run.bind(probe);
+            probe.run = async (options) => {
+                time = 1_120_000;
+                return read(options);
+            };
+            const result = await runResourcePreflight({
+                getDb: async () => db,
+                runId,
+                state: 'verify',
+                member,
+                workdir: cwd,
+                input: 'verify the feature',
+                definitionDigest: 'sha256:def',
+                policy: policy(),
+                platform: 'darwin',
+                processExecutor: probe,
+                now: () => time,
+            });
+            expect(result.kind).toBe(member === 'replacement' ? 'stale' : 'exhausted');
+            rmSync(cwd, { recursive: true, force: true });
+        }
+    });
 
     test('a matching due wake hands the expected generation and owner to the resume service once', async () => {
         const { db, runId, cwd, payload } = await blockedRun();

@@ -80,15 +80,21 @@ describe('collectResourcePreflightViolations (1765)', () => {
             sm([preflightStage()], true, [{ kind: 'shell', options: { command: 'true' } }]),
         );
         expect(withExit.join('\n')).toContain('onExit');
+        expect(
+            collectResourcePreflightViolations(sm([preflightStage({ routeStage: 'implement' })])).join(' '),
+        ).toContain('routeStage');
         const fallback = collectResourcePreflightViolations(sm([preflightStage({ executorFallback: 'traditional' })]));
         expect(fallback.join('\n')).toContain('fallback route');
         const parallelNode = collectResourcePreflightViolations(flow(preflightStage(), true, { type: 'parallel' }));
         expect(parallelNode.join('\n')).toContain('DAG/parallel');
-        const dag = { kind: 'dag', nodes: [], edges: [] } as unknown as WorkflowDef;
+        const dag = { kind: 'dag', nodes: [{ id: 'verify', action: preflightStage() }] } as unknown as WorkflowDef;
         expect(collectResourcePreflightViolations(dag).join('\n')).toContain('DAG workflow');
     });
 
     test('leaves workflows without the option untouched', () => {
+        expect(collectResourcePreflightViolations({ kind: 'dag', name: 'plain', nodes: [{ id: 'plain' }] })).toEqual(
+            [],
+        );
         expect(collectResourcePreflightViolations(sm([{ kind: 'agent.run', options: { agent: 'coder' } }]))).toEqual(
             [],
         );

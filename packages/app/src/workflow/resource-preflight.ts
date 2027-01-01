@@ -6,7 +6,7 @@ import {
     type ProcessExecutor,
     type ProcessResult,
 } from '@gobing-ai/ts-runtime';
-import { computeProofInputFingerprint } from './proof-input-fingerprint';
+import { computeProofInputFingerprint, readProofInputContents } from './proof-input-fingerprint';
 
 /** Supported host-pressure probes (task 1765). Only one exists today. */
 export type ResourcePreflightProbe = 'darwin-memory-pressure';
@@ -326,6 +326,8 @@ export interface ComputePreflightIdentityOptions {
     member: string;
     definitionDigest: string;
     input: string;
+    taskFile?: string;
+    featureFile?: string;
     predecessorDigests?: readonly string[];
     /** Normalized policy digest; a changed limit or timing between pause and wake is stale. */
     policyDigest: string;
@@ -338,9 +340,13 @@ export interface ComputePreflightIdentityOptions {
  */
 export async function computePreflightIdentity(options: ComputePreflightIdentityOptions): Promise<string> {
     // The tree fingerprint always runs real git; never route it through an injected probe executor.
+    const fileSystem = createNodeFileSystem(options.cwd);
+    const specs = await readProofInputContents(fileSystem, options.cwd, options);
+    if (!specs.ok) throw new Error(specs.error);
     const treeFingerprint = await computeProofInputFingerprint({
         cwd: options.cwd,
-        fileSystem: createNodeFileSystem(options.cwd),
+        fileSystem,
+        ...specs,
     });
     const inputDigest = createHash('sha256').update(options.input).digest('hex');
     return preflightIdentityDigest({
@@ -386,6 +392,8 @@ export interface ResourcePreflightRunContext {
     workdir: string;
     input: string;
     definitionDigest: string;
+    taskFile?: string;
+    featureFile?: string;
     predecessorDigests?: readonly string[];
     processExecutor?: ProcessExecutor;
     platform?: string;
@@ -429,6 +437,8 @@ export async function runResourcePreflight(ctx: ResourcePreflightRunContext): Pr
     const policy = ctx.policy;
     const identity = await computePreflightIdentity({
         cwd: ctx.workdir,
+        ...(ctx.taskFile ? { taskFile: ctx.taskFile } : {}),
+        ...(ctx.featureFile ? { featureFile: ctx.featureFile } : {}),
         runId: ctx.runId,
         state: ctx.state,
         member: ctx.member,
@@ -438,10 +448,16 @@ export async function runResourcePreflight(ctx: ResourcePreflightRunContext): Pr
         ...(ctx.predecessorDigests !== undefined ? { predecessorDigests: ctx.predecessorDigests } : {}),
     });
     const existing = readResourcePreflightRecord(metadata);
-    const sameStage = existing !== null && existing.state === ctx.state && existing.member === ctx.member;
+    const sameStage = existing !== null && existing.state === ctx.state;
     if (sameStage) {
         const prior = existing as ResourcePreflightRecord;
-        if (prior.status === 'admitted' && prior.identity === identity) return { kind: 'admitted', record: prior };
+        if (prior.status === 'admitted') {
+            return {
+                kind: 'stale',
+                record: prior,
+                reason: 'delivery already admitted, reconcile the existing delivery before retrying',
+            };
+        }
         if (prior.status === 'stale' || prior.status === 'exhausted') {
             return { kind: prior.status, record: prior, reason: prior.reason ?? prior.status };
         }
@@ -476,10 +492,13 @@ export async function runResourcePreflight(ctx: ResourcePreflightRunContext): Pr
         nextAction: OPERATOR_ACTION_WAIT,
     };
     const persist = async (record: ResourcePreflightRecord): Promise<ResourcePreflightRecord> => {
-        await new RunDao(db).mergeMetadata(ctx.runId, { [RESOURCE_PREFLIGHT_METADATA_KEY]: record });
+        await new RunDao(db).mergeMetadataIfStatus(ctx.runId, { [RESOURCE_PREFLIGHT_METADATA_KEY]: record }, [
+            'running',
+            'paused',
+        ]);
         return record;
     };
-    if (continuing && (existing as ResourcePreflightRecord).identity !== identity) {
+    if (continuing && (existing?.identity !== identity || existing.workdir !== ctx.workdir)) {
         const stale = await persist({
             ...base,
             status: 'stale',
@@ -489,7 +508,7 @@ export async function runResourcePreflight(ctx: ResourcePreflightRunContext): Pr
         return { kind: 'stale', record: stale, reason: stale.reason ?? 'stale' };
     }
     const deadlineMs = Date.parse(deadlineAt);
-    const remaining = deadlineMs - nowMs;
+    const remaining = deadlineMs - now();
     if (remaining <= 0) {
         const exhausted = await persist({
             ...base,
@@ -509,8 +528,10 @@ export async function runResourcePreflight(ctx: ResourcePreflightRunContext): Pr
         remaining,
     );
     const n = probes + 1;
-    const observedAt = new Date(nowMs).toISOString();
-    if (probe.status === 'ok') {
+    const finished = now();
+    const observedAt = new Date(finished).toISOString();
+    const expired = finished >= deadlineMs;
+    if (probe.status === 'ok' && !expired) {
         const observation: PressureObservation = {
             n,
             observedAt,
@@ -531,7 +552,7 @@ export async function runResourcePreflight(ctx: ResourcePreflightRunContext): Pr
         });
         return { kind: 'admitted', record: admitted };
     }
-    if (n >= policy.maxProbes) {
+    if (expired || n >= policy.maxProbes) {
         const observation: PressureObservation = {
             n,
             observedAt,
@@ -547,13 +568,15 @@ export async function runResourcePreflight(ctx: ResourcePreflightRunContext): Pr
             probes: n,
             observations: [...observations, observation],
             dueAt: null,
-            reason: `probe budget spent (${n}/${policy.maxProbes}): ${probe.reason}`,
+            reason: expired
+                ? 'deadline elapsed during probe'
+                : `probe budget spent (${n}/${policy.maxProbes}): ${probe.reason}`,
             nextAction: OPERATOR_ACTION_EXHAUSTED,
         });
         return { kind: 'exhausted', record: exhausted, reason: exhausted.reason ?? 'exhausted' };
     }
-    const delayMs = nextProbeDelayMs(policy, n, remaining);
-    const dueAt = new Date(nowMs + delayMs).toISOString();
+    const delayMs = nextProbeDelayMs(policy, n, deadlineMs - finished);
+    const dueAt = new Date(finished + delayMs).toISOString();
     const observation: PressureObservation = {
         n,
         observedAt,
@@ -634,7 +657,12 @@ export async function handleResourcePreflightWake(
     if (record.status === 'stale' || record.status === 'exhausted') {
         return { outcome: record.status };
     }
-    if (record.state !== payload.state || record.generation !== payload.generation || record.owner !== payload.owner) {
+    if (
+        record.probes !== payload.probeIndex ||
+        record.state !== payload.state ||
+        record.generation !== payload.generation ||
+        record.owner !== payload.owner
+    ) {
         return { outcome: 'ignored', reason: 'stale-wake' };
     }
     const dueMs = record.dueAt === null ? 0 : Date.parse(record.dueAt);
@@ -644,18 +672,7 @@ export async function handleResourcePreflightWake(
         await enqueue(db, payload, dueMs - nowMs);
         return { outcome: 'rearmed', reason: 'not-due' };
     }
-    if (Date.parse(record.deadlineAt) <= nowMs) {
-        await new RunDao(db).mergeMetadata(payload.runId, {
-            [RESOURCE_PREFLIGHT_METADATA_KEY]: {
-                ...record,
-                status: 'exhausted',
-                dueAt: null,
-                reason: 'deadline elapsed without an admitted pressure reading',
-                nextAction: OPERATOR_ACTION_EXHAUSTED,
-            },
-        });
-        return { outcome: 'exhausted', reason: 'deadline-elapsed' };
-    }
+    // Expiry must also re-enter the engine so the run fails instead of skipping the paused stage.
     const claimedOwner = await claimPreflightWake(db, payload.runId, {
         state: record.state,
         generation: record.generation,
@@ -671,6 +688,7 @@ export async function dueResourcePreflightWaits(db: DbAdapter, nowMs: number): P
     const rows = await new RunDao(db).listActiveRuns();
     const due: ResourcePreflightWakePayload[] = [];
     for (const row of rows) {
+        if (row.status !== 'paused' && row.status !== 'interrupted') continue;
         const run = await new RunDao(db).findById(row.id);
         let metadata: Record<string, unknown> = {};
         try {

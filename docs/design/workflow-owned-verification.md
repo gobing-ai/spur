@@ -92,14 +92,14 @@ Freeze parity and baseline, establish reused evidence and gate operations, ship 
 An unattended local verification stage may opt into a host-pressure preflight so a busy machine
 defers delivery instead of blocking a fleet member. The unit is one project-authored state-machine
 state with `resumeRerun: true` and one `agent.run` on-enter action targeting `executor: fleet` with
-an explicit local member (`agent: <member>`). No new CLI verb, config key, run status or downstream
+`routeStage: verify` and an explicit local member (`agent: <member>`). No new CLI verb, config key, run status or downstream
 protocol is added.
 
 **Opt-in.** Declare `options.resourcePreflight: { probe: darwin-memory-pressure, maxLevel: 1,
 initialDelayMs: 5000, maxDelayMs: 30000, maxProbes: 8, deadlineMs: 120000 }` on the stage
 (`probe` and `maxLevel` are required; the rest default as shown). Composition validation
 (`collectResourcePreflightViolations`) rejects unknown keys, unsupported probes, non-literal levels,
-`initial ≤ max ≤ deadline ≤ 24h`, `maxProbes` outside 1–64, DAG/parallel nodes, mixed states
+timings outside `initial ≤ max ≤ deadline ≤ 24h`, `maxProbes` outside 1–64, DAG/parallel nodes, mixed states
 (to another action or an `onExit`), role/`auto` selectors, declared fallback routes and a missing
 `resumeRerun`. With no policy the probe is never called and routing, gates and receipts are
 unchanged.
@@ -126,9 +126,13 @@ verifier is not a capacity wait: it stays FAIL with a nonzero `--json` exit
 (`spur feature check <id> --verify --json`). Observation, Board and JSON surfaces are described in
 [workflow observability](workflow-observability.md).
 
-**Rollback.** Remove `options.resourcePreflight` from the state (composition validation rejects a
-leftover wait) and cancel any outstanding wait with `spur workflow cancel <run-id>`; dispatch returns
-to the ordinary fleet path for new runs immediately, and existing admitted runs are unaffected.
+With no daemon, inspect `spur workflow trace <run-id> --view progress --json` and run
+`spur workflow continue <run-id>` when the next probe is due. Early attempts leave the wait
+unchanged. A capacity pause writes no completion receipt. If delivery may have started, reconcile
+the existing member request before starting another run.
+
+**Rollback.** Cancel outstanding waits with `spur workflow cancel <run-id>` before removing
+`options.resourcePreflight`. New runs use ordinary fleet dispatch.
 
 **Separate measured qualification.** Synthetic recovery evidence (`spur workflow trace` records,
 `.spur/run/e2e/resource-preflight-receipt.json` with `synthetic: true`, AC1–AC4 test fixtures) proves

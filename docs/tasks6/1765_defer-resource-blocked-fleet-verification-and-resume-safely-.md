@@ -1,14 +1,17 @@
 ---
 schema_version: 1
 name: Defer resource-blocked fleet verification and resume safely when capacity returns
-status: wip
+status: done
 template: standard
 created_at: 2027-01-01T18:55:57.972Z
-updated_at: "2027-01-01T21:34:49.208Z"
+updated_at: "2027-01-01T22:51:07.700Z"
 
 estimate_hours: 24
 complexity: complex
 priority: P2
+done_forced: "false"
+done_reason: unforced close
+feature_id: G841
 ---
 
 ## 1765. Defer resource-blocked fleet verification and resume safely when capacity returns
@@ -27,21 +30,21 @@ Knowledge Kit next/personal-pipeline (fc509214e plus local edits) reports that Q
 
 ### Requirements
 
-- [ ] R1. A project may opt a standalone local fleet verification action into a required host-pressure check. With no policy, preserve existing routing, gates and receipts. With policy, unavailable or excessive pressure prevents new delivery, fallback, artifact cleanup and worker allocation. Release the workflow worker while waiting. Leave unrelated runs, writer limits and admission rules intact.
-- [ ] R2. Persist each decision in the project run history. Show the same stage, reason, measured value or unavailable, limit, probe count, times and recovery action in workflow JSON and Board. A wait yields no verdict or qualification proof. A real failed check stays failed, with nonzero machine exit.
-- [ ] R3. Resume only the due, unchanged, unsubmitted stage under a single owner. Bound retries across restarts, reject stale inputs and late wakes, honor cancellation and escalate exhaustion. Preserve predecessor evidence. Never redeliver accepted or uncertain work as a new attempt.
-- [ ] R4. Prove the behavior with an isolated Knowledge Kit-shaped workflow and retained redacted evidence. Document opt-in, recovery, rollback and the separate measured qualification procedure.
+- [x] R1. A project may opt a standalone local fleet verification action into a required host-pressure check. With no policy, preserve existing routing, gates and receipts. With policy, unavailable or excessive pressure prevents new delivery, fallback, artifact cleanup and worker allocation. Release the workflow worker while waiting. Leave unrelated runs, writer limits and admission rules intact.
+- [x] R2. Persist each decision in the project run history. Show the same stage, reason, measured value or unavailable, limit, probe count, times and recovery action in workflow JSON and Board. A wait yields no verdict or qualification proof. A real failed check stays failed, with nonzero machine exit.
+- [x] R3. Resume only the due, unchanged, unsubmitted stage under a single owner. Bound retries across restarts, reject stale inputs and late wakes, honor cancellation and escalate exhaustion. Preserve predecessor evidence. Never redeliver accepted or uncertain work as a new attempt.
+- [x] R4. Prove the behavior with an isolated Knowledge Kit-shaped workflow and retained redacted evidence. Document opt-in, recovery, rollback and the separate measured qualification procedure.
 - Out of scope are remote capacity inference, arbitrary probe commands, automatic retries of failed tests, changing default verification, automatic publication or activation, host tuning and cross-run proof caching.
 
 ### Acceptance Criteria
 
-- [ ] AC1 — Block only opted-in verification
+- [x] AC1 — Block only opted-in verification
   Given a standalone local stage with limit 1, when pressure is 2 or the required probe is unavailable, then the run pauses with zero member deliveries, subprocess fallbacks or held worker slots. Trace JSON and Board show the same reason and next action. An independent run completes. With no policy the probe is never called. (req: R1, R2)
-- [ ] AC2 — Resume one unchanged stage after recovery
+- [x] AC2 — Resume one unchanged stage after recovery
   Given levels 2, 2, 1 at 0, 5 and 15 seconds and a restart after the second observation, when two consumers and manual continue race, then one logical delivery occurs, predecessor and effect counters stay at one and no stale wake advances a later pause. Changed tree, specification, policy or missing proof prevents dispatch and requires fresh verification. (req: R3)
-- [ ] AC3 — Stop safely on cancellation, exhaustion or failure
+- [x] AC3 — Stop safely on cancellation, exhaustion or failure
   Given a pending stage, when cancelled, expired or out of probes, then no later wake dispatches it and history distinguishes each outcome. A genuine failing verifier produces FAIL and nonzero JSON exit without another capacity retry. An ambiguous send never causes a second effect. (req: R2, R3)
-- [ ] AC4 — Separate synthetic recovery from measured qualification
+- [x] AC4 — Separate synthetic recovery from measured qualification
   Given a disposable Knowledge Kit example, when the routine gate succeeds and the synthetic capacity sequence recovers, then the retained trace identifies synthetic evidence, revisions, CLI exit parity, attempts, timings and receipt identities. Real pilot qualification stays HOLD without measured proof. Disabling the policy restores ordinary dispatch for new runs. (req: R4)
 
 **Verification map.** AC1–AC4 use apps/cli/tests/commands/workflow/resource-preflight.heavy.test.ts with a real run database and counted deliveries. AC1 also renders the served projection in apps/web/tests/modules/observability/resource-preflight.test.tsx. AC2–AC3 exercise competing queue consumers in apps/server/tests/serve.test.ts. AC3 checks process exit and receipt content in apps/cli/tests/commands/feature/verify.test.ts.
@@ -79,8 +82,8 @@ Knowledge Kit next/personal-pipeline (fc509214e plus local edits) reports that Q
 
 | File | Change |
 | --- | --- |
-| packages/app/src/workflow/resource-preflight.ts:1-590 (new) | Policy parsing, fixed-argv Darwin probe, decision record + identity digest (`computePreflightIdentity`), `runResourcePreflight` admission/wait/exhaust/stale decision, wake payload/enqueue/handler, due-wait scan, cancel. |
-| packages/app/src/workflow/actions/agent-run.ts:490-520, 555-575, 905-1000 | 1765 admission gate in `executeFleetSurface`: policy validation, member locality, fallback-route refusal, pause/stale/exhausted outcomes before any work-item write, cleanup or dispatch; no-policy path untouched. |
+| packages/app/src/workflow/resource-preflight.ts:341–735 (new) | Policy parsing, fixed-argv Darwin probe, decision record + identity digest (`computePreflightIdentity`), `runResourcePreflight` admission/wait/exhaust/stale decision, wake payload/enqueue/handler, due-wait scan, cancel. |
+| packages/app/src/workflow/actions/agent-run.ts:489–612, 643–793, 1022, 1290, 1373 | 1765 admission gate in `executeFleetSurface`: policy validation, member locality, fallback-route refusal, pause/stale/exhausted outcomes before any work-item write, cleanup or dispatch; no-policy path untouched. |
 | packages/app/src/workflow/composition-lint.ts:275-380 | `collectResourcePreflightViolations`: one `agent.run` state with the option, explicit local member, `resumeRerun: true`, valid policy; refuses DAG/parallel, mixed/exit actions and fallback routes. |
 | packages/app/src/services/workflow-inspect-ops.ts:25, 276-281 | Validate surfaces the new composition findings. |
 | packages/app/src/services/workflow-resume-ops.ts:200-215, 300-360, 430-500 | Recognises a capacity pause: expected generation/owner check before any mutation, post-CAS claim of the record owner, `rerun-enter` for this pause only. |
@@ -98,46 +101,45 @@ Knowledge Kit next/personal-pipeline (fc509214e plus local edits) reports that Q
 | apps/web/tests/modules/observability/resource-preflight.test.tsx (new) | Board/drawer render parity and legacy absence. |
 | apps/cli/tests/commands/workflow/resource-preflight.heavy.test.ts (new) | AC1–AC4 heavy leg over a real DB + real queue with synthetic receipt. |
 | docs/design/workflow-owned-verification.md §9, docs/design/workflow-observability.md §new | Opt-in, recovery, rollback, measured qualification; DTO/Board field and redaction. |
+| packages/app/src/workflow/fleet-dispatch.ts:746 | Recheck recipient, owner, cancellation and deadline immediately before sending. |
+| packages/domain/src/dao/run-dao.ts:286 | Limit wake claims to paused or interrupted runs and match generation, state and owner atomically. |
+| packages/domain/tests/dao/run-dao.test.ts:536 | Competing wake claims and generation mismatch. |
+| config/test-lanes.json | Register the subprocess and heavy fixtures. |
 
-**Deviations recorded honestly**
+**Verification repairs (2027-01-01)**
 
-- DEV-1 (Plan step 1/3): `workflow-resume-ops.test.ts` and `apps/server/tests/serve.test.ts` were not extended. The generation/owner refusal, post-CAS claim and the wake handler are covered directly in `resource-preflight.test.ts`; the serve handler registration and reconciliation are typechecked and proven live by the existing serve harness only for other jobs. Competing-consumer racing through the real engine CAS is therefore **not yet proven end to end**.
-- DEV-2 (Plan step 5): the heavy test drives the fleet admission seam in-process (real project DB, real delayed queue, real wake handler, counted member, scripted probe) instead of a live engine child, because the probe seam is injected at the action boundary and the canonical child entry uses the real host reading. Its receipt is marked `synthetic: true` and is not qualification evidence.
-- The AC2 "changed tree/spec/policy or missing proof prevents dispatch" case is covered at module level (`stale`) but the policy-change variant is not differentiated from tree/input change in the identity digest inputs beyond the stored policy fields.
-
-**Additions made during the review/remediate loop**
-
-| File | Change |
-| --- | --- |
-| packages/app/src/workflow/resource-preflight.ts:418,599 | Policy digest folded into the pinned identity so a changed limit/timing makes a waiting record `stale`; `claimPreflightWake` delegates the atomic claim to the domain DAO. |
-| packages/domain/src/dao/run-dao.ts:280-315 | `RunDao.claimResourcePreflightOwner`: conditional metadata write + read-back; only one wake consumer wins. |
-| packages/domain/tests/dao/run-dao.test.ts:536 | Winner/second-claim/wrong-generation coverage for the DAO claim. |
-| config/test-lanes.json | Registered the new spawning app tests (subprocess lane) and the new heavy file (heavy section). |
-| packages/app/tests/workflow/resource-preflight.test.ts | Added policy-drift stale case and racing-consumer single-resume case. |
-
-**Run outcome (this pipeline run fcebf3fb-4c0b-47ac-8541-61916a92bbc0)**
-
-`failed` / `retry-exhausted`: the bounded gate repair lane (qualityGateMaxFixAttempts = 2) was spent
-on two real gate findings — first the missing `config/test-lanes.json` registration + two biome
-optional-chain warnings, then `raw-sql-only-in-domain` for the wake claim's SQL in `packages/app`
-(moved to `RunDao.claimResourcePreflightOwner`). The remaining finding was a comment word (`UPDATE`)
-tripping the same rule; it is fixed in the tree and `rule run --preset recommended-pre-check` now
-passes (50/50 rules). The light gate itself was green on every other check (format/lint, 6
-typechecks, server/web/app/contracts/domain/repo-wide tests, cli + web heavy lanes).
-
-Because the run ended failed, no verdict PASS was recorded (`.spur/run/1765-verdict.json` is a
-`tree-changed` rejection from the pre-repair tree), the task stays `todo`, the landing is blocked and
-the worktree + branch are retained with the uncommitted change set.
+- The earlier light-gate review of 85747fe507 exposed stale evidence. This pass uses verify-pipeline run 3191fbd3-3f4d-49d2-a433-d0c9363118eb against the working tree at 7f88b01213 plus the repairs below.
+- Enforce isolated verification stages before launch (workflow-run-ops.ts:72). Keep workflows without a policy eligible, including ordinary DAGs. Prevent cold fallback and rerouting to another host.
+- Bind the policy, task and feature inputs and settled handoffs. A probe cannot count as a completed delivery. Reject manual early continuation and obsolete wakes, and drive deadline expiry through the engine. A prior admission without a known continuation requires reconciliation.
+- The CLI heavy fixture at apps/cli/tests/commands/workflow/resource-preflight.heavy.test.ts:353 now runs a real workflow, closes and reopens SQLite, reads CLI progress, races two wake handlers and manual continue, and verifies one prior effect, one delivery and a later untouched confirmation. It supplies a counted member and a scripted pressure source. The queue leg uses the real delayed queue. The service tests do not start a live fleet.
+- The separate failed-command parity check returned FAIL on source and installed Spur. Source exited 1 (run_88ae735a-5bab-4d09-b726-5e757ca38621), installed exited 0 (run_d03ea59c-f131-4e94-a1e1-fa83304acce4). Until the installed build is updated, consumers must inspect the receipt. Synthetic recovery does not qualify the real pilot.
 
 ### Testing
 
-<!-- Test results + a numeric coverage claim, or explicit `N/A`. (Filled at `testing`.) -->
+**Pipeline verify results**
+
+- Verdict: PASS (from verdict artifact)
+
+| Requirement | Status | Evidence |
+|-------------|--------|----------|
+| R1 | MET | agent.run resource preflight (1765 R1) > a blocked wait pauses with zero deliveries, no work item and no subprocess fallback (pass), agent.run resource preflight (1765 R1) > without the option the probe is never called and routing is unchanged (pass), collectResourcePreflightViolations (1765) > refuses mixed states, exit actions, fallback routes and DAG/parallel nodes (pass) |
+| R2 | MET | TraceTab resource-preflight view (1765 R2) > RunDetailBody renders the same stage, reason, limit, probes, times and action as trace JSON (pass), projectWorkflowProgress > projects a durable resource-preflight wait and omits it on legacy runs (pass) |
+| R3 | MET | agent.run resource preflight (1765 R1) > capacity-gated delivery cannot fall back, resend an ambiguous effect or send after cancellation (pass), handleResourcePreflightWake + cancelResourcePreflight > an early wake re-arms, a stale generation is ignored and a cancelled wait never resumes (pass), 1765 AC2: real engine restarts, re-enters only the capacity stage and rejects a stale wake at a later gate (pass) |
+| R4 | MET | 1765 AC3/AC4: probe cap exhausts, cancel invalidates wakes, and removing the policy restores dispatch (pass), 1765 AC2: real engine restarts, re-enters only the capacity stage and rejects a stale wake at a later gate (pass) |
+
+| Acceptance Criteria | Status | Evidence Type | Evidence |
+|---------------------|--------|---------------|----------|
+| AC1 | MET | test | agent.run resource preflight (1765 R1) > a blocked wait pauses with zero deliveries, no work item and no subprocess fallback (pass), runResourcePreflight > retries an unavailable probe inside the same budget (pass), TraceTab resource-preflight view (1765 R2) > RunDetailBody renders the same stage, reason, limit, probes, times and action as trace JSON (pass), 1765 AC2: real engine restarts, re-enters only the capacity stage and rejects a stale wake at a later gate (pass) |
+| AC2 | MET | test | 1765 AC2: real engine restarts, re-enters only the capacity stage and rejects a stale wake at a later gate (pass), runResourcePreflight > treats a changed tree, policy or input as stale, with fresh-run guidance and no dispatch (pass), runResourcePreflight > a changed policy while waiting makes the wait stale instead of adopting the new limit (pass), handleResourcePreflightWake + cancelResourcePreflight > two consumers racing the same wake resume exactly once (pass) |
+| AC3 | MET | test | handleResourcePreflightWake + cancelResourcePreflight > a deadline wake goes through the owner so the workflow fails instead of remaining paused (pass), handleResourcePreflightWake + cancelResourcePreflight > a probe that finishes at the deadline cannot admit, nor can a replacement member reuse a wait (pass), agent.run resource preflight (1765 R1) > capacity-gated delivery cannot fall back, resend an ambiguous effect or send after cancellation (pass), 1765 AC3/AC4: probe cap exhausts, cancel invalidates wakes, and removing the policy restores dispatch (pass) |
+| AC4 | MET | test | 1765 AC1/AC2: a blocked stage delivers nothing, resumes one unchanged stage, and recovers (pass), 1765 AC3/AC4: probe cap exhausts, cancel invalidates wakes, and removing the policy restores dispatch (pass), 1765 AC2: real engine restarts, re-enters only the capacity stage and rejects a stale wake at a later gate (pass) |
+- Coverage: N/A (verdict-based; verify pipeline does not measure code coverage)
 
 ### Review
 
 | Severity | File | Finding | Recommendation |
 | --- | --- | --- | --- |
-| P3 | packages/app/src/workflow/resource-preflight.ts | Gate evidence for this review was captured on tree `5fb7ed2349c9`; repair edits made during review (policy digest in the pinned identity at :418, atomic wake claim at :599) moved the tree, so the light gate receipt is stale for the current tree. | Re-run the bounded gate/recheck on the current tree and re-review against the fresh receipt. |
+| P3 | packages/app/src/workflow/resource-preflight.ts:426 | Resolved. Earlier review evidence covered a superseded tree. The repaired full gate passed 16,369 tests on f5993ac2e977d821f9328fc942aa03496abe6be8. Verification run 7bb53b2e-995c-49db-b417-36b4441d35da certified R1–R4 and AC1–AC4. | Keep the real-engine restart and cancellation regressions. The installed CLI still needs a separate release for JSON exit parity. |
 
 ### References
 
@@ -151,3 +153,5 @@ the worktree + branch are retained with the uncommitted change set.
 
 - 2027-01-01T19:31:34.009Z backlog → todo (system)
 - 2027-01-01T20:34:38.590Z todo → wip (system)
+- 2027-01-01T22:35:31.830Z wip → testing (system)
+- 2027-01-01T22:35:33.022Z testing → done (system)

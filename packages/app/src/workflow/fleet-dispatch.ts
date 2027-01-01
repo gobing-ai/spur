@@ -32,6 +32,8 @@ import {
  * workflow, the strategy and the CLI share one path.
  */
 export interface FleetDispatchInput {
+    /** Revalidate an opted-in stage against the final recipient immediately before a new send. */
+    beforeSend?: (member: ResolvedFleetMember) => Promise<string | undefined>;
     /** Declared Layer-1 role the member must match (R1). Pre-validated by the action. */
     role: string;
     /**
@@ -741,6 +743,8 @@ async function dispatchToMember(
         // replays instead of re-dispatching (0832). `fromId` is `spur` — the system address: a
         // workflow has no member identity, and `validateAgentId` rejects a colon, so the run id
         // rides `parentRunId` rather than faking an address (G11 R7).
+        const refusal = await input.beforeSend?.(member);
+        if (refusal !== undefined) return { status: 'unavailable', reason: refusal, member };
         const sent = await deps.tasks.send(
             a2aMemberOf(member),
             {
