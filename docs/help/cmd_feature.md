@@ -302,7 +302,10 @@ spur feature check [options] [id]
 
 Completion evidence: when the target is `done`, `feature check` validates the feature
 verification receipt recorded by `spur feature check <id> --verify`
-(see `docs/design/workflow-execution-economy.md` — v1 receipt contract).
+(see `docs/design/workflow-execution-economy.md` — v1 receipt contract). In `--json` mode,
+a completed `FAIL` receipt is still emitted (including its receipt and log paths) and the
+process exits `1`; human mode retains the lifecycle-compatible `0` exit for a completed
+PASS or FAIL.
 
 ## spur feature verify
 
@@ -324,8 +327,10 @@ spur feature verify [options] [id]
 The feature-verification pass (D63 task 0915; script-absorption PR-5 replaced the plugin
 script `feature-verification-steps`): runs the selected definition's command once (or `--cmd`)
 through the safe argv splitter and writes the run-scoped + feature-latest receipts and
-`.spur/run/<runId>-feature-verification.status`. Exit `0` after a completed pass (PASS or FAIL);
-`1` when the pass could not run (unsafe or missing ids, unknown feature, run-store errors).
+`.spur/run/<runId>-feature-verification.status`. Exit `0` after a completed pass (PASS or FAIL).
+Machine callers should use `spur feature check <id> --verify --json`; there, PASS exits `0` and
+FAIL exits `1` after writing the JSON result and durable receipt. A pass that could not run exits
+`1` (unsafe or missing ids, unknown feature, run-store errors).
 
 D66 task 1246 retired the wrapper definition that used to call this verb: `feature-lifecycle`'s
 `verifying` entry now invokes `spur feature verify` directly (ADR-142).

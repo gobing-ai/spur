@@ -33,6 +33,10 @@ export async function executeFeatureVerify(
         });
         if (options.json === true) {
             context.output.write(toEnvelopeJson(result, { enveloped: options.jsonEnvelope }));
+            // The lifecycle's human-mode onEnter intentionally accepts a completed FAIL so the
+            // feature remains in `verifying`. JSON is the machine-consumer contract, where a FAIL
+            // receipt must be reflected in the process status as well as the serialized result.
+            if (result.status !== 'PASS') context.setExitCode(1);
         } else {
             context.output.write(`feature verify: ${featureId} ${result.message}`);
         }
@@ -55,7 +59,7 @@ export function registerFeatureVerifyCommand(feature: Command, context: CliConte
                 'DEPRECATED: use `spur feature check <id> --verify` instead. Retained for one release as an alias.',
                 'Runs the selected feature-verification definition’s command once (or --cmd) and writes the',
                 'run-scoped + feature-latest receipts and .spur/run/<runId>-feature-verification.status.',
-                'Exit: 0 after a completed pass (PASS or FAIL); 1 when the pass could not run.',
+                'Exit: 0 after a completed pass (PASS or FAIL); use `feature check <id> --verify --json` for machine exit semantics.',
                 'Without --run-id the pass opens and finalizes its own feature-lifecycle run row.',
                 'Flags fall back to the workflow env names: featureId, __runId.',
             ].join('\n'),

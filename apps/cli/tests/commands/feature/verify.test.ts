@@ -7,14 +7,14 @@
 
 import { afterAll, beforeAll, describe, expect, spyOn, test } from 'bun:test';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getEnvVars } from '@gobing-ai/spur-config';
 import { invalidateSpurConfig } from '@gobing-ai/spur-config/loader';
 import { main } from '../../../src/index';
-import { createCapturedOutput, runMain } from '../../helpers';
+import { createCapturedOutput, runCli, runMain } from '../../helpers';
 
 let cwd: string;
 
@@ -80,8 +80,8 @@ describe('spur feature check --verify', () => {
             await mkdir(join(repo, 'docs', 'features'), { recursive: true });
             await mkdir(join(repo, '.spur'), { recursive: true });
             writeFileSync(
-                join(repo, 'docs', 'features', 'D9_sample.md'),
-                '---\nid: D9\nname: Sample\nstatus: active\n---\n\n# D9: Sample\n',
+                join(repo, 'docs', 'features', 'Q_sample.md'),
+                '---\nid: Q\nname: Sample\nstatus: active\n---\n\n# Q: Sample\n',
             );
             writeFileSync(
                 join(repo, '.spur', 'config.yaml'),
@@ -93,25 +93,53 @@ describe('spur feature check --verify', () => {
                 if (res.status !== 0) throw new Error(`git ${args.join(' ')} failed`);
             };
             git(['init', '-q', '.']);
-            git(['add', '.gitignore', 'docs/features/D9_sample.md']);
+            git(['add', '.gitignore', 'docs/features/Q_sample.md']);
             git(['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', 'commit', '-qm', 'init']);
 
             // Human mode + explicit --cmd override (opens its own run row)
-            const human = await runMain(['feature', 'check', 'D9', '--verify', '--cmd', 'true'], repo, {
+            const human = await runMain(['feature', 'check', 'Q', '--verify', '--cmd', 'true'], repo, {
                 SPUR_SKIP_GLOBAL_CONFIG: 'true',
                 __runId: '',
             });
             expect(human.code, human.stderr).toBe(0);
-            expect(human.stdout).toContain('feature verify: D9 verification PASS');
+            expect(human.stdout).toContain('feature verify: Q verification PASS');
 
             // --json mode + composite check-feature (exercises onProgress + toEnvelopeJson)
-            const json = await runMain(['feature', 'check', 'D9', '--verify', '--json'], repo, {
+            const json = await runMain(['feature', 'check', 'Q', '--verify', '--json'], repo, {
                 SPUR_SKIP_GLOBAL_CONFIG: 'true',
                 __runId: '',
             });
             expect(json.code, json.stderr).toBe(0);
-            expect(JSON.parse(json.stdout)).toMatchObject({ status: 'PASS', featureId: 'D9' });
+            expect(JSON.parse(json.stdout)).toMatchObject({ status: 'PASS', featureId: 'Q' });
             expect(json.stderr).toContain('[1/1] true');
+
+            // A completed verification failure is still recorded for lifecycle human mode, but
+            // JSON callers must receive a nonzero process status instead of trusting the receipt
+            // only after the command has already succeeded.
+            const failedJson = await runMain(['feature', 'check', 'Q', '--verify', '--cmd', 'false', '--json'], repo, {
+                SPUR_SKIP_GLOBAL_CONFIG: 'true',
+                __runId: '',
+            });
+            expect(failedJson.code, failedJson.stderr).toBe(1);
+            const failed = JSON.parse(failedJson.stdout) as {
+                status: string;
+                featureId: string;
+                effectiveCmd: string;
+                receiptPath: string;
+                logPath: string;
+            };
+            expect(failed).toMatchObject({ status: 'FAIL', featureId: 'Q', effectiveCmd: 'false' });
+            expect(readFileSync(failed.receiptPath, 'utf8')).toContain('"status": "FAIL"');
+            expect(readFileSync(failed.logPath, 'utf8')).toBe('');
+
+            // Process-level probe: the real `bun run .../src/index.ts` entry preserves the same
+            // JSON payload while returning the nonzero exit to a shell caller.
+            const child = await runCli(['feature', 'check', 'Q', '--verify', '--cmd', 'false', '--json'], repo, {
+                SPUR_SKIP_GLOBAL_CONFIG: 'true',
+                __runId: '',
+            });
+            expect(child.code, child.stderr).toBe(1);
+            expect(child.json).toMatchObject({ status: 'FAIL', featureId: 'Q' });
         } finally {
             invalidateSpurConfig();
             rmSync(repo, { recursive: true, force: true });

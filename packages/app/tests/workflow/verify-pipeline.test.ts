@@ -466,6 +466,55 @@ describe('verify-pipeline routing fixtures (D67 1635 R2)', () => {
         }
     });
 
+    test('feature receipt refresh keeps failed JSON and strict diagnostics despite nonzero verifier exit', () => {
+        const f = fixture();
+        try {
+            const fake = join(f.dir, 'fake-spur');
+            writeFileSync(
+                fake,
+                `#!/bin/sh
+printf '%s:%s\\n' "$*" "\${__runId:-independent}" >> calls
+case "$*" in
+  *"--verify --json"*) printf '{"status":"FAIL","featureId":"D67","message":"verification FAIL","receiptPath":"receipt","logPath":"log"}\\n'; exit 1 ;;
+  *) printf '[{"findings":[{"code":"L4.feature-receipt-failed","message":"verification failed"}]}]\\n'; exit 1 ;;
+esac
+`,
+                { mode: 0o755 },
+            );
+            const env = { ...f.env, __runId: RUN, spurBin: fake, featureId: 'D67' };
+            const command = shellsFor('ship', 'feature check "$featureId" --verify')[0];
+            if (!command) throw new Error('missing feature receipt refresh action');
+            writeToken(f.dir, `${RUN}-verify-ship-applies.txt`, 'yes');
+            writeToken(
+                f.dir,
+                `${RUN}-verify-ship.json`,
+                JSON.stringify([{ findings: [{ code: 'L4.feature-receipt-stale' }] }]),
+            );
+
+            // The verifier now exits 1 for a completed FAIL in JSON mode. The shell consumer
+            // must still retain both JSON artifacts and run the strict follow-up.
+            runShell(f.dir, command, env);
+            expect(
+                JSON.parse(readFileSync(join(f.dir, `.spur/run/${RUN}-verify-ship-verify.json`), 'utf8')),
+            ).toMatchObject({
+                status: 'FAIL',
+                featureId: 'D67',
+            });
+            expect(JSON.parse(readFileSync(join(f.dir, `.spur/run/${RUN}-verify-ship.json`), 'utf8'))).toMatchObject([
+                { findings: [{ code: 'L4.feature-receipt-failed' }] },
+            ]);
+            expect(readToken(f.dir, `${RUN}-verify-ship-rc.txt`)).toBe('1');
+            expect(readFileSync(join(f.dir, 'calls'), 'utf8')).toContain(
+                'feature check D67 --verify --json:independent',
+            );
+            expect(readFileSync(join(f.dir, 'calls'), 'utf8')).toContain(
+                'feature check D67 --as done --strict --json:run-x1',
+            );
+        } finally {
+            f.dispose();
+        }
+    });
+
     test('feature advancement requires next and strict ship PASS', () => {
         const f = fixture();
         try {

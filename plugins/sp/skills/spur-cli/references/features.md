@@ -33,7 +33,7 @@ what* or *how to write a scenario*, this skill.
 | `status` | Read-only feature catalog readiness (read-only; never creates or migrates the project database). | `--json` `--json-envelope` |
 | `sync` | `sp_feature_sync` (MCP) — CLI fallback: `spur feature sync [id] --json` | `--all` `--dry-run` `--folder` `--force` `--json` `--json-envelope` |
 | `update` | `sp_feature_update`, `sp_feature_transition` (MCP) — CLI fallback: `spur feature update <id> [status] --json` | `--field` `--folder` `--from-file` `--json` `--json-envelope` `--section` `--value` |
-| `verify` | *Plumbing (hidden).* DEPRECATED: use `spur feature check <id> --verify` instead. Retained for one release as an alias. Runs the selected feature-verification definition’s command once (or --cmd) and writes the run-scoped + feature-latest receipts and .spur/run/<runId>-feature-verification.status. Exit: 0 after a completed pass (PASS or FAIL); 1 when the pass could not run. Without --run-id the pass opens and finalizes its own feature-lifecycle run row. Flags fall back to the workflow env names: featureId, __runId. | `--cmd` `--run-id` |
+| `verify` | *Plumbing (hidden).* DEPRECATED: use `spur feature check <id> --verify` instead. Retained for one release as an alias. Runs the selected feature-verification definition’s command once (or --cmd) and writes the run-scoped + feature-latest receipts and .spur/run/<runId>-feature-verification.status. Exit: 0 after a completed pass (PASS or FAIL); use `spur feature check <id> --verify --json` for machine exit semantics. A pass that could not run exits 1. Without --run-id the pass opens and finalizes its own feature-lifecycle run row. Flags fall back to the workflow env names: featureId, __runId. | `--cmd` `--run-id` |
 <!-- /generated:inventory:noun:feature -->
 
 **`refresh` vs `sync` (do not conflate):**
@@ -47,7 +47,9 @@ what* or *how to write a scenario*, this skill.
 
 Corpus verbs advertise `--json` and `--folder <path>` in the table. The workflow-internal
 `verify` and `handoff` verbs accept neither: they write run artifacts and diagnostic stdout.
-`verify` exits 0 after a completed PASS or FAIL; inspect its bound receipt/status file.
+`verify` exits 0 after a completed PASS or FAIL; for machine callers, use
+`feature check <id> --verify --json`, where a completed FAIL emits its result and bound receipt
+paths before exiting 1. Inspect the bound receipt/status file.
 An execution/usage failure exits nonzero.
 
 ## Hierarchical IDs (DD-14)
