@@ -9,6 +9,7 @@ import {
     normalizeProjectPath,
     ProjectRegistry,
     QUOTA_WAIT_JOB,
+    RESOURCE_PREFLIGHT_WAKE_JOB,
     registerSystemEventTap,
     SCHEDULER_CUSTOM_ACTIVE_INDEX,
 } from '@gobing-ai/spur-app';
@@ -1851,6 +1852,20 @@ describe('startServer', () => {
             processOnce: async () => 0,
         };
 
+        const dao = new RunDao(pollDb);
+        const capacity = await dao.open({ status: 'paused' });
+        const payload = { runId: capacity.id, state: 'verify', generation: 1, owner: null, probeIndex: 1 };
+        await dao.mergeMetadata(capacity.id, {
+            resourcePreflight: {
+                state: payload.state,
+                generation: 1,
+                probes: 1,
+                status: 'waiting',
+                dueAt: new Date(0).toISOString(),
+            },
+        });
+        const resumes: unknown[] = [];
+
         const deps = makeDeps({
             serverBootstrapConfig: () => ({
                 logging: { enabled: false, level: 'info' as const, console: false },
@@ -1864,6 +1879,11 @@ describe('startServer', () => {
                     cwd: HERMETIC_ROOT,
                     queueConsumer: async () => queueConsumer,
                     getDb: async () => pollDb,
+                    workflowService: () => ({
+                        continuePaused: async (runId: string, options: unknown) => {
+                            resumes.push({ runId, options });
+                        },
+                    }),
                     systemEventDao: async () => ({
                         pruneQuotas: async () => {
                             pruneCallCount = 10_000;
@@ -1915,6 +1935,18 @@ describe('startServer', () => {
         expect(registeredHandlers[FEATURE_ACTION_JOB]).toBeDefined();
         await expect(registeredHandlers[FEATURE_ACTION_JOB]?.({})).rejects.toThrow();
         expect(registeredHandlers[HISTORY_REFRESH_JOB]).toBeDefined();
+        // Recover a persisted wait on startup and deliver its wake twice.
+        expect(
+            await pollDb.queryFirst<{ count: number }>('SELECT COUNT(*) AS count FROM queue_jobs WHERE type = ?', [
+                RESOURCE_PREFLIGHT_WAKE_JOB,
+            ]),
+        ).toEqual({ count: 1 });
+        const capacityWake = registeredHandlers[RESOURCE_PREFLIGHT_WAKE_JOB];
+        await capacityWake?.({ payload: {} });
+        await Promise.all([capacityWake?.({ payload }), capacityWake?.({ payload })]);
+        expect(resumes).toEqual([
+            { runId: capacity.id, options: { expectedPreflight: { generation: 1, owner: expect.any(String) } } },
+        ]);
         // Stale poll deliveries must complete harmlessly after a run disappears.
         const poll = registeredHandlers[EXTERNAL_JOB_POLL_JOB];
         expect(poll).toBeDefined();

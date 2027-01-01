@@ -191,6 +191,55 @@ afterEach(() => {
 });
 
 describe('WorkflowResumeOps', () => {
+    test('resource preflight refuses early or stale wakes and transfers ownership only to the winner', async () => {
+        const runId = 'rs-capacity';
+        const path = join(dir, '.spur', 'workflows', 'capacity.yaml');
+        writeFileSync(
+            path,
+            `name: capacity
+kind: state-machine
+initialState: verify
+states:
+  - id: verify
+    resumeRerun: true
+    pause: true
+    onEnter:
+      - kind: note
+        options: {message: checking}
+  - id: done
+transitions:
+  - {from: verify, to: done, guard: {kind: always}}
+terminalStates: [done]
+`,
+        );
+        expect((await runOps.run(path, { runId })).status).toBe('paused');
+        const dao = new RunDao(await getDb());
+        const expectedPreflight = { generation: 1, owner: 'wake' };
+        await expect(resume.continuePaused(runId, { expectedPreflight })).rejects.toThrow('no matching wait');
+        const wait = {
+            ...expectedPreflight,
+            policy: { maxLevel: 1, maxProbes: 8 },
+            observations: [],
+            status: 'waiting',
+            probes: 1,
+            dueAt: new Date(1000).toISOString(),
+        };
+        await dao.mergeMetadata(runId, { resourcePreflight: { ...wait, state: 'other' } });
+        await expect(resume.continuePaused(runId, { expectedPreflight })).rejects.toThrow('belongs to state');
+        await dao.mergeMetadata(runId, { resourcePreflight: { ...wait, state: 'verify' } });
+        await expect(resume.continuePaused(runId, { now: new Date(0) })).rejects.toThrow('not due');
+        await expect(
+            resume.continuePaused(runId, { expectedPreflight: { ...expectedPreflight, generation: 2 } }),
+        ).rejects.toThrow('wait moved');
+        await expect(
+            resume.continuePaused(runId, { expectedPreflight: { ...expectedPreflight, owner: 'other' } }),
+        ).rejects.toThrow('wait moved');
+        await resume.continuePaused(runId, { expectedPreflight, resumeOwner: { attemptId: 'winner' } });
+        const row = await dao.traceRowById(runId, true);
+        expect(row?.owner_attempt).toBe('winner');
+        expect(JSON.parse(row?.metadata_json ?? '{}').resourcePreflight.owner).toBe('winner');
+    });
+
     test('pendingGate names the paused confirm gate; unknown and terminal runs have none', async () => {
         expect((await runOps.run(wfPath, { runId: 'rs-1' })).status).toBe('paused');
         expect(await resume.pendingGate('rs-1')).toEqual({

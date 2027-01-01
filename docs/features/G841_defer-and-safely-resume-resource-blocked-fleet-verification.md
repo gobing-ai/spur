@@ -2,11 +2,11 @@
 schema_version: 1
 id: "G841"
 name: "Defer and safely resume resource-blocked fleet verification"
-status: active
+status: done
 priority: P2
 tags: []
 created_at: "2027-01-01T22:50:49.215Z"
-updated_at: "2027-01-01T22:51:15.072Z"
+updated_at: "2027-01-01T23:24:14.251Z"
 ---
 
 # G841: Defer and safely resume resource-blocked fleet verification
@@ -65,3 +65,5 @@ Feature: Defer and safely resume resource-blocked fleet verification
 ## History
 
 - 2027-01-01T22:51:15.072Z backlog → active (system)
+- 2027-01-01T23:24:12.754Z active → verifying (system)
+- 2027-01-01T23:24:14.251Z verifying → done (system)
