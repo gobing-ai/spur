@@ -76,6 +76,7 @@ export * from './integrations';
 export * from './observability';
 export * from './planning-documents';
 export type { ProjectFileEntry } from './project-files';
+export { agentReaderResponseSchema, featureReaderResponseSchema } from './project-readers';
 // Run progress projection wire schema (1069 / E72 R5) — the route is Hono-served;
 // the contract documents it for the generated OpenAPI.
 export * from './runs';

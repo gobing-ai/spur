@@ -5,6 +5,7 @@ import {
     callerRegistryPath,
     hasCallerScope,
     operatorPrincipal,
+    projectReaderPaths,
     resolveCallerToken,
 } from './caller-registry';
 import { extractBearerToken } from './local-ingress';
@@ -26,6 +27,7 @@ export type ApiAuthReason =
     | 'operator'
     | 'local-token'
     | 'task-reader'
+    | 'summary-reader'
     | 'caller'
     | 'session'
     | 'local-warn'
@@ -153,15 +155,12 @@ export function authorizeApiRequest(input: ApiAuthRequest): ApiAuthOutcome {
     if (caller === null) {
         return { allowed: false, principal: null, reason: 'invalid-credential', status: 401 };
     }
-    const taskReader = caller.scopes.includes('tasks:read');
-    if (taskReader) {
+    const reader = caller.scopes.find((scope) => projectReaderPaths[scope] !== undefined);
+    if (reader) {
         if (!input.targetProject || caller.projects?.length !== 1) {
             return { allowed: false, principal: null, reason: 'project-forbidden', status: 403 };
         }
-        if (
-            (input.scope ?? 'api') !== 'api' ||
-            (input.projectGet !== '/api/tasks' && input.projectGet !== '/api/events/planning')
-        ) {
+        if ((input.scope ?? 'api') !== 'api' || !projectReaderPaths[reader]?.includes(input.projectGet ?? '')) {
             return { allowed: false, principal: null, reason: 'insufficient-scope', status: 403 };
         }
     } else if (!hasCallerScope(caller, input.scope ?? 'api')) {
@@ -174,7 +173,11 @@ export function authorizeApiRequest(input: ApiAuthRequest): ApiAuthOutcome {
             return { allowed: false, principal: null, reason: 'project-forbidden', status: 403 };
         }
     }
-    return { allowed: true, principal: caller, reason: taskReader ? 'task-reader' : 'caller' };
+    return {
+        allowed: true,
+        principal: caller,
+        reason: reader === 'tasks:read' ? 'task-reader' : reader ? 'summary-reader' : 'caller',
+    };
 }
 
 const warnedLocalApi = new Set<string>();

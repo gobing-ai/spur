@@ -105,6 +105,18 @@ export interface StartCoordinationRunInput {
 export class CoordinationRunDao {
     constructor(private readonly db: DbAdapter) {}
 
+    /** Aggregate project-local coordination runs without loading identifiers or artifacts. */
+    async countByStatus() {
+        const counts = { running: 0, exited: 0, errored: 0 };
+        const rows = await this.db.queryAll<{ status: string; total: number }>(
+            'SELECT status, COUNT(*) AS total FROM coordination_runs GROUP BY status',
+        );
+        for (const { status, total } of rows) {
+            if (status === 'running' || status === 'exited' || status === 'errored') counts[status] = Number(total);
+        }
+        return counts;
+    }
+
     /** Insert a run row at status=running. Call once per invoke at start. */
     async insertStart(input: StartCoordinationRunInput): Promise<void> {
         await this.db.run(

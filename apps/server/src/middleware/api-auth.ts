@@ -10,12 +10,14 @@ import {
 } from '@gobing-ai/spur-app';
 import { buildConfigFromEnv, getEnvVars, type SpurConfig } from '@gobing-ai/spur-config';
 import type { Context, MiddlewareHandler } from 'hono';
+import { version } from '../../package.json';
 import type { ServerContext } from '../context';
 import { bearerEnv } from './bearer-guard';
 
 declare module 'hono' {
     interface ContextVariableMap {
         taskReader: boolean;
+        summaryReader: boolean;
         apiPrincipal: CallerPrincipal | null;
         apiAuthRevalidate: (() => boolean) | undefined;
     }
@@ -128,6 +130,12 @@ export function apiAuthMiddleware(ctx?: ServerContext): MiddlewareHandler {
         }
         c.set('apiPrincipal', outcome.principal);
         c.set('taskReader', outcome.reason === 'task-reader');
+        c.set('summaryReader', outcome.reason === 'summary-reader');
+        if (outcome.reason === 'task-reader' || outcome.reason === 'summary-reader') {
+            c.header('X-Spur-Reader-Contract', '1');
+            c.header('X-Spur-Server-Version', version);
+            c.header('Cache-Control', 'private, no-store');
+        }
         c.set('apiAuthRevalidate', () => authorize().allowed);
         recordDeprecatedLocalApiAccess(outcome.deprecation, (message, detail) => emitDeprecation(ctx, message, detail));
         return next();

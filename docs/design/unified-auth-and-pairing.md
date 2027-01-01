@@ -3,7 +3,7 @@ kind: design
 title: Unified Spur auth and machine pairing
 status: implemented
 created_at: 2026-12-23
-updated_at: 2026-12-30
+updated_at: 2027-01-01
 related: [G93, G94, B94, ADR-164, ADR-151, ADR-162]
 tags: [auth, gateway, a2a, mcp, pairing]
 ---
@@ -58,7 +58,7 @@ MCP tools for scoped callers are B94. Ideation record:
 | Board session | Sign-in with an operator or `api` credential | `/api/*` and event streams |
 
 - **One guard.** Every surface resolves a principal through the same function. Middleware on `/api/*`
-  requires the `api` scope by default. Only the two task reader projections below accept `tasks:read`. The bootstrap and raw
+  requires the `api` scope by default. The project readers below grant only their listed operations. The bootstrap and raw
   routes both mount behind it. The gateway's own lifecycle routes use the same check.
 - **Public routes.** `/api/health` answers liveness only when uncredentialed. A2A agent cards stay
   public on existing listeners. Static Board assets and the sign-in route carry no project data.
@@ -105,6 +105,28 @@ this reader omit diagnostics, including in development. The typed Board contract
 full API access. Revalidate on every task notification and keepalive. Rotation, revocation or expiry
 closes the stream at the next such check. Missing or invalid credentials follow normal API policy.
 A valid reader outside its permitted operations receives 403 on protected project API routes.
+
+#### Project summary readers
+
+Each scope below grants one GET on a single registered project. Use a separate caller for
+each scope with the same project and registry precautions as the task reader. Both listeners
+reject cross-project use, other operations and queries. Neither credential can open a Board
+session. Deploy compatible readers of the registry before issuing any new scope.
+
+| Exclusive scope | GET path | Data in the success envelope |
+| --- | --- | --- |
+| `features:read` | `/api/features/summary` | At most 500 rows containing only `id`, `name` and `status`. A response over 128 KiB of UTF-8 JSON or above the row limit returns 413. |
+| `agents:read` | `/api/agents/status` | Three nonnegative integer counts of retained project coordination runs by status, `running`, `exited` and `errored`. This fixed shape fits within 4 KiB. |
+
+Feature names may contain confidential information. Run counts describe recorded runs,
+including historical exits. They cannot establish whether an individual process is alive.
+A store failure returns an error without project diagnostics.
+
+Successful project reader responses, including task reads, carry
+`X-Spur-Reader-Contract: 1` and `X-Spur-Server-Version` from the serving package.
+These identify the responding implementation on an already trusted connection.
+The headers provide no independent authentication and confer no authority on another
+scope. A missing header leaves compatibility unknown.
 
 ### 3.2 Pairing
 

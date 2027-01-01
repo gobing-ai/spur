@@ -5,6 +5,7 @@ import {
     RunStoreNotFoundError,
     type RunStoreService,
 } from '@gobing-ai/spur-app';
+import { agentReaderResponseSchema } from '@gobing-ai/spur-contracts';
 import type { Hono } from 'hono';
 import type { ServerContext } from '../../context';
 import type { ServerModule } from '../types';
@@ -30,6 +31,11 @@ export const runsModule: ServerModule = {
 
     mount(app: Hono, ctx: ServerContext | undefined): void {
         if (!ctx) return;
+
+        app.get('/api/agents/status', async (c) => {
+            if (!c.get('summaryReader')) return c.body(null, 403);
+            return c.json(agentReaderResponseSchema.parse({ ok: true, data: await ctx.agentService().runCounts() }));
+        });
 
         // GET /api/runs — newest-first list (R1).
         app.get('/api/runs', async (c) => {

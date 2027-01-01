@@ -758,6 +758,12 @@ export class AgentService {
     // Public: coordination (ADR-057 wave 1)
     // -----------------------------------------------------------------------
 
+    /** Project-scoped count projection. A missing store is not evidence of zero activity. */
+    async runCounts() {
+        if (!this.ctx.getDb) throw new Error('Project run store unavailable');
+        return new CoordinationRunDao(await this.ctx.getDb()).countByStatus();
+    }
+
     /**
      * Resolve the live occupant for a spec id. A kind-only lookup is rejected
      * (R1): an occupant must be addressed by specId since multiple specs can

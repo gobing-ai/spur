@@ -18,7 +18,15 @@ import { ProjectRegistry } from './project-registry';
  * still authenticates).
  */
 
-export type CallerScope = 'mcp:read' | 'mcp:write' | 'a2a:send' | 'worker' | 'api' | 'tasks:read';
+export type CallerScope =
+    | 'mcp:read'
+    | 'mcp:write'
+    | 'a2a:send'
+    | 'worker'
+    | 'api'
+    | 'tasks:read'
+    | 'features:read'
+    | 'agents:read';
 
 /** Every scope a caller credential can hold. `api` grants no implicit MCP or A2A authority. */
 export const CALLER_SCOPE_VALUES: readonly CallerScope[] = [
@@ -28,7 +36,16 @@ export const CALLER_SCOPE_VALUES: readonly CallerScope[] = [
     'worker',
     'api',
     'tasks:read',
+    'features:read',
+    'agents:read',
 ];
+
+/** Exact project GETs granted by a single-purpose credential on both listeners. */
+export const projectReaderPaths: Partial<Record<CallerScope, readonly string[]>> = {
+    'tasks:read': ['/api/tasks', '/api/events/planning'],
+    'features:read': ['/api/features/summary'],
+    'agents:read': ['/api/agents/status'],
+};
 
 /** Caller ids reserved for the built-in principals — never issuable. */
 export const RESERVED_CALLER_IDS: readonly string[] = ['operator', 'anonymous'];
@@ -173,10 +190,11 @@ function validateScopes(scopes: readonly string[]): CallerScope[] {
     return out;
 }
 
-function validateTaskReader(scopes: CallerScope[], projects?: readonly string[], member?: unknown): void {
-    if (!scopes.includes('tasks:read')) return;
+function validateProjectReader(scopes: CallerScope[], projects?: readonly string[], member?: unknown): void {
+    const reader = scopes.find((scope) => projectReaderPaths[scope] !== undefined);
+    if (!reader) return;
     if (scopes.length !== 1 || projects?.length !== 1 || member !== undefined) {
-        throw new CallerRegistryError('tasks:read requires exactly one --project and no other scope or member binding');
+        throw new CallerRegistryError(`${reader} requires exactly one --project and no other scope or member binding`);
     }
 }
 
@@ -344,7 +362,7 @@ function parseRegistry(text: string, path: string): CallerRegistry {
             pendingTokenHash = entry.pendingTokenHash;
             pendingExpiresAt = entry.pendingExpiresAt;
         }
-        validateTaskReader(scopes, projects, entry.boundMember);
+        validateProjectReader(scopes, projects, entry.boundMember);
         const boundRaw = entry.boundMember as Record<string, unknown> | undefined;
         const boundMember =
             boundRaw !== undefined &&
@@ -430,7 +448,7 @@ export function issueCaller(input: IssueCallerInput): { token: string; record: C
     const path = input.registryPath ?? callerRegistryPath();
     const callerId = validateCallerId(input.callerId);
     const scopes = validateScopes(input.scopes);
-    validateTaskReader(scopes, input.projects, input.boundMember);
+    validateProjectReader(scopes, input.projects, input.boundMember);
     const boundMember =
         input.boundMember === undefined
             ? undefined
@@ -577,7 +595,7 @@ export function upsertPeerCaller(input: {
     }
     if (input.token === '') throw new CallerRegistryError('peer credential token must not be empty');
     const scopes = validateScopes(input.scopes);
-    validateTaskReader(scopes);
+    validateProjectReader(scopes);
     const callerId = `${PEER_CALLER_PREFIX}${peerId}`;
     const now = input.now ?? Date.now();
     const expiresAt = input.expiresAt ?? new Date(now + DEFAULT_CALLER_TTL_DAYS * MS_PER_DAY).toISOString();

@@ -2,10 +2,10 @@
 doc: 03_ARCHITECTURE
 owns: HOW — module boundaries, data flow, runtime model, invariants
 authority: derived
-version: 1.108.0
+version: 1.109.0
 derived_from: [01_PRD, 00_ADR]
 owner: Robin Min
-updated_at: 2026-12-30
+updated_at: 2027-01-01
 read_before: cross-module, seam, or schema work
 edit_rules: 99 §6.4
 sync: [T1]
@@ -1653,7 +1653,9 @@ them before merge or schema parse.
 - **`/api/*` middleware.** `apps/server/src/middleware/api-auth.ts` mounts once before module
   registration and covers raw and oRPC routes alike. The exclusive, single-project
   [`tasks:read` scope](design/unified-auth-and-pairing.md#project-task-reader) admits only
-  unfiltered task summaries and task event names. Both ingress points check the operation and
+  unfiltered task summaries and task event names. Independent
+  [project summary readers](design/unified-auth-and-pairing.md#project-summary-readers)
+  expose feature rows or aggregate coordination run counts. Both ingress points check the operation and
   the server removes all other fields before serialization. General API use requires the `api` scope or an operator
   credential; only bare `GET`/`HEAD /api/health` is public, beside the separately authenticated
   `POST`/`DELETE /api/session` sign-in exchange. A call is local only when the listener,

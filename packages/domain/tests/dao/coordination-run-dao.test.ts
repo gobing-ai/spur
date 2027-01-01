@@ -17,6 +17,7 @@ describe('CoordinationRunDao', () => {
             startedAt: '2026-08-13T01:00:00.000Z',
         });
 
+        expect(await dao.countByStatus()).toEqual({ running: 1, exited: 0, errored: 0 });
         const running = await dao.getByRunId('run-1');
         expect(running?.status).toBe('running');
         expect(running?.spec_id).toBe('reviewer');
@@ -31,6 +32,7 @@ describe('CoordinationRunDao', () => {
             { messageIds: ['msg-1'], taskId: '0833', outcome: 'run-exit-only' },
         );
 
+        expect(await dao.countByStatus()).toEqual({ running: 0, exited: 1, errored: 0 });
         const exited = await dao.getByRunId('run-1');
         expect(exited?.status).toBe('exited');
         expect(exited?.completed_at).toBe('2026-08-13T01:00:05.000Z');

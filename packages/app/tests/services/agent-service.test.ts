@@ -3472,6 +3472,11 @@ function piDeps(result: AgentRunResult = makeRunResult()): AgentRunDeps {
 }
 
 describe('AgentService coordination (G4 / ADR-057 wave 1)', () => {
+    test('a missing project store cannot be reported as zero agent activity', async () => {
+        const service = new AgentService({ cwd: TEST_CWD, env: {}, output: nullOutput() });
+        await expect(service.runCounts()).rejects.toThrow('Project run store unavailable');
+    });
+
     test('R1 — spec-id run persists occupant with specId + agentKind + generation', async () => {
         const { svc, adapter } = await makeDbService();
 
@@ -3489,6 +3494,7 @@ describe('AgentService coordination (G4 / ADR-057 wave 1)', () => {
         expect(run).not.toBeNull();
         expect(run?.occupant.specId).toBe('reviewer');
         expect(run?.status).toBe('exited');
+        expect(await svc.runCounts()).toEqual({ running: 0, exited: 1, errored: 0 });
         expect(Array.isArray(run?.artifactRefs)).toBe(true);
 
         adapter.close();

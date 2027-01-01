@@ -18,6 +18,7 @@ import {
     forwardingExposureViolation,
     issueCaller,
     normalizeProjectPath,
+    resetSessionSignInRateLimiterForTests,
     revokeCaller,
 } from '@gobing-ai/spur-app';
 import {
@@ -819,6 +820,104 @@ test('tasks:read limits direct and prefixed reads to one project, summaries and 
         expect(handlers.size).toBe(0);
         expect((await via('/alpha/api/tasks')).status).toBe(401);
     } finally {
+        server.stop();
+        if (previous === undefined) removeEnvVar('SPUR_PROJECTS_FILE');
+        else setEnvVar('SPUR_PROJECTS_FILE', previous);
+        rmSync(root, { recursive: true, force: true });
+    }
+});
+
+test('summary readers are independent, project-bound and bounded on direct and prefixed listeners', async () => {
+    resetSessionSignInRateLimiterForTests();
+    const root = tempDir('spur-summary-reader-');
+    const projects = ['alpha', 'beta'].map((name) => ({ name, path: join(root, name), prefix: `/${name}` }));
+    for (const p of projects) mkdirSync(p.path);
+    const previous = getEnvVar('SPUR_PROJECTS_FILE');
+    setEnvVar('SPUR_PROJECTS_FILE', writeProjectsFile(root, projects));
+    const registryPath = join(root, 'callers.json');
+    const env = { SPUR_CALLERS_FILE: registryPath };
+    const feature = { id: 'A1', name: 'Example', status: 'done' };
+    const counts = { running: 2, exited: 3, errored: 1 };
+    let rows = 1;
+    const app = createApp(undefined, {
+        ctx: {
+            cwd: join(root, 'alpha'),
+            env,
+            featureService: () => ({
+                list: async () =>
+                    Array.from({ length: rows }, () => ({ ...feature, filePath: '/secret', priority: 'P1' })),
+            }),
+            agentService: () => ({ runCounts: async () => counts }),
+        } as unknown as ServerContext,
+    });
+    const server = serve(app);
+    try {
+        const gateway = createGatewayHandler({
+            port: 3999,
+            env,
+            listProjects: async () => projects.map((p) => ({ ...p, host: 'localhost', port: server.port })),
+            ensureUpstream: async () => server.port,
+        });
+        for (const [scope, path, other, data] of [
+            ['features:read', '/api/features/summary', '/api/agents/status', [feature]],
+            ['agents:read', '/api/agents/status', '/api/features/summary', counts],
+        ] as const) {
+            const callerId = scope.split(':')[0] ?? 'reader';
+            const args = { callerId, registryPath, scopes: [scope] };
+            expect(() => issueCaller(args)).toThrow(/project/);
+            expect(() => issueCaller({ ...args, projects: ['alpha'], scopes: [scope, 'api'] })).toThrow(/scope/);
+            const { token } = issueCaller({ ...args, projects: ['alpha'] });
+            const headers = { authorization: `Bearer ${token}` };
+            const via = (url: string, method = 'GET', body?: string) =>
+                gateway(
+                    new Request(`http://localhost${url}`, {
+                        headers: { ...headers, host: 'localhost', 'content-type': 'application/json' },
+                        method,
+                        body,
+                    }),
+                );
+            expect((await via(`/beta${path}`)).status).toBe(403);
+            for (const call of [
+                (url: string, method = 'GET', body?: string) =>
+                    app.request(url, { headers: { ...headers, 'content-type': 'application/json' }, method, body }),
+                (url: string, method = 'GET', body?: string) => via(`/alpha${url}`, method, body),
+            ]) {
+                const response = await call(path);
+                expect(response.status).toBe(200);
+                expect(response.headers.get('x-spur-reader-contract')).toBe('1');
+                expect(response.headers.get('x-spur-server-version')).toBeTruthy();
+                expect(await response.json()).toEqual({ ok: true, data });
+                for (const denied of [
+                    other,
+                    `${path}?detail=true`,
+                    '/api/tasks',
+                    '/api/events/planning',
+                    '/api/features/A1',
+                    '/api/agents',
+                    '/api/project/files',
+                    '/api/runs/secret',
+                ])
+                    expect((await call(denied)).status).toBe(403);
+                for (const method of ['POST', 'DELETE', 'HEAD']) expect((await call(path, method)).status).toBe(403);
+                const session = await call('/api/session', 'POST', JSON.stringify({ token }));
+                expect(session.status).toBe(401);
+                expect(session.headers.has('set-cookie')).toBeFalse();
+                if (scope === 'features:read') {
+                    rows = 501;
+                    const overflow = await call(path);
+                    expect(overflow.ok).toBeFalse();
+                    expect(await overflow.text()).not.toContain('/secret');
+                    rows = 1;
+                    feature.name = 'é'.repeat(65536);
+                    expect((await call(path)).status).toBe(413);
+                    feature.name = 'Example';
+                }
+            }
+            revokeCaller(callerId, registryPath);
+            expect((await via(`/alpha${path}`)).status).toBe(401);
+        }
+    } finally {
+        resetSessionSignInRateLimiterForTests();
         server.stop();
         if (previous === undefined) removeEnvVar('SPUR_PROJECTS_FILE');
         else setEnvVar('SPUR_PROJECTS_FILE', previous);

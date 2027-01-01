@@ -1,3 +1,5 @@
+import { featureReaderResponseSchema } from '@gobing-ai/spur-contracts';
+import { normalizeFeatureStatus } from '@gobing-ai/spur-domain/schema';
 import type { Hono } from 'hono';
 import type { ServerContext } from '../../context';
 import type { ServerModule } from '../types';
@@ -13,8 +15,20 @@ import { createFeatureHandlers } from './handlers';
 export const featureModule: ServerModule = {
     name: 'feature',
 
-    mount(_app: Hono, _ctx: ServerContext | undefined): void {
-        // oRPC procedures wired through the global router.
+    mount(app: Hono, ctx: ServerContext | undefined): void {
+        if (!ctx) return;
+        app.get('/api/features/summary', async (c) => {
+            if (!c.get('summaryReader')) return c.body(null, 403);
+            const rows = await ctx.featureService().list();
+            if (rows.length > 500) return c.body(null, 413);
+            const result = featureReaderResponseSchema.parse({
+                ok: true,
+                data: rows.map(({ id, name, status }) => ({ id, name, status: normalizeFeatureStatus(status) })),
+            });
+            const json = JSON.stringify(result);
+            if (new TextEncoder().encode(json).length > 128 * 1024) return c.body(null, 413);
+            return c.body(json, 200, { 'Content-Type': 'application/json' });
+        });
     },
 };
 
