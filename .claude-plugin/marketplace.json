@@ -7,7 +7,7 @@
     "plugins": [
         {
             "name": "sp",
-            "version": "0.4.91",
+            "version": "0.4.92",
             "source": "./plugins/sp"
         }
     ]
