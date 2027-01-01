@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.4.92] - 2026-12-31
+
+### Added
+
+- verify loop digests, owner surfaces and per-model cache ratios in history anatomy reports, and show cache-hit percentages and unknown-model usage splits in forensics (bb31e23d6a)
+  <!-- src: packages/app/src/services/history-anatomy.ts:577, packages/app/src/services/history-anatomy.ts:632, packages/app/src/services/history-anatomy.ts:888, packages/domain/src/analytics/render-forensics.ts:108, packages/domain/src/analytics/render-forensics.ts:594 · confidence: HIGH -->
+
+### Changed
+
+- update `@gobing-ai/superskill` to 0.4.15 (f1b1b3a1e3)
+  <!-- src: package.json:41 · confidence: HIGH -->
+- refresh the disabled agent quota stamp (ee4256b14e)
+  <!-- src: .spur/config.yaml:369 · confidence: HIGH -->
+
 ## [0.4.91] - 2026-12-31
 
 ### Added
