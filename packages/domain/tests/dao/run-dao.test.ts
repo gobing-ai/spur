@@ -532,4 +532,29 @@ describe('RunDao.failPausedRun (D94 R2)', () => {
             adapter.close();
         }
     });
+
+    // 1765: the wake claim is a conditional UPDATE — only one consumer's token can land.
+    test('claims a waiting resource-preflight owner exactly once', async () => {
+        const adapter = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(adapter);
+        try {
+            const dao = new RunDao(adapter);
+            const run = await dao.open({ status: 'paused' });
+            await dao.mergeMetadata(run.id, {
+                resourcePreflight: { status: 'waiting', state: 'verify', generation: 2, owner: null },
+            });
+            const expected = { state: 'verify', generation: 2, owner: null };
+            expect(await dao.claimResourcePreflightOwner(run.id, expected, 'token-a')).toBe(true);
+            expect(await dao.claimResourcePreflightOwner(run.id, expected, 'token-b')).toBe(false);
+            expect(await dao.claimResourcePreflightOwner(run.id, { ...expected, generation: 3 }, 'token-c')).toBe(
+                false,
+            );
+            const after = JSON.parse((await dao.findById(run.id))?.metadataJson ?? '{}') as {
+                resourcePreflight?: { owner?: string; status?: string; generation?: number };
+            };
+            expect(after.resourcePreflight).toMatchObject({ owner: 'token-a', status: 'waiting', generation: 2 });
+        } finally {
+            adapter.close();
+        }
+    });
 });

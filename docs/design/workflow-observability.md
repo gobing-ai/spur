@@ -397,3 +397,25 @@ resolved value (`accepted`/`deferred`) in the action's persisted `setVars`.
 
 `spur workflow show` and `spur workflow trace <run-id> --view progress` (hidden alias `spur workflow progress`) project no per-action results, so they do not carry
 the object — `trace` is the surface for decision provenance.
+
+## Resource-preflight waits on the shared progress DTO (1765)
+
+A run whose opted-in local fleet verification stage is blocked by host pressure carries a
+`resourcePreflight` object on the shared progress projection (`workflowProgressProjectionSchema`
+in `packages/contracts/src/runs.ts`, projected by `projectResourcePreflight`). The field is
+additive and optional: a run that never declared `options.resourcePreflight` keeps its exact
+legacy payload (`'resourcePreflight' in projection === false`), and the existing `status` enum and
+`waitingOn: 'external-job'` marker are unchanged, so a capacity wait stays distinct from both an
+external-job wait and a HITL gate.
+
+Fields (identical in `spur workflow trace <run-id> --view progress --json` and the Board's
+`TraceTab` `RunDetailBody`) — `status` (`waiting` | `admitted` | `stale` | `exhausted` |
+`cancelled`), `state`, `generation`, `reason`, `maxLevel`, `probes`/`maxProbes`, `startedAt`,
+`deadlineAt`, `dueAt`, `nextAction`, and the 1-based `observations[]` (`n`, `observedAt`, `level`
+or `null` when unavailable, `reason`, `nextProbeAt`, `deadlineAt`, `nextAction`).
+
+Redaction and bounds: the read view never carries the record's pinned `identity` digest, launch
+`workdir`, member id or the evaluated policy's timing fields; only the limit, counts, times and
+bounded reason/action strings above. Raw probe stdout, argv and stderr never leave the action.
+A read-only `trace` keeps its normal query exit; synchronous `workflow run`/`continue --json`
+report the pause payload and exit `1`.

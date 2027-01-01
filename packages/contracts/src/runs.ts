@@ -124,6 +124,39 @@ export const externalJobViewSchema = z.object({
 /** Wire DTO for one waiting external job. */
 export type ExternalJobViewDto = z.infer<typeof externalJobViewSchema>;
 
+/** One persisted host-pressure observation of an opted-in fleet verification stage (1765). */
+export const resourcePreflightObservationSchema = z.object({
+    n: z.number().int().min(1),
+    observedAt: z.string(),
+    level: z.union([z.literal(1), z.literal(2), z.literal(4)]).nullable(),
+    reason: z.string(),
+    nextProbeAt: z.string().nullable(),
+    deadlineAt: z.string(),
+    nextAction: z.string(),
+});
+
+/**
+ * Wire view of one resource-preflight wait (1765): the shared stage, reason, measured value or
+ * unavailable, limit, probe count, times and the recovery action — identical in trace JSON and Board.
+ */
+export const resourcePreflightViewSchema = z.object({
+    status: z.enum(['waiting', 'admitted', 'stale', 'exhausted', 'cancelled']),
+    state: z.string(),
+    generation: z.number().int().min(1),
+    reason: z.string().nullable(),
+    maxLevel: z.union([z.literal(1), z.literal(2), z.literal(4)]),
+    probes: z.number().int().min(0),
+    maxProbes: z.number().int().min(1),
+    startedAt: z.string(),
+    deadlineAt: z.string(),
+    dueAt: z.string().nullable(),
+    nextAction: z.string(),
+    observations: z.array(resourcePreflightObservationSchema),
+});
+
+/** Wire DTO for one resource-preflight wait. */
+export type ResourcePreflightViewDto = z.infer<typeof resourcePreflightViewSchema>;
+
 /** Wire schema for the shared progress projection (`GET /runs/{runId}/progress`). */
 export const workflowProgressProjectionSchema = z.object({
     schemaVersion: z.literal(1),
@@ -145,6 +178,11 @@ export const workflowProgressProjectionSchema = z.object({
      * (D94 R3): the daemon is polling it, so the pause is not an operator pause.
      */
     waitingOn: z.literal('external-job').optional(),
+    /**
+     * 1765: the durable host-pressure wait of an opted-in fleet verification stage, when the run
+     * holds one. Absent on runs that never opted in, so legacy payloads are unchanged.
+     */
+    resourcePreflight: resourcePreflightViewSchema.optional(),
     projectedAt: z.string(),
 });
 

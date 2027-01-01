@@ -6,6 +6,7 @@ import { projectRunStateStatus } from '../observability/workflow-run-log-sink';
 import { computeDefinitionDigest } from '../workflow/composition-baseline';
 import { cancelExternalJobs } from '../workflow/external-job-store';
 import { attachHostPause, selectsHostExecutor, withHostExecutorPause } from '../workflow/host-executor';
+import { cancelResourcePreflight } from '../workflow/resource-preflight';
 import { assertStartStateStartable, readContinuedFrom, StartStateRefusedError } from '../workflow/start-state';
 import { registeredWorkflowPaths, resolveWorkflowDefinition, resolveWorkflowFile } from '../workflow/workflow-resolver';
 import { bridgeEventBus, dropRetiredActionBoundaryAliases, withWorkflowIdentity } from './event-bridge';
@@ -361,6 +362,15 @@ export class WorkflowRunOps {
             this.ctx.secretValues ?? [],
         );
         if (finalized) {
+            // 1765 R3: cancellation before dispatch wins — any queued capacity wake for this run is
+            // invalidated here, so a later wake cannot resume or dispatch the cancelled wait.
+            try {
+                await cancelResourcePreflight(db, runId);
+            } catch (error) {
+                this.ctx.warn?.(
+                    `cancel: could not cancel the resource-preflight wait for ${runId}: ${(error as Error).message}`,
+                );
+            }
             // 1317 R4: a cancel is a terminal write outside the engine, so the run record
             // learns the outcome here — otherwise `.state.json` keeps claiming `running`.
             projectRunStateStatus(runStoragePaths(this.ctx.cwd).recordsDir, runId, 'failed', new Date().toISOString());

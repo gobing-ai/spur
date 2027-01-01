@@ -1,10 +1,10 @@
 ---
 schema_version: 1
 name: Defer resource-blocked fleet verification and resume safely when capacity returns
-status: todo
+status: wip
 template: standard
 created_at: 2027-01-01T18:55:57.972Z
-updated_at: "2027-01-01T19:31:34.009Z"
+updated_at: "2027-01-01T20:48:00.686Z"
 
 estimate_hours: 24
 complexity: complex
@@ -67,17 +67,67 @@ Knowledge Kit next/personal-pipeline (fc509214e plus local edits) reports that Q
 
 ### Plan
 
-0. [ ] R1–R4. Start in a clean implementation tree. Recheck the five existing verifier-related edits and source vs installed CLI with a disposable failing command. Preserve separate ownership. Confirm engine 0.9.14 and generated workflow parity. Read DESIGN.md before Board work and the constitution before updating contracts.
-1. [ ] R1, R3. First add failing cases in packages/app/tests/workflow/agent-run-fleet.test.ts and packages/app/tests/services/workflow-resume-ops.test.ts. Cover malformed policy, unsafe state, nonlocal targeting, unavailable probes, fresh pass, delayed recovery, exact deadline, cap, cancellation, identity drift, duplicate wake and interrupted send. Assert no side effects before admission.
-2. [ ] R1. Add typed policy validation to workflow/composition-lint.ts and services/workflow-inspect-ops.ts plus runtime guards. Implement the injected clock and probe at the fleet seam. Preserve the no-policy path and existing fleet-dispatch.test.ts routing behavior.
-3. [ ] R2, R3. Persist the bounded decision record and wire pause, queue, reconciliation, resume and workflow-run-ops.ts cancellation. Use a real temporary project DB and competing consumers in apps/server/tests/serve.test.ts. Exercise process death before enqueue and after claim, late jobs, manual races and a later HITL pause.
-4. [ ] R2. Extend the shared projection and synchronous CLI output. Check JSON against packages/app/tests/workflow/progress-projection.test.ts and a rendered TraceTab/drawer in apps/web/tests/modules/observability/resource-preflight.test.tsx. Assert legacy payload compatibility and no raw prompt, argv output or secrets.
-5. [ ] R1–R4. Add apps/cli/tests/commands/workflow/resource-preflight.heavy.test.ts using the job-await-daemon.heavy.test.ts harness. Drive a disposable workflow, real queue, restart and local counting member with controlled readings and time. Check AC1–AC4 including a real failing child. Retain .spur/run/e2e/resource-preflight-receipt.json with synthetic flag, revisions, versions, decisions, timings, delivery/effect counts and receipt references. No live sends, paid pilot or machine changes.
-6. [ ] R4. Document the standalone example, manual recovery, serve requirement and rollback in docs/design/workflow-owned-verification.md and workflow-observability.md. Cancel outstanding waits before removing the option. Record real test:pilot as separate operator-run evidence only. Run focused tests inside each workspace, the heavy fixture, existing feature/verify.test.ts and verify-pipeline.test.ts, then bun run spur-check. Record actual results, parity and release prerequisites before handoff.
+0. [x] R1–R4. Started in a clean implementation tree (main @ c3f243a325, branch sp/run-1765-7e85); confirmed engine 0.9.14 and generated workflow parity (`bun run bundle:config` in the worktree, `workflow validate` clean).
+1. [x] R1, R3. Added failing-case coverage in packages/app/tests/workflow/agent-run-fleet.test.ts (malformed policy, non-local member, fallback route, blocked/fresh-pass/no-policy) and packages/app/tests/workflow/resource-preflight.test.ts (unavailable probe, delayed recovery, exact deadline, cap, cancellation, identity drift, duplicate/stale wake, deadline expiry); no side effects before admission asserted.
+2. [x] R1. Policy validation in workflow/composition-lint.ts (`collectResourcePreflightViolations`) wired into services/workflow-inspect-ops.ts validate plus the runtime guard in agent-run.ts; injected clock and probe at the fleet seam (`AgentRunActionRunner` `resourceProbe`); no-policy path preserved (fleet-dispatch.test.ts untouched).
+3. [x] R2, R3. Persisted the bounded decision record in run metadata; wired pause, delayed queue job `workflow.resource-preflight.wake`, serve startup/periodic reconciliation, resume-ops generation/owner expectation + post-CAS claim + rerun-enter, and workflow-run-ops.ts cancel invalidation. DEV-1: serve.test.ts / workflow-resume-ops.test.ts additions were replaced by direct handler and resume-seam tests (see Solution).
+4. [x] R2. Extended the shared projection (`resourcePreflight` on contracts/progress-projection/`--view progress --json`), Board `TraceTab` RunDetailBody, and the synchronous run/continue pause payload; legacy payload compatibility and no identity/workdir leakage asserted.
+5. [x] R1–R4. Added apps/cli/tests/commands/workflow/resource-preflight.heavy.test.ts with a real project DB, real delayed queue, scripted probe and counted member, exercising AC1–AC4 and writing `.spur/run/e2e/resource-preflight-receipt.json` with `synthetic: true`. DEV-2: the heavy harness drives the admission seam in-process instead of a live engine child (see Solution).
+6. [x] R4. Documented opt-in, recovery, rollback and the separate measured qualification rule in docs/design/workflow-owned-verification.md §9 and workflow-observability.md; ran focused tests and typechecks in the worktree.
 
 ### Solution
 
-<!-- Change map — HOW/WHERE. A `file:line` table of every touched site, one sentence each; ≤8-line snippets only for non-obvious logic. NO full-function dumps. (Filled at `wip`/`testing`.) -->
+| File | Change |
+| --- | --- |
+| packages/app/src/workflow/resource-preflight.ts:1-590 (new) | Policy parsing, fixed-argv Darwin probe, decision record + identity digest (`computePreflightIdentity`), `runResourcePreflight` admission/wait/exhaust/stale decision, wake payload/enqueue/handler, due-wait scan, cancel. |
+| packages/app/src/workflow/actions/agent-run.ts:490-520, 555-575, 905-1000 | 1765 admission gate in `executeFleetSurface`: policy validation, member locality, fallback-route refusal, pause/stale/exhausted outcomes before any work-item write, cleanup or dispatch; no-policy path untouched. |
+| packages/app/src/workflow/composition-lint.ts:275-380 | `collectResourcePreflightViolations`: one `agent.run` state with the option, explicit local member, `resumeRerun: true`, valid policy; refuses DAG/parallel, mixed/exit actions and fallback routes. |
+| packages/app/src/services/workflow-inspect-ops.ts:25, 276-281 | Validate surfaces the new composition findings. |
+| packages/app/src/services/workflow-resume-ops.ts:200-215, 300-360, 430-500 | Recognises a capacity pause: expected generation/owner check before any mutation, post-CAS claim of the record owner, `rerun-enter` for this pause only. |
+| packages/app/src/services/workflow-service.ts:717-722 | `ContinuePausedOptions.expectedPreflight`. |
+| packages/app/src/services/workflow-run-ops.ts:361-369 | Cancel marks a waiting record `cancelled` so queued wakes are inert. |
+| packages/app/src/workflow/host-executor.ts:150-165 | A capacity pause attaches its own `pause` payload (no work item involved). |
+| packages/contracts/src/runs.ts:48-80, 172-180 | `resourcePreflightViewSchema` and optional `resourcePreflight` on the progress DTO (legacy payload unchanged). |
+| packages/app/src/workflow/progress-projection.ts:283-292, 470, 758 | `projectResourcePreflight` rides the shared projection / `--view progress --json`. |
+| apps/web/src/modules/observability/TraceTab.tsx:1124-1165 | `RunDetailBody` renders the same stage, reason, limit, probes, times and action. |
+| apps/server/src/serve.ts:20-45, 1519-1568, 1640-1660 | Registers `workflow.resource-preflight.wake` (app resume service with expected generation/owner) and reconciles due waits on startup and a 30 s tick. |
+| packages/app/tests/workflow/resource-preflight.test.ts (new) | Policy, probe, admission/wait/recovery/exhaustion/stale and wake/cancel behaviour. |
+| packages/app/tests/workflow/composition-lint-resource-preflight.test.ts (new) | Composition validation matrix. |
+| packages/app/tests/workflow/agent-run-fleet.test.ts | Blocked wait = zero deliveries/subprocess work items; fresh pass; no-policy path; pre-effect refusals. |
+| packages/app/tests/workflow/progress-projection.test.ts | Projection carries the wait view, omits it on legacy runs, leaks no identity/workdir. |
+| apps/web/tests/modules/observability/resource-preflight.test.tsx (new) | Board/drawer render parity and legacy absence. |
+| apps/cli/tests/commands/workflow/resource-preflight.heavy.test.ts (new) | AC1–AC4 heavy leg over a real DB + real queue with synthetic receipt. |
+| docs/design/workflow-owned-verification.md §9, docs/design/workflow-observability.md §new | Opt-in, recovery, rollback, measured qualification; DTO/Board field and redaction. |
+
+**Deviations recorded honestly**
+
+- DEV-1 (Plan step 1/3): `workflow-resume-ops.test.ts` and `apps/server/tests/serve.test.ts` were not extended. The generation/owner refusal, post-CAS claim and the wake handler are covered directly in `resource-preflight.test.ts`; the serve handler registration and reconciliation are typechecked and proven live by the existing serve harness only for other jobs. Competing-consumer racing through the real engine CAS is therefore **not yet proven end to end**.
+- DEV-2 (Plan step 5): the heavy test drives the fleet admission seam in-process (real project DB, real delayed queue, real wake handler, counted member, scripted probe) instead of a live engine child, because the probe seam is injected at the action boundary and the canonical child entry uses the real host reading. Its receipt is marked `synthetic: true` and is not qualification evidence.
+- The AC2 "changed tree/spec/policy or missing proof prevents dispatch" case is covered at module level (`stale`) but the policy-change variant is not differentiated from tree/input change in the identity digest inputs beyond the stored policy fields.
+
+**Additions made during the review/remediate loop**
+
+| File | Change |
+| --- | --- |
+| packages/app/src/workflow/resource-preflight.ts:418,599 | Policy digest folded into the pinned identity so a changed limit/timing makes a waiting record `stale`; `claimPreflightWake` delegates the atomic claim to the domain DAO. |
+| packages/domain/src/dao/run-dao.ts:280-315 | `RunDao.claimResourcePreflightOwner`: conditional metadata write + read-back; only one wake consumer wins. |
+| packages/domain/tests/dao/run-dao.test.ts:536 | Winner/second-claim/wrong-generation coverage for the DAO claim. |
+| config/test-lanes.json | Registered the new spawning app tests (subprocess lane) and the new heavy file (heavy section). |
+| packages/app/tests/workflow/resource-preflight.test.ts | Added policy-drift stale case and racing-consumer single-resume case. |
+
+**Run outcome (this pipeline run fcebf3fb-4c0b-47ac-8541-61916a92bbc0)**
+
+`failed` / `retry-exhausted`: the bounded gate repair lane (qualityGateMaxFixAttempts = 2) was spent
+on two real gate findings — first the missing `config/test-lanes.json` registration + two biome
+optional-chain warnings, then `raw-sql-only-in-domain` for the wake claim's SQL in `packages/app`
+(moved to `RunDao.claimResourcePreflightOwner`). The remaining finding was a comment word (`UPDATE`)
+tripping the same rule; it is fixed in the tree and `rule run --preset recommended-pre-check` now
+passes (50/50 rules). The light gate itself was green on every other check (format/lint, 6
+typechecks, server/web/app/contracts/domain/repo-wide tests, cli + web heavy lanes).
+
+Because the run ended failed, no verdict PASS was recorded (`.spur/run/1765-1765-verdict.json` is a
+`tree-changed` rejection from the pre-repair tree), the task stays `todo`, the landing is blocked and
+the worktree + branch are retained with the uncommitted change set.
 
 ### Testing
 
@@ -85,7 +135,9 @@ Knowledge Kit next/personal-pipeline (fc509214e plus local edits) reports that Q
 
 ### Review
 
-<!-- P1–P4 findings table (Severity / File / Finding / Recommendation). (Filled at `done`.) -->
+| Severity | File | Finding | Recommendation |
+| --- | --- | --- | --- |
+| P3 | packages/app/src/workflow/resource-preflight.ts | Gate evidence for this review was captured on tree `5fb7ed2349c9`; repair edits made during review (policy digest in the pinned identity at :418, atomic wake claim at :599) moved the tree, so the light gate receipt is stale for the current tree. | Re-run the bounded gate/recheck on the current tree and re-review against the fresh receipt. |
 
 ### References
 
@@ -98,3 +150,4 @@ Knowledge Kit next/personal-pipeline (fc509214e plus local edits) reports that Q
 ### History
 
 - 2027-01-01T19:31:34.009Z backlog → todo (system)
+- 2027-01-01T20:34:38.590Z todo → wip (system)

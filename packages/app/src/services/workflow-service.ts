@@ -714,6 +714,11 @@ export interface ContinuePausedOptions {
      * default (`false`) refuses a run whose external job has not settled yet.
      */
     readonly externalWait?: boolean;
+    /**
+     * 1765: a capacity pause resumes only when the caller names the generation and owner it observed.
+     * A daemon wake passes the values its payload carried; a mismatch refuses before any mutation.
+     */
+    readonly expectedPreflight?: { readonly generation: number; readonly owner: string | null };
 }
 
 // Re-exported from `workflow/run-record` (0962): that module owns the traversal guard that throws

@@ -22,6 +22,7 @@ import {
     collectHitlDecisionViolations,
     collectInlineDecideWarnings,
     collectJobAwaitViolations,
+    collectResourcePreflightViolations,
     collectSelfContainedStageViolations,
     collectShellCommands,
     collectTerminalReasonViolations,
@@ -271,6 +272,13 @@ export class WorkflowInspectOps {
             const jobAwaitErrors = collectJobAwaitViolations(workflow);
             if (jobAwaitErrors.length > 0) {
                 return { ok: false, valid: false, file, errors: jobAwaitErrors };
+            }
+
+            // 1765: an opted-in resource preflight must be one resumeRerun local fleet stage with a
+            // valid policy; DAG/parallel, mixed states and fallback routes are refused statically.
+            const resourcePreflightErrors = collectResourcePreflightViolations(workflow);
+            if (resourcePreflightErrors.length > 0) {
+                return { ok: false, valid: false, file, errors: resourcePreflightErrors };
             }
 
             // Phase-table check (1104 R3): once any state declares `display`, every

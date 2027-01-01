@@ -4,6 +4,7 @@ import type { ActionDef, StateMachineWorkflowDef, WorkflowDef } from '@gobing-ai
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { computeDefinitionDigest } from './composition-baseline';
 import { readExternalJobs } from './external-job-store';
+import { type ResourcePreflightView, readResourcePreflightRecord, resourcePreflightView } from './resource-preflight';
 import { resolveWorkflowDefinition } from './workflow-resolver';
 
 /**
@@ -45,6 +46,8 @@ export interface WorkflowProgressProjection {
      * record (D94 R3): the run is not waiting for an operator answer, a daemon is polling it.
      */
     waitingOn?: 'external-job';
+    /** 1765: the durable resource-preflight wait of an opted-in fleet stage, when the run holds one. */
+    resourcePreflight?: ResourcePreflightView;
     /** Timestamp when projection was computed. */
     projectedAt: string;
 }
@@ -277,6 +280,21 @@ function deriveInlineStateVisits(
 }
 
 /**
+ * Project the run's durable resource-preflight record (1765) onto its bounded read view. Absent
+ * when the run never declared the option, so legacy payloads keep their exact shape.
+ */
+export function projectResourcePreflight(metadata: unknown): ResourcePreflightView | undefined {
+    const record = readResourcePreflightRecord(metadata);
+    return record === null ? undefined : resourcePreflightView(record);
+}
+
+/** Spreadable optional field: absent when the run never declared the option (legacy payload intact). */
+function resourcePreflightField(metadata: unknown): { resourcePreflight?: ResourcePreflightView } {
+    const view = projectResourcePreflight(metadata);
+    return view === undefined ? {} : { resourcePreflight: view };
+}
+
+/**
  * Project the run's recorded external jobs into the read view (D93 R3).
  *
  * Elapsed is measured from `submittedAt` so a resumed run keeps its original budget view; the
@@ -452,6 +470,7 @@ export async function projectWorkflowProgress(
             nextTransitions: [],
             diagnostics,
             externalJobs: projectExternalJobs(rawMeta, Date.now()),
+            ...resourcePreflightField(rawMeta),
             projectedAt,
         };
     }
@@ -740,6 +759,7 @@ export async function projectWorkflowProgress(
         nextTransitions,
         diagnostics,
         externalJobs: projectExternalJobs(rawMeta, Date.now()),
+        ...resourcePreflightField(rawMeta),
         // D94 R3: a paused run whose current node still holds a non-terminal daemon record is being
         // polled by the daemon, not waiting for the operator.
         ...(runRow.status === 'paused' && isWaitingOnExternalJob(rawMeta, currentState)

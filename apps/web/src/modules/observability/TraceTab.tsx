@@ -1121,6 +1121,48 @@ function RunDetailPanel({
                 </div>
             )}
 
+            {/* Resource preflight wait (1765): same stage, reason, limit, probes, times and action as trace JSON */}
+            {projection.resourcePreflight !== undefined && (
+                <div data-resource-preflight={projection.resourcePreflight.status}>
+                    <div className="text-[10px] uppercase text-spur-text-muted font-semibold mb-1">
+                        Resource preflight
+                    </div>
+                    <div className="text-[11px] flex items-center gap-2 flex-wrap">
+                        <span className="font-mono">{projection.resourcePreflight.state}</span>
+                        <Badge variant="outline" size="xs">
+                            {projection.resourcePreflight.status}
+                        </Badge>
+                        <span className="text-spur-text-muted">
+                            limit {projection.resourcePreflight.maxLevel} · probes {projection.resourcePreflight.probes}
+                            /{projection.resourcePreflight.maxProbes}
+                        </span>
+                        {projection.resourcePreflight.reason !== null && (
+                            <span className="text-warning">{projection.resourcePreflight.reason}</span>
+                        )}
+                    </div>
+                    {projection.resourcePreflight.dueAt !== null && (
+                        <div className="text-[11px] text-spur-text-muted">
+                            next probe {projection.resourcePreflight.dueAt} · deadline{' '}
+                            {projection.resourcePreflight.deadlineAt}
+                        </div>
+                    )}
+                    <ul className="space-y-0.5 mt-1">
+                        {projection.resourcePreflight.observations.map((observation) => (
+                            <li key={observation.n} className="text-[11px] text-spur-text-muted">
+                                #{observation.n} {observation.observedAt}{' '}
+                                <span className="font-mono">
+                                    {observation.level === null ? 'unavailable' : observation.level}
+                                </span>{' '}
+                                {observation.reason}
+                            </li>
+                        ))}
+                    </ul>
+                    <div className="text-[11px]" data-resource-preflight-action>
+                        {projection.resourcePreflight.nextAction}
+                    </div>
+                </div>
+            )}
+
             {/* Diagnostics (E72 R3) */}
             {projection.diagnostics.length > 0 && (
                 <div data-diagnostics>

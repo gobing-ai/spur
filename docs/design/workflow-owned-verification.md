@@ -86,3 +86,52 @@ its matching tree marker, preserving evidence without executing the gate again.
 
 Freeze parity and baseline, establish reused evidence and gate operations, ship standalone graph and repair/feature transitions with compatibility integration, migrate command and batch callers, then run paired E2E validation and docs/bundle gates. Dependency-ordered tasks own exact implementation and evidence. Planning does not dispatch implementation.
 
+
+## 9. Resource-blocked local verification (1765)
+
+An unattended local verification stage may opt into a host-pressure preflight so a busy machine
+defers delivery instead of blocking a fleet member. The unit is one project-authored state-machine
+state with `resumeRerun: true` and one `agent.run` on-enter action targeting `executor: fleet` with
+an explicit local member (`agent: <member>`). No new CLI verb, config key, run status or downstream
+protocol is added.
+
+**Opt-in.** Declare `options.resourcePreflight: { probe: darwin-memory-pressure, maxLevel: 1,
+initialDelayMs: 5000, maxDelayMs: 30000, maxProbes: 8, deadlineMs: 120000 }` on the stage
+(`probe` and `maxLevel` are required; the rest default as shown). Composition validation
+(`collectResourcePreflightViolations`) rejects unknown keys, unsupported probes, non-literal levels,
+`initial ≤ max ≤ deadline ≤ 24h`, `maxProbes` outside 1–64, DAG/parallel nodes, mixed states
+(to another action or an `onExit`), role/`auto` selectors, declared fallback routes and a missing
+`resumeRerun`. With no policy the probe is never called and routing, gates and receipts are
+unchanged.
+
+**Decision and recovery.** Before any work-item write, artifact cleanup or dispatch, the action
+probes the fixed Darwin argv `/usr/sbin/sysctl -n kern.memorystatus_vm_pressure_level` (no shell,
+`min(1000 ms, remaining)` timeout) and admits only a fresh in-budget reading at or below `maxLevel`.
+Above it — or when the reading is unavailable (other OS, missing binary, timeout, bad output,
+nonzero exit) — the stage persists a `waiting` record in run metadata (`resourcePreflight`,
+generation per logical stage entry, pinned identity digest of tree + inputs + definition + member),
+returns an action pause, and arms one delayed queue wake (`workflow.resource-preflight.wake`).
+Delay after observation *n* is `min(initialDelayMs × 2^(n−1), maxDelayMs, remaining)`; a final good
+reading within budget wins, a spent probe budget or an elapsed deadline fails as `exhausted`, and a
+changed tree, input, definition or member fails as `stale` with fresh-run guidance. A wait yields
+no verdict and no qualification proof.
+
+**Resume ownership.** The daemon wake (`apps/server/src/serve.ts`) and manual `workflow continue`
+route through `WorkflowResumeOps`: a wake whose state, generation, owner or due time no longer
+matches is a no-op; the engine ownership CAS picks the single winner, which re-claims the record and
+re-enters the state with `rerun-enter` so only that winner re-probes. Cancellation (`workflow
+cancel`) marks a waiting record `cancelled` before dispatch and invalidates queued wakes. Startup
+and a 30 s periodic tick re-enqueue due waits, closing the persist/enqueue crash gap. A real failing
+verifier is not a capacity wait: it stays FAIL with a nonzero `--json` exit
+(`spur feature check <id> --verify --json`). Observation, Board and JSON surfaces are described in
+[workflow observability](workflow-observability.md).
+
+**Rollback.** Remove `options.resourcePreflight` from the state (composition validation rejects a
+leftover wait) and cancel any outstanding wait with `spur workflow cancel <run-id>`; dispatch returns
+to the ordinary fleet path for new runs immediately, and existing admitted runs are unaffected.
+
+**Separate measured qualification.** Synthetic recovery evidence (`spur workflow trace` records,
+`.spur/run/e2e/resource-preflight-receipt.json` with `synthetic: true`, AC1–AC4 test fixtures) proves
+the control flow only. A real pilot's qualification stays HOLD until its own measured workload and
+CLI exit parity (`apps/cli/tests/commands/feature/verify.test.ts`) are recorded by the operator;
+the workload still measures itself, and the pressure reading is advisory about one instant.

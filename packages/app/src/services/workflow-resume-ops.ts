@@ -47,6 +47,11 @@ import {
     type WorkItemReceipt,
     writeReceipt,
 } from '../workflow/receipt';
+import {
+    RESOURCE_PREFLIGHT_METADATA_KEY,
+    type ResourcePreflightRecord,
+    readResourcePreflightRecord,
+} from '../workflow/resource-preflight';
 import { settleStageHandoff } from '../workflow/stage-handoff';
 import {
     type ResolvedWorkflowDefinition,
@@ -209,6 +214,10 @@ export class WorkflowResumeOps {
             ...(await this.resolveResumeAnswerVars(runId, opts)),
             ...(externalPreparation?.outputs ?? {}),
         };
+        // 1765: a capacity pause is resumed by a daemon wake or a manual continue — never by a host
+        // receipt. The expected generation and owner are checked BEFORE any metadata write, and the
+        // post-CAS claim hook re-checks them so only one consumer re-probes.
+        const preflightWait = await this.resolvePreflightPause(runId, rawMeta, opts);
         // D65 1232: a host-executor pause resumes on a work-item receipt, validated HERE —
         // before the drift-consent and stale-consent metadata writes below — so a refused
         // receipt mutates nothing. `hostExecutor` also keeps the pause transform on for the
@@ -338,6 +347,9 @@ export class WorkflowResumeOps {
             }
             const stamped = await this.recordHostPause(runId, hostPause.receipt, opts?.now);
             settledReceipt = stamped;
+            if (preflightWait !== null) {
+                await this.claimPreflightRecord(runId, preflightWait, resumeOwner.attemptId);
+            }
             if (stamped === undefined) return;
             await writeReceipt(boundaryFs, launchWorkdir, stamped);
             const handoff = await this.hostHandoffDetails(runId, stamped.state);
@@ -369,7 +381,9 @@ export class WorkflowResumeOps {
                     // 0784 R1/R3: resume inside the recorded launch workdir (legacy: the
                     // ambient service cwd), never the ambient process cwd.
                     workdir: launchWorkdir,
-                    ...(measurementPending !== null ? { resumeMode: 'rerun-enter' as const } : {}),
+                    ...(measurementPending !== null || preflightWait !== null
+                        ? { resumeMode: 'rerun-enter' as const }
+                        : {}),
                     ...(Object.keys(resumeVars).length > 0 ? { vars: resumeVars } : {}),
                     ...(opts?.redactor !== undefined ? { redactor: opts.redactor } : {}),
                     resumeOwner,
@@ -487,6 +501,60 @@ export class WorkflowResumeOps {
         if (receipt === undefined) return undefined;
         if (!isDegenerateReceiptInterval(receipt.startedAt, receipt.finishedAt ?? undefined)) return receipt;
         return { ...receipt, startedAt: pausedAt, finishedAt: resumedAt };
+    }
+
+    /**
+     * 1765: recognise a capacity pause and validate the wake that resumes it. A wait whose state no
+     * longer matches, or whose generation/owner expectation misses, refuses before any mutation.
+     */
+    private async resolvePreflightPause(
+        runId: string,
+        rawMeta: Record<string, unknown>,
+        opts: ContinuePausedOptions | undefined,
+    ): Promise<ResourcePreflightRecord | null> {
+        const record = readResourcePreflightRecord(rawMeta);
+        if (record === null || record.status !== 'waiting') return null;
+        const currentState = await new DbWorkflowPersistenceAdapter(await this.ctx.getDb()).loadCurrentState(runId);
+        if (currentState !== record.state) {
+            throw new ValidationError(
+                `Cannot resume run "${runId}": the resource-preflight wait belongs to state '${record.state}' but the run is at '${currentState ?? 'unknown'}'. Resume refused; nothing was mutated.`,
+            );
+        }
+        const expected = opts?.expectedPreflight;
+        if (expected !== undefined && (expected.generation !== record.generation || expected.owner !== record.owner)) {
+            throw new ValidationError(
+                `Cannot resume run "${runId}": the resource-preflight wait moved (generation ${record.generation}, expected ${expected.generation}); this wake is stale. Resume refused; nothing was mutated.`,
+            );
+        }
+        return record;
+    }
+
+    /**
+     * 1765: post-CAS ownership of the preflight wait. Runs only in the engine's resume-claim winner, so
+     * a losing continuation cannot record an owner or re-probe.
+     */
+    private async claimPreflightRecord(
+        runId: string,
+        record: ResourcePreflightRecord,
+        attemptId: string,
+    ): Promise<void> {
+        const db = await this.ctx.getDb();
+        const row = await new RunDao(db).traceRowById(runId, true);
+        let metadata: Record<string, unknown> = {};
+        try {
+            metadata = JSON.parse(row?.metadata_json ?? '{}') as Record<string, unknown>;
+        } catch {
+            metadata = {};
+        }
+        const current = readResourcePreflightRecord(metadata);
+        if (current === null || current.status !== 'waiting' || current.generation !== record.generation) {
+            throw new ValidationError(
+                `Cannot resume run "${runId}": the resource-preflight wait is no longer pending (a competing continuation claimed it). Resume refused.`,
+            );
+        }
+        await new RunDao(db).mergeMetadata(runId, {
+            [RESOURCE_PREFLIGHT_METADATA_KEY]: { ...current, owner: attemptId } satisfies ResourcePreflightRecord,
+        });
     }
 
     /** Read the engine's durable owner stamp; metadata/receipt writes require this exact winner. */

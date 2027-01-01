@@ -13,8 +13,10 @@ import {
     createCanarySettlement,
     createSystemEventCatchAllSink,
     declaredBoardModules,
+    dueResourcePreflightWaits,
     EvolutionService,
     EXTERNAL_JOB_POLL_JOB,
+    enqueueResourcePreflightWake,
     externalJobLaunchWorkdir,
     externalJobResumeArgs,
     type FeatureActionJob,
@@ -22,6 +24,7 @@ import {
     HISTORY_REFRESH_JOB,
     handleExternalJobPoll,
     handleHistoryRefreshJob,
+    handleResourcePreflightWake,
     handleSchedulerCustomJob,
     historyProducerExclusiveKeyFor,
     installSystemEventCatchAll,
@@ -39,6 +42,8 @@ import {
     QUOTA_WAIT_JOB,
     type QuotaWaitPayload,
     quotaWakeIsCurrent,
+    RESOURCE_PREFLIGHT_WAKE_JOB,
+    type ResourcePreflightWakePayload,
     resolveAgentRoles,
     resolveHistoryRefreshTimeoutMs,
     resolveKillGraceMs,
@@ -1126,6 +1131,7 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                 let jobWorker: JobWorkerService<unknown> | undefined;
                 let jobProcessRegistry: ProcessRegistry | undefined;
                 let jobWorkerStartTimer: ReturnType<typeof setTimeout> | undefined;
+                let preflightReconcileTimer: ReturnType<typeof setInterval> | undefined;
                 let quotaConsumer: AgentQuotaUpdateConsumer | undefined;
                 let server: ReturnType<typeof Bun.serve> | undefined;
                 const projectRegistry = new ProjectRegistry();
@@ -1136,6 +1142,10 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                     if (jobWorkerStartTimer) {
                         clearTimeout(jobWorkerStartTimer);
                         jobWorkerStartTimer = undefined;
+                    }
+                    if (preflightReconcileTimer) {
+                        clearInterval(preflightReconcileTimer);
+                        preflightReconcileTimer = undefined;
                     }
                     if (jobProcessRegistry) terminateJobChildren(jobProcessRegistry, 'SIGTERM');
                     try {
@@ -1517,6 +1527,48 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                                 );
                             }
                         });
+                        // 1765: one delayed re-probe per resource-blocked stage. A wake that no
+                        // longer matches the durable wait is ignored; the winner is decided by the
+                        // engine ownership CAS inside the app resume service, which also re-checks
+                        // the expected generation and owner before re-probing.
+                        registry.register(RESOURCE_PREFLIGHT_WAKE_JOB, async (job) => {
+                            await emitQueueJobStarted(ctx, job);
+                            const payload = job.payload as Partial<ResourcePreflightWakePayload>;
+                            if (
+                                typeof payload.runId !== 'string' ||
+                                typeof payload.state !== 'string' ||
+                                typeof payload.generation !== 'number' ||
+                                typeof payload.probeIndex !== 'number'
+                            ) {
+                                appRt.logger.warn(`${RESOURCE_PREFLIGHT_WAKE_JOB}: malformed payload ignored`);
+                                return;
+                            }
+                            const outcome = await handleResourcePreflightWake(
+                                {
+                                    getDb: () => ctx.getDb(),
+                                    resume: async (runId, expected) => {
+                                        await ctx.workflowService().continuePaused(runId, {
+                                            expectedPreflight: expected,
+                                        });
+                                    },
+                                },
+                                {
+                                    runId: payload.runId,
+                                    state: payload.state,
+                                    generation: payload.generation,
+                                    owner: typeof payload.owner === 'string' ? payload.owner : null,
+                                    probeIndex: payload.probeIndex,
+                                },
+                            );
+                            if (outcome.outcome !== 'resumed') {
+                                appRt.logger.info(
+                                    `${RESOURCE_PREFLIGHT_WAKE_JOB}: ${payload.runId} ${outcome.outcome}`,
+                                    {
+                                        ...(outcome.reason !== undefined ? { reason: outcome.reason } : {}),
+                                    },
+                                );
+                            }
+                        });
                         registry.register(SCHEDULER_CUSTOM_JOB, async (job) => {
                             await emitQueueJobStarted(ctx, job);
                             // Declared per-job policy (`bootstrap.scheduler.jobs[].timeoutMs`).
@@ -1618,6 +1670,22 @@ export async function startServer(options: StartServerOptions, deps: StartServer
                                 logger: appRt.logger,
                             });
                         }
+                        // 1765 R2/R3: close the persist/enqueue crash gap — re-arm every due
+                        // capacity wait at startup and on a periodic tick. Never throws; a due wait
+                        // whose wake already exists is a harmless duplicate (the handler ignores it).
+                        const reconcilePreflight = async (): Promise<void> => {
+                            try {
+                                const db = await ctx.getDb();
+                                for (const payload of await dueResourcePreflightWaits(db, Date.now())) {
+                                    await enqueueResourcePreflightWake(db, payload, 0);
+                                }
+                            } catch (error) {
+                                appRt.logger.warn('Resource preflight reconcile failed', { error: String(error) });
+                            }
+                        };
+                        await reconcilePreflight();
+                        preflightReconcileTimer = setInterval(() => void reconcilePreflight(), 30_000);
+                        preflightReconcileTimer.unref?.();
                     };
 
                     if (scheduler) {

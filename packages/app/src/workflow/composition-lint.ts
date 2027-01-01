@@ -20,6 +20,7 @@ import {
 import { DECIDE_KIND, DecideOptionsSchema, isCatalogDecideOptions } from './actions/decide';
 import { validateEvidenceChoices } from './actions/hitl-select';
 import { parseDecisionConfig } from './decision-hitl-responder';
+import { parseResourcePreflightPolicy } from './resource-preflight';
 import { isTerminalReason, TERMINAL_REASONS } from './terminal-reason';
 
 /** Composition advisory for a validated workflow (0614; two-tier budgets per ADR-115). */
@@ -291,6 +292,93 @@ export function collectJobAwaitViolations(def: WorkflowDef): string[] {
 /** True when `raw` is a non-empty array of strings — the argv shape a downstream command needs. */
 function isArgv(raw: unknown): raw is string[] {
     return Array.isArray(raw) && raw.length > 0 && raw.every((part) => typeof part === 'string');
+}
+
+/** Action option key that opts a fleet stage into the host-pressure preflight (task 1765). */
+export const RESOURCE_PREFLIGHT_OPTION = 'resourcePreflight';
+
+/**
+ * `resourcePreflight` composition rule (task 1765).
+ *
+ * The opted-in unit is exactly one local fleet verification stage the engine may re-enter: a
+ * state-machine state carrying ONE `agent.run` on-enter action with `options.resourcePreflight`,
+ * an explicit local member (`agent: <member>`), and `resumeRerun: true`. DAG/parallel/topology
+ * nodes, mixed states (other actions alongside), exit actions, malformed policies and role or
+ * `auto` selectors are refused here — statically, before any effect.
+ */
+export function collectResourcePreflightViolations(def: WorkflowDef): string[] {
+    const violations: string[] = [];
+    const check = (owner: string, actions: readonly ActionDef[], resumeRerun: boolean, parallel: boolean): void => {
+        const declared = actions.filter((action) => action.options?.resourcePreflight !== undefined);
+        if (declared.length === 0) return;
+        if (parallel) {
+            violations.push(`${owner}: resourcePreflight is not allowed on a DAG/parallel node (1765)`);
+            return;
+        }
+        if (actions.length !== 1 || declared.length !== 1) {
+            violations.push(
+                `${owner}: resourcePreflight requires ONE agent.run action in the state — mixed states are refused (1765)`,
+            );
+            return;
+        }
+        const action = declared[0] as ActionDef;
+        if (action.kind !== 'agent.run') {
+            violations.push(`${owner}: resourcePreflight is only valid on an agent.run action (got '${action.kind}')`);
+            return;
+        }
+        const options = action.options ?? {};
+        const policy = parseResourcePreflightPolicy(options[RESOURCE_PREFLIGHT_OPTION]);
+        if (!policy.ok) {
+            violations.push(`${owner}: ${policy.reason}`);
+        }
+        if (options.executorFallback !== undefined) {
+            violations.push(`${owner}: resourcePreflight refuses a declared fallback route (1765)`);
+        }
+        const agent = options.agent;
+        if (
+            typeof agent !== 'string' ||
+            agent === '' ||
+            agent === 'auto' ||
+            (AGENT_ROLE_NAMES as readonly string[]).includes(agent)
+        ) {
+            violations.push(
+                `${owner}: resourcePreflight requires an explicit local member (agent: <member>), not a role or 'auto' (1765)`,
+            );
+        }
+        if (!resumeRerun) {
+            violations.push(
+                `${owner}: resourcePreflight requires \`resumeRerun: true\` on its state so the wake re-enters and re-probes (1765)`,
+            );
+        }
+    };
+
+    if (def.kind === 'transition-flow' || def.kind === undefined) {
+        const flowDef = def as TransitionFlowWorkflowDef;
+        for (const node of flowDef.nodes ?? []) {
+            check(
+                `node "${node.id}"`,
+                node.action === undefined ? [] : [node.action],
+                node.resumeRerun === true,
+                node.type === 'parallel' || node.branches !== undefined,
+            );
+        }
+    } else if (def.kind === 'dag') {
+        violations.push('resourcePreflight is not supported on a DAG workflow (1765)');
+    } else {
+        const smDef = def as StateMachineWorkflowDef;
+        for (const state of smDef.states ?? []) {
+            if (
+                (state.onExit ?? []).length > 0 &&
+                (state.onEnter ?? []).some((a) => a.options?.resourcePreflight !== undefined)
+            ) {
+                violations.push(`state "${state.id}": resourcePreflight refuses a state with onExit actions (1765)`);
+                continue;
+            }
+            check(`state "${state.id}"`, state.onEnter ?? [], state.resumeRerun === true, false);
+        }
+    }
+
+    return violations;
 }
 
 /**

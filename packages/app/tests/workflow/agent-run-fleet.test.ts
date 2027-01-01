@@ -1,10 +1,14 @@
 import { afterAll, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AgentFleet } from '@gobing-ai/spur-config';
+import { applyCliMigrations, RunDao } from '@gobing-ai/spur-domain';
 import { validateAgentId } from '@gobing-ai/ts-ai-runner';
+import { createDbAdapter } from '@gobing-ai/ts-db';
 import type { ActionRunContext } from '@gobing-ai/ts-dual-workflow-engine';
+import type { PipeProcess, ProcessExecutor, ProcessOptions, ProcessResult } from '@gobing-ai/ts-runtime';
 import type { A2aTaskOutcome } from '../../src/services/a2a-task-mapping';
 import type { AgentRunInvocation, AgentRunTracedResult, AgentService } from '../../src/services/agent-service';
 import type { FleetService, ResolvedFleetMember } from '../../src/services/fleet-service';
@@ -93,6 +97,8 @@ function fleetDeps(
         members?: ResolvedFleetMember[];
         declaration?: AgentFleet | null;
         writeArtifact?: string;
+        /** 1765: also settle the member's work-item result so an addressed stage completes. */
+        writeResultFor?: string;
     } = {},
 ): FleetDepsHandle {
     let tick = 0;
@@ -129,6 +135,19 @@ function fleetDeps(
                     const target = join(workdir, opts.writeArtifact);
                     mkdirSync(join(target, '..'), { recursive: true });
                     writeFileSync(target, 'verdict: pass');
+                }
+                if (receipt.state === 'TASK_STATE_COMPLETED' && opts.writeResultFor !== undefined) {
+                    const prompts = join(workdir, '.spur/run', opts.writeResultFor, 'prompts');
+                    if (existsSync(prompts)) {
+                        for (const file of readdirSync(prompts)) {
+                            if (file.endsWith('.execution.json')) {
+                                writeFileSync(
+                                    join(prompts, file.replace('.execution.json', '.result.json')),
+                                    JSON.stringify({ ok: true, data: { answer: 'done' } }),
+                                );
+                            }
+                        }
+                    }
                 }
                 return receipt;
             },
@@ -814,6 +833,211 @@ describe('1555 R6: a member question is a pause the engine can escalate', () => 
                 outcome: string;
             };
             expect(receipt.outcome).not.toBe('done');
+        } finally {
+            rmSync(workdir, { recursive: true, force: true });
+        }
+    });
+});
+
+/** Scripted host-pressure reading for the 1765 admission seam. */
+class PressureStub implements ProcessExecutor {
+    readonly calls: string[][] = [];
+    constructor(private readonly stdout: string) {}
+    async run(options: ProcessOptions): Promise<ProcessResult> {
+        this.calls.push([options.command, ...(options.args ?? [])]);
+        return {
+            command: options.command,
+            args: options.args ?? [],
+            exitCode: 0,
+            stdout: this.stdout,
+            stderr: '',
+            durationMs: 1,
+        };
+    }
+    runStreaming(): PipeProcess {
+        throw new Error('runStreaming is unused');
+    }
+}
+
+/** A committed git fixture: the preflight identity pins the proof-input tree fingerprint. */
+function gitWorkdir(): string {
+    const dir = mkdtempSync(join(tmpdir(), 'agent-run-preflight-'));
+    const git = (args: string[]) => execFileSync('git', args, { cwd: dir, stdio: 'ignore' });
+    git(['init', '-q']);
+    git(['config', 'user.email', 'test@example.com']);
+    git(['config', 'user.name', 'Test']);
+    writeFileSync(join(dir, 'file.txt'), 'one\n');
+    git(['add', 'file.txt']);
+    git(['commit', '-qm', 'init']);
+    return dir;
+}
+
+describe('agent.run resource preflight (1765 R1)', () => {
+    async function projectDb() {
+        const db = await createDbAdapter({ driver: 'bun-sqlite', url: ':memory:' });
+        await applyCliMigrations(db);
+        const run = await new RunDao(db).open({ status: 'paused' });
+        return { db, runId: run.id };
+    }
+
+    const stageOptions = (overrides: Record<string, unknown> = {}) => ({
+        role: 'coder',
+        agent: 'proj-coder',
+        input: 'verify the change',
+        resourcePreflight: { probe: 'darwin-memory-pressure', maxLevel: 1 },
+        ...overrides,
+    });
+
+    test('a blocked wait pauses with zero deliveries, no work item and no subprocess fallback', async () => {
+        const workdir = gitWorkdir();
+        try {
+            const { db, runId } = await projectDb();
+            const deps = fleetDeps(workdir);
+            const subprocess = subprocessSpy();
+            const probe = new PressureStub('2\n');
+            const runner = new AgentRunActionRunner(subprocess.svc, undefined, undefined, {}, deps, async () => db, {
+                processExecutor: probe,
+                platform: 'darwin',
+                now: () => 1_000_000,
+            });
+            const result = await runner.execute(
+                stageOptions(),
+                makeCtx({
+                    runId,
+                    stateOrNodeId: 'verify',
+                    workdir,
+                    vars: { executor: 'fleet', __definitionDigest: 'sha256:def' },
+                }),
+            );
+            expect(result.ok).toBe(true);
+            expect(result.pause).toBe(true);
+            expect(result.data).toMatchObject({
+                reason: 'resource-preflight',
+                resourcePreflight: { status: 'waiting', state: 'verify', maxLevel: 1, probes: 1 },
+            });
+            expect(deps.dispatchCalls).toEqual([]);
+            expect(subprocess.calls()).toBe(0);
+            const runDir = join(workdir, '.spur', 'run');
+            const files = existsSync(runDir) ? readdirSync(runDir, { recursive: true }) : [];
+            expect(files.join('\n')).not.toContain('work-item');
+            expect(files.join('\n')).not.toContain('fleet-routing');
+            expect(probe.calls).toEqual([['/usr/sbin/sysctl', '-n', 'kern.memorystatus_vm_pressure_level']]);
+        } finally {
+            rmSync(workdir, { recursive: true, force: true });
+        }
+    });
+
+    test('a fresh in-budget pass enters the existing dispatch path unchanged', async () => {
+        const workdir = gitWorkdir();
+        try {
+            const { db, runId } = await projectDb();
+            const deps = fleetDeps(workdir, { writeResultFor: runId });
+            const runner = new AgentRunActionRunner(
+                svcWithRunTraced({}),
+                undefined,
+                undefined,
+                {},
+                deps,
+                async () => db,
+                {
+                    processExecutor: new PressureStub('1\n'),
+                    platform: 'darwin',
+                    now: () => 1_000_000,
+                },
+            );
+            const result = await runner.execute(
+                stageOptions(),
+                makeCtx({
+                    runId,
+                    stateOrNodeId: 'verify',
+                    workdir,
+                    vars: { executor: 'fleet', __definitionDigest: 'sha256:def' },
+                }),
+            );
+            expect(result.ok, JSON.stringify(result)).toBe(true);
+            expect(result.pause).not.toBe(true);
+            expect(deps.dispatchCalls).toHaveLength(1);
+            expect((result.data as Record<string, unknown>).surface).toBe('fleet');
+        } finally {
+            rmSync(workdir, { recursive: true, force: true });
+        }
+    });
+
+    test('without the option the probe is never called and routing is unchanged', async () => {
+        const workdir = gitWorkdir();
+        try {
+            const { db, runId } = await projectDb();
+            const deps = fleetDeps(workdir, { writeResultFor: runId });
+            const probe = new PressureStub('4\n');
+            const runner = new AgentRunActionRunner(
+                svcWithRunTraced({}),
+                undefined,
+                undefined,
+                {},
+                deps,
+                async () => db,
+                {
+                    processExecutor: probe,
+                    platform: 'darwin',
+                    now: () => 1_000_000,
+                },
+            );
+            const result = await runner.execute(
+                stageOptions({ resourcePreflight: undefined }),
+                makeCtx({ runId, stateOrNodeId: 'verify', workdir, vars: { executor: 'fleet' } }),
+            );
+            expect(result.ok, JSON.stringify(result)).toBe(true);
+            expect(probe.calls).toEqual([]);
+            expect(deps.dispatchCalls).toHaveLength(1);
+        } finally {
+            rmSync(workdir, { recursive: true, force: true });
+        }
+    });
+
+    test('refuses a malformed policy, a remote member and a fallback route before any effect', async () => {
+        const workdir = gitWorkdir();
+        try {
+            const { db, runId } = await projectDb();
+            const deps = fleetDeps(workdir, {
+                members: [member({ instanceId: 'proj-remote', project: '/elsewhere' })],
+            });
+            const runner = new AgentRunActionRunner(
+                svcWithRunTraced({}),
+                undefined,
+                undefined,
+                {},
+                deps,
+                async () => db,
+                {
+                    processExecutor: new PressureStub('1\n'),
+                    platform: 'darwin',
+                    now: () => 1_000_000,
+                },
+            );
+            const badPolicy = await runner.execute(
+                stageOptions({ resourcePreflight: { probe: 'cpu-load', maxLevel: 1 } }),
+                makeCtx({ runId, stateOrNodeId: 'verify', workdir, vars: { executor: 'fleet' } }),
+            );
+            expect(badPolicy.ok).toBe(false);
+            expect(badPolicy.error).toContain('resourcePreflight');
+            const remote = await runner.execute(
+                stageOptions({ agent: 'proj-remote' }),
+                makeCtx({ runId, stateOrNodeId: 'verify', workdir, vars: { executor: 'fleet' } }),
+            );
+            expect(remote.ok).toBe(false);
+            expect(remote.error).toContain('local member');
+            const fallback = await runner.execute(
+                stageOptions(),
+                makeCtx({
+                    runId,
+                    stateOrNodeId: 'verify',
+                    workdir,
+                    vars: { executor: 'fleet', executorFallback: 'traditional' },
+                }),
+            );
+            expect(fallback.ok).toBe(false);
+            expect(fallback.error).toContain('fallback route');
+            expect(deps.dispatchCalls).toEqual([]);
         } finally {
             rmSync(workdir, { recursive: true, force: true });
         }

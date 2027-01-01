@@ -9,11 +9,12 @@ import {
     type CapabilityTier,
     createJobQueue,
     type DbAdapter,
+    RunDao,
     TIER_RANK,
 } from '@gobing-ai/spur-domain';
 import { getAgentSessionCapability, resolveAgentName } from '@gobing-ai/ts-ai-runner';
 import type { ActionResult, ActionRunContext, ActionRunner } from '@gobing-ai/ts-dual-workflow-engine';
-import { createNodeFileSystem, NodeProcessExecutor } from '@gobing-ai/ts-runtime';
+import { createNodeFileSystem, NodeProcessExecutor, type ProcessExecutor } from '@gobing-ai/ts-runtime';
 import { resolvePlanningFolders } from '../../config/planning-folders';
 import {
     type AgentExecutionObserver,
@@ -40,7 +41,9 @@ import {
     type SessionCapabilityRecord,
 } from '../../services/capability-attestation';
 import { classifyDispatch, permissionFailureEvidence } from '../../services/failure-classification';
+import type { ResolvedFleetMember } from '../../services/fleet-service';
 import { parsePorcelainV1 } from '../../services/git-context';
+import { resolveMemberAddress } from '../../services/member-dispatch';
 import {
     type AgentRoutingIdentity,
     checkExecutorIndependence,
@@ -72,6 +75,12 @@ import {
     writeReceipt,
     writeWorkItem,
 } from '../receipt';
+import {
+    parseResourcePreflightPolicy,
+    type ResourcePreflightPolicy,
+    resourcePreflightView,
+    runResourcePreflight,
+} from '../resource-preflight';
 import { splitLaunchCommand } from '../split-launch-command';
 import {
     describePredecessors,
@@ -366,6 +375,8 @@ export class AgentRunActionRunner implements ActionRunner {
         private readonly agentConfig: AgentRunAgentConfig = {},
         private readonly fleetDeps?: FleetDispatchDeps,
         private readonly getDb?: () => Promise<DbAdapter>,
+        /** 1765: injected host-pressure probe seam (process executor, platform, clock). */
+        private readonly resourceProbe?: { processExecutor?: ProcessExecutor; platform?: string; now?: () => number },
     ) {
         this.agentService = agentService;
     }
@@ -466,6 +477,108 @@ export class AgentRunActionRunner implements ActionRunner {
     }
 
     /**
+     * 1765: the host-pressure admission gate for one opted-in fleet stage. Returns `undefined` when
+     * the stage may proceed to the existing capability, admission and writer checks, or the terminal
+     * ActionResult that pauses (blocked wait) or fails (stale / exhausted) without any dispatch.
+     */
+    private async resourcePreflightGate(
+        context: ActionRunContext,
+        input: {
+            policy: ResourcePreflightPolicy;
+            cwd: string;
+            prompt: string;
+            addressed: string | undefined;
+        },
+    ): Promise<{ result: ActionResult } | undefined> {
+        if (this.getDb === undefined || this.fleetDeps === undefined) {
+            return {
+                result: { ok: false, error: 'agent.run: resourcePreflight requires the project DB and fleet surface' },
+            };
+        }
+        if (context.vars.executorFallback !== undefined) {
+            return {
+                result: {
+                    ok: false,
+                    error: 'agent.run: resourcePreflight refuses a stage that declares an executor fallback route',
+                },
+            };
+        }
+        if (input.addressed === undefined) {
+            return {
+                result: {
+                    ok: false,
+                    error: 'agent.run: resourcePreflight requires an explicit local fleet member (agent: <member>)',
+                },
+            };
+        }
+        let member: ResolvedFleetMember;
+        try {
+            const resolved = await this.fleetDeps.fleet.resolve(input.cwd);
+            const found = resolveMemberAddress(resolved.members, input.addressed);
+            if ('unavailable' in found) {
+                return { result: { ok: false, error: `agent.run: resourcePreflight: ${found.unavailable}` } };
+            }
+            member = found.member;
+        } catch (error) {
+            return {
+                result: {
+                    ok: false,
+                    error: `agent.run: resourcePreflight could not resolve member '${input.addressed}': ${(error as Error).message}`,
+                },
+            };
+        }
+        if (member.a2a !== undefined || member.project !== undefined) {
+            return {
+                result: {
+                    ok: false,
+                    error: `agent.run: resourcePreflight only admits a local member; '${member.instanceId}' is remote or project-addressed`,
+                },
+            };
+        }
+        const db = await this.getDb();
+        const runRow = await new RunDao(db).traceRowById(context.runId, true);
+        const outcome = await runResourcePreflight({
+            getDb: () => this.getDb?.() ?? Promise.resolve(db),
+            runId: context.runId,
+            state: context.stateOrNodeId,
+            member: member.instanceId,
+            workdir: input.cwd,
+            input: input.prompt,
+            definitionDigest:
+                typeof context.vars.__definitionDigest === 'string' ? context.vars.__definitionDigest : '',
+            policy: input.policy,
+            ownerAttempt: runRow?.owner_attempt ?? null,
+            ...(this.resourceProbe?.processExecutor !== undefined
+                ? { processExecutor: this.resourceProbe.processExecutor }
+                : {}),
+            ...(this.resourceProbe?.platform !== undefined ? { platform: this.resourceProbe.platform } : {}),
+            ...(this.resourceProbe?.now !== undefined ? { now: this.resourceProbe.now } : {}),
+        });
+        const view = resourcePreflightView(outcome.record);
+        if (outcome.kind === 'admitted') return undefined;
+        if (outcome.kind === 'pause') {
+            return {
+                result: {
+                    ok: true,
+                    pause: true,
+                    data: {
+                        resourcePreflight: view,
+                        reason: 'resource-preflight',
+                        resumeCommand: `spur workflow continue ${context.runId}`,
+                    },
+                },
+            };
+        }
+        return {
+            result: {
+                ok: false,
+                data: { resourcePreflight: view, reason: outcome.kind },
+                error: `agent.run: resourcePreflight ${outcome.kind}: ${outcome.reason}`,
+            },
+        };
+    }
+
+    /**
      * Fleet executor surface (task 0942, ADR-126) — the third executor branch,
      * taken ONLY when the run var selects `executor: fleet`. Resolves to a final
      * ActionResult, or to a declared fallback (`fallbackReason`) that drops to
@@ -489,6 +602,14 @@ export class AgentRunActionRunner implements ActionRunner {
         }
         const capabilities = parseRequiresCapabilities(options.requiresCapabilities);
         if (!capabilities.ok) return { result: { ok: false, error: `agent.run: ${capabilities.error}` } };
+        // 1765: an opted-in resource preflight is validated before any work-item write, cleanup or
+        // dispatch — a malformed policy must never reach an effect.
+        let resourcePreflight: ResourcePreflightPolicy | undefined;
+        if (options.resourcePreflight !== undefined) {
+            const parsed = parseResourcePreflightPolicy(options.resourcePreflight);
+            if (!parsed.ok) return { result: { ok: false, error: `agent.run: ${parsed.reason}` } };
+            resourcePreflight = parsed.policy;
+        }
         // 1333 R5 / ADR-148 §3.1: a step may name the MEMBER it dispatches to. Any other
         // selector is still refused — the fleet uses the declared member executor, never a
         // locally resolved one. A Layer-1 role name is a ladder selector, never a member id:
@@ -532,6 +653,18 @@ export class AgentRunActionRunner implements ActionRunner {
         // artifact would destroy the evidence needed by the continuation and make a restart
         // non-idempotent.
         const pending = await this.pendingInputRequired(cwd, context);
+        // 1765 (R1/R3): a NEW delivery of an opted-in stage passes the host-pressure check before
+        // any work item is written, artifacts cleaned or a member asked to run. Pending
+        // conversations and already-admitted entries skip it; a blocked wait pauses instead.
+        if (resourcePreflight !== undefined && pending === null) {
+            const gate = await this.resourcePreflightGate(context, {
+                policy: resourcePreflight,
+                cwd,
+                prompt: input as string,
+                addressed,
+            });
+            if (gate !== undefined) return gate;
+        }
         const deliveryIdentity: FleetDeliveryIdentity | undefined =
             pending !== null
                 ? pending.actionId === undefined && pending.attempt === undefined

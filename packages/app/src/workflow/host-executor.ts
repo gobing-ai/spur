@@ -1,4 +1,4 @@
-import type { DbAdapter } from '@gobing-ai/spur-domain';
+import { type DbAdapter, RunDao } from '@gobing-ai/spur-domain';
 import {
     type ActionDef,
     DbWorkflowPersistenceAdapter,
@@ -8,6 +8,7 @@ import {
 import type { FileSystem } from '@gobing-ai/ts-runtime';
 import { measurementPause, readPendingMeasurement } from './improvement/workflow-eval/pause';
 import { readWorkItem, type WorkItem } from './receipt';
+import { readResourcePreflightRecord, resourcePreflightView } from './resource-preflight';
 
 /**
  * Host executor selection (D65 1232, design `workflow-execution-foundation` §3.1/§3.2).
@@ -149,6 +150,22 @@ export async function attachHostPause(
     workflow?: WorkflowDef,
 ): Promise<void> {
     if (result.status !== 'paused') return;
+    // 1765: a capacity pause carries its own durable record instead of a work item — the payload
+    // names the wait, its observations and the operator action, so JSON and Board agree.
+    if (db !== undefined) {
+        const row = await new RunDao(db).findById(result.runId);
+        let metadata: Record<string, unknown> = {};
+        try {
+            metadata = JSON.parse(row?.metadataJson ?? '{}') as Record<string, unknown>;
+        } catch {
+            metadata = {};
+        }
+        const preflight = readResourcePreflightRecord(metadata);
+        if (preflight !== null && preflight.status === 'waiting' && preflight.state === result.finalState) {
+            result.pause = { reason: 'resource-preflight', resourcePreflight: resourcePreflightView(preflight) };
+            return;
+        }
+    }
     const snapshot =
         db !== undefined ? await new DbWorkflowPersistenceAdapter(db).loadLatestStateSnapshot(result.runId) : undefined;
     const vars = snapshot?.data.effectiveVars as Record<string, string> | undefined;

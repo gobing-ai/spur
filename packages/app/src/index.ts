@@ -915,6 +915,7 @@ export {
 } from './workflow/pipeline-eval';
 export { buildPhasedPlan } from './workflow/plan-projection';
 export {
+    projectResourcePreflight,
     projectWorkflowProgress,
     type WorkflowExternalJobView,
     type WorkflowProgressProjection,
@@ -927,6 +928,35 @@ export {
     promoteResolve,
 } from './workflow/promotion-commands';
 export { parseReceiptStrict, type WorkItemReceipt } from './workflow/receipt';
+export {
+    cancelResourcePreflight,
+    computePreflightIdentity,
+    dueResourcePreflightWaits,
+    enqueueResourcePreflightWake,
+    handleResourcePreflightWake,
+    nextProbeDelayMs,
+    type PressureObservation,
+    type PressureProbeResult,
+    parseResourcePreflightPolicy,
+    preflightIdentityDigest,
+    probeHostPressure,
+    RESOURCE_PREFLIGHT_DEFAULTS,
+    RESOURCE_PREFLIGHT_METADATA_KEY,
+    RESOURCE_PREFLIGHT_PROBE_ARGV,
+    RESOURCE_PREFLIGHT_PROBE_BIN,
+    RESOURCE_PREFLIGHT_WAKE_JOB,
+    type ResourcePreflightOutcome,
+    type ResourcePreflightPolicy,
+    type ResourcePreflightRecord,
+    type ResourcePreflightStatus,
+    type ResourcePreflightView,
+    type ResourcePreflightWakeHandlerDeps,
+    type ResourcePreflightWakeOutcome,
+    type ResourcePreflightWakePayload,
+    readResourcePreflightRecord,
+    resourcePreflightView,
+    runResourcePreflight,
+} from './workflow/resource-preflight';
 export type { WorkflowRunRecordRead } from './workflow/run-record';
 export { readWorkflowRunRecord, resolveOutputLogConfig, resolveWorkflowLogRetentionDays } from './workflow/run-record';
 export { splitLaunchCommand } from './workflow/split-launch-command';

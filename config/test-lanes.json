@@ -499,6 +499,10 @@
                 "reason": "direct"
             },
             {
+                "path": "packages/app/tests/workflow/agent-run-fleet.test.ts",
+                "reason": "direct"
+            },
+            {
                 "path": "packages/app/tests/workflow/catalog-outcome-wiring.test.ts",
                 "reason": "direct"
             },
@@ -580,6 +584,10 @@
             },
             {
                 "path": "packages/app/tests/workflow/refactor-pipeline.test.ts",
+                "reason": "direct"
+            },
+            {
+                "path": "packages/app/tests/workflow/resource-preflight.test.ts",
                 "reason": "direct"
             },
             {
@@ -866,6 +874,12 @@
             "lane": "serial",
             "shares": ["cli-spawn", "sqlite"],
             "reason": "Nine real `workflow run task-pipeline.yaml` children in their own temp projects, homes and stub agent binaries on PATH (apps/cli/tests/commands/workflow/stage-routing.heavy.test.ts:331); each case writes a project sqlite db and the proof artifact — no port, no elapsed assertion, serial keeps the nine child runs from competing for cores."
+        },
+        {
+            "path": "apps/cli/tests/commands/workflow/resource-preflight.heavy.test.ts",
+            "lane": "concurrent",
+            "shares": ["sqlite"],
+            "reason": "Disposable project DB plus a real delayed queue consumer and a scripted host-pressure probe (apps/cli/tests/commands/workflow/resource-preflight.heavy.test.ts:120); temp dirs only, no browser, port, live send or elapsed assertion."
         },
         {
             "path": "apps/cli/tests/commands/workflow/job-await-admission.heavy.test.ts",

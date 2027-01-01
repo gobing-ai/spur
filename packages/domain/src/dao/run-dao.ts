@@ -279,6 +279,44 @@ export class RunDao extends EntityDao<typeof runs, typeof runs.id> {
     }
 
     /**
+     * 1765: atomically claim a waiting `resourcePreflight` record for one wake consumer by stamping a
+     * fresh owner token under a conditional UPDATE. Returns true only for the single winner (the
+     * row now carries the token, still waiting, in the same generation).
+     */
+    async claimResourcePreflightOwner(
+        runId: string,
+        expected: { state: string; generation: number; owner: string | null },
+        token: string,
+    ): Promise<boolean> {
+        await this.adapter.run(
+            `UPDATE runs
+             SET metadata_json = json_set(COALESCE(NULLIF(metadata_json, ''), '{}'), '$.resourcePreflight.owner', ?1)
+             WHERE id = ?2
+               AND json_extract(metadata_json, '$.resourcePreflight.status') = 'waiting'
+               AND json_extract(metadata_json, '$.resourcePreflight.state') = ?3
+               AND json_extract(metadata_json, '$.resourcePreflight.generation') = ?4
+               AND COALESCE(json_extract(metadata_json, '$.resourcePreflight.owner'), '') = ?5`,
+            token,
+            runId,
+            expected.state,
+            expected.generation,
+            expected.owner ?? '',
+        );
+        const row = await this.adapter.queryFirst<{
+            status: string | null;
+            generation: number | null;
+            owner: string | null;
+        }>(
+            `SELECT json_extract(metadata_json, '$.resourcePreflight.status') AS status,
+                    json_extract(metadata_json, '$.resourcePreflight.generation') AS generation,
+                    json_extract(metadata_json, '$.resourcePreflight.owner') AS owner
+             FROM runs WHERE id = ?1`,
+            runId,
+        );
+        return row?.status === 'waiting' && row.generation === expected.generation && row.owner === token;
+    }
+
+    /**
      * Merge a metadata patch only while the row still holds one of `statuses` (1319 R2). The
      * WHERE clause is the race fence: a run that reached a terminal state between the caller's
      * probe and this write keeps its own metadata untouched.

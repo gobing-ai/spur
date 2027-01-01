@@ -916,4 +916,78 @@ describe('projectWorkflowProgress', () => {
         expect(projection.diagnostics).toEqual([]);
         db.close();
     });
+
+    // 1765: the capacity-wait view rides the same projection trace JSON and Board read.
+    test('projects a durable resource-preflight wait and omits it on legacy runs', async () => {
+        const db = await setupDb();
+        const now = Date.now();
+        const digest = computeDefinitionDigest(testWorkflowDef);
+        const record = {
+            schema: 'spur.resource-preflight/v1',
+            generation: 2,
+            state: 'implement',
+            member: 'local-verify',
+            status: 'waiting',
+            policy: {
+                probe: 'darwin-memory-pressure',
+                maxLevel: 1,
+                initialDelayMs: 5000,
+                maxDelayMs: 30000,
+                deadlineMs: 120000,
+                maxProbes: 8,
+            },
+            identity: 'sha256:abc',
+            workdir: '/tmp/project',
+            startedAt: '2026-08-19T00:00:00.000Z',
+            deadlineAt: '2026-08-19T00:02:00.000Z',
+            dueAt: '2026-08-19T00:00:05.000Z',
+            owner: 'attempt-1',
+            probes: 1,
+            observations: [
+                {
+                    n: 1,
+                    observedAt: '2026-08-19T00:00:00.000Z',
+                    level: 2,
+                    reason: 'pressure-exceeded',
+                    nextProbeAt: '2026-08-19T00:00:05.000Z',
+                    deadlineAt: '2026-08-19T00:02:00.000Z',
+                    nextAction: 'wait',
+                },
+            ],
+            reason: 'host pressure above limit',
+            nextAction: 'wait for host pressure to recover',
+        };
+        await db.run(
+            "INSERT INTO runs (id, workflow_name, status, started_at, metadata_json, created_at, updated_at) VALUES ('r-wait', 'test-pipeline', 'paused', '2026-08-19T00:00:00Z', ?, ?, ?)",
+            JSON.stringify({ definitionDigest: digest, resourcePreflight: record }),
+            now,
+            now,
+        );
+        await db.run(
+            "INSERT INTO runs (id, workflow_name, status, started_at, metadata_json, created_at, updated_at) VALUES ('r-plain', 'test-pipeline', 'paused', '2026-08-19T00:00:00Z', ?, ?, ?)",
+            JSON.stringify({ definitionDigest: digest }),
+            now,
+            now,
+        );
+
+        const waiting = await projectWorkflowProgress('r-wait', { db, workflowDef: testWorkflowDef });
+        expect(waiting.resourcePreflight).toMatchObject({
+            status: 'waiting',
+            state: 'implement',
+            generation: 2,
+            maxLevel: 1,
+            probes: 1,
+            maxProbes: 8,
+            dueAt: '2026-08-19T00:00:05.000Z',
+            reason: 'host pressure above limit',
+        });
+        expect(waiting.resourcePreflight?.observations[0]).toMatchObject({ n: 1, level: 2 });
+        // The record's pinned identity and workdir never ride the read view.
+        expect(JSON.stringify(waiting.resourcePreflight)).not.toContain('sha256:abc');
+        expect(JSON.stringify(waiting.resourcePreflight)).not.toContain('/tmp/project');
+
+        const plain = await projectWorkflowProgress('r-plain', { db, workflowDef: testWorkflowDef });
+        expect('resourcePreflight' in plain).toBe(false);
+        db.close();
+    });
 });
