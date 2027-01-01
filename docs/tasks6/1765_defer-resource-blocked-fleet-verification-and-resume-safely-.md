@@ -4,7 +4,7 @@ name: Defer resource-blocked fleet verification and resume safely when capacity 
 status: wip
 template: standard
 created_at: 2027-01-01T18:55:57.972Z
-updated_at: "2027-01-01T20:48:00.686Z"
+updated_at: "2027-01-01T21:34:49.208Z"
 
 estimate_hours: 24
 complexity: complex
@@ -125,7 +125,7 @@ tripping the same rule; it is fixed in the tree and `rule run --preset recommend
 passes (50/50 rules). The light gate itself was green on every other check (format/lint, 6
 typechecks, server/web/app/contracts/domain/repo-wide tests, cli + web heavy lanes).
 
-Because the run ended failed, no verdict PASS was recorded (`.spur/run/1765-1765-verdict.json` is a
+Because the run ended failed, no verdict PASS was recorded (`.spur/run/1765-verdict.json` is a
 `tree-changed` rejection from the pre-repair tree), the task stays `todo`, the landing is blocked and
 the worktree + branch are retained with the uncommitted change set.
 
