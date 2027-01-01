@@ -2,6 +2,31 @@
 
 ## [Unreleased]
 
+## [0.4.93] - 2027-01-01
+
+### Added
+
+- opt a standalone local fleet verification stage into a host-pressure preflight that pauses without dispatch, keeps one wait record and resumes only the unchanged stage after recovery (85747fe507)
+  <!-- src: packages/app/src/workflow/resource-preflight.ts:426, packages/app/src/workflow/actions/agent-run.ts:489, packages/app/src/workflow/composition-lint.ts:298, packages/domain/src/dao/run-dao.ts:286 · confidence: HIGH -->
+- grant single-project `features:read` and `agents:read` caller scopes one bounded summary GET on both listeners, returning feature id, name and status or aggregate coordination run counts (1c4910ba52)
+  <!-- src: packages/app/src/services/caller-registry.ts:44, packages/app/src/services/api-auth.ts:158, apps/server/src/modules/feature/index.ts:20, apps/server/src/modules/runs/index.ts:35, packages/contracts/src/project-readers.ts:6 · confidence: HIGH -->
+
+### Fixed
+
+- exit 1 from `feature verify --json` when the completed pass is not PASS while still emitting the JSON payload and receipts (dda0cff481)
+  <!-- src: apps/cli/src/commands/feature/verify.ts:39 · confidence: HIGH -->
+- bind the preflight policy and handoff inputs into the wait identity, refuse stale wakes and early continuation, and reject resource-preflight stages at workflow start (d8ea0aa168)
+  <!-- src: packages/app/src/services/workflow-resume-ops.ts:518, packages/domain/src/dao/run-dao.ts:295, packages/app/src/workflow/resource-preflight.ts:341, packages/app/src/services/workflow-run-ops.ts:72, packages/app/src/workflow/fleet-dispatch.ts:746 · confidence: HIGH -->
+
+### Changed
+
+- cover the preflight wake handler and resume ownership race with serve and resume tests, then close G841 (5d098329ac)
+  <!-- src: apps/server/tests/serve.test.ts:1855, packages/app/tests/services/workflow-resume-ops.test.ts:194 · confidence: HIGH -->
+- drop the stale `spur` prefix from the deprecated `verify` row of the CLI feature reference (6ae01021df)
+  <!-- src: plugins/sp/skills/spur-cli/references/features.md:36 · confidence: HIGH -->
+- correct the 1765 verdict artifact citation (7f88b01213)
+- file the 1765 fleet verification deferral task (c3f243a325)
+
 ## [0.4.92] - 2026-12-31
 
 ### Added
