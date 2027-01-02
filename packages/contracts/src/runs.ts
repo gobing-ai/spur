@@ -231,6 +231,7 @@ export const workflowCancelResultSchema = z.object({
     finalized: z.boolean(),
     status: z.string(),
     killed: z.boolean(),
+    memberCancels: z.array(z.object({ runId: z.string(), stopped: z.boolean() })).optional(),
     externalCancels: z.array(externalCancelOutcomeSchema).optional(),
 });
 

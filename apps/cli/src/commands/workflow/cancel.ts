@@ -31,6 +31,11 @@ export function registerWorkflowCancelCommand(workflow: Command, context: CliCon
             } else {
                 context.output.write(`Run ${runId} already terminal (${result.status}) — no change.`);
             }
+            for (const member of result.memberCancels ?? []) {
+                context.output.write(
+                    `  Fleet turn ${member.runId}: ${member.stopped ? 'stopped' : 'stop unconfirmed, keep workspace isolated'}`,
+                );
+            }
             // D93 R2: one line per external job the run was waiting on. The downstream outcome is
             // reported, never allowed to change the run's own cancellation.
             for (const cancel of result.externalCancels ?? []) {

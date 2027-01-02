@@ -15,6 +15,7 @@ import type { WorkflowAppServiceContext } from './workflow-service';
 
 /** Input for one durable member-side workflow execution. */
 export interface WorkflowMemberStageInput {
+    signal?: AbortSignal;
     runId: string;
     workdir: string;
     state: string;
@@ -114,6 +115,7 @@ export class WorkflowMemberRunner implements WorkflowMemberContinuationPort {
             definitionSource: source,
         });
         const run = await engine.run(definition, {
+            ...(input.signal ? { signal: input.signal } : {}),
             runId,
             workdir,
             vars: {

@@ -3,7 +3,7 @@ kind: design
 title: "Workflow run observability"
 status: implemented
 created_at: 2026-06-25
-updated_at: 2026-11-10
+updated_at: 2027-01-02
 related: [D2, D3, D9, "0109", "0114", "0365", "0597", "0603", "0604", "1064", "1326"]
 tags: [system, D2, D9, workflow, observability]
 ---
@@ -74,6 +74,19 @@ Engine-native node/action/HITL events remain transport facts for server consumer
 projection is the canonical operator lifecycle, so the foreground renderer does not subscribe to both and
 does not double-count the same action. Shell and HITL prompts are represented by their redacted action
 lifecycle; prompt content remains deliberately absent.
+
+## Cancelling local Fleet work
+
+In `spur workflow cancel <run-id> --json` and the HTTP cancel response, `killed` records a signal
+sent to the workflow worker. Separately supervised local Fleet turns appear in `memberCancels`
+when they were running at cancellation. Each entry has the child `runId` and `stopped`, which
+records whether the coordination row left running within the ten-second cancellation window.
+Cancellation targets the current turn. The member remains available for unrelated requests.
+
+If any entry has `stopped: false`, keep the workspace isolated and check the member trace before
+reuse. A leased task worktree refuses a replacement while the cancelled owner's local turn is
+still running. A queued Fleet stage for an already cancelled parent fails before invoking an agent.
+Remote workers and external jobs have separate cancellation paths.
 
 ## Human output modes
 

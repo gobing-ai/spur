@@ -10,6 +10,7 @@ import { attachHostPause, selectsHostExecutor, withHostExecutorPause } from '../
 import { cancelResourcePreflight } from '../workflow/resource-preflight';
 import { assertStartStateStartable, readContinuedFrom, StartStateRefusedError } from '../workflow/start-state';
 import { registeredWorkflowPaths, resolveWorkflowDefinition, resolveWorkflowFile } from '../workflow/workflow-resolver';
+import { A2aTaskService } from './a2a-task-service';
 import { bridgeEventBus, dropRetiredActionBoundaryAliases, withWorkflowIdentity } from './event-bridge';
 import { resolveOperationContext } from './operation-context';
 import { runStoragePaths } from './run-storage';
@@ -349,6 +350,16 @@ export class WorkflowRunOps {
         // already terminal (or raced to terminal), status is unchanged and finalized
         // is false. A pre-existing `failed` row also stays untouched.
         const finalized = after?.status === 'failed' && isNonTerminal;
+        // Supervised Fleet members are outside the async worker process group. Wait for
+        // each affected turn before releasing the workspace, without stopping its loop.
+        const memberCancels = finalized
+            ? await new A2aTaskService({
+                  cwd: this.ctx.cwd,
+                  fs: createNodeFileSystem(this.ctx.cwd),
+                  runDir: runStoragePaths(this.ctx.cwd).scratchDir,
+                  getDb: async () => db,
+              }).cancelLocalMembers(runId)
+            : [];
         // D95 R6: a cancelled run holds no resource slot any more. Best-effort — a release failure
         // must never change the cancellation outcome (the lease expires on its own).
         try {
@@ -377,13 +388,14 @@ export class WorkflowRunOps {
             // 1317 R4: a cancel is a terminal write outside the engine, so the run record
             // learns the outcome here — otherwise `.state.json` keeps claiming `running`.
             projectRunStateStatus(runStoragePaths(this.ctx.cwd).recordsDir, runId, 'failed', new Date().toISOString());
-            await releaseWorktreeRunLease(db, this.ctx.cwd, runId);
+            if (memberCancels.every((member) => member.stopped)) await releaseWorktreeRunLease(db, this.ctx.cwd, runId);
         }
         return {
             runId,
             finalized,
             status: after?.status ?? 'not_found',
             killed,
+            ...(memberCancels.length > 0 ? { memberCancels } : {}),
             ...(externalCancels.length > 0 ? { externalCancels } : {}),
         };
     }

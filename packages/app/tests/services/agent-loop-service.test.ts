@@ -15,6 +15,7 @@ import {
     createMigratedDb,
     type DbAdapter,
     ProjectClaimDao,
+    RunDao,
     SystemEventDao,
 } from '@gobing-ai/spur-domain';
 import { type AgentName, AiRunner, type TurnSession } from '@gobing-ai/ts-ai-runner';
@@ -30,11 +31,13 @@ import {
     runAgentLoopCore,
     waitForWake,
 } from '../../src/services/agent-loop-service';
+import type { AgentService } from '../../src/services/agent-service';
 import type { FleetService } from '../../src/services/fleet-service';
 import { InboxService } from '../../src/services/inbox-service';
 import { normalizeProjectPath } from '../../src/services/project-registry';
 import type { StrategyRuntime } from '../../src/services/strategy-runtime';
 import { WarmSessionPool } from '../../src/services/warm-session-pool';
+import { WorkflowAppService } from '../../src/services/workflow-service';
 import { lanePath } from '../../src/services/worktree-lane-service';
 import { writeFleetWorkItem } from '../../src/workflow/fleet-work-item';
 
@@ -1266,6 +1269,87 @@ describe('1422 cancel-a-run', () => {
             processFactory: () => fakeProcess(async () => ({ ok: true })),
             sessionCapability: () => ({ mode: 'persistent', supportsSessionDir: false }) as never,
         }) as never;
+
+    for (const nested of [true, false]) {
+        test(`1768 parent cancellation stops only its Fleet work, including queued turns (nested=${nested})`, async () => {
+            const db = await memDb();
+            const cwd = mkdtempSync(join(tmpdir(), 'loop-parent-cancel-'));
+            try {
+                const runs = new RunDao(db);
+                const parent = await runs.open({ status: 'running' });
+                const other = await runs.open({ status: 'running' });
+                const keys = [`${parent.id}/review`, `${parent.id}/queued`, `${other.id}/next`];
+                for (const [index, state] of ['review', 'queued', 'next'].entries()) {
+                    await writeFleetWorkItem(
+                        cwd,
+                        index === 2 ? other.id : parent.id,
+                        state,
+                        { input: state, role: 'reviewer' },
+                        {},
+                    );
+                }
+                const called: string[] = [];
+                const settled: string[] = [];
+                let canceled: ReturnType<WorkflowAppService['cancel']> | undefined;
+                let aborted = false;
+                const agent = {
+                    runTraced: async (
+                        prompt: string,
+                        _flags: unknown,
+                        _deps: unknown,
+                        execution: { signal?: AbortSignal },
+                    ) => {
+                        called.push(prompt);
+                        if (called.length === 1) {
+                            canceled = workflow.cancel(parent.id);
+                            await loopSleep(2000, execution.signal);
+                            aborted = execution.signal?.aborted === true;
+                        }
+                        return { exitCode: execution.signal?.aborted ? 3 : 0, stdout: '' };
+                    },
+                } as unknown as AgentService;
+                const workflow = new WorkflowAppService({
+                    cwd,
+                    getDb: async () => db,
+                    agentService: () => agent,
+                    ruleService: () => ({ evaluate: async () => ({ exitCode: 0, findings: [] }) }) as never,
+                    hitlResponder: () => ({ respond: async () => ({ value: '' }) }),
+                });
+                let i = 0;
+                const deps = keyedDeps(db, cwd, {
+                    agentService: () => agent,
+                    memberSession: memberSessionStub(db),
+                    ...(nested ? { memberWorkflow: workflow.memberContinuation() } : {}),
+                    drain: async () => ({
+                        prompt: 'dispatch',
+                        flags: { agent: 'pi' },
+                        claimed: [{ id: `msg-${i}`, attempts: 1 }],
+                        requestKeys: [keys[i++]],
+                    }),
+                    settle: async (_claimed: InboxClaim[], outcome: string) => {
+                        settled.push(outcome);
+                    },
+                });
+                await runAgentLoopCore(deps, {
+                    recipient: 'member-1',
+                    pollMs: 10,
+                    flags: {},
+                    runtime: { maxIterations: 3 },
+                });
+                const result = await canceled;
+                expect(result?.finalized).toBe(true);
+                expect(aborted).toBe(true);
+                expect(called).toEqual(['review', 'next']);
+                expect(settled).toEqual(['accepted', 'accepted', 'accepted']);
+                expect((await runs.traceRowById(other.id))?.status).toBe('running');
+                const children = await new CoordinationRunDao(db).listByParentRunId(parent.id);
+                expect(children.map((row) => row.status)).toEqual(['errored', 'errored']);
+                expect(result).toMatchObject({ memberCancels: [{ runId: children[0]?.run_id, stopped: true }] });
+            } finally {
+                rmSync(cwd, { recursive: true, force: true });
+            }
+        });
+    }
 
     test('a cancel request aborts only that run child, and the loop keeps draining', async () => {
         const db = await memDb();

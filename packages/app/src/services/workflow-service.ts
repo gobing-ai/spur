@@ -169,6 +169,8 @@ export interface WorkflowCancelResult {
     status: string;
     /** Whether a recorded worker pid was signalled (SIGTERM). `false` when no pid was recorded, the pid was already dead (ESRCH), or the run was missing/terminal. */
     killed: boolean;
+    /** Local Fleet turns observed running at cancellation. False means workspace reuse is unsafe. */
+    memberCancels?: Array<{ runId: string; stopped: boolean }>;
     /**
      * One entry per non-terminal external job the run was waiting on (D93 R1): the stored cancel
      * verb's outcome, or `no cancel verb`. Absent when the run recorded no external jobs.

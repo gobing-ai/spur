@@ -108,8 +108,10 @@ describe('external job routes (D93 R1/R2)', () => {
             finalized: true,
             status: 'failed',
             killed: false,
+            memberCancels: [{ runId: 'member-1', stopped: false }],
             externalCancels: [{ key: 'render:job', jobId: 'j-1', ok: false, message: 'no cancel verb' }],
         });
+        expect(parsed.memberCancels).toEqual([{ runId: 'member-1', stopped: false }]);
         expect(parsed.externalCancels?.[0]?.message).toBe('no cancel verb');
         expect(
             workflowCancelResultSchema.parse({ runId: 'run_1', finalized: false, status: 'done', killed: false }),

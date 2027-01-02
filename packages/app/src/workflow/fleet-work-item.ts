@@ -1,6 +1,6 @@
 import { dirname, join } from 'node:path';
 import type { AgentFleet } from '@gobing-ai/spur-config';
-import { CoordinationRunDao, type DbAdapter } from '@gobing-ai/spur-domain';
+import { CoordinationRunDao, type DbAdapter, RunDao } from '@gobing-ai/spur-domain';
 import type { ActionResult } from '@gobing-ai/ts-dual-workflow-engine';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import type { AgentRunDeps } from '../services/agent-service';
@@ -26,6 +26,7 @@ export interface FleetWorkItem {
 /** Narrow member-side engine port used by the production local receiver. */
 export interface FleetMemberWorkflowRunner {
     runStage(input: {
+        signal?: AbortSignal;
         runId: string;
         workdir: string;
         state: string;
@@ -426,7 +427,8 @@ export async function runFleetWorkItem(input: {
     flags['message-id'] = input.messageId;
     const runId = String(flags['run-id'] ?? crypto.randomUUID());
     const ids = { runId, executionId: stringOrUndefined(flags['execution-id']) };
-    const runs = new CoordinationRunDao(await input.getDb());
+    const db = await input.getDb();
+    const runs = new CoordinationRunDao(db);
     let row = await runs.getByRunId(runId);
     if (row === null) {
         await runs.insertStart({
@@ -451,8 +453,18 @@ export async function runFleetWorkItem(input: {
     let memberRun: Awaited<ReturnType<FleetMemberWorkflowRunner['runStage']>> | undefined;
     let result: ActionResult;
     try {
-        if (input.memberWorkflow !== undefined) {
+        // Register first. A concurrent parent cancel now either sees this row or has already
+        // become durable, including when this request was still waiting in the inbox.
+        const parent = row?.parent_run_id;
+        const signal = input.runDeps?.signal;
+        if (
+            signal?.aborted ||
+            (parent && (await new RunDao(db).traceRowById(parent))?.terminal_reason === 'cancelled')
+        ) {
+            result = { ok: false, error: 'Fleet work cancelled before dispatch' };
+        } else if (input.memberWorkflow !== undefined) {
             memberRun = await input.memberWorkflow.runStage({
+                ...(signal ? { signal } : {}),
                 runId,
                 workdir: runCwd,
                 state: file.state,
@@ -491,6 +503,7 @@ export async function runFleetWorkItem(input: {
                 {
                     runId,
                     stateOrNodeId: file.state,
+                    ...(signal ? { signal } : {}),
                     workdir: input.cwd,
                     vars: bindingVars(work.vars),
                     env: {},

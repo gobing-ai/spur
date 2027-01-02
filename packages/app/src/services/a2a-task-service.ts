@@ -321,6 +321,20 @@ function messageIdsOf(value: string): string[] {
     }
 }
 
+/** Only local inbox drains watch cancel markers. Nested subprocesses, remote workers and
+ * ordinary agents also have coordination rows, but must not acquire an unobservable marker. */
+export async function activeLocalMemberRuns(db: DbAdapter, parentRunId: string): Promise<CoordinationRunRow[]> {
+    const rows = await new CoordinationRunDao(db).listByParentRunId(parentRunId);
+    return rows.filter(
+        (row) =>
+            row.status === 'running' &&
+            !row.remote_task_id &&
+            !row.worker_caller_id &&
+            row.spec_id !== '' &&
+            messageIdsOf(row.message_ids_json).length > 0,
+    );
+}
+
 /** Why a cancel was refused: only a WORKING task with a running row can be stopped (1422 R1). */
 export interface A2aCancelRefusal {
     taskId: string;
@@ -1045,7 +1059,7 @@ export class A2aTaskService {
             this.cancelMarkerPath(taskId),
             `${new Date(this.now()).toISOString()} ${member.instanceId}\n`,
         );
-        const runStopped = await this.requestRunCancel(latestRun.run_id, taskId);
+        const runStopped = await this.requestRunCancel(latestRun.run_id);
         const after = await this.task(member, (await this.message(taskId)) ?? message);
         const task: A2ATask | undefined =
             after.task === undefined ? undefined : { ...after.task, metadata: { ...after.task.metadata, runStopped } };
@@ -1361,6 +1375,17 @@ export class A2aTaskService {
         }
     }
 
+    /** Stop only local turns dispatched by this workflow, sharing the existing bounded cancel wait. */
+    async cancelLocalMembers(parentRunId: string): Promise<Array<{ runId: string; stopped: boolean }>> {
+        const active = await activeLocalMemberRuns(await this.deps.getDb(), parentRunId);
+        return Promise.all(
+            active.map(async ({ run_id: runId }) => ({
+                runId,
+                stopped: await this.requestRunCancel(runId),
+            })),
+        );
+    }
+
     /** The per-run marker a live drain polls; the run id makes it impossible to abort a later run. */
     private cancelRequestPath(runId: string): string {
         const path = this.safeRunSubpath(runId, 'cancel-requested');
@@ -1373,7 +1398,7 @@ export class A2aTaskService {
      * for its coordination row to leave `running`. Nothing here touches the member process, so the
      * loop keeps running and claims its next request; `false` means the row did not clear in time.
      */
-    private async requestRunCancel(runId: string, _messageId: string): Promise<boolean> {
+    private async requestRunCancel(runId: string): Promise<boolean> {
         const runSubdir = this.safeRunSubpath(runId);
         if (runSubdir === null) return false;
         try {

@@ -1,7 +1,7 @@
 import { describe, expect, spyOn, test, vi } from 'bun:test';
 import { existsSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { CLAIM_TTL_MS, ProjectClaimDao, RunDao } from '@gobing-ai/spur-domain';
+import { CLAIM_TTL_MS, CoordinationRunDao, ProjectClaimDao, RunDao } from '@gobing-ai/spur-domain';
 import { HOST_FLOW, harness, writeArtifact, writeHostReceipt } from '../fixtures/workflow-host';
 
 // Worktree failures: a paused owner loses exclusivity, another run steals it,
@@ -160,6 +160,34 @@ describe('engine worktree ownership (D65 1235 R3)', () => {
         expect((await claims.get(realpathSync(dir), 'worktree'))?.holderId).toBe(first.runId);
         await svc.cancel(first.runId);
         expect(await claims.get(realpathSync(dir), 'worktree')).toBeNull();
+    });
+
+    test('1768 a cancelled owner cannot be displaced until its local Fleet turn settles', async () => {
+        const { svc, db, dir, file } = await harness();
+        writeFileSync(join(dir, '.git'), 'gitdir: fixture\n');
+        writeFileSync(file, HOST_FLOW.replace('name: host-executor-flow', 'name: task-pipeline'));
+        const first = await svc.run(file, { runId: 'cancel-owner', vars: { executor: 'host' } });
+        const children = new CoordinationRunDao(db);
+        await children.insertStart({
+            specId: 'local-reviewer',
+            agentKind: 'pi',
+            processId: null,
+            runId: 'busy',
+            parentRunId: first.runId,
+            messageIds: ['review-request'],
+            generation: 1,
+            startedAt: new Date().toISOString(),
+        });
+        // A non-directory forces a marker write failure without waiting for a real timeout.
+        writeFileSync(join(dir, '.spur/run/busy'), 'occupied');
+        expect((await svc.cancel(first.runId)).memberCancels).toEqual([{ runId: 'busy', stopped: false }]);
+        await expect(svc.run(file, { runId: 'too-soon', vars: { executor: 'host' } })).rejects.toThrow('busy');
+        await children.updateExit('busy', 'errored', new Date().toISOString(), '[]', {
+            messageIds: ['review-request'],
+            outcome: 'errored',
+        });
+        expect((await svc.run(file, { runId: 'ready', vars: { executor: 'host' } })).status).toBe('paused');
+        await svc.cancel('ready');
     });
 
     test('a failed task run releases its worktree', async () => {

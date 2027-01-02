@@ -876,7 +876,9 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                                       messageId: claimed[0]?.id ?? '',
                                       flags: drainFlags,
                                       service: svc,
-                                      runDeps,
+                                      runDeps: cancelController
+                                          ? { ...runDeps, signal: cancelController.signal }
+                                          : runDeps,
                                       getDb: deps.getDb,
                                       ...(deps.memberWorkflow === undefined
                                           ? {}

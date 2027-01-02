@@ -135,6 +135,22 @@ describe('workflow cancel — text outcomes', () => {
         expect(quiet.output.messages.at(-1)).toBe('Cancelled run run-7 (marked failed).');
     });
 
+    test('distinguishes a signalled worker from an unconfirmed Fleet turn', async () => {
+        const canceled = await cancelWith({
+            status: 'failed',
+            finalized: true,
+            killed: true,
+            memberCancels: [
+                { runId: 'run-1', stopped: true },
+                { runId: 'run-2', stopped: false },
+            ],
+        });
+        expect(canceled.output.messages.slice(-2)).toEqual([
+            '  Fleet turn run-1: stopped',
+            '  Fleet turn run-2: stop unconfirmed, keep workspace isolated',
+        ]);
+    });
+
     test('an already-terminal run is a no-op; --json prints the result as-is', async () => {
         const done = await cancelWith({ status: 'done', finalized: false });
         expect(done.code).toBe(0);

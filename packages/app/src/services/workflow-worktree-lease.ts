@@ -1,6 +1,7 @@
 import { join, resolve } from 'node:path';
 import { CLAIM_TTL_MS, type DbAdapter, ProjectClaimDao, RunDao } from '@gobing-ai/spur-domain';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
+import { activeLocalMemberRuns } from './a2a-task-service';
 
 /**
  * Resume-only lifecycle hook. When supplied, the lease is prepared before the
@@ -91,6 +92,10 @@ async function acquireWorktreeLease(
     if (claim !== null && claim.holderId !== runId) {
         const owner = await new RunDao(db).traceRowById(claim.holderId);
         if (owner !== undefined && ['done', 'failed', 'cancelled'].includes(owner.status)) {
+            if (owner.terminal_reason === 'cancelled') {
+                const [active] = await activeLocalMemberRuns(db, claim.holderId);
+                if (active) throw new Error(`Worktree ${project} still has a running Fleet turn ${active.run_id}`);
+            }
             await claims.release(project, 'worktree', claim.holderId, claim.ownerEpoch);
         } else if (claim.expiresAt > Date.now() || owner !== undefined) {
             throw new Error(

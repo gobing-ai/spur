@@ -500,6 +500,42 @@ describe('A2aTaskService — cancel', () => {
         expect(written.some((path) => path.endsWith('cancel-requested'))).toBe(true);
     });
 
+    test('1768 parent cancel waits only for local inbox turns and reports unconfirmed stops', async () => {
+        let clock = 0;
+        const markers: string[] = [];
+        const { service, getDb } = await harness(
+            {
+                ensureDir: async () => undefined,
+                writeFile: async (path: string) => {
+                    markers.push(path);
+                },
+            } as Partial<FileSystem>,
+            {
+                now: () => clock,
+                sleep: async (ms) => {
+                    clock += ms;
+                },
+            },
+        );
+        const runs = new CoordinationRunDao(await getDb());
+        for (const [generation, runId] of ['local', 'remote', 'nested', 'other'].entries()) {
+            await runs.insertStart({
+                specId: MEMBER.instanceId,
+                agentKind: 'pi',
+                processId: null,
+                runId,
+                generation,
+                startedAt: new Date(0).toISOString(),
+                parentRunId: runId === 'other' ? 'other-parent' : 'parent',
+                messageIds: runId === 'nested' ? [] : ['request'],
+                ...(runId === 'remote' ? { remoteTaskId: 'remote-task' } : {}),
+            });
+        }
+        expect(await service.cancelLocalMembers('parent')).toEqual([{ runId: 'local', stopped: false }]);
+        expect(markers).toEqual(['/tmp/a2a-task-service-run/local/cancel-requested']);
+        expect(clock).toBe(10_000);
+    });
+
     test('an unknown task reports no state, so the adapter can answer 404', async () => {
         const { service } = await harness();
         const canceled = await service.cancel(MEMBER, 'does-not-exist');
