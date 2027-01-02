@@ -64,6 +64,20 @@ async function confinedPath(fs: FileSystem, root: string, candidate: string, lab
     }
 }
 
+// The parent already resolved the action options. The child engine interpolates
+// option values once more, so bind only the dollar sign of each literal opener.
+// This keeps prompt text out of the child variable map and survives a reload.
+function memberLiteral(value: unknown): unknown {
+    if (typeof value === 'string') return value.replaceAll('${', `\${vars.__memberDollar}{`);
+    if (Array.isArray(value)) return value.map(memberLiteral);
+    if (value !== null && typeof value === 'object') return memberOptions(value);
+    return value;
+}
+
+function memberOptions(value: object): Record<string, unknown> {
+    return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, memberLiteral(item)]));
+}
+
 function asActionResult(value: string | null): ActionResult | undefined {
     if (value === null) return undefined;
     try {
@@ -118,13 +132,7 @@ export class WorkflowMemberRunner implements WorkflowMemberContinuationPort {
             ...(input.signal ? { signal: input.signal } : {}),
             runId,
             workdir,
-            vars: {
-                ...input.vars,
-                executor: 'subprocess',
-                __memberQuestionFile: questionFile,
-                __memberPrompt: '',
-                __hitlInput: '',
-            },
+            vars: definition.vars,
         });
         return await this.resultWithEvidence(run, workdir, questionFile);
     }
@@ -177,7 +185,7 @@ export class WorkflowMemberRunner implements WorkflowMemberContinuationPort {
         questionFile: string,
     ): WorkflowDef {
         const actionOptions: Record<string, unknown> = {
-            ...input.options,
+            ...memberOptions(input.options),
             agent: input.agent,
             cwd: workdir,
             escalationFile: relative(workdir, questionFile),
@@ -191,6 +199,7 @@ export class WorkflowMemberRunner implements WorkflowMemberContinuationPort {
             iterationBound: 32,
             vars: {
                 ...input.vars,
+                __memberDollar: '$',
                 executor: 'subprocess',
                 __memberQuestionFile: questionFile,
                 __memberPrompt: '',

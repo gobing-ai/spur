@@ -5,7 +5,7 @@ import { basename, join } from 'node:path';
 import { spurConfigSchema } from '@gobing-ai/spur-config';
 import { ActionRunDao, CoordinationRunDao, createMigratedDb, type DbAdapter, RunDao } from '@gobing-ai/spur-domain';
 import { DoctorRunner } from '@gobing-ai/ts-ai-runner';
-import type { WorkflowDef, WorkflowRunRecord } from '@gobing-ai/ts-dual-workflow-engine';
+import { validateWorkflowDef, type WorkflowDef, type WorkflowRunRecord } from '@gobing-ai/ts-dual-workflow-engine';
 import { EventBus } from '@gobing-ai/ts-infra';
 import { createNodeFileSystem } from '@gobing-ai/ts-runtime';
 import { createA2aLocalContinuationReceiver } from '../../src/services/a2a-member-transport';
@@ -13,6 +13,7 @@ import type { AgentService } from '../../src/services/agent-service';
 import { InboxService } from '../../src/services/inbox-service';
 import { WorkflowEngineFactory } from '../../src/services/workflow-engine-factory';
 import { WorkflowAppService, type WorkflowAppServiceContext } from '../../src/services/workflow-service';
+import { readFleetWorkItemResult, runFleetWorkItem, writeFleetWorkItem } from '../../src/workflow/fleet-work-item';
 
 /**
  * Failure modes covered here (1555 production composition):
@@ -100,6 +101,66 @@ describe('production workflow engine continuation composition (1555)', () => {
         expect((await new RunDao(db).traceRowById('factory-roundtrip'))?.status).toBe('done');
     });
 
+    test('1772 remediation preserves resolved shell and variable literals through the Fleet result file', async () => {
+        const cwd = mkdtempSync(join(tmpdir(), 'spur-remediate-'));
+        roots.push(cwd);
+        const db = await createMigratedDb({ url: ':memory:' });
+        const extraFile = `.spur/run/extra-\${vars.wbs}.txt`;
+        const seen: Array<string | undefined> = [];
+        const agent = {
+            runTraced: async (prompt: string | undefined) => {
+                seen.push(prompt);
+                writeFileSync(join(cwd, extraFile), 'proof');
+                return { exitCode: 0, stdout: 'checked' };
+            },
+        } as unknown as AgentService;
+        try {
+            const service = new WorkflowAppService({ ...makeContext(cwd, db), agentService: () => agent });
+            const input = `/sp:dev-fixall "\${spurBin:-spur} self exec check" --findings "\${vars.wbs} \${env.FIXTURE_UNSET}"`;
+            const identity = { actionId: 'fix-1' };
+            const answerFile = '.spur/run/remediation-answer.txt';
+            await writeFleetWorkItem(
+                cwd,
+                'outer',
+                'remediate',
+                {
+                    input,
+                    role: 'coder',
+                    routeStage: 'repair',
+                    answerFile,
+                    expectFile: answerFile,
+                    expectFiles: [extraFile],
+                },
+                { wbs: '1772' },
+                undefined,
+                undefined,
+                identity,
+            );
+            const result = await runFleetWorkItem({
+                cwd,
+                recipient: 'local-coder',
+                key: 'outer/remediate/attempt/fix-1',
+                messageId: 'message',
+                flags: { agent: 'pi', 'run-id': 'repair-child' },
+                service: agent,
+                getDb: async () => db,
+                memberWorkflow: service.memberContinuation(),
+            });
+            // The action appends a separate artifact instruction after the original line.
+            expect(seen.map((prompt) => prompt?.split('\n')[0])).toEqual([input]);
+            expect(result?.ok).toBe(true);
+            const definition = JSON.parse(
+                readFileSync(join(cwd, '.spur', 'run', 'repair-child', 'member-workflow.json'), 'utf8'),
+            );
+            validateWorkflowDef(definition);
+            expect(JSON.stringify(definition.vars)).not.toContain('dev-fixall');
+            expect((await readFleetWorkItemResult(cwd, 'outer', 'remediate', identity))?.ok).toBe(true);
+            expect(readFileSync(join(cwd, answerFile), 'utf8').trim()).toBe('checked');
+        } finally {
+            db.close();
+        }
+    });
+
     test('memberContinuation runs a lane-backed child workflow and resumes it after service recreation', async () => {
         const project = mkdtempSync(join(tmpdir(), 'spur-member-continuation-'));
         roots.push(project);
@@ -107,9 +168,12 @@ describe('production workflow engine continuation composition (1555)', () => {
         mkdirSync(join(lane, '.spur', 'run'), { recursive: true });
         const db = await createMigratedDb({ url: ':memory:' });
         const getDb = async (): Promise<DbAdapter> => db;
+        const literal = `review this branch \${vars.wbs}`;
+        const seen: Array<string | undefined> = [];
         let invocations = 0;
         const memberAgent = {
             runTraced: async (_prompt: string | undefined, flags: Record<string, string | boolean>) => {
+                seen.push(_prompt);
                 invocations += 1;
                 const cwd = String(flags.cwd ?? lane);
                 const question = join(cwd, '.spur', 'run', 'member-child', 'member-question.md');
@@ -135,8 +199,8 @@ describe('production workflow engine continuation composition (1555)', () => {
             messageId: 'message-1',
             memberId: 'project-coder',
             agent: 'claude',
-            options: { input: 'review this branch', role: 'coder' },
-            vars: {},
+            options: { input: literal, role: 'coder' },
+            vars: { wbs: '1772' },
         });
         expect(first.run.status).toBe('paused');
         expect(first.prompt).toBe('Which branch?');
@@ -160,6 +224,8 @@ describe('production workflow engine continuation composition (1555)', () => {
         });
         expect(resumed.status).toBe('done');
         expect(invocations).toBe(2);
+        expect(seen[0]).toBe(literal);
+        expect(seen[1]).toContain(literal);
         expect(readFileSync(join(lane, '.spur', 'run', 'member-child', 'member-workflow.json'), 'utf8')).toContain(
             'spur-member-member-child',
         );
