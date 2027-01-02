@@ -68,6 +68,8 @@ Which agents expose these tools: mcp-agent-adoption (Spur source: docs/design/mc
 | `bot_task_fail` | — | MCP-only (no CLI verb equivalent) |
 | `bot_artifact_put` | — | MCP-only (no CLI verb equivalent) |
 | `bot_artifact_get` | — | MCP-only (no CLI verb equivalent) |
+| `bot_task_checkpoint` | — | MCP-only (no CLI verb equivalent) |
+| `bot_artifact_consume` | — | MCP-only (no CLI verb equivalent) |
 <!-- /generated:inventory:mcp-tools -->
 
 ## MCP-only (pull-lane worker tools)
