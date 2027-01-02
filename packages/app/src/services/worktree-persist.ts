@@ -52,9 +52,12 @@ export interface PersistWorktreeRunsEvidenceSkip {
 /** Successful persist-out: inserted run-row count plus the collision / record skips. */
 export interface PersistWorktreeRunsSuccess {
     readonly ok: true;
+    /** Fleet engine runs omit CLI records by design. */
+    readonly optionalMemberRecords?: readonly string[];
     /** Runs whose rows were inserted into the target DB. */
     readonly persisted: number;
     /**
+     * Absent synthetic Fleet records are listed separately in optionalMemberRecords.
      * Collision skips — DB reasons from the transfer, plus per-file `record-conflict:<file>`
      * (divergent invoking-tree record, never overwritten), `record-missing:<file>` (a known
      * bookkeeping lifecycle row with no record file; its row still counts in `persisted`,
@@ -383,8 +386,8 @@ export async function persistWorktreeRuns(input: PersistWorktreeRunsInput): Prom
         // opened, so the transfer can never insert rows whose record pass would later fail
         // (extends the safe-id precheck above to the record plane). The bytes are cached for
         // the copy pass, which therefore writes exactly what was validated. Absence is legal
-        // only for a known bookkeeping lifecycle row (0984 R5) — the record pass reports
-        // `record-missing` for its un-cached files.
+        // for bookkeeping rows and synthetic Fleet members only.
+        const optionalMemberRecords = new Set<string>();
         const recordBytes = new Map<string, Buffer>();
         // A dry-run probe (`metadata_json.dryRun`) writes no run record by design, so it owes none.
         const dryRunIds = new Set(runRows.filter((row) => row.dryRun).map((row) => row.id));
@@ -392,19 +395,15 @@ export async function persistWorktreeRuns(input: PersistWorktreeRunsInput): Prom
             if (dryRunIds.has(row.id)) continue;
             const bookkeeping =
                 row.workflowName !== null && row.workflowName !== undefined && isBookkeepingWorkflow(row.workflowName);
-            // Fleet member runs (workflow `spur-member-<runId>`, WorkflowMemberRunner engine.run)
-            // never attach the CLI's WorkflowRunLogSink, so they own no two-file record by
-            // construction — a record-less member row is reported as `record-missing`, never a
-            // fail-closed block on the whole batch.
-            const memberRun =
-                typeof row.workflowName === 'string' && row.workflowName.startsWith(MEMBER_RUN_WORKFLOW_PREFIX);
-            const recordExempt = bookkeeping || memberRun;
+            // WorkflowMemberRunner does not attach the CLI log sink.
+            const memberRun = row.workflowName === MEMBER_RUN_WORKFLOW_PREFIX + row.id;
             for (const fileName of [`${row.id}.md`, `${row.id}.state.json`]) {
                 try {
                     recordBytes.set(fileName, await readFile(join(fromRecordsDir, fileName)));
                 } catch (error) {
                     if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-                        if (recordExempt) continue;
+                        if (memberRun) optionalMemberRecords.add(fileName);
+                        if (memberRun || bookkeeping) continue;
                         throw new Error(
                             `persist-out: ${row.workflowName ?? 'unknown'} run ${row.id} is missing its run record ` +
                                 `\`${fileName}\` in the worktree — failing closed before any row transfer ` +
@@ -446,9 +445,7 @@ export async function persistWorktreeRuns(input: PersistWorktreeRunsInput): Prom
                     for (const fileName of [`${id}.md`, `${id}.state.json`]) {
                         const sourceBytes = recordBytes.get(fileName);
                         if (sourceBytes === undefined) {
-                            // 0984 R5: pre-validation proved only a bookkeeping lifecycle row
-                            // (record-stage transitions create rows with zero children) can be
-                            // absent — its missing record is a reported skip, not a failure.
+                            if (optionalMemberRecords.has(fileName)) continue;
                             recordSkips.push({ id, reason: `record-missing:${fileName}` });
                             continue;
                         }
@@ -492,6 +489,7 @@ export async function persistWorktreeRuns(input: PersistWorktreeRunsInput): Prom
             return {
                 ok: true,
                 persisted: persistedIds.length,
+                ...(optionalMemberRecords.size ? { optionalMemberRecords: [...optionalMemberRecords] } : {}),
                 skipped: [...skipped, ...recordSkips, ...citedSkips],
                 ...(evidenceSkipped.length > 0 ? { evidenceSkipped } : {}),
                 ...(learningsAppended > 0 ? { learningsAppended } : {}),
@@ -695,6 +693,7 @@ export async function runPersistOut(input: PersistOutInput): Promise<PersistOutR
             ok: true,
             persisted: result.persisted,
             skipped: result.skipped,
+            ...(result.optionalMemberRecords ? { optionalMemberRecords: result.optionalMemberRecords } : {}),
             ...(result.evidenceSkipped ? { evidenceSkipped: result.evidenceSkipped } : {}),
             ...(result.learningsAppended !== undefined ? { learningsAppended: result.learningsAppended } : {}),
         };

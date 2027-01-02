@@ -3,7 +3,7 @@ kind: design
 title: "Run record — two-file contract + the Observability read plane"
 status: implemented
 created_at: 2026-08-18
-updated_at: 2026-12-26
+updated_at: 2027-01-01
 related: [E7, I6, D3, "0598", "0610", "0683", "0709", "0712", "0925", "1051", "1053", "1064", "1134", "1136"]
 tags: [contract, E7, I6, workflow, observability]
 ---
@@ -19,6 +19,12 @@ tags: [contract, E7, I6, workflow, observability]
 ## Current E71 storage location (2026-10-02)
 
 The pair now lives under `.spur/memory/runs/<runId>.md` and `<runId>.state.json`, including while active. Engine sinks, inline drivers, inspection, trace output references and trace-failure logging use this durable root. Legacy scratch records remain readable. The E7 identity, bounded redaction, atomic state replacement and DB authority contracts below continue to apply; their old scratch locations are historical. Driver instructions append to the durable human record and read its durable state.
+
+The internal Fleet engine names a member workflow `spur-member-<runId>` and attaches no CLI
+log sink. For that exact name and row ID, `workflow persist-out` lists absent record filenames
+in `optionalMemberRecords` when present. These names do not contribute to `skipped`. Records
+that exist still transfer with conflict checks. A similar prefix on an ordinary workflow grants
+no exemption. Missing required CLI records still stop transfer before the target DB opens.
 
 Retained partial handoffs and session snapshots live under the run's `artifacts/` directory. Task verdicts and feature receipts have their separate durable evidence owner. Paused/interrupted runs remain protected from log and checkpoint reclamation; ownership read failures preserve data. Pair retention remains unselected. Full lifetime and migration ownership is in [disposable run storage](disposable-run-storage.md).
 

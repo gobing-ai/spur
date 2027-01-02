@@ -320,7 +320,7 @@ describe('persistWorktreeRuns (task 0975 R1)', () => {
         }
     });
 
-    test('a record-less fleet member run is a reported skip, not a fail-closed block (0984 R5)', async () => {
+    test('only synthetic member records are optional in a mixed batch', async () => {
         const from = makeDir('persist-member-from-');
         const to = makeDir('persist-member-to-');
         try {
@@ -329,12 +329,29 @@ describe('persistWorktreeRuns (task 0975 R1)', () => {
             // WorkflowRunLogSink: they own only an agent-run .md at most, never a .state.json.
             rmSync(join(runStoragePaths(from.dir).recordsDir, 'run_member_1.state.json'));
 
+            await seedWorktree(from.dir, 'cli');
+            await seedWorktree(from.dir, 'lc', 'task-lifecycle');
+            await seedWorktree(from.dir, 'member', 'spur-member-member');
+            for (const id of ['lc', 'member']) {
+                for (const ext of ['md', 'state.json'])
+                    rmSync(join(runStoragePaths(from.dir).recordsDir, `${id}.${ext}`));
+            }
             const result = await persistWorktreeRuns({ fromWorkdir: from.dir, toWorkdir: to.dir });
-            expect(result.ok).toBe(true);
-            expect(result.skipped).toContainEqual({
-                id: 'run_member_1',
-                reason: 'record-missing:run_member_1.state.json',
-            });
+            expect(result.persisted).toBe(4);
+            expect(result.skipped).toEqual([
+                { id: 'lc', reason: 'record-missing:lc.md' },
+                { id: 'lc', reason: 'record-missing:lc.state.json' },
+            ]);
+            expect(result.optionalMemberRecords?.slice().sort()).toEqual([
+                'member.md',
+                'member.state.json',
+                'run_member_1.state.json',
+            ]);
+            await seedWorktree(from.dir, 'other', 'spur-member-custom');
+            rmSync(join(runStoragePaths(from.dir).recordsDir, 'other.state.json'));
+            await expect(persistWorktreeRuns({ fromWorkdir: from.dir, toWorkdir: to.dir })).rejects.toThrow(
+                'other.state.json',
+            );
             expect(existsSync(join(runStoragePaths(to.dir).recordsDir, 'run_member_1.md'))).toBe(true);
         } finally {
             from.cleanup();
