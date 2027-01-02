@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.5.0] - 2027-01-01
+
+### Added
+
+- report bound fleet attempts through the scoped `bot_task_checkpoint` and `bot_artifact_consume` MCP tools and serve `remote: 'pull'` roster members from bound workers (9556e6c458)
+  <!-- src: apps/server/src/modules/mcp/tools-bot.ts:212, packages/domain/src/dao/bot-mutation-dao.ts:57, packages/app/src/services/fleet-service.ts:431, packages/app/src/services/worker-pull-service.ts:96 · confidence: HIGH -->
+
+### Fixed
+
+- refuse non-Pi shell-capable fleet workers before dispatch, register the Pi destructive-command guard before enabling Bash, and remove each session's scratch directory only when device/inode identity and canonical path still match (de190fe6df)
+  <!-- src: packages/app/src/services/pi-member.ts:5, plugins/sp/lib/pi-member.ts:29, plugins/sp/lib/pi-member.ts:64, packages/app/src/services/agent-run-executor.ts:958 · confidence: HIGH -->
+- report absent synthetic `spur-member-<runId>` record files as optional in `persist-out` while ordinary CLI rows still fail closed (d7136b0bed)
+  <!-- src: packages/app/src/services/worktree-persist.ts:399, packages/app/src/services/worktree-persist.ts:405, packages/app/src/services/worktree-persist.ts:56 · confidence: HIGH -->
+
 ## [0.4.93] - 2027-01-01
 
 ### Added
