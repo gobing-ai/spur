@@ -1,5 +1,5 @@
 /** Captured Pi RPC replay; fault injection is explicitly separate from captured record shapes. */
-import { readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -24,7 +24,15 @@ async function replay(line: string): Promise<void> {
     if (command.type !== 'prompt' || !command.id || typeof command.message !== 'string') {
         throw new Error('Expected a correlated Pi prompt command');
     }
-    const group = groups[served++];
+    if (scenario === 'questions') {
+        const directory = join(process.cwd(), '.spur/run/warm-member');
+        mkdirSync(directory, { recursive: true });
+        const question = join(directory, 'member-question.md');
+        if (served < 2) writeFileSync(question, `Question ${served + 1}?\n`);
+        else rmSync(question, { force: true });
+    }
+    const group = groups[scenario === 'questions' ? served % groups.length : served];
+    served++;
     if (group === undefined) throw new Error('More turns than the recorded Pi capture');
     for (const captured of group) {
         const record = JSON.parse(captured) as { type: string; command?: string; id?: string };

@@ -23,6 +23,7 @@ import type { FleetService } from './fleet-service';
 import { InboxService } from './inbox-service';
 import type { MemberAgentProcess, MemberSessionDeps } from './member-session';
 import { MemberSession } from './member-session';
+import { piMemberDriver } from './pi-member';
 import { normalizeProjectPath } from './project-registry';
 import { REMOTE_WRITER_ARTIFACT, readWriterGit, remoteWriterReceipt } from './remote-writer-receipt';
 import { parseStoredSpurOp } from './spur-op';
@@ -818,6 +819,9 @@ export async function runAgentLoopCore(deps: AgentLoopDeps, input: AgentLoopRunI
                                           // SAFETY: eligibility (fresh-roles + driver qualification)
                                           // already ran on this agent; ts-ai-runner's AgentName is a
                                           // template-literal refinement of the same runtime string.
+                                          if (agent === 'pi') {
+                                              return runner.openTurnSession('pi', { policy, driver: piMemberDriver() });
+                                          }
                                           return runner.openTurnSession(agent as AgentName, { policy });
                                       },
                                       holder: warmPoolHolder(

@@ -1059,6 +1059,22 @@ describe('AgentService.run agent resolution', () => {
 // Tests: AgentService.run — slash-command translation
 // ---------------------------------------------------------------------------
 
+test('unqualified Fleet attempts refuse before warm or cold dispatch, leaving interactive runs available', async () => {
+    const { output, errors } = captureOutput();
+    const svc = makeService({}, output);
+    const deps = makeSimpleDeps('codex');
+    const dispatchTurn = mock(async () => {
+        throw new Error('unexpected warm launch');
+    });
+    expect(await svc.run('hello', { agent: 'codex', 'fleet-member': true }, { ...deps, dispatchTurn })).toBe(2);
+    expect(errors.join(' ')).toContain('Fleet shell policy');
+    expect(await svc.run('hello', { agent: 'codex', drain: true }, deps)).toBe(2);
+    expect(dispatchTurn).not.toHaveBeenCalled();
+    expect(deps.runPromptCommand).not.toHaveBeenCalled();
+    expect(await svc.run('hello', { agent: 'codex' }, deps)).toBe(0);
+    expect(deps.runPromptCommand).toHaveBeenCalledTimes(1);
+});
+
 describe('AgentService.run slash-command translation', () => {
     test('/plugin:command → claude pass-through', async () => {
         const svc = makeService();

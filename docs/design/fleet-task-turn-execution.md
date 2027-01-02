@@ -3,7 +3,7 @@ kind: design
 title: Fleet task turns and measured warm execution
 status: implemented
 created_at: 2026-10-21
-updated_at: 2026-12-20
+updated_at: 2027-01-01
 related: [G74, G75]
 tags: [contract, G74, agent, workflow]
 ---
@@ -175,6 +175,25 @@ Official sources verified 2026-10-21:
 [Pi RPC](https://github.com/earendil-works/pi/blob/main/packages/coding-agent/docs/rpc.md).
 Each installed binary still needs a version/mode-specific qualification; documentation is not a
 local runtime proof. No new SDK dependency is assumed.
+
+Spur checks each local unattended Fleet launch, including persistent restarts, warm turns and
+fallback attempts. Only Pi has a qualified shell guard. Other shell-capable hosts are refused
+before dispatch with a diagnostic directing operators to Pi or an interactive run. SDK-declared
+text-only agents remain eligible. This check applies to local worker processes. Remote A2A
+services control their own execution environment.
+
+Unattended Pi Fleet processes start with Bash and PowerShell removed from the default tool list.
+Spur passes the bundled `plugins/sp/lib/pi-member.ts` extension on cold, persistent and warm
+RPC launches. The extension registers the shared destructive-command policy before enabling Bash.
+A classified command requires operator intervention. The member records a refusal without copying
+the command into the refusal entry. Even with `--no-session`, the member writes the Pi session ID,
+scratch path and outcomes to a private `.spur/logs/spur-member-<token>.jsonl` in its workspace.
+Bash remains disabled if the log cannot be opened. This covers Pi's Bash tool. It does not confine arbitrary
+code, other tools or other agent hosts.
+
+Each session gets a new `TMPDIR`. At shutdown the extension checks the canonical path and
+filesystem identity and only removes the original empty directory. It records retained paths for
+inspection. Interrupted processes may leave scratch behind. Never clear a guessed path on retry.
 
 Pi's released RPC driver qualifies the version in its runner record (`verifiedAgainst`); the
 repository pins no Pi, so runs use the host install. The performance receipt records the selected

@@ -3,7 +3,7 @@
  *
  * Nothing here calls a shared handler directly: the CLI is a child process, REST, MCP and A2A are
  * requests to the booted server app, and A2A/GTD turns are drained by real `spur agent loop`
- * processes. The only stand-in is the agent executable (`claude` on PATH). It does what the real
+ * processes. The only stand-in is the agent executable (`pi` on PATH). It does what the real
  * agent does with `/sp:dev-run <wbs>`: start the task pipeline in the environment it was given.
  */
 
@@ -85,7 +85,7 @@ agent:
   default: coder
   executors:
     - name: writer
-      agent: claude
+      agent: pi
       executionCapabilities:
         version: 1
         axes:
@@ -93,7 +93,7 @@ agent:
             state: available
             provenance: native-known
     - name: checker
-      agent: claude
+      agent: pi
       executionCapabilities:
         version: 1
         axes:
@@ -217,10 +217,10 @@ export async function createSurfaceHarness(): Promise<SurfaceHarness> {
     const bin = join(parent, 'bin');
     mkdirSync(bin);
     writeFileSync(
-        join(bin, 'claude'),
+        join(bin, 'pi'),
         `#!/bin/sh
-case "$*" in *--version*) echo "2.0.0 (Claude Code)"; exit 0;; esac
-prompt=$(printf '%s\\n' "$@" | grep -o '/sp:dev-run.*' | head -1)
+case "$*" in *--version*) echo "1.12.0"; exit 0;; esac
+prompt=$(printf '%s\\n' "$@" | grep -Eo '/(skill:sp-|sp:)dev-run.*' | head -1)
 [ -z "$prompt" ] && exit 0
 printf '%s\\n' "$prompt" >> "${promptLog}"
 wbs=$(printf '%s' "$prompt" | grep -oE '[0-9]{4}' | head -1)
@@ -229,7 +229,7 @@ exec "${process.execPath}" "${CLI}" workflow run task-pipeline --vars "{\\"wbs\\
 `,
     );
     writeFileSync(join(bin, 'spur'), `#!/bin/sh\nexec "${process.execPath}" "${CLI}" "$@"\n`);
-    for (const name of ['claude', 'spur']) chmodSync(join(bin, name), 0o755);
+    for (const name of ['pi', 'spur']) chmodSync(join(bin, name), 0o755);
 
     const ambient = getEnvVars();
     const childEnv: Record<string, string> = Object.fromEntries(

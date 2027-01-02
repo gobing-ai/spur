@@ -5,7 +5,7 @@
  * `argv[2]` selects the scenario. The segment after an interrupt response is held until the
  * parent sends `turn/interrupt`, except `interrupted`, which emits the native completion at once.
  */
-import { mkdirSync, readFileSync, rmSync, writeFileSync, writeSync } from 'node:fs';
+import { readFileSync, writeFileSync, writeSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
@@ -59,21 +59,7 @@ const artifactOf = (frame: Row): string | undefined => {
 
 const serve = (frame: Row): void => {
     if (frame.method === 'turn/start') {
-        let segment = segments[turnIndex] ?? [];
-        if (scenario === 'questions') {
-            const directory = join(process.cwd(), '.spur/run/warm-member');
-            mkdirSync(directory, { recursive: true });
-            const question = join(directory, 'member-question.md');
-            if (turnIndex < 2) writeFileSync(question, `Question ${turnIndex + 1}?\n`);
-            else rmSync(question, { force: true });
-            // Synthetic continuation frames stay fixture evidence, never installed-agent proof.
-            segment = JSON.parse(
-                JSON.stringify(segments[turnIndex % segments.length]).replaceAll(
-                    /01a1705e-(?:c10f-71b2-b1f3-2ef7b4570cfe|d0a4-7fd2-8171-8194a14bd2e8)/g,
-                    `fixture-question-turn-${turnIndex + 1}`,
-                ),
-            ) as Row[];
-        }
+        const segment = segments[turnIndex] ?? [];
         turnIndex += 1;
         const artifact = artifactOf(frame);
         if (artifact !== undefined && !(scenario === 'missing-artifact' && turnIndex === 2)) {

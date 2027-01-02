@@ -281,19 +281,25 @@ describe('MemberSession start (G66 R1/R3, 0897 ledger mirror)', () => {
 });
 
 describe('MemberSession process lifecycle (G66 R2/R4)', () => {
+    test('unqualified Fleet persistent workers fail before spawning', async () => {
+        const h = await harness();
+        await expect(h.session.ensureProcess(spec({ type: 'claude' }))).rejects.toThrow('Fleet shell policy');
+        expect(h.processes).toHaveLength(0);
+    });
+
     test('a dead persistent process is reported as a restart reset before respawning', async () => {
         const h = await harness();
-        await h.session.start(spec({ type: 'claude' }));
+        await h.session.start(spec({ type: 'pi' }));
 
-        const first = await h.session.ensureProcess(spec({ type: 'claude' }));
+        const first = await h.session.ensureProcess(spec({ type: 'pi' }));
         expect(h.processes).toHaveLength(1);
         expect(h.processes[0]?.started).toBe(1);
         // A live process is reused, never respawned.
-        expect(await h.session.ensureProcess(spec({ type: 'claude' }))).toBe(first);
+        expect(await h.session.ensureProcess(spec({ type: 'pi' }))).toBe(first);
         expect(h.processes).toHaveLength(1);
 
         h.processes[0]?.crash();
-        const second = await h.session.ensureProcess(spec({ type: 'claude' }));
+        const second = await h.session.ensureProcess(spec({ type: 'pi' }));
         expect(second).not.toBe(first);
         expect(h.processes).toHaveLength(2);
         expect(h.processes[1]?.started).toBe(1);
@@ -304,9 +310,10 @@ describe('MemberSession process lifecycle (G66 R2/R4)', () => {
 
     test('the persistent spawn carries the member workspace and env', async () => {
         const h = await harness({ env: { MEMBER_TOKEN: 'abc', UNSET: undefined } });
-        await h.session.start(spec({ type: 'claude' }));
-        await h.session.ensureProcess(spec({ type: 'claude' }));
+        await h.session.start(spec({ type: 'pi' }));
+        await h.session.ensureProcess(spec({ type: 'pi' }));
         expect(h.processes[0]?.options.cwd).toBe('/tmp/member-workspace');
+        expect(h.processes[0]?.options.command).toContain('--extension');
         expect(h.processes[0]?.options.command.join(' ')).not.toContain('spur message');
         // An `undefined` environment entry is dropped, not stringified (G66 R2).
         expect(h.processes[0]?.options.env).toEqual({ MEMBER_TOKEN: 'abc' });
@@ -407,8 +414,8 @@ describe('MemberSession operator reset (G66 R4)', () => {
 
     test('reset stops a still-running persistent process and clears both live fields', async () => {
         const h = await harness();
-        await h.session.start(spec({ type: 'claude' }));
-        await h.session.ensureProcess(spec({ type: 'claude' }));
+        await h.session.start(spec({ type: 'pi' }));
+        await h.session.ensureProcess(spec({ type: 'pi' }));
         await h.session.reset('operator');
         expect(h.processes[0]?.stopped).toBe(1);
         expect(h.session.process).toBeUndefined();
@@ -418,8 +425,8 @@ describe('MemberSession operator reset (G66 R4)', () => {
 
     test('a stop that rejects still clears the session and records the reset', async () => {
         const h = await harness();
-        await h.session.start(spec({ type: 'claude' }));
-        await h.session.ensureProcess(spec({ type: 'claude' }));
+        await h.session.start(spec({ type: 'pi' }));
+        await h.session.ensureProcess(spec({ type: 'pi' }));
         h.processes[0]?.rejectStop();
         await h.session.reset('operator');
         expect(h.processes[0]?.stopped).toBe(1);

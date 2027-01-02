@@ -68,6 +68,7 @@ import {
 import { bridgeEventBus, withInvokeRouting } from './event-bridge';
 import { getExecutorTier } from './executor-tier';
 import { executorUnavailabilityEvidence, permissionFailureEvidence } from './failure-classification';
+import { piMemberArgs, requireFleetShellPolicy } from './pi-member';
 import { RunSessionObserver, type RunSessionOverlapRegistry } from './run-session-observer';
 import { decideQuota, isRoutingStage, routingActive, type StageRequest } from './stage-routing';
 
@@ -166,6 +167,7 @@ export class PidObservingProcessExecutor extends NodeProcessExecutor {
 export class RolePropagatingProcessExecutor extends PidObservingProcessExecutor {
     private roleEnv = '';
     private specIdEnv = '';
+    memberWorkflow = false;
     private operationEnv = '';
 
     /** Set the role stamped into subsequent spawns; undefined strips. */
@@ -194,6 +196,11 @@ export class RolePropagatingProcessExecutor extends PidObservingProcessExecutor 
     override async run(options: ProcessOptions): Promise<ProcessResult> {
         return super.run({
             ...options,
+            ...((this.memberWorkflow || this.specIdEnv) &&
+            basename(options.command) === 'pi' &&
+            options.args?.includes('-p')
+                ? { args: piMemberArgs(options.args) }
+                : {}),
             env: {
                 ...options.env,
                 SPUR_ROLE: this.roleEnv,
@@ -550,6 +557,7 @@ export class AgentRunExecutor {
         // only place a drained `svc.run` member learns its fleet identity (the supervisor
         // path stamps persistent members; this covers everyone else).
         dispatchExecutor.setSpecIdEnv(specId);
+        dispatchExecutor.memberWorkflow = flags['fleet-member'] === true || flags.drain === true;
         // G85 1685: the operation call context rides the dispatch as an internal flag (the REST
         // job, the member turn) or an inherited value the workflow start wrote; the child gets it
         // in SPUR_OPERATION so its nested runs inherit the same identity.
@@ -947,6 +955,7 @@ export class AgentRunExecutor {
                 // A refusal is terminal for the run: it must not spawn this attempt, and it must not
                 // fall to the escalation branch's "prior result stands" either.
                 try {
+                    if (specId || dispatchExecutor.memberWorkflow) requireFleetShellPolicy(agent);
                     await options.execution?.beforeDispatch?.({
                         agent,
                         ...(currentExecutor !== undefined ? { executor: currentExecutor } : {}),

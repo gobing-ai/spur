@@ -103,7 +103,7 @@ interface RigOptions {
     failExitCode?: number;
     /**
      * `executor`: the spec is materialized with `executor: 'writer'` and the
-     * context carries a project config mapping writer→omp (G66 R1's real
+     * context carries a project config mapping writer→pi (G66 R1's real
      * fleet path). Default: a bare spec whose `type` IS the binary.
      */
     specKind?: 'type' | 'executor';
@@ -372,13 +372,13 @@ describe('agent loop member sessions (G66, task 0896)', () => {
     }, 15000);
 
     test('real argv gate: the upstream-wired shim engages persistent over the resolved dispatch argv (Review P2/P3)', async () => {
-        // omp's capability record declares supportsPersistentStdin and the packed
-        // upstream runner now dispatches the rpc argv (`omp --mode rpc`, no print
+        // Pi's capability record declares supportsPersistentStdin and the packed
+        // upstream runner now dispatches the rpc argv (`pi --mode rpc`, no print
         // positional). The argv-shape gate must therefore resolve persistent and
         // drive BOTH drains through one long-lived fixture process — no executor
         // run, no degradation warning, and the factory options carry the shim's
         // rpc stdin framer so real TeamAgentProcess.send frames each prompt.
-        const rig = await makeSessionRig('omp', { specKind: 'executor' });
+        const rig = await makeSessionRig('pi', { specKind: 'executor' });
         const processes: FakeMemberProcess[] = [];
         try {
             await rig.inbox.enqueue('operator', 'member', 'writer request');
@@ -448,7 +448,7 @@ describe('agent loop member sessions (G66, task 0896)', () => {
         // the next drain reports the exit as a `restart` reset (run record with
         // the exit code), then spawns a fresh process — never a send into a
         // corpse. The dead process is not stopped again (it already exited).
-        const rig = await makeSessionRig('omp', { specKind: 'executor' });
+        const rig = await makeSessionRig('pi', { specKind: 'executor' });
         const processes: FakeMemberProcess[] = [];
         try {
             await rig.inbox.enqueue('operator', 'member', 'first');

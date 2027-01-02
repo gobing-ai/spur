@@ -43,8 +43,8 @@ test('G74 R1: paired cold, resume and warm work validates one workload and retai
 }, 120_000);
 
 test('G81 AC3: paired cold vs ephemeral latency proof has p50 ratio <= 1.10 and writes receipt', async () => {
-    const report = await runPairedEphemeralPerf(['claude'], 5);
-    const summary = report.summary.claude;
+    const report = await runPairedEphemeralPerf(['pi'], 5);
+    const summary = report.summary.pi;
     expect(summary).toBeDefined();
     expect(summary?.failures).toBe(0);
     expect(summary?.cold.p50Ms).toBeGreaterThan(0);

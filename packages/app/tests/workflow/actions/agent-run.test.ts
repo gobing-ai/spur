@@ -107,6 +107,15 @@ function svcCapturingFlags(
 }
 
 describe('AgentRunActionRunner', () => {
+    test('marks only Fleet workflow member launches for the Pi shell guard', async () => {
+        const launches: (string | boolean | undefined)[] = [];
+        const runner = new AgentRunActionRunner(svcCapturingFlags((flags) => launches.push(flags['fleet-member'])));
+        const action = { role: 'coder', agent: 'pi', input: 'test' };
+        await runner.execute(action, makeCtx({ vars: { __memberQuestionFile: 'question.md' } }));
+        await runner.execute(action, makeCtx());
+        expect(launches).toEqual([true, undefined]);
+    });
+
     test('returns ok:true and exitCode:0 on success', async () => {
         const svc = svcWithRunTraced({ exitCode: 0, stdout: '', invocation: invocation() });
         const runner = new AgentRunActionRunner(svc);

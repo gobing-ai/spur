@@ -493,6 +493,7 @@ describe('agent.run fleet executor surface (0942/ADR-126, G71 R2/R5)', () => {
             const agents: string[] = [];
             const svc = {
                 runTraced: async (_prompt: string | undefined, flags: Record<string, string | boolean>) => {
+                    expect(flags['fleet-member']).toBe(true);
                     agents.push(String(flags.agent));
                     return { exitCode: 0, stdout: '', invocation: invocation() };
                 },
@@ -565,6 +566,7 @@ describe('agent.run fleet executor surface (0942/ADR-126, G71 R2/R5)', () => {
             const agents: string[] = [];
             const svc = {
                 runTraced: async (_prompt: string | undefined, flags: Record<string, string | boolean>) => {
+                    expect(flags['fleet-member']).toBe(true);
                     agents.push(String(flags.agent));
                     return { exitCode: 0, stdout: '', invocation: invocation() };
                 },

@@ -1922,6 +1922,8 @@ export class AgentRunActionRunner implements ActionRunner {
         // E73 (1527 R1): pass `step` and `parent-run-id` so coordination_runs keys
         // per step (`<runId>:<state>`) with the workflow run as parent.
         flags['run-id'] = context.runId;
+        if (invocation.surface === 'fleet' || context.vars.__memberQuestionFile !== undefined)
+            flags['fleet-member'] = true;
         // 1740: the task id rides the dispatch flags so a quota climb row names its task.
         if (typeof context.vars.wbs === 'string' && context.vars.wbs !== '') flags.task = context.vars.wbs;
         if (context.stateOrNodeId !== '') {

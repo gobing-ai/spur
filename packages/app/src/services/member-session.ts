@@ -20,6 +20,7 @@ import {
 import { FRESH_SESSION_ROLES } from '../workflow/fleet-dispatch';
 import { withAgentIdentity } from './agent-identity';
 import type { SessionCapabilityRecord } from './capability-attestation';
+import { piMemberArgs, requireFleetShellPolicy } from './pi-member';
 import type { TurnSessionBinding, WarmTurnSessionHolder } from './warm-turn-dispatch';
 
 // ── Member session state (G66 / task 0896, design §6) ───────────────────────────
@@ -152,13 +153,14 @@ function memberProcessOptions(spec: AgentSpec, binary: string, deps: MemberSessi
             `member ${spec.id}: agent binary "${binary}" is unknown to the runner — persistent stdin unavailable`,
         );
     }
+    requireFleetShellPolicy(canonical);
     const command = memberDispatchCommand(spec, canonical, true);
     // The shim's persistent-stdin framing (rpc dialect for pi/omp, claude's
     // stream-json envelope) wraps every sent prompt for the long-lived process.
     const shim = getAgentShim(canonical);
     return {
         spec,
-        command: [command.command, ...command.args],
+        command: [command.command, ...(canonical === 'pi' ? piMemberArgs(command.args) : command.args)],
         cwd: spec.workspace,
         ...(shim.persistentStdinProtocol !== undefined ? { stdinFramer: shim.persistentStdinProtocol.frame } : {}),
         env: Object.fromEntries(

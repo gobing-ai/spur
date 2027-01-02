@@ -130,10 +130,10 @@ describe('spur agent run --drain', () => {
         runOne(_agent: string): Promise<DoctorResult>;
         runAll(): Promise<DoctorResult[]>;
     }
-    // A doctor double that reports a usable claude for both explicit and auto resolution.
+    // A doctor double that reports a usable pi for both explicit and auto resolution.
     function fakeDoctor() {
         const result = {
-            agent: 'claude',
+            agent: 'pi',
             installed: true,
             version: '1',
             authenticated: 'authenticated',
@@ -153,7 +153,7 @@ describe('spur agent run --drain', () => {
             // main() opens a fresh DB per call, so drain would never see the message —
             // the whole point of team-mode is that the drained message reaches the runner).
             const team = makeTeam(ctx);
-            await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
+            await team.createAgentSpec({ id: 'planner', type: 'pi', executor: 'pi' });
             await team.sendMessage('operator', 'planner', 'remember to drain me');
 
             let receivedInput = '';
@@ -175,11 +175,11 @@ describe('spur agent run --drain', () => {
             expect(code).toBe(0);
             // End-to-end team-mode: the pending message body is folded into the prompt
             // ahead of the operator's instruction, and the spec id 'planner' was mapped
-            // to its runner type 'claude' so resolution succeeded.
+            // to its runner type 'pi' so resolution succeeded.
             expect(receivedInput).toContain('remember to drain me');
             expect(receivedInput).toContain('do work');
             expect(receivedInput.indexOf('remember to drain me')).toBeLessThan(receivedInput.indexOf('do work'));
-            expect(receivedAgent).toBe('claude');
+            expect(receivedAgent).toBe('pi');
         } finally {
             await cleanup();
         }
@@ -189,7 +189,7 @@ describe('spur agent run --drain', () => {
         const { ctx, cleanup } = await makeCtx();
         try {
             const team = makeTeam(ctx);
-            await team.createAgentSpec({ id: 'reviewer', type: 'claude', executor: 'claude' });
+            await team.createAgentSpec({ id: 'reviewer', type: 'pi', executor: 'pi' });
 
             const fakeRunner = {
                 runPromptCommand: async () => ({ exitCode: 0, stdout: '', stderr: '', durationMs: 1 }),
@@ -206,7 +206,7 @@ describe('spur agent run --drain', () => {
             const occupant = await ctx.agentService().getOccupant({ specId: 'reviewer' });
             expect(occupant).not.toBeNull();
             expect(occupant?.specId).toBe('reviewer');
-            expect(occupant?.agentKind).toBe('claude');
+            expect(occupant?.agentKind).toBe('pi');
         } finally {
             await cleanup();
         }
@@ -234,7 +234,7 @@ describe('spur agent run --drain', () => {
     // ── agent loop — the persistent self-draining wrapper (0258 R6) ──
 
     test('loop drains the inbox, runs the agent, and consumes the message (idempotent)', async () => {
-        // 0896 with the upstream-wired shims: claude's persistent argv passes the
+        // 0896 with the upstream-wired shims: pi's persistent argv passes the
         // argv-shape gate, so the drained prompt rides the member process seam
         // (fixture factory — no real CLI). A successful send IS delivery
         // acceptance (0831): the row settles `delivered`, so the follow-up drain
@@ -243,7 +243,7 @@ describe('spur agent run --drain', () => {
         const started = captureInvokeStart();
         try {
             const team = makeTeam(ctx);
-            await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
+            await team.createAgentSpec({ id: 'planner', type: 'pi', executor: 'pi' });
             await team.sendMessage('operator', 'planner', 'loop message');
 
             const processes: FakeMemberProcess[] = [];
@@ -300,7 +300,7 @@ describe('spur agent run --drain', () => {
         const { ctx, cleanup } = await makeCtx();
         try {
             const team = makeTeam(ctx);
-            await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
+            await team.createAgentSpec({ id: 'planner', type: 'pi', executor: 'pi' });
 
             let runs = 0;
             const deps = {
@@ -391,7 +391,7 @@ interface G6MockDoctor {
 }
 function g6Doctor() {
     const result = {
-        agent: 'claude',
+        agent: 'pi',
         installed: true,
         version: '1',
         authenticated: 'authenticated' as const,
@@ -429,7 +429,7 @@ function captureInvokeStart(): { restore: () => void; fire: (operation?: string)
     const handlers: Array<(operation: string) => void> = [];
     proto.on = function (event, handler, opts) {
         if (event === 'agent.invoke.start') {
-            handlers.push((operation) => handler({ agent: 'claude', operation, severity: 'info' }));
+            handlers.push((operation) => handler({ agent: 'pi', operation, severity: 'info' }));
         }
         return origOn.call(this, event, handler, opts);
     };
@@ -449,7 +449,7 @@ describe('G61 delivery settle regressions (0831)', () => {
         const accepted = captureInvokeStart();
         try {
             const team = makeTeam(ctx);
-            await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
+            await team.createAgentSpec({ id: 'planner', type: 'pi', executor: 'pi' });
             const sent = await team.sendMessage('operator', 'planner', 'must reach the prompt');
             const deps = {
                 runner: {
@@ -464,7 +464,7 @@ describe('G61 delivery settle regressions (0831)', () => {
             if (mode === 'run') {
                 await runAgentRun('work', ctx, { agent: 'planner', drain: true, json: true }, deps);
             } else {
-                // 0896: the loop member is persistent-stdin (claude capability
+                // 0896: the loop member is persistent-stdin (pi capability
                 // record), so the loop has no spawn/probe step — the same 0831
                 // invariant applies at its acceptance boundary: a drain whose
                 // stdin send never reaches the member (`send` not ok) is NOT a
@@ -497,7 +497,7 @@ describe('G61 delivery settle regressions (0831)', () => {
         const accepted = captureInvokeStart();
         try {
             const team = makeTeam(ctx);
-            await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
+            await team.createAgentSpec({ id: 'planner', type: 'pi', executor: 'pi' });
             await team.sendMessage('operator', 'planner', 'characterize me');
             const db = await ctx.getDb();
 
@@ -573,21 +573,12 @@ describe('G61 delivery settle regressions (0831)', () => {
     });
 
     test('a never-started invocation in the loop is redelivered within the budget, then rests failed (R3, R4)', async () => {
-        // maxIterations=3, the member's invocation never starts (0896 Review
-        // P2: the installed claude shim cannot dispatch persistent stdin, so
-        // the member runs the resume path and never-started surfaces at the
-        // invocation boundary): claims 1 and 2 release for the next iteration;
-        // claim 3
-        // exhausts MAX_INJECT_ATTEMPTS and rests the row at failed with a
-        // queryable reason. The loop keeps iterating — no iteration is lost, and
-        // the message is not consumed-without-execution.
+        // A never-started resume attempt releases twice, then exhausts the delivery budget.
         const { ctx, out, cleanup } = await makeCtx();
         try {
             const team = makeTeam(ctx);
-            // grok is resume-by-id with no persistent-stdin claim. Codex's released
-            // row vouches for app-server persistent stdin and degrades loudly
-            // (member-persistent-stdin-unwired) because the exec shim is one-shot.
-            await team.createAgentSpec({ id: 'planner', type: 'grok', executor: 'grok' });
+            // The SDK text-only shim supports resume without persistent stdin.
+            await team.createAgentSpec({ id: 'planner', type: 'fm', executor: 'fm' });
             await team.sendMessage('operator', 'planner', 'will never start');
             const db = await ctx.getDb();
 
@@ -639,7 +630,7 @@ describe('G61 delivery settle regressions (0831)', () => {
         const captured = captureInvokeStart();
         try {
             const team = makeTeam(ctx);
-            await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
+            await team.createAgentSpec({ id: 'planner', type: 'pi', executor: 'pi' });
             await team.sendMessage('operator', 'planner', 'start then fail');
             const db = await ctx.getDb();
 
@@ -683,7 +674,7 @@ describe('G61 delivery settle regressions (0831)', () => {
             const db = await ctx.getDb();
             const dao = inboxFixture(db);
             const team = makeTeam(ctx);
-            await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
+            await team.createAgentSpec({ id: 'planner', type: 'pi', executor: 'pi' });
 
             const first = await team.sendMessage('operator', 'planner', 'same body', undefined, 'retry-key-1');
             const second = await team.sendMessage('operator', 'planner', 'same body', undefined, 'retry-key-1');
@@ -794,7 +785,7 @@ describe('G61 completion receipt regressions (0833)', () => {
         const accepted = captureInvokeStart();
         try {
             const team = makeTeam(ctx);
-            await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
+            await team.createAgentSpec({ id: 'planner', type: 'pi', executor: 'pi' });
             const sent = await team.sendMessage('operator', 'planner', 'complete and correlate me');
             const db = await ctx.getDb();
             const dao = new CoordinationRunDao(db);
@@ -849,7 +840,7 @@ describe('G61 completion receipt regressions (0833)', () => {
         const { ctx, cleanup } = await makeCtx();
         try {
             const team = makeTeam(ctx);
-            await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
+            await team.createAgentSpec({ id: 'planner', type: 'pi', executor: 'pi' });
             const db = await ctx.getDb();
             const dao = new CoordinationRunDao(db);
 
@@ -880,7 +871,7 @@ describe('G61 completion receipt regressions (0833)', () => {
         const { ctx, cleanup } = await makeCtx();
         try {
             const team = makeTeam(ctx);
-            await team.createAgentSpec({ id: 'planner', type: 'claude', executor: 'claude' });
+            await team.createAgentSpec({ id: 'planner', type: 'pi', executor: 'pi' });
             const sent = await team.sendMessage('operator', 'planner', 'fail loudly');
             const db = await ctx.getDb();
             const dao = new CoordinationRunDao(db);

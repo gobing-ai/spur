@@ -5,14 +5,17 @@
  * unqualified version must fall back once. Successful turns must keep one pid and distinct keys.
  */
 import { expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMigratedDb } from '@gobing-ai/spur-domain';
 import { AiRunner, type TurnOutcome, type TurnSession } from '@gobing-ai/ts-ai-runner';
 import { NodeProcessExecutor, type PipeProcess, type PipeProcessOptions } from '@gobing-ai/ts-runtime';
 import { type AgentRunDeps, AgentService } from '../../src/services/agent-service';
+import { piMemberDriver } from '../../src/services/pi-member';
+import { createLoopWarmPool, warmPoolHolder } from '../../src/services/warm-session-pool';
 import { createWarmTurnDispatcher, type TurnReceipt } from '../../src/services/warm-turn-dispatch';
+import { WorkflowAppService, type WorkflowAppServiceContext } from '../../src/services/workflow-service';
 import { FRESH_SESSION_ROLES } from '../../src/workflow/fleet-dispatch';
 import { readFleetWorkItemResult, runFleetWorkItem, writeFleetWorkItem } from '../../src/workflow/fleet-work-item';
 
@@ -54,6 +57,105 @@ function resolutionDeps(runner: AiRunner): AgentRunDeps {
         } as unknown as AgentRunDeps['doctorRunner'],
     };
 }
+
+test('1558: injected pool preserves two member question rounds across workflow recreation', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'warm-member-rounds-'));
+    const db = await createMigratedDb({ url: ':memory:' });
+    const executor = new PiReplayExecutor('questions');
+    const runner = new AiRunner({ processExecutor: executor });
+    const pooled = createLoopWarmPool<TurnSession>(60_000);
+    const binding = { memberId: 'fixture-member', ownerEpoch: 1, occupantGeneration: 1 };
+    const turn = createWarmTurnDispatcher({
+        openSession: async (_agent, policy) =>
+            runner.openTurnSession('pi', {
+                policy,
+                driver: piMemberDriver(),
+                binary: { path: 'pi', version: '0.87.1' },
+            }),
+        holder: warmPoolHolder(
+            pooled.pool,
+            {
+                memberId: binding.memberId,
+                workspace: cwd,
+                role: 'member',
+                policyDigest: 'loop-default',
+            },
+            binding,
+        ),
+        binding,
+        freshRoles: FRESH_SESSION_ROLES,
+    });
+    const agent = new AgentService({
+        cwd,
+        env: {},
+        getDb: async () => db,
+        output: { write: () => {}, error: () => {} },
+    });
+    const runTraced = agent.runTraced.bind(agent);
+    agent.runTraced = (prompt, flags, _deps, execution) =>
+        runTraced(prompt, flags, resolutionDeps(runner), {
+            ...execution,
+            dispatchTurn: turn.dispatchTurn,
+        });
+    const service = () =>
+        new WorkflowAppService({
+            cwd,
+            getDb: async () => db,
+            agentService: () => agent,
+            ruleService: () => ({ evaluate: async () => ({ exitCode: 0, findings: [] }) }),
+            hitlResponder: () => ({ respond: async () => ({ value: '' }) }),
+        } as unknown as WorkflowAppServiceContext);
+    try {
+        const first = await service()
+            .memberContinuation()
+            .runStage({
+                runId: 'warm-member',
+                workdir: cwd,
+                state: 'implement',
+                messageId: 'fixture-task',
+                memberId: binding.memberId,
+                agent: 'pi',
+                options: { input: 'Answer the fixture questions.', role: 'coder', capture: true },
+                vars: {},
+            });
+        expect(first.run.status).toBe('paused');
+        expect(first.prompt).toBe('Question 1?');
+        const second = await service().memberContinuation().continuePaused('warm-member', { answerText: 'main' });
+        expect(second.runId).toBe('warm-member');
+        expect(second.status).toBe('paused');
+        expect(await service().memberContinuation().pendingGate('warm-member')).toMatchObject({
+            prompt: 'Question 2?',
+        });
+        const terminal = await service().memberContinuation().continuePaused('warm-member', { answerText: 'release' });
+        expect(terminal.runId).toBe('warm-member');
+        expect(terminal.status).toBe('done');
+        expect(executor.launches).toHaveLength(1);
+        expect(pooled.pool.size()).toBe(1);
+        expect(() => readFileSync(join(cwd, '.spur/run/warm-member/member-question.md'), 'utf8')).toThrow();
+        const receiptDir = join(import.meta.dir, '../../../../.spur/run');
+        mkdirSync(receiptDir, { recursive: true });
+        writeFileSync(
+            join(receiptDir, '1558-warm-member-rounds-receipt.json'),
+            JSON.stringify(
+                {
+                    schemaVersion: 1,
+                    fixture: true,
+                    pass: true,
+                    runId: terminal.runId,
+                    status: terminal.status,
+                    processCount: executor.launches.length,
+                    turn: turn.lastTurn(),
+                },
+                null,
+                2,
+            ),
+        );
+    } finally {
+        await pooled.dispose();
+        await db.close();
+        rmSync(cwd, { recursive: true, force: true });
+    }
+}, 30_000);
 
 for (const scenario of [
     'accepted-exit',
