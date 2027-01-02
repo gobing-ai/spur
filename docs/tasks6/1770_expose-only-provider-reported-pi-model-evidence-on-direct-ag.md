@@ -4,7 +4,7 @@ name: Expose only provider-reported Pi model evidence on direct agent run JSON
 status: done
 template: issue
 created_at: 2027-01-02T09:41:07.265Z
-updated_at: "2027-01-02T17:34:27.690Z"
+updated_at: "2027-01-02T17:51:36.810Z"
 
 done_forced: "false"
 done_reason: unforced close

@@ -4,7 +4,7 @@ name: Translate multi-line agent skill prompts without changing argument bodies
 status: done
 template: issue
 created_at: 2027-01-02T09:41:53.329Z
-updated_at: "2027-01-02T17:34:29.104Z"
+updated_at: "2027-01-02T17:51:38.407Z"
 
 done_forced: "false"
 done_reason: unforced close

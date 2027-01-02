@@ -4,7 +4,7 @@ name: Stop active local Fleet member work when its parent workflow is cancelled
 status: done
 template: issue
 created_at: 2027-01-02T08:28:48.686Z
-updated_at: "2027-01-02T17:34:24.693Z"
+updated_at: "2027-01-02T17:51:33.232Z"
 
 done_forced: "false"
 done_reason: unforced close

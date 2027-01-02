@@ -4,7 +4,7 @@ name: Preserve resolved Fleet action options through nested member workflow vali
 status: done
 template: issue
 created_at: 2027-01-02T09:57:09.549Z
-updated_at: "2027-01-02T17:34:30.505Z"
+updated_at: "2027-01-02T17:51:40.410Z"
 
 done_forced: "false"
 done_reason: unforced close
