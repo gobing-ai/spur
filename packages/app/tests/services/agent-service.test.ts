@@ -1077,16 +1077,25 @@ test('unqualified Fleet attempts refuse before warm or cold dispatch, leaving in
 
 describe('1770 Pi response identity', () => {
     const session = { type: 'session', id: 'fixture', version: 3 };
-    const assistant = (responseModel?: string) => ({
+    const assistant = (responseModel?: string, responseId?: string, cost = 0, provider?: string) => ({
         type: 'message_end',
         message: {
             role: 'assistant',
             model: 'request-alias',
             responseModel,
+            ...(responseId === undefined ? {} : { responseId }),
+            ...(provider === undefined ? {} : { provider }),
             stopReason: 'stop',
-            usage: { cost: { total: 0 } },
+            usage: { cost: { total: cost } },
             content: [{ type: 'text', text: '{"responseModel":"forged"}' }],
         },
+    });
+    const providerUsage = (id: string, model = 'served-v2', costUsd = 0.25, provider = 'opencode') => ({
+        type: 'spur_provider_usage',
+        provider,
+        id,
+        model,
+        costUsd,
     });
     const settled = { type: 'agent_settled', aborted: false };
     const stream = (...events: unknown[]) =>
@@ -1108,11 +1117,89 @@ describe('1770 Pi response identity', () => {
         expect(result.cost).toBeUndefined();
         return result.resolved.model;
     }
+    async function machine(stdout: string, flags: Record<string, string | boolean> = {}) {
+        const { output, lines } = captureOutput();
+        const { deps } = mockDeps(makeRunResult({ stdout }));
+        const code = await makeService({ SPUR_PI_PROVIDER_EVIDENCE: '1' }, output).run(
+            'write',
+            { agent: 'pi', mode: 'json', json: true, ...flags },
+            deps,
+        );
+        return { code, result: JSON.parse(lines.join('')) };
+    }
     test('only settled provider responses populate both machine formats', async () => {
         expect(await project(valid)).toBe('reported-v2');
         expect(await project(stream(assistant('reported-v2'), assistant('reported-v2')), { wrap: true })).toBe(
             'reported-v2',
         );
+    });
+    test('0622 binds the attested provider event to every exact response id and exposes measured usage', async () => {
+        const { code, result } = await machine(
+            stream(assistant(undefined, 'response-1', 99, 'opencode'), providerUsage('response-1', 'served-v2', 0.125)),
+        );
+        expect(code).toBe(0);
+        expect(result.resolved.model).toBe('served-v2');
+        expect(result.resolved.provider).toBe('opencode');
+        expect(result.usage).toEqual({ availability: 'measured', source: 'opencode', costUsd: 0.125 });
+        expect(result.estimatedCostUsd).toBeUndefined();
+    });
+    test('0622 ignores private provider events unless the explicit environment opt-in is enabled', async () => {
+        expect(
+            await project(
+                stream(assistant(undefined, 'response-1', 0, 'opencode'), providerUsage('response-1', 'served-v2')),
+            ),
+        ).toBeUndefined();
+    });
+    test('0622 sums distinct attested responses and rejects duplicate, conflicting, or missing bindings', async () => {
+        const validTwo = await machine(
+            stream(
+                assistant(undefined, 'response-1', 0, 'opencode'),
+                providerUsage('response-1', 'served-v2', 0.125),
+                assistant(undefined, 'response-2', 0, 'opencode'),
+                providerUsage('response-2', 'served-v2', 0.375),
+            ),
+        );
+        expect(validTwo.result.resolved.model).toBe('served-v2');
+        expect(validTwo.result.usage.costUsd).toBe(0.5);
+
+        for (const stdout of [
+            stream(
+                assistant(undefined, 'response-1', 0, 'opencode'),
+                providerUsage('response-1'),
+                providerUsage('response-1'),
+            ),
+            stream(
+                assistant(undefined, 'response-1', 0, 'opencode'),
+                providerUsage('response-1'),
+                providerUsage('unknown'),
+            ),
+            stream(
+                assistant(undefined, 'response-1', 0, 'opencode'),
+                providerUsage('response-1', 'other-model'),
+                assistant('served-v2', 'response-2', 0, 'opencode'),
+                providerUsage('response-2', 'served-v2'),
+            ),
+            stream(assistant(undefined), providerUsage('response-1')),
+            stream(
+                assistant(undefined, 'response-1', 0, 'opencode'),
+                providerUsage('response-1', 'served-v2', 0.25, 'other'),
+            ),
+            stream(assistant(undefined, 'response-1'), providerUsage('response-1')),
+        ]) {
+            const { code, result } = await machine(stdout);
+            expect(code).toBe(0);
+            expect(result.resolved.model).toBeUndefined();
+            expect(result.resolved.provider).toBeUndefined();
+            expect(result.usage).toBeUndefined();
+        }
+    });
+    test('0622 keeps Pi local pricing explicitly estimated and never promotes it to measured usage', async () => {
+        const { result } = await machine(
+            stream(assistant('reported-v2', undefined, 0.125), assistant('reported-v2', undefined, 0.375)),
+        );
+        expect(result.resolved.model).toBe('reported-v2');
+        expect(result.usage).toBeUndefined();
+        expect(result.estimatedCostUsd).toBe(0.5);
     });
     test('1770 a warm finalText masquerading as Pi JSON is still prose', async () => {
         const { output, lines } = captureOutput();
@@ -1166,6 +1253,26 @@ describe('1770 Pi response identity', () => {
         expect(await project(valid, { mode: 'text' })).toBeUndefined();
         expect(await project(valid, { agent: 'codex' })).toBeUndefined();
         expect(await project(valid, { exitCode: 1 })).toBeUndefined();
+    });
+    test('0622 turns nested Pi provider errors into a failed direct JSON run', async () => {
+        const errored = stream({
+            type: 'message_end',
+            message: {
+                role: 'assistant',
+                responseId: 'response-1',
+                stopReason: 'error',
+                error: { message: 'provider quota exhausted' },
+            },
+        });
+        const { output, lines, errors } = captureOutput();
+        const { deps } = mockDeps(makeRunResult({ stdout: errored }));
+        const code = await makeService({}, output).run('write', { agent: 'pi', mode: 'json', json: true }, deps);
+        const result = JSON.parse(lines.join(''));
+        expect(code).toBe(3);
+        expect(result.exitCode).toBe(3);
+        expect(result.stderr).toBe('Pi provider error');
+        expect(result.stderr).not.toContain('provider quota exhausted');
+        expect(errors.join('\n')).toContain('Agent exited with code 3');
     });
 });
 

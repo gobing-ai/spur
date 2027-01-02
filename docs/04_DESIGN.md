@@ -2,10 +2,10 @@
 doc: 04_DESIGN
 owns: SURFACE — index of non-UI CLI, API, config, schema and boundary contracts
 authority: derived
-version: 1.128.1
+version: 1.128.2
 derived_from: [03_ARCHITECTURE, codebase]
 owner: Robin Min
-updated_at: 2027-01-01
+updated_at: 2027-01-02
 read_before: changing a command, flag, env var, or schema
 edit_rules: 99 §6.5
 sync: [T3, T9]
@@ -183,7 +183,7 @@ See [contract detail](design/cli-contracts.md#spur-builder-bump-ver-package-id--
 
 #### `spur agent run <prompt> [--agent <name>] [--spec <id>] [--continue] [--model <name>] [--mode <mode>] [--cwd <path>] [--drain] [--json]`
 
-See [contract detail](design/cli-contracts.md#spur-agent-run-prompt---agent-name---spec-id---continue---model-name---mode-mode---cwd-path---drain---json).
+Direct Pi JSON runs can opt into OpenCode provider attribution with `SPUR_PI_PROVIDER_EVIDENCE=1`. See [contract detail](design/cli-contracts.md#spur-agent-run-prompt---agent-name---spec-id---continue---model-name---mode-mode---cwd-path---drain---json).
 
 #### `spur agent trace <runId> [--follow] [--timeout <ms>] [--json]`
 

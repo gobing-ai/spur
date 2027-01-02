@@ -68,7 +68,7 @@ import {
 import { bridgeEventBus, withInvokeRouting } from './event-bridge';
 import { getExecutorTier } from './executor-tier';
 import { executorUnavailabilityEvidence, permissionFailureEvidence } from './failure-classification';
-import { piMemberArgs, requireFleetShellPolicy } from './pi-member';
+import { piExtension, piMemberArgs, requireFleetShellPolicy } from './pi-member';
 import { RunSessionObserver, type RunSessionOverlapRegistry } from './run-session-observer';
 import { decideQuota, isRoutingStage, routingActive, type StageRequest } from './stage-routing';
 
@@ -168,6 +168,7 @@ export class RolePropagatingProcessExecutor extends PidObservingProcessExecutor 
     private roleEnv = '';
     private specIdEnv = '';
     memberWorkflow = false;
+    piProviderEvidence = false;
     private operationEnv = '';
 
     /** Set the role stamped into subsequent spawns; undefined strips. */
@@ -194,13 +195,20 @@ export class RolePropagatingProcessExecutor extends PidObservingProcessExecutor 
     }
 
     override async run(options: ProcessOptions): Promise<ProcessResult> {
+        let args = options.args;
+        if (basename(options.command) === 'pi' && args?.includes('-p')) {
+            if (this.memberWorkflow || this.specIdEnv) args = piMemberArgs(args);
+            else if (
+                this.piProviderEvidence &&
+                args.includes('--mode') &&
+                args[args.indexOf('--mode') + 1] === 'json'
+            ) {
+                args = ['--extension', piExtension('pi-attribution'), ...args];
+            }
+        }
         return super.run({
             ...options,
-            ...((this.memberWorkflow || this.specIdEnv) &&
-            basename(options.command) === 'pi' &&
-            options.args?.includes('-p')
-                ? { args: piMemberArgs(options.args) }
-                : {}),
+            ...(args === undefined ? {} : { args }),
             env: {
                 ...options.env,
                 SPUR_ROLE: this.roleEnv,
@@ -357,6 +365,8 @@ export class AgentRunExecutor {
             },
             (pid) => publishPid?.(pid),
         );
+        dispatchExecutor.piProviderEvidence =
+            booleanFlag(flags, 'json') && flags.mode === 'json' && this.ctx.env.SPUR_PI_PROVIDER_EVIDENCE === '1';
         // Routing decision attribution (0545 R1): the funnel's result is
         // stamped into the per-run invoke bridge after resolution and per
         // escalation hop, so the `agent.invoke.*` rows the ledger already

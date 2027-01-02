@@ -8,13 +8,19 @@ export function requireFleetShellPolicy(agent: AgentName): void {
     }
 }
 
-/** Resolve the member guard from source or the packaged CLI, never the worker cwd. */
-export function piMemberArgs(args: string[]): string[] {
+/** Resolve trusted Pi extensions from source or the packaged CLI, never the worker cwd. */
+export function piExtension(name: 'pi-member' | 'pi-attribution'): string {
     const root = import.meta.dirname.endsWith('/packages/app/src/services')
         ? join(import.meta.dirname, '../../../..')
         : import.meta.dirname;
-    const extension = join(root, 'plugins/sp/lib/pi-member.ts');
-    if (!process.getBuiltinModule('node:fs').existsSync(extension)) throw new Error('Missing Pi Fleet guard');
+    const extension = join(root, 'plugins/sp/lib', `${name}.ts`);
+    if (!process.getBuiltinModule('node:fs').existsSync(extension)) throw new Error(`Missing Pi extension: ${name}`);
+    return extension;
+}
+
+/** Load the Fleet guard before restoring shell tools. */
+export function piMemberArgs(args: string[]): string[] {
+    const extension = piExtension('pi-member');
     return ['--tools', '-bash,-powershell', '--extension', extension, ...args];
 }
 

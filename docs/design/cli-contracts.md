@@ -488,12 +488,21 @@ identity in one place, and is the seam where a future remote/SSE execution chann
 touching callers.
 
 A direct `spur agent run <prompt> --agent pi --mode json --json` retains the Pi JSONL stream
-in `stdout`. Both machine formats add `resolved.model` only for a successful, settled stream
+in `stdout`. By default both machine formats add `resolved.model` only for a successful, settled stream
 where every assistant `message_end` reports the same provider `responseModel` and the last
 response finishes normally. Treat the stream as sensitive. It can include tool activity.
 The default text mode, named member replies and warm turns carry no such proof. A requested
 model alias, session format version and local price estimate cannot establish provider model
 identity, model version, fallback reason or billed cost. Unknown fields stay absent.
+
+For a direct Pi JSON turn set `SPUR_PI_PROVIDER_EVIDENCE=1` to observe OpenCode Chat
+Completions usage. The packaged Pi extension writes a `spur_provider_usage` JSONL event
+with response ID, model, provider and USD cost. A settled turn with matching IDs and a
+single served model can supply `resolved.model`, `resolved.provider` and measured
+`usage.costUsd` even when Pi omits an unchanged model name. A reported zero is valid.
+Missing or estimated charges do not qualify. See [OpenCode cost fields](https://opencode.ai/docs/console/api/inference#cost).
+Pi's local estimate, when present as `estimatedCostUsd`, is separate. An assistant provider
+error fails the direct JSON run even if the Pi process exited successfully.
 
 Spur translates a leading `/plugin:command` token for each selected agent before warm or
 cold dispatch. The argument separator becomes one space. Internal newlines, indentation and

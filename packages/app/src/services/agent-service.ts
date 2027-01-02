@@ -44,13 +44,38 @@ export type { AgentExecutorConfig } from './executor-tier';
 /**
  * Pi JSON mode reports the configured alias in message.model. Only responseModel
  * comes from the provider. Attribute a run only if every assistant response agrees.
- * Never interpret content blocks, a session header version or text output as evidence.
+ * A trusted Pi extension may additionally attest the provider response id, model,
+ * provider, and measured USD cost. Never interpret content blocks, a session header
+ * version or text output as evidence.
  */
-function piResponseModel(stdout: string): string | undefined {
+interface PiResponseEvidence {
+    model?: string;
+    provider?: 'opencode';
+    usage?: {
+        availability: 'measured';
+        source: 'opencode';
+        costUsd: number;
+    };
+    estimatedCostUsd?: number;
+    error?: true;
+}
+
+const PI_MODEL_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,159}$/;
+const PI_PROVIDER = 'opencode' as const;
+
+function piResponseEvidence(stdout: string, providerEvidenceAllowed: boolean): PiResponseEvidence | undefined {
     let session = false;
     let settled = false;
     let finished = false;
     let model: string | undefined;
+    let assistantMessages = 0;
+    const responseIds = new Set<string>();
+    const providerIds = new Set<string>();
+    let measuredCostUsd = 0;
+    let invalidProviderEvent = false;
+    let responseModelComplete = true;
+    let costComplete = true;
+    let costUsd = 0;
     const record = (value: unknown): value is Record<string, unknown> =>
         typeof value === 'object' && value !== null && !Array.isArray(value);
     try {
@@ -68,25 +93,91 @@ function piResponseModel(stdout: string): string | undefined {
                 if (event.aborted !== false) return undefined;
                 settled = true;
             }
+            if (event.type === 'spur_provider_usage') {
+                if (!providerEvidenceAllowed) continue;
+                const { id, model: served, costUsd: charge } = event;
+                if (
+                    event.provider !== PI_PROVIDER ||
+                    typeof id !== 'string' ||
+                    !id.trim() ||
+                    id.length > 256 ||
+                    providerIds.has(id) ||
+                    typeof served !== 'string' ||
+                    !PI_MODEL_PATTERN.test(served) ||
+                    (model !== undefined && model !== served) ||
+                    typeof charge !== 'number' ||
+                    !Number.isFinite(charge) ||
+                    charge < 0
+                ) {
+                    invalidProviderEvent = true;
+                    continue;
+                }
+                providerIds.add(id);
+                model = served;
+                measuredCostUsd += charge;
+                continue;
+            }
             if (event.type !== 'message_end') continue;
             const message = event.message;
             if (!record(message) || typeof message.role !== 'string') return undefined;
             if (message.role !== 'assistant') continue;
+            assistantMessages += 1;
+            const { responseId, errorMessage, error } = message;
+            if (message.provider === PI_PROVIDER && typeof responseId === 'string') responseIds.add(responseId);
+            if (
+                message.stopReason === 'error' ||
+                (typeof errorMessage === 'string' && errorMessage.trim()) ||
+                (typeof error === 'string' && error.trim()) ||
+                record(error)
+            )
+                return { error: true };
             const reported = message.responseModel;
+            if (reported === undefined) responseModelComplete = false;
             if (
                 (message.stopReason !== 'stop' && message.stopReason !== 'toolUse') ||
-                typeof reported !== 'string' ||
-                !/^[a-zA-Z0-9][a-zA-Z0-9._:/@+-]{0,159}$/.test(reported) ||
-                (model !== undefined && reported !== model)
+                (reported !== undefined && (typeof reported !== 'string' || !PI_MODEL_PATTERN.test(reported))) ||
+                (typeof reported === 'string' && model !== undefined && reported !== model)
             )
                 return undefined;
-            model = reported;
+            if (typeof reported === 'string') model = reported;
             finished = message.stopReason === 'stop';
+            const usage = message.usage;
+            const cost = record(usage) && record(usage.cost) ? usage.cost.total : undefined;
+            if (typeof cost !== 'number' || !Number.isFinite(cost) || cost < 0) costComplete = false;
+            else {
+                costUsd += cost;
+                if (!Number.isFinite(costUsd)) costComplete = false;
+            }
         }
     } catch {
         return undefined;
     }
-    return settled && finished ? model : undefined;
+    if (!settled || !finished || !model || invalidProviderEvent) return undefined;
+    if (providerIds.size) {
+        // Both sets must cover every turn exactly once, including tool-use turns.
+        if (
+            providerIds.size !== assistantMessages ||
+            responseIds.size !== assistantMessages ||
+            !Number.isFinite(measuredCostUsd)
+        )
+            return undefined;
+        for (const id of responseIds) if (!providerIds.has(id)) return undefined;
+        return {
+            model,
+            provider: PI_PROVIDER,
+            usage: { availability: 'measured', source: PI_PROVIDER, costUsd: measuredCostUsd },
+        };
+    }
+    // Without the private attribution event every assistant response must still
+    // provide the provider's responseModel. A missing field is not an inference
+    // opportunity; it simply leaves the identity unresolved.
+    if (!responseModelComplete) return undefined;
+    return {
+        model,
+        // Pi derives this value from token usage and its local price table. It is
+        // useful as a bounded estimate, but is not provider-billed usage.
+        ...(costComplete && costUsd > 0 ? { estimatedCostUsd: costUsd } : {}),
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -656,29 +747,42 @@ export class AgentService {
                 ? ((await this.getCoordinationRun(outcome.coordination.occupant.runId)) ?? undefined)
                 : undefined;
         // A warm turn returns model-authored finalText, even if the requested mode is JSON.
-        const responseModel =
+        const piEvidence =
             jsonOutput &&
             deps?.dispatchTurn === undefined &&
             outcome.invocation?.agent === 'pi' &&
             outcome.invocation.mode === 'json' &&
             result.exitCode === 0 &&
             result.signal === undefined
-                ? piResponseModel(result.stdout)
+                ? piResponseEvidence(result.stdout, this.ctx.env.SPUR_PI_PROVIDER_EVIDENCE === '1')
                 : undefined;
+        const effectiveResult =
+            piEvidence?.error === undefined
+                ? result
+                : {
+                      ...result,
+                      exitCode: 3,
+                      // Keep provider details in the structured Pi stdout; the
+                      // process-facing stderr remains a generic failure marker.
+                      stderr: result.stderr || 'Pi provider error',
+                  };
         this.handleRunOutput(
-            result,
+            effectiveResult,
             jsonOutput,
             jsonEnvelopeFlag(flags),
             coordination,
             outcome.invocation,
-            responseModel,
+            piEvidence?.model,
+            piEvidence?.provider,
+            piEvidence?.usage,
+            piEvidence?.estimatedCostUsd,
         );
-        if (result.exitCode === 0) return 0;
-        if (result.signal !== undefined) {
-            this.ctx.output.error(`Agent terminated by signal: ${result.signal}`);
+        if (effectiveResult.exitCode === 0) return 0;
+        if (effectiveResult.signal !== undefined) {
+            this.ctx.output.error(`Agent terminated by signal: ${effectiveResult.signal}`);
             return 3;
         }
-        this.ctx.output.error(`Agent exited with code ${result.exitCode ?? 'null'}`);
+        this.ctx.output.error(`Agent exited with code ${effectiveResult.exitCode ?? 'null'}`);
         return 3;
     }
 
@@ -889,6 +993,9 @@ export class AgentService {
         coordination?: CoordinationRun,
         invocation?: AgentRunInvocation,
         responseModel?: string,
+        responseProvider?: 'opencode',
+        usage?: PiResponseEvidence['usage'],
+        estimatedCostUsd?: number,
     ): void {
         if (jsonOutput) {
             this.ctx.output.write(
@@ -899,6 +1006,8 @@ export class AgentService {
                         stderr: result.stderr,
                         ...(result.signal !== undefined ? { signal: result.signal } : {}),
                         durationMs: result.durationMs,
+                        ...(usage === undefined ? {} : { usage }),
+                        ...(estimatedCostUsd === undefined ? {} : { estimatedCostUsd }),
                         // Resolution attribution (0536 R1/R2): the resolved agent,
                         // source, and — when role-resolved or executor-pinned — the
                         // role, its tier, and the executor entry that won.
@@ -912,6 +1021,7 @@ export class AgentService {
                                       ...(invocation.tier !== undefined ? { tier: invocation.tier } : {}),
                                       ...(invocation.executor !== undefined ? { executor: invocation.executor } : {}),
                                       ...(responseModel === undefined ? {} : { model: responseModel }),
+                                      ...(responseProvider === undefined ? {} : { provider: responseProvider }),
                                       agent: invocation.agent,
                                       source: invocation.source,
                                   },

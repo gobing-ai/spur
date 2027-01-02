@@ -359,6 +359,14 @@ export const SPUR_ENV_REGISTRY: readonly SpurEnvEntry[] = [
 
     // ── internal (child-process / run plumbing) ──
     {
+        key: 'piProviderEvidence',
+        name: 'SPUR_PI_PROVIDER_EVIDENCE',
+        category: 'internal',
+        purpose: 'Capture OpenCode response identity and measured USD cost for direct Pi JSON runs when set to 1',
+        default: '0',
+        secret: false,
+    },
+    {
         key: 'runId',
         name: 'SPUR_RUN_ID',
         category: 'internal',

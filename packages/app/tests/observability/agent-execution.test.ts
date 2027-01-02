@@ -1,4 +1,7 @@
 import { describe, expect, test } from 'bun:test';
+import { chmodSync, mkdtempSync, rmdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { NodeProcessExecutor } from '@gobing-ai/ts-runtime';
 import {
     type AgentExecutionEvent,
@@ -288,6 +291,32 @@ describe('PidObservingProcessExecutor wiring (0421 R5 glue)', () => {
 // ---------------------------------------------------------------------------
 
 describe('RolePropagatingProcessExecutor (0551)', () => {
+    test('direct Pi provider evidence is restricted to opted-in JSON turns', async () => {
+        const dir = mkdtempSync(join(tmpdir(), 'spur-pi-evidence-'));
+        const command = join(dir, 'pi');
+        try {
+            writeFileSync(command, '#!/bin/sh\nprintf "%s\\n" "$@"\n');
+            chmodSync(command, 0o700);
+            const executor = new RolePropagatingProcessExecutor({}, () => {});
+            const args = ['-p', 'brief', '--mode', 'json'];
+            const run = async () => (await executor.run({ command, args })).stdout.trim().split('\n');
+            expect(await run()).toEqual(args);
+            executor.piProviderEvidence = true;
+            expect(await run()).toEqual([
+                '--extension',
+                expect.stringMatching(/plugins\/sp\/lib\/pi-attribution\.ts$/),
+                ...args,
+            ]);
+            args[3] = 'text';
+            expect(await run()).toEqual(args);
+            args[3] = 'json';
+            executor.memberWorkflow = true;
+            expect((await run()).join(' ')).not.toContain('pi-attribution');
+        } finally {
+            unlinkSync(command);
+            rmdirSync(dir);
+        }
+    });
     test('stamps the set role into the spawned subprocess env as SPUR_ROLE', async () => {
         const executor = new RolePropagatingProcessExecutor({}, () => {});
         executor.setRoleEnv('reviewer');
