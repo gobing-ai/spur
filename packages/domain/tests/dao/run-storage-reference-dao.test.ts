@@ -62,9 +62,20 @@ describe('run-storage reference ownership', () => {
                 "INSERT INTO history_import_ledger (record_hash,source,source_file,source_line,split_index,target_table,imported_at) VALUES ('proof','pi',?,1,0,'history_message','now')",
                 source,
             );
+            await db.run(
+                "INSERT INTO history_import_checkpoint (source,source_file,updated_at) VALUES ('pi','other','now')",
+            );
+            await db.exec(`CREATE TRIGGER preserve_unrelated BEFORE DELETE ON history_import_checkpoint
+                WHEN OLD.source_file = 'other' BEGIN SELECT RAISE(ABORT, 'unrelated checkpoint deleted'); END`);
             await redirectRunStorageReferences(db, moves, ['r']);
-            expect(await db.queryAll('SELECT source_file,last_imported_line FROM history_import_checkpoint')).toEqual([
+            await redirectRunStorageReferences(db, moves, ['r']);
+            expect(
+                await db.queryAll(
+                    'SELECT source_file,last_imported_line FROM history_import_checkpoint ORDER BY source_file',
+                ),
+            ).toEqual([
                 { source_file: target, last_imported_line: 8 },
+                { source_file: 'other', last_imported_line: 0 },
             ]);
             expect(await db.queryAll('SELECT source_file,record_hash FROM history_import_ledger')).toEqual([
                 { source_file: target, record_hash: 'proof' },

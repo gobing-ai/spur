@@ -1,5 +1,5 @@
 import type { DbAdapter } from '@gobing-ai/ts-db';
-import { normalizeSourceFilePaths } from '@gobing-ai/ts-llm-jsonl-importer';
+import { normalizeSourceFilePaths, TYPED_HISTORY_TABLES } from '@gobing-ai/ts-llm-jsonl-importer';
 
 /** A validated retained-file move and its copied importer checkpoint metadata. */
 export interface RunStorageReferenceMove {
@@ -77,17 +77,10 @@ export async function redirectRunStorageReferences(
             "SELECT name FROM sqlite_master WHERE type='table' AND name='history_import_checkpoint'",
         );
         if (history !== undefined) {
-            // A transfer carries run/session links, not imported messages. The importer normalizer
-            // walks every history row and rebuilds its checkpoints, so only invoke it for an
-            // already imported source. Full migration still handles legacy uncheckpointed paths.
-            if (
-                transferredRunIds === undefined ||
-                (await db.queryFirst(
-                    'SELECT 1 FROM history_import_checkpoint WHERE source_file IN (SELECT value FROM json_each(?)) LIMIT 1',
-                    JSON.stringify([...paths.keys()]),
-                ))
-            ) {
+            if (transferredRunIds === undefined) {
                 await normalizeSourceFilePaths(db, (path) => paths.get(path) ?? path);
+            } else {
+                await redirectImportedSessions(db, paths);
             }
             for (const move of moves) {
                 if (move.sourceSize === undefined || move.sourceMtimeMs === undefined) continue;
@@ -104,5 +97,40 @@ export async function redirectRunStorageReferences(
         await db.exec('ROLLBACK TO spur_storage_references');
         await db.exec('RELEASE spur_storage_references');
         throw error;
+    }
+}
+
+/** The full importer normalizer rebuilds all checkpoints. A transfer owns only these session paths. */
+async function redirectImportedSessions(db: DbAdapter, paths: ReadonlyMap<string, string>): Promise<void> {
+    const imported = await db.queryAll<{ source_file: string }>(
+        'SELECT DISTINCT source_file FROM history_import_checkpoint WHERE source_file IN (SELECT value FROM json_each(?))',
+        JSON.stringify([...paths.keys()]),
+    );
+    if (!imported.length) return;
+    const tables = await db.queryAll<{ name: string }>(
+        `SELECT name FROM sqlite_master WHERE type='table' AND
+         (name IN (SELECT value FROM json_each(?)) OR name GLOB 'history_etl_*')`,
+        JSON.stringify(['history_import_ledger', ...TYPED_HISTORY_TABLES]),
+    );
+    for (const { source_file: source } of imported) {
+        const target = paths.get(source);
+        if (target === undefined || source === target) continue;
+        await db.run(
+            `INSERT INTO history_import_checkpoint (source,source_file,last_imported_line,source_size,source_mtime_ms,updated_at)
+             SELECT source,?,last_imported_line,source_size,source_mtime_ms,updated_at FROM history_import_checkpoint WHERE source_file=?
+             ON CONFLICT(source,source_file) DO UPDATE SET last_imported_line=excluded.last_imported_line,
+             source_size=excluded.source_size,source_mtime_ms=excluded.source_mtime_ms,updated_at=excluded.updated_at
+             WHERE excluded.last_imported_line > history_import_checkpoint.last_imported_line`,
+            target,
+            source,
+        );
+        await db.run('DELETE FROM history_import_checkpoint WHERE source_file=?', source);
+        for (const { name } of tables) {
+            await db.run(
+                `UPDATE "${name.replaceAll('"', '""')}" SET source_file=? WHERE source_file=?`,
+                target,
+                source,
+            );
+        }
     }
 }

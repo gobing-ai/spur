@@ -78,10 +78,10 @@ Session migration redirects closed-run variables, artifact references and import
 
 Worktree export scopes closed-run metadata, state, action and artifact redirection to newly
 transferred runs and existing run IDs undergoing replay repair. Live references in the target
-still block the move across ownership boundaries. The export carries session links. It invokes
-the importer’s project-wide normalization only when a moved source already has a target import
-checkpoint. Full storage migration continues to cover all project references, including legacy
-history without checkpoints. An empty move set does no reference work.
+still block the move across ownership boundaries. The export carries session links. For sessions
+already imported in the target, export redirects only matching history paths and retains the
+highest imported line for each source when checkpoints collide. Full storage migration covers
+all project references, including legacy history without checkpoints. An empty move set does no reference work.
 
 For cloned tracked task records, preserve F93's existing behavior without claiming local logs or missing proof can be reconstructed. For local existing projects, migrate valid structured evidence before comparing acceptance and analytics; malformed evidence remains malformed. Missing evidence remains missing.
 

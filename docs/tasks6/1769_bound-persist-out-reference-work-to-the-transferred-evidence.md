@@ -4,7 +4,7 @@ name: Bound persist-out reference work to the transferred evidence and replay se
 status: done
 template: issue
 created_at: 2027-01-02T08:54:22.929Z
-updated_at: "2027-01-02T15:56:28.658Z"
+updated_at: "2027-01-02T17:34:26.431Z"
 
 done_forced: "false"
 done_reason: unforced close
@@ -47,7 +47,7 @@ packages/domain/src/dao/run-storage-reference-dao.ts:59–90 previously loaded a
 
 ### Solution
 
-packages/app/src/services/worktree-persist.ts:423,487 passes new and replayed owner IDs. packages/domain/src/dao/run-storage-reference-dao.ts:19–90 skips empty input, binds owner IDs for indexed reads, retains live guards, and defers full importer normalization to actual checkpoint moves and global migration. packages/domain/tests/dao/run-storage-reference-dao.test.ts:10,52 and packages/app/tests/services/persist-worktree-runs.test.ts:80 cover transfer isolation, replay and history progress. docs/design/disposable-run-storage.md §4 records scope.
+packages/app/src/services/worktree-persist.ts:423,487 passes new and replayed owner IDs. packages/domain/src/dao/run-storage-reference-dao.ts:19–104 skips empty input, binds owner IDs for indexed reads, retains live guards, and reserves full importer normalization for global migration. The transfer path at packages/domain/src/dao/run-storage-reference-dao.ts:104 redirects only matching imported sessions and merges checkpoint collisions by highest line. The regression test rejects deletion of unrelated checkpoints during transfer and replay. packages/domain/tests/dao/run-storage-reference-dao.test.ts:10,52 and packages/app/tests/services/persist-worktree-runs.test.ts:80 cover transfer isolation, replay and history progress. docs/design/disposable-run-storage.md §4 records scope.
 
 ### Testing
 
@@ -57,8 +57,8 @@ packages/app/src/services/worktree-persist.ts:423,487 passes new and replayed ow
 
 | Requirement | Status | Evidence |
 |-------------|--------|----------|
-| R1 | MET | packages/app/src/services/worktree-persist.ts:487, packages/domain/src/dao/run-storage-reference-dao.ts:19, packages/domain/tests/dao/run-storage-reference-dao.test.ts:10 |
-| R2 | MET | packages/app/tests/services/persist-worktree-runs.test.ts:80, packages/domain/tests/dao/run-storage-reference-dao.test.ts:52, packages/domain/tests/dao/run-storage-reference-dao.test.ts:124 |
+| R1 | MET | packages/app/src/services/worktree-persist.ts:487, packages/domain/src/dao/run-storage-reference-dao.ts:19, packages/domain/src/dao/run-storage-reference-dao.ts:104, packages/domain/tests/dao/run-storage-reference-dao.test.ts:10, packages/domain/tests/dao/run-storage-reference-dao.test.ts:52 |
+| R2 | MET | packages/domain/src/dao/run-storage-reference-dao.ts:81, packages/domain/tests/dao/run-storage-reference-dao.test.ts:135, packages/app/tests/services/persist-worktree-runs.test.ts:80 |
 
 | Acceptance Criteria | Status | Evidence Type | Evidence |
 |---------------------|--------|---------------|----------|
@@ -70,7 +70,7 @@ Regression first: no-op returned 104 rows, and transfer hit an unrelated SQLite 
 
 The full task gate passed 16,389 tests across 1,172 files, 82,297 assertions and both post-check rules on tree 142861bea247ef11b8a20277f8cff42c481f7fce. DAO function and line coverage were 100%. The service reached 96.43% function and 93.35% line coverage. The host completed local verification under the autonomous repair request. The installed release and live databases were untouched.
 
-Scope limit. When a source has already been imported on the receiving side, the SDK still normalizes history globally and rebuilds its checkpoint table. The bounded path covers normal worktree copies and replay without matching source checkpoints. Full migration remains responsible for legacy uncheckpointed history.
+The follow-up regression at packages/domain/tests/dao/run-storage-reference-dao.test.ts:52 reproduced deletion of an unrelated checkpoint when the transferred session already had an import checkpoint. After the fix, transfer and replay preserved the unrelated row, the higher imported line and the ledger hash. The full gate passed 16,395 tests on dab1f3e9b193df72b53b87414fecc25707f27381.
 
 ### Review
 
