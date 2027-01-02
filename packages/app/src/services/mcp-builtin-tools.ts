@@ -70,6 +70,8 @@ export const MCP_BUILTIN_TOOL_NAMES: readonly string[] = [
     'bot_task_fail',
     'bot_artifact_put',
     'bot_artifact_get',
+    'bot_task_checkpoint',
+    'bot_artifact_consume',
 ];
 
 /**
@@ -132,4 +134,6 @@ export const MCP_BUILTIN_TOOL_VERBS: Readonly<Record<string, string | null>> = {
     bot_task_fail: null,
     bot_artifact_put: null,
     bot_artifact_get: null,
+    bot_task_checkpoint: null,
+    bot_artifact_consume: null,
 };

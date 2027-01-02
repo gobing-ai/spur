@@ -161,6 +161,8 @@ const WORKER_ONLY_TOOLS: ReadonlySet<string> = new Set([
     'sp_worker_heartbeat',
     'sp_worker_complete',
     // G95 1751: scoped worker actions on the bot surface need the worker scope + exact binding.
+    'bot_task_checkpoint',
+    'bot_artifact_consume',
     'bot_task_claim',
     'bot_task_progress',
     'bot_task_complete',

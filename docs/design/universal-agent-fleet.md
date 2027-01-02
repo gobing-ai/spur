@@ -3,7 +3,7 @@ kind: design
 title: Managed fleet assignments and scoped bot communication
 status: accepted
 created_at: 2026-12-29
-updated_at: 2026-12-29
+updated_at: 2027-01-01
 related: [G95, docs/00_ADR.md]
 tags: [system, G95, agent]
 ---
@@ -83,6 +83,13 @@ All calls derive identity and project from authentication and authorized routing
 | `bot_task_fail` | Attempt handle, mutation ID and sanitized failure | Failure receipt. Uncertain delivery requires reconciliation instead |
 | `bot_artifact_put` | Task, authorized attempt or sender, metadata and bounded content or upload reference | Validated opaque reference after storage confirms integrity |
 | `bot_artifact_get` | Reference and task | Authorized bounded content or expiring read handle |
+| `bot_task_checkpoint` | Bound worker, task ID, action and attempt handle for writes | Read the owned attempt or advance its provider state under the worker lease |
+| `bot_artifact_consume` | Bound recipient, reference, digest and delivery mutation ID | Claim one durable delivery receipt after access, integrity, expiry and revocation checks |
+
+For `bot_task_checkpoint`, use `read` to recover a claim owned by the same caller and member. A missing claim returns null. Keep the returned attempt handle private. Use `intent` before provider I/O with a run ID, mutation ID and deadline. Only the first successful intent permits submission. Follow with `bind` or `uncertain`. Use `heartbeat` for lease renewal, `wait`, `resume` and `followUp` for one-use continuations, and `cancel`, `confirmCancel` and `quarantine` for recovery. Terminal settlement still uses the existing completion and failure tools.
+
+Artifact retrieval and consumption are separate. The recipient needs an exact worker binding and its managed read grant to consume. The mutation ledger reserves the `consume:` prefix for one winner per project and reference. The same caller and delivery may recover that receipt while access remains valid. A competing delivery is refused.
+
 
 Use existing A2A cancellation and follow-up capabilities where available. Defer extra aliases, subscriptions and capacity tools until a client needs them. Denials must avoid disclosing invisible members. Distinguish unauthorized, conflict, stale attempt, unavailable and unknown outcome. Log authenticated actor, policy decision and correlation IDs without secret values or raw private prompts.
 

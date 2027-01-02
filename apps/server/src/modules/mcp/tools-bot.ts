@@ -46,11 +46,13 @@ export const BOT_TOOL_NAMES: readonly string[] = [
     'bot_task_fail',
     'bot_artifact_put',
     'bot_artifact_get',
+    'bot_task_checkpoint',
+    'bot_artifact_consume',
 ];
 
 const PAGE_SIZE = 50;
 
-/** Descriptor catalogue for the eight scoped `bot_*` tools. */
+/** Descriptor catalogue for the twelve scoped `bot_*` tools. */
 export const descriptors: McpToolDescriptor[] = [
     {
         name: 'bot_list',
@@ -203,6 +205,58 @@ export const descriptors: McpToolDescriptor[] = [
             type: 'object',
             properties: { reference: { type: 'string', description: 'Opaque artifact reference' } },
             required: ['reference'],
+            additionalProperties: false,
+        },
+    },
+    {
+        name: 'bot_task_checkpoint',
+        annotations: WRITE_TOOL,
+        description:
+            'Recover or advance a bound provider attempt. Only the first committed intent grants permission to submit.',
+        inputSchema: {
+            type: 'object',
+            properties: {
+                taskId: { type: 'string' },
+                action: {
+                    type: 'string',
+                    enum: [
+                        'read',
+                        'intent',
+                        'bind',
+                        'uncertain',
+                        'heartbeat',
+                        'wait',
+                        'resume',
+                        'followUp',
+                        'quarantine',
+                        'cancel',
+                        'confirmCancel',
+                    ],
+                },
+                attemptHandle: { type: 'string' },
+                runId: { type: 'string' },
+                deadlineAt: { type: 'string' },
+                mutationId: { type: 'string' },
+                externalId: { type: 'string' },
+                responder: { type: 'string' },
+                reason: { type: 'string' },
+                question: { type: 'string' },
+                continuationId: { type: 'string' },
+                waitDeadline: { type: 'string' },
+                staleAttemptId: { type: 'string' },
+            },
+            required: ['taskId', 'action'],
+            additionalProperties: false,
+        },
+    },
+    {
+        name: 'bot_artifact_consume',
+        annotations: WRITE_TOOL,
+        description: 'Commit one checked delivery as the bound recipient. Only the original mutation can replay.',
+        inputSchema: {
+            type: 'object',
+            properties: { reference: { type: 'string' }, digest: { type: 'string' }, mutationId: { type: 'string' } },
+            required: ['reference', 'digest', 'mutationId'],
             additionalProperties: false,
         },
     },
@@ -425,6 +479,7 @@ async function mutationReceipt(
     const db = await ctx.getDb();
     const dao = new BotMutationDao(db);
     const projectPath = normalizeProjectPath(ctx.cwd);
+    if (input.mutationId.startsWith('consume:')) throw new InvalidArgumentsError('reserved delivery receipt key');
     const digest = digestOf(input.payload);
     const existing = await dao.get(projectPath, input.mutationId);
     if (existing !== undefined) {
@@ -676,6 +731,87 @@ export const dispatch: Record<string, ToolHandler> = {
             },
             ...(targetDecision === undefined ? {} : { routing: targetDecision }),
         };
+    },
+
+    bot_task_checkpoint: async (ctx, args, principal) => {
+        const caller = scopedPrincipal(principal);
+        const { instanceId: memberId } = await boundWorker(ctx, caller);
+        const taskId = requiredString(args, 'taskId');
+        let action = requiredString(args, 'action');
+        const service = workerService(ctx);
+        const ownerCallerId = caller.callerId;
+        let attemptToken: string | undefined;
+        if (action !== 'read') {
+            const verified = await verifyHandle(ctx, caller, requiredString(args, 'attemptHandle'));
+            if (verified.taskId !== taskId) throw forbiddenScopeError('attempt belongs to another task');
+            attemptToken = verified.attemptToken;
+            if (action === 'heartbeat') return service.heartbeat(taskId, attemptToken, ownerCallerId, memberId);
+            if (action === 'cancel' || action === 'confirmCancel') {
+                const decision = await managedWorkerAuthorize(ctx)({
+                    memberId,
+                    callerId: ownerCallerId,
+                    intent: 'settle',
+                });
+                if (decision && !decision.allowed) throw forbiddenScopeError(decision.message);
+                if (action === 'cancel') {
+                    if (!(await service.requestCancel(memberId, taskId)))
+                        throw new InvalidArgumentsError('no active claim');
+                } else {
+                    await service.confirmCancel({ taskId, evidence: requiredString(args, 'reason') });
+                }
+                action = 'read';
+            }
+        }
+        const row = await service.providerCheckpoint({
+            memberId,
+            ownerCallerId,
+            taskId,
+            action,
+            fields: args,
+            ...(attemptToken ? { attemptToken } : {}),
+        });
+        if (!row) return { attempt: null };
+        const { attemptToken: secret, ...attempt } = row;
+        return { attempt: { ...attempt, attemptHandle: encodeAttemptHandle(memberId, taskId, secret) } };
+    },
+    bot_artifact_consume: async (ctx, args, principal) => {
+        const caller = scopedPrincipal(principal);
+        const { instanceId: recipient } = await boundWorker(ctx, caller);
+        const reference = requiredString(args, 'reference');
+        const mutationId = requiredString(args, 'mutationId');
+        const digest = requiredString(args, 'digest');
+        const fleet = fleetFor(ctx);
+        const member = (await fleet.memberAddresses(ctx.cwd)).find((m) => m.instanceId === recipient);
+        if (!member?.enabled) throw forbiddenScopeError('recipient unavailable');
+        if (member.policyRef !== undefined) {
+            const decision = authorizeManagedAccess({
+                principal: caller.callerId,
+                claimedSender: caller.callerId,
+                destination: recipient,
+                intent: 'settle',
+                artifact: 'read',
+                policyRef: member.policyRef,
+                policy: await fleet.managedPolicy(member.policyRef),
+            });
+            if (!decision.allowed) throw forbiddenScopeError(decision.message);
+        }
+        const artifact = await artifactService(ctx).get(reference, {
+            callerId: caller.callerId,
+            boundMember: recipient,
+        });
+        if (artifact.recipient !== recipient || artifact.digest !== digest)
+            throw new InvalidArgumentsError('wrong artifact recipient or digest');
+        const committed = await new BotMutationDao(await ctx.getDb()).consumeArtifact({
+            projectPath: normalizeProjectPath(ctx.cwd),
+            reference,
+            recipient,
+            actor: caller.callerId,
+            digest,
+            mutationId,
+            now: Date.now(),
+        });
+        if (!committed) throw new InvalidArgumentsError('artifact unavailable or already consumed');
+        return { consumed: true, mutationId, reference, digest };
     },
 
     bot_task_claim: async (ctx, args, principal) => {

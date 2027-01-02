@@ -594,6 +594,8 @@ describe('AC2 — tools delegate to @gobing-ai/spur-app', () => {
                 'bot_task_fail',
                 'bot_artifact_put',
                 'bot_artifact_get',
+                'bot_task_checkpoint',
+                'bot_artifact_consume',
                 // 1445 R1: the task tools, check/sections/deps/preflight/batch-plan.
                 'sp_task_check',
                 'sp_task_sections',

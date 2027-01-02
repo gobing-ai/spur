@@ -1469,6 +1469,16 @@ describe('G95 1754 — resolveManagedTarget ranking', () => {
         maxDepth: 1
 `;
 
+    test('pull-only rosters resolve without local agent specs or executors', async () => {
+        const { svc, project, cleanup } = await harness([]);
+        try {
+            expect(await svc.specs(project)).toEqual([]);
+            expect(await svc.memberAddresses(project)).toHaveLength(3);
+        } finally {
+            await cleanup();
+        }
+    });
+
     async function harness(observations: Array<Record<string, unknown>>) {
         const { project, slug, cleanup } = await makeProject();
         await writeFile(join(project, '.spur', 'config.yaml'), CONFIG, 'utf8');

@@ -636,6 +636,186 @@ export class WorkerPullService {
         return { taskId: row.taskId, outcome: 'canceled', evidence: input.evidence, externalIds: ids };
     }
 
+    /** Resume only the authenticated worker's own claim. Serialize transitions with lease and settlement. */
+    async providerCheckpoint(input: {
+        memberId: string;
+        ownerCallerId: string;
+        taskId: string;
+        attemptToken?: string;
+        action: string;
+        fields: Record<string, unknown>;
+    }) {
+        const { memberId, ownerCallerId, taskId, action, fields } = input;
+        return this.withMemberLock(memberId, async () => {
+            const access = await this.deps.authorize?.({
+                memberId,
+                callerId: ownerCallerId,
+                intent: action === 'read' || action === 'intent' ? 'claim' : 'settle',
+            });
+            if (access && !access.allowed) throw new WorkerPullError('access-denied', access.message);
+            const dao = await this.dao();
+            const row = await dao.getByTask(this.deps.projectPath, taskId);
+            if (!row) {
+                if (action === 'read') return null;
+                throw new WorkerPullError('unknown-claim', 'no such assignment');
+            }
+            this.assertBinding(row, ownerCallerId, memberId);
+            const now = this.now();
+            const intent = this.parseJsonObject(row.dispatchIntentJson);
+            const binding = this.parseJsonObject(row.providerBindingJson);
+            const wait = this.parseJsonObject(row.waitingJson);
+            const ids = Array.isArray(binding.externalIds) ? binding.externalIds.filter(isString) : [];
+            const consumed = Array.isArray(binding.consumed) ? binding.consumed.filter(isString) : [];
+            const refuse = (reason: string): never => {
+                throw new WorkerPullError('stale-claim', reason);
+            };
+            const field = (name: string) => {
+                const value = fields[name];
+                return typeof value === 'string' && value.trim() && value.length <= 2048
+                    ? value
+                    : refuse(`invalid ${name}`);
+            };
+            if (action !== 'read') {
+                if (!input.attemptToken || !sameToken(row.attemptToken, input.attemptToken))
+                    refuse('stale worker attempt');
+                if (action === 'quarantine') {
+                    row.quarantineJson = JSON.stringify({
+                        attemptId: field('staleAttemptId'),
+                        reason: field('reason'),
+                        receivedAt: new Date(now).toISOString(),
+                    });
+                } else {
+                    if (
+                        row.state !== 'active' ||
+                        this.claimDeadline(row) <= now ||
+                        row.outcome === 'cancel-requested' ||
+                        row.outcome === 'canceled'
+                    )
+                        refuse('inactive worker attempt');
+                    if (action === 'intent') {
+                        // An intent replay is a recovery request, never permission for another POST.
+                        if (row.dispatchIntentJson != null) refuse('intent already recorded');
+                        const deadline = Date.parse(field('deadlineAt'));
+                        if (!Number.isFinite(deadline) || deadline <= now) refuse('invalid dispatch deadline');
+                        Object.assign(intent, {
+                            runId: field('runId'),
+                            mutationId: field('mutationId'),
+                            deadlineAt: new Date(deadline).toISOString(),
+                            recordedAt: now,
+                        });
+                        row.dispatchIntentJson = JSON.stringify(intent);
+                    } else {
+                        if (typeof intent.deadlineAt !== 'string' || !(Date.parse(intent.deadlineAt) > now))
+                            refuse('no current dispatch intent');
+                        switch (action) {
+                            case 'bind':
+                                if (ids.length) refuse('provider already bound');
+                                ids.push(field('externalId'));
+                                binding.uncertain = false;
+                                break;
+                            case 'uncertain':
+                                if (!ids.length && fields.externalId !== undefined) ids.push(field('externalId'));
+                                binding.uncertain = true;
+                                break;
+                            case 'wait': {
+                                const deadline = Date.parse(field('waitDeadline'));
+                                const resumeRef = field('continuationId');
+                                if (
+                                    !ids.length ||
+                                    !(deadline > now) ||
+                                    deadline > Date.parse(String(intent.deadlineAt)) ||
+                                    consumed.includes(resumeRef) ||
+                                    wait.consumed === false
+                                )
+                                    refuse('invalid provider wait');
+                                Object.assign(wait, {
+                                    resumeRef,
+                                    deadline,
+                                    responder: field('responder'),
+                                    question: field('question'),
+                                    reason: field('reason'),
+                                    consumed: false,
+                                    requestedAt: now,
+                                });
+                                row.waitingJson = JSON.stringify(wait);
+                                break;
+                            }
+                            case 'resume':
+                                if (
+                                    wait.consumed !== false ||
+                                    wait.resumeRef !== field('continuationId') ||
+                                    wait.responder !== field('responder') ||
+                                    row.expiresAt <= now
+                                )
+                                    refuse('invalid continuation');
+                                consumed.push(field('continuationId'));
+                                wait.consumed = true;
+                                row.waitingJson = JSON.stringify(wait);
+                                binding.pendingFollowUp = true;
+                                break;
+                            case 'followUp':
+                                if (binding.pendingFollowUp !== true || ids.includes(field('externalId')))
+                                    refuse('no pending follow-up');
+                                ids.push(field('externalId'));
+                                binding.pendingFollowUp = false;
+                                binding.uncertain = false;
+                                break;
+                            default:
+                                refuse('unknown checkpoint action');
+                        }
+                        Object.assign(binding, { externalIds: ids, consumed, observedAt: now });
+                        row.providerBindingJson = JSON.stringify(binding);
+                    }
+                }
+                await dao.put({ ...row, updatedAt: now });
+            }
+            const state =
+                row.outcome === 'canceled'
+                    ? 'cancelled'
+                    : row.outcome === 'cancel-requested'
+                      ? 'cancel-pending'
+                      : row.state !== 'active'
+                        ? row.state
+                        : this.claimDeadline(row) <= now
+                          ? 'expired'
+                          : wait.consumed === false
+                            ? 'waiting'
+                            : binding.uncertain || binding.pendingFollowUp
+                              ? 'uncertain'
+                              : ids.length
+                                ? 'bound'
+                                : row.dispatchIntentJson
+                                  ? 'intent-persisted'
+                                  : 'claimed';
+            return {
+                taskId,
+                memberInstanceId: memberId,
+                attemptToken: row.attemptToken,
+                state,
+                runId: intent.runId,
+                deadlineAt: intent.deadlineAt,
+                mutationId: intent.mutationId,
+                leaseExpiresAt: new Date(row.expiresAt).toISOString(),
+                externalId: ids[0],
+                followUpIds: ids.slice(1),
+                consumedContinuations: consumed,
+                ...(typeof wait.deadline === 'number'
+                    ? {
+                          wait: {
+                              reason: wait.reason,
+                              question: wait.question,
+                              responder: wait.responder,
+                              deadlineAt: new Date(wait.deadline).toISOString(),
+                              continuationId: wait.resumeRef,
+                              consumed: wait.consumed,
+                          },
+                      }
+                    : {}),
+                quarantinedResults: row.quarantineJson ? [this.parseJsonObject(row.quarantineJson)] : [],
+            };
+        });
+    }
+
     private assertBinding(row: WorkerPullClaimRow, ownerCallerId?: string, memberId?: string): void {
         if (
             (ownerCallerId !== undefined && row.ownerCallerId !== ownerCallerId) ||

@@ -273,6 +273,7 @@ export interface OrchestratorBinding {
  * declaration is the only member source.)
  */
 export interface RosterMember extends MemberIdentity {
+    remote?: 'pull';
     purpose?: string;
     /** A2A member card and credential variable name; mutually exclusive with `executor`. */
     a2a?: string;
@@ -426,7 +427,8 @@ export function materializeRoster(params: MaterializeRosterParams): RosterProjec
         // unresolvable executor on a disabled member must not block launch.
         // (G72 R2: nothing is pruned any more — `FleetService.specs` filters the
         // projection to the enabled subset, so the id simply stays undeclared.)
-        if (member.enabled === false) continue;
+        // Pull members reserve their IDs but are served by bound workers, never local executors.
+        if (member.enabled === false || member.remote === 'pull') continue;
 
         if (member.a2a !== undefined || member.project !== undefined) {
             toUpsert.push({

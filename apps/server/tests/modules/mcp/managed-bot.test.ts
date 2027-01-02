@@ -287,11 +287,13 @@ describe('G95 1751 — scoped bot surface over one shared ledger (R1, R2)', () =
             'bot_task_fail',
             'bot_artifact_put',
             'bot_artifact_get',
+            'bot_task_checkpoint',
+            'bot_artifact_consume',
         ]) {
             expect(names).toContain(name);
         }
-        // The combined authorized catalog carries exactly the ten scoped bot tools.
-        expect(names.filter((name) => name.startsWith('bot_'))).toHaveLength(10);
+        // The combined authorized catalog carries exactly the twelve scoped bot tools.
+        expect(names.filter((name) => name.startsWith('bot_'))).toHaveLength(12);
         // The whole bot namespace is reserved against manifest/workflow collisions.
         for (const name of ['bot_list', 'bot_task_claim']) expect(MCP_BUILTIN_TOOL_NAMES).toContain(name);
 
@@ -691,5 +693,131 @@ describe('G95 1753 — bounded task-bound artifact exchange (R1)', () => {
         await expect(callTool('bot_artifact_get', { reference: shortLived.artifact.reference }, sink)).rejects.toThrow(
             /expired/,
         );
+    });
+});
+
+describe('Pilot coordinator over authenticated MCP', () => {
+    test('only one dispatch intent wins, a restart recovers the binding and foreign callers cannot read it', async () => {
+        const sender = operatorToken();
+        const worker = workerToken();
+        const other = workerToken('other');
+        const taskId = (await a2aSend(sender, 'dispatch', 'pilot')).task.id;
+        const checkpoint = (action: string, fields = {}, token = worker) =>
+            callTool('bot_task_checkpoint', { taskId, action, ...fields }, token);
+        expect(await checkpoint('read')).toEqual({ attempt: null });
+        const { lease } = await callTool<{ lease: { attemptHandle: string } }>(
+            'bot_task_claim',
+            { requestHint: taskId },
+            worker,
+        );
+        const attemptHandle = lease.attemptHandle;
+        const start = () =>
+            checkpoint('intent', {
+                attemptHandle,
+                runId: 'run-1',
+                deadlineAt: new Date(Date.now() + 60000).toISOString(),
+                mutationId: 'submit-1',
+            });
+        const outcomes = await Promise.allSettled([start(), start()]);
+        expect(outcomes.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+        await expect(checkpoint('read', {}, other)).rejects.toThrow();
+        await expect(checkpoint('read', {}, sender)).rejects.toThrow();
+        await expect(checkpoint('bind', { attemptHandle: 'wrong', externalId: 'p1' })).rejects.toThrow();
+        await checkpoint('bind', { attemptHandle, externalId: 'p1' });
+        await expect(checkpoint('bind', { attemptHandle, externalId: 'p2' })).rejects.toThrow();
+        expect(await checkpoint('read')).toMatchObject({
+            attempt: { state: 'bound', externalId: 'p1', runId: 'run-1', attemptHandle },
+        });
+        await callTool('bot_task_complete', { attemptHandle, mutationId: 'done', result: 'ok' }, worker);
+        expect(await checkpoint('read')).toMatchObject({ attempt: { state: 'completed' } });
+        await expect(checkpoint('uncertain', { attemptHandle })).rejects.toThrow();
+    });
+    test('only the bound recipient can commit a digest once, allowing replay of the winning delivery', async () => {
+        const operator = operatorToken();
+        const sink = issue({
+            callerId: 'sink-worker',
+            scopes: ['worker'],
+            boundMember: { project: root, member: 'proj-sink' },
+        });
+        const taskId = (await a2aSend(operator, 'report', 'pilot')).task.id;
+        const digest = createHash('sha256').update('ok').digest('hex');
+        const { artifact } = await callTool<{ artifact: { reference: string } }>(
+            'bot_artifact_put',
+            {
+                taskId,
+                digest,
+                mutationId: 'put-1',
+                contentBase64: 'b2s=',
+                mediaType: 'text/plain',
+                size: '2',
+                recipient: 'proj-sink',
+                expiresAt: String(Date.now() + 60000),
+            },
+            operator,
+        );
+        const consume = (mutationId: string, token = sink, sha = digest) =>
+            callTool('bot_artifact_consume', { reference: artifact.reference, mutationId, digest: sha }, token);
+        await expect(consume('wrong', workerToken())).rejects.toThrow();
+        await expect(consume('wrong', sink, '0'.repeat(64))).rejects.toThrow();
+        const results = await Promise.allSettled([consume('one'), consume('two')]);
+        expect(results.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+        const winner = results[0]?.status === 'fulfilled' ? 'one' : 'two';
+        expect(await consume(winner)).toMatchObject({ consumed: true, mutationId: winner });
+        await expect(consume('new')).rejects.toThrow();
+    });
+});
+
+describe('Provider checkpoint transitions and fencing', () => {
+    async function begin() {
+        const worker = workerToken();
+        const taskId = (await a2aSend(operatorToken(), 'wait', 'pilot')).task.id;
+        const { lease } = await callTool<{ lease: { attemptHandle: string } }>(
+            'bot_task_claim',
+            { requestHint: taskId },
+            worker,
+        );
+        const checkpoint = (action: string, fields: Record<string, string> = {}) =>
+            callTool('bot_task_checkpoint', { taskId, action, attemptHandle: lease.attemptHandle, ...fields }, worker);
+        const intent = { runId: 'run', mutationId: 'once', deadlineAt: new Date(Date.now() + 60000).toISOString() };
+        await expect(checkpoint('bind', { externalId: 'early' })).rejects.toThrow();
+        await expect(checkpoint('intent', { ...intent, deadlineAt: 'invalid' })).rejects.toThrow();
+        await checkpoint('intent', intent);
+        return checkpoint;
+    }
+    test('wait, authorized resume, single follow-up, cancellation and quarantine retain the same claim', async () => {
+        const checkpoint = await begin();
+        expect(await checkpoint('heartbeat')).toHaveProperty('expiresAt');
+        await checkpoint('bind', { externalId: 'first' });
+        const resume = { continuationId: 'ref', responder: 'chief' };
+        const wait = {
+            ...resume,
+            question: 'continue?',
+            reason: 'needs input',
+            waitDeadline: new Date(Date.now() + 30000).toISOString(),
+        };
+        expect(await checkpoint('wait', wait)).toMatchObject({
+            attempt: { state: 'waiting', wait: { consumed: false } },
+        });
+        await expect(checkpoint('wait', wait)).rejects.toThrow();
+        await expect(checkpoint('resume', { ...resume, responder: 'foreign' })).rejects.toThrow();
+        await checkpoint('resume', resume);
+        await expect(checkpoint('resume', resume)).rejects.toThrow();
+        expect(await checkpoint('followUp', { externalId: 'second' })).toMatchObject({
+            attempt: { state: 'bound', followUpIds: ['second'], consumedContinuations: ['ref'] },
+        });
+        await expect(checkpoint('followUp', { externalId: 'third' })).rejects.toThrow();
+        expect(await checkpoint('cancel')).toMatchObject({ attempt: { state: 'cancel-pending' } });
+        await expect(checkpoint('uncertain')).rejects.toThrow();
+        expect(await checkpoint('confirmCancel', { reason: 'provider stopped' })).toMatchObject({
+            attempt: { state: 'cancelled' },
+        });
+        expect(await checkpoint('quarantine', { reason: 'late', staleAttemptId: 'old' })).toMatchObject({
+            attempt: { state: 'cancelled', quarantinedResults: [{ attemptId: 'old' }] },
+        });
+    });
+    test('an ambiguous submission retains its known provider ID for observation', async () => {
+        const checkpoint = await begin();
+        await checkpoint('uncertain', { externalId: 'maybe' });
+        expect(await checkpoint('read')).toMatchObject({ attempt: { state: 'uncertain', externalId: 'maybe' } });
     });
 });

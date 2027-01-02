@@ -44,6 +44,43 @@ function toRow(raw: RawBotMutationRow): BotMutationRow {
 export class BotMutationDao {
     constructor(private readonly adapter: DbAdapter) {}
 
+    /** The unique project/reference row elects the sole delivery, including concurrent contenders. */
+    async consumeArtifact(input: {
+        projectPath: string;
+        reference: string;
+        recipient: string;
+        actor: string;
+        digest: string;
+        mutationId: string;
+        now: number;
+    }): Promise<boolean> {
+        const key = `consume:${input.reference}`;
+        const receipt = JSON.stringify({ mutationId: input.mutationId, recipient: input.recipient });
+        await this.adapter.run(
+            `INSERT INTO bot_mutations (project_path, mutation_id, actor, operation, digest, receipt_json, created_at)
+             SELECT project_path, ?, ?, 'bot_artifact_consume', digest, ?, ?
+             FROM bot_artifacts WHERE project_path = ? AND reference = ? AND recipient = ?
+                 AND digest = ? AND revoked_at IS NULL AND expires_at > ?
+             ON CONFLICT(project_path, mutation_id) DO NOTHING`,
+            key,
+            input.actor,
+            receipt,
+            input.now,
+            input.projectPath,
+            input.reference,
+            input.recipient,
+            input.digest,
+            input.now,
+        );
+        const row = await this.get(input.projectPath, key);
+        return (
+            row?.operation === 'bot_artifact_consume' &&
+            row.actor === input.actor &&
+            row.digest === input.digest &&
+            row.receiptJson === receipt
+        );
+    }
+
     async get(projectPath: string, mutationId: string): Promise<BotMutationRow | undefined> {
         const raw = await this.adapter.queryFirst<RawBotMutationRow>(
             'SELECT * FROM bot_mutations WHERE project_path = ? AND mutation_id = ?',
